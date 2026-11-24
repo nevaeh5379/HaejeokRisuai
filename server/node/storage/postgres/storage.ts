@@ -508,24 +508,19 @@ export class PostgresStorage implements ISqlStorage {
 
       await this.db.transaction().execute(async (trx) => {
         await lockStorageRevision(trx);
-        const current = await trx
-          .selectFrom("chat.chats")
-          .select("id")
-          .where("id", "=", id)
-          .executeTakeFirst();
-        if (!current) throw new Error(`Chat not found: ${id}`);
+        if (!(await chat.exists(id, trx))) {
+          throw new Error(`Chat not found: ${id}`);
+        }
 
         const encoded = chatPatch(id, patch);
         await beginRevision(trx, "chat:update");
-        await trx
-          .updateTable("chat.chats")
-          .set({ ...encoded.columns, updated_at: sql`now()` })
-          .where("id", "=", id)
-          .execute();
-
-        for (const key of Object.keys(
+        await chat.updateColumns(id, encoded.columns, trx);
+        const relationsKeys = Object.keys(
           encoded.relations,
-        ) as (keyof typeof encoded.relations)[]) {
+        ) as (keyof typeof encoded.relations)[];
+
+        
+        for (const key of relationsKeys) {
           if (key === "hypaV2Data" || key === "hypaV3Data") {
             const memoryRows = encoded.relations[key];
             if (!memoryRows) continue;

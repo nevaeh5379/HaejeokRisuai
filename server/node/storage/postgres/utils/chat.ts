@@ -1,4 +1,4 @@
-import type { Selectable, Transaction } from "kysely";
+import { sql, type Selectable, type Transaction, type Updateable } from "kysely";
 import type { PostgresDatabase } from "../type.ts";
 import type { ChatFields } from "../../../../../packages/protocol/domain/chat.ts";
 import type { ChatsTable } from "../../../../../packages/protocol/tables/chat.ts";
@@ -175,6 +175,48 @@ export function planChatRead(
     relationKeys: [...relationKeys],
     needsActiveBranch,
   };
+}
+
+/**
+ * Checks whether a chat row exists inside the given transaction.
+ *
+ * @param id - Chat id to look up.
+ * @param trx - Transaction used for the lookup.
+ * @returns `true` when the chat exists, otherwise `false`.
+ * @example
+ * if (!(await chat.exists(id, trx))) throw new Error(`Chat not found: ${id}`);
+ */
+export async function exists(
+  id: string,
+  trx: Transaction<PostgresDatabase>,
+): Promise<boolean> {
+  const row = await trx
+    .selectFrom("chat.chats")
+    .select("id")
+    .where("id", "=", id)
+    .executeTakeFirst();
+  return row !== undefined;
+}
+
+/**
+ * Updates the chat row's column values and refreshes `updated_at`.
+ *
+ * @param id - Chat id to update.
+ * @param columns - Column values to write.
+ * @param trx - Transaction used for the update.
+ * @example
+ * await chat.updateColumns("chat-id", { name: "New Name" }, trx);
+ */
+export async function updateColumns(
+  id: string,
+  columns: Updateable<ChatsTable>,
+  trx: Transaction<PostgresDatabase>,
+): Promise<void> {
+  await trx
+    .updateTable("chat.chats")
+    .set({ ...columns, updated_at: sql`now()` })
+    .where("id", "=", id)
+    .execute();
 }
 
 export const position = {
