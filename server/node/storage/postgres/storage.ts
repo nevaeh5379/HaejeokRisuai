@@ -40,11 +40,12 @@ import {
   type ChatFields,
   type ChatUpdate,
 } from "../../../../packages/protocol/domain/chat.ts";
-import type {
+import {
   AuthorNote,
-  AuthorNoteFields,
-  AuthorNoteUpdate,
+  type AuthorNoteFields,
+  type AuthorNoteUpdate,
 } from "../../../../packages/protocol/domain/authorNote.ts";
+import { AuthorNoteError } from "../../../../packages/protocol/src/authorNotes.ts";
 import type {
   Persona,
   PersonaFields,
@@ -153,6 +154,8 @@ import type {
 import type { ColdTables } from "../../../../packages/protocol/tables/cold.ts";
 import { randomUUID } from "node:crypto";
 import type { PostgresDatabase } from "./type.ts";
+import { PostgresPayloadError } from "../storageErrors.ts";
+import * as authorNoteUtils from "./utils/authorNote.ts";
 import * as characterUtils from "./utils/character.ts";
 import * as chat from "./utils/chat.ts";
 import { beginRevision, lockStorageRevision } from "./utils/revision.ts";
@@ -1530,77 +1533,184 @@ export class PostgresStorage implements ISqlStorage {
   authorNote = {
     /**
      * Creates a handle without querying or checking existence
-     * TODO: Return AuthorNote instance
      * Example usage:
      * const note = storage.authorNote.ref("note-id");
      */
     ref: (id: string): AuthorNote => {
-      throw new Error("Method not implemented.");
+      return new AuthorNote(
+        id,
+        () => this.authorNote.read(id),
+        (patch) => this.authorNote.update(id, patch),
+      );
     },
 
     /**
      * Checks existence and returns a handle; rejects with AuthorNoteError("missing")
-     * TODO: Check note existence and return handle
      * Example usage:
      * const note = await storage.authorNote.load("note-id");
      */
     load: async (id: string): Promise<AuthorNote> => {
-      throw new Error("Method not implemented.");
+      const row = await this.db
+        .selectFrom("system.global_author_notes")
+        .select("id")
+        .where("id", "=", id)
+        .executeTakeFirst();
+
+      if (!row) {
+        throw new AuthorNoteError("missing", id);
+      }
+
+      return this.authorNote.ref(id);
     },
 
     /**
      * Reads all note fields, including content
-     * TODO: Query author note fields
      * Example usage:
      * const fields = await storage.authorNote.read("note-id");
      */
     read: async (id: string): Promise<AuthorNoteFields> => {
-      throw new Error("Method not implemented.");
+      const row = await this.db
+        .selectFrom("system.global_author_notes")
+        .select(["id", "name", "content", "updated_at"])
+        .where("id", "=", id)
+        .executeTakeFirst();
+
+      if (!row) {
+        throw new AuthorNoteError("missing", id);
+      }
+
+      return authorNoteUtils.toAuthorNoteFields(row);
     },
 
     /**
      * Atomic patch; unspecified fields are preserved
-     * TODO: Implement author note update
      * Example usage:
      * await storage.authorNote.update("note-id", { content: "Note" });
      */
     update: async (id: string, patch: AuthorNoteUpdate): Promise<void> => {
-      throw new Error("Method not implemented.");
+      authorNoteUtils.assertMutableAuthorNoteId(id);
+      if (!authorNoteUtils.validateUpdatePatch(patch)) {
+        return;
+      }
+
+      const contentHash =
+        patch.content !== undefined
+          ? await authorNoteUtils.computeContentHash(patch.content)
+          : undefined;
+
+      await this.db.transaction().execute(async (trx) => {
+        await lockStorageRevision(trx);
+
+        const existing = await trx
+          .selectFrom("system.global_author_notes")
+          .select("id")
+          .where("id", "=", id)
+          .executeTakeFirst();
+
+        if (!existing) {
+          throw new AuthorNoteError("missing", id);
+        }
+
+        await beginRevision(trx, "authorNote:update");
+
+        const updates: {
+          name?: string;
+          content?: string;
+          content_hash?: string;
+          updated_at: number;
+        } = {
+          updated_at: Date.now(),
+        };
+        if (patch.name !== undefined) updates.name = patch.name;
+        if (patch.content !== undefined && contentHash !== undefined) {
+          updates.content = patch.content;
+          updates.content_hash = contentHash;
+        }
+
+        await trx
+          .updateTable("system.global_author_notes")
+          .set(updates)
+          .where("id", "=", id)
+          .execute();
+      });
     },
 
     /**
      * Creates a new author note
-     * TODO: Insert new author note record
      * Example usage:
      * const note = await storage.authorNote.create("My Note", "Content");
      */
-    create: async (name: string, content?: string): Promise<AuthorNote> => {
-      throw new Error("Method not implemented.");
+    create: async (name: string, content = ""): Promise<AuthorNote> => {
+      authorNoteUtils.validateCreateInput(name, content);
+
+      const id = randomUUID();
+      const contentHash = await authorNoteUtils.computeContentHash(content);
+      const updatedAt = Date.now();
+
+      await this.db.transaction().execute(async (trx) => {
+        await lockStorageRevision(trx);
+        await beginRevision(trx, "authorNote:create");
+
+        await trx
+          .insertInto("system.global_author_notes")
+          .values({
+            id,
+            name,
+            content,
+            content_hash: contentHash,
+            updated_at: updatedAt,
+          })
+          .execute();
+      });
+
+      return this.authorNote.ref(id);
     },
 
     /**
      * Deletes author note by ID
-     * TODO: Delete author note record
      * Example usage:
      * await storage.authorNote.delete("note-id");
      */
     delete: async (id: string): Promise<void> => {
-      throw new Error("Method not implemented.");
+      authorNoteUtils.assertMutableAuthorNoteId(id);
+
+      await this.db.transaction().execute(async (trx) => {
+        await lockStorageRevision(trx);
+
+        const existing = await trx
+          .selectFrom("system.global_author_notes")
+          .select("id")
+          .where("id", "=", id)
+          .executeTakeFirst();
+
+        if (!existing) {
+          throw new AuthorNoteError("missing", id);
+        }
+
+        await beginRevision(trx, "authorNote:delete");
+
+        await trx
+          .deleteFrom("system.global_author_notes")
+          .where("id", "=", id)
+          .execute();
+      });
     },
 
     /**
      * Total number of author notes
-     * TODO: Implement count query for author notes
      * Example usage:
      * const count = await storage.authorNote.count();
      */
     count: async (): Promise<number> => {
-      throw new Error("Method not implemented.");
+      const result = await this.db
+        .selectFrom("system.global_author_notes")
+        .select((eb) => eb.fn.countAll<string>().as("count"))
+        .executeTakeFirstOrThrow();
+      return Number(result.count);
     },
 
     /**
      * Bounded range ordered by name then ID; never loads content
-     * TODO: Query author notes list
      * Example usage:
      * const list = await storage.authorNote.list({ offset: 0, limit: 20 }, "name");
      */
@@ -1608,28 +1718,73 @@ export class PostgresStorage implements ISqlStorage {
       options: { offset: number; limit: number },
       ...keys: K[]
     ): Promise<Array<Pick<AuthorNoteFields, K> & { id: string }>> => {
-      throw new Error("Method not implemented.");
+      const { offset, limit } = authorNoteUtils.validateListPagination(options);
+      const selection = authorNoteUtils.validateListKeys(keys);
+      if (limit === 0) return [];
+
+      const columns: ("id" | "name" | "updated_at")[] = ["id"];
+      if (selection.includeName) columns.push("name");
+      if (selection.includeUpdatedAt) columns.push("updated_at");
+
+      const rows = await this.db
+        .selectFrom("system.global_author_notes")
+        .select(columns)
+        .orderBy("name", "asc")
+        .orderBy("id", "asc")
+        .offset(offset)
+        .limit(limit)
+        .execute();
+
+      return rows.map((row) =>
+        authorNoteUtils.toAuthorNoteListItem<K>(row, selection),
+      );
     },
 
     scriptWrite: {
       /**
        * Get script write permission for author notes
-       * TODO: Query script write setting flag
        * Example usage:
        * const enabled = await storage.authorNote.scriptWrite.get();
        */
       get: async (): Promise<boolean> => {
-        throw new Error("Method not implemented.");
+        const row = await this.db
+          .selectFrom("system.global_author_note_settings")
+          .select("allow_script_write")
+          .where("singleton", "=", 1)
+          .executeTakeFirst();
+        return row?.allow_script_write === true;
       },
 
       /**
        * Set script write permission for author notes
-       * TODO: Persist script write setting flag
        * Example usage:
        * await storage.authorNote.scriptWrite.set(true);
        */
       set: async (enabled: boolean): Promise<void> => {
-        throw new Error("Method not implemented.");
+        if (typeof enabled !== "boolean") {
+          throw new PostgresPayloadError("enabled must be a boolean");
+        }
+
+        const updatedAt = Date.now();
+        await this.db.transaction().execute(async (trx) => {
+          await lockStorageRevision(trx);
+          await beginRevision(trx, "authorNote:scriptWrite");
+
+          await trx
+            .insertInto("system.global_author_note_settings")
+            .values({
+              singleton: 1,
+              allow_script_write: enabled,
+              updated_at: updatedAt,
+            })
+            .onConflict((oc) =>
+              oc.column("singleton").doUpdateSet({
+                allow_script_write: enabled,
+                updated_at: updatedAt,
+              }),
+            )
+            .execute();
+        });
       },
     },
   };

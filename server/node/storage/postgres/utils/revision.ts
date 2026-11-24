@@ -1,13 +1,18 @@
 import { sql, type Transaction } from "kysely";
 import type { PostgresDatabase } from "../type.ts";
 
+//TODO 이를 까먹지 않게 누락될 경우 컴파일 오류 뜨도록 하기 (100% 까먹을듯)
 export type RevisionAction =
   | "character:create"
   | "character:update"
   | "chat:create"
   | "chat:delete"
   | "chat:update"
-  | "chat:move";
+  | "chat:move"
+  | "authorNote:create"
+  | "authorNote:update"
+  | "authorNote:delete"
+  | "authorNote:scriptWrite";
 
 /**
  * Locks the single storage metadata row until the transaction commits or rolls back.
