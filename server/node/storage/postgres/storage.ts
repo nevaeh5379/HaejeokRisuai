@@ -1322,7 +1322,6 @@ export class PostgresStorage implements ISqlStorage {
       id: string,
       ...keys: [K, ...K[]]
     ): Promise<Pick<CharacterFields, K>> => {
-      assertId(id, "characterId");
       const unique = validateCharacterKeys(keys) as K[];
       const result = await this.db.executeQuery(this.readStatement(unique, id));
       const row = result.rows[0];
@@ -1337,7 +1336,6 @@ export class PostgresStorage implements ISqlStorage {
       keys: readonly K[],
     ): Promise<Array<Pick<CharacterFields, K> & { chaId: string }>> => {
       const unique = validateCharacterKeys(keys) as K[];
-      for (const id of ids) assertId(id, "characterId");
       const result = await this.db.executeQuery(
         this.readStatement(unique, ids),
       );
