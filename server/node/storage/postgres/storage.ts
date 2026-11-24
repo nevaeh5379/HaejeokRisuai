@@ -153,6 +153,7 @@ import type {
 import type { ColdTables } from "../../../../packages/protocol/tables/cold.ts";
 import { randomUUID } from "node:crypto";
 import type { PostgresDatabase } from "./type.ts";
+import * as characterUtils from "./utils/character.ts";
 import * as chat from "./utils/chat.ts";
 import { beginRevision, lockStorageRevision } from "./utils/revision.ts";
 
@@ -1240,17 +1241,19 @@ export class PostgresStorage implements ISqlStorage {
   character = {
     /**
      * Number of stored character and group rows, without hydrating documents
-     * TODO: Implement character count query
      * Example usage:
      * const total = await storage.character.count();
      */
     count: async (): Promise<number> => {
-      throw new Error("Method not implemented.");
+      const result = await this.db
+        .selectFrom("character.characters")
+        .select((eb) => eb.fn.countAll<string>().as("count"))
+        .executeTakeFirstOrThrow();
+      return Number(result.count);
     },
 
     /**
      * Bounded range ordered by position, then ID; no chats or detailed fields
-     * TODO: Implement lightweight character list query
      * Example usage:
      * const items = await storage.character.list({ offset: 0, limit: 50 });
      */
@@ -1258,12 +1261,33 @@ export class PostgresStorage implements ISqlStorage {
       offset: number;
       limit: number;
     }): Promise<SqlCharacterListItem[]> => {
-      throw new Error("Method not implemented.");
+      const { offset, limit } = characterUtils.validateListPagination(options);
+      if (limit === 0) return [];
+
+      const rows = await this.db
+        .selectFrom("character.characters as c")
+        .select(["c.id", "c.position", "c.name", "c.image", "c.kind"])
+        .select((eb) => this.attributeProjection(eb, ["name", "image"]))
+        .orderBy("c.position", "asc")
+        .orderBy("c.id", "asc")
+        .offset(offset)
+        .limit(limit)
+        .execute();
+
+      return rows.map((row) => {
+        const { name, image } = characterUtils.decodeSummaryFields(row);
+        return {
+          chaId: row.id,
+          position: row.position,
+          name,
+          image,
+          type: row.kind,
+        };
+      });
     },
 
     /**
      * Search characters by tag
-     * TODO: Implement character tag search query
      * Example usage:
      * const results = await storage.character.searchByTag("fantasy", 10);
      */
@@ -1271,12 +1295,42 @@ export class PostgresStorage implements ISqlStorage {
       tag: string,
       limit?: number,
     ): Promise<NodePostgresCharacterSearchResult[]> => {
-      throw new Error("Method not implemented.");
+      const normalized = characterUtils.normalizeSearchQuery(tag, "tag");
+      const maxRows = characterUtils.normalizeSearchLimit(limit);
+      if (normalized.includes("\0")) return [];
+
+      const pattern = `%${characterUtils.escapeLikePattern(normalized)}%`;
+      const rows = await this.db
+        .selectFrom("character.characters as c")
+        .select(["c.id", "c.name", "c.image", "c.kind"])
+        .select((eb) => this.attributeProjection(eb, ["name", "image"]))
+        .where((eb) =>
+          eb.exists(
+            eb
+              .selectFrom("character.tags as t")
+              .select(sql.lit(1).as("one"))
+              .whereRef("t.character_id", "=", "c.id")
+              .where(sql<boolean>`t.tag ILIKE ${pattern} ESCAPE '\\'`),
+          ),
+        )
+        .orderBy("c.name", "asc")
+        .orderBy("c.id", "asc")
+        .limit(maxRows)
+        .execute();
+
+      return rows.map((row) => {
+        const { name, image } = characterUtils.decodeSummaryFields(row);
+        return {
+          id: row.id,
+          name,
+          image,
+          kind: row.kind,
+        };
+      });
     },
 
     /**
      * Search characters by name
-     * TODO: Implement character name search query
      * Example usage:
      * const results = await storage.character.searchByName("Alice", 10);
      */
@@ -1284,7 +1338,31 @@ export class PostgresStorage implements ISqlStorage {
       name: string,
       limit?: number,
     ): Promise<NodePostgresCharacterSearchResult[]> => {
-      throw new Error("Method not implemented.");
+      const normalized = characterUtils.normalizeSearchQuery(name, "name");
+      const maxRows = characterUtils.normalizeSearchLimit(limit);
+      if (normalized.includes("\0")) return [];
+
+      const pattern = `%${characterUtils.escapeLikePattern(normalized)}%`;
+      const rows = await this.db
+        .selectFrom("character.characters as c")
+        .select(["c.id", "c.name", "c.image", "c.kind"])
+        .select((eb) => this.attributeProjection(eb, ["name", "image"]))
+        .where(sql<boolean>`c.name ILIKE ${pattern} ESCAPE '\\'`)
+        .orderBy("c.name", "asc")
+        .orderBy("c.id", "asc")
+        .limit(maxRows)
+        .execute();
+
+      return rows.map((row) => {
+        const { name: decodedName, image } =
+          characterUtils.decodeSummaryFields(row);
+        return {
+          id: row.id,
+          name: decodedName,
+          image,
+          kind: row.kind,
+        };
+      });
     },
 
     ref: (id: string): Character => {
