@@ -12,7 +12,12 @@ export type RevisionAction =
   | "authorNote:create"
   | "authorNote:update"
   | "authorNote:delete"
-  | "authorNote:scriptWrite";
+  | "authorNote:scriptWrite"
+  | "preset:create"
+  | "preset:update"
+  | "preset:delete"
+  | "preset:move"
+  | "preset:active";
 
 /**
  * Locks the single storage metadata row until the transaction commits or rolls back.

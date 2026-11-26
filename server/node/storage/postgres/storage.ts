@@ -51,10 +51,10 @@ import type {
   PersonaFields,
   PersonaUpdate,
 } from "../../../../packages/protocol/domain/persona.ts";
-import type {
+import {
   Preset,
-  PresetFields,
-  PresetUpdate,
+  type PresetFields,
+  type PresetUpdate,
 } from "../../../../packages/protocol/domain/preset.ts";
 import type {
   LorebookFields,
@@ -158,6 +158,7 @@ import { PostgresPayloadError } from "../storageErrors.ts";
 import * as authorNoteUtils from "./utils/authorNote.ts";
 import * as characterUtils from "./utils/character.ts";
 import * as chat from "./utils/chat.ts";
+import * as presetUtils from "./utils/preset.ts";
 import { beginRevision, lockStorageRevision } from "./utils/revision.ts";
 
 /** Cold-storage value shape produced by the shared splitter. */
@@ -1909,31 +1910,108 @@ export class PostgresStorage implements ISqlStorage {
     },
   };
 
+  private selectPresets(plan: presetUtils.PresetReadPlan) {
+    let query = this.db
+      .selectFrom("system.bot_presets as bp")
+      .select("bp.preset_id")
+      .$castTo<presetUtils.PresetQueryRow>();
+
+    if (plan.includePosition) {
+      query = query.select("bp.position").$castTo<presetUtils.PresetQueryRow>();
+    }
+    if (plan.includeName) {
+      query = query
+        .select([
+          "bp.name",
+          sql<unknown>`CASE WHEN bp.name = '' AND bp.data ? 'name' THEN bp.data -> 'name' END`.as(
+            "__name_data",
+          ),
+        ])
+        .$castTo<presetUtils.PresetQueryRow>();
+    }
+    if (plan.includeImage) {
+      query = query
+        .select([
+          "bp.image",
+          sql<unknown>`CASE WHEN bp.image = '' AND bp.data ? 'image' THEN bp.data -> 'image' END`.as(
+            "__image_data",
+          ),
+        ])
+        .$castTo<presetUtils.PresetQueryRow>();
+    }
+    if (plan.includeApiType) {
+      query = query
+        .select([
+          "bp.api_type",
+          sql<unknown>`CASE WHEN bp.api_type = '' AND bp.data ? 'apiType' THEN bp.data -> 'apiType' END`.as(
+            "__api_type_data",
+          ),
+        ])
+        .$castTo<presetUtils.PresetQueryRow>();
+    }
+    if (plan.includeAiModel) {
+      query = query
+        .select([
+          "bp.ai_model",
+          sql<unknown>`CASE WHEN bp.ai_model = '' AND bp.data ? 'aiModel' THEN bp.data -> 'aiModel' END`.as(
+            "__ai_model_data",
+          ),
+        ])
+        .$castTo<presetUtils.PresetQueryRow>();
+    }
+    if (plan.jsonKeys.length > 0) {
+      query = query
+        .select(
+          sql<Record<string, unknown>>`(
+            SELECT coalesce(jsonb_object_agg(k, bp.data -> k), '{}'::jsonb)
+            FROM unnest(${plan.jsonKeys}::text[]) AS k
+            WHERE bp.data ? k
+          )`.as("__data"),
+        )
+        .$castTo<presetUtils.PresetQueryRow>();
+    }
+
+    return query;
+  }
+
   /** Bot preset configuration operations */
   preset = {
     /**
      * Creates a handle without querying or checking existence
-     * TODO: Return Preset instance
      * Example usage:
      * const preset = storage.preset.ref("preset-id");
      */
     ref: (id: string): Preset => {
-      throw new Error("Method not implemented.");
+      return new Preset(
+        id,
+        (...keys) => this.preset.read(id, ...keys),
+        (patch) => this.preset.update(id, patch),
+      );
     },
 
     /**
      * Checks existence; rejects if missing
-     * TODO: Check preset existence and return handle
      * Example usage:
      * const preset = await storage.preset.load("preset-id");
      */
     load: async (id: string): Promise<Preset> => {
-      throw new Error("Method not implemented.");
+      presetUtils.validatePresetId(id);
+
+      const row = await this.db
+        .selectFrom("system.bot_presets")
+        .select("preset_id")
+        .where("preset_id", "=", id)
+        .executeTakeFirst();
+
+      if (!row) {
+        throw new Error(`Preset not found: ${id}`);
+      }
+
+      return this.preset.ref(id);
     },
 
     /**
      * Reads only requested fields, excluding unrelated prompts and model settings
-     * TODO: Query projected preset fields
      * Example usage:
      * const fields = await storage.preset.read("preset-id", "name");
      */
@@ -1941,52 +2019,180 @@ export class PostgresStorage implements ISqlStorage {
       id: string,
       ...keys: [K, ...K[]]
     ): Promise<Pick<PresetFields, K>> => {
-      throw new Error("Method not implemented.");
+      presetUtils.validatePresetId(id);
+      const uniqueKeys = presetUtils.validateReadKeys(keys);
+      const plan = presetUtils.planPresetRead(uniqueKeys, false);
+
+      const row = await this.selectPresets(plan)
+        .where("bp.preset_id", "=", id)
+        .executeTakeFirst();
+
+      if (!row) {
+        throw new Error(`Preset not found: ${id}`);
+      }
+
+      return presetUtils.decodePresetRow(row, uniqueKeys);
     },
 
     /**
      * Update preset fields
-     * TODO: Update preset record
      * Example usage:
      * await storage.preset.update("preset-id", { name: "Preset A" });
      */
     update: async (id: string, patch: PresetUpdate): Promise<void> => {
-      throw new Error("Method not implemented.");
+      presetUtils.validatePresetId(id);
+      const parsed = presetUtils.parseUpdatePatch(patch);
+      if (parsed.setEntries.length === 0 && parsed.clearedKeys.length === 0) {
+        return;
+      }
+
+      await this.db.transaction().execute(async (trx) => {
+        await lockStorageRevision(trx);
+
+        const existing = await trx
+          .selectFrom("system.bot_presets")
+          .select(["preset_id", "data"])
+          .where("preset_id", "=", id)
+          .forUpdate()
+          .executeTakeFirst();
+
+        if (!existing) {
+          throw new Error(`Preset not found: ${id}`);
+        }
+
+        const next = presetUtils.applyPresetPatch(existing.data, parsed);
+
+        await beginRevision(trx, "preset:update");
+
+        await trx
+          .updateTable("system.bot_presets")
+          .set({
+            ...next.columnUpdates,
+            data: next.serializedData,
+            content_hash: next.contentHash,
+            updated_at: sql`now()`,
+          })
+          .where("preset_id", "=", id)
+          .execute();
+      });
     },
 
     /**
      * Create new preset
-     * TODO: Insert preset record
      * Example usage:
      * const preset = await storage.preset.create("Preset A");
      */
     create: async (name: string): Promise<Preset> => {
-      throw new Error("Method not implemented.");
+      presetUtils.validateCreateName(name);
+
+      const id = randomUUID();
+      const record = presetUtils.buildInitialPresetRecord(name);
+
+      await this.db.transaction().execute(async (trx) => {
+        await lockStorageRevision(trx);
+
+        const maxRow = await trx
+          .selectFrom("system.bot_presets")
+          .select((eb) => eb.fn.max<number>("position").as("maxPosition"))
+          .executeTakeFirstOrThrow();
+        const nextPosition = (maxRow.maxPosition ?? -1) + 1;
+
+        await beginRevision(trx, "preset:create");
+
+        await trx
+          .insertInto("system.bot_presets")
+          .values({
+            preset_id: id,
+            position: nextPosition,
+            name: record.nameColumn,
+            image: record.imageColumn,
+            api_type: record.apiTypeColumn,
+            ai_model: record.aiModelColumn,
+            data: record.serializedData,
+            content_hash: record.contentHash,
+            updated_at: sql`now()`,
+          })
+          .execute();
+      });
+
+      return this.preset.ref(id);
     },
 
     /**
      * Delete preset
-     * TODO: Delete preset record
      * Example usage:
      * await storage.preset.delete("preset-id");
      */
     delete: async (id: string): Promise<void> => {
-      throw new Error("Method not implemented.");
+      presetUtils.validatePresetId(id);
+
+      await this.db.transaction().execute(async (trx) => {
+        await lockStorageRevision(trx);
+
+        const existing = await trx
+          .selectFrom("system.bot_presets")
+          .select("position")
+          .where("preset_id", "=", id)
+          .executeTakeFirst();
+
+        if (!existing) {
+          throw new Error(`Preset not found: ${id}`);
+        }
+
+        const maxRow = await trx
+          .selectFrom("system.bot_presets")
+          .select((eb) => eb.fn.max<number>("position").as("maxPosition"))
+          .executeTakeFirstOrThrow();
+        const maxPosition = maxRow.maxPosition ?? existing.position;
+
+        await beginRevision(trx, "preset:delete");
+
+        await trx
+          .deleteFrom("system.bot_presets")
+          .where("preset_id", "=", id)
+          .execute();
+
+        if (existing.position < maxPosition) {
+          const offset = maxPosition + 1;
+          await trx
+            .updateTable("system.bot_presets")
+            .set((eb) => ({
+              position: eb("position", "+", offset),
+            }))
+            .where("position", ">", existing.position)
+            .execute();
+
+          await trx
+            .updateTable("system.bot_presets")
+            .set((eb) => ({
+              position: eb("position", "-", offset + 1),
+            }))
+            .where("position", ">", existing.position + offset)
+            .execute();
+        }
+
+        const activeId = await presetUtils.readActivePresetId(trx);
+        if (activeId === id) {
+          await presetUtils.clearActivePresetId(trx);
+        }
+      });
     },
 
     /**
      * Count total presets
-     * TODO: Query total preset count
      * Example usage:
      * const count = await storage.preset.count();
      */
     count: async (): Promise<number> => {
-      throw new Error("Method not implemented.");
+      const result = await this.db
+        .selectFrom("system.bot_presets")
+        .select((eb) => eb.fn.countAll<string>().as("count"))
+        .executeTakeFirstOrThrow();
+      return Number(result.count);
     },
 
     /**
      * Ordered by position then ID; always includes identity and ordering
-     * TODO: Query paged preset list
      * Example usage:
      * const list = await storage.preset.list({ offset: 0, limit: 10 });
      */
@@ -1996,38 +2202,135 @@ export class PostgresStorage implements ISqlStorage {
     ): Promise<
       Array<Pick<PresetFields, K> & { id: string; position: number }>
     > => {
-      throw new Error("Method not implemented.");
+      const { offset, limit } = presetUtils.validateListPagination(options);
+      const uniqueKeys = presetUtils.validateListKeys(keys);
+      if (limit === 0) return [];
+
+      const plan = presetUtils.planPresetRead(uniqueKeys, true);
+      const rows = await this.selectPresets(plan)
+        .orderBy("bp.position", "asc")
+        .orderBy("bp.preset_id", "asc")
+        .offset(offset)
+        .limit(limit)
+        .execute();
+
+      return rows.map((row) =>
+        presetUtils.decodePresetListRow(row, uniqueKeys),
+      );
     },
 
     /**
      * Move preset to new position
-     * TODO: Reorder presets atomically
      * Example usage:
      * await storage.preset.move("preset-id", 0);
      */
     move: async (id: string, position: number): Promise<void> => {
-      throw new Error("Method not implemented.");
+      presetUtils.validatePresetId(id);
+      presetUtils.validateMovePosition(position);
+
+      await this.db.transaction().execute(async (trx) => {
+        await lockStorageRevision(trx);
+
+        const current = await trx
+          .selectFrom("system.bot_presets")
+          .select("position")
+          .where("preset_id", "=", id)
+          .executeTakeFirst();
+
+        if (!current) {
+          throw new Error(`Preset not found: ${id}`);
+        }
+
+        const maxRow = await trx
+          .selectFrom("system.bot_presets")
+          .select((eb) => eb.fn.max<number>("position").as("maxPosition"))
+          .executeTakeFirstOrThrow();
+        const maxPosition = maxRow.maxPosition ?? -1;
+
+        if (position > maxPosition) {
+          throw new PostgresPayloadError(
+            `Invalid position: must not exceed ${maxPosition}`,
+          );
+        }
+        if (position === current.position) {
+          return;
+        }
+
+        await beginRevision(trx, "preset:move");
+
+        const minAffected = Math.min(current.position, position);
+        const maxAffected = Math.max(current.position, position);
+        const offset = maxPosition + 1;
+        const shift = position < current.position ? 1 : -1;
+
+        await trx
+          .updateTable("system.bot_presets")
+          .set((eb) => ({
+            position: eb("position", "+", offset),
+          }))
+          .where("position", ">=", minAffected)
+          .where("position", "<=", maxAffected)
+          .execute();
+
+        await trx
+          .updateTable("system.bot_presets")
+          .set((eb) => ({
+            position: eb
+              .case()
+              .when("preset_id", "=", id)
+              .then(position)
+              .else(eb("position", "-", offset - shift))
+              .end(),
+          }))
+          .where("position", ">=", minAffected + offset)
+          .where("position", "<=", maxAffected + offset)
+          .execute();
+      });
     },
 
     active: {
       /**
        * Get active preset
-       * TODO: Query active preset ID
        * Example usage:
        * const active = await storage.preset.active.get();
        */
       get: async (): Promise<Preset | null> => {
-        throw new Error("Method not implemented.");
+        const activeId = await presetUtils.readActivePresetId(this.db);
+        if (activeId === null) return null;
+
+        const row = await this.db
+          .selectFrom("system.bot_presets")
+          .select("preset_id")
+          .where("preset_id", "=", activeId)
+          .executeTakeFirst();
+
+        return row ? this.preset.ref(row.preset_id) : null;
       },
 
       /**
        * Set active preset
-       * TODO: Persist active preset selection
        * Example usage:
        * await storage.preset.active.set("preset-id");
        */
       set: async (id: string): Promise<void> => {
-        throw new Error("Method not implemented.");
+        presetUtils.validatePresetId(id);
+
+        await this.db.transaction().execute(async (trx) => {
+          await lockStorageRevision(trx);
+
+          const existing = await trx
+            .selectFrom("system.bot_presets")
+            .select("preset_id")
+            .where("preset_id", "=", id)
+            .executeTakeFirst();
+
+          if (!existing) {
+            throw new Error(`Preset not found: ${id}`);
+          }
+
+          await beginRevision(trx, "preset:active");
+          await presetUtils.writeActivePresetId(trx, id);
+        });
       },
     },
   };
