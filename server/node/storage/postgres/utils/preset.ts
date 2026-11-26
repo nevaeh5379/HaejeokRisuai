@@ -246,17 +246,6 @@ export function validateCreateName(name: string): void {
 }
 
 /**
- * Validates a preset identifier string.
- * Example usage:
- * validatePresetId(id);
- */
-export function validatePresetId(id: string): void {
-  if (typeof id !== "string") {
-    throw new PostgresPayloadError("id must be a string");
-  }
-}
-
-/**
  * Validates non-negative integer pagination bounds for preset list queries.
  * Example usage:
  * const { offset, limit } = validateListPagination(options);

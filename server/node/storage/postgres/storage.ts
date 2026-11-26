@@ -1995,8 +1995,6 @@ export class PostgresStorage implements ISqlStorage {
      * const preset = await storage.preset.load("preset-id");
      */
     load: async (id: string): Promise<Preset> => {
-      presetUtils.validatePresetId(id);
-
       const row = await this.db
         .selectFrom("system.bot_presets")
         .select("preset_id")
@@ -2019,7 +2017,6 @@ export class PostgresStorage implements ISqlStorage {
       id: string,
       ...keys: [K, ...K[]]
     ): Promise<Pick<PresetFields, K>> => {
-      presetUtils.validatePresetId(id);
       const uniqueKeys = presetUtils.validateReadKeys(keys);
       const plan = presetUtils.planPresetRead(uniqueKeys, false);
 
@@ -2040,7 +2037,6 @@ export class PostgresStorage implements ISqlStorage {
      * await storage.preset.update("preset-id", { name: "Preset A" });
      */
     update: async (id: string, patch: PresetUpdate): Promise<void> => {
-      presetUtils.validatePresetId(id);
       const parsed = presetUtils.parseUpdatePatch(patch);
       if (parsed.setEntries.length === 0 && parsed.clearedKeys.length === 0) {
         return;
@@ -2124,8 +2120,6 @@ export class PostgresStorage implements ISqlStorage {
      * await storage.preset.delete("preset-id");
      */
     delete: async (id: string): Promise<void> => {
-      presetUtils.validatePresetId(id);
-
       await this.db.transaction().execute(async (trx) => {
         await lockStorageRevision(trx);
 
@@ -2225,7 +2219,6 @@ export class PostgresStorage implements ISqlStorage {
      * await storage.preset.move("preset-id", 0);
      */
     move: async (id: string, position: number): Promise<void> => {
-      presetUtils.validatePresetId(id);
       presetUtils.validateMovePosition(position);
 
       await this.db.transaction().execute(async (trx) => {
@@ -2313,8 +2306,6 @@ export class PostgresStorage implements ISqlStorage {
        * await storage.preset.active.set("preset-id");
        */
       set: async (id: string): Promise<void> => {
-        presetUtils.validatePresetId(id);
-
         await this.db.transaction().execute(async (trx) => {
           await lockStorageRevision(trx);
 
