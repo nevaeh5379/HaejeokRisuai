@@ -1067,7 +1067,9 @@ test("passes Lua axLLM schema and maxTokens to the request", async () => {
       lowLevelAccess: true,
     },
   );
-  const [request] = requestChatDataMock.mock.calls[0];
+  const [request] = requestChatDataMock.mock.calls[0] as unknown as [
+    { schema: string },
+  ];
   expect(request).toMatchObject({ maxTokens: 4096, extractJson: "" });
   expect(JSON.parse(request.schema)).toEqual({
     type: "object",
