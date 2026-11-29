@@ -7,6 +7,7 @@
     PencilIcon,
     HardDriveUploadIcon,
     MenuIcon,
+    WandSparklesIcon,
     TrashIcon,
     SplitIcon,
     FolderPlusIcon,
@@ -410,14 +411,18 @@
         break;
       }
       case 4: {
-        try {
-          const { renameChatWithAI } = await import("src/ts/process/chatTitle");
-          await renameChatWithAI(target);
-        } catch (error) {
-          alertError(error instanceof Error ? error : String(error));
-        }
+        await renameWithAI(target);
         break;
       }
+    }
+  };
+
+  const renameWithAI = async (target: { characterId: string; chatId: string }) => {
+    try {
+      const { renameChatWithAI } = await import("src/ts/process/chatTitle");
+      await renameChatWithAI(target);
+    } catch (error) {
+      alertError(error instanceof Error ? error : String(error));
     }
   };
 
@@ -495,6 +500,10 @@
     {/if}
     <div class="rs-sidechat-actions grow flex justify-end">
       {@render actionButton(() => handleChatMenu(chat, chatIdx), MenuIcon)}
+      {@render actionButton((e) => {
+        e.stopPropagation();
+        void renameWithAI({ characterId: chara.chaId, chatId: chat.id });
+      }, WandSparklesIcon)}
       {@render actionButton(toggleEditMode, PencilIcon)}
       {@render actionButton((e) => handleExportChat(e, chatIdx), DownloadIcon)}
       {@render actionButton(
