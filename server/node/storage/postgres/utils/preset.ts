@@ -281,19 +281,19 @@ export function validateMovePosition(position: number): void {
  * Example usage:
  * const unique = validateReadKeys(keys);
  */
-export function validateReadKeys<K extends keyof PresetFields>(
-  keys: readonly K[],
-): K[] {
-  if (keys.length === 0) {
-    throw new PostgresPayloadError("At least one preset field is required");
-  }
-  for (const key of keys) {
-    if (!PRESET_FIELD_KEY_SET.has(String(key))) {
-      throw new PostgresPayloadError(`Unknown preset field: ${String(key)}`);
-    }
-  }
-  return [...new Set(keys)];
-}
+// export function validateReadKeys<K extends keyof PresetFields>(
+//   keys: readonly K[],
+// ): K[] {
+//   if (keys.length === 0) {
+//     throw new PostgresPayloadError("At least one preset field is required");
+//   }
+//   for (const key of keys) {
+//     if (!PRESET_FIELD_KEY_SET.has(String(key))) {
+//       throw new PostgresPayloadError(`Unknown preset field: ${String(key)}`);
+//     }
+//   }
+//   return [...new Set(keys)];
+// }
 
 /**
  * Validates and deduplicates requested keys for preset.list.

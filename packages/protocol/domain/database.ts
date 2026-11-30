@@ -843,18 +843,21 @@ interface ComfyConfig {
   timeout: number;
 }
 
-export type FormatingOrderItem =
-  | "main"
-  | "jailbreak"
-  | "chats"
-  | "lorebook"
-  | "globalNote"
-  | "authorNote"
-  | "lastChat"
-  | "description"
-  | "postEverything"
-  | "personaPrompt";
 
+export const FormatingOrderItemKeys = [
+  "main",
+  "jailbreak",
+  "chats",
+  "lorebook",
+  "globalNote",
+  "authorNote",
+  "lastChat",
+  "description",
+  "postEverything",
+  "personaPrompt",
+] as const;
+
+export type FormatingOrderItem = (typeof FormatingOrderItemKeys)[number];
 export type ChatBranchReason = "manual" | "reroll";
 
 /** @deprecated Legacy session-level branch metadata kept for compatibility. */

@@ -4,12 +4,12 @@ import {
   GOOGLE_SAFETY_THRESHOLDS,
 } from "../../chat-core/googleProvider.ts";
 import rfdc from "rfdc";
-import type {
-  FormatingOrderItem,
-  customscript,
-  SeparateParameters,
-  ProviderModelOverride,
-  DynamicOutput,
+import {
+  type FormatingOrderItem,
+  type customscript,
+  type SeparateParameters,
+  type ProviderModelOverride,
+  type DynamicOutput, FormatingOrderItemKeys,
 } from "./database.ts";
 import type { OobaChatCompletionRequestParams } from "./ooba.ts";
 import type { PromptItem } from "./promptTypes.ts";
@@ -164,17 +164,7 @@ export const presetSchema = v.object({
     v.fallback(
       v.array(v.custom<FormatingOrderItem>(() => true)),
       () =>
-        [
-          "main",
-          "description",
-          "personaPrompt",
-          "chats",
-          "lastChat",
-          "jailbreak",
-          "lorebook",
-          "globalNote",
-          "authorNote",
-        ] as FormatingOrderItem[],
+          FormatingOrderItemKeys
     ),
   ),
   aiModel: retain(defaultString("gemini-3-flash-preview")),

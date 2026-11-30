@@ -2017,8 +2017,11 @@ export class PostgresStorage implements ISqlStorage {
       id: string,
       ...keys: [K, ...K[]]
     ): Promise<Pick<PresetFields, K>> => {
-      const uniqueKeys = presetUtils.validateReadKeys(keys);
-      const plan = presetUtils.planPresetRead(uniqueKeys, false);
+      // const uniqueKeys = presetUtils.validateReadKeys(keys);
+      if (keys.length === 0) {
+        throw new PostgresPayloadError("At least one preset field is required");
+      }
+      const plan = presetUtils.planPresetRead(keys, false);
 
       const row = await this.selectPresets(plan)
         .where("bp.preset_id", "=", id)
@@ -2028,7 +2031,7 @@ export class PostgresStorage implements ISqlStorage {
         throw new Error(`Preset not found: ${id}`);
       }
 
-      return presetUtils.decodePresetRow(row, uniqueKeys);
+      return presetUtils.decodePresetRow(row, keys);
     },
 
     /**
