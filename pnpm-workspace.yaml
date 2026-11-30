@@ -1,7 +1,7 @@
 sideEffectsCache: false
 
 packages:
-  - server/node
+  - backend/runtimes/node
 
 overrides:
   "@huggingface/transformers>onnxruntime-node": "-"

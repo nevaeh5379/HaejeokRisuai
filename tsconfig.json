@@ -14,13 +14,16 @@
 
     /* Module Resolution */
     "paths": {
-      "src/*": ["./src/*"],
-      "@risuai/chat-core/*": ["./packages/chat-core/*"],
-      "@risuai/protocol/*": ["./packages/protocol/*"],
-      "@risuai/backup-core/*": ["./packages/backup-core/src/*"],
-      "@risuai/storage-core/*": ["./packages/storage-core/src/*"],
-      "@risuai/storage-remote/*": ["./packages/storage-remote/src/*"],
-      "@risuai/storage-sqlite/*": ["./packages/storage-sqlite/src/*"]
+      "src/*": ["./frontend/*"],
+      "frontend/*": ["./frontend/*"],
+      "@risuai/chat-core/*": ["./shared/chat/*"],
+      "@risuai/protocol/*": ["./shared/protocol/*"],
+      "@risuai/backup-core/*": ["./shared/backup/src/*"],
+      "@risuai/storage-core/*": ["./shared/storage/src/*"],
+      "@risuai/storage-remote/*": ["./frontend/api/remote/src/*"],
+      "@risuai/shared/*": ["./shared/*"],
+      "@risuai/drivers/*": ["./drivers/*"],
+      "@risuai/backend/*": ["./backend/*"]
     },
     "resolveJsonModule": true,
     "esModuleInterop": true,
@@ -39,14 +42,14 @@
     "sourceMap": true
   },
   "include": [
-    "src/**/*.ts",
-    "src/**/*.js",
-    "src/**/*.svelte",
+    "frontend/**/*.ts",
+    "frontend/**/*.js",
+    "frontend/**/*.svelte",
     "public/sw.js",
     "e2e/**/*.ts",
     "playwright.config.ts",
     "tooling/**/*.ts"
   ],
-  "exclude": ["src/**/web/*.ts"],
+  "exclude": ["frontend/**/web/*.ts"],
   "references": [{ "path": "./tsconfig.node.json" }]
 }

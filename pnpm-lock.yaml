@@ -621,7 +621,7 @@ importers:
         specifier: 10.1.0
         version: 10.1.0(@noble/hashes@2.4.0)(supports-color@7.2.0)(yauzl@3.4.0)
 
-  server/node:
+  backend/runtimes/node:
     dependencies:
       '@aws-crypto/sha256-js':
         specifier: ^5.2.0

@@ -1,0 +1,1065 @@
+import type { ChatFields } from "./chat.ts";
+import type { character } from "./legacy/character.ts";
+import type { PresetSettings } from "./presetSchema.ts";
+import type { PluginMetadata } from "./pluginTypes.ts";
+import type { triggerscript as triggerscriptMain } from "./triggers.ts";
+import type { NAISettings } from "./naiSettings.ts";
+import type { ColorScheme } from "./colorScheme.ts";
+import type { PromptItem, PromptSettings } from "./promptTypes.ts";
+import type { OobaChatCompletionRequestParams } from "./ooba.ts";
+import type { HypaV3Settings, HypaV3Preset } from "./hypav3Preset.ts";
+import type { TranslatorPreset } from "./translatorPresets.ts";
+import type { ModuleRequestRule } from "./moduleRequestRules.ts";
+import type { OnnxModelFiles } from "./onnxModelFiles.ts";
+import type {
+  RisuModule,
+  ModuleFolder,
+  ModuleSandboxGroup,
+} from "./modules.ts";
+export type { RisuModule, ModuleFolder, ModuleSandboxGroup };
+import type { LLMFlagValue as LLMFlags } from "../modelFlags.ts";
+import type { LLMFormatValue as LLMFormat } from "../modelFormat.ts";
+import type { LLMTokenizerValue as LLMTokenizer } from "../modelTokenizer.ts";
+import type { HypaModel } from "./hypaModel.ts";
+import type { Hotkey } from "./hotkeys.ts";
+import type { OpenAIChat } from "../../chat/types.ts";
+import type { Loadout } from "./loadout.ts";
+import type {
+  Illustration,
+  IllustrationOverrides,
+  IllustrationSettings,
+} from "../src/illustration.ts";
+import type { ImageProviderId } from "../src/imageGeneration.ts";
+
+export type StreamingDisplayOptimizationMode = "off" | "balanced" | "strong";
+
+export type GenerationStatsPosition =
+  "bottom-right" | "bottom-left" | "top-right" | "top-left" | "off";
+
+export type ChatEdgeFadeCurve = "cosine" | "linear" | "ease-out" | "buffered";
+
+export interface ProviderModelOverride {
+  ollamaModel?: string;
+  ollamaModelName?: string;
+  ollamaCloudModel?: string;
+  ollamaCloudModelName?: string;
+  openrouterRequestModel?: string;
+  customProxyRequestModel?: string;
+  nanogptRequestModel?: string;
+  nanogptRequestModelName?: string;
+  nanogptProvider?: string;
+  nanogptUseSubscriptionEndpoint?: boolean;
+}
+
+export interface DynamicOutput {
+  autoAdjustSchema: boolean;
+  dynamicMessages: boolean;
+  dynamicMemory: boolean;
+  dynamicResponseTiming: boolean;
+  dynamicOutputPrompt: boolean;
+  showTypingEffect: boolean;
+  dynamicRequest: boolean;
+}
+
+export interface RisuPersona {
+  personaPrompt: string;
+  name: string;
+  icon: string;
+  largePortrait?: boolean;
+  id?: string;
+  note?: string;
+  embeddedModule?: RisuModule;
+}
+
+export interface DatabaseSettings extends PresetSettings {
+  useChatIllustrations: boolean;
+  illustration?: IllustrationSettings;
+  openAIKey: string;
+  askRemoval: boolean;
+  jailbreakToggle: boolean;
+  loreBookDepth: number;
+  loreBookToken: number;
+  cipherChat: boolean;
+  loreBook: {
+    name: string;
+    data: loreBook[];
+  }[];
+  loreBookPage: number;
+  supaMemoryPrompt: string;
+  additionalPrompt: string;
+  descriptionPrefix: string;
+  language: string;
+  translator: string;
+  plugins: Array<Omit<PluginMetadata, "id" | "position"> & { script: string }>;
+  zoomsize: number;
+  customBackground: string;
+  autoTranslate: boolean;
+  fullScreen: boolean;
+  playMessage: boolean;
+  iconsize: number;
+  theme: string;
+  uiTheme?: "default" | "windows" | "android";
+  autoHideAndroidNavigationBar: boolean;
+  autoHideAndroidNavigationBarInSidebar: boolean;
+  linuxWindowDecoration: "ssd" | "csd";
+  linuxCsdSidebarOpacity: number;
+  macosSidebarTransparency: boolean;
+  macosNativeSidebarBlur: boolean;
+  macosSidebarOpacity: number;
+  androidWidgetBotCount?: number;
+  emotionPrompt: string;
+  formatversion: number;
+  waifuWidth: number;
+  waifuWidth2: number;
+  sdProvider: ImageProviderId | "";
+  webUiUrl: string;
+  sdSteps: number;
+  sdCFG: number;
+  sdConfig: sdConfig;
+  NAIImgUrl: string;
+  NAIApiKey: string;
+  NAIImgModel: string;
+  NAII2I: boolean;
+  NAIREF: boolean;
+  NAIImgConfig: NAIImgConfig;
+  ttsAutoSpeech?: boolean;
+  swipe: boolean;
+  instantRemove: boolean;
+  textTheme: string;
+  customTextTheme: {
+    FontColorStandard: string;
+    FontColorBold: string;
+    FontColorItalic: string;
+    FontColorItalicBold: string;
+    FontColorQuote1: string;
+    FontColorQuote2: string;
+  };
+  autoColorAdapt?: boolean;
+  colorAdaptEngine?: "oklch" | "colord" | "leonardo" | "darkreader";
+  requestRetrys: number;
+  emotionPrompt2: string;
+  useSayNothing: boolean;
+  didFirstSetup: boolean;
+  showUnrecommended: boolean;
+  elevenLabKey: string;
+  voicevoxUrl: string;
+  useExperimental: boolean;
+  showMemoryLimit: boolean;
+  roundIcons: boolean;
+  useStreaming: boolean;
+  supaMemoryKey: string;
+  hypaMemoryKey: string;
+  voyageApiKey: string;
+  supaModelType: string;
+  textScreenColor?: string;
+  textBorder?: boolean;
+  textScreenRounded?: boolean;
+  textScreenBorder?: string;
+  characterOrder: (string | folder)[];
+  moduleOrder?: string[];
+  hordeConfig: hordeConfig;
+  novelai: {
+    token: string;
+    model: string;
+  };
+  globalscript: customscript[];
+  sendWithEnter: boolean;
+  fixedChatTextarea: boolean;
+  clickToEdit: boolean;
+  enableBlockPartialEdit: boolean;
+  enableDragPartialEdit: boolean;
+  useAutoSuggestions: boolean;
+  claudeAPIKey: string;
+  useChatCopy: boolean;
+  novellistAPI: string;
+  useAutoTranslateInput: boolean;
+  imageCompression: boolean;
+  account?: {
+    token: string;
+    id: string;
+    data: {
+      refresh_token?: string;
+      access_token?: string;
+      expires_in?: number;
+    };
+    useSync?: boolean;
+    kei?: boolean;
+  };
+  classicMaxWidth: boolean;
+  useChatSticker: boolean;
+  useAdditionalAssetsPreview: boolean;
+  usePlainFetch: boolean;
+  hypaMemory: boolean;
+  hypav2: boolean;
+  memoryAlgorithmType: string;
+  openrouterKey: string;
+  openrouterMiddleOut: boolean;
+  nanogptKey: string;
+  nanogptRequestModel: string;
+  nanogptRequestModelName: string;
+  nanogptProvider: string;
+  nanogptSubRequestModel: string;
+  nanogptSubRequestModelName: string;
+  nanogptSubProvider: string;
+  nanogptSubscriptionState: string;
+  nanogptUseSubscriptionEndpoint: boolean;
+  nanogptSubUseSubscriptionEndpoint: boolean;
+  openrouterFallback: boolean;
+  personaNote: boolean;
+  assetWidth: number;
+  chatLimitSize: number;
+  animationSpeed: number;
+  botSettingAtStart: false;
+  hideRealm: boolean;
+  colorScheme: ColorScheme;
+  colorSchemeName: string;
+  customColorScheme: ColorScheme;
+  forceProxyAsOpenAI?: boolean;
+  hypaModel: HypaModel;
+  saveTime?: number;
+  mancerHeader: string;
+  emotionProcesser: "submodel" | "embedding";
+  showMenuChatList?: boolean;
+  translatorType: "google" | "deepl" | "none" | "llm" | "deeplX" | "bergamot";
+  translatorInputLanguage?: string;
+  htmlTranslation?: boolean;
+  deeplOptions: {
+    key: string;
+    freeApi: boolean;
+  };
+  deeplXOptions: {
+    url: string;
+    token: string;
+  };
+  autofillRequestUrl: boolean;
+  generationSeed: number;
+  newOAIHandle: boolean;
+  gptVisionQuality: string;
+  reverseProxyOobaMode: boolean;
+  huggingfaceKey: string;
+  fishSpeechKey: string;
+  allowAllExtentionFiles?: boolean;
+  translatorPrompt: string;
+  translatorMaxResponse: number;
+  translatorPresets: TranslatorPreset[];
+  translatorPresetId: number;
+  google: {
+    accessToken: string;
+    projectId: string;
+  };
+  mistralKey?: string;
+  chainOfThought?: boolean;
+  genTime: number;
+  keiServerURL: string;
+  claudeAws: boolean;
+  lastPatchNoteCheckVersion?: string;
+  removePunctuationHypa?: boolean;
+  memoryLimitThickness?: number;
+  sideMenuRerollButton?: boolean;
+  requestInfoInsideChat?: boolean;
+  additionalParams: [string, string][];
+  applyAdditionalParamsToAll: boolean;
+  heightMode: string;
+  noWaitForTranslate: boolean;
+  antiClaudeOverload: boolean;
+  maxSupaChunkSize: number;
+  ollamaURL: string;
+  ollamaModel: string;
+  ollamaModelSource: "local" | "cloud";
+  ollamaInputMode: "list" | "manual";
+  ollamaRequestFormat: LLMFormat;
+  ollamaApiKey: string;
+  ollamaModelName: string;
+  ollamaSubModel: string;
+  ollamaSubModelName: string;
+  ollamaCloudModel: string;
+  ollamaCloudModelName: string;
+  ollamaCloudSubModel: string;
+  ollamaCloudSubModelName: string;
+  ollamaThinkingMode: "auto" | "off" | "on" | "low" | "medium" | "high";
+  autoContinueChat: boolean;
+  autoContinueMinTokens: number;
+  removeIncompleteResponse: boolean;
+  customTokenizer: string;
+  hanuraiTokens: number;
+  hanuraiSplit: boolean;
+  hanuraiEnable: boolean;
+  textAreaSize: number;
+  sideBarSize: number;
+  textAreaTextSize: number;
+  combineTranslation: boolean;
+  dynamicAssets: boolean;
+  dynamicAssetsEditDisplay: boolean;
+  globalChatVariables: { [key: string]: string };
+  hypaAllocatedTokens: number;
+  hypaChunkSize: number;
+  cohereAPIKey: string;
+  goCharacterOnImport: boolean;
+  dallEQuality: string;
+  font: string;
+  customFont: string;
+  lineHeight: number;
+  stabilityModel: string;
+  stabilityKey: string;
+  stabllityStyle: string;
+  legacyTranslation: boolean;
+  comfyConfig: ComfyConfig;
+  comfyUiUrl: string;
+  useLegacyGUI: boolean;
+  claudeCachingExperimental: boolean;
+  hideApiKey: boolean;
+  unformatQuotes: boolean;
+  enableDevTools: boolean;
+  falToken: string;
+  falModel: string;
+  falLora: string;
+  falLoraName: string;
+  falLoraScale: number;
+  customCSS: string;
+  betaMobileGUI: boolean;
+  statics: {
+    messages: number;
+    imports: number;
+  };
+  customQuotes: boolean;
+  customQuotesData?: [string, string, string, string];
+  customGUI: string;
+  guiHTML: string;
+  OAIPrediction: string;
+  vertexPrivateKey: string;
+  vertexClientEmail: string;
+  vertexAccessToken: string;
+  vertexAccessTokenExpires: number;
+  vertexRegion: string;
+  translateBeforeHTMLFormatting: boolean;
+  autoTranslateCachedOnly: boolean;
+  lightningRealmImport: boolean;
+  notification: boolean;
+  googleClaudeTokenizing: boolean;
+  presetChain: string;
+  legacyMediaFindings?: boolean;
+  geminiStream?: boolean;
+  assetMaxDifference: number;
+  auxModelUnderModelSettings: boolean;
+  menuSideBar: boolean;
+  pluginV2: Array<Omit<PluginMetadata, "id" | "position"> & { script: string }>;
+  showSavingIcon: boolean;
+  showChatTabs: boolean;
+  chatEdgeFade?: boolean;
+  chatEdgeFadeSize?: number;
+  chatEdgeFadeCurve?: ChatEdgeFadeCurve;
+  chatEdgeFadeFromBottom?: boolean;
+  fixedChatTextareaBottomCover?: boolean;
+  banCharacterset: string[];
+  showPromptComparison: boolean;
+  hypaV3: boolean;
+  hypaV3Settings: HypaV3Settings; // legacy
+  hypaV3Presets: HypaV3Preset[];
+  hypaV3PresetId: number;
+  realmDirectOpen: boolean;
+  blockedRealmCreators: BlockedRealmCreator[];
+  upstreamSaveKV?: Record<string, unknown>;
+  OaiCompAPIKeys: { [key: string]: string };
+  inlayErrorResponse: boolean;
+  bulkEnabling: boolean;
+  showTranslationLoading: boolean;
+  showDeprecatedTriggerV1: boolean;
+  showDeprecatedTriggerV2: boolean;
+  returnCSSError: boolean;
+  checkCorruption?: boolean;
+  toggleConfirmRecommendedPreset?: boolean;
+  useExperimentalGoogleTranslator: boolean;
+  antiServerOverloads: boolean;
+  hypaCustomSettings: {
+    url: string;
+    key: string;
+    model: string;
+  };
+  localActivationInGlobalLorebook: boolean;
+  showFolderName: boolean;
+  automaticCachePoint: boolean;
+  coldstorage: boolean;
+  claudeRetrivalCaching: boolean;
+  playMessageOnTranslateEnd: boolean;
+  doNotChangeSeperateModels: boolean;
+  hotkeys: Hotkey[];
+  doNotChangeFallbackModels: boolean;
+  customModels: {
+    id: string;
+    internalId: string;
+    url: string;
+    format: LLMFormat;
+    tokenizer: LLMTokenizer;
+    key: string;
+    name: string;
+    params: string;
+    flags: LLMFlags[];
+  }[];
+  igpPrompt: string;
+  useTokenizerCaching: boolean;
+  showMenuHypaMemoryModal: boolean;
+  authRefreshes: {
+    url: string;
+    tokenUrl: string;
+    refreshToken: string;
+    clientId: string;
+    clientSecret: string;
+  }[];
+  promptInfoInsideChat: boolean;
+  promptTextInfoInsideChat: boolean;
+  openAIFlexProcessing: boolean;
+  claudeBatching: boolean;
+  claude1HourCaching: boolean;
+  rememberToolUsage: boolean;
+  simplifiedToolUse: boolean;
+  requestLocation: string;
+  newImageHandlingBeta?: boolean;
+  enableModuleSubModel?: boolean;
+  showFirstMessagePages: boolean;
+  streamGeminiThoughts: boolean;
+  hubServerType?: string;
+  pluginCustomStorage: { [key: string]: any };
+  ImagenModel: string;
+  ImagenImageSize: string;
+  ImagenAspectRatio: string;
+  ImagenPersonGeneration: string;
+  enableScrollToActiveChar: boolean;
+  openaiCompatImage: {
+    url: string;
+    key: string;
+    model: string;
+    size: string;
+    quality: string;
+  };
+  wavespeedImage: {
+    key: string;
+    model: string;
+    loras: Array<{ path: string; scale: number }>;
+    reference_mode: string;
+    reference_image: string;
+    reference_base64image: string;
+  };
+  settingsCloseButtonSize: number;
+  promptDiffPrefs: PromptDiffPrefs;
+  enableBookmark?: boolean;
+  hideAllImages?: boolean;
+  lowSpecMode?: boolean;
+  waitingMinigame?: boolean;
+  useLiquidLoadingSpinner?: boolean;
+  preloadRecentSessionThumbnails?: boolean;
+  assetCacheEntries?: number;
+  assetCacheSizeMB?: number;
+  thumbnailCacheEntries?: number;
+  thumbnailCacheSizeMB?: number;
+  characterImageCacheEntries?: number;
+  fullResolutionImageCacheEntries?: number;
+  chatParserCacheEntries?: number;
+  blurHiddenCharacters?: boolean;
+  characterFavorites?: string[];
+  characterHidden?: string[];
+  autoScrollToNewMessage?: boolean;
+  alwaysScrollToNewMessage?: boolean;
+  newMessageButtonStyle?: string;
+  generationStatsPosition?: GenerationStatsPosition;
+  chatLoadInitialPages?: number;
+  chatLoadAdditionalPages?: number;
+  streamingDisplayOptimizationMode?: StreamingDisplayOptimizationMode;
+  pluginDevelopMode?: boolean;
+  echoMessage?: string;
+  echoDelay?: number;
+  createFolderOnBranch?: boolean;
+  hamburgerButtonBottom?: boolean;
+  enableRemoteSaving?: boolean;
+  blockquoteStyling?: boolean;
+  dynamicModelRegistry?: boolean;
+  enableRisuaiProTools?: boolean;
+  epEnabled?: boolean;
+  seperateParametersByModel?: boolean;
+  disableSeperateParameterChangeOnPresetChange?: boolean;
+  saveSignatures?: boolean;
+  keepSessionAlive: "off" | "pip" | "sound";
+  longPressToPopupEditor?: boolean;
+  loadouts: Loadout[];
+  loadoutApplyOptions: {
+    modules: boolean;
+    globalVariables: boolean;
+    preset: boolean;
+    persona: boolean;
+  };
+  disableAprilFools?: boolean;
+  customSidebarItems: CustomSideBarItem[];
+  lastLoadedLoadoutName: string;
+  moveInsteadOfCopyOnCMPConvert?: boolean;
+  skipSavingAssetsOnWebSync?: boolean;
+  localBackupDatabasePageRecords?: number;
+  localBackupFragmentRecords?: number;
+  localBackupWriterBufferKiB?: number;
+  localBackupProgressUpdateMs?: number;
+  resizeTextarea?: boolean;
+}
+
+/** CharacterStore-owned aggregate data. */
+export interface CharacterStoreData {
+  characters: (character | groupChat)[];
+}
+
+/** Legacy persona mirrors synthesized only at compatibility boundaries. */
+export interface LegacyPersonaMirrorData {
+  username: string;
+  userIcon: string;
+  userNote: string;
+  personaPrompt: string;
+}
+
+/** PersonaStore-owned data. */
+export interface PersonaStoreData {
+  selectedPersona: number;
+  personas: RisuPersona[];
+}
+
+/** ModuleStore-owned data. */
+export interface ModuleStoreData {
+  modules: RisuModule[];
+  enabledModules: string[];
+  moduleFolders: ModuleFolder[];
+  moduleOrder?: string[];
+  moduleSandboxGroups: ModuleSandboxGroup[];
+}
+
+/** PresetStore-owned selection metadata. */
+export interface PresetStoreData {
+  activeBotPresetId?: string;
+}
+
+export type LegacyPersonaMirrorKey = keyof LegacyPersonaMirrorData;
+
+/** Fields owned by dedicated domain stores rather than SettingsStore. */
+export type DomainStoreSettingKey =
+  | "globalAuthorNotes"
+  | "globalAuthorNoteSettings"
+  | keyof PersonaStoreData
+  | keyof ModuleStoreData
+  | keyof PresetStoreData
+  | LegacyPersonaMirrorKey;
+
+export interface CustomSideBarItem {
+  id: string;
+  type: "model" | "databaseKey" | "loadout" | "persona" | "preset" | "setting";
+  subType: string;
+  label: string;
+}
+
+export interface SeparateParameters {
+  temperature?: number;
+  top_k?: number;
+  repetition_penalty?: number;
+  min_p?: number;
+  top_a?: number;
+  top_p?: number;
+  frequency_penalty?: number;
+  presence_penalty?: number;
+  reasoning_effort?: number;
+  thinking_tokens?: number;
+  thinking_type?: "off" | "budget" | "adaptive";
+  deepseek_thinking_type?: "off" | "enabled";
+  adaptive_thinking_effort?: "low" | "medium" | "high" | "xhigh" | "max";
+  deepseek_reasoning_effort?: "high" | "max";
+  outputImageModal?: boolean;
+  verbosity?: number;
+}
+
+type OutputModal = "image" | "audio" | "video";
+
+export interface customscript {
+  comment: string;
+  in: string;
+  out: string;
+  type: string;
+  flag?: string;
+  ableFlag?: boolean;
+}
+
+export type triggerscript = triggerscriptMain;
+
+export interface loreBook {
+  key: string;
+  secondkey: string;
+  insertorder: number;
+  comment: string;
+  content: string;
+  mode: "multiple" | "constant" | "normal" | "child" | "folder";
+  alwaysActive: boolean;
+  selective: boolean;
+  extentions?: {
+    risu_case_sensitive: boolean;
+  };
+  activationPercent?: number;
+  loreCache?: {
+    key: string;
+    data: string[];
+  };
+  useRegex?: boolean;
+  bookVersion?: number;
+  id?: string;
+  folder?: string;
+}
+
+export interface loreSettings {
+  tokenBudget: number;
+  scanDepth: number;
+  recursiveScanning: boolean;
+  fullWordMatching?: boolean;
+}
+
+/** Raw `character_book.extensions` object of a character card, kept as-is.
+ *  Other apps store arbitrary metadata there, so unknown keys must survive
+ *  import/export; only Risu's own keys are typed. */
+export interface charBookExtensions {
+  /** Mirror of loreSettings.fullWordMatching, written on export / read on import. */
+  risu_fullWordMatching?: boolean;
+  [key: string]: unknown;
+}
+
+/** Raw `extensions` object of a character card, plus Risu's own character-level keys.
+ *  Other apps store arbitrary metadata there, so unknown keys must survive
+ *  import/export; only Risu's own keys are typed. */
+export interface charExtensions {
+  /** Module conversion - auxiliary model id (interchangeability.ts). */
+  moduleSubModel?: string;
+  /** Module conversion - auxiliary model routing rules (interchangeability.ts). */
+  moduleSubModelRequestRules?: ModuleRequestRule[];
+  /** Marks a module converted to a character without a portrait (process/modules.ts). */
+  moduleNoneImage?: boolean;
+  /** Whitelisted PNG tEXt chunks kept with the portrait (characters.ts). */
+  pngExif?: Record<string, string>;
+  [key: string]: unknown;
+}
+
+export interface groupChat {
+  type: "group";
+  image?: string;
+  detailsLoaded?: boolean;
+  firstMessage: string;
+  chats: ChatState[];
+  chatFolders: ChatFolder[];
+  chatPage: number;
+  name: string;
+  viewScreen: "single" | "multiple" | "none" | "emp";
+  characters: string[];
+  characterTalks: number[];
+  characterActive: boolean[];
+  globalLore: loreBook[];
+  autoMode: boolean;
+  useCharacterLore: boolean;
+  emotionImages: [string, string][];
+  customscript: customscript[];
+  chaId: string;
+  alternateGreetings?: string[];
+  creatorNotes?: string;
+  removedQuotes?: boolean;
+  firstMsgIndex?: number;
+  loreSettings?: loreSettings;
+  supaMemory?: boolean;
+  ttsMode?: string;
+  suggestMessages?: string[];
+  orderByOrder?: boolean;
+  backgroundHTML?: string;
+  reloadKeys?: number;
+  backgroundCSS?: string;
+  oneAtTime?: boolean;
+  virtualscript?: string;
+  lorePlus?: boolean;
+  trashTime?: number;
+  nickname?: string;
+  defaultVariables?: string;
+  lowLevelAccess?: boolean;
+  hideChatIcon?: boolean;
+  lastInteraction?: number;
+
+  //lazy hack for typechecking
+  voicevoxConfig?: any;
+  ttsSpeech?: string;
+  naittsConfig?: any;
+  oaiVoice?: string;
+  oaiTTSConfig?: any;
+  hfTTS?: any;
+  vits?: OnnxModelFiles;
+  gptSoVitsConfig?: any;
+  fishSpeechConfig?: any;
+  ttsReadOnlyQuoted?: boolean;
+  exampleMessage?: string;
+  systemPrompt?: string;
+  replaceGlobalNote?: string;
+  additionalText?: string;
+  personality?: string;
+  scenario?: string;
+  translatorNote?: string;
+  additionalData?: any;
+  depth_prompt?: { depth: number; prompt: string };
+  additionalAssets?: [string, string, string][];
+  utilityBot?: boolean;
+  license?: string;
+  realmId: string;
+  prebuiltAssetCommand?: boolean;
+  prebuiltAssetStyle?: string;
+  prebuiltAssetExclude?: string[];
+  modules?: string[];
+  coldstorage?: string;
+  coldStoragedChats?: string[];
+}
+
+/** Portable preset document; metadata and legacy export-only credentials. */
+export type botPreset = Partial<PresetSettings> & {
+  name?: string;
+  image?: string;
+  openAIKey?: string;
+  forceReplaceUrl2?: string;
+};
+
+interface hordeConfig {
+  apiKey: string;
+  model: string;
+  softPrompt: string;
+}
+
+export interface folder {
+  name: string;
+  data: string[];
+  color: string;
+  id: string;
+  imgFile?: string;
+  img?: string;
+}
+
+interface sdConfig {
+  width: number;
+  height: number;
+  sampler_name: string;
+  script_name: string;
+  denoising_strength: number;
+  enable_hr: boolean;
+  hr_scale: number;
+  hr_upscaler: string;
+}
+
+export interface NAIImgConfig {
+  width: number;
+  height: number;
+  sampler: string;
+  noise_schedule: string;
+  steps: number;
+  scale: number;
+  cfg_rescale: number;
+  sm: boolean;
+  sm_dyn: boolean;
+  noise: number;
+  strength: number;
+  image: string;
+  base64image: string;
+  InfoExtracted: number;
+  //add 4
+  autoSmea: boolean;
+  use_coords: boolean;
+  legacy_uc: boolean;
+  v4_prompt: NAIImgConfigV4Prompt;
+  v4_negative_prompt: NAIImgConfigV4NegativePrompt;
+  //add vibe
+  reference_image_multiple?: string[];
+  reference_strength_multiple?: number[];
+  vibe_data?: NAIVibeData;
+  vibe_model_selection?: string;
+  //add variety+ and decrisp options
+  variety_plus: boolean;
+  decrisp: boolean;
+  //add character reference
+  reference_mode: string;
+  character_image: string;
+  character_base64image: string;
+  style_aware: boolean;
+}
+
+//add 4
+interface NAIImgConfigV4Prompt {
+  caption: NAIImgConfigV4Caption;
+  use_coords: boolean;
+  use_order: boolean;
+}
+//add 4
+interface NAIImgConfigV4NegativePrompt {
+  caption: NAIImgConfigV4Caption;
+  legacy_uc: boolean;
+}
+//add 4
+interface NAIImgConfigV4Caption {
+  base_caption: string;
+  char_captions: NAIImgConfigV4CharCaption[];
+}
+//add 4
+interface NAIImgConfigV4CharCaption {
+  char_caption: string;
+  centers: {
+    x: number;
+    y: number;
+  }[];
+}
+
+// NAI Vibe Data interfaces
+interface NAIVibeData {
+  identifier: string;
+  version: number;
+  type: string;
+  image: string;
+  id: string;
+  encodings: {
+    [key: string]: {
+      [key: string]: NAIVibeEncoding;
+    };
+  };
+  name: string;
+  thumbnail: string;
+  createdAt: number;
+  importInfo: {
+    model: string;
+    information_extracted: number;
+    strength: number;
+  };
+}
+
+interface NAIVibeEncoding {
+  encoding: string;
+  params: {
+    information_extracted: number;
+  };
+}
+
+interface ComfyConfig {
+  workflow: string;
+  workflows?: import("../src/imageGeneration.ts").ComfyWorkflow[];
+  selectedWorkflowId?: string;
+  posNodeID: string;
+  posInputName: string;
+  negNodeID: string;
+  negInputName: string;
+  timeout: number;
+}
+
+
+export const FormatingOrderItemKeys = [
+  "main",
+  "jailbreak",
+  "chats",
+  "lorebook",
+  "globalNote",
+  "authorNote",
+  "lastChat",
+  "description",
+  "postEverything",
+  "personaPrompt",
+] as const;
+
+export type FormatingOrderItem = (typeof FormatingOrderItemKeys)[number];
+export type ChatBranchReason = "manual" | "reroll";
+
+/** @deprecated Legacy session-level branch metadata kept for compatibility. */
+export interface ChatBranchInfo {
+  parentChatId: string;
+  branchMessageId?: string;
+  branchMessageIndex: number;
+  reason: ChatBranchReason;
+  createdAt: number;
+}
+
+/** @deprecated Legacy Haejeok branchState timeline retained only for import migration. */
+export interface ChatBranchTimeline {
+  id: string;
+  parentBranchId?: string;
+  branchMessageId?: string;
+  branchMessageIndex: number;
+  reason: "root" | ChatBranchReason;
+  createdAt: number;
+  /** Messages after ChatBranchState.baseMessageIndex for this timeline. */
+  messages: Message[];
+  /** Chat-scoped script variables captured with this branch. Null means intentionally empty. */
+  scriptstate?: { [key: string]: string | number | boolean } | null;
+  /** Locally overridden global variables captured with this branch. Null means intentionally empty. */
+  GLGlobalVariables?: { [key: string]: string } | null;
+  useLocallySetGlobalVariables?: boolean | null;
+}
+
+/** @deprecated Legacy Haejeok in-memory branch format retained only for import migration. */
+export interface ChatBranchState {
+  baseMessageIndex: number;
+  activeBranchId: string;
+  branches: ChatBranchTimeline[];
+}
+
+export interface BtwSessionConfig {
+  /** Prompt preset used only as a prompt source. Model/provider parameters stay on the main session. */
+  promptPresetId?: string;
+  /** Exact module set for this side session. */
+  moduleIds: string[];
+  /** Session-local values for prompt/module toggle variables (toggle_* keys). */
+  toggleValues: Record<string, string>;
+  jailbreakToggle: boolean;
+  /** Whether non-essential plugin chat hooks may observe the BTW response. */
+  pluginsEnabled: boolean;
+}
+
+export interface BtwSession {
+  id: string;
+  name: string;
+  createdAt: number;
+  updatedAt: number;
+  /** Number of main-chat messages visible when this BTW thread was created. */
+  baseMessageCount: number;
+  messages: Message[];
+  config: BtwSessionConfig;
+}
+
+/** Materialized application state during migration to stateless Chat handles.
+ * This includes fork-specific and UI fields and is not an upstream compatibility contract. */
+export interface ChatState extends Omit<
+  ChatFields,
+  "id" | "characterId" | "position"
+> {
+  id?: string;
+  message: Message[];
+  /** @deprecated Session-level branching, retained for migration only. */
+  branch?: ChatBranchInfo;
+  /** @deprecated Runtime branches live in persistent SQL graph tables. */
+  branchState?: ChatBranchState;
+  messagesLoaded?: boolean;
+  /** Absolute position of the first hydrated message. */
+  messageOffset?: number;
+  messageTotal?: number;
+  messagesFullyLoaded?: boolean;
+  preventMessageCompaction?: boolean;
+  detailsLoaded?: boolean;
+}
+
+export interface ChatFolder {
+  id: string;
+  name?: string;
+  color?: string;
+  folded: boolean;
+}
+
+export interface Message {
+  illustrations?: Illustration[];
+  role: "user" | "char";
+  data: string;
+  saying?: string;
+  chatId?: string;
+  time?: number;
+  generationInfo?: MessageGenerationInfo;
+  promptInfo?: MessagePresetInfo;
+  name?: string;
+  otherUser?: boolean;
+  disabled?: false | true | "allBefore";
+  isComment?: boolean;
+}
+
+export interface MessageGenerationInfo {
+  model?: string;
+  generationId?: string;
+  inputTokens?: number;
+  outputTokens?: number;
+  maxContext?: number;
+  stageTiming?: {
+    stage1?: number;
+    stage2?: number;
+    stage3?: number;
+    stage4?: number;
+  };
+}
+
+export interface MessagePresetInfo {
+  promptName?: string;
+  promptToggles?: { key: string; value: string }[];
+  promptText?: OpenAIChat[];
+}
+
+export interface PromptDiffPrefs {
+  diffStyle: "line" | "intraline";
+  formatStyle: "raw" | "card";
+  viewStyle: "unified" | "split";
+  isGrouped: boolean;
+  showOnlyChanges: boolean;
+  contextRadius: number;
+}
+
+export interface AINsettings {
+  top_p: number;
+  rep_pen: number;
+  top_a: number;
+  rep_pen_slope: number;
+  rep_pen_range: number;
+  typical_p: number;
+  badwords: string;
+  stoptokens: string;
+  top_k: number;
+}
+
+export interface OobaSettings {
+  max_new_tokens: number;
+  do_sample: boolean;
+  temperature: number;
+  top_p: number;
+  typical_p: number;
+  repetition_penalty: number;
+  encoder_repetition_penalty: number;
+  top_k: number;
+  min_length: number;
+  no_repeat_ngram_size: number;
+  num_beams: number;
+  penalty_alpha: number;
+  length_penalty: number;
+  early_stopping: boolean;
+  seed: number;
+  add_bos_token: boolean;
+  truncation_length: number;
+  ban_eos_token: boolean;
+  skip_special_tokens: boolean;
+  top_a: number;
+  tfs: number;
+  epsilon_cutoff: number;
+  eta_cutoff: number;
+  formating: {
+    header: string;
+    systemPrefix: string;
+    userPrefix: string;
+    assistantPrefix: string;
+    seperator: string;
+    useName: boolean;
+  };
+}
+
+export interface OnboardingOption {
+  label: string;
+  value: string;
+}
+
+export interface OnboardingQuestion {
+  id: string;
+  title: string;
+  description?: string;
+  type: "single" | "multiple" | "text";
+  varName: string;
+  required?: boolean;
+  options: OnboardingOption[];
+  placeholder?: string;
+}
+
+/** A creator-defined set of choices shown before a chat starts. Each answer is written to a chat variable. */
+export interface CharacterOnboarding {
+  enabled: boolean;
+  mode: "form" | "html";
+  title?: string;
+  description?: string;
+  questions: OnboardingQuestion[];
+  html?: string;
+  /** Also shows a floating button on the chat screen that opens the onboarding. */
+  floatingButton?: boolean;
+}
+
+export type BlockedRealmCreator = { id: string; name: string };

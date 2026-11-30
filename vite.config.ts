@@ -9,22 +9,23 @@ import { resolveBuildVersion } from "./tooling/build-version.mjs";
 import { checkServerStorageMutations } from "./tooling/check-server-storage-mutations.ts";
 import { nodePolyfills } from "vite-plugin-node-polyfills";
 import { resolveLegalConfigured } from "./tooling/legal-config.js";
-const localCommonJsPackages = ["chat-core", "protocol"] as const;
-const localCommonJsDependencies = localCommonJsPackages.flatMap((packageName) =>
-  readdirSync(resolve(process.cwd(), `packages/${packageName}`))
-    // Node-only test files must not enter browser dependency optimization.
-    .filter(
-      (file) =>
-        file.endsWith(".cjs") &&
-        !file.endsWith(".test.cjs") &&
-        !existsSync(
-          resolve(
-            process.cwd(),
-            `packages/${packageName}/${file.replace(/\.cjs$/, ".mjs")}`,
+const localCommonJsPackages = [
+  { alias: "chat-core", dir: "shared/chat" },
+  { alias: "protocol", dir: "shared/protocol" },
+] as const;
+const localCommonJsDependencies = localCommonJsPackages.flatMap(
+  ({ alias, dir }) =>
+    readdirSync(resolve(process.cwd(), dir))
+      // Node-only test files must not enter browser dependency optimization.
+      .filter(
+        (file) =>
+          file.endsWith(".cjs") &&
+          !file.endsWith(".test.cjs") &&
+          !existsSync(
+            resolve(process.cwd(), `${dir}/${file.replace(/\.cjs$/, ".mjs")}`),
           ),
-        ),
-    )
-    .map((file) => `@risuai/${packageName}/${file}`),
+      )
+      .map((file) => `@risuai/${alias}/${file}`),
 );
 
 // https://vitejs.dev/config/
@@ -366,25 +367,19 @@ export default defineConfig(({ command, mode }) => {
 
     resolve: {
       alias: {
-        src: "/src",
-        "@risuai/chat-core": resolve(process.cwd(), "packages/chat-core"),
-        "@risuai/protocol": resolve(process.cwd(), "packages/protocol"),
-        "@risuai/backup-core": resolve(
-          process.cwd(),
-          "packages/backup-core/src",
-        ),
-        "@risuai/storage-core": resolve(
-          process.cwd(),
-          "packages/storage-core/src",
-        ),
+        src: "/frontend",
+        frontend: "/frontend",
+        "@risuai/chat-core": resolve(process.cwd(), "shared/chat"),
+        "@risuai/protocol": resolve(process.cwd(), "shared/protocol"),
+        "@risuai/backup-core": resolve(process.cwd(), "shared/backup/src"),
+        "@risuai/storage-core": resolve(process.cwd(), "shared/storage/src"),
         "@risuai/storage-remote": resolve(
           process.cwd(),
-          "packages/storage-remote/src",
+          "frontend/api/remote/src",
         ),
-        "@risuai/storage-sqlite": resolve(
-          process.cwd(),
-          "packages/storage-sqlite/src",
-        ),
+        "@risuai/shared": resolve(process.cwd(), "shared"),
+        "@risuai/drivers": resolve(process.cwd(), "drivers"),
+        "@risuai/backend": resolve(process.cwd(), "backend"),
       },
     },
     worker: {
