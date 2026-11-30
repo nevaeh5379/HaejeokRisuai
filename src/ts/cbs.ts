@@ -759,22 +759,29 @@ export function registerCBS(arg: CBSRegisterArg) {
     name: "model",
     callback: (str, matcherArg, args, vars) => {
       const db = getPresetSettings();
+      // Custom models have generated ids, so return the name the user gave.
+      if (db.aiModel?.startsWith("xcustom:::")) {
+        return getModelInfo(db.aiModel).name;
+      }
       return db.aiModel;
     },
     alias: [],
     description:
-      'Returns the ID/name of the currently selected AI model (e.g., "gpt-4", "claude-3-opus").\n\nUsage:: {{model}}',
+      'Returns the ID/name of the currently selected AI model (e.g., "gpt-4", "claude-3-opus"). For custom models, returns the model name.\n\nUsage:: {{model}}',
   });
 
   registerFunction({
     name: "axmodel",
     callback: (str, matcherArg, args, vars) => {
       const db = getPresetSettings();
+      if (db.subModel?.startsWith("xcustom:::")) {
+        return getModelInfo(db.subModel).name;
+      }
       return db.subModel;
     },
     alias: [],
     description:
-      "Returns the currently selected sub/auxiliary model ID. Used for specialized tasks like embedding or secondary processing.\n\nUsage:: {{axmodel}}",
+      "Returns the currently selected sub/auxiliary model ID. Used for specialized tasks like embedding or secondary processing. For custom models, returns the model name.\n\nUsage:: {{axmodel}}",
   });
 
   registerFunction({
