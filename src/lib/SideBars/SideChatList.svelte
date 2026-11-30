@@ -499,7 +499,11 @@
       </span>
     {/if}
     <div class="rs-sidechat-actions grow flex justify-end">
-      {@render actionButton(() => handleChatMenu(chat, chatIdx), MenuIcon)}
+      {@render actionButton((e) => {
+        // Opening the menu must not also select the chat and reload the GUI.
+        e.stopPropagation();
+        void handleChatMenu(chat, chatIdx);
+      }, MenuIcon)}
       {@render actionButton((e) => {
         e.stopPropagation();
         void renameWithAI({ characterId: chara.chaId, chatId: chat.id });
