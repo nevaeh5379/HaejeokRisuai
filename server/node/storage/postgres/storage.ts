@@ -46,10 +46,10 @@ import {
   type AuthorNoteUpdate,
 } from "../../../../packages/protocol/domain/authorNote.ts";
 import { AuthorNoteError } from "../../../../packages/protocol/src/authorNotes.ts";
-import type {
+import {
   Persona,
-  PersonaFields,
-  PersonaUpdate,
+  type PersonaFields,
+  type PersonaUpdate,
 } from "../../../../packages/protocol/domain/persona.ts";
 import {
   Preset,
@@ -60,10 +60,10 @@ import type {
   LorebookFields,
   LorebookUpdate,
 } from "../../../../packages/protocol/domain/lorebook.ts";
-import type {
+import {
   Module,
-  ModuleFields,
-  ModuleUpdate,
+  type ModuleFields,
+  type ModuleUpdate,
 } from "../../../../packages/protocol/domain/module.ts";
 import type {
   PromptFields,
@@ -119,8 +119,6 @@ const MAX_SQL_QUERY_PARAMS = 60_000;
 /**
  * Inserts rows in bounded batches; wide rows shrink the batch to stay within
  * the query parameter limit.
- * Example usage:
- * await insertBatched(trx, "chat.modules", rows);
  */
 async function insertBatched<TB extends keyof PostgresDatabase & string>(
   trx: Transaction<PostgresDatabase>,
@@ -153,13 +151,29 @@ import type {
 } from "../../../../packages/protocol/tables/chat.ts";
 import type { ColdTables } from "../../../../packages/protocol/tables/cold.ts";
 import { randomUUID } from "node:crypto";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import type { PostgresDatabase } from "./type.ts";
 import { PostgresPayloadError } from "../storageErrors.ts";
 import * as authorNoteUtils from "./utils/authorNote.ts";
+import * as branchUtils from "./utils/branch.ts";
 import * as characterUtils from "./utils/character.ts";
 import * as chat from "./utils/chat.ts";
+import * as coldStorageUtils from "./utils/coldStorage.ts";
+import * as commitUtils from "./utils/commit.ts";
+import * as explorerUtils from "./utils/explorer.ts";
+import * as messageUtils from "./utils/message.ts";
+import * as moduleUtils from "./utils/module.ts";
+import * as pluginUtils from "./utils/plugin.ts";
 import * as presetUtils from "./utils/preset.ts";
+import * as revisionUtils from "./utils/revision.ts";
 import { beginRevision, lockStorageRevision } from "./utils/revision.ts";
+import * as settingUtils from "./utils/setting.ts";
+
+const POSTGRES_DIR = path.dirname(fileURLToPath(import.meta.url));
+const POSTGRES_SCHEMA_VERSION = 4;
+const RELATIONAL_SCHEMA_LAYOUT = "relational-schema-v3";
 
 /** Cold-storage value shape produced by the shared splitter. */
 
@@ -186,6 +200,11 @@ export class PostgresStorage implements ISqlStorage {
 
   readonly backendKind: SqlBackendKind = "node";
 
+  private enabled = false;
+  private currentRevision = 0;
+  private initPromise: Promise<boolean> | null = null;
+  private readonly hasConnection: boolean;
+
   constructor(
     connectionString: string,
     poolMax = 10,
@@ -193,8 +212,18 @@ export class PostgresStorage implements ISqlStorage {
       pool?: PoolLike;
     },
   ) {
+    this.hasConnection =
+      Boolean(options?.pool) ||
+      (typeof connectionString === "string" &&
+        connectionString.trim().length > 0);
     this.db = this.createDatabase(connectionString, poolMax, options?.pool);
   }
+
+  private setCurrentRevision = (revision: number): void => {
+    if (Number.isFinite(revision) && revision >= 0) {
+      this.currentRevision = revision;
+    }
+  };
 
   private createDatabase(
     connectionString: string,
@@ -215,114 +244,202 @@ export class PostgresStorage implements ISqlStorage {
 
   /**
    * Release backend resources before a page reload or application shutdown
-   * TODO: Ensure clean pool teardown and connection drain
-   * Example usage:
-   * await storage.close();
    */
   async close(): Promise<void> {
+    this.enabled = false;
+    this.initPromise = null;
     await this.db.destroy();
   }
 
   /**
    * Check if storage backend is enabled
-   * TODO: Implement storage availability check for PostgreSQL
-   * Example usage:
-   * const enabled = storage.isEnabled();
    */
   isEnabled(): boolean {
-    throw new Error("Method not implemented.");
+    return this.enabled;
   }
 
   /**
    * Get current storage revision
-   * TODO: Query or return cached storage revision
-   * Example usage:
-   * const revision = storage.getRevision();
    */
   getRevision(): number {
-    throw new Error("Method not implemented.");
+    return this.currentRevision;
   }
 
   /**
    * Reads authoritative metadata for initial loading and cross-query consistency checks
-   * TODO: Implement state retrieval from PostgreSQL system table
-   * Example usage:
-   * const state = await storage.getState();
    */
   async getState(): Promise<State> {
-    throw new Error("Method not implemented.");
+    const row = await this.db
+      .selectFrom("system.storage_meta")
+      .select(["revision", "initialized"])
+      .where("singleton", "=", true)
+      .executeTakeFirstOrThrow();
+
+    const revision = Number(row.revision ?? 0);
+    this.setCurrentRevision(revision);
+    return {
+      revision,
+      initialized: Boolean(row.initialized),
+    };
   }
 
   /**
    * Initialise the backend (open DB, apply schema, connect to remote)
-   * TODO: Run schema migrations and connection health checks
-   * Example usage:
-   * const ready = await storage.init();
    */
   async init(): Promise<boolean> {
-    throw new Error("Method not implemented.");
+    if (this.enabled) return true;
+    if (!this.hasConnection) return false;
+    if (this.initPromise) return this.initPromise;
+
+    this.initPromise = (async () => {
+      const schemaSql = await fs.readFile(
+        path.join(POSTGRES_DIR, "schema.sql"),
+        "utf8",
+      );
+      await sql.raw(schemaSql).execute(this.db);
+
+      const meta = await this.db
+        .selectFrom("system.storage_meta")
+        .select(["schema_version", "schema_layout", "revision"])
+        .where("singleton", "=", true)
+        .executeTakeFirstOrThrow();
+
+      if (
+        Number(meta.schema_version) !== POSTGRES_SCHEMA_VERSION ||
+        meta.schema_layout !== RELATIONAL_SCHEMA_LAYOUT
+      ) {
+        throw new Error(
+          `Unsupported PostgreSQL schema ${meta.schema_version}/${meta.schema_layout}; ` +
+            `expected ${POSTGRES_SCHEMA_VERSION}/${RELATIONAL_SCHEMA_LAYOUT}.`,
+        );
+      }
+
+      const existingTrigger = await sql`
+        SELECT 1 FROM pg_trigger
+        WHERE tgrelid = 'chat.messages'::regclass
+          AND tgname = 'messages_last_message_time_after_insert'
+          AND NOT tgisinternal
+      `.execute(this.db);
+
+      if (existingTrigger.rows.length === 0) {
+        await sql`
+          UPDATE chat.chats AS ch
+          SET last_message_time = (
+            SELECT m.sent_time
+            FROM chat.messages AS m
+            WHERE m.chat_id = ch.id
+            ORDER BY m.position DESC, m.sent_time DESC NULLS LAST, m.id DESC
+            LIMIT 1
+          ),
+          updated_at = NOW()
+        `.execute(this.db);
+      }
+
+      const lastMessageTimeSql = await fs.readFile(
+        path.join(POSTGRES_DIR, "last-message-time.sql"),
+        "utf8",
+      );
+      await sql.raw(lastMessageTimeSql).execute(this.db);
+
+      this.setCurrentRevision(Number(meta.revision ?? 0));
+      this.enabled = true;
+      return true;
+    })().finally(() => {
+      this.initPromise = null;
+    });
+
+    return this.initPromise;
   }
 
   /**
    * Get summary of synchronized storage records and revision
-   * TODO: Implement storage record counting and revision query
-   * Example usage:
-   * const summary = await storage.getStorageSyncSummary();
    */
   async getStorageSyncSummary(): Promise<SqlStorageSyncSummary | null> {
-    throw new Error("Method not implemented.");
+    const result = await sql<{
+      revision: string;
+      initialized: boolean;
+      settings_count: string;
+      characters_count: string;
+      chats_count: string;
+      messages_count: string;
+    }>`
+      SELECT meta.revision,
+             meta.initialized,
+             (SELECT COUNT(*)::bigint FROM system.settings) AS settings_count,
+             (SELECT COUNT(*)::bigint FROM character.characters) AS characters_count,
+             (SELECT COUNT(*)::bigint FROM chat.chats) AS chats_count,
+             (SELECT COUNT(*)::bigint FROM chat.messages) AS messages_count
+      FROM system.storage_meta meta
+      WHERE meta.singleton = TRUE
+    `.execute(this.db);
+
+    const row = result.rows[0];
+    if (!row) return null;
+
+    const revision = Number(row.revision ?? 0);
+    this.setCurrentRevision(revision);
+    const settings = Number(row.settings_count ?? 0);
+    const characters = Number(row.characters_count ?? 0);
+    const chats = Number(row.chats_count ?? 0);
+    const messages = Number(row.messages_count ?? 0);
+
+    return {
+      revision,
+      initialized: Boolean(row.initialized),
+      records: {
+        settings,
+        characters,
+        chats,
+        messages,
+        total: settings + characters + chats + messages,
+      },
+    };
   }
 
   /**
    * Export aggregate database snapshot
-   * TODO: Implement full database snapshot export
-   * Example usage:
-   * const snapshot = await storage.exportSnapshot();
    */
   async exportSnapshot(): Promise<SqlDatabaseSnapshotResult | null> {
-    throw new Error("Method not implemented.");
+    const snapshot = await commitUtils.exportDatabaseSnapshot(this.db);
+    if (snapshot) {
+      this.setCurrentRevision(snapshot.revision);
+    }
+    return snapshot;
   }
 
   /**
    * Commit atomic storage mutations
-   * TODO: Execute revision-guarded transactional commit
-   * Example usage:
-   * const result = await storage.commit(commit);
    */
   async commit(commit: SqlCommit): Promise<SqlCommitResult> {
-    throw new Error("Method not implemented.");
+    return commitUtils.commitChanges(this.db, commit, this.setCurrentRevision);
   }
 
   /**
    * Replace database contents entirely from a snapshot
-   * TODO: Implement database replacement transaction
-   * Example usage:
-   * await storage.replace(db, (status, progress) => {});
    */
   async replace(
     database: Database,
     onProgress?: (status: string, progress?: number) => void,
   ): Promise<boolean> {
-    throw new Error("Method not implemented.");
+    return commitUtils.replaceDatabase(
+      this.db,
+      database,
+      onProgress,
+      this.setCurrentRevision,
+    );
   }
 
   /** Database explorer table metadata and rows */
   table = {
     /**
      * List all database tables and column schemas
-     * TODO: Implement table schema inspection
-     * Example usage:
-     * const tables = await storage.table.list();
      */
     list: async (): Promise<NodePostgresTableInfo[]> => {
-      throw new Error("Method not implemented.");
+      return explorerUtils.listExplorerTables(this.db);
     },
 
     /**
      * Fetch paged table data with sorting and filtering
-     * TODO: Implement dynamic table query
-     * Example usage:
-     * const data = await storage.table.data("character.characters", { limit: 50 });
      */
     data: async (
       table: string,
@@ -335,7 +452,7 @@ export class PostgresStorage implements ISqlStorage {
         columns?: string[];
       },
     ): Promise<NodePostgresTableData> => {
-      throw new Error("Method not implemented.");
+      return explorerUtils.getExplorerTableData(this.db, table, options);
     },
   };
 
@@ -343,22 +460,16 @@ export class PostgresStorage implements ISqlStorage {
   stats = {
     /**
      * Aggregated token usage by model
-     * TODO: Implement token usage aggregation query
-     * Example usage:
-     * const usage = await storage.stats.tokenUsage();
      */
     tokenUsage: async (): Promise<NodePostgresTokenUsage[]> => {
-      throw new Error("Method not implemented.");
+      return explorerUtils.getTokenUsageStats(this.db);
     },
 
     /**
      * Chat statistics per bot
-     * TODO: Implement bot chat metrics query
-     * Example usage:
-     * const botStats = await storage.stats.botChats();
      */
     botChats: async (): Promise<NodePostgresBotChatStats[]> => {
-      throw new Error("Method not implemented.");
+      return explorerUtils.getBotChatStats(this.db);
     },
   };
 
@@ -366,61 +477,48 @@ export class PostgresStorage implements ISqlStorage {
   revision = {
     /**
      * List recent storage revisions
-     * TODO: Query revision log table ordered by ID descending
-     * Example usage:
-     * const revs = await storage.revision.list(20);
      */
     list: async (limit?: number): Promise<NodePostgresRevision[]> => {
-      throw new Error("Method not implemented.");
+      return revisionUtils.listRevisions(this.db, limit);
     },
 
     /**
      * Get revision details and changed entities
-     * TODO: Fetch revision metadata and change log
-     * Example usage:
-     * const details = await storage.revision.details(42);
      */
     details: async (
       revisionId: number,
     ): Promise<NodePostgresRevisionDetails | null> => {
-      throw new Error("Method not implemented.");
+      return revisionUtils.getRevisionDetails(this.db, revisionId);
     },
 
     /**
      * Compute diff between two revisions
-     * TODO: Implement revision comparison query
-     * Example usage:
-     * const diff = await storage.revision.diff(10, 15);
      */
     diff: async (
       baseId: number,
       targetId: number,
     ): Promise<NodePostgresRevisionDiff | null> => {
-      throw new Error("Method not implemented.");
+      return revisionUtils.getRevisionDiff(this.db, baseId, targetId);
     },
 
     /**
      * Preview changes before restoring revision
-     * TODO: Implement restore preview generator
-     * Example usage:
-     * const preview = await storage.revision.previewRestore(10);
      */
     previewRestore: async (
       revisionId: number,
     ): Promise<NodePostgresRestorePreview | null> => {
-      throw new Error("Method not implemented.");
+      return revisionUtils.previewRestoreRevision(this.db, revisionId);
     },
 
     /**
      * Restore storage state to a specific revision
-     * TODO: Implement revision rollback transaction
-     * Example usage:
-     * const res = await storage.revision.restore(10);
      */
     restore: async (
       revisionId: number,
     ): Promise<{ revision: number; revisionId: number }> => {
-      throw new Error("Method not implemented.");
+      const result = await revisionUtils.restoreRevision(this.db, revisionId);
+      this.setCurrentRevision(result.revision);
+      return result;
     },
   };
 
@@ -428,9 +526,6 @@ export class PostgresStorage implements ISqlStorage {
   chat = {
     /**
      * Creates a handle without querying or checking existence
-     * TODO: Implement Chat reference handle instantiation
-     * Example usage:
-     * const handle = storage.chat.ref("chat-id");
      */
     ref: (id: string): Chat => {
       return new Chat(
@@ -442,19 +537,22 @@ export class PostgresStorage implements ISqlStorage {
 
     /**
      * Checks existence and returns a handle; rejects for a missing chat
-     * TODO: Check existence and return Chat handle
-     * Example usage:
-     * const chat = await storage.chat.load("chat-id");
      */
     load: async (id: string): Promise<Chat> => {
+      const row = await this.db
+        .selectFrom("chat.chats")
+        .select("id")
+        .where("id", "=", id)
+        .executeTakeFirst();
+      if (!row) {
+        throw new Error(`Chat not found: ${id}`);
+      }
       return this.chat.ref(id);
     },
 
     /**
      * Reads only requested fields; does not hydrate messages or unrelated large fields
      * TODO: Implement projection query for chat columns
-     * Example usage:
-     * const fields = await storage.chat.read("chat-id", "name", "position");
      */
     read: async <K extends keyof ChatFields>(
       id: string,
@@ -504,8 +602,6 @@ export class PostgresStorage implements ISqlStorage {
 
     /**
      * Atomic patch: omitted fields survive; supplied collections replace only that field
-     * Example usage:
-     * await storage.chat.update("chat-id", { name: "New Name" });
      */
     update: async (id: string, patch: ChatUpdate): Promise<void> => {
       // undefined는 생략된 필드로 취급합니다. 모든 필드가 undefined인 경우 건너 뜁니다.
@@ -571,8 +667,6 @@ export class PostgresStorage implements ISqlStorage {
 
     /**
      * Count chats for a character
-     * Example usage:
-     * const total = await storage.chat.count("cha-id");
      */
     count: async (characterId: string): Promise<number> => {
       const result = await this.db
@@ -586,8 +680,6 @@ export class PostgresStorage implements ISqlStorage {
     /**
      * Bounded range ordered by position then ID
      * TODO: Implement paged chat list query
-     * Example usage:
-     * const list = await storage.chat.list("cha-id", { offset: 0, limit: 20 }, "name");
      */
     list: async (
       characterId: string,
@@ -615,8 +707,6 @@ export class PostgresStorage implements ISqlStorage {
 
     /**
      * Appends if position is omitted; parent and initial chat state are persisted atomically
-     * Example usage:
-     * const newChat = await storage.chat.create("cha-id", "Chat 1");
      */
     create: async (
       characterId: string,
@@ -649,6 +739,17 @@ export class PostgresStorage implements ISqlStorage {
             character_id: characterId,
             position: position ?? maxPosition + 1,
             name: name,
+            note: "",
+            sd_data: null,
+            supa_memory_data: null,
+            last_memory: null,
+            is_streaming: null,
+            streaming_optimization_mode: null,
+            bound_persona_id: null,
+            first_message_index: null,
+            folder_id: null,
+            last_message_time: null,
+            updated_at: sql`now()`,
           })
           .executeTakeFirstOrThrow();
       });
@@ -658,8 +759,6 @@ export class PostgresStorage implements ISqlStorage {
 
     /**
      * Deletes the chat and its owned records atomically; rejects for a missing chat
-     * Example usage:
-     * await storage.chat.delete("chat-id");
      */
     delete: async (id: string): Promise<void> => {
       await this.db.transaction().execute(async (trx) => {
@@ -678,8 +777,6 @@ export class PostgresStorage implements ISqlStorage {
 
     /**
      * Moves within the same character, updating affected sibling positions atomically
-     * Example usage:
-     * await storage.chat.move("chat-id", 2);
      */
     move: async (id: string, position: number): Promise<void> => {
       if (!Number.isInteger(position) || position < 0) {
@@ -727,15 +824,12 @@ export class PostgresStorage implements ISqlStorage {
 
     /**
      * Lightweight feed; activeChatId pins the opened chat ahead of the limit
-     * TODO: Implement recent chats query
-     * Example usage:
-     * const recents = await storage.chat.listRecent(10, "current-chat-id");
      */
     listRecent: async (
       limit?: number,
       activeChatId?: string,
     ): Promise<RecentChat[]> => {
-      throw new Error("Method not implemented.");
+      return messageUtils.listRecentChats(this.db, limit, activeChatId);
     },
 
     position: {
@@ -755,69 +849,64 @@ export class PostgresStorage implements ISqlStorage {
   message = {
     /**
      * Saves one message through the revision-guarded commit path
-     * TODO: Implement message upsert
-     * Example usage:
-     * const result = await storage.message.save("chat-id", message);
      */
     save: async (
       chatId: string,
       message: Message & { position: number },
     ): Promise<SqlCommitResult> => {
-      throw new Error("Method not implemented.");
+      return messageUtils.saveMessage(
+        this.db,
+        chatId,
+        message,
+        this.setCurrentRevision,
+      );
     },
 
     /**
      * Deletes a message by ID
-     * TODO: Implement message deletion
-     * Example usage:
-     * const result = await storage.message.delete("chat-id", "msg-id");
      */
     delete: async (
       chatId: string,
       messageId: string,
     ): Promise<SqlCommitResult> => {
-      throw new Error("Method not implemented.");
+      return messageUtils.deleteMessage(
+        this.db,
+        chatId,
+        messageId,
+        this.setCurrentRevision,
+      );
     },
 
     /**
      * Lists messages for a chat
-     * TODO: Implement message listing query
-     * Example usage:
-     * const messages = await storage.message.list("chat-id", { mode: "full" });
      */
     list: async (
       chatId: string,
       options?: { mode?: "full" | "generation" },
     ): Promise<Message[]> => {
-      throw new Error("Method not implemented.");
+      return messageUtils.listMessages(this.db, chatId, options);
     },
 
     /**
      * Fetches a paginated slice of messages
-     * TODO: Implement message pagination query
-     * Example usage:
-     * const page = await storage.message.page("chat-id", undefined, 50);
      */
     page: async (
       chatId: string,
       before: number | undefined,
       limit: number,
     ): Promise<SqlMessagePage> => {
-      throw new Error("Method not implemented.");
+      return messageUtils.pageMessages(this.db, chatId, before, limit);
     },
 
     /**
      * Searches message text across scopes
-     * TODO: Implement full-text or ILIKE message search
-     * Example usage:
-     * const searchResults = await storage.message.search("hello", "all", 20);
      */
     search: async (
       query: string,
       scope?: "all" | "active" | "cold",
       limit?: number,
     ): Promise<NodePostgresMessageSearchResult[]> => {
-      throw new Error("Method not implemented.");
+      return messageUtils.searchMessages(this.db, query, scope, limit);
     },
   };
 
@@ -825,43 +914,31 @@ export class PostgresStorage implements ISqlStorage {
   branch = {
     /**
      * Lists all branches for a chat
-     * TODO: Implement branch list query
-     * Example usage:
-     * const branches = await storage.branch.list("chat-id");
      */
     list: async (chatId: string): Promise<SqlChatBranchSummary[]> => {
-      throw new Error("Method not implemented.");
+      return branchUtils.listChatBranches(this.db, chatId);
     },
 
     /**
      * Retrieves branch graph data
-     * TODO: Query branch nodes and link relations
-     * Example usage:
-     * const graph = await storage.branch.graph("chat-id");
      */
     graph: async (chatId: string): Promise<SqlChatBranchGraphData> => {
-      throw new Error("Method not implemented.");
+      return branchUtils.loadChatBranchGraph(this.db, chatId);
     },
 
     /**
      * Retrieves a paginated slice of branch graph data
-     * TODO: Implement paginated graph query
-     * Example usage:
-     * const page = await storage.branch.graphPage("chat-id", 0, 50);
      */
     graphPage: async (
       chatId: string,
       offset: number,
       limit: number,
     ): Promise<SqlChatBranchGraphPage> => {
-      throw new Error("Method not implemented.");
+      return branchUtils.loadChatBranchGraphPage(this.db, chatId, offset, limit);
     },
 
     /**
      * Loads messages belonging to a branch
-     * TODO: Query messages scoped to branch
-     * Example usage:
-     * const branchMsgs = await storage.branch.messages("chat-id", "branch-id");
      */
     messages: async (
       chatId: string,
@@ -871,29 +948,32 @@ export class PostgresStorage implements ISqlStorage {
         mode?: "full" | "generation" | "graph";
       },
     ): Promise<Message[]> => {
-      throw new Error("Method not implemented.");
+      return branchUtils.loadBranchMessages(this.db, chatId, branchId, options);
     },
 
     /**
      * Creates a new chat branch
-     * TODO: Insert chat branch record
-     * Example usage:
-     * const newBranch = await storage.branch.create(branchInput);
      */
     create: async (
       input: SqlCreateChatBranchInput,
     ): Promise<SqlChatBranchSummary> => {
-      throw new Error("Method not implemented.");
+      return branchUtils.createChatBranch(
+        this.db,
+        input,
+        this.setCurrentRevision,
+      );
     },
 
     /**
      * Activates a branch for the chat
-     * TODO: Update active branch pointer in chat
-     * Example usage:
-     * await storage.branch.activate("chat-id", "branch-id");
      */
     activate: async (chatId: string, branchId: string): Promise<void> => {
-      throw new Error("Method not implemented.");
+      await branchUtils.activateChatBranch(
+        this.db,
+        chatId,
+        branchId,
+        this.setCurrentRevision,
+      );
     },
   };
 
@@ -902,113 +982,111 @@ export class PostgresStorage implements ISqlStorage {
     script: {
       /**
        * Load plugin script by ID
-       * TODO: Query plugin script record
-       * Example usage:
-       * const script = await storage.plugin.script.load("plugin-id");
        */
       load: async (pluginId: string): Promise<PluginScript | null> => {
-        throw new Error("Method not implemented.");
+        return pluginUtils.loadPluginScript(this.db, pluginId);
       },
 
       /**
        * Upsert plugin script
-       * TODO: Insert or update plugin script
-       * Example usage:
-       * await storage.plugin.script.upsert(script);
        */
       upsert: async (script: PluginScript): Promise<void> => {
-        throw new Error("Method not implemented.");
+        await pluginUtils.upsertPluginScript(
+          this.db,
+          script,
+          this.setCurrentRevision,
+        );
       },
 
       /**
        * Batch upsert plugin scripts
-       * TODO: Batch insert or update plugin scripts
-       * Example usage:
-       * await storage.plugin.script.upsertMany([script1, script2]);
        */
       upsertMany: async (scripts: readonly PluginScript[]): Promise<void> => {
-        throw new Error("Method not implemented.");
+        await pluginUtils.upsertManyPluginScripts(
+          this.db,
+          scripts,
+          this.setCurrentRevision,
+        );
       },
     },
 
     /**
      * Load plugin metadata by ID
-     * TODO: Query plugin metadata
-     * Example usage:
-     * const plugin = await storage.plugin.load("plugin-id");
      */
     load: async (pluginId: string): Promise<PluginMetadata | null> => {
-      throw new Error("Method not implemented.");
+      return pluginUtils.loadPlugin(this.db, pluginId);
     },
 
     /**
      * Load all plugins
-     * TODO: Query all plugin metadata records
-     * Example usage:
-     * const plugins = await storage.plugin.loadAll();
      */
     loadAll: async (options?: PluginLoadOptions): Promise<PluginMetadata[]> => {
-      throw new Error("Method not implemented.");
+      return pluginUtils.loadAllPlugins(this.db, options);
     },
 
     /**
      * Upsert plugin metadata
-     * TODO: Insert or update plugin record
-     * Example usage:
-     * await storage.plugin.upsert(metadata);
      */
     upsert: async (plugin: PluginMetadata): Promise<void> => {
-      throw new Error("Method not implemented.");
+      await pluginUtils.upsertPlugin(this.db, plugin, this.setCurrentRevision);
     },
 
     /**
      * Batch upsert plugin metadata
-     * TODO: Batch insert or update plugin records
-     * Example usage:
-     * await storage.plugin.upsertMany([plugin1, plugin2]);
      */
     upsertMany: async (plugins: readonly PluginMetadata[]): Promise<void> => {
-      throw new Error("Method not implemented.");
+      await pluginUtils.upsertManyPlugins(
+        this.db,
+        plugins,
+        this.setCurrentRevision,
+      );
     },
 
     /**
      * Delete plugin by ID
-     * TODO: Delete plugin and related scripts
-     * Example usage:
-     * await storage.plugin.delete("plugin-id");
      */
     delete: async (pluginId: string): Promise<void> => {
-      throw new Error("Method not implemented.");
+      await pluginUtils.deletePlugins(
+        this.db,
+        [pluginId],
+        "plugin:delete",
+        this.setCurrentRevision,
+      );
     },
 
     /**
      * Batch delete plugins by ID
-     * TODO: Batch delete plugins
-     * Example usage:
-     * await storage.plugin.deleteMany(["id-1", "id-2"]);
      */
     deleteMany: async (pluginIds: readonly string[]): Promise<void> => {
-      throw new Error("Method not implemented.");
+      await pluginUtils.deletePlugins(
+        this.db,
+        pluginIds,
+        "plugin:deleteMany",
+        this.setCurrentRevision,
+      );
     },
 
     /**
      * Set plugin enabled state
-     * TODO: Update enabled flag in plugin table
-     * Example usage:
-     * await storage.plugin.setEnabled("plugin-id", true);
      */
     setEnabled: async (pluginId: string, enabled: boolean): Promise<void> => {
-      throw new Error("Method not implemented.");
+      await pluginUtils.setPluginEnabled(
+        this.db,
+        pluginId,
+        enabled,
+        this.setCurrentRevision,
+      );
     },
 
     /**
      * Reorder plugins by given ID sequence
-     * TODO: Update positional order for plugins
-     * Example usage:
-     * await storage.plugin.reorder(["id-2", "id-1"]);
      */
     reorder: async (pluginIds: readonly string[]): Promise<void> => {
-      throw new Error("Method not implemented.");
+      await pluginUtils.reorderPlugins(
+        this.db,
+        pluginIds,
+        this.setCurrentRevision,
+      );
     },
   };
 
@@ -1245,8 +1323,6 @@ export class PostgresStorage implements ISqlStorage {
   character = {
     /**
      * Number of stored character and group rows, without hydrating documents
-     * Example usage:
-     * const total = await storage.character.count();
      */
     count: async (): Promise<number> => {
       const result = await this.db
@@ -1258,8 +1334,6 @@ export class PostgresStorage implements ISqlStorage {
 
     /**
      * Bounded range ordered by position, then ID; no chats or detailed fields
-     * Example usage:
-     * const items = await storage.character.list({ offset: 0, limit: 50 });
      */
     list: async (options: {
       offset: number;
@@ -1292,8 +1366,6 @@ export class PostgresStorage implements ISqlStorage {
 
     /**
      * Search characters by tag
-     * Example usage:
-     * const results = await storage.character.searchByTag("fantasy", 10);
      */
     searchByTag: async (
       tag: string,
@@ -1335,8 +1407,6 @@ export class PostgresStorage implements ISqlStorage {
 
     /**
      * Search characters by name
-     * Example usage:
-     * const results = await storage.character.searchByName("Alice", 10);
      */
     searchByName: async (
       name: string,
@@ -1534,8 +1604,6 @@ export class PostgresStorage implements ISqlStorage {
   authorNote = {
     /**
      * Creates a handle without querying or checking existence
-     * Example usage:
-     * const note = storage.authorNote.ref("note-id");
      */
     ref: (id: string): AuthorNote => {
       return new AuthorNote(
@@ -1547,8 +1615,6 @@ export class PostgresStorage implements ISqlStorage {
 
     /**
      * Checks existence and returns a handle; rejects with AuthorNoteError("missing")
-     * Example usage:
-     * const note = await storage.authorNote.load("note-id");
      */
     load: async (id: string): Promise<AuthorNote> => {
       const row = await this.db
@@ -1566,8 +1632,6 @@ export class PostgresStorage implements ISqlStorage {
 
     /**
      * Reads all note fields, including content
-     * Example usage:
-     * const fields = await storage.authorNote.read("note-id");
      */
     read: async (id: string): Promise<AuthorNoteFields> => {
       const row = await this.db
@@ -1585,8 +1649,6 @@ export class PostgresStorage implements ISqlStorage {
 
     /**
      * Atomic patch; unspecified fields are preserved
-     * Example usage:
-     * await storage.authorNote.update("note-id", { content: "Note" });
      */
     update: async (id: string, patch: AuthorNoteUpdate): Promise<void> => {
       authorNoteUtils.assertMutableAuthorNoteId(id);
@@ -1638,8 +1700,6 @@ export class PostgresStorage implements ISqlStorage {
 
     /**
      * Creates a new author note
-     * Example usage:
-     * const note = await storage.authorNote.create("My Note", "Content");
      */
     create: async (name: string, content = ""): Promise<AuthorNote> => {
       authorNoteUtils.validateCreateInput(name, content);
@@ -1669,8 +1729,6 @@ export class PostgresStorage implements ISqlStorage {
 
     /**
      * Deletes author note by ID
-     * Example usage:
-     * await storage.authorNote.delete("note-id");
      */
     delete: async (id: string): Promise<void> => {
       authorNoteUtils.assertMutableAuthorNoteId(id);
@@ -1699,8 +1757,6 @@ export class PostgresStorage implements ISqlStorage {
 
     /**
      * Total number of author notes
-     * Example usage:
-     * const count = await storage.authorNote.count();
      */
     count: async (): Promise<number> => {
       const result = await this.db
@@ -1712,8 +1768,6 @@ export class PostgresStorage implements ISqlStorage {
 
     /**
      * Bounded range ordered by name then ID; never loads content
-     * Example usage:
-     * const list = await storage.authorNote.list({ offset: 0, limit: 20 }, "name");
      */
     list: async <K extends "name" | "updatedAt" = never>(
       options: { offset: number; limit: number },
@@ -1744,8 +1798,6 @@ export class PostgresStorage implements ISqlStorage {
     scriptWrite: {
       /**
        * Get script write permission for author notes
-       * Example usage:
-       * const enabled = await storage.authorNote.scriptWrite.get();
        */
       get: async (): Promise<boolean> => {
         const row = await this.db
@@ -1758,8 +1810,6 @@ export class PostgresStorage implements ISqlStorage {
 
       /**
        * Set script write permission for author notes
-       * Example usage:
-       * await storage.authorNote.scriptWrite.set(true);
        */
       set: async (enabled: boolean): Promise<void> => {
         if (typeof enabled !== "boolean") {
@@ -1794,79 +1844,70 @@ export class PostgresStorage implements ISqlStorage {
   persona = {
     /**
      * Creates a handle without querying or checking existence
-     * TODO: Return Persona instance
-     * Example usage:
-     * const persona = storage.persona.ref("persona-id");
      */
     ref: (id: string): Persona => {
-      throw new Error("Method not implemented.");
+      return new Persona(
+        id,
+        () => this.persona.read(id),
+        (patch) => this.persona.update(id, patch),
+      );
     },
 
     /**
      * Checks existence; rejects if missing
-     * TODO: Query persona existence and return handle
-     * Example usage:
-     * const persona = await storage.persona.load("persona-id");
      */
     load: async (id: string): Promise<Persona> => {
-      throw new Error("Method not implemented.");
+      await settingUtils.assertPersonaExists(this.db, id);
+      return this.persona.ref(id);
     },
 
     /**
      * Read all fields of a persona
-     * TODO: Query persona fields
-     * Example usage:
-     * const fields = await storage.persona.read("persona-id");
      */
     read: async (id: string): Promise<PersonaFields> => {
-      throw new Error("Method not implemented.");
+      return settingUtils.readPersona(this.db, id);
     },
 
     /**
      * Update persona fields
-     * TODO: Implement persona update query
-     * Example usage:
-     * await storage.persona.update("persona-id", { name: "New Name" });
      */
     update: async (id: string, patch: PersonaUpdate): Promise<void> => {
-      throw new Error("Method not implemented.");
+      await settingUtils.updatePersona(
+        this.db,
+        id,
+        patch,
+        this.setCurrentRevision,
+      );
     },
 
     /**
      * Create a new persona
-     * TODO: Insert persona record
-     * Example usage:
-     * const persona = await storage.persona.create("Default Persona");
      */
     create: async (name: string): Promise<Persona> => {
-      throw new Error("Method not implemented.");
+      const id = await settingUtils.createPersona(
+        this.db,
+        name,
+        this.setCurrentRevision,
+      );
+      return this.persona.ref(id);
     },
 
     /**
      * Delete a persona
-     * TODO: Delete persona record
-     * Example usage:
-     * await storage.persona.delete("persona-id");
      */
     delete: async (id: string): Promise<void> => {
-      throw new Error("Method not implemented.");
+      await settingUtils.deletePersona(this.db, id, this.setCurrentRevision);
     },
 
     /**
      * Count total personas
-     * TODO: Query total persona count
-     * Example usage:
-     * const count = await storage.persona.count();
      */
     count: async (): Promise<number> => {
-      throw new Error("Method not implemented.");
+      return settingUtils.countPersonas(this.db);
     },
 
     /**
      * Ordered by position then ID; no icon or embedded module is read unless requested
-     * TODO: Query paged persona list
-     * Example usage:
-     * const personas = await storage.persona.list({ offset: 0, limit: 10 });
      */
     list: async <K extends keyof PersonaFields = never>(
       options: { offset: number; limit: number },
@@ -1874,38 +1915,39 @@ export class PostgresStorage implements ISqlStorage {
     ): Promise<
       Array<Pick<PersonaFields, K> & { id: string; position: number }>
     > => {
-      throw new Error("Method not implemented.");
+      return settingUtils.listPersonas(this.db, options, keys);
     },
 
     /**
      * Move persona to new position
-     * TODO: Update persona positions atomically
-     * Example usage:
-     * await storage.persona.move("persona-id", 1);
      */
     move: async (id: string, position: number): Promise<void> => {
-      throw new Error("Method not implemented.");
+      await settingUtils.movePersona(
+        this.db,
+        id,
+        position,
+        this.setCurrentRevision,
+      );
     },
 
     active: {
       /**
        * Get currently selected active persona
-       * TODO: Query active persona selection
-       * Example usage:
-       * const active = await storage.persona.active.get();
        */
       get: async (): Promise<Persona | null> => {
-        throw new Error("Method not implemented.");
+        const activeId = await settingUtils.getActivePersonaId(this.db);
+        return activeId ? this.persona.ref(activeId) : null;
       },
 
       /**
        * Set currently selected active persona
-       * TODO: Persist active persona ID
-       * Example usage:
-       * await storage.persona.active.set("persona-id");
        */
       set: async (id: string): Promise<void> => {
-        throw new Error("Method not implemented.");
+        await settingUtils.setActivePersonaId(
+          this.db,
+          id,
+          this.setCurrentRevision,
+        );
       },
     },
   };
@@ -1978,8 +2020,6 @@ export class PostgresStorage implements ISqlStorage {
   preset = {
     /**
      * Creates a handle without querying or checking existence
-     * Example usage:
-     * const preset = storage.preset.ref("preset-id");
      */
     ref: (id: string): Preset => {
       return new Preset(
@@ -1991,8 +2031,6 @@ export class PostgresStorage implements ISqlStorage {
 
     /**
      * Checks existence; rejects if missing
-     * Example usage:
-     * const preset = await storage.preset.load("preset-id");
      */
     load: async (id: string): Promise<Preset> => {
       const row = await this.db
@@ -2010,8 +2048,6 @@ export class PostgresStorage implements ISqlStorage {
 
     /**
      * Reads only requested fields, excluding unrelated prompts and model settings
-     * Example usage:
-     * const fields = await storage.preset.read("preset-id", "name");
      */
     read: async <K extends keyof PresetFields>(
       id: string,
@@ -2036,8 +2072,6 @@ export class PostgresStorage implements ISqlStorage {
 
     /**
      * Update preset fields
-     * Example usage:
-     * await storage.preset.update("preset-id", { name: "Preset A" });
      */
     update: async (id: string, patch: PresetUpdate): Promise<void> => {
       const parsed = presetUtils.parseUpdatePatch(patch);
@@ -2078,8 +2112,6 @@ export class PostgresStorage implements ISqlStorage {
 
     /**
      * Create new preset
-     * Example usage:
-     * const preset = await storage.preset.create("Preset A");
      */
     create: async (name: string): Promise<Preset> => {
       presetUtils.validateCreateName(name);
@@ -2119,8 +2151,6 @@ export class PostgresStorage implements ISqlStorage {
 
     /**
      * Delete preset
-     * Example usage:
-     * await storage.preset.delete("preset-id");
      */
     delete: async (id: string): Promise<void> => {
       await this.db.transaction().execute(async (trx) => {
@@ -2177,8 +2207,6 @@ export class PostgresStorage implements ISqlStorage {
 
     /**
      * Count total presets
-     * Example usage:
-     * const count = await storage.preset.count();
      */
     count: async (): Promise<number> => {
       const result = await this.db
@@ -2190,8 +2218,6 @@ export class PostgresStorage implements ISqlStorage {
 
     /**
      * Ordered by position then ID; always includes identity and ordering
-     * Example usage:
-     * const list = await storage.preset.list({ offset: 0, limit: 10 });
      */
     list: async <K extends keyof PresetFields = never>(
       options: { offset: number; limit: number },
@@ -2218,8 +2244,6 @@ export class PostgresStorage implements ISqlStorage {
 
     /**
      * Move preset to new position
-     * Example usage:
-     * await storage.preset.move("preset-id", 0);
      */
     move: async (id: string, position: number): Promise<void> => {
       presetUtils.validateMovePosition(position);
@@ -2287,8 +2311,6 @@ export class PostgresStorage implements ISqlStorage {
     active: {
       /**
        * Get active preset
-       * Example usage:
-       * const active = await storage.preset.active.get();
        */
       get: async (): Promise<Preset | null> => {
         const activeId = await presetUtils.readActivePresetId(this.db);
@@ -2305,8 +2327,6 @@ export class PostgresStorage implements ISqlStorage {
 
       /**
        * Set active preset
-       * Example usage:
-       * await storage.preset.active.set("preset-id");
        */
       set: async (id: string): Promise<void> => {
         await this.db.transaction().execute(async (trx) => {
@@ -2333,75 +2353,72 @@ export class PostgresStorage implements ISqlStorage {
   lorebook = {
     /**
      * Count total global lorebooks
-     * TODO: Query lorebook count
-     * Example usage:
-     * const count = await storage.lorebook.count();
      */
     count: async (): Promise<number> => {
-      throw new Error("Method not implemented.");
+      return settingUtils.countLorebooks(this.db);
     },
 
     /**
      * Book names only; entries remain unloaded. Ordered by position
-     * TODO: Query lightweight lorebook list
-     * Example usage:
-     * const list = await storage.lorebook.list({ offset: 0, limit: 20 });
      */
     list: async (options: {
       offset: number;
       limit: number;
     }): Promise<Array<Pick<LorebookFields, "position" | "name">>> => {
-      throw new Error("Method not implemented.");
+      return settingUtils.listLorebooks(this.db, options);
     },
 
     /**
      * Read full lorebook by position
-     * TODO: Query lorebook and entry records
-     * Example usage:
-     * const book = await storage.lorebook.read(0);
      */
     read: async (position: number): Promise<LorebookFields> => {
-      throw new Error("Method not implemented.");
+      return settingUtils.readLorebook(this.db, position);
     },
 
     /**
      * Update lorebook by position
-     * TODO: Update lorebook record and entries
-     * Example usage:
-     * await storage.lorebook.update(0, patch);
      */
     update: async (position: number, patch: LorebookUpdate): Promise<void> => {
-      throw new Error("Method not implemented.");
+      await settingUtils.updateLorebook(
+        this.db,
+        position,
+        patch,
+        this.setCurrentRevision,
+      );
     },
 
     /**
      * Appends an empty book and returns its position
-     * TODO: Insert new lorebook at the end
-     * Example usage:
-     * const pos = await storage.lorebook.create("New Lorebook");
      */
     create: async (name: string): Promise<number> => {
-      throw new Error("Method not implemented.");
+      return settingUtils.createLorebook(
+        this.db,
+        name,
+        this.setCurrentRevision,
+      );
     },
 
     /**
      * Delete lorebook at position
-     * TODO: Delete lorebook and shift subsequent positions
-     * Example usage:
-     * await storage.lorebook.delete(0);
      */
     delete: async (position: number): Promise<void> => {
-      throw new Error("Method not implemented.");
+      await settingUtils.deleteLorebook(
+        this.db,
+        position,
+        this.setCurrentRevision,
+      );
     },
 
     /**
      * Move lorebook from one position to another
-     * TODO: Reorder lorebooks atomically
-     * Example usage:
-     * await storage.lorebook.move(0, 2);
      */
     move: async (position: number, to: number): Promise<void> => {
-      throw new Error("Method not implemented.");
+      await settingUtils.moveLorebook(
+        this.db,
+        position,
+        to,
+        this.setCurrentRevision,
+      );
     },
   };
 
@@ -2409,79 +2426,70 @@ export class PostgresStorage implements ISqlStorage {
   module = {
     /**
      * Creates a handle without querying or checking existence
-     * TODO: Return Module instance
-     * Example usage:
-     * const mod = storage.module.ref("mod-id");
      */
     ref: (id: string): Module => {
-      throw new Error("Method not implemented.");
+      return new Module(
+        id,
+        () => this.module.read(id),
+        (patch) => this.module.update(id, patch),
+      );
     },
 
     /**
      * Checks existence; rejects if missing
-     * TODO: Query module existence and return handle
-     * Example usage:
-     * const mod = await storage.module.load("mod-id");
      */
     load: async (id: string): Promise<Module> => {
-      throw new Error("Method not implemented.");
+      await moduleUtils.assertModuleExists(this.db, id);
+      return this.module.ref(id);
     },
 
     /**
      * Read full module fields
-     * TODO: Query module record
-     * Example usage:
-     * const fields = await storage.module.read("mod-id");
      */
     read: async (id: string): Promise<ModuleFields> => {
-      throw new Error("Method not implemented.");
+      return moduleUtils.readModule(this.db, id);
     },
 
     /**
      * Update module
-     * TODO: Update module record
-     * Example usage:
-     * await storage.module.update("mod-id", patch);
      */
     update: async (id: string, patch: ModuleUpdate): Promise<void> => {
-      throw new Error("Method not implemented.");
+      await moduleUtils.updateModule(
+        this.db,
+        id,
+        patch,
+        this.setCurrentRevision,
+      );
     },
 
     /**
      * Create module
-     * TODO: Insert module record
-     * Example usage:
-     * const mod = await storage.module.create("My Module");
      */
     create: async (name: string): Promise<Module> => {
-      throw new Error("Method not implemented.");
+      const id = await moduleUtils.createModule(
+        this.db,
+        name,
+        this.setCurrentRevision,
+      );
+      return this.module.ref(id);
     },
 
     /**
      * Delete module
-     * TODO: Delete module record
-     * Example usage:
-     * await storage.module.delete("mod-id");
      */
     delete: async (id: string): Promise<void> => {
-      throw new Error("Method not implemented.");
+      await moduleUtils.deleteModule(this.db, id, this.setCurrentRevision);
     },
 
     /**
      * Count total modules
-     * TODO: Query module count
-     * Example usage:
-     * const count = await storage.module.count();
      */
     count: async (): Promise<number> => {
-      throw new Error("Method not implemented.");
+      return moduleUtils.countModules(this.db);
     },
 
     /**
      * Ordered by position then ID; scripts, lore and assets are read only if requested
-     * TODO: Query paged module list
-     * Example usage:
-     * const list = await storage.module.list({ offset: 0, limit: 10 });
      */
     list: async <K extends keyof ModuleFields = never>(
       options: { offset: number; limit: number },
@@ -2489,17 +2497,19 @@ export class PostgresStorage implements ISqlStorage {
     ): Promise<
       Array<Pick<ModuleFields, K> & { id: string; position: number }>
     > => {
-      throw new Error("Method not implemented.");
+      return moduleUtils.listModules(this.db, options, keys);
     },
 
     /**
      * Move module to new position
-     * TODO: Reorder modules atomically
-     * Example usage:
-     * await storage.module.move("mod-id", 1);
      */
     move: async (id: string, position: number): Promise<void> => {
-      throw new Error("Method not implemented.");
+      await moduleUtils.moveModule(
+        this.db,
+        id,
+        position,
+        this.setCurrentRevision,
+      );
     },
   };
 
@@ -2507,22 +2517,20 @@ export class PostgresStorage implements ISqlStorage {
   prompt = {
     /**
      * Read root prompt settings
-     * TODO: Query prompt settings fields
-     * Example usage:
-     * const promptSettings = await storage.prompt.read();
      */
     read: async (): Promise<PromptFields> => {
-      throw new Error("Method not implemented.");
+      return settingUtils.readPromptSettings(this.db);
     },
 
     /**
      * Update root prompt settings
-     * TODO: Update prompt settings fields
-     * Example usage:
-     * await storage.prompt.update(patch);
      */
     update: async (patch: PromptUpdate): Promise<void> => {
-      throw new Error("Method not implemented.");
+      await settingUtils.updatePromptSettings(
+        this.db,
+        patch,
+        this.setCurrentRevision,
+      );
     },
   };
 
@@ -2530,19 +2538,13 @@ export class PostgresStorage implements ISqlStorage {
   script = {
     /**
      * Count total global scripts
-     * TODO: Query script count
-     * Example usage:
-     * const count = await storage.script.count();
      */
     count: async (): Promise<number> => {
-      throw new Error("Method not implemented.");
+      return settingUtils.countScripts(this.db);
     },
 
     /**
      * Ordered by position; rule input/output text is loaded only through read()
-     * TODO: Query script list metadata
-     * Example usage:
-     * const list = await storage.script.list({ offset: 0, limit: 20 });
      */
     list: async (options: {
       offset: number;
@@ -2554,60 +2556,64 @@ export class PostgresStorage implements ISqlStorage {
         }
       >
     > => {
-      throw new Error("Method not implemented.");
+      return settingUtils.listScripts(this.db, options);
     },
 
     /**
      * Read custom script by position
-     * TODO: Query script by position
-     * Example usage:
-     * const script = await storage.script.read(0);
      */
     read: async (position: number): Promise<customscript> => {
-      throw new Error("Method not implemented.");
+      return settingUtils.readScript(this.db, position);
     },
 
     /**
      * Update custom script at position
-     * TODO: Update script record
-     * Example usage:
-     * await storage.script.update(0, { comment: "Updated" });
      */
     update: async (
       position: number,
       patch: Partial<customscript>,
     ): Promise<void> => {
-      throw new Error("Method not implemented.");
+      await settingUtils.updateScript(
+        this.db,
+        position,
+        patch,
+        this.setCurrentRevision,
+      );
     },
 
     /**
      * Appends when position is omitted and returns the inserted position
-     * TODO: Insert script record
-     * Example usage:
-     * const pos = await storage.script.create(scriptData);
      */
     create: async (value: customscript, position?: number): Promise<number> => {
-      throw new Error("Method not implemented.");
+      return settingUtils.createScript(
+        this.db,
+        value,
+        position,
+        this.setCurrentRevision,
+      );
     },
 
     /**
      * Delete script at position
-     * TODO: Delete script and shift remaining positions
-     * Example usage:
-     * await storage.script.delete(0);
      */
     delete: async (position: number): Promise<void> => {
-      throw new Error("Method not implemented.");
+      await settingUtils.deleteScript(
+        this.db,
+        position,
+        this.setCurrentRevision,
+      );
     },
 
     /**
      * Move script from one position to another
-     * TODO: Reorder scripts atomically
-     * Example usage:
-     * await storage.script.move(0, 1);
      */
     move: async (position: number, to: number): Promise<void> => {
-      throw new Error("Method not implemented.");
+      await settingUtils.moveScript(
+        this.db,
+        position,
+        to,
+        this.setCurrentRevision,
+      );
     },
   };
 
@@ -2615,65 +2621,59 @@ export class PostgresStorage implements ISqlStorage {
   pluginCustomStorage = {
     /**
      * Total number of plugin custom storage keys
-     * TODO: Query key count in plugin custom storage
-     * Example usage:
-     * const count = await storage.pluginCustomStorage.count();
      */
     count: async (): Promise<number> => {
-      throw new Error("Method not implemented.");
+      return pluginUtils.countPluginCustomStorage(this.db);
     },
 
     /**
      * Keys only, ordered lexically
-     * TODO: Query paged plugin custom storage keys
-     * Example usage:
-     * const keys = await storage.pluginCustomStorage.keys({ offset: 0, limit: 50 });
      */
     keys: async (options: {
       offset: number;
       limit: number;
     }): Promise<string[]> => {
-      throw new Error("Method not implemented.");
+      return pluginUtils.listPluginCustomStorageKeys(this.db, options);
     },
 
     /**
      * Missing keys return undefined
-     * TODO: Query plugin custom storage value by key
-     * Example usage:
-     * const val = await storage.pluginCustomStorage.get("myKey");
      */
     get: async (key: string): Promise<PluginStorageValue> => {
-      throw new Error("Method not implemented.");
+      return pluginUtils.getPluginCustomStorageValue(this.db, key);
     },
 
     /**
      * Set plugin custom storage value
-     * TODO: Upsert plugin custom storage key-value
-     * Example usage:
-     * await storage.pluginCustomStorage.set("myKey", { foo: "bar" });
      */
     set: async (key: string, value: PluginStorageValue): Promise<void> => {
-      throw new Error("Method not implemented.");
+      await pluginUtils.setPluginCustomStorageValue(
+        this.db,
+        key,
+        value,
+        this.setCurrentRevision,
+      );
     },
 
     /**
      * Missing keys are a no-op
-     * TODO: Delete plugin custom storage key
-     * Example usage:
-     * await storage.pluginCustomStorage.delete("myKey");
      */
     delete: async (key: string): Promise<void> => {
-      throw new Error("Method not implemented.");
+      await pluginUtils.deletePluginCustomStorageValue(
+        this.db,
+        key,
+        this.setCurrentRevision,
+      );
     },
 
     /**
      * Clear all plugin custom storage entries
-     * TODO: Truncate or delete all rows in plugin custom storage
-     * Example usage:
-     * await storage.pluginCustomStorage.clear();
      */
     clear: async (): Promise<void> => {
-      throw new Error("Method not implemented.");
+      await pluginUtils.clearPluginCustomStorage(
+        this.db,
+        this.setCurrentRevision,
+      );
     },
   };
 
@@ -2681,52 +2681,42 @@ export class PostgresStorage implements ISqlStorage {
   setting = {
     /**
      * Missing keys return undefined
-     * TODO: Query setting value by key
-     * Example usage:
-     * const theme = await storage.setting.get("theme");
      */
     get: async (key: string): Promise<unknown> => {
-      throw new Error("Method not implemented.");
+      return settingUtils.readSettingInTrx(this.db, key);
     },
 
     /**
      * Set root setting value
-     * TODO: Upsert setting key-value
-     * Example usage:
-     * await storage.setting.set("theme", "dark");
      */
     set: async (key: string, value: unknown): Promise<void> => {
-      throw new Error("Method not implemented.");
+      await settingUtils.setSetting(
+        this.db,
+        key,
+        value,
+        this.setCurrentRevision,
+      );
     },
 
     /**
      * Missing keys are a no-op
-     * TODO: Delete setting by key
-     * Example usage:
-     * await storage.setting.delete("theme");
      */
     delete: async (key: string): Promise<void> => {
-      throw new Error("Method not implemented.");
+      await settingUtils.deleteSetting(this.db, key, this.setCurrentRevision);
     },
 
     /**
      * Enumerates persisted root setting keys without hydrating values
-     * TODO: Query all persisted setting keys
-     * Example usage:
-     * const keys = await storage.setting.keys();
      */
     keys: async (): Promise<string[]> => {
-      throw new Error("Method not implemented.");
+      return settingUtils.listSettingKeys(this.db);
     },
 
     /**
      * Reads only requested keys; absent keys are omitted from the result
-     * TODO: Query batch of setting keys
-     * Example usage:
-     * const map = await storage.setting.getMany(["theme", "fontSize"]);
      */
     getMany: async (keys: string[]): Promise<Map<string, unknown>> => {
-      throw new Error("Method not implemented.");
+      return settingUtils.readSettingsManyInTrx(this.db, keys);
     },
   };
 
@@ -2734,65 +2724,47 @@ export class PostgresStorage implements ISqlStorage {
   coldStorage = {
     /**
      * Total number of cold storage archives
-     * TODO: Query cold storage archive count
-     * Example usage:
-     * const count = await storage.coldStorage.count();
      */
     count: async (): Promise<number> => {
-      throw new Error("Method not implemented.");
+      return coldStorageUtils.countColdStorage(this.db);
     },
 
     /**
      * Keys only, ordered lexically
-     * TODO: Query paged cold storage archive keys
-     * Example usage:
-     * const keys = await storage.coldStorage.keys({ offset: 0, limit: 50 });
      */
     keys: async (options: {
       offset: number;
       limit: number;
     }): Promise<string[]> => {
-      throw new Error("Method not implemented.");
+      return coldStorageUtils.listColdStorageKeys(this.db, options);
     },
 
     /**
      * Missing archives return null
-     * TODO: Query cold storage payload by key
-     * Example usage:
-     * const payload = await storage.coldStorage.get("archive-key");
      */
     get: async (key: string): Promise<unknown | null> => {
-      throw new Error("Method not implemented.");
+      return coldStorageUtils.getColdStorageItem(this.db, key);
     },
 
     /**
      * Set cold storage payload
-     * TODO: Upsert cold storage key and payload
-     * Example usage:
-     * await storage.coldStorage.set("archive-key", payload);
      */
     set: async (key: string, value: unknown): Promise<void> => {
-      throw new Error("Method not implemented.");
+      await coldStorageUtils.setColdStorageItem(this.db, key, value);
     },
 
     /**
      * Deletes specified archives and returns the number removed; duplicate keys count once
-     * TODO: Delete cold storage keys in batch
-     * Example usage:
-     * const removed = await storage.coldStorage.delete(["key-1", "key-2"]);
      */
     delete: async (keys: readonly string[]): Promise<number> => {
-      throw new Error("Method not implemented.");
+      return coldStorageUtils.deleteColdStorageItems(this.db, keys);
     },
 
     /**
      * Prune archives not in the retained list
-     * TODO: Delete all cold storage keys except retained ones
-     * Example usage:
-     * const pruned = await storage.coldStorage.prune(["key-1"]);
      */
     prune: async (retainedKeys: readonly string[]): Promise<number> => {
-      throw new Error("Method not implemented.");
+      return coldStorageUtils.pruneColdStorageItems(this.db, retainedKeys);
     },
   };
 }

@@ -35,10 +35,4 @@ The current directory structure is entirely flat; this is unintentional and does
 
 # Comments
 
-Comments should generally follow this format:
-
-Functionality/Description
-TODO
-Example usage
-
-As a general rule, do not include comments explaining the rationale behind a change or addition.
+When writing function comments, you must follow the TSDoc standard.
