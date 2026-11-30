@@ -43,6 +43,8 @@ import type { character, groupChat } from "../../ts/storage/database/schema";
     let iconRemoveMode = $state(false)
     let viewSubMenu = $state(0)
     let charMainTab = $state(0)
+    // -1: firstMessage, 0..n: alternateGreetings[n]
+    let greetingIndex = $state(-1)
     let emos:[string, string][] = $state([])
     let iconButtonSize = window.innerWidth > 360 ? 24 as const : 20 as const
     let tokens = $state({
@@ -75,7 +77,9 @@ import type { character, groupChat } from "../../ts/storage/database/schema";
     $effect(() => {
         const chara = characterStore.characters[$selectedCharID]
         const desc = chara.type !== 'group' ? (chara as character).desc : null
-        const firstMsg = chara.type !== 'group' ? chara.firstMessage : null
+        const firstMsg = chara.type !== 'group'
+            ? (greetingIndex >= 0 ? chara.alternateGreetings[greetingIndex] ?? null : chara.firstMessage)
+            : null
         const localNote = chara.chats[chara.chatPage].note
 
         const changedTokens = tokenCalculator.update({
@@ -85,6 +89,18 @@ import type { character, groupChat } from "../../ts/storage/database/schema";
         })
         for (const key of changedTokens) {
             tokens[key] = null
+        }
+    });
+
+    $effect.pre(() => {
+        void $selectedCharID
+        greetingIndex = -1
+    });
+
+    $effect.pre(() => {
+        const length = characterStore.characters[$selectedCharID].alternateGreetings?.length ?? 0
+        if(greetingIndex >= length){
+            greetingIndex = length - 1
         }
     });
 
@@ -196,6 +212,7 @@ import type { character, groupChat } from "../../ts/storage/database/schema";
             alternateGreetings[index] = alternateGreetings[index - 1]
             alternateGreetings[index - 1] = temp
             characterStore.characters[$selectedCharID].alternateGreetings = alternateGreetings
+            greetingIndex = index - 1
         }
     }
 
@@ -207,6 +224,26 @@ import type { character, groupChat } from "../../ts/storage/database/schema";
             alternateGreetings[index] = alternateGreetings[index + 1]
             alternateGreetings[index + 1] = temp
             characterStore.characters[$selectedCharID].alternateGreetings = alternateGreetings
+            greetingIndex = index + 1
+        }
+    }
+
+    function addAlternateGreeting() {
+        if(characterStore.characters[$selectedCharID].type === 'character'){
+            let alternateGreetings = characterStore.characters[$selectedCharID].alternateGreetings
+            alternateGreetings.push('')
+            characterStore.characters[$selectedCharID].alternateGreetings = alternateGreetings
+            greetingIndex = alternateGreetings.length - 1
+        }
+    }
+
+    function removeAlternateGreeting(index: number) {
+        if(characterStore.characters[$selectedCharID].type === 'character'){
+            characterStore.characters[$selectedCharID].chats[characterStore.characters[$selectedCharID].chatPage].fmIndex = -1
+            let alternateGreetings = characterStore.characters[$selectedCharID].alternateGreetings
+            alternateGreetings.splice(index, 1)
+            characterStore.characters[$selectedCharID].alternateGreetings = alternateGreetings
+            greetingIndex = Math.min(index, alternateGreetings.length - 1)
         }
     }
 
@@ -279,9 +316,49 @@ import type { character, groupChat } from "../../ts/storage/database/schema";
                     <span class="text-textcolor flex items-center gap-1">{language.firstMessage} <Help key="charFirstMessage"/></span>
                     <span class="rs-charconfig-token-badge text-textcolor2 text-sm">{tokens.firstMsg ?? '…'} {language.tokens}</span>
                 </div>
-                <div class="flex-1 min-h-0 flex flex-col mb-1">
-                    <TextAreaInput height="full" className="flex-1 h-full min-h-0" highlight autocomplete="off" bind:value={characterStore.characters[$selectedCharID].firstMessage}></TextAreaInput>
+                <div class="flex items-center gap-1 mb-2 shrink-0">
+                    <div class="flex flex-1 min-w-0 gap-1 overflow-x-auto">
+                        <button
+                            class="px-2 py-1 rounded-md border border-selected text-sm shrink-0"
+                            class:bg-selected={greetingIndex === -1}
+                            onclick={() => { greetingIndex = -1 }}
+                        >{language.firstMessage}</button>
+                        {#each characterStore.characters[$selectedCharID].alternateGreetings as _, i}
+                            <button
+                                class="px-2 py-1 rounded-md border border-selected text-sm shrink-0 min-w-8"
+                                class:bg-selected={greetingIndex === i}
+                                title={`${language.altGreet} ${i + 1}`}
+                                onclick={() => { greetingIndex = i }}
+                            >{i + 1}</button>
+                        {/each}
+                    </div>
+                    <button class="hover:text-green-500 p-1 shrink-0" title={language.altGreet} onclick={addAlternateGreeting}>
+                        <PlusIcon size={20} />
+                    </button>
                 </div>
+                {#if greetingIndex >= 0 && greetingIndex < characterStore.characters[$selectedCharID].alternateGreetings.length}
+                    <div class="flex items-center justify-between mb-1 shrink-0">
+                        <span class="text-textcolor2 text-sm">{language.altGreet} {greetingIndex + 1}</span>
+                        <div class="flex items-center">
+                            <button class="hover:text-blue-500 p-1" onclick={() => moveAlternateGreetingUp(greetingIndex)} disabled={greetingIndex === 0}>
+                                <ArrowUp size={16} />
+                            </button>
+                            <button class="hover:text-blue-500 p-1" onclick={() => moveAlternateGreetingDown(greetingIndex)} disabled={greetingIndex === characterStore.characters[$selectedCharID].alternateGreetings.length - 1}>
+                                <ArrowDown size={16} />
+                            </button>
+                            <button class="hover:text-red-500 p-1" onclick={() => removeAlternateGreeting(greetingIndex)}>
+                                <TrashIcon size={16} />
+                            </button>
+                        </div>
+                    </div>
+                    <div class="flex-1 min-h-0 flex flex-col mb-1">
+                        <TextAreaInput height="full" className="flex-1 h-full min-h-0" highlight autocomplete="off" placeholder="..." bind:value={characterStore.characters[$selectedCharID].alternateGreetings[greetingIndex]}></TextAreaInput>
+                    </div>
+                {:else}
+                    <div class="flex-1 min-h-0 flex flex-col mb-1">
+                        <TextAreaInput height="full" className="flex-1 h-full min-h-0" highlight autocomplete="off" bind:value={characterStore.characters[$selectedCharID].firstMessage}></TextAreaInput>
+                    </div>
+                {/if}
             {:else if charMainTab === 2}
                 <div class="flex items-center justify-between mb-1 shrink-0">
                     <span class="text-textcolor flex items-center gap-1">{language.authorNote} <Help key="chatNote"/></span>
@@ -1080,60 +1157,6 @@ import type { character, groupChat } from "../../ts/storage/database/schema";
         <div class="flex justify-center items-center">
             <NumberInput size="sm" bind:value={characterStore.characters[$selectedCharID].depth_prompt.depth} className="w-12"/>
             <TextInput size="sm" bind:value={characterStore.characters[$selectedCharID].depth_prompt.prompt} className="flex-1"/>
-        </div>
-
-        <span class="text-textcolor mt-2">{language.altGreet}</span>
-        <div class="rs-charconfig-card w-full max-w-full border border-selected rounded-md p-2">
-            <table class="contain w-full max-w-full tabler mt-2">
-                <tbody>
-                <tr>
-                    <th class="font-medium">{language.value}</th>
-                    <th class="font-medium cursor-pointer w-8">
-                        <button class="hover:text-green-500" onclick={() => {
-                            if(characterStore.characters[$selectedCharID].type === 'character'){
-                                let alternateGreetings = characterStore.characters[$selectedCharID].alternateGreetings
-                                alternateGreetings.push('')
-                                characterStore.characters[$selectedCharID].alternateGreetings = alternateGreetings
-                            }
-                        }}>
-                            <PlusIcon />
-                        </button>
-                    </th>
-                </tr>
-                {#if characterStore.characters[$selectedCharID].alternateGreetings.length === 0}
-                    <tr>
-                        <td colspan="3">{language.noData}</td>
-                    </tr>
-                {/if}
-                {#each characterStore.characters[$selectedCharID].alternateGreetings as bias, i}
-                    <tr>
-                        <td class="font-medium truncate">
-                            <TextAreaInput highlight bind:value={characterStore.characters[$selectedCharID].alternateGreetings[i]} placeholder="..." fullwidth />
-                        </td>
-                        <th class="font-medium cursor-pointer w-8">
-                            <div class="flex flex-col items-center">
-                                <button class="hover:text-blue-500 p-1" onclick={() => moveAlternateGreetingUp(i)} disabled={i === 0}>
-                                    <ArrowUp size={16} />
-                                </button>
-                                <button class="hover:text-blue-500 p-1" onclick={() => moveAlternateGreetingDown(i)} disabled={i === characterStore.characters[$selectedCharID].alternateGreetings.length - 1}>
-                                    <ArrowDown size={16} />
-                                </button>
-                                <button class="hover:text-red-500 p-1" onclick={() => {
-                                    if(characterStore.characters[$selectedCharID].type === 'character'){
-                                        characterStore.characters[$selectedCharID].chats[characterStore.characters[$selectedCharID].chatPage].fmIndex = -1
-                                        let alternateGreetings = characterStore.characters[$selectedCharID].alternateGreetings
-                                        alternateGreetings.splice(i, 1)
-                                        characterStore.characters[$selectedCharID].alternateGreetings = alternateGreetings
-                                    }
-                                }}>
-                                    <TrashIcon size={16} />
-                                </button>
-                            </div>
-                        </th>
-                    </tr>
-                {/each}
-            </tbody>
-            </table>
         </div>
 
         <div class="flex items-center mt-4">
