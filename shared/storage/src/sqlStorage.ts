@@ -39,8 +39,7 @@ import type {
 } from "../../protocol/domain/prompt.ts";
 import type { PluginStorageValue } from "../../protocol/domain/pluginTypes.ts";
 import type { IPluginStorage } from "../../protocol/domain/pluginStorage.ts";
-import type { SqlCommit } from "../../protocol/domain/sqlCommit.ts";
-import type { SqlCommitResult } from "../../protocol/src/sqlCommit.ts";
+import type { SqlCommit, SqlCommitResult } from "../../protocol/src/sqlCommit.ts";
 
 export type {
   IPluginScriptStorage,

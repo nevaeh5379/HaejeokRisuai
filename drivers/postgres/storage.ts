@@ -74,8 +74,10 @@ import type {
   PluginScript,
   PluginStorageValue,
 } from "../../shared/protocol/domain/pluginTypes.ts";
-import type { SqlCommit } from "../../shared/protocol/domain/sqlCommit.ts";
-import type { SqlCommitResult } from "../../shared/protocol/src/sqlCommit.ts";
+import type {
+  SqlCommit,
+  SqlCommitResult,
+} from "../../shared/protocol/src/sqlCommit.ts";
 import type {
   NodePostgresTableInfo,
   NodePostgresTableData,

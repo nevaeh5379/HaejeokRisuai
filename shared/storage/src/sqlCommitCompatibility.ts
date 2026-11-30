@@ -1,7 +1,7 @@
 import type { SqlCommit } from "@risuai/protocol/src/sqlCommit.ts";
 
-export function mergeLegacyModulesIntoCommit<TPreset extends object>(
-  commit: SqlCommit<TPreset>,
+export function mergeLegacyModulesIntoCommit(
+  commit: SqlCommit,
   legacyModules: unknown,
 ): void {
   if (!commit.modules || !Array.isArray(legacyModules)) return;

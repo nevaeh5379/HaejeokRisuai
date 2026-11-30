@@ -3,7 +3,6 @@ import { createHash, randomUUID } from "node:crypto";
 import { sql, type Kysely, type Transaction } from "kysely";
 import type { Database } from "../../../shared/protocol/domain/legacy/database.ts";
 import type { PluginMetadata } from "../../../shared/protocol/domain/pluginTypes.ts";
-import type { SqlCommit } from "../../../shared/protocol/domain/sqlCommit.ts";
 import {
   AuthorNoteError,
   NO_AUTHOR_NOTE,
@@ -11,6 +10,7 @@ import {
 } from "../../../shared/protocol/src/authorNotes.ts";
 import {
   createSqlCommitValidator,
+  type SqlCommit,
   type SqlCommitResult,
 } from "../../../shared/protocol/src/sqlCommit.ts";
 import type { SqlDatabaseSnapshotResult } from "../../../shared/storage/src/sqlStorage.ts";

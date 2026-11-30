@@ -21,7 +21,7 @@ export type {
 import type {
   SqlCommit,
   SqlPresetUpsert,
-} from "../../../../shared/protocol/domain/sqlCommit.ts";
+} from "../../../../shared/protocol/src/sqlCommit.ts";
 
 export type { SqlCommit, SqlPresetUpsert };
 

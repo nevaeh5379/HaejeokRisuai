@@ -72,11 +72,11 @@ export class RemoteSqlCommitClient {
     };
   }
 
-  async commit<TPreset extends object>(
-    commit: SqlCommit<TPreset>,
+  async commit(
+    commit: SqlCommit,
     currentRevision: number,
   ): Promise<SqlCommitResult> {
-    let pending: SqlCommit<TPreset> = {
+    let pending: SqlCommit = {
       ...commit,
       baseRevision:
         commit.action === "illustration"

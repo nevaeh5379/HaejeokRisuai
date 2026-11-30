@@ -1,3 +1,5 @@
+import type { botPreset } from "../domain/database.ts";
+
 export interface SqlSettingUpsert {
   key: string;
   value: unknown;
@@ -28,12 +30,10 @@ export interface SqlMessageUpsert {
   data: unknown;
 }
 
-export interface SqlPresetUpsert<
-  TPreset extends object = Record<string, unknown>,
-> {
+export interface SqlPresetUpsert {
   id: string;
   position?: number;
-  data: TPreset;
+  data: botPreset;
 }
 
 export interface SqlModuleUpsert {
@@ -65,7 +65,7 @@ import {
   type AuthorNoteRow,
 } from "./authorNotes.ts";
 
-export interface SqlCommit<TPreset extends object = Record<string, unknown>> {
+export interface SqlCommit {
   authorNotes?: AuthorNoteOperation[];
   baseRevision: number;
   idempotencyKey?: string;
@@ -81,7 +81,7 @@ export interface SqlCommit<TPreset extends object = Record<string, unknown>> {
     clear?: boolean;
   };
   presets?: {
-    upserts: SqlPresetUpsert<TPreset>[];
+    upserts: SqlPresetUpsert[];
     deletes: string[];
     order?: string[];
     activeId?: string;

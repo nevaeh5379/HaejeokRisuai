@@ -48,37 +48,6 @@ export interface ChatFields {
 
 export type ChatUpdate = Partial<ChatFields>;
 
-const FIELD_NAMES = {
-  id: true,
-  characterId: true,
-  position: true,
-  lastDate: true,
-  activeBranchId: true,
-  note: true,
-  globalAuthorNoteId: true,
-  name: true,
-  localLore: true,
-  sdData: true,
-  supaMemoryData: true,
-  hypaV2Data: true,
-  lastMemory: true,
-  suggestMessages: true,
-  isStreaming: true,
-  activeStreamingDisplayOptimizationMode: true,
-  scriptstate: true,
-  modules: true,
-  bindedPersona: true,
-  fmIndex: true,
-  hypaV3Data: true,
-  folderId: true,
-  bookmarks: true,
-  useLocallySetGlobalVariables: true,
-  GLGlobalVariables: true,
-  onboardingDone: true,
-  btwSessions: true,
-  activeBtwSessionId: true,
-} satisfies Record<keyof ChatFields, true>;
-
 type ChatRead = <K extends keyof ChatFields>(
   ...keys: [K, ...K[]]
 ) => Promise<Pick<ChatFields, K>>;
@@ -97,8 +66,7 @@ export class Chat {
   get<K extends keyof ChatFields>(
     ...keys: [K, ...K[]]
   ): Promise<Pick<ChatFields, K>> {
-    const unique = validateChatKeys(keys) as [K, ...K[]];
-    return this.#read(...unique);
+    return this.#read(...keys);
   }
   update(patch: ChatUpdate): Promise<void> {
     if (Object.keys(patch).length === 0) return Promise.resolve();
