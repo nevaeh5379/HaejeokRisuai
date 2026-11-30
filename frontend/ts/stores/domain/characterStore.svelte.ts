@@ -1419,12 +1419,17 @@ class CharacterStore
 
     for (const id of changedIds) await this.characterDetailPromises.get(id);
 
-    const startup = await storage.loadStartupData();
-    if (!startup || startup.status !== "ready") {
+    const state = await storage.getState();
+    if (!state.initialized) {
       throw new Error(
         "Cannot refresh characters from an empty remote database",
       );
     }
+
+    const { loadCharacterSummaries } = await import(
+      "../../storage/database/databaseLifecycle"
+    );
+    const summaries = await loadCharacterSummaries(storage);
 
     const changed = new Set(changedIds);
     const currentById = new Map(
@@ -1436,7 +1441,7 @@ class CharacterStore
 
     this.disposeCharacterObservers();
 
-    const nextCharacters = startup.characters.map((summary) => {
+    const nextCharacters = summaries.map((summary) => {
       summary.chaId ||= uuidv4();
       const current = currentById.get(summary.chaId);
       if (!current || current.detailsLoaded === false) return summary;

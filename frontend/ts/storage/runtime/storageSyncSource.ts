@@ -251,8 +251,18 @@ async function* iterateEntities(
   expectedRevision: number,
   pageSize: number,
 ): AsyncGenerator<StorageSyncSqlRecord> {
-  const startup = await storage.loadStartupData();
-  const characters = startup?.characters ?? [];
+  const characters: Array<{ chaId: string }> = [];
+  let charOffset = 0;
+  while (true) {
+    assertCachedRevision(storage, expectedRevision);
+    const page = await storage.character.list({
+      offset: charOffset,
+      limit: pageSize,
+    });
+    characters.push(...page);
+    if (page.length < pageSize) break;
+    charOffset += page.length;
+  }
   for (let position = 0; position < characters.length; position++) {
     assertCachedRevision(storage, expectedRevision);
     const id = characters[position].chaId;

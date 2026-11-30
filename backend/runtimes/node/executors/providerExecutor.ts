@@ -3,28 +3,28 @@
 import {
   canExecuteProviderRoute,
   executeProviderRoute,
-} from "../../../chat/providerExecutor.ts";
-import { resolveProviderRoute } from "../../../chat/providerRouting.ts";
+} from "../../../../shared/chat/providerExecutor.ts";
+import { resolveProviderRoute } from "../../../../shared/chat/providerRouting.ts";
 import {
   DEFAULT_MISTRAL_API_URL,
   decodeMistralResponse,
-} from "../../../chat/mistralProvider.ts";
+} from "../../../../shared/chat/mistralProvider.ts";
 import {
   DEFAULT_OPENAI_CHAT_COMPLETIONS_URL,
   DEFAULT_OPENAI_RESPONSES_URL,
   DEFAULT_OPENAI_COMPLETIONS_URL,
-} from "../../../chat/openAIProvider.ts";
-import { DEFAULT_ANTHROPIC_MESSAGES_URL } from "../../../chat/anthropicProvider.ts";
-import { buildGoogleGenerateContentUrl } from "../../../chat/googleProvider.ts";
-import { DEFAULT_COHERE_CHAT_URL } from "../../../chat/cohereProvider.ts";
-import { resolveNovelAIGenerateUrl } from "../../../chat/novelAIProvider.ts";
-import { DEFAULT_NOVELLIST_API_URL } from "../../../chat/novelListProvider.ts";
-import { resolveNanoGPTTransportUrl } from "../../../chat/nanoGPTProvider.ts";
-import { resolveOllamaCloudTransportUrl } from "../../../chat/ollamaProvider.ts";
+} from "../../../../shared/chat/openAIProvider.ts";
+import { DEFAULT_ANTHROPIC_MESSAGES_URL } from "../../../../shared/chat/anthropicProvider.ts";
+import { buildGoogleGenerateContentUrl } from "../../../../shared/chat/googleProvider.ts";
+import { DEFAULT_COHERE_CHAT_URL } from "../../../../shared/chat/cohereProvider.ts";
+import { resolveNovelAIGenerateUrl } from "../../../../shared/chat/novelAIProvider.ts";
+import { DEFAULT_NOVELLIST_API_URL } from "../../../../shared/chat/novelListProvider.ts";
+import { resolveNanoGPTTransportUrl } from "../../../../shared/chat/nanoGPTProvider.ts";
+import { resolveOllamaCloudTransportUrl } from "../../../../shared/chat/ollamaProvider.ts";
 import {
   STABLE_HORDE_TEXT_ASYNC_URL,
   buildStableHordeStatusUrl,
-} from "../../../chat/hordeProvider.ts";
+} from "../../../../shared/chat/hordeProvider.ts";
 import { LLM_FORMATS } from "../../../../shared/protocol/modelFormat.ts";
 import {
   normalizeNodeProviderExecutionRequest,

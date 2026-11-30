@@ -162,12 +162,26 @@ export function createBackendApiRouter(
             return errorResponse("domain and method are required", 400);
           }
 
+          const rawArgs = Array.isArray(body.args) ? body.args : [];
+          const decodedArgs = rawArgs.map((arg) =>
+            arg &&
+            typeof arg === "object" &&
+            !Array.isArray(arg) &&
+            (arg as { __type?: unknown }).__type === "undefined"
+              ? undefined
+              : arg,
+          );
+
           const result = await handleStorageRpc(
             storage,
             body.domain,
             body.method,
-            Array.isArray(body.args) ? body.args : [],
+            decodedArgs,
           );
+
+          if (result === undefined) {
+            return jsonResponse({ __type: "undefined" });
+          }
 
           if (result instanceof Map) {
             return jsonResponse({
@@ -176,7 +190,7 @@ export function createBackendApiRouter(
             });
           }
 
-          return jsonResponse({ result: result ?? null });
+          return jsonResponse({ result });
         }
 
         return errorResponse(`Not found: ${method} ${pathname}`, 404);

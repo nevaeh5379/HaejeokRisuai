@@ -34,6 +34,7 @@ import { onMount } from 'svelte';
   import { changeLanguage, language } from 'src/lang';
   import { applyPresetToCurrentState } from '../../ts/storage/presets/presetService';
   import { installStartupData } from 'src/ts/storage/database/databaseLifecycle';
+  import { loadInitialData } from 'src/ts/bootstrap/loadInitialData';
   import { settingsStore, personaStore } from 'src/ts/stores/domain';
   import { prebuiltPresets } from 'src/ts/process/templates/templates';
   import { updateTextThemeAndCSS } from 'src/ts/gui/colorscheme';
@@ -310,10 +311,7 @@ import { onMount } from 'svelte';
       );
 
       if (success) {
-        const reloaded = await storage.loadStartupData();
-        if (!reloaded) {
-          throw new Error('SQL storage returned no startup data after migration');
-        }
+        const reloaded = await loadInitialData(storage);
         await installStartupData(reloaded, storage);
         migrationDone = true;
         isMigrating = false;

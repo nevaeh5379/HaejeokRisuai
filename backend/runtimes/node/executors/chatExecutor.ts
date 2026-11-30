@@ -1,12 +1,12 @@
 "use strict";
 
 import * as crypto from "node:crypto";
-import { createChatGenerationPlan } from "../../../chat/generation.ts";
+import { createChatGenerationPlan } from "../../../../shared/chat/generation.ts";
 import {
   decideAutoContinuation,
   endsWithCompletionPunctuation,
-} from "../../../chat/finalization.ts";
-import { countChatTokensDetailed } from "../../../chat/tokenAccounting.ts";
+} from "../../../../shared/chat/finalization.ts";
+import { countChatTokensDetailed } from "../../../../shared/chat/tokenAccounting.ts";
 import {
   normalizeChatPlanRequest,
   normalizeChatContinuationRequest,

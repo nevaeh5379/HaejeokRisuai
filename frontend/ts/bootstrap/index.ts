@@ -3,6 +3,7 @@ import { configureSync, getConsoleSink } from "@logtape/logtape";
 import { alertError, alertTOS } from "../alert";
 import { changeLanguage } from "../../lang";
 import { installStartupData } from "../storage/database/databaseLifecycle";
+import { loadInitialData } from "./loadInitialData";
 import { forageStorage } from "../globalApi.svelte";
 import { registerModelDynamic } from "../model/modellist";
 import { isCapacitor, isNodeServer, isTauri, isTauriLinux } from "../platform";
@@ -116,9 +117,9 @@ async function resolveBootstrapStorageProfile(): Promise<StorageProfile | null> 
     saveStorageProfile(local);
     return local;
   }
-  const startup = await localSql.loadStartupData();
+  const state = await localSql.getState();
   const hasExistingData =
-    startup?.status === "ready" || (await forageStorage.hasStoredData());
+    state.initialized || (await forageStorage.hasStoredData());
   if (hasExistingData) {
     saveStorageProfile(local);
     return local;
@@ -207,20 +208,14 @@ export async function loadData() {
       // ── Step 2: Load startup domains ─────────────────────────────
       LoadingStatusState.text = "Loading Database...";
       await androidDiagnosticCheckpoint("startup:sql-domains");
-      let startup = await storage.loadStartupData();
-      if (!startup) throw new Error("SQL storage returned no startup data");
+      let startup = await loadInitialData(storage);
 
-      if (startup.status === "empty") {
+      if (!startup.initialized) {
         // ── Step 3: Check for legacy migration ──────────────────────
         await androidDiagnosticCheckpoint("startup:legacy-migration");
         await migrateLegacyDataIfNeeded(storage);
         LoadingStatusState.text = "Loading Database...";
-        startup = await storage.loadStartupData();
-        if (!startup) {
-          throw new Error(
-            "SQL storage returned no startup data after migration",
-          );
-        }
+        startup = await loadInitialData(storage);
       }
 
       await androidDiagnosticCheckpoint("startup:install-domains");

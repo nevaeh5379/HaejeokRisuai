@@ -3,6 +3,7 @@ import { chatTabsStore } from "../chatTabs.svelte";
 import { changeLanguage } from "../../lang";
 import { notifyChatResponse } from "../chatNotifications";
 import { applyStartupAppearance } from "../bootstrap/appAppearance";
+import { loadInitialData } from "../bootstrap/loadInitialData";
 import { initPresetDomain } from "../bootstrap/presetStartup";
 import { initRuntimeSettings } from "../bootstrap/runtimeSettings";
 import { isCapacitor, isNodeServer, isTauri } from "../platform";
@@ -90,8 +91,8 @@ function pruneInvalidChatTabs(): void {
 
 async function applyFullResync(storage: NodeSqlStorage): Promise<void> {
   const selectedCharacterId = characterStore.currentCharacter?.chaId;
-  const startup = await storage.loadStartupData();
-  if (!startup || startup.status !== "ready") {
+  const startup = await loadInitialData(storage);
+  if (!startup.initialized) {
     throw new Error("Cannot resync from an empty remote database");
   }
 

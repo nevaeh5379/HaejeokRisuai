@@ -105,7 +105,7 @@ async function createSqlStorage(): Promise<ISqlStorage> {
   const { NodeStorage } = await import("../files/nodeStorage");
   if (forageStorage.realStorage instanceof NodeStorage) {
     return wrapWithSerializedCommits(
-      forageStorage.realStorage.sql as unknown as ISqlStorage,
+      forageStorage.realStorage.sql,
     );
   }
 
@@ -117,12 +117,23 @@ async function createSqlStorage(): Promise<ISqlStorage> {
 
   if (isCapacitor || isTauri) {
     throw new Error(
-      "SQLite storage driver is pending re-implementation under drivers/sqlite (see drivers/TODO.md).",
+      "Tauri/Android local worker bridge is pending hookup (see drivers/sqlite/driver.ts).",
     );
   }
 
-  throw new Error(
-    "Web SQLite storage driver is pending re-implementation under drivers/sqlite (see drivers/TODO.md).",
+  // Web browser: spawn the local BackendApiRouter + SQLite WASM inside a Dedicated Web Worker.
+  const { createWorkerFetchTransport } = await import("../../../api/transport");
+  const { RpcSqlStorage } = await import("../../../api/rpcSqlStorage");
+  const worker = new Worker(
+    new URL(
+      "../../../../backend/runtimes/worker/localSqliteWorker.ts",
+      import.meta.url,
+    ),
+    { type: "module" },
+  );
+  const transport = createWorkerFetchTransport(worker);
+  return wrapWithSerializedCommits(
+    new RpcSqlStorage(transport, "web-sqlite", () => worker.terminate()),
   );
 }
 

@@ -3009,13 +3009,9 @@ export async function loadInternalBackup() {
     decoded.pluginCustomStorage,
     getColdStorageItem,
   );
-  await storage.replaceDatabase(decoded);
-  const startup = await storage.loadStartupData();
-  if (!startup) {
-    throw new Error(
-      "SQL storage returned no startup data after backup restore",
-    );
-  }
+  await storage.replace(decoded);
+  const { loadInitialData } = await import("./bootstrap/loadInitialData");
+  const startup = await loadInitialData(storage);
 
   await installStartupData(startup, storage);
   alertNormal("Loaded backup");
