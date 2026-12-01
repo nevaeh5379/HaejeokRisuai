@@ -54,4 +54,8 @@ export class PluginPermissionSessionCache {
   ): void {
     this.decisions.set(getPluginPermissionKey(scriptHash, permission), granted);
   }
+
+  delete(scriptHash: string, permission: PluginPermission): void {
+    this.decisions.delete(getPluginPermissionKey(scriptHash, permission));
+  }
 }

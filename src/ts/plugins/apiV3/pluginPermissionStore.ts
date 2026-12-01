@@ -1,0 +1,88 @@
+import localforage from "localforage";
+import { hasher } from "src/ts/hash";
+import { pluginStore } from "src/ts/stores/domain/pluginStore.svelte";
+import type { PluginMetadata } from "../pluginTypes";
+import {
+  createPluginScriptHashGetter,
+  getPluginPermissionKey,
+  PluginPermissionSessionCache,
+  type PluginPermission,
+} from "./pluginPermissionCache";
+
+export type PluginPermissionState = "ask" | "allow" | "deny";
+
+export const pluginPermissionList: PluginPermission[] = [
+  "fetchLogs",
+  "db",
+  "mainDom",
+  "replacer",
+  "provider",
+  "sendChat",
+  "inlay",
+];
+
+export const permissionSessionCache = new PluginPermissionSessionCache();
+export const permissionForage = localforage.createInstance({
+  name: "plugin_permissions",
+  storeName: "plugin_permissions",
+});
+
+export function getPermissionLastGrantTimeKey(
+  pluginName: string,
+  permission: PluginPermission,
+): string {
+  return pluginName + "_" + permission + "_lastGrantTime";
+}
+
+export async function getPluginScriptHash(
+  plugin: PluginMetadata,
+): Promise<string> {
+  const { script } = await pluginStore.loadScript(plugin.id);
+  return createPluginScriptHashGetter(script, hasher)();
+}
+
+export async function getStoredPluginPermissions(
+  scriptHash: string,
+): Promise<Record<PluginPermission, PluginPermissionState>> {
+  const entries = await Promise.all(
+    pluginPermissionList.map(async (permission) => {
+      const stored = await permissionForage.getItem<boolean>(
+        getPluginPermissionKey(scriptHash, permission),
+      );
+      const state: PluginPermissionState =
+        stored === true ? "allow" : stored === false ? "deny" : "ask";
+      return [permission, state] as const;
+    }),
+  );
+  return Object.fromEntries(entries) as Record<
+    PluginPermission,
+    PluginPermissionState
+  >;
+}
+
+export async function setStoredPluginPermission(
+  pluginName: string,
+  scriptHash: string,
+  permission: PluginPermission,
+  state: PluginPermissionState,
+): Promise<void> {
+  const key = getPluginPermissionKey(scriptHash, permission);
+  const lastGrantTimeKey = getPermissionLastGrantTimeKey(
+    pluginName,
+    permission,
+  );
+  if (state === "ask") {
+    await permissionForage.removeItem(key);
+    await permissionForage.removeItem(lastGrantTimeKey);
+    permissionSessionCache.delete(scriptHash, permission);
+    return;
+  }
+  const granted = state === "allow";
+  await permissionForage.setItem(key, granted);
+  if (granted) {
+    await permissionForage.setItem(lastGrantTimeKey, Date.now());
+  } else {
+    await permissionForage.removeItem(lastGrantTimeKey);
+  }
+  permissionSessionCache.set(scriptHash, permission, granted);
+}

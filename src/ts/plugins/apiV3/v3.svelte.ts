@@ -16,10 +16,14 @@ import { prepareDatabaseSnapshot } from "./databaseSnapshot.svelte";
 import {
   createPluginScriptHashGetter,
   getPluginPermissionKey,
-  PluginPermissionSessionCache,
   runWithPluginPermission,
   type PluginPermission,
 } from "./pluginPermissionCache";
+import {
+  getPermissionLastGrantTimeKey,
+  permissionForage,
+  permissionSessionCache,
+} from "./pluginPermissionStore";
 import { SafeLocalPluginStorage, tagWhitelist } from "../pluginSafeClass";
 import DOMPurify from "dompurify";
 import {
@@ -64,7 +68,6 @@ import {
   risuChatParser,
   type CbsConditions,
 } from "src/ts/parser/parser.svelte";
-import localforage from "localforage";
 import {
   LLMFlags,
   LLMFormat,
@@ -658,12 +661,6 @@ const unloadV3Plugin = async (pluginName: string) => {
   }
 };
 
-const permissionSessionCache = new PluginPermissionSessionCache();
-const permissionForage = localforage.createInstance({
-  name: "plugin_permissions",
-  storeName: "plugin_permissions",
-});
-
 type PluginV3ProviderOptions = PluginV2ProviderOptions & {
   model?: LLMModel;
 };
@@ -683,12 +680,17 @@ const getPluginPermission = async (
   }
 
   const permissionKey = getPluginPermissionKey(scriptHash, permissionDesc);
+  const storedPermission = await permissionForage.getItem(permissionKey);
+  if (storedPermission === false) {
+    permissionSessionCache.set(scriptHash, permissionDesc, false);
+    return false;
+  }
 
   let requiresReconfirm = false;
 
   if (reconfirm === "periodically") {
     const lastGrantTime: number = await permissionForage.getItem(
-      pluginName + "_" + permissionDesc + "_lastGrantTime",
+      getPermissionLastGrantTimeKey(pluginName, permissionDesc),
     );
     const now = Date.now();
     if (!lastGrantTime || now - lastGrantTime > 3 * 24 * 60 * 60 * 1000) {
@@ -699,7 +701,7 @@ const getPluginPermission = async (
     requiresReconfirm = true;
   }
 
-  if (!requiresReconfirm && (await permissionForage.getItem(permissionKey))) {
+  if (!requiresReconfirm && storedPermission) {
     permissionSessionCache.set(scriptHash, permissionDesc, true);
     return true;
   }
@@ -729,7 +731,7 @@ const getPluginPermission = async (
     await permissionForage.setItem(permissionKey, true);
     if (reconfirm === "periodically") {
       await permissionForage.setItem(
-        pluginName + "_" + permissionDesc + "_lastGrantTime",
+        getPermissionLastGrantTimeKey(pluginName, permissionDesc),
         Date.now(),
       );
     }
