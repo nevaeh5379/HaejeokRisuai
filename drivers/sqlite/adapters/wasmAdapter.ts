@@ -36,8 +36,14 @@ export async function createWasmSqliteExecutor(
     }>;
   };
   const sqlite3 = await mod.default();
-  const db: SqliteWasmDb = sqlite3.oo1.OpfsDb
-    ? new sqlite3.oo1.OpfsDb(`/${filename}`)
+  const hasOpfs = Boolean(sqlite3.oo1.OpfsDb);
+  if (!hasOpfs) {
+    console.warn(
+      "[SqliteWasm] OPFS is unavailable (requires HTTPS or localhost with COOP/COEP headers). Falling back to in-memory SQLite — data will not persist across reloads.",
+    );
+  }
+  const db: SqliteWasmDb = hasOpfs
+    ? new sqlite3.oo1.OpfsDb!(`/${filename}`)
     : new sqlite3.oo1.DB(":memory:", "ct");
 
   db.exec({ sql: "PRAGMA foreign_keys = ON;" });

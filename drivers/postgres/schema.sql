@@ -1521,7 +1521,7 @@ CREATE OR REPLACE FUNCTION system.character_begin_revision(p_action TEXT)
 RETURNS BIGINT LANGUAGE plpgsql AS $$
 DECLARE v_storage BIGINT; v_revision BIGINT;
 BEGIN
-    UPDATE system.storage_meta SET revision = revision + 1, updated_at = now()
+    UPDATE system.storage_meta SET revision = revision + 1, initialized = TRUE, updated_at = now()
     WHERE singleton RETURNING revision INTO v_storage;
     INSERT INTO system.revisions (storage_revision, database_initialized, scope, action)
     VALUES (v_storage, TRUE, 'database', p_action) RETURNING id INTO v_revision;

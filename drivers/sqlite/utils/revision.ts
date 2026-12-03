@@ -63,9 +63,9 @@ export async function beginSqliteRevision(
     );
     const current = Number(metaRows[0]?.revision ?? 0);
     storageRevision = current + 1;
-    initialized = Number(metaRows[0]?.initialized ?? 0);
+    initialized = 1;
     await tx.execute(
-      "UPDATE storage_meta SET revision = ?, updated_at = ? WHERE singleton = 1",
+      "UPDATE storage_meta SET revision = ?, initialized = 1, updated_at = ? WHERE singleton = 1",
       [storageRevision, nowMs],
     );
   }
