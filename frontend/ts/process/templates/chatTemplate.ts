@@ -1,5 +1,5 @@
-import { presetStore } from "src/ts/stores/domain/presetStore.svelte";
-import { characterStore } from "src/ts/stores/domain/characterStore.svelte";
+import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
+import { getCurrentCharacter } from "src/ts/storage/sql/characterStorage.svelte";
 import { Template } from "@huggingface/jinja";
 import type { OpenAIChat } from "@risuai/chat-core/types.ts";
 import type { groupChat } from "@risuai/protocol/domain/database.ts";
@@ -54,13 +54,13 @@ export const applyChatTemplate = (
     chatTarget?: ChatExecutionTarget;
   } = {},
 ) => {
-  const currentChar = arg.currentChar ?? characterStore.currentCharacter;
-  const type = arg.type ?? presetStore.state.instructChatTemplate;
+  const currentChar = arg.currentChar ?? getCurrentCharacter();
+  const type = arg.type ?? activePreset.instructChatTemplate;
   if (!type) throw new Error("Template type is not set");
 
   const templateSource =
     type === "jinja"
-      ? (arg.custom ?? presetStore.state.JinjaTemplate)
+      ? (arg.custom ?? activePreset.JinjaTemplate)
       : chatTemplates[type as keyof typeof chatTemplates];
   if (!templateSource) throw new Error(`Template not found for type: ${type}`);
 

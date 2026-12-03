@@ -7,11 +7,11 @@ import type {
   triggerscript,
 } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
-import type { SettingsState } from "../stores/domain/stateOwnership";
-import { presetStore } from "../stores/domain/presetStore.svelte";
+import type { SettingsState } from "../storage/sql/settingsStorage.svelte";
+import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
 
-import { settingsStore } from "../stores/domain/settingsStore.svelte";
-import { characterStore } from "../stores/domain/characterStore.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { charactersState, getCurrentCharacter, getSelectedCharacterId } from "src/ts/storage/sql/characterStorage.svelte";
 import type { ChatExecutionTarget } from "../chatTarget";
 import {
   aiWatermarkingLawApplies,
@@ -101,7 +101,7 @@ DOMPurify.addHook("uponSanitizeElement", (node: HTMLElement, data) => {
   }
   if (data.tagName === "img") {
     // Hide external images when hideAllImages is enabled
-    if (settingsStore.state?.hideAllImages) {
+    if (appSettings?.hideAllImages) {
       const src = node.getAttribute("src") || "";
       // Replace with placeholder if it's an external/loaded image
       if (
@@ -126,7 +126,7 @@ DOMPurify.addHook("uponSanitizeAttribute", (node, data) => {
   switch (data.attrName) {
     case "style": {
       // Remove background-image URLs when hideAllImages is enabled
-      if (settingsStore.state?.hideAllImages && data.attrValue) {
+      if (appSettings?.hideAllImages && data.attrValue) {
         // Remove background-image property from inline styles
         data.attrValue = data.attrValue.replace(
           /background(-image)?:\s*url\([^)]*\);?/gi,
@@ -140,17 +140,17 @@ DOMPurify.addHook("uponSanitizeAttribute", (node, data) => {
       }
 
       // Automatically adapt inline style colors to the current theme
-      if (settingsStore.state?.autoColorAdapt && data.attrValue) {
+      if (appSettings?.autoColorAdapt && data.attrValue) {
         const isDark = get(ColorSchemeTypeStore) === "dark";
-        const engine = settingsStore.state.colorAdaptEngine ?? "oklch";
+        const engine = appSettings.colorAdaptEngine ?? "oklch";
         data.attrValue = adaptInlineStyle(data.attrValue, !isDark, engine);
       }
       break;
     }
     case "bgcolor": {
-      if (settingsStore.state?.autoColorAdapt && data.attrValue) {
+      if (appSettings?.autoColorAdapt && data.attrValue) {
         const isDark = get(ColorSchemeTypeStore) === "dark";
-        const engine = settingsStore.state.colorAdaptEngine ?? "oklch";
+        const engine = appSettings.colorAdaptEngine ?? "oklch";
         data.attrValue = adaptSingleColor(
           data.attrValue,
           "bg",
@@ -161,9 +161,9 @@ DOMPurify.addHook("uponSanitizeAttribute", (node, data) => {
       break;
     }
     case "color": {
-      if (settingsStore.state?.autoColorAdapt && data.attrValue) {
+      if (appSettings?.autoColorAdapt && data.attrValue) {
         const isDark = get(ColorSchemeTypeStore) === "dark";
-        const engine = settingsStore.state.colorAdaptEngine ?? "oklch";
+        const engine = appSettings.colorAdaptEngine ?? "oklch";
         data.attrValue = adaptSingleColor(
           data.attrValue,
           "fg",
@@ -251,8 +251,8 @@ export function risuEscape(text: string) {
 
 function renderMarkdown(md: MarkdownItInstance, data: string) {
   let quotes = ["“", "”", "‘", "’"];
-  if (settingsStore.state?.customQuotes) {
-    quotes = settingsStore.state.customQuotesData ?? quotes;
+  if (appSettings?.customQuotes) {
+    quotes = appSettings.customQuotesData ?? quotes;
   }
 
   data = data.replace(/\$\$(.*?)\$\$/gs, (match: string, content: string) => {
@@ -277,10 +277,10 @@ function renderMarkdown(md: MarkdownItInstance, data: string) {
     md.render(data.replace(/“|”/g, '"').replace(/‘|’/g, "'")),
   );
 
-  if (settingsStore.state?.unformatQuotes) {
+  if (appSettings?.unformatQuotes) {
     text = text.replace(/\uE9b0/gu, quotes[0]).replace(/\uE9b1/gu, quotes[1]);
     text = text.replace(/\uE9b2/gu, quotes[2]).replace(/\uE9b3/gu, quotes[3]);
-  } else if (settingsStore.state?.blockquoteStyling) {
+  } else if (appSettings?.blockquoteStyling) {
     text = text
       .replace(/\uE9b0(.+?)\uE9b1/gmu, (full, content) => {
         content = content
@@ -562,7 +562,7 @@ function getEmoSrc(emoArr: string[][], emoPaths: AssetPaths) {
 const fileSrcCache = new BoundedCache<string, string>({
   maxEntries: () =>
     getImageCacheLimit(
-      settingsStore.state,
+      appSettings,
       "chatParserCacheEntries",
       isCapacitor,
     ),
@@ -612,8 +612,8 @@ export function resetAssetsCache(
 
 $effect.root(() => {
   $effect(() => {
-    const charId = characterStore.selectedId;
-    const char = characterStore.characters?.[charId];
+    const charId = getSelectedCharacterId();
+    const char = charactersState.list?.[charId];
     if (!char || char.type !== "character") return;
 
     const charAssets = char.additionalAssets ?? [];
@@ -634,9 +634,9 @@ async function parseAdditionalAssets(
   arg: { ch: number },
 ) {
   const assetWidthString =
-    (settingsStore.state.assetWidth && settingsStore.state.assetWidth !== -1) ||
-    settingsStore.state.assetWidth === 0
-      ? `max-width:${settingsStore.state.assetWidth}rem;`
+    (appSettings.assetWidth && appSettings.assetWidth !== -1) ||
+    appSettings.assetWidth === 0
+      ? `max-width:${appSettings.assetWidth}rem;`
       : "";
 
   if (char.type === "character" && (!assetsCache || !emoAssetsCache)) {
@@ -661,7 +661,7 @@ async function parseAdditionalAssets(
 
       // Skip image-related assets when hideAllImages is enabled
       // raw and path are also included as they're used in CSS background-image
-      if (settingsStore.state.hideAllImages && imageCBS.includes(type)) {
+      if (appSettings.hideAllImages && imageCBS.includes(type)) {
         return "";
       } // Hide the image asset
 
@@ -688,7 +688,7 @@ async function parseAdditionalAssets(
       let match = assetPaths?.[name];
 
       if (!match) {
-        if (settingsStore.state.legacyMediaFindings) return "";
+        if (appSettings.legacyMediaFindings) return "";
 
         if (assetPaths) match = getClosestMatch(char, name, assetPaths);
 
@@ -742,7 +742,7 @@ async function parseAdditionalAssets(
   );
 
   if (needsSourceAccess) {
-    const chara = characterStore.currentCharacter;
+    const chara = getCurrentCharacter();
     if (chara.image) {
     }
     data = data.replace(
@@ -783,7 +783,7 @@ function getClosestMatch(
     }
   }
 
-  if (closestDist > settingsStore.state.assetMaxDifference) return null;
+  if (closestDist > appSettings.assetMaxDifference) return null;
 
   assetPaths[closest] = {
     srcPaths: [targetPath],
@@ -867,7 +867,7 @@ async function parseInlayAssets(data: string) {
         url = URL.createObjectURL(asset.data);
         trackObjectUrl(url);
         blobUrlCache.set(id, url);
-        const cacheLimit = settingsStore.state.lowSpecMode ? 8 : 24;
+        const cacheLimit = appSettings.lowSpecMode ? 8 : 24;
         if (blobUrlCache.size > cacheLimit) {
           const oldest = blobUrlCache.keys().next().value!;
           const oldUrl = blobUrlCache.get(oldest);
@@ -881,7 +881,7 @@ async function parseInlayAssets(data: string) {
       switch (asset?.type) {
         case "image":
           // Hide inlay images when hideAllImages is enabled
-          if (settingsStore.state.hideAllImages) {
+          if (appSettings.hideAllImages) {
             data = data.replace(inlay, "");
             break;
           }
@@ -1229,9 +1229,9 @@ function decodeStyleRule<T extends CssAtRuleAST | CssDeclarationAST>(
       }
     }
 
-    if (rule.declarations && settingsStore.state?.autoColorAdapt) {
+    if (rule.declarations && appSettings?.autoColorAdapt) {
       const isDark = get(ColorSchemeTypeStore) === "dark";
-      const engine = settingsStore.state.colorAdaptEngine ?? "oklch";
+      const engine = appSettings.colorAdaptEngine ?? "oklch";
       for (let j = 0; j < rule.declarations.length; j++) {
         const decl = rule.declarations[j];
         if (decl.type === "declaration" && decl.property && decl.value) {
@@ -1286,9 +1286,9 @@ function decodeStyleContent(hexText: string): {
   try {
     let text = Buffer.from(hexText, "hex").toString("utf-8");
     text = risuChatParser(text);
-    if (settingsStore.state?.autoColorAdapt) {
+    if (appSettings?.autoColorAdapt) {
       const isDark = get(ColorSchemeTypeStore) === "dark";
-      const engine = settingsStore.state.colorAdaptEngine ?? "oklch";
+      const engine = appSettings.colorAdaptEngine ?? "oklch";
       text = adaptFullCssText(text, !isDark, engine);
     }
     const ast = css.parse(text);
@@ -1307,7 +1307,7 @@ function decodeStyleContent(hexText: string): {
       }),
     };
   } catch (error) {
-    if (settingsStore.state.returnCSSError) {
+    if (appSettings.returnCSSError) {
       return { fallback: `CSS ERROR: ${error}` };
     }
 
@@ -1343,9 +1343,9 @@ function initMatcher() {
       const names = [arg.name, ...arg.alias];
       for (const name of names) matcherMap.set(name, callback);
     },
-    getSettings: () => settingsStore.state,
-    getPresetSettings: () => presetStore.state,
-    getCharacters: () => characterStore.characters,
+    getSettings: () => appSettings,
+    getPresetSettings: () => activePreset,
+    getCharacters: () => charactersState.list,
     getUserName: getUserName,
     getPersonaPrompt: getPersonaPrompt,
     risuChatParser: risuChatParser,
@@ -1890,7 +1890,7 @@ export function risuChatParser(
   } = {},
 ): string {
   const chatID = arg.chatID ?? -1;
-  const db = arg.db ?? settingsStore.state;
+  const db = arg.db ?? appSettings;
   const aChara = arg.chara;
   let chara: character | string = null;
 
@@ -1906,8 +1906,8 @@ export function risuChatParser(
   }
 
   if (arg.tokenizeAccurate) {
-    const db = arg.db ?? settingsStore.state;
-    const selchar = chara ?? characterStore.characters[get(selectedCharID)];
+    const db = arg.db ?? appSettings;
+    const selchar = chara ?? charactersState.list[get(selectedCharID)];
     if (!selchar) chara = "bot";
   }
 

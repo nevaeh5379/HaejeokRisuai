@@ -5,8 +5,14 @@ import { language } from "../../../lang";
 import { alertNormal } from "../../alert";
 import { prebuiltPresets } from "../../process/templates/templates";
 import { safeStructuredClone } from "../../polyfill";
-import { settingsStore } from "../../stores/domain/settingsStore.svelte";
-import { presetStore } from "../../stores/domain/presetStore.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import {
+  activatePresetById,
+  applyPresetValues,
+  loadPresetById,
+  presetMeta,
+  savePresetToStorage,
+} from "../sql/presetStorage.svelte";
 import {
   encode as encodeMsgpack,
   decode as decodeMsgpack,
@@ -22,16 +28,15 @@ export {
 } from "./presetState";
 
 export async function copyPreset(id: number) {
-  await presetStore.flush();
-  const source = await presetStore.load(presetStore.summaries[id].id);
+  const source = await loadPresetById(presetMeta.summaries[id].id);
   const newPres = safeStructuredClone(source);
   delete (newPres as any).id;
   newPres.name += " Copy";
-  await presetStore.savePreset(newPres, presetStore.summaries.length);
+  await savePresetToStorage(newPres, presetMeta.summaries.length);
 }
 
 export function getPresetApplyPolicy(): PresetApplyPolicy {
-  const settings = settingsStore.state;
+  const settings = appSettings;
   return {
     doNotChangeSeperateModels: settings.doNotChangeSeperateModels ?? false,
     doNotChangeFallbackModels: settings.doNotChangeFallbackModels ?? false,
@@ -41,21 +46,20 @@ export function getPresetApplyPolicy(): PresetApplyPolicy {
 }
 
 export async function changeToPreset(id = 0) {
-  const summary = presetStore.summaries[id];
-  if (summary) await presetStore.activate(summary.id, getPresetApplyPolicy());
+  const summary = presetMeta.summaries[id];
+  if (summary) await activatePresetById(summary.id);
 }
 
 export function applyPresetToCurrentState(preset: botPreset): void {
-  presetStore.applyPreset(preset, getPresetApplyPolicy());
+  applyPresetValues(preset);
 }
 
 export async function downloadPreset(
   id: number,
   type: "json" | "risupreset" | "return" = "json",
 ) {
-  await presetStore.flush();
   const pres = safeStructuredClone(
-    await presetStore.load(presetStore.summaries[id].id),
+    await loadPresetById(presetMeta.summaries[id].id),
   );
   delete (pres as any).id;
   pres.openAIKey = "";
@@ -165,7 +169,7 @@ export async function importPreset(
     pr.NAISettings.mirostat_lr = pre.parameters.mirostat_lr;
     pr.NAISettings.mirostat_tau = pre.parameters.mirostat_tau;
     pr.name = pre.name ?? "Imported";
-    await presetStore.savePreset(pr, presetStore.summaries.length);
+    await savePresetToStorage(pr, presetMeta.summaries.length);
     return;
   }
 
@@ -269,9 +273,9 @@ export async function importPreset(
     }
     pr.promptTemplate = normalizePromptTemplate(pr.promptTemplate);
     pr.name = "Imported ST Preset";
-    await presetStore.savePreset(pr, presetStore.summaries.length);
+    await savePresetToStorage(pr, presetMeta.summaries.length);
     return;
   }
   pre.name ??= "Imported";
-  await presetStore.savePreset(pre, presetStore.summaries.length);
+  await savePresetToStorage(pre, presetMeta.summaries.length);
 }

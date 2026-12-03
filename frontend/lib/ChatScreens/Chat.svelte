@@ -7,7 +7,8 @@
     import { getModelInfo } from "src/ts/model/modellist"
     import { risuChatParser } from "src/ts/process/scripts"
     import { ReloadChatPointer, CurrentTriggerIdStore, popupStore } from 'src/ts/stores.svelte'
-    import { characterStore, settingsStore, messageStore } from 'src/ts/stores/domain'
+    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { charactersState, getSelectedCharacterId, scheduleChatSave } from "src/ts/storage/sql/characterStorage.svelte";import { deleteChatMessage, deleteChatMessages, saveChatMessage } from 'src/ts/storage/sql/messagePersistence'
     import { ConnectionOpenStore } from 'src/ts/sync/multiuserState'
     import { capitalize, getUserIcon, getUserName, sleep } from "src/ts/util"
     import { onDestroy, onMount } from "svelte"
@@ -92,8 +93,8 @@ import type { Message, MessageGenerationInfo, StreamingDisplayOptimizationMode }
         streamingOptimizationMode = 'off',
         rawStreamingText = message,
         hideButtons = false,
-        targetCharacterIndex = characterStore.selectedId,
-        targetChatIndex = characterStore.characters[targetCharacterIndex]?.chatPage ?? 0,
+        targetCharacterIndex = getSelectedCharacterId(),
+        targetChatIndex = charactersState.list[targetCharacterIndex]?.chatPage ?? 0,
         sourceMessage,
         chatTarget,
     }: Props = $props();
@@ -112,7 +113,7 @@ import type { Message, MessageGenerationInfo, StreamingDisplayOptimizationMode }
     let translationEditControlDisabled = $derived(editMode || loadingTranslationEdit)
 
     let renderedSourceMessage = $derived(
-        sourceMessage ?? characterStore.characters[targetCharacterIndex]?.chats?.[targetChatIndex]?.message?.[idx]
+        sourceMessage ?? charactersState.list[targetCharacterIndex]?.chats?.[targetChatIndex]?.message?.[idx]
     )
 
     export function updateStreamingDisplay(state: {
@@ -127,14 +128,14 @@ import type { Message, MessageGenerationInfo, StreamingDisplayOptimizationMode }
 
     function findChatIndex(): { characterIndex: number; chatIndex: number } {
         const characterIndex = targetCharacterIndex
-        const char = characterStore.characters[characterIndex]
+        const char = charactersState.list[characterIndex]
         const chatIndex = targetChatIndex ?? 0
         return { characterIndex, chatIndex }
     }
 
     async function ensureFullMessageIndex(): Promise<number> {
         const { characterIndex, chatIndex } = findChatIndex()
-        const character = characterStore.characters[characterIndex]
+        const character = charactersState.list[characterIndex]
         const chat = character?.chats?.[chatIndex]
         const messageId = chat?.message?.[idx]?.chatId
         if (!chat || chat.messagesFullyLoaded !== false) return idx
@@ -158,7 +159,7 @@ import type { Message, MessageGenerationInfo, StreamingDisplayOptimizationMode }
     async function rm(e:MouseEvent, rec?:boolean){
         const targetIndex = await ensureFullMessageIndex()
         if (targetIndex < 0) return
-        const char = characterStore.characters[targetCharacterIndex]
+        const char = charactersState.list[targetCharacterIndex]
         const currentChat = char?.chats?.[targetChatIndex]
         if (!currentChat || !currentChat.message) return
 
@@ -166,27 +167,27 @@ import type { Message, MessageGenerationInfo, StreamingDisplayOptimizationMode }
             const deletedIds = (currentChat.message.slice(targetIndex).map((m) => m.chatId).filter(Boolean)) as string[]
             currentChat.message = currentChat.message.slice(0, targetIndex)
             if (currentChat.id && deletedIds.length > 0) {
-                await messageStore.deleteMessages(currentChat.id, deletedIds)
+                await deleteChatMessages(currentChat.id, deletedIds)
             }
             return
         }
 
-        const rm = settingsStore.state.askRemoval ? await alertConfirm(language.removeChat) : true
+        const rm = appSettings.askRemoval ? await alertConfirm(language.removeChat) : true
         if(rm){
-            if(settingsStore.state.instantRemove || rec){
+            if(appSettings.instantRemove || rec){
                 const r = await alertConfirm(language.instantRemoveConfirm)
                 if(!r){
                     const deletedIds = (currentChat.message.slice(targetIndex).map((m) => m.chatId).filter(Boolean)) as string[]
                     currentChat.message = currentChat.message.slice(0, targetIndex)
                     if (currentChat.id && deletedIds.length > 0) {
-                        await messageStore.deleteMessages(currentChat.id, deletedIds)
+                        await deleteChatMessages(currentChat.id, deletedIds)
                     }
                 }
                 else{
                     const targetMessage = currentChat.message[targetIndex]
                     currentChat.message.splice(targetIndex, 1)
                     if (currentChat.id && targetMessage?.chatId) {
-                        await messageStore.deleteMessage(currentChat.id, targetMessage.chatId)
+                        await deleteChatMessage(currentChat.id, targetMessage.chatId)
                     }
                 }
             }
@@ -194,7 +195,7 @@ import type { Message, MessageGenerationInfo, StreamingDisplayOptimizationMode }
                 const targetMessage = currentChat.message[targetIndex]
                 currentChat.message.splice(targetIndex, 1)
                 if (currentChat.id && targetMessage?.chatId) {
-                    await messageStore.deleteMessage(currentChat.id, targetMessage.chatId)
+                    await deleteChatMessage(currentChat.id, targetMessage.chatId)
                 }
             }
         }
@@ -203,7 +204,7 @@ import type { Message, MessageGenerationInfo, StreamingDisplayOptimizationMode }
     async function saveEditedMessage(newData: string, createBranch = false){
         const targetIndex = createBranch ? idx : await ensureFullMessageIndex()
         if (targetIndex < 0) return
-        const char = characterStore.characters[targetCharacterIndex]
+        const char = charactersState.list[targetCharacterIndex]
         const currentChat = char?.chats?.[targetChatIndex]
         const currentMessage = currentChat?.message?.[targetIndex]
         if (!currentChat || !currentMessage || currentMessage.data === newData) return
@@ -236,13 +237,13 @@ import type { Message, MessageGenerationInfo, StreamingDisplayOptimizationMode }
             )
             currentChat.messageTotal = (currentChat.messageOffset ?? 0) + currentChat.message.length
             currentChat.messagesFullyLoaded = (currentChat.messageOffset ?? 0) === 0
-            await messageStore.appendMessage(currentChat.id, editedMessage)
+            await saveChatMessage(currentChat.id, editedMessage)
             return
         }
 
         currentMessage.data = newData
         if (currentChat.id) {
-            await messageStore.updateMessage(currentChat.id, currentMessage)
+            await saveChatMessage(currentChat.id, currentMessage)
         }
     }
 
@@ -299,7 +300,7 @@ import type { Message, MessageGenerationInfo, StreamingDisplayOptimizationMode }
     }
 
     async function getTranslationPartialEditContext() {
-        if (!translated || settingsStore.state.translatorType !== 'llm') {
+        if (!translated || appSettings.translatorType !== 'llm') {
             return null
         }
 
@@ -333,10 +334,10 @@ import type { Message, MessageGenerationInfo, StreamingDisplayOptimizationMode }
     }
 
     async function getTranslationCacheKey(): Promise<string> {
-        if(settingsStore.state.translateBeforeHTMLFormatting){
+        if(appSettings.translateBeforeHTMLFormatting){
             return msgDisplay
         }
-        if(!settingsStore.state.legacyTranslation){
+        if(!appSettings.legacyTranslation){
             return await ParseMarkdown(msgDisplay, character, 'pretranslate', scriptIdx, getCbsCondition(), effectiveChatTarget)
         }
         return await ParseMarkdown(msgDisplay, character, 'notrim', scriptIdx, getCbsCondition(), effectiveChatTarget)
@@ -442,13 +443,13 @@ import type { Message, MessageGenerationInfo, StreamingDisplayOptimizationMode }
         }
 
         const characterIndex = targetCharacterIndex
-        const character = characterStore.characters?.[characterIndex]
+        const character = charactersState.list?.[characterIndex]
         if (!character) {
             return
         }
 
         await preLoadChat(characterIndex, targetChatIndex, { full: true })
-        const currentChar = characterStore.characters?.[characterIndex]
+        const currentChar = charactersState.list?.[characterIndex]
         const currentChat = currentChar?.chats?.[targetChatIndex]
         if(!currentChar || currentChar.type === 'group' || !currentChat){
             return
@@ -493,7 +494,7 @@ import type { Message, MessageGenerationInfo, StreamingDisplayOptimizationMode }
 
         if (hideButtons) return
         await preLoadChat(targetCharacterIndex, targetChatIndex, { full: true })
-        const currentChar = characterStore.characters[targetCharacterIndex]
+        const currentChar = charactersState.list[targetCharacterIndex]
         if (!currentChar || currentChar.type === 'group') {
             return
         }
@@ -523,7 +524,7 @@ import type { Message, MessageGenerationInfo, StreamingDisplayOptimizationMode }
 
         if(triggerResult?.chat) {
             currentChar.chats[targetChatIndex] = triggerResult.chat
-            characterStore.markChatDirty(triggerResult.chat.id)
+            scheduleChatSave(triggerResult.chat.id)
             ReloadChatPointer.update((v) => {
                 v[idx] = (v[idx] ?? 0) + 1
                 return v
@@ -532,13 +533,13 @@ import type { Message, MessageGenerationInfo, StreamingDisplayOptimizationMode }
     }
 
     let isBookmarked = $derived(
-        characterStore.characters[targetCharacterIndex]
+        charactersState.list[targetCharacterIndex]
             ?.chats?.[targetChatIndex]
-            ?.bookmarks?.some((bookmark) => bookmark.messageId === characterStore.characters[targetCharacterIndex]?.chats?.[targetChatIndex]?.message?.[idx]?.chatId) ?? false
+            ?.bookmarks?.some((bookmark) => bookmark.messageId === charactersState.list[targetCharacterIndex]?.chats?.[targetChatIndex]?.message?.[idx]?.chatId) ?? false
     );
 
     async function toggleBookmark() {
-        const chat = characterStore.characters[targetCharacterIndex].chats[targetChatIndex];
+        const chat = charactersState.list[targetCharacterIndex].chats[targetChatIndex];
         
         if(!chat.message[idx]) return;
 
@@ -584,7 +585,7 @@ import type { Message, MessageGenerationInfo, StreamingDisplayOptimizationMode }
     }
 
     function getMaxWidth(): string {
-        switch (settingsStore.state.chatLimitSize) {
+        switch (appSettings.chatLimitSize) {
             //Unlimited
             case -1:
                 return '100%'
@@ -611,12 +612,12 @@ import type { Message, MessageGenerationInfo, StreamingDisplayOptimizationMode }
 {#snippet genInfo()}
     {#if !hideButtons}
     <div class="flex flex-col items-end">
-        {#if messageGenerationInfo && (settingsStore.state.requestInfoInsideChat || aiLawApplies())}
+        {#if messageGenerationInfo && (appSettings.requestInfoInsideChat || aiLawApplies())}
             <button class="text-sm p-1 text-textcolor2 border-darkborderc float-end mr-2 my-1
                     hover:ring-darkbutton hover:ring-3 rounded-md hover:text-textcolor transition-all flex justify-center items-center" 
                     onclick={() => {
                         const currentGenerationInfo = idx >= 0 ? 
-                            characterStore.characters[targetCharacterIndex].chats[targetChatIndex].message[idx].generationInfo :
+                            charactersState.list[targetCharacterIndex].chats[targetChatIndex].message[idx].generationInfo :
                             messageGenerationInfo
 
                         alertRequestData({
@@ -631,7 +632,7 @@ import type { Message, MessageGenerationInfo, StreamingDisplayOptimizationMode }
                 </span>
             </button>
         {/if}
-        {#if settingsStore.state.translatorType === 'llm' && translated}
+        {#if appSettings.translatorType === 'llm' && translated}
             <button class="text-sm p-1 text-textcolor2 border-darkborderc float-end mr-2 my-1
                             hover:ring-darkbutton hover:ring-3 rounded-md hover:text-textcolor transition-all flex justify-center items-center"
                     onclick={() => {
@@ -717,12 +718,12 @@ import type { Message, MessageGenerationInfo, StreamingDisplayOptimizationMode }
             class:prose-invert={$ColorSchemeTypeStore === 'dark'}
             bind:this={bodyRoot}
             onclick={() => {
-            if(!hideButtons && settingsStore.state.clickToEdit && idx > -1 && !isOptimizedStreamingMessage){
+            if(!hideButtons && appSettings.clickToEdit && idx > -1 && !isOptimizedStreamingMessage){
                 startOriginalEdit()
             }
         }}
-            style:font-size="{0.875 * (settingsStore.state.zoomsize / 100)}rem"
-            style:line-height="{(settingsStore.state.lineHeight ?? 1.25) * (settingsStore.state.zoomsize / 100)}rem"
+            style:font-size="{0.875 * (appSettings.zoomsize / 100)}rem"
+            style:line-height="{(appSettings.lineHeight ?? 1.25) * (appSettings.zoomsize / 100)}rem"
         >
             {#key `${totalLengthPointer}|${chatReloadPointer}`}
                 <ChatBody
@@ -746,13 +747,13 @@ import type { Message, MessageGenerationInfo, StreamingDisplayOptimizationMode }
                     chatTarget={effectiveChatTarget} />
             {/key}
         </span>
-        {#if !hideButtons && idx >= 0 && !editMode && !editTranslationMode && !isOptimizedStreamingMessage && partialEditEnabled && (settingsStore.state.enableBlockPartialEdit || settingsStore.state.enableDragPartialEdit)}
+        {#if !hideButtons && idx >= 0 && !editMode && !editTranslationMode && !isOptimizedStreamingMessage && partialEditEnabled && (appSettings.enableBlockPartialEdit || appSettings.enableDragPartialEdit)}
             <PartialEditController
                 messageData={message}
                 chatIndex={idx}
                 {bodyRoot}
-                blockEditEnabled={settingsStore.state.enableBlockPartialEdit}
-                dragEditEnabled={settingsStore.state.enableDragPartialEdit}
+                blockEditEnabled={appSettings.enableBlockPartialEdit}
+                dragEditEnabled={appSettings.enableDragPartialEdit}
                 translatedView={translated}
                 getTranslationEditContext={getTranslationPartialEditContext}
                 on:save={handlePartialEditSave}
@@ -780,13 +781,13 @@ import type { Message, MessageGenerationInfo, StreamingDisplayOptimizationMode }
                 {@render translationButton()}
                 {#if window.innerWidth >= 640}
                     {@render majorIconButtonsBody(false)}
-                    {#if characterStore.characters[targetCharacterIndex]}
+                    {#if charactersState.list[targetCharacterIndex]}
                         <PopupButton>
                             {@render minorIconButtonsBody(true)}
                         </PopupButton>
                     {/if}
                 {:else}
-                    {#if characterStore.characters[targetCharacterIndex]}
+                    {#if charactersState.list[targetCharacterIndex]}
                         <PopupButton>
                             {@render majorIconButtonsBody(true)}
                             {@render minorIconButtonsBody(true)}
@@ -805,7 +806,7 @@ import type { Message, MessageGenerationInfo, StreamingDisplayOptimizationMode }
 
 
 {#snippet majorIconButtonsBody(showNames:boolean)}
-    {#if settingsStore.state.useChatCopy && !blankMessage}
+    {#if appSettings.useChatCopy && !blankMessage}
     <button class="flex items-center hover:text-blue-500 transition-colors button-icon-copy" onclick={async ()=>{
         const copyText = renderRawStreaming
             ? risuChatParser(rawStreamingText, {chara: name, chatID: scriptIdx, rmVar: true, visualize: true, cbsConditions: getCbsCondition(), chatTarget: effectiveChatTarget})
@@ -817,7 +818,7 @@ import type { Message, MessageGenerationInfo, StreamingDisplayOptimizationMode }
 
                 const parser = new DOMParser()
                 const doc = parser.parseFromString(
-                    await ParseMarkdown(copyText, characterStore.characters[targetCharacterIndex], 'normal', scriptIdx, getCbsCondition(), effectiveChatTarget)
+                    await ParseMarkdown(copyText, charactersState.list[targetCharacterIndex], 'normal', scriptIdx, getCbsCondition(), effectiveChatTarget)
                 , 'text/html')
                 
                 doc.querySelectorAll('mark').forEach((el) => {
@@ -901,7 +902,7 @@ import type { Message, MessageGenerationInfo, StreamingDisplayOptimizationMode }
                 let hasValidImage = false
                 
                 try {
-                    const iconImage = (await getFileSrc(characterStore.characters[targetCharacterIndex].image ?? '', { thumbnail: true })) ?? ''
+                    const iconImage = (await getFileSrc(charactersState.list[targetCharacterIndex].image ?? '', { thumbnail: true })) ?? ''
                     
                     if(iconImage && (iconImage.startsWith('http://asset.localhost') || iconImage.startsWith('https://asset.localhost') || iconImage.startsWith('https://sv.risuai') || iconImage.startsWith('data:') || iconImage.startsWith('http') || iconImage.startsWith('/'))){
                         if(iconImage.startsWith('data:')){
@@ -1057,7 +1058,7 @@ import type { Message, MessageGenerationInfo, StreamingDisplayOptimizationMode }
     </button>
 {/if}
 {#if idx > -1}
-    {#if characterStore.characters[targetCharacterIndex].type !== 'group' && characterStore.characters[targetCharacterIndex].ttsMode !== 'none' && (characterStore.characters[targetCharacterIndex].ttsMode)}
+    {#if charactersState.list[targetCharacterIndex].type !== 'group' && charactersState.list[targetCharacterIndex].ttsMode !== 'none' && (charactersState.list[targetCharacterIndex].ttsMode)}
         <button class="flex items-center hover:text-blue-500 transition-colors button-icon-tts" onclick={async ()=>{
             const { sayTTS } = await import('src/ts/process/tts')
             return sayTTS(null, isOptimizedStreamingMessage ? rawStreamingText : message)
@@ -1081,7 +1082,7 @@ import type { Message, MessageGenerationInfo, StreamingDisplayOptimizationMode }
 {/snippet}
 
 {#snippet translationButton(showNames = false)}
-    {#if settingsStore.state.translator !== '' && !blankMessage && !isOptimizedStreamingMessage}
+    {#if appSettings.translator !== '' && !blankMessage && !isOptimizedStreamingMessage}
         <button class={"flex items-center cursor-pointer hover:text-blue-500 transition-colors button-icon-translate " + (translated ? 'text-blue-400':'')} class:translating={translating} disabled={translationViewControlsDisabled} onclick={toggleTranslation}>
             <LanguagesIcon />
             {#if showNames}
@@ -1121,11 +1122,11 @@ import type { Message, MessageGenerationInfo, StreamingDisplayOptimizationMode }
 
 {#snippet rerolls()}
     {#if rerollIcon || altGreeting}
-        {#if settingsStore.state.swipe || altGreeting}
+        {#if appSettings.swipe || altGreeting}
             <button class="flex items-center hover:text-blue-500 transition-colors button-icon-unreroll" class:dyna-icon={rerollIcon === 'dynamic'} onclick={() => rerollAtCurrentMessage('previous')}>
                 <ArrowLeft size={22}/>
             </button>
-            {#if firstMessage && settingsStore.state.swipe && settingsStore.state.showFirstMessagePages}
+            {#if firstMessage && appSettings.swipe && appSettings.showFirstMessagePages}
                 <span class="flex items-center text-xs text-textcolor2">{currentPage}/{totalPages}</span>
             {/if}
             <button class="flex items-center hover:text-blue-500 transition-colors button-icon-reroll" class:dyna-icon={rerollIcon === 'dynamic'} onclick={() => rerollAtCurrentMessage('next')}>
@@ -1141,7 +1142,7 @@ import type { Message, MessageGenerationInfo, StreamingDisplayOptimizationMode }
 
 {#snippet minorIconButtonsBody(showNames:boolean)}
     
-    {#if settingsStore.state.enableBookmark}
+    {#if appSettings.enableBookmark}
         <button class="flex items-center hover:text-blue-500 transition-colors button-icon-bookmark {isBookmarked ? 'text-yellow-400' : ''}" onclick={async () => {
             await sleep(1)
             toggleBookmark()
@@ -1157,7 +1158,7 @@ import type { Message, MessageGenerationInfo, StreamingDisplayOptimizationMode }
         await sleep(1)
         const targetIndex = idx
         if (targetIndex < 0) return
-        const char = characterStore.characters[targetCharacterIndex]
+        const char = charactersState.list[targetCharacterIndex]
         const currentChat = char.chats[targetChatIndex]
 
         currentChat.id ??= v4()
@@ -1188,13 +1189,13 @@ import type { Message, MessageGenerationInfo, StreamingDisplayOptimizationMode }
 
     <button class="flex items-center hover:text-blue-500 transition-colors" onclick={async () => {
         await sleep(1)
-        const char = characterStore.characters[targetCharacterIndex]
+        const char = charactersState.list[targetCharacterIndex]
         const currentChat = char?.chats?.[targetChatIndex]
         if (currentChat?.message?.[idx]) {
             const currentMessage = currentChat.message[idx]
             currentMessage.disabled = !currentMessage.disabled
             if (currentChat.id) {
-                void messageStore.updateMessage(currentChat.id, currentMessage)
+                void saveChatMessage(currentChat.id, currentMessage)
             }
         }
     }}>
@@ -1206,13 +1207,13 @@ import type { Message, MessageGenerationInfo, StreamingDisplayOptimizationMode }
 
     <button class="flex items-center hover:text-blue-500 transition-colors" onclick={async () => {
         await sleep(1)
-        const char = characterStore.characters[targetCharacterIndex]
+        const char = charactersState.list[targetCharacterIndex]
         const currentChat = char?.chats?.[targetChatIndex]
         if (currentChat?.message?.[idx]) {
             const currentMessage = currentChat.message[idx]
             currentMessage.disabled = currentMessage.disabled === 'allBefore' ? false : 'allBefore'
             if (currentChat.id) {
-                void messageStore.updateMessage(currentChat.id, currentMessage)
+                void saveChatMessage(currentChat.id, currentMessage)
             }
         }
     }}>
@@ -1225,8 +1226,8 @@ import type { Message, MessageGenerationInfo, StreamingDisplayOptimizationMode }
 
 {#snippet senderIcon(options:{rounded?:boolean,styleFix?:string} = {})}
     {#if !blankMessage && !$HideIconStore}
-        {#if characterStore.characters[targetCharacterIndex]?.chaId === "§playground"}
-        <div class="rs-chat-avatar shadow-lg border-textcolor2 border flex justify-center items-center text-textcolor2" style={options?.styleFix ?? `height:${settingsStore.state.iconsize * 3.5 / 100}rem;width:${settingsStore.state.iconsize * 3.5 / 100}rem;min-width:${settingsStore.state.iconsize * 3.5 / 100}rem`}
+        {#if charactersState.list[targetCharacterIndex]?.chaId === "§playground"}
+        <div class="rs-chat-avatar shadow-lg border-textcolor2 border flex justify-center items-center text-textcolor2" style={options?.styleFix ?? `height:${appSettings.iconsize * 3.5 / 100}rem;width:${appSettings.iconsize * 3.5 / 100}rem;min-width:${appSettings.iconsize * 3.5 / 100}rem`}
             class:rounded-md={options?.rounded} class:rounded-full={options?.rounded}>
                 {#if name === 'assistant'}
                     <BotIcon />
@@ -1236,14 +1237,14 @@ import type { Message, MessageGenerationInfo, StreamingDisplayOptimizationMode }
             </div>
         {:else}
             {#await img}
-                <div class="rs-chat-avatar shadow-lg bg-textcolor2" style={options?.styleFix ??`height:${settingsStore.state.iconsize * 3.5 / 100}rem;width:${settingsStore.state.iconsize * 3.5 / 100}rem;min-width:${settingsStore.state.iconsize * 3.5 / 100}rem`}
+                <div class="rs-chat-avatar shadow-lg bg-textcolor2" style={options?.styleFix ??`height:${appSettings.iconsize * 3.5 / 100}rem;width:${appSettings.iconsize * 3.5 / 100}rem;min-width:${appSettings.iconsize * 3.5 / 100}rem`}
                 class:rounded-md={!options?.rounded} class:rounded-full={options?.rounded}></div>
             {:then m}
                 {#if largePortrait && (!options?.rounded)}
-                    <div class="rs-chat-avatar shadow-lg bg-textcolor2" style={m + (options?.styleFix ?? `height:${settingsStore.state.iconsize * 3.5 / 100 / 0.75}rem;width:${settingsStore.state.iconsize * 3.5 / 100}rem;min-width:${settingsStore.state.iconsize * 3.5 / 100}rem`)}
+                    <div class="rs-chat-avatar shadow-lg bg-textcolor2" style={m + (options?.styleFix ?? `height:${appSettings.iconsize * 3.5 / 100 / 0.75}rem;width:${appSettings.iconsize * 3.5 / 100}rem;min-width:${appSettings.iconsize * 3.5 / 100}rem`)}
                     class:rounded-md={!options?.rounded} class:rounded-full={options?.rounded}></div>
                 {:else}
-                    <div class="rs-chat-avatar shadow-lg bg-textcolor2" style={m + (options?.styleFix ?? `height:${settingsStore.state.iconsize * 3.5 / 100}rem;width:${settingsStore.state.iconsize * 3.5 / 100}rem;min-width:${settingsStore.state.iconsize * 3.5 / 100}rem`)}
+                    <div class="rs-chat-avatar shadow-lg bg-textcolor2" style={m + (options?.styleFix ?? `height:${appSettings.iconsize * 3.5 / 100}rem;width:${appSettings.iconsize * 3.5 / 100}rem;min-width:${appSettings.iconsize * 3.5 / 100}rem`)}
                     class:rounded-md={!options?.rounded} class:rounded-full={options?.rounded}></div>
                 {/if}
             {/await}
@@ -1398,11 +1399,11 @@ import type { Message, MessageGenerationInfo, StreamingDisplayOptimizationMode }
 <div class="flex max-w-full justify-center risu-chat items-center"
      data-chat-index={idx}
      data-chat-id={renderedSourceMessage?.chatId ?? ''}
-     style:border-top={isLastMemory ? `${settingsStore.state.memoryLimitThickness}px solid rgba(98, 114, 164, 0.7)` : ''}
+     style:border-top={isLastMemory ? `${appSettings.memoryLimitThickness}px solid rgba(98, 114, 164, 0.7)` : ''}
      onclickcapture={handleButtonTriggerWithin}
      onsubmitcapture={handleFormTriggerWithin}>
     <div class="text-textcolor mt-1 ml-4 mr-4 mb-1 p-2 bg-transparent grow border-t-gray-900 border-opacity/30 border-transparent flexium items-start" style:max-width={getMaxWidth()}>
-        {#if settingsStore.state.theme === 'mobilechat' && !blankMessage}
+        {#if appSettings.theme === 'mobilechat' && !blankMessage}
             <div class={role === 'user' ? "flex items-start w-full justify-end" : "flex items-start w-full justify-start"}>
                 {#if role !== 'user'}
                     {@render senderIcon({rounded: true})}
@@ -1447,7 +1448,7 @@ import type { Message, MessageGenerationInfo, StreamingDisplayOptimizationMode }
                     {@render senderIcon({rounded: true})}
                 {/if}
             </div>
-        {:else if settingsStore.state.theme === 'cardboard' && !blankMessage}
+        {:else if appSettings.theme === 'cardboard' && !blankMessage}
             <div class="w-full flex flex-col px-0 sm:px-4 py-4 relative">
                 <div
                     class="rounded-xl shadow-xl border p-4 flex flex-col transition-colors relative {role === 'user' ? 'bg-selected/20 border-borderc/40' : 'bg-darkbg border-darkborderc'}"
@@ -1486,24 +1487,24 @@ import type { Message, MessageGenerationInfo, StreamingDisplayOptimizationMode }
                     {/if}
                 </div>
             </div>
-        {:else if settingsStore.state.theme === 'customHTML' && !blankMessage}
-            {@render renderGuiHtmlPart(RenderGUIHtml(settingsStore.state.guiHTML))}
+        {:else if appSettings.theme === 'customHTML' && !blankMessage}
+            {@render renderGuiHtmlPart(RenderGUIHtml(appSettings.guiHTML))}
         {:else}
-            {@render senderIcon({rounded: settingsStore.state.roundIcons})}
+            {@render senderIcon({rounded: appSettings.roundIcons})}
             <span class="flex flex-col ml-4 w-full max-w-full min-w-0 text-black">
                 <div class="flexium items-center chat-width">
-                    {#if characterStore.characters[targetCharacterIndex]?.chaId === "§playground" && !blankMessage && renderedSourceMessage}
+                    {#if charactersState.list[targetCharacterIndex]?.chaId === "§playground" && !blankMessage && renderedSourceMessage}
                         <span class="chat-width text-xl border-darkborderc flex items-center text-textcolor">
                             <span>{renderedSourceMessage.role === 'char' ? 'Assistant' : 'User'}</span>
                             {#if !hideButtons}
                             <button class="ml-2 text-textcolor2 hover:text-textcolor" onclick={() => {
-                                const char = characterStore.characters[targetCharacterIndex]
+                                const char = charactersState.list[targetCharacterIndex]
                                 const currentChat = char?.chats?.[targetChatIndex]
                                 if (currentChat?.message?.[idx]) {
                                     const currentMessage = currentChat.message[idx]
                                     currentMessage.role = currentMessage.role === 'char' ? 'user' : 'char'
                                     if (currentChat.id) {
-                                        void messageStore.updateMessage(currentChat.id, currentMessage)
+                                        void saveChatMessage(currentChat.id, currentMessage)
                                     }
                                 }
                                 ReloadChatPointer.update((v) => {

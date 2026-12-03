@@ -4,7 +4,7 @@
     import { XIcon, SearchIcon } from "@lucide/svelte";
     import { language } from "src/lang";
     import { messageSearchOpen, selectedCharID, ScrollToMessageStore } from "src/ts/stores.svelte";
-    import { characterStore } from "src/ts/stores/domain";
+    import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
     import { forageStorage } from "src/ts/globalApi.svelte";
     import { NodeStorage } from "src/ts/storage/files/nodeStorage";
     import type { NodePostgresMessageSearchResult } from "src/ts/storage/sql/postgres/nodeSqlStorage";
@@ -68,7 +68,7 @@
         close();
         await changeChar(charIndex, {});
 
-        const char = characterStore.characters[charIndex];
+        const char = charactersState.list[charIndex];
         if (!char) {
             return;
         }

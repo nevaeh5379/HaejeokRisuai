@@ -1,6 +1,7 @@
 <script lang="ts">
 import type { loreBook } from "@risuai/protocol/domain/database.ts";
-    import { characterStore, settingsStore } from 'src/ts/stores/domain';
+    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
     import LoreBookData from "./LoreBookData.svelte";
     import { selectedCharID } from "src/ts/stores.svelte";
     import Sortable from 'sortablejs/modular/sortable.core.esm.js';
@@ -48,15 +49,15 @@ import type { loreBook } from "@risuai/protocol/domain/database.ts";
                 (!showFolder && !item.folder) || (showFolder === item.folder)
             ).length;
         } else if (submenu === 1) {
-            expectedElements = characterStore.characters[$selectedCharID].chats[characterStore.characters[$selectedCharID].chatPage].localLore.filter(item => 
+            expectedElements = charactersState.list[$selectedCharID].chats[charactersState.list[$selectedCharID].chatPage].localLore.filter(item => 
                 (!showFolder && !item.folder) || (showFolder === item.folder)
             ).length;
         } else if (globalMode) {
-            expectedElements = settingsStore.state.loreBook[settingsStore.state.loreBookPage].data.filter(item => 
+            expectedElements = appSettings.loreBook[appSettings.loreBookPage].data.filter(item => 
                 (!showFolder && !item.folder) || (showFolder === item.folder)
             ).length;
         } else {
-            expectedElements = characterStore.characters[$selectedCharID].globalLore.filter(item => 
+            expectedElements = charactersState.list[$selectedCharID].globalLore.filter(item => 
                 (!showFolder && !item.folder) || (showFolder === item.folder)
             ).length;
         }
@@ -176,13 +177,13 @@ import type { loreBook } from "@risuai/protocol/domain/database.ts";
                     currentArray = externalLoreBooks;
                 } else if (submenu === 1) {
                     // Use local chat lorebook
-                    currentArray = characterStore.characters[$selectedCharID].chats[characterStore.characters[$selectedCharID].chatPage].localLore;
+                    currentArray = charactersState.list[$selectedCharID].chats[charactersState.list[$selectedCharID].chatPage].localLore;
                 } else if (globalMode) {
                     // Use global lorebook
-                    currentArray = settingsStore.state.loreBook[settingsStore.state.loreBookPage].data;
+                    currentArray = appSettings.loreBook[appSettings.loreBookPage].data;
                 } else {
                     // Use character global lorebook (default)
-                    currentArray = characterStore.characters[$selectedCharID].globalLore;
+                    currentArray = charactersState.list[$selectedCharID].globalLore;
                 }
 
                 const sourceIdx = oldIndex; // Store SortableJS provided index
@@ -281,11 +282,11 @@ import type { loreBook } from "@risuai/protocol/domain/database.ts";
                     // Arrays passed as props must be modified internally to reflect in parent
                     externalLoreBooks.splice(0, externalLoreBooks.length, ...newArray);
                 } else if (submenu === 1) {
-                    characterStore.characters[$selectedCharID].chats[characterStore.characters[$selectedCharID].chatPage].localLore = newArray;
+                    charactersState.list[$selectedCharID].chats[charactersState.list[$selectedCharID].chatPage].localLore = newArray;
                 } else if (globalMode) {
-                    settingsStore.state.loreBook[settingsStore.state.loreBookPage].data = newArray;
+                    appSettings.loreBook[appSettings.loreBookPage].data = newArray;
                 } else {
-                    characterStore.characters[$selectedCharID].globalLore = newArray;
+                    charactersState.list[$selectedCharID].globalLore = newArray;
                 }
                 
                 // ===== Stage 5: Force UI synchronization and SortableJS reinitialization =====
@@ -411,14 +412,14 @@ import type { loreBook } from "@risuai/protocol/domain/database.ts";
                 {/each}
             {/if}
         {:else if submenu === 0}
-            {@const visibleItems = characterStore.characters[$selectedCharID].globalLore.filter(book => (!showFolder && !book.folder) || (showFolder === book.folder))}
+            {@const visibleItems = charactersState.list[$selectedCharID].globalLore.filter(book => (!showFolder && !book.folder) || (showFolder === book.folder))}
             {@const lastVisibleItem = visibleItems[visibleItems.length - 1]}
-            {#if characterStore.characters[$selectedCharID].globalLore.length === 0}
+            {#if charactersState.list[$selectedCharID].globalLore.length === 0}
                 <span class="text-textcolor2">No Lorebook</span>
             {:else}
-                {#each characterStore.characters[$selectedCharID].globalLore as book, i}
+                {#each charactersState.list[$selectedCharID].globalLore as book, i}
                     {#if (!showFolder && !book.folder) || (showFolder === book.folder)}
-                        <LoreBookData idgroup={idgroup} bind:value={characterStore.characters[$selectedCharID].globalLore[i]} idx={i} 
+                        <LoreBookData idgroup={idgroup} bind:value={charactersState.list[$selectedCharID].globalLore[i]} idx={i} 
                         isOpen={openedRefs.has(book)}
                         openFolders={openFolders()}
                         isLastInContainer={book === lastVisibleItem}
@@ -430,7 +431,7 @@ import type { loreBook } from "@risuai/protocol/domain/database.ts";
                                 onClose(false, book)
                             }
                             
-                            let lore  = characterStore.characters[$selectedCharID].globalLore
+                            let lore  = charactersState.list[$selectedCharID].globalLore
                             
                             // When deleting a folder, also delete all items that belong to that folder
                             if (book.mode === 'folder') {
@@ -450,11 +451,11 @@ import type { loreBook } from "@risuai/protocol/domain/database.ts";
                                 lore.splice(i, 1)
                             }
                             
-                            characterStore.characters[$selectedCharID].globalLore = lore
+                            charactersState.list[$selectedCharID].globalLore = lore
                         }} 
                         onOpen={(isDetail = true) => onOpen(isDetail, book)}
                         onClose={(isDetail = true) => onClose(isDetail, book)}
-                        lorePlus={lorePlus} bind:externalLoreBooks={characterStore.characters[$selectedCharID].globalLore}/>
+                        lorePlus={lorePlus} bind:externalLoreBooks={charactersState.list[$selectedCharID].globalLore}/>
                     {:else}
                         <!-- Hidden marker for filtered items (for SortableJS) -->
                         <div data-risu-idx={i} data-risu-idgroup={idgroup} style="display: none;"></div>
@@ -462,14 +463,14 @@ import type { loreBook } from "@risuai/protocol/domain/database.ts";
                 {/each}
             {/if}
         {:else if submenu === 1}
-            {@const visibleItems = characterStore.characters[$selectedCharID].chats[characterStore.characters[$selectedCharID].chatPage].localLore.filter(book => (!showFolder && !book.folder) || (showFolder === book.folder))}
+            {@const visibleItems = charactersState.list[$selectedCharID].chats[charactersState.list[$selectedCharID].chatPage].localLore.filter(book => (!showFolder && !book.folder) || (showFolder === book.folder))}
             {@const lastVisibleItem = visibleItems[visibleItems.length - 1]}
-            {#if characterStore.characters[$selectedCharID].chats[characterStore.characters[$selectedCharID].chatPage].localLore.length === 0}
+            {#if charactersState.list[$selectedCharID].chats[charactersState.list[$selectedCharID].chatPage].localLore.length === 0}
                 <span class="text-textcolor2">No Lorebook</span>
             {:else}
-                {#each characterStore.characters[$selectedCharID].chats[characterStore.characters[$selectedCharID].chatPage].localLore as book, i}
+                {#each charactersState.list[$selectedCharID].chats[charactersState.list[$selectedCharID].chatPage].localLore as book, i}
                     {#if (!showFolder && !book.folder) || (showFolder === book.folder)}
-                        <LoreBookData idgroup={idgroup} bind:value={characterStore.characters[$selectedCharID].chats[characterStore.characters[$selectedCharID].chatPage].localLore[i]} idx={i} 
+                        <LoreBookData idgroup={idgroup} bind:value={charactersState.list[$selectedCharID].chats[charactersState.list[$selectedCharID].chatPage].localLore[i]} idx={i} 
                         isOpen={openedRefs.has(book)}
                         openFolders={openFolders()}
                         isLastInContainer={book === lastVisibleItem}
@@ -481,7 +482,7 @@ import type { loreBook } from "@risuai/protocol/domain/database.ts";
                                 onClose(false, book)
                             }
                             
-                            let lore  = characterStore.characters[$selectedCharID].chats[characterStore.characters[$selectedCharID].chatPage].localLore
+                            let lore  = charactersState.list[$selectedCharID].chats[charactersState.list[$selectedCharID].chatPage].localLore
                             
                             // When deleting a folder, also delete all items that belong to that folder
                             if (book.mode === 'folder') {
@@ -501,11 +502,11 @@ import type { loreBook } from "@risuai/protocol/domain/database.ts";
                                 lore.splice(i, 1)
                             }
                             
-                            characterStore.characters[$selectedCharID].chats[characterStore.characters[$selectedCharID].chatPage].localLore = lore
+                            charactersState.list[$selectedCharID].chats[charactersState.list[$selectedCharID].chatPage].localLore = lore
                         }} 
                         onOpen={(isDetail = true) => onOpen(isDetail, book)}
                         onClose={(isDetail = true) => onClose(isDetail, book)}
-                        lorePlus={lorePlus} bind:externalLoreBooks={characterStore.characters[$selectedCharID].chats[characterStore.characters[$selectedCharID].chatPage].localLore}/>
+                        lorePlus={lorePlus} bind:externalLoreBooks={charactersState.list[$selectedCharID].chats[charactersState.list[$selectedCharID].chatPage].localLore}/>
                     {:else}
                         <!-- Hidden marker for filtered items (for SortableJS) -->
                         <div data-risu-idx={i} data-risu-idgroup={idgroup} style="display: none;"></div>

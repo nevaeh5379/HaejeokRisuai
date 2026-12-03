@@ -1,7 +1,10 @@
-import { createSqlMessageMutations } from "./sqlCommitCoordinator";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
-import type { SqlCommit, SqlCommitResult } from "./sqlCommit";
 import { beginSave } from "./saveActivity.svelte";
+import {
+  notifyAllStorageChanged,
+  notifyStorageChanged,
+  type StorageDomain,
+} from "./storageEvents.svelte";
 import { isCapacitor, isTauri, isNodeServer } from "../../platform";
 
 let storageSingleton: ISqlStorage | null = null;
@@ -25,66 +28,137 @@ const REQUIRED_BRANCH_STORAGE_METHODS = [
   "activate",
 ] as const;
 
+const DOMAIN_MUTATION_METHODS: Partial<
+  Record<StorageDomain, ReadonlySet<string>>
+> = {
+  authorNote: new Set(["create", "update", "delete"]),
+  branch: new Set(["create", "activate"]),
+  character: new Set(["create", "update"]),
+  chat: new Set(["create", "update", "delete", "move"]),
+  lorebook: new Set(["create", "update", "delete", "move"]),
+  message: new Set(["save", "delete"]),
+  module: new Set(["create", "update", "delete", "move"]),
+  persona: new Set(["create", "update", "delete", "move"]),
+  plugin: new Set(["upsert", "upsertMany", "delete", "deleteMany", "setEnabled", "reorder"]),
+  pluginCustomStorage: new Set(["set", "delete", "clear"]),
+  preset: new Set(["create", "update", "delete", "move"]),
+  prompt: new Set(["update"]),
+  script: new Set(["create", "update", "delete", "move"]),
+  setting: new Set(["set", "delete"]),
+};
+
+const NESTED_MUTATION_SUBDOMAINS: Partial<
+  Record<StorageDomain, Readonly<Record<string, ReadonlySet<string>>>>
+> = {
+  authorNote: { scriptWrite: new Set(["set"]) },
+  persona: { active: new Set(["set"]) },
+  plugin: { script: new Set(["upsert", "upsertMany"]) },
+  preset: { active: new Set(["set"]) },
+};
+
+function wrapDomainProxy<T extends object>(
+  domain: StorageDomain,
+  target: T,
+): T {
+  const mutators = DOMAIN_MUTATION_METHODS[domain];
+  const nestedMap = NESTED_MUTATION_SUBDOMAINS[domain];
+  const nestedCache = new Map<string, object>();
+
+  return new Proxy(target, {
+    get(obj, prop, receiver) {
+      const value = Reflect.get(obj, prop, receiver);
+      if (typeof prop === "string" && nestedMap?.[prop] && value && typeof value === "object") {
+        let wrapped = nestedCache.get(prop);
+        if (!wrapped) {
+          const nestedMutators = nestedMap[prop];
+          wrapped = new Proxy(value as object, {
+            get(subObj, subProp, subReceiver) {
+              const subVal = Reflect.get(subObj, subProp, subReceiver);
+              if (
+                typeof subProp === "string" &&
+                nestedMutators.has(subProp) &&
+                typeof subVal === "function"
+              ) {
+                return async (...args: unknown[]) => {
+                  const finish = beginSave();
+                  try {
+                    const result = await subVal.apply(subObj, args);
+                    notifyStorageChanged(domain);
+                    return result;
+                  } finally {
+                    finish();
+                  }
+                };
+              }
+              return subVal;
+            },
+          });
+          nestedCache.set(prop, wrapped);
+        }
+        return wrapped;
+      }
+
+      if (
+        typeof prop === "string" &&
+        mutators?.has(prop) &&
+        typeof value === "function"
+      ) {
+        return async (...args: unknown[]) => {
+          const finish = beginSave();
+          try {
+            const result = await value.apply(obj, args);
+            notifyStorageChanged(domain);
+            return result;
+          } finally {
+            finish();
+          }
+        };
+      }
+      return value;
+    },
+  });
+}
+
 /**
- * Wraps a storage backend so that every `commit()` call is serialised.
- * Multiple domain stores (character, settings, message, adapter) share one
- * `baseRevision`; without serialisation their debounced commits race against
- * each other — the first to reach the server bumps the revision and every
- * subsequent commit in the same flush wave gets a 409 conflict.
+ * Wraps an {@link ISqlStorage} instance so domain mutations drive the save
+ * activity indicator and bump lightweight reactive invalidation counters in
+ * {@link storageEvents.svelte.ts}.
  *
- * The wrapper chains commits so each one reads `getRevision()` *after* the
- * previous one has updated it, eliminating same-client conflicts.
+ * @param inner - Underlying SQL storage driver/RPC client.
  */
-function wrapWithSerializedCommits(inner: ISqlStorage): ISqlStorage {
-  let commitChain: Promise<unknown> = Promise.resolve();
-  let message: ISqlStorage["message"] | undefined;
-  let branch: ISqlStorage["branch"] | undefined;
+function wrapWithStorageEvents(inner: ISqlStorage): ISqlStorage {
+  const wrappedDomains = new Map<string, object>();
 
   return new Proxy(inner, {
     get(target, prop, receiver) {
-      if (prop === "commit") {
-        return async (commit: SqlCommit): Promise<SqlCommitResult> => {
-          const run = async (): Promise<SqlCommitResult> => {
-            if (commit.action !== "illustration") {
-              commit.baseRevision = target.getRevision();
-            }
-            return await target.commit(commit);
-          };
-          commitChain = commitChain.then(run, run);
-          return commitChain as Promise<SqlCommitResult>;
+      if (prop === "replace") {
+        return async (
+          ...args: Parameters<ISqlStorage["replace"]>
+        ): ReturnType<ISqlStorage["replace"]> => {
+          const finish = beginSave();
+          try {
+            const result = await target.replace(...args);
+            notifyAllStorageChanged();
+            return result;
+          } finally {
+            finish();
+          }
         };
       }
 
-      if (prop === "message") {
-        return (message ??= {
-          ...target.message,
-          ...createSqlMessageMutations(receiver),
-        });
+      if (typeof prop === "string" && prop in DOMAIN_MUTATION_METHODS) {
+        const domainObj = Reflect.get(target, prop, receiver);
+        if (domainObj && typeof domainObj === "object") {
+          let wrapped = wrappedDomains.get(prop);
+          if (!wrapped) {
+            wrapped = wrapDomainProxy(prop as StorageDomain, domainObj as object);
+            wrappedDomains.set(prop, wrapped);
+          }
+          return wrapped;
+        }
+        return domainObj;
       }
 
-      if (prop === "branch") {
-        if (!target.branch) return target.branch;
-        return (branch ??= new Proxy(target.branch, {
-          get(branch, method, receiver) {
-            const original = Reflect.get(branch, method, receiver);
-            if (
-              (method === "create" || method === "activate") &&
-              typeof original === "function"
-            ) {
-              return async (...args: unknown[]) => {
-                const finish = beginSave();
-                try {
-                  return await original.apply(branch, args);
-                } finally {
-                  finish();
-                }
-              };
-            }
-
-            return original;
-          },
-        }));
-      }
       return Reflect.get(target, prop, receiver);
     },
   });
@@ -97,16 +171,13 @@ function wrapWithSerializedCommits(inner: ISqlStorage): ISqlStorage {
  * - Tauri desktop: TauriSqliteStorage (local SQLite via tauri-plugin-sql)
  * - Web browser: WebSqliteStorage (SQLite WASM with OPFS)
  *
- * The instance is cached for the lifetime of the page. Commits are serialised
- * so concurrent domain stores don't race on the shared revision.
+ * The instance is cached for the lifetime of the page.
  */
 async function createSqlStorage(): Promise<ISqlStorage> {
   const { forageStorage } = await import("../../globalApi.svelte");
   const { NodeStorage } = await import("../files/nodeStorage");
   if (forageStorage.realStorage instanceof NodeStorage) {
-    return wrapWithSerializedCommits(
-      forageStorage.realStorage.sql,
-    );
+    return wrapWithStorageEvents(forageStorage.realStorage.sql);
   }
 
   if (isNodeServer) {
@@ -132,7 +203,7 @@ async function createSqlStorage(): Promise<ISqlStorage> {
     { type: "module" },
   );
   const transport = createWorkerFetchTransport(worker);
-  return wrapWithSerializedCommits(
+  return wrapWithStorageEvents(
     new RpcSqlStorage(transport, "web-sqlite", () => worker.terminate()),
   );
 }
@@ -168,6 +239,25 @@ export async function getSqlBranchStorage(): Promise<SqlBranchStorage> {
 }
 
 /**
+ * Returns whether the SQL storage singleton has already been initialized.
+ */
+export function hasSqlStorage(): boolean {
+  return storageSingleton !== null;
+}
+
+/**
+ * Returns the initialized SQL storage singleton synchronously.
+ *
+ * @throws Error if {@link getSqlStorage} has not resolved yet.
+ */
+export function getSqlStorageSync(): ISqlStorage {
+  if (!storageSingleton) {
+    throw new Error("SQL storage has not been initialized yet.");
+  }
+  return storageSingleton;
+}
+
+/**
  * Reset the cached storage instance (used when switching backends, e.g.
  * after configuring SQL on the Node server).
  */
@@ -176,5 +266,5 @@ export function resetSqlStorage(): void {
 }
 
 export function setSqlStorageForTesting(storage: ISqlStorage | null): void {
-  storageSingleton = storage ? wrapWithSerializedCommits(storage) : null;
+  storageSingleton = storage ? wrapWithStorageEvents(storage) : null;
 }

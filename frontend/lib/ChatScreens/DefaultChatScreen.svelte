@@ -8,7 +8,11 @@
     import { get } from 'svelte/store';
     import Chat from "./Chat.svelte";
 import type { ChatState as ChatSession, Message } from "@risuai/protocol/domain/database.ts";
-    import { characterStore, settingsStore, personaStore, messageStore, presetStore } from 'src/ts/stores/domain';
+    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { charactersState, ensureChatMessagesLoaded, loadOlderChatMessages } from "src/ts/storage/sql/characterStorage.svelte";
+    import { activePreset, presetMeta, refreshPresetsFromStorage } from 'src/ts/storage/sql/presetStorage.svelte';
+    import { saveChatMessage } from 'src/ts/storage/sql/messagePersistence';
+    import { activePersonaState, getCachedPersonaById } from 'src/ts/storage/sql/activePersona.svelte';
     import { getCharImage } from "../../ts/characterImage";
     import { activeGenerationChatIds, chatProcessStages, getChatProcessStage } from "../../ts/process/chat/runtimeState";
     import { sleep } from "../../ts/util";
@@ -33,7 +37,7 @@ import type { ChatState as ChatSession, Message } from "@risuai/protocol/domain/
     import PluginDefinedIcon from '../Others/PluginDefinedIcon.svelte';
     import { getAdditionalChatLoadPages, getInitialChatLoadPages } from 'src/ts/chatLoadPages';
     import { getMimeType } from 'src/ts/media';
-    import { compactChatMessages } from 'src/ts/stores/domain/messageStore.svelte';
+    import { compactChatMessages } from 'src/ts/storage/sql/chatMemoryControl';
     import { getSqlBranchStorage } from 'src/ts/storage/sql/sqlStorageFactory';
     import { openLogExporter } from 'src/ts/logexporter/index';
     import LogExporterModal from 'src/lib/LogExporter/LogExporterModal.svelte';
@@ -56,7 +60,7 @@ import type { ChatState as ChatSession, Message } from "@risuai/protocol/domain/
 
     import { getActiveOnboarding, isOnboardingPending } from 'src/ts/onboarding';
 
-    let lowSpecMode = $derived(settingsStore.state.lowSpecMode === true)
+    let lowSpecMode = $derived(appSettings.lowSpecMode === true)
 
     const loadPlaygroundMenu = () => import('../Playground/PlaygroundMenu.svelte').then(m => m.default);
 
@@ -83,7 +87,7 @@ import type { ChatState as ChatSession, Message } from "@risuai/protocol/domain/
     let messageInput:string = $state('')
     let messageInputTranslate:string = $state('')
     let openMenu = $state(false)
-    let loadPages = $state(getInitialChatLoadPages(settingsStore.state))
+    let loadPages = $state(getInitialChatLoadPages(appSettings))
     let loadPagesCharacterId = -1
     let loadPagesChatPage = -1
     let autoMode = $state(false)
@@ -138,8 +142,8 @@ import type { ChatState as ChatSession, Message } from "@risuai/protocol/domain/
             `color-mix(in srgb, var(--color-bgcolor) 2%, transparent) 92%, ` +
             `color-mix(in srgb, var(--color-bgcolor) 0%, transparent) 100%)`
     }
-    let edgeFadeSize = $derived(settingsStore.state.chatEdgeFadeSize ?? 48)
-    let edgeFadeCurve = $derived(settingsStore.state.chatEdgeFadeCurve ?? 'cosine')
+    let edgeFadeSize = $derived(appSettings.chatEdgeFadeSize ?? 48)
+    let edgeFadeCurve = $derived(appSettings.chatEdgeFadeCurve ?? 'cosine')
     let topFadeStyle = $derived(
         `height: ${edgeFadeSize}px; background: ${getEdgeFadeGradient('to bottom', edgeFadeCurve)};`
     )
@@ -163,11 +167,11 @@ import type { ChatState as ChatSession, Message } from "@risuai/protocol/domain/
     let paneTab = $derived(chatTabsStore.activeTabForGroup(paneGroupId))
     let selectedCharacterIndex = $derived.by(() => {
         if(paneTab?.characterId){
-            return characterStore.characters.findIndex((character) => character.chaId === paneTab.characterId)
+            return charactersState.list.findIndex((character) => character.chaId === paneTab.characterId)
         }
         return get(selectedCharID)
     })
-    let currentCharacter = $derived(characterStore.characters[selectedCharacterIndex])
+    let currentCharacter = $derived(charactersState.list[selectedCharacterIndex])
     let selectedChatIndex = $derived.by(() => {
         if(!currentCharacter) return -1
         if(paneTab?.chatId){
@@ -272,12 +276,12 @@ import type { ChatState as ChatSession, Message } from "@risuai/protocol/domain/
         const chatPage = selectedChatIndex
         if(characterId !== loadPagesCharacterId || chatPage !== loadPagesChatPage){
             if(readingFromBeginning && loadPagesCharacterId >= 0 && loadPagesChatPage >= 0){
-                const previousChat = characterStore.characters[loadPagesCharacterId]?.chats?.[loadPagesChatPage]
+                const previousChat = charactersState.list[loadPagesCharacterId]?.chats?.[loadPagesChatPage]
                 if(previousChat?.id) compactChatMessages(previousChat.id)
             }
             loadPagesCharacterId = characterId
             loadPagesChatPage = chatPage
-            loadPages = getInitialChatLoadPages(settingsStore.state)
+            loadPages = getInitialChatLoadPages(appSettings)
             readingFromBeginning = false
         }
     })
@@ -301,12 +305,12 @@ import type { ChatState as ChatSession, Message } from "@risuai/protocol/domain/
         isScrollingToMessage = true
         openMenu = false
         readingFromBeginning = true
-        loadPages = getInitialChatLoadPages(settingsStore.state)
+        loadPages = getInitialChatLoadPages(appSettings)
         showNewMessageButton = false
         try {
             const needsFullHistory = chat.id && ((chat.messageOffset ?? 0) > 0 || chat.messagesFullyLoaded === false)
             if(needsFullHistory){
-                await characterStore.ensureChatMessages(chat.id!, { full: true })
+                await ensureChatMessagesLoaded(chat.id!, { full: true })
                 if((chat.messageOffset ?? 0) > 0 || chat.messagesFullyLoaded === false){
                     readingFromBeginning = false
                     await tick()
@@ -351,11 +355,11 @@ import type { ChatState as ChatSession, Message } from "@risuai/protocol/domain/
 
         loadingOlderMessages = true
         try {
-            const added = await characterStore.loadOlderChatMessages(
+            const added = await loadOlderChatMessages(
                 chat.id,
-                Math.max(getAdditionalChatLoadPages(settingsStore.state), 24),
+                Math.max(getAdditionalChatLoadPages(appSettings), 24),
             )
-            if (added > 0) loadPages += getAdditionalChatLoadPages(settingsStore.state)
+            if (added > 0) loadPages += getAdditionalChatLoadPages(appSettings)
         } finally {
             loadingOlderMessages = false
         }
@@ -455,8 +459,8 @@ import type { ChatState as ChatSession, Message } from "@risuai/protocol/domain/
         }
         const currentChatPage = selectedChatIndex
         await preLoadChat(selectedChar, currentChatPage, { full: true })
-        const activeChat = characterStore.characters[selectedChar].chats[currentChatPage]
-        const activePersonaName = personaStore.requireActive("sendMain").name
+        const activeChat = charactersState.list[selectedChar].chats[currentChatPage]
+        const activePersonaName = activePersonaState.active?.name ?? 'User'
         let cha = activeChat.message
         let appendedUserMessage: Message | undefined
 
@@ -483,9 +487,9 @@ import type { ChatState as ChatSession, Message } from "@risuai/protocol/domain/
         void triggerAndroidHaptic('confirm')
 
         if(messageInput === ''){
-            if(characterStore.characters[selectedChar].type !== 'group'){
+            if(charactersState.list[selectedChar].type !== 'group'){
                 if(cha.length === 0 || cha[cha.length - 1].role !== 'user'){
-                    if(settingsStore.state.useSayNothing){
+                    if(appSettings.useSayNothing){
                         appendedUserMessage = {
                             role: 'user',
                             data: '*says nothing*',
@@ -497,7 +501,7 @@ import type { ChatState as ChatSession, Message } from "@risuai/protocol/domain/
             }
         }
         else{
-            const char = characterStore.characters[selectedChar]
+            const char = charactersState.list[selectedChar]
             if(char.type === 'character'){
                 const executionTarget = requireChatTargetFromIndexes(selectedChar, currentChatPage)
                 const { runTrigger } = await import('src/ts/process/triggers')
@@ -529,11 +533,11 @@ import type { ChatState as ChatSession, Message } from "@risuai/protocol/domain/
         }
         messageInput = ''
         messageInputTranslate = ''
-        characterStore.characters[selectedChar].chats[currentChatPage].message = cha
+        charactersState.list[selectedChar].chats[currentChatPage].message = cha
         if(activeChat.id && appendedUserMessage){
             // Persist before generation because request setup, cancellation, or
             // provider errors can return before the normal completion commit.
-            await messageStore.appendMessage(activeChat.id, appendedUserMessage)
+            await saveChatMessage(activeChat.id, appendedUserMessage)
         }
         await sleep(10)
         updateInputSizeAll()
@@ -621,7 +625,7 @@ import type { ChatState as ChatSession, Message } from "@risuai/protocol/domain/
         const currentChatPage = selectedChatIndex
         if(currentChatGenerating) return
 
-        const activeChat = characterStore.characters[selectedChar]?.chats?.[currentChatPage]
+        const activeChat = charactersState.list[selectedChar]?.chats?.[currentChatPage]
         if(!activeChat || activeChat.message.length === 0) return
         activeChat.id ??= v4()
 
@@ -652,7 +656,7 @@ import type { ChatState as ChatSession, Message } from "@risuai/protocol/domain/
                     chatId: v4(),
                 }
                 activeChat.message.push(rerolledMessage)
-                await messageStore.appendMessage(activeChat.id, rerolledMessage)
+                await saveChatMessage(activeChat.id, rerolledMessage)
                 return
             }
         }
@@ -667,7 +671,7 @@ import type { ChatState as ChatSession, Message } from "@risuai/protocol/domain/
         const currentChatPage = selectedChatIndex
         if(currentChatGenerating) return
 
-        const activeChat = characterStore.characters[selectedChar]?.chats?.[currentChatPage]
+        const activeChat = charactersState.list[selectedChar]?.chats?.[currentChatPage]
         if(!activeChat) return
         const target = resolveRerollTarget(activeChat.message, targetMessageIndex)
         if(!target) return
@@ -684,7 +688,7 @@ import type { ChatState as ChatSession, Message } from "@risuai/protocol/domain/
         targetCharacterIndex:number = selectedCharacterIndex,
         targetChatIndex:number = selectedChatIndex,
     ) {
-        const targetCharacter = characterStore.characters[targetCharacterIndex]
+        const targetCharacter = charactersState.list[targetCharacterIndex]
         const targetChat = targetCharacter?.chats?.[targetChatIndex]
         if(!targetCharacter?.chaId || !targetChat?.id) return true
         targetChat.preventMessageCompaction = true
@@ -741,10 +745,10 @@ import type { ChatState as ChatSession, Message } from "@risuai/protocol/domain/
     }
 
     let { userIconPortrait, currentUsername, userIcon } = $derived.by(() => {
-        const bindedPersona = characterStore.characters?.[selectedCharacterIndex]?.chats?.[selectedChatIndex]?.bindedPersona
+        const bindedPersona = charactersState.list?.[selectedCharacterIndex]?.chats?.[selectedChatIndex]?.bindedPersona
         const persona = bindedPersona
-            ? personaStore.list.find((item) => item.id === bindedPersona) ?? personaStore.activePersona
-            : personaStore.activePersona
+            ? getCachedPersonaById(bindedPersona) ?? activePersonaState.active
+            : activePersonaState.active
 
         return {
             currentUsername: persona?.name ?? 'User',
@@ -812,7 +816,7 @@ import type { ChatState as ChatSession, Message } from "@risuai/protocol/domain/
     });
 
     async function updateInputTransateMessage(reverse: boolean) {
-        if(!settingsStore.state.useAutoTranslateInput){
+        if(!appSettings.useAutoTranslateInput){
             return
         }
         const { isExpTranslator, translate } = await import('../../ts/translator/translator')
@@ -907,7 +911,7 @@ import type { ChatState as ChatSession, Message } from "@risuai/protocol/domain/
                 mergedCanvas.remove();
             }
             alertNormal(language.screenshotSaved)
-            loadPages = getInitialChatLoadPages(settingsStore.state)
+            loadPages = getInitialChatLoadPages(appSettings)
         } catch (error) {
             console.error(error)
             alertError("Error while taking screenshot")
@@ -926,41 +930,41 @@ import type { ChatState as ChatSession, Message } from "@risuai/protocol/domain/
 }}>
 
     {#if showNewMessageButton}
-        {#if (settingsStore.state.newMessageButtonStyle === 'bottom-center' || !settingsStore.state.newMessageButtonStyle)}
+        {#if (appSettings.newMessageButtonStyle === 'bottom-center' || !appSettings.newMessageButtonStyle)}
             <button class="absolute bottom-16 left-1/2 -translate-x-1/2 bg-blue-500 text-white px-4 py-2 rounded-full shadow-lg z-50 flex items-center gap-2 hover:bg-blue-600 transition-colors" onclick={scrollToBottom}>
                 <ArrowDown size={16} />
                 <span>{language.newMessage}</span>
             </button>
         {/if}
 
-        {#if settingsStore.state.newMessageButtonStyle === 'bottom-right'}
+        {#if appSettings.newMessageButtonStyle === 'bottom-right'}
             <button class="absolute bottom-20 right-4 bg-blue-500 text-white px-4 py-2 rounded-full shadow-lg z-50 flex items-center gap-2 hover:bg-blue-600 transition-colors" onclick={scrollToBottom}>
                 <ArrowDown size={16} />
                 <span>{language.newMessage}</span>
             </button>
         {/if}
 
-        {#if settingsStore.state.newMessageButtonStyle === 'bottom-left'}
+        {#if appSettings.newMessageButtonStyle === 'bottom-left'}
             <button class="absolute bottom-20 left-4 bg-blue-500 text-white px-4 py-2 rounded-full shadow-lg z-50 flex items-center gap-2 hover:bg-blue-600 transition-colors" onclick={scrollToBottom}>
                 <ArrowDown size={16} />
                 <span>{language.newMessage}</span>
             </button>
         {/if}
 
-        {#if settingsStore.state.newMessageButtonStyle === 'floating-circle'}
+        {#if appSettings.newMessageButtonStyle === 'floating-circle'}
             <button class="absolute bottom-36 right-4 bg-blue-500 text-white w-12 h-12 rounded-full shadow-lg z-50 flex items-center justify-center hover:bg-blue-600 transition-colors" onclick={scrollToBottom} title="4. 원형 (우하단)">
                 <ArrowDown size={20} />
             </button>
         {/if}
 
-        {#if settingsStore.state.newMessageButtonStyle === 'right-center'}
+        {#if appSettings.newMessageButtonStyle === 'right-center'}
             <button class="absolute top-1/2 right-2 -translate-y-1/2 bg-blue-500 text-white px-2 py-3 rounded-l-lg shadow-lg z-50 flex flex-col items-center gap-1 hover:bg-blue-600 transition-colors" onclick={scrollToBottom}>
                 <ArrowDown size={14} />
                 <span class="text-xs writing-mode-vertical">{language.newMessage}</span>
             </button>
         {/if}
 
-        {#if settingsStore.state.newMessageButtonStyle === 'top-bar'}
+        {#if appSettings.newMessageButtonStyle === 'top-bar'}
             <button class="absolute top-2 left-1/2 -translate-x-1/2 bg-blue-500 text-white px-6 py-1.5 rounded-full shadow-lg z-50 flex items-center gap-2 hover:bg-blue-600 transition-colors text-sm" onclick={scrollToBottom}>
                 <ArrowDown size={14} />
                 <span>{language.newMessage}</span>
@@ -987,7 +991,7 @@ import type { ChatState as ChatSession, Message } from "@risuai/protocol/domain/
     {:else}
         <div
             class="default-chat-pane relative h-full w-full min-h-0 flex flex-col"
-            class:has-chat-tabs={showTabBar && (settingsStore.state.showChatTabs ?? true)}
+            class:has-chat-tabs={showTabBar && (appSettings.showChatTabs ?? true)}
             onpointerdowncapture={() => {
                 const activeTab = chatTabsStore.activeTabForGroup(paneGroupId)
                 if(chatTabsStore.focusedGroupId !== paneGroupId){
@@ -1000,15 +1004,15 @@ import type { ChatState as ChatSession, Message } from "@risuai/protocol/domain/
             {#if showTabBar}
                 <ChatTabs groupId={paneGroupId} reserveSidebarSpace={reserveSidebarSpace} allowSplit={allowSplit} />
             {/if}
-            {#if settingsStore.state.chatEdgeFade}
+            {#if appSettings.chatEdgeFade}
                 <div
                     class="pointer-events-none absolute left-0 right-0 z-20 rs-chat-edge-fade-top"
-                    class:top-0={!showTabBar || settingsStore.state.showChatTabs === false}
-                    class:top-10={showTabBar && (settingsStore.state.showChatTabs ?? true)}
+                    class:top-0={!showTabBar || appSettings.showChatTabs === false}
+                    class:top-10={showTabBar && (appSettings.showChatTabs ?? true)}
                     style={topFadeStyle}
                     aria-hidden="true"
                 ></div>
-                {#if !settingsStore.state.fixedChatTextarea || settingsStore.state.chatEdgeFadeFromBottom}
+                {#if !appSettings.fixedChatTextarea || appSettings.chatEdgeFadeFromBottom}
                     <div
                         class="pointer-events-none absolute bottom-0 left-0 right-0 z-20 rs-chat-edge-fade-bottom"
                         style={bottomFadeStyle}
@@ -1026,7 +1030,7 @@ import type { ChatState as ChatSession, Message } from "@risuai/protocol/domain/
                 ? Math.abs(chatTarget.scrollTop) < 100
                 : scrolledFromTop < 100
             if(reachedPaginationEdge){
-                const chat = characterStore.characters[selectedCharacterIndex].chats[selectedChatIndex]
+                const chat = charactersState.list[selectedCharacterIndex].chats[selectedChatIndex]
                 if(chat.message.length > loadPages){
                     const anchorIndex = readingFromBeginning
                         ? Math.min(chat.message.length - 1, Math.max(0, loadPages - 1))
@@ -1036,7 +1040,7 @@ import type { ChatState as ChatSession, Message } from "@risuai/protocol/domain/
                         : null
                     const anchorTop = anchorElement?.getBoundingClientRect().top
 
-                    loadPages += getAdditionalChatLoadPages(settingsStore.state)
+                    loadPages += getAdditionalChatLoadPages(appSettings)
 
                     if(readingFromBeginning && anchorElement && anchorTop !== undefined){
                         await tick()
@@ -1047,7 +1051,7 @@ import type { ChatState as ChatSession, Message } from "@risuai/protocol/domain/
                     await loadOlderMessages()
                 }
             }
-            const chatsContainer = (settingsStore.state.fixedChatTextarea && chatTarget.children[1]) ? chatTarget.children[1] : chatTarget.children[0];
+            const chatsContainer = (appSettings.fixedChatTextarea && chatTarget.children[1]) ? chatTarget.children[1] : chatTarget.children[0];
             const lastEl = chatsContainer?.firstElementChild;
             const isAtBottom = lastEl ? lastEl.getBoundingClientRect().top <= chatTarget.getBoundingClientRect().bottom + 100 : true;
             if(isAtBottom){
@@ -1055,17 +1059,17 @@ import type { ChatState as ChatSession, Message } from "@risuai/protocol/domain/
             }
         }}>
             <div
-                    class="{settingsStore.state.fixedChatTextarea ? 'sticky relative pt-2 pb-2 right-0 bottom-0' : 'mt-2 mb-2'} flex items-stretch w-full rs-chat-input-area-container"
-                    style="{settingsStore.state.fixedChatTextarea ? 'z-index:29;' : ''}"
+                    class="{appSettings.fixedChatTextarea ? 'sticky relative pt-2 pb-2 right-0 bottom-0' : 'mt-2 mb-2'} flex items-stretch w-full rs-chat-input-area-container"
+                    style="{appSettings.fixedChatTextarea ? 'z-index:29;' : ''}"
             >
-                {#if settingsStore.state.fixedChatTextarea && settingsStore.state.fixedChatTextareaBottomCover}
+                {#if appSettings.fixedChatTextarea && appSettings.fixedChatTextareaBottomCover}
                     <div
                         class="pointer-events-none absolute left-0 right-0 bottom-0 bg-bgcolor"
                         style="height: max(0.5rem, var(--risu-safe-area-inset-bottom, 0.5rem));"
                         aria-hidden="true"
                     ></div>
                 {/if}
-                {#if settingsStore.state.chatEdgeFade && settingsStore.state.fixedChatTextarea && !settingsStore.state.chatEdgeFadeFromBottom}
+                {#if appSettings.chatEdgeFade && appSettings.fixedChatTextarea && !appSettings.chatEdgeFadeFromBottom}
                     <div
                         class="pointer-events-none absolute left-0 right-0"
                         style="bottom: calc(100% - 0.5rem); {bottomFadeStyle}"
@@ -1073,7 +1077,7 @@ import type { ChatState as ChatSession, Message } from "@risuai/protocol/domain/
                     ></div>
                 {/if}
                 <div class="flex items-stretch w-full rs-chat-input-row">
-                    {#if settingsStore.state.useChatSticker && currentCharacter.type !== 'group'}
+                    {#if appSettings.useChatSticker && currentCharacter.type !== 'group'}
                         <div onclick={()=>{toggleStickers = !toggleStickers}}
                              class={"ml-4 bg-textcolor2 flex justify-center items-center  w-12 h-12 rounded-md hover:bg-blue-500 transition-colors rs-chat-sticker-btn "+(toggleStickers ? 'text-green-500':'text-textcolor')}>
                             <Laugh/>
@@ -1086,10 +1090,10 @@ import type { ChatState as ChatSession, Message } from "@risuai/protocol/domain/
                               bind:this={inputEle}
                               onkeydown={(e) => {
                             if(e.key.toLocaleLowerCase() === "enter" && !e.isComposing){
-                                if(settingsStore.state.sendWithEnter && (!e.shiftKey)){
+                                if(appSettings.sendWithEnter && (!e.shiftKey)){
                                     send()
                                     e.preventDefault()
-                                }else if(!settingsStore.state.sendWithEnter && e.shiftKey){
+                                }else if(!appSettings.sendWithEnter && e.shiftKey){
                                     send()
                                     e.preventDefault()
                                 }
@@ -1150,7 +1154,7 @@ import type { ChatState as ChatSession, Message } from "@risuai/protocol/domain/
                                 class="peer-focus:border-textcolor bg-bgcolor flex justify-center border-y border-darkborderc items-center text-textcolor p-3 hover:bg-blue-500 hover:text-white transition-colors rs-chat-cancel-btn" onclick={abortChat}
                                 style:height={inputHeight}
                         >
-                            {#if settingsStore.state.useLiquidLoadingSpinner}
+                            {#if appSettings.useLiquidLoadingSpinner}
                                 <LiquidMergeSpinner size={spinnerSize} stage={currentChatProcessStage} autoMode={autoMode} />
                             {:else}
                                 <div class="loadmove chat-process-stage-{currentChatProcessStage}" class:autoload={autoMode}></div>
@@ -1159,17 +1163,17 @@ import type { ChatState as ChatSession, Message } from "@risuai/protocol/domain/
                     {:else if $startupPhase !== 'chat-ready'}
                         <button
                             onclick={async () => {
-                                if (presetStore.activeStatus === 'error') {
-                                    await presetStore.retryActive()
-                                    if (presetStore.activePreset) $startupPhase = 'chat-ready'
+                                if (presetMeta.status === 'error') {
+                                    await refreshPresetsFromStorage()
+                                    if (presetMeta.activeId) $startupPhase = 'chat-ready'
                                 }
                             }}
-                            disabled={presetStore.activeStatus !== 'error'}
-                            title={presetStore.error ?? 'Chat runtime is loading'}
+                            disabled={presetMeta.status !== 'error'}
+                            title={presetMeta.error ?? 'Chat runtime is loading'}
                             class="bg-bgcolor flex justify-center border-y border-darkborderc items-center text-textcolor2 px-3 text-xs rs-chat-loading-btn"
                             style:height={inputHeight}
                         >
-                            {presetStore.activeStatus === 'error' ? 'Retry' : 'Loading…'}
+                            {presetMeta.status === 'error' ? 'Retry' : 'Loading…'}
                         </button>
                     {:else}
                         <button
@@ -1180,7 +1184,7 @@ import type { ChatState as ChatSession, Message } from "@risuai/protocol/domain/
                             <Send />
                         </button>
                     {/if}
-                    {#if characterStore.characters[selectedCharacterIndex]?.chaId !== '§playground'}
+                    {#if charactersState.list[selectedCharacterIndex]?.chaId !== '§playground'}
                         <button
                                 onclick={(e) => {
                                 openMenu = !openMenu
@@ -1193,9 +1197,9 @@ import type { ChatState as ChatSession, Message } from "@risuai/protocol/domain/
                         </button>
                     {:else}
                         <div onclick={(e) => {
-                            const currentChat = characterStore.characters[selectedCharacterIndex]?.chats?.[selectedChatIndex]
+                            const currentChat = charactersState.list[selectedCharacterIndex]?.chats?.[selectedChatIndex]
                             if (currentChat?.id) {
-                                void messageStore.appendMessage(currentChat.id, {
+                                void saveChatMessage(currentChat.id, {
                                     role: 'char',
                                     data: '',
                                     chatId: v4()
@@ -1211,10 +1215,10 @@ import type { ChatState as ChatSession, Message } from "@risuai/protocol/domain/
                     </div>
                 </div>
             </div>
-            {#if minigameActive && settingsStore.state.waitingMinigame !== false && !minigameDismissed}
+            {#if minigameActive && appSettings.waitingMinigame !== false && !minigameDismissed}
                 {#await loadDinoGame() then DinoGame}
                     <div class="relative shrink-0 mx-4 my-1 rounded-md overflow-hidden border border-darkborderc bg-bgcolor"
-                         style={settingsStore.state.fixedChatTextarea ? 'z-index:29;' : ''}
+                         style={appSettings.fixedChatTextarea ? 'z-index:29;' : ''}
                     >
                         <button
                                 class="absolute right-1 top-1 z-10 p-1 bg-darkbg text-textcolor rounded-md transition-colors hover:text-draculared focus:text-draculared"
@@ -1227,7 +1231,7 @@ import type { ChatState as ChatSession, Message } from "@risuai/protocol/domain/
                     </div>
                 {/await}
             {/if}
-            {#if settingsStore.state.useAutoTranslateInput && characterStore.characters[selectedCharacterIndex]?.chaId !== '§playground'}
+            {#if appSettings.useAutoTranslateInput && charactersState.list[selectedCharacterIndex]?.chaId !== '§playground'}
                 <div class="flex items-center mt-2 mb-2">
                     <label for='messageInputTranslate' class="text-textcolor ml-4">
                         <LanguagesIcon />
@@ -1237,7 +1241,7 @@ import type { ChatState as ChatSession, Message } from "@risuai/protocol/domain/
                               bind:this={inputTranslateEle}
                               onkeydown={(e) => {
                             if(e.key.toLocaleLowerCase() === "enter" && (!e.shiftKey)){
-                                if(settingsStore.state.sendWithEnter){
+                                if(appSettings.sendWithEnter){
                                     send()
                                     e.preventDefault()
                                 }
@@ -1305,9 +1309,9 @@ import type { ChatState as ChatSession, Message } from "@risuai/protocol/domain/
                 </div>
             {/if}
 
-            {#if settingsStore.state.useAutoSuggestions}
+            {#if appSettings.useAutoSuggestions}
                 <Suggestion messageInput={(msg)=>messageInput=(
-                    (presetStore.state.subModel === "textgen_webui" || presetStore.state.subModel === "mancer" || presetStore.state.subModel.startsWith('local_')) && presetStore.state.autoSuggestClean
+                    (activePreset.subModel === "textgen_webui" || activePreset.subModel === "mancer" || activePreset.subModel.startsWith('local_')) && activePreset.autoSuggestClean
                     ? msg.replace(/ +\(.+?\) *$| - [^"'*]*?$/, '')
                     : msg
                 )} {send}/>
@@ -1339,7 +1343,7 @@ import type { ChatState as ChatSession, Message } from "@risuai/protocol/domain/
                 </div>
             {/if}
 
-            {#if characterStore.characters[selectedCharacterIndex].chats[selectedChatIndex].message?.[0]?.data?.startsWith(coldStorageHeader) || characterStore.characters[selectedCharacterIndex].chats[selectedChatIndex].messagesLoaded === false || characterStore.characters[selectedCharacterIndex].chats[selectedChatIndex].detailsLoaded === false }
+            {#if charactersState.list[selectedCharacterIndex].chats[selectedChatIndex].message?.[0]?.data?.startsWith(coldStorageHeader) || charactersState.list[selectedCharacterIndex].chats[selectedChatIndex].messagesLoaded === false || charactersState.list[selectedCharacterIndex].chats[selectedChatIndex].detailsLoaded === false }
                 {#await preLoadChat(selectedCharacterIndex, selectedChatIndex)}
                     <div class="w-full flex justify-center text-textcolor2 italic mb-12">
                         {language.loadingChatData}
@@ -1376,61 +1380,61 @@ import type { ChatState as ChatSession, Message } from "@risuai/protocol/domain/
                 targetChatIndex={selectedChatIndex}
             />
 
-            {#if (readingFromBeginning || characterStore.characters[selectedCharacterIndex].chats[selectedChatIndex].message.length <= loadPages) &&
-                (characterStore.characters[selectedCharacterIndex].chats[selectedChatIndex].messageOffset ?? 0) === 0}
-                {#if characterStore.characters[selectedCharacterIndex].type !== 'group' }
+            {#if (readingFromBeginning || charactersState.list[selectedCharacterIndex].chats[selectedChatIndex].message.length <= loadPages) &&
+                (charactersState.list[selectedCharacterIndex].chats[selectedChatIndex].messageOffset ?? 0) === 0}
+                {#if charactersState.list[selectedCharacterIndex].type !== 'group' }
                     <Chat
-                        character={createSimpleCharacter(characterStore.characters[selectedCharacterIndex])}
-                        name={characterStore.characters[selectedCharacterIndex].name}
+                        character={createSimpleCharacter(charactersState.list[selectedCharacterIndex])}
+                        name={charactersState.list[selectedCharacterIndex].name}
                         message={getSelectedFirstMessage(
-                            characterStore.characters[selectedCharacterIndex].firstMessage,
-                            characterStore.characters[selectedCharacterIndex].alternateGreetings,
-                            characterStore.characters[selectedCharacterIndex].chats[selectedChatIndex].fmIndex,
+                            charactersState.list[selectedCharacterIndex].firstMessage,
+                            charactersState.list[selectedCharacterIndex].alternateGreetings,
+                            charactersState.list[selectedCharacterIndex].chats[selectedChatIndex].fmIndex,
                         )}
                         role='char'
-                        img={getCharImage(characterStore.characters[selectedCharacterIndex].image, 'css', lowSpecMode ? { thumbnail: true } : undefined)}
+                        img={getCharImage(charactersState.list[selectedCharacterIndex].image, 'css', lowSpecMode ? { thumbnail: true } : undefined)}
                         idx={-1}
-                        altGreeting={characterStore.characters[selectedCharacterIndex].alternateGreetings.length > 0}
-                        largePortrait={characterStore.characters[selectedCharacterIndex].largePortrait}
+                        altGreeting={charactersState.list[selectedCharacterIndex].alternateGreetings.length > 0}
+                        largePortrait={charactersState.list[selectedCharacterIndex].largePortrait}
                         firstMessage={true}
                         onReroll={() => {
-                            const cha = characterStore.characters[selectedCharacterIndex]
-                            const chat = characterStore.characters[selectedCharacterIndex].chats[selectedChatIndex]
+                            const cha = charactersState.list[selectedCharacterIndex]
+                            const chat = charactersState.list[selectedCharacterIndex].chats[selectedChatIndex]
                             if(cha.type !== 'group'){
                                 chat.fmIndex = getNextFirstMessageIndex(chat.fmIndex, cha.alternateGreetings.length)
                             }
-                            characterStore.characters[selectedCharacterIndex].chats[selectedChatIndex] = chat
+                            charactersState.list[selectedCharacterIndex].chats[selectedChatIndex] = chat
                         }}
                         unReroll={() => {
-                            const cha = characterStore.characters[selectedCharacterIndex]
-                            const chat = characterStore.characters[selectedCharacterIndex].chats[selectedChatIndex]
+                            const cha = charactersState.list[selectedCharacterIndex]
+                            const chat = charactersState.list[selectedCharacterIndex].chats[selectedChatIndex]
                             if(cha.type !== 'group'){
                                 chat.fmIndex = getPreviousFirstMessageIndex(chat.fmIndex, cha.alternateGreetings.length)
                             }
-                            characterStore.characters[selectedCharacterIndex].chats[selectedChatIndex] = chat
+                            charactersState.list[selectedCharacterIndex].chats[selectedChatIndex] = chat
                         }}
                         isLastMemory={false}
                         currentPage={normalizeFirstMessageIndex(
-                            characterStore.characters[selectedCharacterIndex].chats[selectedChatIndex].fmIndex,
-                            characterStore.characters[selectedCharacterIndex].alternateGreetings.length,
+                            charactersState.list[selectedCharacterIndex].chats[selectedChatIndex].fmIndex,
+                            charactersState.list[selectedCharacterIndex].alternateGreetings.length,
                         ) + 2}
-                        totalPages={characterStore.characters[selectedCharacterIndex].alternateGreetings.length + 1}
+                        totalPages={charactersState.list[selectedCharacterIndex].alternateGreetings.length + 1}
                         targetCharacterIndex={selectedCharacterIndex}
                         targetChatIndex={selectedChatIndex}
 
                     />
-                    {#if (aiLawApplies() && characterStore.characters[selectedCharacterIndex].chats[selectedChatIndex].message.length === 0)}
+                    {#if (aiLawApplies() && charactersState.list[selectedCharacterIndex].chats[selectedChatIndex].message.length === 0)}
                         <div class="ml-auto mr-auto mt-4 text-textcolor2 italic max-w-2/3 wrap-break-word text-center">
                             {language.aiGenerationWarning}
                         </div>
                     {/if}
-                    {#if !characterStore.characters[selectedCharacterIndex].removedQuotes && characterStore.characters[selectedCharacterIndex].creatorNotes.length >= 2}
-                        <CreatorQuote quote={characterStore.characters[selectedCharacterIndex].creatorNotes} onRemove={() => {
-                            const cha = characterStore.characters[selectedCharacterIndex]
+                    {#if !charactersState.list[selectedCharacterIndex].removedQuotes && charactersState.list[selectedCharacterIndex].creatorNotes.length >= 2}
+                        <CreatorQuote quote={charactersState.list[selectedCharacterIndex].creatorNotes} onRemove={() => {
+                            const cha = charactersState.list[selectedCharacterIndex]
                             if(cha.type !== 'group'){
                                 cha.removedQuotes = true
                             }
-                            characterStore.characters[selectedCharacterIndex] = cha
+                            charactersState.list[selectedCharacterIndex] = cha
                         }} />
                     {/if}
                 {/if}
@@ -1439,7 +1443,7 @@ import type { ChatState as ChatSession, Message } from "@risuai/protocol/domain/
             {/if}
 
             {#if openMenu}
-                <div class="{settingsStore.state.fixedChatTextarea ? 'fixed' : 'absolute'} right-2 bottom-16 p-5 bg-darkbg flex flex-col gap-3 text-textcolor rounded-md rs-chat-menu-popover" onclick={(e) => {
+                <div class="{appSettings.fixedChatTextarea ? 'fixed' : 'absolute'} right-2 bottom-16 p-5 bg-darkbg flex flex-col gap-3 text-textcolor rounded-md rs-chat-menu-popover" onclick={(e) => {
                     e.stopPropagation()
                 }}>
                     <div class="flex items-center cursor-pointer hover:text-green-500 transition-colors" onclick={() => {
@@ -1458,7 +1462,7 @@ import type { ChatState as ChatSession, Message } from "@risuai/protocol/domain/
                         <span class="ml-2">{language.goToLatest}</span>
                     </div>
 
-                    {#if characterStore.characters[selectedCharacterIndex].type === 'group'}
+                    {#if charactersState.list[selectedCharacterIndex].type === 'group'}
                         <div class="flex items-center cursor-pointer hover:text-green-500 transition-colors" onclick={runAutoMode}>
                             <DicesIcon />
                             <span class="ml-2">{language.autoMode}</span>
@@ -1467,7 +1471,7 @@ import type { ChatState as ChatSession, Message } from "@risuai/protocol/domain/
 
 
                     <!-- svelte-ignore block_empty -->
-                    {#if characterStore.characters[selectedCharacterIndex].ttsMode === 'webspeech' || characterStore.characters[selectedCharacterIndex].ttsMode === 'elevenlab'}
+                    {#if charactersState.list[selectedCharacterIndex].ttsMode === 'webspeech' || charactersState.list[selectedCharacterIndex].ttsMode === 'elevenlab'}
                         <div class="flex items-center cursor-pointer hover:text-green-500 transition-colors" onclick={() => {
                             void import('src/ts/process/tts').then(({ stopTTS }) => stopTTS())
                         }}>
@@ -1477,9 +1481,9 @@ import type { ChatState as ChatSession, Message } from "@risuai/protocol/domain/
                     {/if}
 
                     <div class="flex items-center cursor-pointer hover:text-green-500 transition-colors"
-                        class:text-textcolor2={(characterStore.characters[selectedCharacterIndex].chats[selectedChatIndex].message.length < 2) || (characterStore.characters[selectedCharacterIndex].chats[selectedChatIndex].message[characterStore.characters[selectedCharacterIndex].chats[selectedChatIndex].message.length - 1].role !== 'char')}
+                        class:text-textcolor2={(charactersState.list[selectedCharacterIndex].chats[selectedChatIndex].message.length < 2) || (charactersState.list[selectedCharacterIndex].chats[selectedChatIndex].message[charactersState.list[selectedCharacterIndex].chats[selectedChatIndex].message.length - 1].role !== 'char')}
                         onclick={() => {
-                            if((characterStore.characters[selectedCharacterIndex].chats[selectedChatIndex].message.length < 2) || (characterStore.characters[selectedCharacterIndex].chats[selectedChatIndex].message[characterStore.characters[selectedCharacterIndex].chats[selectedChatIndex].message.length - 1].role !== 'char')){
+                            if((charactersState.list[selectedCharacterIndex].chats[selectedChatIndex].message.length < 2) || (charactersState.list[selectedCharacterIndex].chats[selectedChatIndex].message[charactersState.list[selectedCharacterIndex].chats[selectedChatIndex].message.length - 1].role !== 'char')){
                                 return
                             }
                             sendContinue();
@@ -1490,7 +1494,7 @@ import type { ChatState as ChatSession, Message } from "@risuai/protocol/domain/
                     </div>
 
 
-                    {#if settingsStore.state.showMenuChatList}
+                    {#if appSettings.showMenuChatList}
                         <div class="flex items-center cursor-pointer hover:text-green-500 transition-colors" onclick={() => {
                             openChatList = true
                             openMenu = false
@@ -1501,7 +1505,7 @@ import type { ChatState as ChatSession, Message } from "@risuai/protocol/domain/
                     {/if}
 
 
-                    {#if settingsStore.state.enableRisuaiProTools}
+                    {#if appSettings.enableRisuaiProTools}
                         <div class="flex items-center cursor-pointer hover:text-green-500 transition-colors" onclick={() => {
                             easyPanelStore.open = !easyPanelStore.open
                         }}>
@@ -1520,17 +1524,17 @@ import type { ChatState as ChatSession, Message } from "@risuai/protocol/domain/
                         </div>
                     {/each}
 
-                    {#if settingsStore.state.showMenuHypaMemoryModal}
-                        {#if (settingsStore.state.supaModelType !== 'none' && settingsStore.state.hypav2) || settingsStore.state.hypaV3}
+                    {#if appSettings.showMenuHypaMemoryModal}
+                        {#if (appSettings.supaModelType !== 'none' && appSettings.hypav2) || appSettings.hypaV3}
                             <div class="flex items-center cursor-pointer hover:text-green-500 transition-colors" onclick={() => {
-                                if (settingsStore.state.hypav2) {
-                                    characterStore.characters[selectedCharacterIndex].chats[selectedChatIndex].hypaV2Data ??= {
+                                if (appSettings.hypav2) {
+                                    charactersState.list[selectedCharacterIndex].chats[selectedChatIndex].hypaV2Data ??= {
                                         lastMainChunkID: 0,
                                         mainChunks: [],
                                         chunks: [],
                                     }
                                     showHypaV2Alert();
-                                } else if (settingsStore.state.hypaV3) {
+                                } else if (appSettings.hypaV3) {
                                     $hypaV3ModalOpen = true
                                 }
 
@@ -1538,15 +1542,15 @@ import type { ChatState as ChatSession, Message } from "@risuai/protocol/domain/
                             }}>
                                 <BrainIcon />
                                 <span class="ml-2">
-                                    {settingsStore.state.hypav2 ? language.hypaMemoryV2Modal : language.hypaMemoryV3Modal}
+                                    {appSettings.hypav2 ? language.hypaMemoryV2Modal : language.hypaMemoryV3Modal}
                                 </span>
                             </div>
                         {/if}
                     {/if}
 
-                    {#if settingsStore.state.translator !== ''}
-                        <div class={"flex items-center cursor-pointer "+ (settingsStore.state.useAutoTranslateInput ? 'text-green-500':'lg:hover:text-green-500')} onclick={() => {
-                            settingsStore.state.useAutoTranslateInput = !settingsStore.state.useAutoTranslateInput
+                    {#if appSettings.translator !== ''}
+                        <div class={"flex items-center cursor-pointer "+ (appSettings.useAutoTranslateInput ? 'text-green-500':'lg:hover:text-green-500')} onclick={() => {
+                            appSettings.useAutoTranslateInput = !appSettings.useAutoTranslateInput
                         }}>
                             <GlobeIcon />
                             <span class="ml-2">{language.autoTranslateInput}</span>
@@ -1599,8 +1603,8 @@ import type { ChatState as ChatSession, Message } from "@risuai/protocol/domain/
                     </div>
 
 
-                    <div class={"flex items-center cursor-pointer "+ (settingsStore.state.useAutoSuggestions ? 'text-green-500':'lg:hover:text-green-500')} onclick={async () => {
-                        settingsStore.state.useAutoSuggestions = !settingsStore.state.useAutoSuggestions
+                    <div class={"flex items-center cursor-pointer "+ (appSettings.useAutoSuggestions ? 'text-green-500':'lg:hover:text-green-500')} onclick={async () => {
+                        appSettings.useAutoSuggestions = !appSettings.useAutoSuggestions
                     }}>
                         <ReplyIcon />
                         <span class="ml-2">{language.autoSuggest}</span>
@@ -1608,7 +1612,7 @@ import type { ChatState as ChatSession, Message } from "@risuai/protocol/domain/
 
 
                     <div class="flex items-center cursor-pointer hover:text-green-500 transition-colors" onclick={() => {
-                        characterStore.characters[selectedCharacterIndex].chats[selectedChatIndex].modules ??= []
+                        charactersState.list[selectedCharacterIndex].chats[selectedChatIndex].modules ??= []
                         openModuleList = true
                         openMenu = false
                     }}>
@@ -1626,7 +1630,7 @@ import type { ChatState as ChatSession, Message } from "@risuai/protocol/domain/
                         </div>
                     {/if}
 
-                    {#if settingsStore.state.sideMenuRerollButton}
+                    {#if appSettings.sideMenuRerollButton}
                         <div class="flex items-center cursor-pointer hover:text-green-500 transition-colors" onclick={() => reroll()}>
                             <RefreshCcwIcon />
                             <span class="ml-2">{language.reroll}</span>

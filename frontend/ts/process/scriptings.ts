@@ -1,11 +1,12 @@
 import { AuthorNoteError } from "@risuai/protocol/src/authorNotes.ts";
+import type { AuthorNote } from "@risuai/protocol/domain/authorNote.ts";
 import { readNote, NoteSource } from "../authorNote";
-import { globalAuthorNoteStore } from "../stores/domain/globalAuthorNoteStore";
+import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 import { alertToast } from "../alert";
 import { language } from "../../lang";
-import { presetStore } from "src/ts/stores/domain/presetStore.svelte";
+import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
 import { resolveChatTarget, type ChatExecutionTarget } from "src/ts/chatTarget";
-import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { asBuffer } from "src/ts/util";
 import {
   getChatVar,
@@ -27,7 +28,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 
 import { get } from "svelte/store";
 import { ReloadChatPointer, ReloadGUIPointer } from "../stores.svelte";
-import { characterStore } from "../stores/domain/characterStore.svelte";
+import { charactersState, getCurrentCharacter, getCurrentChat, scheduleCharacterSave, scheduleChatSave } from "src/ts/storage/sql/characterStorage.svelte";
 import {
   alertSelect,
   alertError,
@@ -56,7 +57,7 @@ import { tokenize } from "../tokenizer";
 import { fetchNative, readImage } from "../globalApi.svelte";
 import { loadLoreBookV3Prompt } from "./lorebook.svelte";
 import { getPersonaPrompt, getUserName, getUserIcon } from "../util";
-import { messageStore } from "../stores/domain/messageStore.svelte";
+import { commitChatMessages } from "../storage/sql/messagePersistence";
 let luaFactory: LuaFactory;
 const ScriptingSafeIds = new Set<string>();
 const ScriptingEditDisplayIds = new Set<string>();
@@ -72,8 +73,7 @@ interface BasicScriptingEngineState {
   char?: character | groupChat | simpleCharacterArgument;
   chat?: Chat;
   chatTarget?: ChatExecutionTarget;
-  authorNote?:
-    import("../stores/domain/globalAuthorNoteStore").GlobalAuthorNote | null;
+  authorNote?: AuthorNote | null;
   authorNoteRaw?: string;
   triggerId?: string;
   setVar?: (key: string, value: string) => boolean | void;
@@ -127,7 +127,7 @@ export async function runScripted(
   },
 ) {
   const type: "lua" | "py" = arg.type ?? "lua";
-  const char = arg.char ?? characterStore.currentCharacter;
+  const char = arg.char ?? getCurrentCharacter();
   const data = arg.data ?? "";
   const baseSetVar =
     arg.setVar ??
@@ -147,7 +147,7 @@ export async function runScripted(
   const meta = arg.meta ?? {};
   const mode = arg.mode ?? "manual";
 
-  let chat = arg.chat ?? characterStore.currentChat;
+  let chat = arg.chat ?? getCurrentChat();
   const lowLevelAccess = arg.lowLevelAccess ?? false;
 
   if (type === "lua") await ensureLuaFactory();
@@ -172,11 +172,19 @@ export async function runScripted(
     ScriptingEngineState.authorNote = undefined;
     ScriptingEngineState.authorNoteRaw = undefined;
     if (chat && NoteSource.get(chat).mode === "global") {
-      const note = await globalAuthorNoteStore.get(chat.globalAuthorNoteId!);
+      const storage = await getSqlStorage();
+      let note: AuthorNote | null = null;
+      try {
+        note = await storage.authorNote.load(chat.globalAuthorNoteId!);
+      } catch (error) {
+        if (!(error instanceof AuthorNoteError && error.code === "missing")) {
+          throw error;
+        }
+      }
       ScriptingEngineState.authorNote = note;
       try {
         ScriptingEngineState.authorNoteRaw = note
-          ? await note.getContent()
+          ? (await note.get()).content
           : "";
       } catch (error) {
         if (error instanceof AuthorNoteError && error.code === "missing") {
@@ -203,13 +211,13 @@ export async function runScripted(
       }
       const target = ScriptingEngineState.chatTarget;
       if (target) return resolveChatTarget(target)?.character;
-      return characterStore.currentCharacter;
+      return getCurrentCharacter();
     };
     const getStoredScriptingCharacter = () => {
       const scriptingChar = getScriptingCharacter();
       if (!scriptingChar?.chaId) return scriptingChar;
       return (
-        characterStore.characters.find(
+        charactersState.list.find(
           (candidate) => candidate?.chaId === scriptingChar.chaId,
         ) ?? scriptingChar
       );
@@ -217,7 +225,7 @@ export async function runScripted(
     const markStoredScriptingCharacterDirty = () => {
       const scriptingChar = getStoredScriptingCharacter();
       if (scriptingChar?.chaId) {
-        characterStore.markCharacterDirty(scriptingChar.chaId);
+        scheduleCharacterSave(scriptingChar.chaId);
       }
 
       return scriptingChar;
@@ -871,7 +879,7 @@ export async function runScripted(
 
         scriptingChar.desc = desc;
         if (scriptingChar.chaId) {
-          characterStore.markCharacterDirty(scriptingChar.chaId);
+          scheduleCharacterSave(scriptingChar.chaId);
         }
       });
 
@@ -886,7 +894,7 @@ export async function runScripted(
         if (!scriptingChar) return false;
         scriptingChar.firstMessage = data;
         if (scriptingChar.chaId) {
-          characterStore.markCharacterDirty(scriptingChar.chaId);
+          scheduleCharacterSave(scriptingChar.chaId);
         }
         return true;
       });
@@ -929,24 +937,30 @@ export async function runScripted(
               : null;
             if (stored) {
               stored.note = content;
-              if (stored.id) characterStore.markChatDirty(stored.id);
+              if (stored.id) scheduleChatSave(stored.id);
             }
             return true;
           }
           if (ScriptingEditDisplayIds.has(id)) return false;
-          if (!(await globalAuthorNoteStore.getAllowScriptWrite())) {
+          const storage = await getSqlStorage();
+          if (!(await storage.authorNote.scriptWrite.get())) {
             alertToast(language.globalAuthorNote.scriptBlocked);
             return false;
           }
           let note = ScriptingEngineState.authorNote;
           if (note === undefined || note?.id !== source.noteId) {
-            note = await globalAuthorNoteStore.get(source.noteId);
+            try {
+              note = await storage.authorNote.load(source.noteId);
+            } catch (error) {
+              if (error instanceof AuthorNoteError && error.code === "missing") {
+                note = null;
+              } else throw error;
+            }
             ScriptingEngineState.authorNote = note;
-            if (note) await note.getContent();
           }
           if (!note || note.id === "__none__") return false;
           try {
-            await globalAuthorNoteStore.setScriptContent(note, content);
+            await note.update({ content });
             ScriptingEngineState.authorNoteRaw = content;
             return true;
           } catch (error) {
@@ -969,7 +983,7 @@ export async function runScripted(
         if (!scriptingChar) return false;
         scriptingChar.backgroundHTML = data;
         if (scriptingChar.chaId) {
-          characterStore.markCharacterDirty(scriptingChar.chaId);
+          scheduleCharacterSave(scriptingChar.chaId);
         }
         return true;
       });
@@ -1072,14 +1086,14 @@ export async function runScripted(
             useRegex: regex,
           });
           currentChat.localLore = newLocalLoreBooks;
-          if (currentChat.id) characterStore.markChatDirty(currentChat.id);
+          if (currentChat.id) scheduleChatSave(currentChat.id);
         },
       );
 
       declareAPI("loadLoreBooksMain", async (id: string, reserve: number) => {
         if (!ScriptingLowLevelIds.has(id)) return;
 
-        const db = settingsStore.state;
+        const db = appSettings;
         const selectedChar = getScriptingCharacter();
 
         if (!selectedChar || selectedChar.type !== "character") return;
@@ -1087,7 +1101,7 @@ export async function runScripted(
         const fullLoreBooks = (
           await loadLoreBookV3Prompt(ScriptingEngineState.chatTarget)
         ).actives;
-        const maxContext = presetStore.state.maxContext - reserve;
+        const maxContext = activePreset.maxContext - reserve;
         if (maxContext < 0) return JSON.stringify([]);
 
         let totalTokens = 0;
@@ -1460,7 +1474,7 @@ export async function runScripted(
     chat = ScriptingEngineState.chat;
 
     if (ScriptingEngineState.messagesMutated && chat?.id) {
-      await messageStore.commitMessages(
+      await commitChatMessages(
         chat.id,
         chat.message ?? [],
         previousMessageIds,
@@ -1568,7 +1582,7 @@ function disposeScriptingEngineState(engineState: ScriptingEngineState) {
 }
 
 function trimScriptingEngines() {
-  const maxEntries = settingsStore.state.lowSpecMode ? 4 : 8;
+  const maxEntries = appSettings.lowSpecMode ? 4 : 8;
   if (ScriptingEngines.size <= maxEntries) return;
 
   for (const [key, engineState] of ScriptingEngines) {

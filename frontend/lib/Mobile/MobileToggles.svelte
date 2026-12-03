@@ -1,11 +1,11 @@
 <script lang="ts">
     import { PackageIcon, GlobeIcon } from "@lucide/svelte";
     import { selectedCharID, openMobileSettingsPage } from "src/ts/stores.svelte";
-    import { characterStore } from "src/ts/stores/domain";
+    import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
     import Toggles from "../SideBars/Toggles.svelte";
     import ModuleChatMenu from "../Setting/Pages/Module/ModuleChatMenu.svelte";
 
-    let chara = $derived(characterStore.characters[$selectedCharID]);
+    let chara = $derived(charactersState.list[$selectedCharID]);
     let openModuleMenu = $state(false);
 
     function handleGoGlobalModules() {

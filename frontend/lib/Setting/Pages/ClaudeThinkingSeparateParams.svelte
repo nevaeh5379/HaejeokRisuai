@@ -1,8 +1,8 @@
 <script lang="ts">
 
-  import { presetStore } from "src/ts/stores/domain/presetStore.svelte";
+  import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
 import { language } from 'src/lang';
-    import { settingsStore } from 'src/ts/stores/domain/settingsStore.svelte';
+    
     import { getModelInfo } from 'src/ts/model/modellist';
     import { LLMFlags } from 'src/ts/model/types';
     import SliderInput from 'src/lib/UI/GUI/SliderInput.svelte';
@@ -10,7 +10,7 @@ import { language } from 'src/lang';
     import OptionInput from 'src/lib/UI/GUI/OptionInput.svelte';
 import type { SeparateParameters } from "@risuai/protocol/domain/database.ts";
 
-    type AuxModelKey = keyof typeof presetStore.state.seperateModels
+    type AuxModelKey = keyof typeof activePreset.seperateModels
 
     let {
         value = $bindable(),
@@ -23,12 +23,12 @@ import type { SeparateParameters } from "@risuai/protocol/domain/database.ts";
     const auxModelKeys: AuxModelKey[] = ['memory', 'emotion', 'translate', 'otherAx']
 
     let effectiveModel = $derived.by(() => {
-        if (!paramKey) return presetStore.state.subModel
+        if (!paramKey) return activePreset.subModel
         if (auxModelKeys.includes(paramKey as AuxModelKey)) {
-            if (presetStore.state.seperateModelsForAxModels) {
-                return presetStore.state.seperateModels[paramKey as AuxModelKey] || presetStore.state.subModel
+            if (activePreset.seperateModelsForAxModels) {
+                return activePreset.seperateModels[paramKey as AuxModelKey] || activePreset.subModel
             }
-            return presetStore.state.subModel
+            return activePreset.subModel
         }
         return paramKey
     })

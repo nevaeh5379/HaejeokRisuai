@@ -1,5 +1,5 @@
-import { presetStore } from "src/ts/stores/domain/presetStore.svelte";
-import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
+import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { language } from "src/lang";
 import {
   collectOpenAIToolCalls,
@@ -32,13 +32,13 @@ export async function interpretOpenAINonStreamingResponse(
   options: InterpretOpenAINonStreamingOptions,
 ): Promise<requestDataResponse> {
   const { ok, data, body, arg, retry } = options;
-  const db = settingsStore.state;
+  const db = appSettings;
   function processTextResponse(dat: any): string {
     if (dat?.choices[0]?.text) {
       const text = dat.choices[0].text as string;
       if (
         arg.extractJson &&
-        (presetStore.state.jsonSchemaEnabled || arg.schema)
+        (activePreset.jsonSchemaEnabled || arg.schema)
       ) {
         try {
           const parsed = JSON.parse(text);
@@ -58,7 +58,7 @@ export async function interpretOpenAINonStreamingResponse(
     }
     if (
       arg.extractJson &&
-      (presetStore.state.jsonSchemaEnabled || arg.schema)
+      (activePreset.jsonSchemaEnabled || arg.schema)
     ) {
       return extractJSON(
         dat.choices[0].message.content,
@@ -213,7 +213,7 @@ export async function interpretOpenAINonStreamingResponse(
       if (arg.multiGen && dat.choices) {
         if (
           arg.extractJson &&
-          (presetStore.state.jsonSchemaEnabled || arg.schema)
+          (activePreset.jsonSchemaEnabled || arg.schema)
         ) {
           const c = dat.choices.map((v: { message: { content: string } }) => {
             const extracted = extractJSON(

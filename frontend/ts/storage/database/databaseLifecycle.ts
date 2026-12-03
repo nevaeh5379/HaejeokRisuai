@@ -1,8 +1,9 @@
-import { globalAuthorNoteStore } from "../../stores/domain/globalAuthorNoteStore";
 import { changeLanguage } from "../../../lang";
-import { characterStore } from "../../stores/domain/characterStore.svelte";
-import { settingsStore } from "../../stores/domain/settingsStore.svelte";
-import { deferredSettingsLoader } from "../../stores/domain/deferredSettingsLoader";
+import { installCharacterSummaries } from "../sql/characterStorage.svelte";
+import {
+  appSettings,
+  installInitialSettings,
+} from "../sql/settingsStorage.svelte";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import type { character, groupChat } from "@risuai/protocol/domain/database.ts";
 import type { InitialData } from "../../bootstrap/loadInitialData";
@@ -63,23 +64,14 @@ export async function installStartupData(
   const language = initial.settings.language;
   if (language) {
     void changeLanguage(language).then(() => {
-      if (settingsStore.state.language === language) {
-        settingsStore.state.language = language;
+      if (appSettings.language === language) {
+        appSettings.language = language;
       }
     });
   }
 
-  await globalAuthorNoteStore.init(storage);
   const characters =
     initial.characterCount > 0 ? await loadCharacterSummaries(storage) : [];
-  characterStore.init(characters, storage);
-  settingsStore.init(initial.settings, storage);
-  deferredSettingsLoader.init({
-    storage,
-    unloadedKeys: initial.deferredSettingKeys ?? [],
-    hydrateSettingKey: (key, value, exists) =>
-      settingsStore.hydrateSettingKey(key, value, exists),
-    hydrateRemoteSettingKey: (key, value, exists) =>
-      settingsStore.hydrateRemoteSettingKey(key, value, exists),
-  });
+  installCharacterSummaries(characters);
+  installInitialSettings(initial.settings, initial.deferredSettingKeys ?? []);
 }

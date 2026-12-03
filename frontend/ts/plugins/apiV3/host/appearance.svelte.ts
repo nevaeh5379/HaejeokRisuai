@@ -1,4 +1,4 @@
-import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import {
   changeColorScheme,
   updateColorScheme,
@@ -33,15 +33,15 @@ export const appearanceApi = {
       throw new Error('Invalid color scheme type: must be "light" or "dark"');
     }
 
-    settingsStore.state.colorSchemeName = "custom";
-    settingsStore.state.customColorScheme = scheme;
-    settingsStore.state.colorScheme = scheme;
+    appSettings.colorSchemeName = "custom";
+    appSettings.customColorScheme = scheme;
+    appSettings.colorScheme = scheme;
     updateColorScheme();
   },
   getColorScheme: () => {
     return {
-      name: settingsStore.state.colorSchemeName,
-      scheme: $state.snapshot(settingsStore.state.colorScheme),
+      name: appSettings.colorSchemeName,
+      scheme: $state.snapshot(appSettings.colorScheme),
     };
   },
   changeTextTheme: (name: string) => {
@@ -49,7 +49,7 @@ export const appearanceApi = {
       throw new Error(`Invalid text theme: ${name}`);
     }
 
-    settingsStore.state.textTheme = name;
+    appSettings.textTheme = name;
     updateTextThemeAndCSS();
   },
   setCustomTextTheme: (theme: {
@@ -74,14 +74,14 @@ export const appearanceApi = {
       }
     }
 
-    settingsStore.state.textTheme = "custom";
-    settingsStore.state.customTextTheme = theme;
+    appSettings.textTheme = "custom";
+    appSettings.customTextTheme = theme;
     updateTextThemeAndCSS();
   },
   getTextTheme: () => {
     return {
-      name: settingsStore.state.textTheme,
-      customTheme: $state.snapshot(settingsStore.state.customTextTheme),
+      name: appSettings.textTheme,
+      customTheme: $state.snapshot(appSettings.customTextTheme),
     };
   },
 };

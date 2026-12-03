@@ -2,8 +2,8 @@ import { getCharImage } from "../characterImage";
 import { resolveRecentChatActiveTarget } from "../recentChatActivity";
 import type { RecentChat } from "@risuai/storage-core/sqlStorage";
 import { getSqlRuntime } from "../storage/sql/sqlRuntime";
-import { characterStore } from "../stores/domain/characterStore.svelte";
-import { settingsStore } from "../stores/domain/settingsStore.svelte";
+import { charactersState, getSelectedCharacterId } from "src/ts/storage/sql/characterStorage.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import {
   updateAndroidRecentChatWidget,
   updateAndroidShortcuts,
@@ -18,7 +18,7 @@ const RECENT_SCAN_LIMIT = 32;
 const WIDGET_ARTWORK_CACHE_MAX_ENTRIES = MAX_WIDGET_BOT_COUNT + SHORTCUT_LIMIT;
 
 export function getAndroidWidgetBotCount(): number {
-  const configured = settingsStore.state?.androidWidgetBotCount;
+  const configured = appSettings?.androidWidgetBotCount;
   if (typeof configured !== "number" || !Number.isFinite(configured)) {
     return DEFAULT_WIDGET_BOT_COUNT;
   }
@@ -103,10 +103,10 @@ async function loadWidgetArtwork(
 function localRecentChats(limit: number): RecentChat[] {
   const rows: RecentChat[] = [];
   const activeTarget = resolveRecentChatActiveTarget(
-    characterStore.characters,
-    characterStore.selectedId,
+    charactersState.list,
+    getSelectedCharacterId(),
   );
-  for (const character of characterStore.characters) {
+  for (const character of charactersState.list) {
     if (!character?.chaId || character.trashTime) continue;
     for (let index = 0; index < (character.chats?.length ?? 0); index++) {
       const chat = character.chats[index];
@@ -146,8 +146,8 @@ export async function loadAndroidRecentChats(
   if (!storage?.chat.listRecent) return localRecentChats(limit);
   try {
     const activeTarget = resolveRecentChatActiveTarget(
-      characterStore.characters,
-      characterStore.selectedId,
+      charactersState.list,
+      getSelectedCharacterId(),
     );
     const recent = await storage.chat.listRecent(limit, activeTarget?.chatId);
     return recent.length > 0 ? recent : localRecentChats(limit);

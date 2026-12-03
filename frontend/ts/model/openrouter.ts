@@ -1,4 +1,4 @@
-import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 
 import type { ModelGridItem } from "./modelGrid";
 
@@ -35,7 +35,7 @@ export async function getOpenRouterProviders(): Promise<
   { name: string; slug: string }[]
 > {
   try {
-    const db = settingsStore.state;
+    const db = appSettings;
     const headers = {
       Authorization: "Bearer " + db.openrouterKey,
       "Content-Type": "application/json",
@@ -58,7 +58,7 @@ export async function getOpenRouterProviders(): Promise<
 
 export async function getOpenRouterModels(): Promise<OpenRouterModelInfo[]> {
   try {
-    const db = settingsStore.state;
+    const db = appSettings;
     const headers = {
       Authorization: "Bearer " + db.openrouterKey,
       "Content-Type": "application/json",

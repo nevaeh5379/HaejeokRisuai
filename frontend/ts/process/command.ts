@@ -1,4 +1,4 @@
-import { characterStore } from "src/ts/stores/domain/characterStore.svelte";
+import { charactersState, getCurrentCharacter, getCurrentChat, setCurrentChat } from "src/ts/storage/sql/characterStorage.svelte";
 import { get } from "svelte/store";
 import { selectedCharID } from "../stores.svelte";
 import { alertInput, alertMd, alertNormal, alertSelect } from "../alert";
@@ -47,7 +47,7 @@ async function processCommand(
   target?: CommandTargetCoordinates,
 ): Promise<false | string> {
   const characterIndex = target?.characterIndex ?? get(selectedCharID);
-  const currentChar = characterStore.characters[characterIndex];
+  const currentChar = charactersState.list[characterIndex];
   if (!currentChar) return false;
   const chatIndex = target?.chatIndex ?? currentChar.chatPage;
   const currentChat = currentChar.chats[chatIndex];
@@ -196,19 +196,19 @@ async function processCommand(
     case "setvar": {
       console.log(namedArg, arg);
       const selectedChar = get(selectedCharID);
-      const char = characterStore.characters[selectedChar];
+      const char = charactersState.list[selectedChar];
       const chat = char.chats[char.chatPage];
       chat.scriptstate = chat.scriptstate ?? {};
       chat.scriptstate["$" + namedArg["key"]] = arg;
       console.log(chat.scriptstate);
 
       char.chats[char.chatPage] = chat;
-      characterStore.characters[selectedChar] = char;
+      charactersState.list[selectedChar] = char;
       return "";
     }
     case "addvar": {
       const selectedChar = get(selectedCharID);
-      const char = characterStore.characters[selectedChar];
+      const char = charactersState.list[selectedChar];
       const chat = char.chats[char.chatPage];
       chat.scriptstate = chat.scriptstate ?? {};
       chat.scriptstate["$" + namedArg["key"]] = (
@@ -216,12 +216,12 @@ async function processCommand(
       ).toString();
 
       char.chats[char.chatPage] = chat;
-      characterStore.characters[selectedChar] = char;
+      charactersState.list[selectedChar] = char;
       return "";
     }
     case "getvar": {
       const selectedChar = get(selectedCharID);
-      const char = characterStore.characters[selectedChar];
+      const char = charactersState.list[selectedChar];
       const chat = char.chats[char.chatPage];
       chat.scriptstate = chat.scriptstate ?? {};
       pipe = chat.scriptstate["$" + namedArg["key"]].toString() ?? "null";
@@ -234,15 +234,15 @@ async function processCommand(
       return JSON.stringify(p);
     }
     case "trigger": {
-      const currentChar = characterStore.currentCharacter;
+      const currentChar = getCurrentCharacter();
       if (!currentChar || currentChar.type === "group") return;
 
       const triggerResult = await runTrigger(currentChar, "manual", {
-        chat: characterStore.currentChat,
+        chat: getCurrentChat(),
         manualName: arg,
       });
 
-      if (triggerResult) characterStore.setCurrentChat(triggerResult.chat);
+      if (triggerResult) setCurrentChat(triggerResult.chat);
 
       return;
     }

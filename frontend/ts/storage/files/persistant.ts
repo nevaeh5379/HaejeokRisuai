@@ -1,4 +1,4 @@
-import { characterStore } from "src/ts/stores/domain/characterStore.svelte";
+import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
 
 import { alertNormal } from "../../alert";
 import { language } from "src/lang";
@@ -41,7 +41,7 @@ export async function persistantStorageRecommended() {
   ) {
     if (await navigator.storage.persisted()) return false;
 
-    if (characterStore.characters.length > 5) return true;
+    if (charactersState.list.length > 5) return true;
   }
   return false;
 }

@@ -1,9 +1,9 @@
-import { settingsStore } from "../../stores/domain/settingsStore.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { getImageType } from "../imageType";
 import { doLossyCompression } from "./lossyCompression";
 
 export async function compressImage(data: Uint8Array) {
-  if (!settingsStore.state.imageCompression) return data;
+  if (!appSettings.imageCompression) return data;
 
   const type = getImageType(data);
   if (type !== "Unknown" && type !== "WEBP" && type !== "AVIF") {

@@ -20,7 +20,8 @@
     type DropPosition,
   } from "../../ts/sidebar/order";
 
-  import { characterStore, settingsStore } from "src/ts/stores/domain";
+  import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
   import BarIcon from "./BarIcon.svelte";
   import SidebarIndicator from "./SidebarIndicator.svelte";
   import {
@@ -130,7 +131,7 @@
     reseter();
     pendingCharID.set(index);
     void preloadChatSidebarPanel();
-    void preloadCharacterImage(characterStore.characters?.[index]?.image);
+    void preloadCharacterImage(charactersState.list?.[index]?.image);
     const { changeChar } = await import("../../ts/characters");
     if (get(pendingCharID) !== index) {
       return;
@@ -260,7 +261,7 @@
   let IconRounded = $state(false);
   let openFolders: string[] = $state([]);
   let currentDrag: DragItem | null = $state(null);
-  const order = $derived(new Order(settingsStore.state.characterOrder));
+  const order = $derived(new Order(appSettings.characterOrder));
   interface Props {
     openGrid?: any;
     hidden?: boolean;
@@ -305,11 +306,11 @@
   $effect(() => {
     let newCharImages: sortType[] = [];
     const idObject = getCharacterIndexObject();
-    for (const id of settingsStore.state.characterOrder) {
+    for (const id of appSettings.characterOrder) {
       if (typeof id === "string") {
         const index = idObject[id] ?? -1;
         if (index !== -1) {
-          const cha = characterStore.characters[index];
+          const cha = charactersState.list[index];
           newCharImages.push({
             img: cha.image ?? "",
             index: index,
@@ -324,7 +325,7 @@
         for (const id of folder.data) {
           const index = idObject[id] ?? -1;
           if (index !== -1) {
-            const cha = characterStore.characters[index];
+            const cha = charactersState.list[index];
             folderCharImages.push({
               img: cha.image ?? "",
               index: index,
@@ -347,8 +348,8 @@
     if (!isEqual(charImages, newCharImages)) {
       charImages = newCharImages;
     }
-    if (IconRounded !== settingsStore.state.roundIcons) {
-      IconRounded = settingsStore.state.roundIcons;
+    if (IconRounded !== appSettings.roundIcons) {
+      IconRounded = appSettings.roundIcons;
     }
   });
 
@@ -362,7 +363,7 @@
     const selectedId = $selectedCharID;
     if (selectedId === -1) return;
 
-    const characterId = characterStore.characters[selectedId]?.chaId;
+    const characterId = charactersState.list[selectedId]?.chaId;
     if (!characterId) return;
 
     let targetFolderId: string | null = null;
@@ -370,7 +371,7 @@
     for (const item of charImages) {
       if (item.type === "folder") {
         const foundChar = item.folder.find(
-          (c) => characterStore.characters[c.index]?.chaId === characterId,
+          (c) => charactersState.list[c.index]?.chaId === characterId,
         );
         if (foundChar) {
           targetFolderId = item.id;
@@ -495,7 +496,7 @@
   let isSidebarOpen = $derived($sideBarStore && !$DynamicGUI);
 </script>
 
-{#if settingsStore.state.menuSideBar}
+{#if appSettings.menuSideBar}
   <div
     class="h-full w-20 min-w-20 flex-col items-center bg-bgcolor text-textcolor shadow-lg relative rs-sidebar rs-sidebar-titlebar-inset"
     class:editMode
@@ -572,7 +573,7 @@
 {:else}
   <div
     class="h-full w-20 min-w-20 flex-col items-center bg-bgcolor text-textcolor shadow-lg relative rs-sidebar"
-    class:rs-sidebar-titlebar-inset={!settingsStore.state.hamburgerButtonBottom}
+    class:rs-sidebar-titlebar-inset={!appSettings.hamburgerButtonBottom}
     class:editMode
     class:dynamic-sidebar={$DynamicGUI}
     class:risu-sub-sidebar={!$sideBarClosing}
@@ -581,7 +582,7 @@
     class:flex={!hidden}
   >
     {#if isTauriMacOS || isTauriWindows}
-      {#if !settingsStore.state.hamburgerButtonBottom}
+      {#if !appSettings.hamburgerButtonBottom}
         <div
           class="absolute top-0 left-0 right-1 h-8 z-20"
           use:windowDragRegion
@@ -595,7 +596,7 @@
         ></div>
       {/if}
     {/if}
-    {#if !settingsStore.state.hamburgerButtonBottom}
+    {#if !appSettings.hamburgerButtonBottom}
       <button
         class="rs-sidebar-menu-button rs-sidebar-toggle-button relative z-30 flex h-8 min-h-8 w-14 min-w-14 cursor-pointer text-white mt-2 items-center justify-center rounded-md bg-textcolor2 transition-colors hover:bg-blue-500"
         onclick={toggleHamburgerMenu}
@@ -672,7 +673,7 @@
     {/if}
     <div
       class="rs-sidebar-scroll scrollbar-none flex grow w-full flex-col items-center overflow-x-hidden overflow-y-auto pr-0"
-      class:rs-sidebar-scroll-floating-menu={settingsStore.state
+      class:rs-sidebar-scroll-floating-menu={appSettings
         .hamburgerButtonBottom}
     >
       <div
@@ -752,7 +753,7 @@
                 size="56"
                 rounded={IconRounded}
                 name={char.name}
-                chaId={characterStore.characters[char.index]?.chaId}
+                chaId={charactersState.list[char.index]?.chaId}
               />
             {:else if char.type === "folder"}
               {#key char.color}
@@ -852,7 +853,7 @@
                       openFolders = openFolders;
                     }}
                   >
-                    {#if settingsStore.state.showFolderName}
+                    {#if appSettings.showFolderName}
                       <div
                         class="h-full w-full flex justify-center items-center"
                       >
@@ -978,7 +979,7 @@
                       size="56"
                       rounded={IconRounded}
                       name={char2.name}
-                      chaId={characterStore.characters[char2.index]?.chaId}
+                      chaId={charactersState.list[char2.index]?.chaId}
                     />
                   </div>
                 </div>
@@ -1073,7 +1074,7 @@
         >
       </div>
     </div>
-    {#if settingsStore.state.hamburgerButtonBottom}
+    {#if appSettings.hamburgerButtonBottom}
       <div
         class="rs-sidebar-menu-anchor border-t border-t-selected w-full relative text-white"
       >
@@ -1201,7 +1202,7 @@
       <LazyComponent loader={btwPanelLoader} />
     {:else if $selectedCharID < 0 || $settingsOpen}
       <LazyComponent loader={recentSessionsLoader} props={{ reseter }} />
-    {:else if characterStore.characters[$selectedCharID]?.chaId === "§playground"}
+    {:else if charactersState.list[$selectedCharID]?.chaId === "§playground"}
       <LazyComponent loader={loadSideChatList} />
     {:else if $ConnectionOpenStore}
       <div class="flex flex-col">
@@ -1244,7 +1245,7 @@
           class:text-textcolor2={!$botMakerMode || devTool}
           aria-pressed={$botMakerMode && !devTool}>{language.character}</button
         >
-        {#if settingsStore.state.enableDevTools}
+        {#if appSettings.enableDevTools}
           <button
             onclick={() => {
               devTool = true;

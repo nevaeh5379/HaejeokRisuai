@@ -1,5 +1,5 @@
-import { presetStore } from "src/ts/stores/domain/presetStore.svelte";
-import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
+import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import {
   applyOpenAIPostParameterBodyPolicies,
   applyOpenAIPreParameterBodyPolicies,
@@ -57,17 +57,17 @@ export async function prepareModernOpenAIRequest(
   arg: RequestDataArgumentExtended,
   formatedChat: OpenAIChatExtra[],
 ): Promise<OpenAIRequestPreparationResult> {
-  const db = settingsStore.state;
+  const db = appSettings;
   const aiModel = arg.aiModel;
   const modeOverride = getProviderModeOverride(
-    presetStore.state.seperateModelsForAxModels,
-    presetStore.state.providerModelOverrides,
+    activePreset.seperateModelsForAxModels,
+    activePreset.providerModelOverrides,
     arg.mode,
   );
 
   let openRouterRequestModel = resolveProviderRoleModelForMode(
-    presetStore.state.openrouterRequestModel,
-    presetStore.state.openrouterSubRequestModel,
+    activePreset.openrouterRequestModel,
+    activePreset.openrouterSubRequestModel,
     arg.mode,
     modeOverride?.openrouterRequestModel,
   );
@@ -115,7 +115,7 @@ export async function prepareModernOpenAIRequest(
     ),
     generationSeed: db.generationSeed,
     responseJsonSchema:
-      (presetStore.state.jsonSchemaEnabled || arg.schema) &&
+      (activePreset.jsonSchemaEnabled || arg.schema) &&
       !arg.modelInfo.flags.includes(LLMFlags.noStructuredOutput)
         ? getOpenAIJSONSchema(arg.schema, resolveRequestParserContext(arg))
         : undefined,
@@ -123,9 +123,9 @@ export async function prepareModernOpenAIRequest(
     aiModel,
     openRouterFallback: db.openrouterFallback,
     openRouterMiddleOut: db.openrouterMiddleOut,
-    openRouterProvider: presetStore.state.openrouterProvider,
+    openRouterProvider: activePreset.openrouterProvider,
     instructPrompt:
-      aiModel === "openrouter" && presetStore.state.useInstructPrompt
+      aiModel === "openrouter" && activePreset.useInstructPrompt
         ? applyChatTemplate(arg.formated, {
             currentChar: resolveRequestCharacter(arg),
             chatTarget: arg.triggerTarget,
@@ -142,8 +142,8 @@ export async function prepareModernOpenAIRequest(
     deepSeekThinkingToggle: arg.modelInfo.flags.includes(
       LLMFlags.deepSeekThinkingToggle,
     ),
-    deepSeekThinkingType: presetStore.state.deepseekThinkingType,
-    deepSeekReasoningEffort: presetStore.state.deepseekReasoningEffort,
+    deepSeekThinkingType: activePreset.deepseekThinkingType,
+    deepSeekReasoningEffort: activePreset.deepseekReasoningEffort,
     toolDefinitions: hasTools
       ? arg.tools.map((tool) => ({
           type: "function",
@@ -156,14 +156,14 @@ export async function prepareModernOpenAIRequest(
       : undefined,
     reverseProxyOobaMode:
       aiModel === "reverse_proxy" && db.reverseProxyOobaMode,
-    reverseProxyOobaArgs: presetStore.state.reverseProxyOobaArgs,
+    reverseProxyOobaArgs: activePreset.reverseProxyOobaArgs,
     removeLogitBiasForInlay:
       supportsInlayImage() &&
       !(
         aiModel.startsWith("gpt") ||
         (aiModel === "reverse_proxy" &&
-          (presetStore.state.proxyRequestModel?.startsWith("gpt") ||
-            (presetStore.state.proxyRequestModel === "custom" &&
+          (activePreset.proxyRequestModel?.startsWith("gpt") ||
+            (activePreset.proxyRequestModel === "custom" &&
               (arg.modelInfo.internalID ?? "").startsWith("gpt"))))
       ),
     multiGen: arg.multiGen,
@@ -198,7 +198,7 @@ export async function prepareModernOpenAIRequest(
     key: arg.key,
     openAIKey: db.openAIKey,
     nanoGPTKey: db.nanogptKey,
-    proxyKey: presetStore.state.proxyKey,
+    proxyKey: activePreset.proxyKey,
     openRouterKey: db.openrouterKey,
     keyIdentifier: arg.modelInfo?.keyIdentifier,
     keyByIdentifier: db.OaiCompAPIKeys,

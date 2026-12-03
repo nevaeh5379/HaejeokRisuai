@@ -1,6 +1,6 @@
 import { v4 as uuidv4 } from "uuid";
 import { checkCharOrder } from "../globalApi.svelte";
-import { characterStore } from "../stores/domain/characterStore.svelte";
+import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
 
 /**
  * Checks and updates the database format to the latest version.
@@ -16,7 +16,7 @@ export async function checkNewFormat(): Promise<void> {
  * Assigns unique IDs to characters and chats.
  */
 export function assignIds() {
-  const characters = characterStore.characters;
+  const characters = charactersState.list;
   if (!characters) return;
 
   const assignedIds = new Set<string>();

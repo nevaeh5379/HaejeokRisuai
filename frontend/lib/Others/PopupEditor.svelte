@@ -1,8 +1,8 @@
 <script lang="ts">
-    import { characterStore } from "src/ts/stores/domain/characterStore.svelte";
+    
 import { onMount } from 'svelte';
     import { popUpEditorStore } from '../../ts/stores.svelte';
-    import { settingsStore } from 'src/ts/stores/domain';
+    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
     import type MonacoEditorType from './MonacoEditor.svelte';
     import { language } from 'src/lang';
     import { ParseMarkdown, risuChatParser } from "src/ts/parser/parser.svelte";
@@ -22,7 +22,7 @@ import { onMount } from 'svelte';
         }
 
         try {
-            $state.snapshot(settingsStore.state.globalChatVariables)
+            $state.snapshot(appSettings.globalChatVariables)
         } catch (error) {
             
         }

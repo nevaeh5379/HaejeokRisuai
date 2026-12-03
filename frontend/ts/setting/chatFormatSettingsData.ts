@@ -5,7 +5,7 @@
  */
 
 import type { SettingItem } from "./types";
-import { presetStore } from "../stores/domain/presetStore.svelte";
+import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
 
 export const chatFormatSettingsItems: SettingItem[] = [
   {
@@ -33,7 +33,7 @@ export const chatFormatSettingsItems: SettingItem[] = [
     type: "textarea",
     fallbackLabel: "Jinja Template",
     bindKey: "JinjaTemplate",
-    condition: () => presetStore.state.instructChatTemplate === "jinja",
+    condition: () => activePreset.instructChatTemplate === "jinja",
     keywords: ["jinja", "template", "custom"],
   },
 ];

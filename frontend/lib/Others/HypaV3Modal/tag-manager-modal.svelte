@@ -7,7 +7,7 @@
   } from "@lucide/svelte";
   import { language } from "src/lang";
   import { selectedCharID } from "src/ts/stores.svelte";
-  import { characterStore } from "src/ts/stores/domain";
+  import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
   import type { TagManagerState } from "./types";
 
   interface Props {
@@ -19,8 +19,8 @@
   }: Props = $props();
 
   const hypaV3Data = $derived(
-    characterStore.characters[$selectedCharID].chats[
-      characterStore.characters[$selectedCharID].chatPage
+    charactersState.list[$selectedCharID].chats[
+      charactersState.list[$selectedCharID].chatPage
     ].hypaV3Data
   );
 

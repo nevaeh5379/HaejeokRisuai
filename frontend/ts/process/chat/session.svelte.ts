@@ -7,9 +7,9 @@ import type {
 } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import { changeToPreset } from "../../storage/presets/presetService";
-import { settingsStore } from "../../stores/domain/settingsStore.svelte";
-import { characterStore } from "../../stores/domain/characterStore.svelte";
-import { presetStore } from "../../stores/domain/presetStore.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { charactersState, touchCharacterInteraction } from "src/ts/storage/sql/characterStorage.svelte";
+import { activePreset, presetMeta } from "../../storage/sql/presetStorage.svelte";
 import { selectedCharID } from "../../stores.svelte";
 import { alertToast } from "../../alert";
 import { language } from "../../../lang";
@@ -113,12 +113,12 @@ async function runCurrentChatVariables(
 }
 
 async function applyPresetChain(chatProcessIndex: number) {
-  if (chatProcessIndex !== -1 || !settingsStore.state.presetChain) return;
-  const names = settingsStore.state.presetChain
+  if (chatProcessIndex !== -1 || !appSettings.presetChain) return;
+  const names = appSettings.presetChain
     .split(",")
     .map((name) => name.trim());
   const name = names[Math.floor(Math.random() * names.length)];
-  const presetIndex = presetStore.summaries.findIndex(
+  const presetIndex = presetMeta.summaries.findIndex(
     (summary) => summary.name === name,
   );
   if (presetIndex === -1) alertToast(`Cannot find preset: ${name}`);
@@ -143,11 +143,11 @@ async function synchronizePeer(
 }
 
 function buildPromptInfo(room: character | groupChat): MessagePresetInfo {
-  if (!settingsStore.state.promptInfoInsideChat) return {};
+  if (!appSettings.promptInfoInsideChat) return {};
   const promptToggles = parseToggleSyntax(
-    presetStore.state.customPromptTemplateToggle + getModuleToggles(room),
+    activePreset.customPromptTemplateToggle + getModuleToggles(room),
   ).flatMap((toggle) => {
-    const raw = settingsStore.state.globalChatVariables[`toggle_${toggle.key}`];
+    const raw = appSettings.globalChatVariables[`toggle_${toggle.key}`];
     if (toggle.type === "select" || toggle.type === "text") {
       return [{ key: toggle.value, value: toggle.options[raw] }];
     }
@@ -155,7 +155,7 @@ function buildPromptInfo(room: character | groupChat): MessagePresetInfo {
     return raw === "1" ? [{ key: toggle.value, value: "ON" }] : [];
   });
   return {
-    promptName: presetStore.activePreset?.name ?? "",
+    promptName: presetMeta.activeName ?? "",
     promptToggles,
   };
 }
@@ -185,17 +185,17 @@ async function initializeGeneration(options: PrepareChatSessionOptions) {
 }
 
 async function loadSelectedChat(options: PrepareChatSessionOptions) {
-  settingsStore.state.statics.messages += 1;
+  appSettings.statics.messages += 1;
   const selectedChar = options.targetCharacterId
-    ? characterStore.characters.findIndex(
+    ? charactersState.list.findIndex(
         (character) => character?.chaId === options.targetCharacterId,
       )
     : get(selectedCharID);
   options.errorContext.selectedChar = selectedChar;
-  const nowChatroom = characterStore.characters[selectedChar];
+  const nowChatroom = charactersState.list[selectedChar];
   if (!nowChatroom) return null;
 
-  characterStore.touchCharacterInteraction(selectedChar);
+  touchCharacterInteraction(selectedChar);
   const selectedChat = options.targetChatId
     ? nowChatroom.chats.findIndex((chat) => chat?.id === options.targetChatId)
     : nowChatroom.chatPage;
@@ -263,7 +263,7 @@ async function resolveCurrentCharacter(
 function createTokenizer(additionalTokens: number) {
   return new ChatTokenizer(
     additionalTokens,
-    presetStore.state.aiModel.startsWith("gpt") ? "noName" : "name",
+    activePreset.aiModel.startsWith("gpt") ? "noName" : "name",
   );
 }
 
@@ -296,7 +296,7 @@ async function buildReadySession(
     chatTarget: chatTargetWithNote,
     promptInfo: buildPromptInfo(selection.nowChatroom),
     tokenizer,
-    maxContextTokens: presetStore.state.maxContext,
+    maxContextTokens: activePreset.maxContext,
     findCharacter,
   };
 }
@@ -311,7 +311,7 @@ export async function prepareChatSession(
   const selection = await loadSelectedChat(options);
   if (!selection) return { status: "done", result: false };
 
-  const calculatedChatTokens = presetStore.state.aiModel.startsWith("gpt")
+  const calculatedChatTokens = activePreset.aiModel.startsWith("gpt")
     ? 5
     : 3;
   const findCharacter = createCharacterLookup();

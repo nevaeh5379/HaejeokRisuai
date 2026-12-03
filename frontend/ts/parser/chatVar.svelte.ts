@@ -1,6 +1,6 @@
-import { presetStore } from "src/ts/stores/domain/presetStore.svelte";
+import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
 import { parseKeyValue } from "../util";
-import { settingsStore } from "../stores/domain/settingsStore.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import {
   resolveChatTarget,
   resolveSelectedChatTarget,
@@ -19,7 +19,7 @@ export function getChatVar(key: string, target?: ChatExecutionTarget): string {
   const state = chat.scriptstate?.["$" + key];
   if (state === undefined || state === null) {
     const defaultVariables = parseKeyValue(char.defaultVariables).concat(
-      parseKeyValue(presetStore.state.templateDefaultVariables),
+      parseKeyValue(activePreset.templateDefaultVariables),
     );
     const findResult = defaultVariables.find((f) => {
       return f[0] === key;
@@ -84,7 +84,7 @@ export function getGlobalChatVar(
   const localValue = getGLChatVar(key, target);
   if (localValue !== undefined) return localValue;
 
-  return settingsStore.state.globalChatVariables?.[key] ?? "null";
+  return appSettings.globalChatVariables?.[key] ?? "null";
 }
 
 export function setGlobalChatVar(
@@ -101,10 +101,10 @@ export function setGlobalChatVar(
     delete chat.GLGlobalVariables[key];
   }
 
-  settingsStore.state.globalChatVariables ??= {};
-  if (settingsStore.state.globalChatVariables[key] === value) return false;
+  appSettings.globalChatVariables ??= {};
+  if (appSettings.globalChatVariables[key] === value) return false;
 
-  settingsStore.state.globalChatVariables[key] = value;
+  appSettings.globalChatVariables[key] = value;
   return true;
 }
 

@@ -5,7 +5,7 @@ import { alertError, alertNormal } from "./alert";
 import { getCharImage } from "./characterImage";
 import { openChatTargetInTab } from "./chatTabs.svelte";
 import { isTauri, isTauriWindows } from "./platform";
-import { characterStore } from "./stores/domain";
+import { charactersState, ensureCharacterDetailsLoaded } from "src/ts/storage/sql/characterStorage.svelte";
 import {
   MobileGUIStack,
   PlaygroundStore,
@@ -124,7 +124,7 @@ export async function createWindowsChatShortcut(
 ): Promise<boolean> {
   if (!isTauriWindows) return false;
 
-  const character = characterStore.characters[characterIndex];
+  const character = charactersState.list[characterIndex];
   const chat = character?.chats?.[chatIndex];
   if (!character?.chaId || !chat?.id) {
     alertError("Chat shortcut target is not ready.");
@@ -153,15 +153,15 @@ export async function openChatFromShortcutTarget(
 ): Promise<boolean> {
   if (!target?.characterId || !target?.chatId) return false;
 
-  const characterIndex = characterStore.characters.findIndex(
+  const characterIndex = charactersState.list.findIndex(
     (c) => c?.chaId === target.characterId,
   );
   if (characterIndex < 0) return false;
 
-  let character = characterStore.characters[characterIndex];
+  let character = charactersState.list[characterIndex];
   if (character?.detailsLoaded === false && character.chaId) {
     try {
-      await characterStore.ensureCharacterDetails(character.chaId);
+      await ensureCharacterDetailsLoaded(character.chaId);
     } catch (error) {
       console.error(
         "[WindowsShortcut] Failed to hydrate character details:",
@@ -169,7 +169,7 @@ export async function openChatFromShortcutTarget(
       );
       return false;
     }
-    character = characterStore.characters[characterIndex];
+    character = charactersState.list[characterIndex];
   }
 
   const chatIndex =

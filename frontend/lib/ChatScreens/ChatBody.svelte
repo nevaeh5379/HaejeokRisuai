@@ -1,8 +1,7 @@
 <script lang="ts">
-    import { characterStore } from "src/ts/stores/domain/characterStore.svelte";
+    import { charactersState, getCurrentCharacter } from "src/ts/storage/sql/characterStorage.svelte";
 import isEqual from "lodash/isEqual"
-    import { settingsStore } from 'src/ts/stores/domain'
-    import { sleep } from "src/ts/util"
+    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";import { sleep } from "src/ts/util"
     import { alertError } from "../../ts/alert"
     import { addMetadataToElement, getDistance, ParseMarkdown, postTranslationParse, trimMarkdown, type CbsConditions, type simpleCharacterArgument } from "../../ts/parser/parser.svelte"
     import { getLLMCache, translateHTML } from "../../ts/translator/translator"
@@ -97,11 +96,11 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
                 lastChatId = chatID
                 let translateText = false
                 try {
-                    if(settingsStore.state.autoTranslate){
-                        if(settingsStore.state.autoTranslateCachedOnly && settingsStore.state.translatorType === 'llm'){
-                            const cache = settingsStore.state.translateBeforeHTMLFormatting
+                    if(appSettings.autoTranslate){
+                        if(appSettings.autoTranslateCachedOnly && appSettings.translatorType === 'llm'){
+                            const cache = appSettings.translateBeforeHTMLFormatting
                             ? await getLLMCache(data)
-                            : !settingsStore.state.legacyTranslation
+                            : !appSettings.legacyTranslation
                             ? await getLLMCache(await ParseMarkdown(data, charArg, 'pretranslate', chatID, getCbsCondition(), parsingTarget))
                             : await getLLMCache(await ParseMarkdown(data, charArg, mode, chatID, getCbsCondition(), parsingTarget))
                   
@@ -128,13 +127,13 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
                 }
             }
             if(retranslate || translated){
-                if (settingsStore.state.showTranslationLoading && !preservePendingContent) {
+                if (appSettings.showTranslationLoading && !preservePendingContent) {
                     translationLoadingHtml = `<div style="display:flex;justify-content:center;align-items:center;height:48px;"><div style="animation: spin 1s linear infinite; border-radius: 50%; height: 32px; width: 32px; border: 2px solid #3b82f6; border-top: 2px solid transparent;"></div></div><style>@keyframes spin { to { transform: rotate(360deg); } }</style>`
                 }
 
                 let transResult
                 
-                if(settingsStore.state.translatorType === 'llm' && settingsStore.state.translateBeforeHTMLFormatting){
+                if(appSettings.translatorType === 'llm' && appSettings.translateBeforeHTMLFormatting){
                     await sleep(100)
                     translating = true
                     data = await translateHTML(data, false, charArg, chatID, retranslate, parsingTarget)
@@ -143,7 +142,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
                     lastCharArg = charArg
                     transResult = marked
                 }
-                else if(!settingsStore.state.legacyTranslation){
+                else if(!appSettings.legacyTranslation){
                     const marked = await ParseMarkdown(data, charArg, 'pretranslate', chatID, getCbsCondition(), parsingTarget)
                     translating = true
                     const translated = await postTranslationParse(await translateHTML(marked, false, charArg, chatID, retranslate, parsingTarget))
@@ -191,13 +190,13 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
     }
 
     const checkImg = () => {
-        if(!settingsStore.state.newImageHandlingBeta || !bodyRoot){
+        if(!appSettings.newImageHandlingBeta || !bodyRoot){
             return
         }
         const imgs = bodyRoot.querySelectorAll('img:not([src^="data:"]):not([src^="http:"]):not([src^="https:"]):not([src^="blob:"]):not([src^="file:"]):not([src^="tauri:"]):not([noimage])') as NodeListOf<HTMLImageElement>
         
         if (imgs.length > 0) {
-            const currentCharacter = characterStore.currentCharacter
+            const currentCharacter = getCurrentCharacter()
             const styl = currentCharacter.prebuiltAssetStyle
 
             imgs.forEach(async (img) => {
@@ -336,9 +335,9 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
     })
 
     let illustrationWidth = $derived.by(() => {
-        const targetCharacter = characterStore.characters.find((c) => c.chaId === chatTarget?.characterId);
+        const targetCharacter = charactersState.list.find((c) => c.chaId === chatTarget?.characterId);
         return resolveIllustrationSettings(
-            settingsStore.state.illustration,
+            appSettings.illustration,
             targetCharacter?.type === "group" ? undefined : targetCharacter?.illustration,
         ).displayWidth;
     })
@@ -377,7 +376,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
                 const component = mount(IllustrationSlot, { target: host, props: {
                     target: { characterId, chatId, messageId, illustrationId: id },
                     get width() { return illustrationWidth; },
-                    get hideImages() { return settingsStore.state.hideAllImages; },
+                    get hideImages() { return appSettings.hideAllImages; },
                 } });
                 illustrationMounts.set(key, { host, component });
             }

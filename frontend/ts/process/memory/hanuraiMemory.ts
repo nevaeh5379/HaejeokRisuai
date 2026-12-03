@@ -1,4 +1,4 @@
-import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { alertError } from "src/ts/alert";
 import type { OpenAIChat } from "@risuai/chat-core/types.ts";
 import { HypaProcesser } from "./hypamemory";
@@ -16,7 +16,7 @@ export async function hanuraiMemory(
     serverIndexId?: string;
   },
 ) {
-  const db = settingsStore.state;
+  const db = appSettings;
   const tokenizer = arg.tokenizer;
   const processer = new HypaProcesser(
     "auto",

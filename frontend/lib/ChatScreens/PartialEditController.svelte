@@ -1,7 +1,7 @@
 <script lang="ts">
     import { CheckIcon, XIcon } from '@lucide/svelte';
     import { createEventDispatcher, onDestroy } from 'svelte';
-    import { settingsStore } from 'src/ts/stores/domain';
+    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
     import { language } from 'src/lang';
     import { 
         findAllOriginalRangesFromHtml,
@@ -785,8 +785,8 @@
                 class="partial-edit-textarea"
                 onkeydown={handleKeydown}
                 oninput={adjustHeight}
-                style:font-size="{0.875 * (settingsStore.state.zoomsize / 100)}rem"
-                style:line-height="{(settingsStore.state.lineHeight ?? 1.25) * (settingsStore.state.zoomsize / 100)}rem"
+                style:font-size="{0.875 * (appSettings.zoomsize / 100)}rem"
+                style:line-height="{(appSettings.lineHeight ?? 1.25) * (appSettings.zoomsize / 100)}rem"
             ></textarea>
             <div class="partial-edit-buttons">
                 <button

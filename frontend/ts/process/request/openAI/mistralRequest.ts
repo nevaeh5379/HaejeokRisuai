@@ -1,4 +1,4 @@
-import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { language } from "src/lang";
 import {
   DEFAULT_MISTRAL_API_URL,
@@ -28,7 +28,7 @@ export async function requestMistral(
   arg: RequestDataArgumentExtended,
   formatedChat: OpenAIChatExtra[],
 ): Promise<requestDataResponse> {
-  const db = settingsStore.state;
+  const db = appSettings;
   const reformatedChat = formatMistralMessages(formatedChat);
   const requestURL = resolveMistralRequestUrl(arg.customURL);
   const networkOptions = getLocalNetworkRequestOptions(requestURL);

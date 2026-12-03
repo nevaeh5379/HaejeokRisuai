@@ -1,7 +1,7 @@
 <script lang="ts">
     import { language } from 'src/lang';
     import { alertError } from 'src/ts/alert';
-    import { settingsStore } from 'src/ts/stores/domain/settingsStore.svelte';
+    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
     import Check from 'src/lib/UI/GUI/CheckInput.svelte';
     import {
         requestNativeChatNotificationPermission,
@@ -15,10 +15,10 @@
 
 <div class="flex items-center mt-2">
     <Check
-        bind:check={settingsStore.state.notification}
+        bind:check={appSettings.notification}
         name={language.notification}
         onChange={async () => {
-            if (!settingsStore.state.notification) {
+            if (!appSettings.notification) {
                 await unsubscribeChatResponsePush();
                 return;
             }
@@ -26,20 +26,20 @@
                 const granted = await requestNativeChatNotificationPermission();
                 if (!granted) {
                     alertError(language.permissionDenied);
-                    settingsStore.state.notification = false;
+                    appSettings.notification = false;
                 }
                 return;
             }
             if (typeof Notification === 'undefined') {
                 alertError(language.permissionDenied);
-                settingsStore.state.notification = false;
+                appSettings.notification = false;
                 return;
             }
             if (Notification.permission !== 'granted') {
                 const permission = await Notification.requestPermission();
                 if (permission !== 'granted') {
                     alertError(language.permissionDenied);
-                    settingsStore.state.notification = false;
+                    appSettings.notification = false;
                     return;
                 }
             }

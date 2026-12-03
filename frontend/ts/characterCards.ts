@@ -1,5 +1,5 @@
 import { materializeChatNote } from "./authorNote";
-import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { createDatabaseSnapshot } from "src/ts/storage/database/databaseSnapshot";
 import { showRealmInfoStore } from "./realmStore";
 import {
@@ -56,8 +56,8 @@ import {
   selectedCharID,
   settingsOpen,
 } from "./stores.svelte";
-import { characterStore } from "./stores/domain/characterStore.svelte";
-import { moduleStore } from "./stores/domain/moduleStore.svelte";
+import { charactersState, ensureCharacterDetailsLoaded } from "src/ts/storage/sql/characterStorage.svelte";
+import { installModule } from "./storage/sql/moduleStorage.svelte";
 import { hasher } from "./hash";
 import { type CharacterCardV3, type LorebookEntry } from "@risuai/ccardlib";
 import { reencodeImage } from "./process/files/inlays";
@@ -112,7 +112,7 @@ export async function importCharacterProcess<T extends boolean = false>(f: {
         : new Uint8Array(await f.data.arrayBuffer());
     const da = JSON.parse(Buffer.from(data).toString("utf-8"));
     if (await importCharacterCardSpec(da)) {
-      return (characterStore.characters.length - 1) as any;
+      return (charactersState.list.length - 1) as any;
     }
 
     if (
@@ -120,7 +120,7 @@ export async function importCharacterProcess<T extends boolean = false>(f: {
       (da.char_persona || da.description) &&
       (da.char_greeting || da.first_mes)
     ) {
-      characterStore.characters.push(convertOffSpecCards(da));
+      charactersState.list.push(convertOffSpecCards(da));
       alertNormal(language.importedCharacter);
       return;
     } else {
@@ -128,7 +128,7 @@ export async function importCharacterProcess<T extends boolean = false>(f: {
       return;
     }
   }
-  const db = settingsStore.state;
+  const db = appSettings;
   db.statics.imports += 1;
 
   if (
@@ -175,7 +175,7 @@ export async function importCharacterProcess<T extends boolean = false>(f: {
     );
     if (f.returnCharacter) return v as any;
 
-    return characterStore.characters.length - 1;
+    return charactersState.list.length - 1;
   }
 
   if (!f.name.endsWith("png")) {
@@ -317,7 +317,7 @@ export async function importCharacterProcess<T extends boolean = false>(f: {
             if (
               await importCharacterCardSpec(charaData, img, "normal", assets)
             ) {
-              return characterStore.characters.length - 1;
+              return charactersState.list.length - 1;
             } else throw new Error("Error while importing");
           } catch (error) {
             alertError(language.errors.wrongPassword);
@@ -331,7 +331,7 @@ export async function importCharacterProcess<T extends boolean = false>(f: {
             Buffer.from(decrypted).toString("utf-8"),
           );
           if (await importCharacterCardSpec(charaData, img, "normal", assets)) {
-            return characterStore.characters.length - 1;
+            return charactersState.list.length - 1;
           }
         } catch (error) {
           alertError(language.errors.noData);
@@ -357,13 +357,13 @@ export async function importCharacterProcess<T extends boolean = false>(f: {
       Buffer.from(readedChara, "base64").toString("utf-8"),
     );
     const imgp = await saveAsset(img);
-    characterStore.characters.push(convertOffSpecCards(charaData, imgp));
+    charactersState.list.push(convertOffSpecCards(charaData, imgp));
     alertNormal(language.importedCharacter);
-    return characterStore.characters.length - 1;
+    return charactersState.list.length - 1;
   }
   await importCharacterCardSpec(parsed, img, "normal", assets);
 
-  return characterStore.characters.length - 1;
+  return charactersState.list.length - 1;
 }
 
 async function fetchRealmInfo(realmPath: string): Promise<hubType> {
@@ -376,7 +376,7 @@ async function fetchRealmInfo(realmPath: string): Promise<hubType> {
 function canAccessRealmCreator(creator?: string): boolean {
   if (
     isRealmCreatorBlocked(
-      settingsStore.state.blockedRealmCreators ?? [],
+      appSettings.blockedRealmCreators ?? [],
       creator,
     )
   ) {
@@ -503,7 +503,7 @@ export async function characterURLImport() {
       const conf = await alertConfirm(language.lowLevelAccessConfirm);
       if (!conf) return false;
     }
-    await moduleStore.installModule(importData);
+    await installModule(importData);
     alertNormal(language.successImport);
     SettingsMenuIndex.set(14);
     settingsOpen.set(true);
@@ -537,7 +537,7 @@ export async function characterURLImport() {
     const module = new Uint8Array(await data.arrayBuffer());
     const md = await readModule(Buffer.from(module));
     md.id = v4();
-    await moduleStore.installModule(md);
+    await installModule(md);
     alertNormal(language.successImport);
     SettingsMenuIndex.set(14);
     settingsOpen.set(true);
@@ -623,7 +623,7 @@ export async function characterURLImport() {
     if (name.endsWith("risum")) {
       const md = await readModule(Buffer.from(data));
       md.id = v4();
-      await moduleStore.installModule(md);
+      await installModule(md);
       alertNormal(language.successImport);
       SettingsMenuIndex.set(14);
       settingsOpen.set(true);
@@ -741,8 +741,8 @@ async function hydrateCharacterForExport(
     throw new Error("Cannot export shallow character without an id");
   }
 
-  await characterStore.ensureCharacterDetails(char.chaId);
-  const loaded = characterStore.characters.find((c) => c?.chaId === char.chaId);
+  await ensureCharacterDetailsLoaded(char.chaId);
+  const loaded = charactersState.list.find((c) => c?.chaId === char.chaId);
   if (!loaded || loaded.detailsLoaded === false) {
     throw new Error(`Failed to hydrate character before export: ${char.chaId}`);
   }
@@ -751,7 +751,7 @@ async function hydrateCharacterForExport(
 }
 
 export async function exportChar(charaID: number): Promise<string> {
-  const targetChar = characterStore.characters[charaID];
+  const targetChar = charactersState.list[charaID];
   if (targetChar) await hydrateCharacterForExport(targetChar);
 
   const db = createDatabaseSnapshot();
@@ -1149,7 +1149,7 @@ async function importCharacterCardSpec<T extends boolean = false>(
 
   if (returnValue) return char as any;
 
-  characterStore.characters.push(char);
+  charactersState.list.push(char);
   await characterFormatUpdate(char);
   alertNormal(language.importedCharacter);
   return true as any;
@@ -2215,7 +2215,7 @@ export async function downloadRisuHub(
       res.headers.get("content-type") === "application/zip" ||
       res.headers.get("content-type") === "application/charx"
     ) {
-      let db = settingsStore.state;
+      let db = appSettings;
       if (
         res.headers.get("content-type") === "application/zip" ||
         res.headers.get("content-type") === "application/charx"
@@ -2234,12 +2234,12 @@ export async function downloadRisuHub(
       }
 
       checkCharOrder();
-      db = settingsStore.state;
+      db = appSettings;
       if (
-        characterStore.characters[characterStore.characters.length - 1] &&
+        charactersState.list[charactersState.list.length - 1] &&
         (db.goCharacterOnImport || arg.forceRedirect)
       ) {
-        const index = characterStore.characters.length - 1;
+        const index = charactersState.list.length - 1;
         changeChar(index);
       }
       return;
@@ -2253,12 +2253,12 @@ export async function downloadRisuHub(
 
     await importCharacterCardSpec(data, await getHubResources(img), "hub");
     checkCharOrder();
-    const db = settingsStore.state;
+    const db = appSettings;
     if (
-      characterStore.characters[characterStore.characters.length - 1] &&
+      charactersState.list[charactersState.list.length - 1] &&
       (db.goCharacterOnImport || arg.forceRedirect)
     ) {
-      const index = characterStore.characters.length - 1;
+      const index = charactersState.list.length - 1;
       changeChar(index);
       alertStore.set({
         type: "none",

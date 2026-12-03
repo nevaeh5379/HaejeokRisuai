@@ -8,7 +8,7 @@ import {
 } from "@tauri-apps/plugin-fs";
 import { forageStorage } from "../globalApi.svelte";
 import { isTauri, isNodeServer } from "src/ts/platform";
-import { characterStore } from "../stores/domain/characterStore.svelte";
+import { charactersState, ensureChatMessagesLoaded, scheduleChatSave } from "src/ts/storage/sql/characterStorage.svelte";
 import { NodeStorage } from "../storage/files/nodeStorage";
 import {
   compress as fflateCompress,
@@ -303,7 +303,7 @@ async function removeColdStorageItems(keys: string[]) {
 }
 
 export async function listColdDataKeys(
-  db: Pick<Database, "characters"> = { characters: characterStore.characters },
+  db: Pick<Database, "characters"> = { characters: charactersState.list },
 ): Promise<string[]> {
   return listColdDataKeysFromDb(db);
 }
@@ -316,7 +316,7 @@ export type ColdStorageBackupPayload = {
 };
 
 export async function collectColdStorageBackupPayloads(
-  db: Pick<Database, "characters"> = { characters: characterStore.characters },
+  db: Pick<Database, "characters"> = { characters: charactersState.list },
   onProgress?: (current: number, total: number, key?: string) => void,
 ): Promise<{
   payloads: ColdStorageBackupPayload[];
@@ -392,7 +392,7 @@ export async function preLoadChat(
   chatIndex: number,
   options: { full?: boolean; generation?: boolean } = {},
 ) {
-  const chat = characterStore.characters?.[characterIndex]?.chats?.[chatIndex];
+  const chat = charactersState.list?.[characterIndex]?.chats?.[chatIndex];
 
   if (!chat) return;
 
@@ -403,7 +403,7 @@ export async function preLoadChat(
     chat.id
   ) {
     try {
-      await characterStore.ensureChatMessages(chat.id, options);
+      await ensureChatMessagesLoaded(chat.id, options);
       return;
     } catch (error) {
       console.error(`SQL loadChat failed for chat ${chat.id}:`, error);
@@ -441,7 +441,7 @@ export async function preLoadChat(
     if (chat.id)
     // Restored before the chat becomes active-tracked; mark explicitly
     {
-      characterStore.markChatDirty(chat.id);
+      scheduleChatSave(chat.id);
     }
   }
 }

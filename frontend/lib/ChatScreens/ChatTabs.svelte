@@ -14,8 +14,8 @@
     import { PlusIcon, XIcon } from '@lucide/svelte';
     import { onDestroy } from 'svelte';
     import { MobileGUI, sideBarClosing, sideBarStore, selectedCharID } from 'src/ts/stores.svelte';
-    import { characterStore } from 'src/ts/stores/domain/characterStore.svelte';
-    import { settingsStore } from 'src/ts/stores/domain/settingsStore.svelte';
+    import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
     import { activeGenerationChatIds } from 'src/ts/process/chat/runtimeState';
     import { isTauri, isTauriMacOS, isTauriWindows } from 'src/ts/platform';
     import { windowDragRegion } from 'src/ts/nativeWindowChrome';
@@ -56,7 +56,7 @@
     }
 
     let { groupId, reserveSidebarSpace = false, allowSplit = false }: Props = $props();
-    let showTabs = $derived(settingsStore.state.showChatTabs ?? true);
+    let showTabs = $derived(appSettings.showChatTabs ?? true);
     let groupTabs = $derived(chatTabsStore.tabsForGroup(groupId));
     let windowsPaneSurfaceLayoutKey = $derived(
         `${chatTabsStore.getGroup(groupId)?.activeTabId ?? ''}:${groupTabs.map((tab) => tab.id).join(',')}:${reserveSidebarSpace}:${$MobileGUI}`,
@@ -71,7 +71,7 @@
     let reserveMacOSTrafficLights = $derived(
         currentWorkspaceWindowId !== 'main' && isFirstWorkspaceGroup,
     );
-    let selectedCharacter = $derived(characterStore.characters[$selectedCharID]);
+    let selectedCharacter = $derived(charactersState.list[$selectedCharID]);
     let selectedChat = $derived(
         selectedCharacter?.chats?.[selectedCharacter.chatPage ?? 0],
     );
@@ -236,7 +236,7 @@
     });
 
     function getTabLabel(tab: ChatTab) {
-        const character = characterStore.characters.find((item) => item.chaId === tab.characterId);
+        const character = charactersState.list.find((item) => item.chaId === tab.characterId);
         const chat = character?.chats?.find((item) => item.id === tab.chatId);
         return {
             characterName: character?.name || 'RisuAI',

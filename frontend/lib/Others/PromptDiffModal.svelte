@@ -1,9 +1,9 @@
 <script lang="ts">
-    import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
+    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { XIcon } from "@lucide/svelte"
 import type { PromptDiffPrefs } from "@risuai/protocol/domain/database.ts";
 import type { PromptItem, PromptItemPlain, PromptItemChatML, PromptItemTyped, PromptItemAuthorNote, PromptItemChat } from "@risuai/protocol/domain/promptTypes.ts";
-    import { presetStore } from 'src/ts/stores/domain/presetStore.svelte';
+    import { getRecentlyLoadedPreset, presetMeta } from 'src/ts/storage/sql/presetStorage.svelte';
 
     interface Props {
         firstPresetId: number;
@@ -149,7 +149,7 @@ import type { PromptItem, PromptItemPlain, PromptItemChatML, PromptItemTyped, Pr
         contextRadius: 3,
     }
 
-    const db = settingsStore.state
+    const db = appSettings
     const prefs = db.promptDiffPrefs
 
     let diffStyle = $state<DiffStyle>(prefs?.diffStyle ?? DEFAULT_PROMPT_DIFF_PREFS.diffStyle)
@@ -165,7 +165,7 @@ import type { PromptItem, PromptItemPlain, PromptItemChatML, PromptItemTyped, Pr
     let expandedRanges = $state<ExpandedRange[]>([])
 
     function savePrefsToDB() {
-        const db = settingsStore.state
+        const db = appSettings
 
         db.promptDiffPrefs = {
             ...DEFAULT_PROMPT_DIFF_PREFS,
@@ -359,7 +359,7 @@ import type { PromptItem, PromptItemPlain, PromptItemChatML, PromptItemTyped, Pr
         const isPromptItemChat = (item: PromptItem): item is PromptItemChat =>
             item.type === 'chat'
         
-        const formated = safeStructuredClone(presetStore.cache.get(presetStore.summaries[id].id)?.promptTemplate ?? [])
+        const formated = safeStructuredClone(getRecentlyLoadedPreset(presetMeta.summaries[id]?.id)?.promptTemplate ?? [])
         const cards: PromptCard[] = []
 
         for(let i=0;i<formated.length;i++){

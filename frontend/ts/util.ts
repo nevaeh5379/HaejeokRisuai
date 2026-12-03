@@ -1,4 +1,4 @@
-import { presetStore } from "src/ts/stores/domain/presetStore.svelte";
+import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
 import { endsWithCompletionPunctuation } from "@risuai/chat-core/finalization.ts";
 import { get, writable, type Writable } from "svelte/store";
 import {
@@ -10,9 +10,12 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
 import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
 
 import { selectedCharID } from "./stores.svelte";
-import { settingsStore } from "./stores/domain/settingsStore.svelte";
-import { characterStore } from "./stores/domain/characterStore.svelte";
-import { personaStore } from "./stores/domain/personaStore.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+import {
+  activePersonaState,
+  getCachedPersonaById,
+} from "./storage/sql/activePersona.svelte";
 import { open } from "@tauri-apps/plugin-dialog";
 import { readFile } from "@tauri-apps/plugin-fs";
 import { basename } from "@tauri-apps/api/path";
@@ -133,8 +136,7 @@ export function checkPersonaBinded(target?: ChatExecutionTarget) {
     )?.chat;
     if (!chat?.bindedPersona) return null;
 
-    const persona = personaStore.list.find((v) => v.id === chat.bindedPersona);
-    return persona;
+    return getCachedPersonaById(chat.bindedPersona);
   } catch (error) {
     return null;
   }
@@ -144,21 +146,21 @@ export function getUserName(target?: ChatExecutionTarget) {
   const bindedPersona = checkPersonaBinded(target);
   if (bindedPersona) return bindedPersona.name;
 
-  return personaStore.activePersona?.name ?? "User";
+  return activePersonaState.active?.name ?? "User";
 }
 
 export function getUserIcon(target?: ChatExecutionTarget) {
   const bindedPersona = checkPersonaBinded(target);
   if (bindedPersona) return bindedPersona.icon;
 
-  return personaStore.activePersona?.icon ?? "";
+  return activePersonaState.active?.icon ?? "";
 }
 
 export function getPersonaPrompt(target?: ChatExecutionTarget) {
   const bindedPersona = checkPersonaBinded(target);
   if (bindedPersona) return bindedPersona.personaPrompt;
 
-  return personaStore.activePersona?.personaPrompt ?? "";
+  return activePersonaState.active?.personaPrompt ?? "";
 }
 
 export function getUserIconProtrait(target?: ChatExecutionTarget) {
@@ -166,7 +168,7 @@ export function getUserIconProtrait(target?: ChatExecutionTarget) {
     const bindedPersona = checkPersonaBinded(target);
     if (bindedPersona) return bindedPersona.largePortrait;
 
-    return personaStore.activePersona?.largePortrait ?? false;
+    return activePersonaState.active?.largePortrait ?? false;
   } catch (error) {
     return false;
   }
@@ -181,7 +183,7 @@ export function selectFileByDom(
     fileInput.type = "file";
     fileInput.multiple = multiple === "multiple";
     const acceptAll =
-      settingsStore.state.allowAllExtentionFiles ||
+      appSettings.allowAllExtentionFiles ||
       isIOS() ||
       allowedExtensions[0] === "*";
     if (!acceptAll) {
@@ -254,7 +256,7 @@ function readFileAsUint8Array(file: File) {
 }
 
 export async function changeFullscreen() {
-  const db = settingsStore.state;
+  const db = appSettings;
   const isFull = await appWindow.isFullscreen();
   if (db.fullScreen && !isFull) await appWindow.setFullscreen(true);
 
@@ -273,7 +275,7 @@ export async function getCustomBackground(
 }
 
 export function findCharacterbyId(id: string) {
-  for (const char of characterStore.characters) {
+  for (const char of charactersState.list) {
     if (char.type !== "group") if (char.chaId === id) return char;
   }
 
@@ -284,7 +286,7 @@ export function findCharacterbyId(id: string) {
 
 export function findCharacterIndexbyId(id: string) {
   let i = 0;
-  for (const char of characterStore.characters) {
+  for (const char of charactersState.list) {
     if (char.chaId === id) return i;
 
     i += 1;
@@ -295,7 +297,7 @@ export function findCharacterIndexbyId(id: string) {
 export function getCharacterIndexObject() {
   let i = 0;
   const result: { [key: string]: number } = {};
-  for (const char of characterStore.characters) {
+  for (const char of charactersState.list) {
     result[char.chaId] = i;
     i += 1;
   }
@@ -381,8 +383,8 @@ export async function getEmotion(
 }
 
 export function getAuthorNoteDefaultText() {
-  const db = settingsStore.state;
-  const template = presetStore.state.promptTemplate;
+  const db = appSettings;
+  const template = activePreset.promptTemplate;
   if (!template) return "";
 
   for (const v of template) {

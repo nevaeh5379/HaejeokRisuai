@@ -1,6 +1,6 @@
 <script lang="ts">
     import { onMount } from 'svelte';
-    import { settingsStore } from 'src/ts/stores/domain';
+    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
     import { longpress } from 'src/ts/gui/longtouch';
 
     let textarea:HTMLElement = $state();
@@ -35,6 +35,6 @@
     use:longpress={handleLongPress}
     bind:value={value}
     class="rounded-md p-2 text-textcolor bg-transparent resize-none overflow-y-hidden border border-darkborderc w-full message-edit-area"
-    style:font-size="{0.875 * (settingsStore.state.zoomsize / 100)}rem"
-    style:line-height="{(settingsStore.state.lineHeight ?? 1.25) * (settingsStore.state.zoomsize / 100)}rem"
+    style:font-size="{0.875 * (appSettings.zoomsize / 100)}rem"
+    style:line-height="{(appSettings.lineHeight ?? 1.25) * (appSettings.zoomsize / 100)}rem"
 ></textarea>

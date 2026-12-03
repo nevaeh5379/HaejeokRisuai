@@ -1,4 +1,4 @@
-import { characterStore } from "src/ts/stores/domain/characterStore.svelte";
+import { charactersState, getCurrentChat, setCurrentChat } from "src/ts/storage/sql/characterStorage.svelte";
 import { v4 } from "uuid";
 import {
   alertError,
@@ -107,7 +107,7 @@ export async function createMultiuserRoom() {
     async function requestChar(excludeAssets: string[] | null = null) {
       const selectedCharId = get(selectedCharID);
       const char = safeStructuredClone(
-        characterStore.characters[selectedCharId],
+        charactersState.list[selectedCharId],
       );
       if (char.type === "group") return;
 
@@ -151,7 +151,7 @@ export async function createMultiuserRoom() {
 
       if (data.type === "receive-char") {
         const selectedCharId = get(selectedCharID);
-        const char = characterStore.characters[selectedCharId];
+        const char = charactersState.list[selectedCharId];
         const recivedChar = data.data;
         if (char.type === "group") return;
 
@@ -159,9 +159,9 @@ export async function createMultiuserRoom() {
       }
       if (data.type === "request-chat-sync") {
         const selectedCharId = get(selectedCharID);
-        const char = characterStore.characters[selectedCharId];
+        const char = charactersState.list[selectedCharId];
         char.chats[char.chatPage] = data.data;
-        characterStore.characters[selectedCharId] = char;
+        charactersState.list[selectedCharId] = char;
         latestSyncChat = data.data;
 
         for (const connection of connections) {
@@ -176,7 +176,7 @@ export async function createMultiuserRoom() {
       }
       if (data.type === "request-chat") {
         const selectedCharId = get(selectedCharID);
-        const char = characterStore.characters[selectedCharId];
+        const char = charactersState.list[selectedCharId];
         const chat = char.chats[char.chatPage];
         const rs: ReciveSync = {
           type: "receive-chat",
@@ -299,8 +299,8 @@ export async function joinMultiuserRoom() {
           cha.chatPage = 0;
           const ind = findCharacterIndexbyId("§temp");
           const selectedcharIndex = get(selectedCharID);
-          if (ind === -1) characterStore.characters.push(cha);
-          else characterStore.characters[ind] = cha;
+          if (ind === -1) charactersState.list.push(cha);
+          else charactersState.list[ind] = cha;
 
           const tempInd = findCharacterIndexbyId("§temp");
           if (selectedcharIndex !== tempInd) selectedCharID.set(tempInd);
@@ -313,9 +313,9 @@ export async function joinMultiuserRoom() {
         }
         case "receive-chat": {
           const selectedCharId = get(selectedCharID);
-          const char = characterStore.characters[selectedCharId];
+          const char = charactersState.list[selectedCharId];
           char.chats[char.chatPage] = data.data;
-          characterStore.characters[selectedCharId] = char;
+          charactersState.list[selectedCharId] = char;
           latestSyncChat = data.data;
           break;
         }
@@ -363,7 +363,7 @@ export async function peerSync() {
   if (!connectionOpen) return;
 
   await sleep(1);
-  const chat = characterStore.currentChat;
+  const chat = getCurrentChat();
   latestSyncChat = chat;
   if (!conn)
   // host user
@@ -418,5 +418,5 @@ export async function peerSafeCheck() {
 export function peerRevertChat() {
   if (!connectionOpen || !latestSyncChat) return;
 
-  characterStore.setCurrentChat(latestSyncChat);
+  setCurrentChat(latestSyncChat);
 }

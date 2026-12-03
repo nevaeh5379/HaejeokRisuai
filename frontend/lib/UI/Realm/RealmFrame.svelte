@@ -2,7 +2,9 @@
     import { alertMd, alertRisuServiceTOS } from "src/ts/alert";
     import { shareRealmCardData } from "src/ts/realm";
     import { downloadPreset } from "../../../ts/storage/presets/presetService";
-    import { characterStore, settingsStore, moduleStore } from 'src/ts/stores/domain';
+    
+import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+    import { moduleState } from 'src/ts/storage/sql/moduleStorage.svelte';
     import { selectedCharID, ShowRealmFrameStore } from "src/ts/stores.svelte";
     import { sleep } from "src/ts/util";
     import { onDestroy, onMount } from "svelte";
@@ -29,9 +31,9 @@
             if($ShowRealmFrameStore.startsWith('preset') || $ShowRealmFrameStore.startsWith('module')){
                 //TODO, add preset edit
             }
-            else if(characterStore.characters[$selectedCharID].type === 'character'){
+            else if(charactersState.list[$selectedCharID].type === 'character'){
                 loadingStage = 0
-                characterStore.characters[$selectedCharID].realmId = e.data.id
+                charactersState.list[$selectedCharID].realmId = e.data.id
             }
             close()
         }
@@ -75,7 +77,7 @@
             }
         }
         else if($ShowRealmFrameStore.startsWith('module')){
-            const predata = (moduleStore.modules)[Number($ShowRealmFrameStore.split(':')[1])]
+            const predata = (moduleState.list)[Number($ShowRealmFrameStore.split(':')[1])]
             const encodedPredata = new TextEncoder().encode(JSON.stringify({
                 ...predata,
                 type: 'risuModule'
@@ -105,8 +107,8 @@
         if($ShowRealmFrameStore.startsWith('preset') || $ShowRealmFrameStore.startsWith('module')){
             //TODO, add preset edit
         }
-        else if(characterStore.characters[$selectedCharID].type === 'character' && characterStore.characters[$selectedCharID].realmId){
-            url.searchParams.set('edit', characterStore.characters[$selectedCharID].realmId)
+        else if(charactersState.list[$selectedCharID].type === 'character' && charactersState.list[$selectedCharID].realmId){
+            url.searchParams.set('edit', charactersState.list[$selectedCharID].realmId)
             url.searchParams.set('edit-type', 'normal')
         }
         url.hash = 'noLayout'

@@ -4,7 +4,7 @@
     import { alertConfirm, alertInput, alertNormal } from "src/ts/alert";
     import { hubURL, type hubType, downloadRisuHub, getRealmInfo } from "src/ts/characterCards";
     
-    import { settingsStore } from 'src/ts/stores/domain';
+    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
     import RealmLicense from "./RealmLicense.svelte";
     import MultiLangDisplay from "../GUI/MultiLangDisplay.svelte";
     import { tooltip } from "src/ts/gui/tooltip";
@@ -38,7 +38,7 @@
                 }}>Forked</button>
             {/if}
             <div class="flex justify-start gap-4 mt-4">
-                {#if settingsStore.state.hideAllImages}
+                {#if appSettings.hideAllImages}
                     <div class="h-36 w-36 rounded-md bg-darkbutton flex items-center justify-center text-textcolor2">
                         <span class="text-4xl">?</span>
                     </div>
@@ -92,8 +92,8 @@
                     if(!conf){
                         return
                     }
-                    settingsStore.state.blockedRealmCreators = addBlockedRealmCreator(
-                        settingsStore.state.blockedRealmCreators,
+                    appSettings.blockedRealmCreators = addBlockedRealmCreator(
+                        appSettings.blockedRealmCreators,
                         { id: creatorId, name: creatorName },
                     )
                     onBlock(creatorId)

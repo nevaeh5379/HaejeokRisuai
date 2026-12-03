@@ -6,8 +6,8 @@ import {
   endChatGeneration,
 } from "./chat/runtimeState";
 export { chatProcessStage, doingChat } from "./chat/runtimeState";
-import { characterStore } from "../stores/domain/characterStore.svelte";
-import { settingsStore } from "../stores/domain/settingsStore.svelte";
+import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { selectedCharID } from "../stores.svelte";
 import { createLocalChatExecutor } from "./chat/localExecutor";
 import { runWithPresetChainGenerationGate } from "./presetChainGenerationGate";
@@ -55,10 +55,10 @@ export async function sendChat(
 ): Promise<boolean> {
   const keepAlive = !arg.preview && !arg.previewPrompt;
   const selectedIndex = get(selectedCharID);
-  const fallbackCharacter = characterStore.characters[selectedIndex];
+  const fallbackCharacter = charactersState.list[selectedIndex];
   const targetCharacterId = arg.targetCharacterId ?? fallbackCharacter?.chaId;
   const targetCharacter = targetCharacterId
-    ? characterStore.characters.find(
+    ? charactersState.list.find(
         (character) => character?.chaId === targetCharacterId,
       )
     : fallbackCharacter;
@@ -87,7 +87,7 @@ export async function sendChat(
   if (keepAlive && targetChat) targetChat.preventMessageCompaction = true;
   let lifecycleId: string | null = null;
   const serializeForPresetChain =
-    chatProcessIndex === -1 && Boolean(settingsStore.state.presetChain?.trim());
+    chatProcessIndex === -1 && Boolean(appSettings.presetChain?.trim());
   try {
     if (locked && targetChatId) {
       lifecycleId = await beginNodeGenerationLifecycle(targetChatId, signal);

@@ -1,4 +1,4 @@
-import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { LLMFormat } from "../../model/modellist";
 
 import { sleep } from "../../util";
@@ -19,7 +19,7 @@ import { tryExecuteNodeProvider } from "./nodeProviderExecutor";
 export async function requestEcho(
   arg: RequestDataArgumentExtended,
 ): Promise<requestDataResponse> {
-  const db = settingsStore.state;
+  const db = appSettings;
   const delay = db.echoDelay ?? 0;
   const message = db.echoMessage ?? "Echo Message";
   if (arg.previewBody) {

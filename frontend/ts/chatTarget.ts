@@ -1,4 +1,4 @@
-import { characterStore } from "./stores/domain/characterStore.svelte";
+import { charactersState, getSelectedCharacterId, scheduleChatSave } from "src/ts/storage/sql/characterStorage.svelte";
 import type {
   ChatState as Chat,
   groupChat,
@@ -29,11 +29,11 @@ export interface ResolvedChatTarget {
 export function resolveChatTarget(
   target: ChatTarget,
 ): ResolvedChatTarget | null {
-  const characterIndex = characterStore.characters.findIndex(
+  const characterIndex = charactersState.list.findIndex(
     (candidate) => candidate.chaId === target.characterId,
   );
   if (characterIndex < 0) return null;
-  const character = characterStore.characters[characterIndex];
+  const character = charactersState.list[characterIndex];
   const chatIndex =
     character.chats?.findIndex((candidate) => candidate.id === target.chatId) ??
     -1;
@@ -59,7 +59,7 @@ export function requireChatTarget(target: ChatTarget): ResolvedChatTarget {
 }
 
 export function targetForChatId(chatId: string): ChatTarget | null {
-  for (const character of characterStore.characters) {
+  for (const character of charactersState.list) {
     if (!character.chaId) continue;
     if (character.chats?.some((chat) => chat.id === chatId)) {
       return { characterId: character.chaId, chatId };
@@ -73,7 +73,7 @@ export function chatTargetFromIndexes(
   characterIndex: number,
   chatIndex: number,
 ): ChatTarget | null {
-  const character = characterStore.characters[characterIndex];
+  const character = charactersState.list[characterIndex];
   const chat = character?.chats?.[chatIndex];
   if (!character?.chaId || !chat?.id) return null;
   return { characterId: character.chaId, chatId: chat.id };
@@ -95,7 +95,7 @@ export function requireChatTargetFromIndexes(
 
 /** Captures the currently selected UI chat as stable IDs. */
 export function getSelectedChatTarget(): ChatTarget | null {
-  const character = characterStore.characters[characterStore.selectedId];
+  const character = charactersState.list[getSelectedCharacterId()];
   const chat = character?.chats?.[character.chatPage ?? 0];
   if (!character?.chaId || !chat?.id) return null;
   return { characterId: character.chaId, chatId: chat.id };
@@ -116,6 +116,6 @@ export function replaceTargetChat(target: ChatTarget, chat: Chat): boolean {
   const resolved = resolveChatTarget(target);
   if (!resolved) return false;
   resolved.character.chats[resolved.chatIndex] = chat;
-  if (chat.id) characterStore.markChatDirty(chat.id);
+  if (chat.id) scheduleChatSave(chat.id);
   return true;
 }

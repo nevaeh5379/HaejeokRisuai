@@ -1,4 +1,4 @@
-import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import {
   alertError,
   alertInput,
@@ -265,7 +265,7 @@ async function loadDrive(
   const files: DriveFile[] = await getFilesInFolder(ACCESS_TOKEN);
   let foragekeys: string[] = [];
   let loadedForageKeys = false;
-  const db = settingsStore.state;
+  const db = appSettings;
 
   async function checkImageExists(images: string) {
     if (db?.account?.useSync) return false;

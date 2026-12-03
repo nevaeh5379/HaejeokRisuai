@@ -12,7 +12,7 @@
     import { displayAllowList, requestAllowList } from "src/ts/process/triggers";
     import type { triggerEffectV2, triggerEffect, triggerscript, triggerV2IfAdvanced } from "@risuai/protocol/domain/triggers.ts";
     import { onDestroy, onMount } from "svelte";
-    import { settingsStore } from "src/ts/stores/domain";
+    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
     import { RISU_EFFECT_DRAG_TYPE, RISU_TRIGGER_DRAG_TYPE } from "src/ts/dragTypes";
     import { downloadFile } from "src/ts/files/downloadFile";
 
@@ -453,7 +453,7 @@
     })
 
     const getFilteredTriggers = () => {
-        const allCategories = settingsStore.state.showDeprecatedTriggerV2 
+        const allCategories = appSettings.showDeprecatedTriggerV2 
             ? effectCategories
             : Object.fromEntries(Object.entries(effectCategories).filter(([key]) => key !== 'Deprecated'))
         
@@ -462,7 +462,7 @@
     }
 
     const getAvailableCategories = () => {
-        const allCategories = settingsStore.state.showDeprecatedTriggerV2 
+        const allCategories = appSettings.showDeprecatedTriggerV2 
             ? effectCategories
             : Object.fromEntries(Object.entries(effectCategories).filter(([key]) => key !== 'Deprecated'))
         
@@ -2914,7 +2914,7 @@
                         </div>
                         <div class="hidden md:block p-4 border-t border-darkborderc">
                             <div class="text-textcolor2 text-xs">
-                                <CheckInput bind:check={settingsStore.state.showDeprecatedTriggerV2} name={language.showDeprecatedTriggerV2} grayText />
+                                <CheckInput bind:check={appSettings.showDeprecatedTriggerV2} name={language.showDeprecatedTriggerV2} grayText />
                             </div>
                         </div>
                     </div>
@@ -2949,7 +2949,7 @@
                         </div>
                         <div class="md:hidden p-4 border-t border-darkborderc">
                             <div class="text-textcolor2 text-xs">
-                                <CheckInput bind:check={settingsStore.state.showDeprecatedTriggerV2} name={language.showDeprecatedTriggerV2} grayText />
+                                <CheckInput bind:check={appSettings.showDeprecatedTriggerV2} name={language.showDeprecatedTriggerV2} grayText />
                             </div>
                         </div>
                     </div>

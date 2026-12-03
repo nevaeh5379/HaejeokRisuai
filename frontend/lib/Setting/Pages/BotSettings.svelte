@@ -4,8 +4,13 @@
     import { language } from "src/lang";
     import Help from "src/lib/Others/Help.svelte";
 
-    import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
-    import { presetStore } from "src/ts/stores/domain/presetStore.svelte";
+    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+    import {
+    activePreset,
+    getActivePresetSummaryRecord,
+    presetMeta,
+    savePresetToStorage,
+  } from "src/ts/storage/sql/presetStorage.svelte";
     import { customProviderStore } from "src/ts/plugins/plugins.svelte";
     import { downloadFile } from "src/ts/globalApi.svelte";
     import { isTauri } from "src/ts/platform"
@@ -57,12 +62,12 @@
     let isFeatureRole = $derived(featureRoles.includes(providerModelRole as FeatureRole));
     let currentOverride = $derived(
         isFeatureRole
-            ? presetStore.state.providerModelOverrides[providerModelRole as FeatureRole]
+            ? activePreset.providerModelOverrides[providerModelRole as FeatureRole]
             : undefined
     );
 
     $effect(() => {
-        if (presetStore.state.seperateModelsForAxModels) {
+        if (activePreset.seperateModelsForAxModels) {
             if (providerModelRole === 'sub') providerModelRole = auxSubTab
         } else if (isFeatureRole) {
             providerModelRole = 'sub'
@@ -77,23 +82,23 @@
     type ProviderRole = 'main' | 'sub' | FeatureRole;
 
     function getEffectiveNanoGPTSubscription(role: ProviderRole): boolean {
-        if (role === 'main') return settingsStore.state.nanogptUseSubscriptionEndpoint
-        if (role === 'sub') return settingsStore.state.nanogptSubUseSubscriptionEndpoint
-        return presetStore.state.providerModelOverrides[role].nanogptUseSubscriptionEndpoint
-            ?? settingsStore.state.nanogptSubUseSubscriptionEndpoint
+        if (role === 'main') return appSettings.nanogptUseSubscriptionEndpoint
+        if (role === 'sub') return appSettings.nanogptSubUseSubscriptionEndpoint
+        return activePreset.providerModelOverrides[role].nanogptUseSubscriptionEndpoint
+            ?? appSettings.nanogptSubUseSubscriptionEndpoint
     }
 
     function clearNanoGPTSelection(role: ProviderRole) {
         if (role === 'main') {
-            settingsStore.state.nanogptRequestModel = ''
-            settingsStore.state.nanogptRequestModelName = ''
-            settingsStore.state.nanogptProvider = ''
+            appSettings.nanogptRequestModel = ''
+            appSettings.nanogptRequestModelName = ''
+            appSettings.nanogptProvider = ''
         } else if (role === 'sub') {
-            settingsStore.state.nanogptSubRequestModel = ''
-            settingsStore.state.nanogptSubRequestModelName = ''
-            settingsStore.state.nanogptSubProvider = ''
+            appSettings.nanogptSubRequestModel = ''
+            appSettings.nanogptSubRequestModelName = ''
+            appSettings.nanogptSubProvider = ''
         } else {
-            const override = presetStore.state.providerModelOverrides[role]
+            const override = activePreset.providerModelOverrides[role]
             override.nanogptRequestModel = ''
             override.nanogptRequestModelName = ''
             override.nanogptProvider = ''
@@ -101,21 +106,21 @@
     }
 
     function setFeatureNanoGPTSubscription(role: FeatureRole, enabled: boolean) {
-        presetStore.state.providerModelOverrides[role].nanogptUseSubscriptionEndpoint = enabled
+        activePreset.providerModelOverrides[role].nanogptUseSubscriptionEndpoint = enabled
         clearNanoGPTSelection(role)
     }
 
     function initialNanoGPTInputMode(role: ProviderRole): 'list' | 'manual' {
         const model = role === 'main'
-            ? settingsStore.state.nanogptRequestModel
+            ? appSettings.nanogptRequestModel
             : role === 'sub'
-                ? settingsStore.state.nanogptSubRequestModel
-                : presetStore.state.providerModelOverrides[role].nanogptRequestModel
+                ? appSettings.nanogptSubRequestModel
+                : activePreset.providerModelOverrides[role].nanogptRequestModel
         const modelName = role === 'main'
-            ? settingsStore.state.nanogptRequestModelName
+            ? appSettings.nanogptRequestModelName
             : role === 'sub'
-                ? settingsStore.state.nanogptSubRequestModelName
-                : presetStore.state.providerModelOverrides[role].nanogptRequestModelName
+                ? appSettings.nanogptSubRequestModelName
+                : activePreset.providerModelOverrides[role].nanogptRequestModelName
         return model && !modelName ? 'manual' : 'list'
     }
 
@@ -140,38 +145,38 @@
     }
 
     let previousNanoGPTSubscriptionMode = $state({
-        main: settingsStore.state.nanogptUseSubscriptionEndpoint,
-        sub: settingsStore.state.nanogptSubUseSubscriptionEndpoint,
+        main: appSettings.nanogptUseSubscriptionEndpoint,
+        sub: appSettings.nanogptSubUseSubscriptionEndpoint,
     })
     $effect(() => {
-        const main = settingsStore.state.nanogptUseSubscriptionEndpoint
+        const main = appSettings.nanogptUseSubscriptionEndpoint
         if (main !== previousNanoGPTSubscriptionMode.main) {
             previousNanoGPTSubscriptionMode.main = main
             clearNanoGPTSelection('main')
         }
-        const sub = settingsStore.state.nanogptSubUseSubscriptionEndpoint
+        const sub = appSettings.nanogptSubUseSubscriptionEndpoint
         if (sub !== previousNanoGPTSubscriptionMode.sub) {
             previousNanoGPTSubscriptionMode.sub = sub
             clearNanoGPTSelection('sub')
             for (const role of featureRoles) {
-                if (presetStore.state.providerModelOverrides[role].nanogptUseSubscriptionEndpoint === undefined) {
+                if (activePreset.providerModelOverrides[role].nanogptUseSubscriptionEndpoint === undefined) {
                     clearNanoGPTSelection(role)
                 }
             }
         }
     })
 
-    let previousNanoGPTKey = $state(settingsStore.state.nanogptKey)
+    let previousNanoGPTKey = $state(appSettings.nanogptKey)
     $effect(() => {
-        const key = settingsStore.state.nanogptKey
+        const key = appSettings.nanogptKey
         if (previousNanoGPTKey && !key) {
-            settingsStore.state.nanogptUseSubscriptionEndpoint = false
-            settingsStore.state.nanogptSubUseSubscriptionEndpoint = false
-            settingsStore.state.nanogptSubscriptionState = ''
+            appSettings.nanogptUseSubscriptionEndpoint = false
+            appSettings.nanogptSubUseSubscriptionEndpoint = false
+            appSettings.nanogptSubscriptionState = ''
             clearNanoGPTSelection('main')
             clearNanoGPTSelection('sub')
             for (const role of featureRoles) {
-                delete presetStore.state.providerModelOverrides[role].nanogptUseSubscriptionEndpoint
+                delete activePreset.providerModelOverrides[role].nanogptUseSubscriptionEndpoint
                 clearNanoGPTSelection(role)
             }
         }
@@ -194,26 +199,26 @@
     let { goPromptTemplate = () => {}, targetSubmenu, targetModelTab, hideTabs = false }: Props = $props();
 
     async function loadTokenize(){
-        tokens.mainPrompt = await tokenizeAccurate(presetStore.state.mainPrompt, true)
-        tokens.jailbreak = await tokenizeAccurate(presetStore.state.jailbreak, true)
-        tokens.globalNote = await tokenizeAccurate(presetStore.state.globalNote, true)
+        tokens.mainPrompt = await tokenizeAccurate(activePreset.mainPrompt, true)
+        tokens.jailbreak = await tokenizeAccurate(activePreset.jailbreak, true)
+        tokens.globalNote = await tokenizeAccurate(activePreset.globalNote, true)
     }
 
     $effect.pre(() => {
-        if(presetStore.state.aiModel === 'textgen_webui' || presetStore.state.subModel === 'mancer'){
-            settingsStore.state.useStreaming = presetStore.state.textgenWebUIStreamURL.startsWith("wss://")
+        if(activePreset.aiModel === 'textgen_webui' || activePreset.subModel === 'mancer'){
+            appSettings.useStreaming = activePreset.textgenWebUIStreamURL.startsWith("wss://")
         }
     });
 
     function clearVertexToken() {
-        settingsStore.state.vertexAccessToken = '';
-        settingsStore.state.vertexAccessTokenExpires = 0;
+        appSettings.vertexAccessToken = '';
+        appSettings.vertexAccessTokenExpires = 0;
         console.log('Vertex AI token cleared');
     }
 
-    let submenu = $state(settingsStore.state.useLegacyGUI ? -1 : 0)
+    let submenu = $state(appSettings.useLegacyGUI ? -1 : 0)
     $effect(() => {
-        if (targetSubmenu !== undefined && !settingsStore.state.useLegacyGUI) {
+        if (targetSubmenu !== undefined && !appSettings.useLegacyGUI) {
             submenu = targetSubmenu
         }
         if (targetModelTab !== undefined) {
@@ -221,13 +226,13 @@
             if (targetModelTab !== 'provider') providerModelRole = targetModelTab
         }
     })
-    let modelInfo = $derived(getModelInfo(presetStore.state.aiModel))
-    let subModelInfo = $derived(getModelInfo(presetStore.state.subModel))
+    let modelInfo = $derived(getModelInfo(activePreset.aiModel))
+    let subModelInfo = $derived(getModelInfo(activePreset.subModel))
     let configuredModelIds = $derived.by(() => {
-        const ids = [presetStore.state.aiModel, presetStore.state.subModel]
-        if (presetStore.state.seperateModelsForAxModels) {
+        const ids = [activePreset.aiModel, activePreset.subModel]
+        if (activePreset.seperateModelsForAxModels) {
             for (const key of ['memory', 'translate', 'emotion', 'otherAx'] as const) {
-                const modelId = presetStore.state.seperateModels[key]
+                const modelId = activePreset.seperateModels[key]
                 if (modelId) ids.push(modelId)
             }
         }
@@ -241,9 +246,9 @@
         const set = new Set<LLMProvider>();
         if (modelInfo?.provider !== undefined) set.add(modelInfo.provider);
         if (subModelInfo?.provider !== undefined) set.add(subModelInfo.provider);
-        if (presetStore.state.seperateModelsForAxModels) {
+        if (activePreset.seperateModelsForAxModels) {
             for (const key of ['memory', 'translate', 'emotion', 'otherAx'] as const) {
-                const mId = presetStore.state.seperateModels[key];
+                const mId = activePreset.seperateModels[key];
                 if (mId) {
                     const info = getModelInfo(mId);
                     if (info?.provider !== undefined) set.add(info.provider);
@@ -270,7 +275,7 @@
     let usesKobold = $derived(configuredModelIds.includes('kobold'));
     let usesTextGen = $derived(configuredModelIds.includes('textgen_webui'));
     let usesOoba = $derived(configuredModelIds.includes('ooba'));
-    let usesCustomPlugin = $derived(presetStore.state.aiModel === 'custom' || presetStore.state.subModel === 'custom');
+    let usesCustomPlugin = $derived(activePreset.aiModel === 'custom' || activePreset.subModel === 'custom');
     let usesEcho = $derived(configuredModelIds.includes('echo_model'));
 
     let hasAnyProviderSettings = $derived(
@@ -329,9 +334,9 @@
         return '';
     });
     $effect(() => {
-        const resolved = resolveClaudeThinkingType(modelInfo.flags, presetStore.state.thinkingType)
-        if (resolved !== presetStore.state.thinkingType) {
-            presetStore.state.thinkingType = resolved
+        const resolved = resolveClaudeThinkingType(modelInfo.flags, activePreset.thinkingType)
+        if (resolved !== activePreset.thinkingType) {
+            activePreset.thinkingType = resolved
         }
     });
 
@@ -339,7 +344,7 @@
 
 {#snippet providerRoleSelector(providerName: string)}
     <span class="text-xs text-textcolor2">{providerName} {language.model}</span>
-    {#if presetStore.state.seperateModelsForAxModels}
+    {#if activePreset.seperateModelsForAxModels}
         <div class="flex flex-wrap gap-1">
             <SegmentedControl
                 bind:value={providerModelRole}
@@ -431,25 +436,25 @@
         {#if modelTab === 'main'}
             <!-- Main Model Inline Browser & Quick Options -->
             <div class="flex flex-col gap-3">
-                <ModelBrowser bind:value={presetStore.state.aiModel} />
+                <ModelBrowser bind:value={activePreset.aiModel} />
 
                 <!-- Main Model Options (Bottom) -->
                 <div class="flex flex-col gap-2.5 pt-3 border-t border-darkborderc/60">
                     {#if !usesOllamaCloud && (modelInfo.flags.includes(LLMFlags.hasStreaming) || subModelInfo.flags.includes(LLMFlags.hasStreaming))}
-                        <Check bind:check={settingsStore.state.useStreaming} name={`Response ${language.streaming}`} />
+                        <Check bind:check={appSettings.useStreaming} name={`Response ${language.streaming}`} />
 
-                        {#if settingsStore.state.useStreaming && (modelInfo.flags.includes(LLMFlags.geminiThinking) || subModelInfo.flags.includes(LLMFlags.geminiThinking))}
-                            <Check bind:check={settingsStore.state.streamGeminiThoughts} name={`Stream Gemini Thoughts`} />
+                        {#if appSettings.useStreaming && (modelInfo.flags.includes(LLMFlags.geminiThinking) || subModelInfo.flags.includes(LLMFlags.geminiThinking))}
+                            <Check bind:check={appSettings.streamGeminiThoughts} name={`Stream Gemini Thoughts`} />
                         {/if}
                     {/if}
 
-                    {#if presetStore.state.aiModel === 'reverse_proxy' || presetStore.state.subModel === 'reverse_proxy'}
-                        <Check bind:check={settingsStore.state.reverseProxyOobaMode} name={`${language.reverseProxyOobaMode}`} />
+                    {#if activePreset.aiModel === 'reverse_proxy' || activePreset.subModel === 'reverse_proxy'}
+                        <Check bind:check={appSettings.reverseProxyOobaMode} name={`${language.reverseProxyOobaMode}`} />
                     {/if}
 
                     {#if modelInfo.provider === LLMProvider.NovelAI || subModelInfo.provider === LLMProvider.NovelAI}
-                        <Check bind:check={presetStore.state.NAIadventure} name={language.textAdventureNAI} />
-                        <Check bind:check={presetStore.state.NAIappendName} name={language.appendNameNAI} />
+                        <Check bind:check={activePreset.NAIadventure} name={language.textAdventureNAI} />
+                        <Check bind:check={activePreset.NAIappendName} name={language.appendNameNAI} />
                     {/if}
                 </div>
             </div>
@@ -458,14 +463,14 @@
             <!-- Auxiliary Model Section -->
             <div class="flex flex-col gap-3">
                 <div class="flex items-center justify-between pb-1">
-                    <Check bind:check={presetStore.state.seperateModelsForAxModels} name={language.seperateModelsForAxModels} />
+                    <Check bind:check={activePreset.seperateModelsForAxModels} name={language.seperateModelsForAxModels} />
                 </div>
 
-                {#if !presetStore.state.seperateModelsForAxModels}
-                    <ModelBrowser bind:value={presetStore.state.subModel} blankable />
+                {#if !activePreset.seperateModelsForAxModels}
+                    <ModelBrowser bind:value={activePreset.subModel} blankable />
                 {:else}
                     <div class="flex items-center mb-1">
-                        <Check bind:check={settingsStore.state.doNotChangeSeperateModels} name={language.doNotChangeSeperateModels} />
+                        <Check bind:check={appSettings.doNotChangeSeperateModels} name={language.doNotChangeSeperateModels} />
                     </div>
 
                     <!-- Aux feature sub-tabs -->
@@ -498,13 +503,13 @@
 
                     <!-- Inline Browser for current aux sub-tab -->
                     {#if auxSubTab === 'memory'}
-                        <ModelBrowser bind:value={presetStore.state.seperateModels.memory} blankable />
+                        <ModelBrowser bind:value={activePreset.seperateModels.memory} blankable />
                     {:else if auxSubTab === 'translate'}
-                        <ModelBrowser bind:value={presetStore.state.seperateModels.translate} blankable />
+                        <ModelBrowser bind:value={activePreset.seperateModels.translate} blankable />
                     {:else if auxSubTab === 'emotion'}
-                        <ModelBrowser bind:value={presetStore.state.seperateModels.emotion} blankable />
+                        <ModelBrowser bind:value={activePreset.seperateModels.emotion} blankable />
                     {:else if auxSubTab === 'otherAx'}
-                        <ModelBrowser bind:value={presetStore.state.seperateModels.otherAx} blankable />
+                        <ModelBrowser bind:value={activePreset.seperateModels.otherAx} blankable />
                     {/if}
                 {/if}
             </div>
@@ -545,7 +550,7 @@
                         {#if isProviderOpen('google', usesGoogle)}
                             <div class="px-3.5 pb-3.5 pt-1 border-t border-darkborderc/40 flex flex-col gap-2">
                                 <span class="text-xs text-textcolor2">API Key</span>
-                                <TextInput marginBottom={false} size={"sm"} placeholder="AIza..." hideText={settingsStore.state.hideApiKey} bind:value={settingsStore.state.google.accessToken} />
+                                <TextInput marginBottom={false} size={"sm"} placeholder="AIza..." hideText={appSettings.hideApiKey} bind:value={appSettings.google.accessToken} />
                                 <GoogleSafetySettings />
                             </div>
                         {/if}
@@ -570,17 +575,17 @@
                         {#if isProviderOpen('vertex', usesVertex)}
                             <div class="px-3.5 pb-3.5 pt-1 border-t border-darkborderc/40 flex flex-col gap-2">
                                 <span class="text-xs text-textcolor2">Project ID</span>
-                                <TextInput marginBottom={false} size={"sm"} placeholder="..." bind:value={settingsStore.state.google.projectId} oninput={clearVertexToken} />
+                                <TextInput marginBottom={false} size={"sm"} placeholder="..." bind:value={appSettings.google.projectId} oninput={clearVertexToken} />
 
                                 <span class="text-xs text-textcolor2">Vertex Client Email</span>
-                                <TextInput marginBottom={false} size={"sm"} placeholder="..." bind:value={settingsStore.state.vertexClientEmail} oninput={clearVertexToken} />
+                                <TextInput marginBottom={false} size={"sm"} placeholder="..." bind:value={appSettings.vertexClientEmail} oninput={clearVertexToken} />
 
                                 <span class="text-xs text-textcolor2">Vertex Private Key</span>
-                                <TextInput marginBottom={false} size={"sm"} placeholder="..." hideText={settingsStore.state.hideApiKey} bind:value={settingsStore.state.vertexPrivateKey} oninput={clearVertexToken} />
+                                <TextInput marginBottom={false} size={"sm"} placeholder="..." hideText={appSettings.hideApiKey} bind:value={appSettings.vertexPrivateKey} oninput={clearVertexToken} />
 
                                 <span class="text-xs text-textcolor2">Region</span>
-                                <SelectInput value={settingsStore.state.vertexRegion} onchange={(e) => {
-                                    settingsStore.state.vertexRegion = e.currentTarget.value;
+                                <SelectInput value={appSettings.vertexRegion} onchange={(e) => {
+                                    appSettings.vertexRegion = e.currentTarget.value;
                                     clearVertexToken();
                                 }}>
                                     <OptionInput value={'global'}>global</OptionInput>
@@ -611,7 +616,7 @@
                         {#if isProviderOpen('openai', usesOpenAI)}
                             <div class="px-3.5 pb-3.5 pt-1 border-t border-darkborderc/40 flex flex-col gap-2">
                                 <span class="text-xs text-textcolor2">OpenAI {language.apiKey} <Help key="oaiapikey"/></span>
-                                <TextInput hideText={settingsStore.state.hideApiKey} marginBottom={false} size={"sm"} bind:value={settingsStore.state.openAIKey} placeholder="sk-..." />
+                                <TextInput hideText={appSettings.hideApiKey} marginBottom={false} size={"sm"} bind:value={appSettings.openAIKey} placeholder="sk-..." />
                             </div>
                         {/if}
                     </div>
@@ -635,7 +640,7 @@
                         {#if isProviderOpen('anthropic', usesAnthropicOrAWS)}
                             <div class="px-3.5 pb-3.5 pt-1 border-t border-darkborderc/40 flex flex-col gap-2">
                                 <span class="text-xs text-textcolor2">Claude {language.apiKey}</span>
-                                <TextInput hideText={settingsStore.state.hideApiKey} marginBottom={false} size={"sm"} placeholder="sk-ant-..." bind:value={settingsStore.state.claudeAPIKey} />
+                                <TextInput hideText={appSettings.hideApiKey} marginBottom={false} size={"sm"} placeholder="sk-ant-..." bind:value={appSettings.claudeAPIKey} />
                             </div>
                         {/if}
                     </div>
@@ -661,10 +666,10 @@
                                 {@render providerRoleSelector('OpenRouter')}
 
                                 <span class="text-xs text-textcolor2">OpenRouter {language.apiKey}</span>
-                                <TextInput hideText={settingsStore.state.hideApiKey} marginBottom={false} size={"sm"} bind:value={settingsStore.state.openrouterKey} />
+                                <TextInput hideText={appSettings.hideApiKey} marginBottom={false} size={"sm"} bind:value={appSettings.openrouterKey} />
 
                                 <span class="text-xs text-textcolor2 mt-1">{language.tokenizer}</span>
-                                <SelectInput bind:value={settingsStore.state.customTokenizer}>
+                                <SelectInput bind:value={appSettings.customTokenizer}>
                                     {#each tokenizerList as entry}
                                         <OptionInput value={entry[0]}>{entry[1]}</OptionInput>
                                     {/each}
@@ -673,19 +678,19 @@
                                 <span class="text-xs text-textcolor2 mt-1">OpenRouter {language.model}</span>
                                 {#await getOpenRouterModels()}
                                     {#if providerModelRole === 'main'}
-                                        <ModelGrid bind:value={presetStore.state.openrouterRequestModel} pinnedItems={openrouterPinnedItems} loading={true} />
+                                        <ModelGrid bind:value={activePreset.openrouterRequestModel} pinnedItems={openrouterPinnedItems} loading={true} />
                                     {:else if isFeatureRole && currentOverride}
                                         <ModelGrid bind:value={currentOverride.openrouterRequestModel} pinnedItems={openrouterPinnedItems} loading={true} />
                                     {:else}
-                                        <ModelGrid bind:value={presetStore.state.openrouterSubRequestModel} pinnedItems={openrouterPinnedItems} loading={true} />
+                                        <ModelGrid bind:value={activePreset.openrouterSubRequestModel} pinnedItems={openrouterPinnedItems} loading={true} />
                                     {/if}
                                 {:then m}
                                     {#if providerModelRole === 'main'}
-                                        <ModelGrid bind:value={presetStore.state.openrouterRequestModel} items={(m ?? []).map(orToGridItem)} pinnedItems={openrouterPinnedItems} />
+                                        <ModelGrid bind:value={activePreset.openrouterRequestModel} items={(m ?? []).map(orToGridItem)} pinnedItems={openrouterPinnedItems} />
                                     {:else if isFeatureRole && currentOverride}
                                         <ModelGrid bind:value={currentOverride.openrouterRequestModel} items={(m ?? []).map(orToGridItem)} pinnedItems={openrouterPinnedItems} />
                                     {:else}
-                                        <ModelGrid bind:value={presetStore.state.openrouterSubRequestModel} items={(m ?? []).map(orToGridItem)} pinnedItems={openrouterPinnedItems} />
+                                        <ModelGrid bind:value={activePreset.openrouterSubRequestModel} items={(m ?? []).map(orToGridItem)} pinnedItems={openrouterPinnedItems} />
                                     {/if}
                                 {/await}
                             </div>
@@ -713,14 +718,14 @@
                                 {@render providerRoleSelector('NanoGPT')}
 
                                 <span class="text-xs text-textcolor2">NanoGPT {language.apiKey}</span>
-                                <TextInput hideText={settingsStore.state.hideApiKey} marginBottom={false} size={"sm"} bind:value={settingsStore.state.nanogptKey} />
+                                <TextInput hideText={appSettings.hideApiKey} marginBottom={false} size={"sm"} bind:value={appSettings.nanogptKey} />
 
-                                <NanoGPTDashboard apiKey={settingsStore.state.nanogptKey} />
+                                <NanoGPTDashboard apiKey={appSettings.nanogptKey} />
 
-                                {#if settingsStore.state.nanogptSubscriptionState === 'active' || settingsStore.state.nanogptSubscriptionState === 'grace'}
+                                {#if appSettings.nanogptSubscriptionState === 'active' || appSettings.nanogptSubscriptionState === 'grace'}
                                     <div class="flex items-center">
                                         {#if providerModelRole === 'main'}
-                                            <CheckInput bind:check={settingsStore.state.nanogptUseSubscriptionEndpoint} name={language.nanoGPTUseSubscriptionEndpoint} />
+                                            <CheckInput bind:check={appSettings.nanogptUseSubscriptionEndpoint} name={language.nanoGPTUseSubscriptionEndpoint} />
                                         {:else if isFeatureRole && currentOverride}
                                             <CheckInput
                                                 check={getEffectiveNanoGPTSubscription(providerModelRole)}
@@ -728,7 +733,7 @@
                                                 name={language.nanoGPTUseSubscriptionEndpoint}
                                             />
                                         {:else}
-                                            <CheckInput bind:check={settingsStore.state.nanogptSubUseSubscriptionEndpoint} name={language.nanoGPTUseSubscriptionEndpoint} />
+                                            <CheckInput bind:check={appSettings.nanogptSubUseSubscriptionEndpoint} name={language.nanoGPTUseSubscriptionEndpoint} />
                                         {/if}
                                     </div>
                                 {/if}
@@ -746,35 +751,35 @@
 
                                 {#if getNanoGPTInputMode() === 'manual'}
                                     {#if providerModelRole === 'main'}
-                                        <TextInput marginBottom={false} size={"sm"} bind:value={settingsStore.state.nanogptRequestModel} placeholder={(language as any).nanoGPTManualModelSelect || "Manual Model Select"} oninput={() => { settingsStore.state.nanogptRequestModelName = ''; settingsStore.state.nanogptProvider = ''; }}/>
+                                        <TextInput marginBottom={false} size={"sm"} bind:value={appSettings.nanogptRequestModel} placeholder={(language as any).nanoGPTManualModelSelect || "Manual Model Select"} oninput={() => { appSettings.nanogptRequestModelName = ''; appSettings.nanogptProvider = ''; }}/>
                                     {:else if isFeatureRole && currentOverride}
                                         <TextInput marginBottom={false} size={"sm"} bind:value={currentOverride.nanogptRequestModel} placeholder={(language as any).nanoGPTManualModelSelect || "Manual Model Select"} oninput={() => { currentOverride.nanogptRequestModelName = ''; currentOverride.nanogptProvider = ''; }}/>
                                     {:else}
-                                        <TextInput marginBottom={false} size={"sm"} bind:value={settingsStore.state.nanogptSubRequestModel} placeholder={(language as any).nanoGPTManualModelSelect || "Manual Model Select"} oninput={() => { settingsStore.state.nanogptSubRequestModelName = ''; settingsStore.state.nanogptSubProvider = ''; }}/>
+                                        <TextInput marginBottom={false} size={"sm"} bind:value={appSettings.nanogptSubRequestModel} placeholder={(language as any).nanoGPTManualModelSelect || "Manual Model Select"} oninput={() => { appSettings.nanogptSubRequestModelName = ''; appSettings.nanogptSubProvider = ''; }}/>
                                     {/if}
                                 {:else}
-                                    {#await Promise.all([getNanoGPTModels(), getNanoGPTSubscriptionModels(settingsStore.state.nanogptKey)])}
+                                    {#await Promise.all([getNanoGPTModels(), getNanoGPTSubscriptionModels(appSettings.nanogptKey)])}
                                         {#if providerModelRole === 'main'}
-                                            <ModelGrid bind:value={settingsStore.state.nanogptRequestModel} loading={true} />
+                                            <ModelGrid bind:value={appSettings.nanogptRequestModel} loading={true} />
                                         {:else if isFeatureRole && currentOverride}
                                             <ModelGrid bind:value={currentOverride.nanogptRequestModel} loading={true} showSubBadge={getEffectiveNanoGPTSubscription(providerModelRole)} />
                                         {:else}
-                                            <ModelGrid bind:value={settingsStore.state.nanogptSubRequestModel} loading={true} showSubBadge={settingsStore.state.nanogptSubUseSubscriptionEndpoint} />
+                                            <ModelGrid bind:value={appSettings.nanogptSubRequestModel} loading={true} showSubBadge={appSettings.nanogptSubUseSubscriptionEndpoint} />
                                         {/if}
                                     {:then [regular, sub]}
                                         {#if providerModelRole === 'main'}
                                             <ModelGrid
-                                                bind:value={settingsStore.state.nanogptRequestModel}
-                                                items={settingsStore.state.nanogptUseSubscriptionEndpoint ? (sub ?? []).map(ngToGridItem) : (regular ?? []).map(ngToGridItem)}
-                                                showSubBadge={settingsStore.state.nanogptUseSubscriptionEndpoint}
-                                                selectedLabelOverride={settingsStore.state.nanogptRequestModel && !settingsStore.state.nanogptRequestModelName ? settingsStore.state.nanogptRequestModel : undefined}
-                                                onselect={(_id, name) => { settingsStore.state.nanogptRequestModelName = name; settingsStore.state.nanogptProvider = ''; }}
+                                                bind:value={appSettings.nanogptRequestModel}
+                                                items={appSettings.nanogptUseSubscriptionEndpoint ? (sub ?? []).map(ngToGridItem) : (regular ?? []).map(ngToGridItem)}
+                                                showSubBadge={appSettings.nanogptUseSubscriptionEndpoint}
+                                                selectedLabelOverride={appSettings.nanogptRequestModel && !appSettings.nanogptRequestModelName ? appSettings.nanogptRequestModel : undefined}
+                                                onselect={(_id, name) => { appSettings.nanogptRequestModelName = name; appSettings.nanogptProvider = ''; }}
                                             />
-                                            {#if !settingsStore.state.nanogptUseSubscriptionEndpoint}
+                                            {#if !appSettings.nanogptUseSubscriptionEndpoint}
                                                 <NanoGPTProviderPicker
-                                                    apiKey={settingsStore.state.nanogptKey}
-                                                    modelId={settingsStore.state.nanogptRequestModel}
-                                                    bind:value={settingsStore.state.nanogptProvider}
+                                                    apiKey={appSettings.nanogptKey}
+                                                    modelId={appSettings.nanogptRequestModel}
+                                                    bind:value={appSettings.nanogptProvider}
                                                 />
                                             {/if}
                                         {:else if isFeatureRole && currentOverride}
@@ -787,24 +792,24 @@
                                             />
                                             {#if !getEffectiveNanoGPTSubscription(providerModelRole)}
                                                 <NanoGPTProviderPicker
-                                                    apiKey={settingsStore.state.nanogptKey}
+                                                    apiKey={appSettings.nanogptKey}
                                                     modelId={currentOverride.nanogptRequestModel}
                                                     bind:value={currentOverride.nanogptProvider}
                                                 />
                                             {/if}
                                         {:else}
                                             <ModelGrid
-                                                bind:value={settingsStore.state.nanogptSubRequestModel}
-                                                items={settingsStore.state.nanogptSubUseSubscriptionEndpoint ? (sub ?? []).map(ngToGridItem) : (regular ?? []).map(ngToGridItem)}
-                                                showSubBadge={settingsStore.state.nanogptSubUseSubscriptionEndpoint}
-                                                selectedLabelOverride={settingsStore.state.nanogptSubRequestModel && !settingsStore.state.nanogptSubRequestModelName ? settingsStore.state.nanogptSubRequestModel : undefined}
-                                                onselect={(_id, name) => { settingsStore.state.nanogptSubRequestModelName = name; settingsStore.state.nanogptSubProvider = ''; }}
+                                                bind:value={appSettings.nanogptSubRequestModel}
+                                                items={appSettings.nanogptSubUseSubscriptionEndpoint ? (sub ?? []).map(ngToGridItem) : (regular ?? []).map(ngToGridItem)}
+                                                showSubBadge={appSettings.nanogptSubUseSubscriptionEndpoint}
+                                                selectedLabelOverride={appSettings.nanogptSubRequestModel && !appSettings.nanogptSubRequestModelName ? appSettings.nanogptSubRequestModel : undefined}
+                                                onselect={(_id, name) => { appSettings.nanogptSubRequestModelName = name; appSettings.nanogptSubProvider = ''; }}
                                             />
-                                            {#if !settingsStore.state.nanogptSubUseSubscriptionEndpoint}
+                                            {#if !appSettings.nanogptSubUseSubscriptionEndpoint}
                                                 <NanoGPTProviderPicker
-                                                    apiKey={settingsStore.state.nanogptKey}
-                                                    modelId={settingsStore.state.nanogptSubRequestModel}
-                                                    bind:value={settingsStore.state.nanogptSubProvider}
+                                                    apiKey={appSettings.nanogptKey}
+                                                    modelId={appSettings.nanogptSubRequestModel}
+                                                    bind:value={appSettings.nanogptSubProvider}
                                                 />
                                             {/if}
                                         {/if}
@@ -835,20 +840,20 @@
                                 {@render providerRoleSelector('Ollama')}
 
                                 <span class="text-xs text-textcolor2">Ollama URL</span>
-                                <TextInput marginBottom={false} size={"sm"} bind:value={settingsStore.state.ollamaURL} />
+                                <TextInput marginBottom={false} size={"sm"} bind:value={appSettings.ollamaURL} />
 
                                 <span class="text-xs text-textcolor2 mt-1">Ollama Local</span>
                                 {#if providerModelRole === 'main'}
-                                    <TextInput marginBottom={false} size={"sm"} bind:value={settingsStore.state.ollamaModel} placeholder="Model" oninput={() => { settingsStore.state.ollamaModelSource = 'local'; settingsStore.state.ollamaModelName = '' }} />
+                                    <TextInput marginBottom={false} size={"sm"} bind:value={appSettings.ollamaModel} placeholder="Model" oninput={() => { appSettings.ollamaModelSource = 'local'; appSettings.ollamaModelName = '' }} />
                                 {:else if isFeatureRole && currentOverride}
                                     <TextInput marginBottom={false} size={"sm"} bind:value={currentOverride.ollamaModel} placeholder="Model (override)" oninput={() => { currentOverride.ollamaModelName = '' }} />
                                 {:else}
-                                    <TextInput marginBottom={false} size={"sm"} bind:value={settingsStore.state.ollamaSubModel} placeholder="Model" oninput={() => { settingsStore.state.ollamaModelSource = 'local'; settingsStore.state.ollamaSubModelName = '' }} />
+                                    <TextInput marginBottom={false} size={"sm"} bind:value={appSettings.ollamaSubModel} placeholder="Model" oninput={() => { appSettings.ollamaModelSource = 'local'; appSettings.ollamaSubModelName = '' }} />
                                 {/if}
 
                                 <span class="text-xs text-textcolor2 mt-1">Ollama Cloud / Remote</span>
                                 <SegmentedControl
-                                    bind:value={settingsStore.state.ollamaInputMode}
+                                    bind:value={appSettings.ollamaInputMode}
                                     options={[
                                         { value: 'list', label: (language as any).nanoGPTSelectFromList || 'Select from List' },
                                         { value: 'manual', label: (language as any).nanoGPTManualInput || 'Manual Input' }
@@ -856,32 +861,32 @@
                                     size="md"
                                 />
 
-                                {#if settingsStore.state.ollamaInputMode === 'manual'}
+                                {#if appSettings.ollamaInputMode === 'manual'}
                                     {#if providerModelRole === 'main'}
-                                        <TextInput marginBottom={false} size={"sm"} bind:value={settingsStore.state.ollamaCloudModel} placeholder="Model" oninput={() => settingsStore.state.ollamaCloudModelName = ''} />
+                                        <TextInput marginBottom={false} size={"sm"} bind:value={appSettings.ollamaCloudModel} placeholder="Model" oninput={() => appSettings.ollamaCloudModelName = ''} />
                                     {:else if isFeatureRole && currentOverride}
                                         <TextInput marginBottom={false} size={"sm"} bind:value={currentOverride.ollamaCloudModel} placeholder="Model (override)" oninput={() => { currentOverride.ollamaCloudModelName = '' }} />
                                     {:else}
-                                        <TextInput marginBottom={false} size={"sm"} bind:value={settingsStore.state.ollamaCloudSubModel} placeholder="Model" oninput={() => settingsStore.state.ollamaCloudSubModelName = ''} />
+                                        <TextInput marginBottom={false} size={"sm"} bind:value={appSettings.ollamaCloudSubModel} placeholder="Model" oninput={() => appSettings.ollamaCloudSubModelName = ''} />
                                     {/if}
                                 {:else}
-                                    {#await getOllamaModels(settingsStore.state.ollamaURL, 'cloud', settingsStore.state.ollamaApiKey)}
+                                    {#await getOllamaModels(appSettings.ollamaURL, 'cloud', appSettings.ollamaApiKey)}
                                         {#if providerModelRole === 'main'}
-                                            <ModelGrid bind:value={settingsStore.state.ollamaCloudModel} loading={true} />
+                                            <ModelGrid bind:value={appSettings.ollamaCloudModel} loading={true} />
                                         {:else if isFeatureRole && currentOverride}
                                             <ModelGrid bind:value={currentOverride.ollamaCloudModel} loading={true} />
                                         {:else}
-                                            <ModelGrid bind:value={settingsStore.state.ollamaCloudSubModel} loading={true} />
+                                            <ModelGrid bind:value={appSettings.ollamaCloudSubModel} loading={true} />
                                         {/if}
                                     {:then cloudModels}
                                         {#if providerModelRole === 'main'}
                                             <ModelGrid
-                                                bind:value={settingsStore.state.ollamaCloudModel}
+                                                bind:value={appSettings.ollamaCloudModel}
                                                 items={cloudModels ?? []}
-                                                selectedLabelOverride={settingsStore.state.ollamaCloudModel ? `Cloud / ${settingsStore.state.ollamaCloudModelName || settingsStore.state.ollamaCloudModel}` : undefined}
+                                                selectedLabelOverride={appSettings.ollamaCloudModel ? `Cloud / ${appSettings.ollamaCloudModelName || appSettings.ollamaCloudModel}` : undefined}
                                                 onselect={(_id, name) => {
-                                                    settingsStore.state.ollamaModelSource = 'cloud'
-                                                    settingsStore.state.ollamaCloudModelName = name
+                                                    appSettings.ollamaModelSource = 'cloud'
+                                                    appSettings.ollamaCloudModelName = name
                                                 }}
                                             />
                                         {:else if isFeatureRole && currentOverride}
@@ -895,12 +900,12 @@
                                             />
                                         {:else}
                                             <ModelGrid
-                                                bind:value={settingsStore.state.ollamaCloudSubModel}
+                                                bind:value={appSettings.ollamaCloudSubModel}
                                                 items={cloudModels ?? []}
-                                                selectedLabelOverride={settingsStore.state.ollamaCloudSubModel ? `Cloud / ${settingsStore.state.ollamaCloudSubModelName || settingsStore.state.ollamaCloudSubModel}` : undefined}
+                                                selectedLabelOverride={appSettings.ollamaCloudSubModel ? `Cloud / ${appSettings.ollamaCloudSubModelName || appSettings.ollamaCloudSubModel}` : undefined}
                                                 onselect={(_id, name) => {
-                                                    settingsStore.state.ollamaModelSource = 'cloud'
-                                                    settingsStore.state.ollamaCloudSubModelName = name
+                                                    appSettings.ollamaModelSource = 'cloud'
+                                                    appSettings.ollamaCloudSubModelName = name
                                                 }}
                                             />
                                         {/if}
@@ -908,11 +913,11 @@
                                 {/if}
 
                                 <span class="text-xs text-textcolor2 mt-1">Ollama {language.apiKey}</span>
-                                <TextInput hideText={settingsStore.state.hideApiKey} marginBottom={false} size={"sm"} bind:value={settingsStore.state.ollamaApiKey} />
+                                <TextInput hideText={appSettings.hideApiKey} marginBottom={false} size={"sm"} bind:value={appSettings.ollamaApiKey} />
 
                                 <span class="text-xs text-textcolor2 mt-1">Ollama {language.format}</span>
-                                <SelectInput value={settingsStore.state.ollamaRequestFormat.toString()} onchange={(e) => {
-                                    settingsStore.state.ollamaRequestFormat = parseInt(e.currentTarget.value) as LLMFormat
+                                <SelectInput value={appSettings.ollamaRequestFormat.toString()} onchange={(e) => {
+                                    appSettings.ollamaRequestFormat = parseInt(e.currentTarget.value) as LLMFormat
                                 }}>
                                     <OptionInput value={LLMFormat.Ollama.toString()}>Ollama SDK</OptionInput>
                                     <OptionInput value={LLMFormat.OpenAICompatible.toString()}>OpenAI Compatible</OptionInput>
@@ -921,7 +926,7 @@
                                 </SelectInput>
 
                                 <span class="text-xs text-textcolor2 mt-1">Ollama Thinking</span>
-                                <SelectInput bind:value={settingsStore.state.ollamaThinkingMode}>
+                                <SelectInput bind:value={appSettings.ollamaThinkingMode}>
                                     <OptionInput value="auto">Auto</OptionInput>
                                     <OptionInput value="off">Off</OptionInput>
                                     <OptionInput value="on">On</OptionInput>
@@ -954,23 +959,23 @@
                                 {@render providerRoleSelector('Reverse Proxy')}
 
                                 <span class="text-xs text-textcolor2">URL <Help key="forceUrl"/></span>
-                                <TextInput marginBottom={false} size={"sm"} bind:value={presetStore.state.forceReplaceUrl} placeholder="https://..." />
+                                <TextInput marginBottom={false} size={"sm"} bind:value={activePreset.forceReplaceUrl} placeholder="https://..." />
 
                                 <span class="text-xs text-textcolor2 mt-1">{language.proxyAPIKey}</span>
-                                <TextInput hideText={settingsStore.state.hideApiKey} marginBottom={false} size={"sm"} placeholder="leave blank if none" bind:value={presetStore.state.proxyKey} />
+                                <TextInput hideText={appSettings.hideApiKey} marginBottom={false} size={"sm"} placeholder="leave blank if none" bind:value={activePreset.proxyKey} />
 
                                 <span class="text-xs text-textcolor2 mt-1">{language.proxyRequestModel}</span>
                                 {#if providerModelRole === 'main'}
-                                    <TextInput marginBottom={false} size={"sm"} bind:value={presetStore.state.customProxyRequestModel} placeholder="Model Name" />
+                                    <TextInput marginBottom={false} size={"sm"} bind:value={activePreset.customProxyRequestModel} placeholder="Model Name" />
                                 {:else if isFeatureRole && currentOverride}
                                     <TextInput marginBottom={false} size={"sm"} bind:value={currentOverride.customProxyRequestModel} placeholder="Model Name (override)" />
                                 {:else}
-                                    <TextInput marginBottom={false} size={"sm"} bind:value={presetStore.state.customProxySubRequestModel} placeholder="Model Name" />
+                                    <TextInput marginBottom={false} size={"sm"} bind:value={activePreset.customProxySubRequestModel} placeholder="Model Name" />
                                 {/if}
 
                                 <span class="text-xs text-textcolor2 mt-1">{language.format}</span>
-                                <SelectInput value={presetStore.state.customAPIFormat.toString()} onchange={(e) => {
-                                    presetStore.state.customAPIFormat = parseInt(e.currentTarget.value) as LLMFormat
+                                <SelectInput value={activePreset.customAPIFormat.toString()} onchange={(e) => {
+                                    activePreset.customAPIFormat = parseInt(e.currentTarget.value) as LLMFormat
                                 }}>
                                     <OptionInput value={LLMFormat.OpenAICompatible.toString()}>OpenAI Compatible</OptionInput>
                                     <OptionInput value={LLMFormat.OpenAIResponseAPI.toString()}>OpenAI Response API</OptionInput>
@@ -981,7 +986,7 @@
                                 </SelectInput>
 
                                 <span class="text-xs text-textcolor2 mt-1">{language.tokenizer}</span>
-                                <SelectInput bind:value={settingsStore.state.customTokenizer}>
+                                <SelectInput bind:value={appSettings.customTokenizer}>
                                     {#each tokenizerList as entry}
                                         <OptionInput value={entry[0]}>{entry[1]}</OptionInput>
                                     {/each}
@@ -1009,7 +1014,7 @@
                         {#if isProviderOpen('mistral', usesMistral)}
                             <div class="px-3.5 pb-3.5 pt-1 border-t border-darkborderc/40 flex flex-col gap-2">
                                 <span class="text-xs text-textcolor2">Mistral {language.apiKey}</span>
-                                <TextInput hideText={settingsStore.state.hideApiKey} marginBottom={false} size={"sm"} placeholder="..." bind:value={settingsStore.state.mistralKey} />
+                                <TextInput hideText={appSettings.hideApiKey} marginBottom={false} size={"sm"} placeholder="..." bind:value={appSettings.mistralKey} />
                             </div>
                         {/if}
                     </div>
@@ -1033,7 +1038,7 @@
                         {#if isProviderOpen('cohere', usesCohere)}
                             <div class="px-3.5 pb-3.5 pt-1 border-t border-darkborderc/40 flex flex-col gap-2">
                                 <span class="text-xs text-textcolor2">Cohere {language.apiKey}</span>
-                                <TextInput hideText={settingsStore.state.hideApiKey} marginBottom={false} size={"sm"} bind:value={settingsStore.state.cohereAPIKey} />
+                                <TextInput hideText={appSettings.hideApiKey} marginBottom={false} size={"sm"} bind:value={appSettings.cohereAPIKey} />
                             </div>
                         {/if}
                     </div>
@@ -1057,7 +1062,7 @@
                         {#if isProviderOpen('novelai', usesNovelAI)}
                             <div class="px-3.5 pb-3.5 pt-1 border-t border-darkborderc/40 flex flex-col gap-2">
                                 <span class="text-xs text-textcolor2">NovelAI Bearer Token</span>
-                                <TextInput marginBottom={false} size={"sm"} bind:value={settingsStore.state.novelai.token} />
+                                <TextInput marginBottom={false} size={"sm"} bind:value={appSettings.novelai.token} />
                             </div>
                         {/if}
                     </div>
@@ -1081,7 +1086,7 @@
                         {#if isProviderOpen('novellist', usesNovelList)}
                             <div class="px-3.5 pb-3.5 pt-1 border-t border-darkborderc/40 flex flex-col gap-2">
                                 <span class="text-xs text-textcolor2">NovelList {language.apiKey}</span>
-                                <TextInput hideText={settingsStore.state.hideApiKey} marginBottom={false} size={"sm"} placeholder="..." bind:value={settingsStore.state.novellistAPI} />
+                                <TextInput hideText={appSettings.hideApiKey} marginBottom={false} size={"sm"} placeholder="..." bind:value={appSettings.novellistAPI} />
                             </div>
                         {/if}
                     </div>
@@ -1105,7 +1110,7 @@
                         {#if isProviderOpen('mancer', usesMancer)}
                             <div class="px-3.5 pb-3.5 pt-1 border-t border-darkborderc/40 flex flex-col gap-2">
                                 <span class="text-xs text-textcolor2">Mancer {language.apiKey}</span>
-                                <TextInput hideText={settingsStore.state.hideApiKey} marginBottom={false} size={"sm"} placeholder="..." bind:value={settingsStore.state.mancerHeader} />
+                                <TextInput hideText={appSettings.hideApiKey} marginBottom={false} size={"sm"} placeholder="..." bind:value={appSettings.mancerHeader} />
                             </div>
                         {/if}
                     </div>
@@ -1129,7 +1134,7 @@
                         {#if isProviderOpen('horde', usesHorde)}
                             <div class="px-3.5 pb-3.5 pt-1 border-t border-darkborderc/40 flex flex-col gap-2">
                                 <span class="text-xs text-textcolor2">Horde {language.apiKey}</span>
-                                <TextInput hideText={settingsStore.state.hideApiKey} marginBottom={false} size={"sm"} bind:value={settingsStore.state.hordeConfig.apiKey} />
+                                <TextInput hideText={appSettings.hideApiKey} marginBottom={false} size={"sm"} bind:value={appSettings.hordeConfig.apiKey} />
                                 <ChatFormatSettings />
                             </div>
                         {/if}
@@ -1154,7 +1159,7 @@
                         {#if isProviderOpen('kobold', usesKobold)}
                             <div class="px-3.5 pb-3.5 pt-1 border-t border-darkborderc/40 flex flex-col gap-2">
                                 <span class="text-xs text-textcolor2">Kobold URL</span>
-                                <TextInput marginBottom={false} size={"sm"} bind:value={presetStore.state.koboldURL} />
+                                <TextInput marginBottom={false} size={"sm"} bind:value={activePreset.koboldURL} />
                                 <ChatFormatSettings />
                             </div>
                         {/if}
@@ -1179,11 +1184,11 @@
                         {#if isProviderOpen('textgen', usesTextGen)}
                             <div class="px-3.5 pb-3.5 pt-1 border-t border-darkborderc/40 flex flex-col gap-2">
                                 <span class="text-xs text-textcolor2">Blocking {language.providerURL}</span>
-                                <TextInput marginBottom={false} size={"sm"} bind:value={presetStore.state.textgenWebUIBlockingURL} placeholder="https://..." />
+                                <TextInput marginBottom={false} size={"sm"} bind:value={activePreset.textgenWebUIBlockingURL} placeholder="https://..." />
                                 <span class="text-draculared text-xs">You must use textgen webui with --public-api</span>
 
                                 <span class="text-xs text-textcolor2 mt-1">Stream {language.providerURL}</span>
-                                <TextInput marginBottom={false} size={"sm"} bind:value={presetStore.state.textgenWebUIStreamURL} placeholder="wss://..." />
+                                <TextInput marginBottom={false} size={"sm"} bind:value={activePreset.textgenWebUIStreamURL} placeholder="wss://..." />
                                 {#if !isTauri}
                                     <span class="text-draculared text-xs">You are using web version. You must use ngrok or tunnels for local WebUI.</span>
                                 {/if}
@@ -1211,7 +1216,7 @@
                         {#if isProviderOpen('ooba', usesOoba)}
                             <div class="px-3.5 pb-3.5 pt-1 border-t border-darkborderc/40 flex flex-col gap-2">
                                 <span class="text-xs text-textcolor2">Ooba {language.providerURL}</span>
-                                <TextInput marginBottom={false} size={"sm"} bind:value={presetStore.state.textgenWebUIBlockingURL} placeholder="https://..." />
+                                <TextInput marginBottom={false} size={"sm"} bind:value={activePreset.textgenWebUIBlockingURL} placeholder="https://..." />
                             </div>
                         {/if}
                     </div>
@@ -1234,7 +1239,7 @@
                         </button>
                         {#if isProviderOpen('plugin', usesCustomPlugin)}
                             <div class="px-3.5 pb-3.5 pt-1 border-t border-darkborderc/40 flex flex-col gap-2">
-                                <SelectInput bind:value={presetStore.state.currentPluginProvider}>
+                                <SelectInput bind:value={activePreset.currentPluginProvider}>
                                     <OptionInput value="">None</OptionInput>
                                     {#each $customProviderStore as plugin}
                                         <OptionInput value={plugin}>{plugin}</OptionInput>
@@ -1263,9 +1268,9 @@
                         {#if isProviderOpen('echo', usesEcho)}
                             <div class="px-3.5 pb-3.5 pt-1 border-t border-darkborderc/40 flex flex-col gap-2">
                                 <span class="text-xs text-textcolor2">Echo Message</span>
-                                <TextAreaInput bind:value={settingsStore.state.echoMessage} placeholder={"The message you want to receive as the bot's response\n(e.g., Lumi tilts her head, her white hair sliding down as her pretty green and aqua eyes sparkle…)"} />
+                                <TextAreaInput bind:value={appSettings.echoMessage} placeholder={"The message you want to receive as the bot's response\n(e.g., Lumi tilts her head, her white hair sliding down as her pretty green and aqua eyes sparkle…)"} />
                                 <span class="text-xs text-textcolor2 mt-1">Echo Delay (Seconds)</span>
-                                <NumberInput marginBottom={false} size={"sm"} bind:value={settingsStore.state.echoDelay} min={0} />
+                                <NumberInput marginBottom={false} size={"sm"} bind:value={appSettings.echoDelay} min={0} />
                             </div>
                         {/if}
                     </div>
@@ -1278,62 +1283,62 @@
 {#if submenu === 1 || submenu === -1}
     <!-- Data-driven basic parameters -->
     <SettingRenderer items={allBasicParameterItems} {modelInfo} {subModelInfo} />
-    {#if presetStore.state.aiModel === 'textgen_webui' || presetStore.state.aiModel === 'mancer' || presetStore.state.aiModel.startsWith('local_') || presetStore.state.aiModel.startsWith('hf:::')}
+    {#if activePreset.aiModel === 'textgen_webui' || activePreset.aiModel === 'mancer' || activePreset.aiModel.startsWith('local_') || activePreset.aiModel.startsWith('hf:::')}
         <span class="text-textcolor">Repetition Penalty</span>
-        <SliderInput min={1} max={1.5} step={0.01} fixed={2} marginBottom bind:value={presetStore.state.ooba.repetition_penalty}/>
+        <SliderInput min={1} max={1.5} step={0.01} fixed={2} marginBottom bind:value={activePreset.ooba.repetition_penalty}/>
         <span class="text-textcolor">Length Penalty</span>
-        <SliderInput min={-5} max={5} step={0.05} marginBottom fixed={2} bind:value={presetStore.state.ooba.length_penalty}/>
+        <SliderInput min={-5} max={5} step={0.05} marginBottom fixed={2} bind:value={activePreset.ooba.length_penalty}/>
         <span class="text-textcolor">Top K</span>
-        <SliderInput min={0} max={100} step={1} marginBottom bind:value={presetStore.state.ooba.top_k} />
+        <SliderInput min={0} max={100} step={1} marginBottom bind:value={activePreset.ooba.top_k} />
         <span class="text-textcolor">Top P</span>
-        <SliderInput min={0} max={1} step={0.01} marginBottom fixed={2} bind:value={presetStore.state.ooba.top_p}/>
+        <SliderInput min={0} max={1} step={0.01} marginBottom fixed={2} bind:value={activePreset.ooba.top_p}/>
         <span class="text-textcolor">Typical P</span>
-        <SliderInput min={0} max={1} step={0.01} marginBottom fixed={2} bind:value={presetStore.state.ooba.typical_p}/>
+        <SliderInput min={0} max={1} step={0.01} marginBottom fixed={2} bind:value={activePreset.ooba.typical_p}/>
         <span class="text-textcolor">Top A</span>
-        <SliderInput min={0} max={1} step={0.01} marginBottom fixed={2} bind:value={presetStore.state.ooba.top_a}/>
+        <SliderInput min={0} max={1} step={0.01} marginBottom fixed={2} bind:value={activePreset.ooba.top_a}/>
         <span class="text-textcolor">No Repeat n-gram Size</span>
-        <SliderInput min={0} max={20} step={1} marginBottom bind:value={presetStore.state.ooba.no_repeat_ngram_size}/>
+        <SliderInput min={0} max={20} step={1} marginBottom bind:value={activePreset.ooba.no_repeat_ngram_size}/>
         <div class="flex items-center mt-4">
-            <Check bind:check={presetStore.state.ooba.do_sample} name={'Do Sample'}/>
+            <Check bind:check={activePreset.ooba.do_sample} name={'Do Sample'}/>
         </div>
         <div class="flex items-center mt-4">
-            <Check bind:check={presetStore.state.ooba.add_bos_token} name={'Add BOS Token'}/>
+            <Check bind:check={activePreset.ooba.add_bos_token} name={'Add BOS Token'}/>
         </div>
         <div class="flex items-center mt-4">
-            <Check bind:check={presetStore.state.ooba.ban_eos_token} name={'Ban EOS Token'}/>
+            <Check bind:check={activePreset.ooba.ban_eos_token} name={'Ban EOS Token'}/>
         </div>
         <div class="flex items-center mt-4">
-            <Check bind:check={presetStore.state.ooba.skip_special_tokens} name={'Skip Special Tokens'}/>
+            <Check bind:check={activePreset.ooba.skip_special_tokens} name={'Skip Special Tokens'}/>
         </div>
         <div class="flex items-center mt-4">
-            <Check check={!!presetStore.state.localStopStrings} name={language.customStopWords} onChange={() => {
-                if(!presetStore.state.localStopStrings){
-                    presetStore.state.localStopStrings = []
+            <Check check={!!activePreset.localStopStrings} name={language.customStopWords} onChange={() => {
+                if(!activePreset.localStopStrings){
+                    activePreset.localStopStrings = []
                 }
                 else{
-                    presetStore.state.localStopStrings = null
+                    activePreset.localStopStrings = null
                 }
             }} />
         </div>
-        {#if presetStore.state.localStopStrings}
+        {#if activePreset.localStopStrings}
             <div class="flex flex-col p-2 rounded-sm border border-selected mt-2 gap-1">
                 <div class="p-2">
                     <button class="font-medium flex justify-center items-center h-full cursor-pointer hover:text-green-500 w-full" onclick={() => {
-                        let localStopStrings = presetStore.state.localStopStrings
+                        let localStopStrings = activePreset.localStopStrings
                         localStopStrings.push('')
-                        presetStore.state.localStopStrings = localStopStrings
+                        activePreset.localStopStrings = localStopStrings
                     }}><PlusIcon /></button>
                 </div>
-                {#each presetStore.state.localStopStrings as stopString, i}
+                {#each activePreset.localStopStrings as stopString, i}
                     <div class="flex w-full">
                         <div class="grow">
-                            <TextInput marginBottom bind:value={presetStore.state.localStopStrings[i]} fullwidth fullh/>
+                            <TextInput marginBottom bind:value={activePreset.localStopStrings[i]} fullwidth fullh/>
                         </div>
                         <div>
                             <button class="font-medium flex justify-center items-center h-full cursor-pointer hover:text-green-500 w-full" onclick={() => {
-                                let localStopStrings = presetStore.state.localStopStrings
+                                let localStopStrings = activePreset.localStopStrings
                                 localStopStrings.splice(i, 1)
-                                presetStore.state.localStopStrings = localStopStrings
+                                activePreset.localStopStrings = localStopStrings
                             }}><TrashIcon /></button>
                         </div>
                     </div>
@@ -1343,66 +1348,66 @@
         <div class="flex flex-col p-3 rounded-md border-selected border mt-4">
             <ChatFormatSettings />
         </div>
-        <Check bind:check={presetStore.state.ooba.formating.useName} name={language.useNamePrefix}/>
+        <Check bind:check={activePreset.ooba.formating.useName} name={language.useNamePrefix}/>
 
     {:else if modelInfo.format === LLMFormat.NovelAI}
         <div class="flex flex-col p-3 bg-darkbg mt-4">
             <span class="text-textcolor">Starter</span>
-            <TextInput bind:value={presetStore.state.NAISettings.starter} placeholder={'⁂'} />
+            <TextInput bind:value={activePreset.NAISettings.starter} placeholder={'⁂'} />
             <span class="text-textcolor">Seperator</span>
-            <TextInput bind:value={presetStore.state.NAISettings.seperator} placeholder={"\\n"}/>
+            <TextInput bind:value={activePreset.NAISettings.seperator} placeholder={"\\n"}/>
         </div>
         <span class="text-textcolor">Top P</span>
-        <SliderInput min={0} max={1} step={0.01} marginBottom fixed={2} bind:value={presetStore.state.NAISettings.topP}/>
+        <SliderInput min={0} max={1} step={0.01} marginBottom fixed={2} bind:value={activePreset.NAISettings.topP}/>
         <span class="text-textcolor">Top K</span>
-        <SliderInput min={0} max={100} step={1} marginBottom fixed={2} bind:value={presetStore.state.NAISettings.topK}/>
+        <SliderInput min={0} max={100} step={1} marginBottom fixed={2} bind:value={activePreset.NAISettings.topK}/>
         <span class="text-textcolor">Top A</span>
-        <SliderInput min={0} max={1} step={0.01} marginBottom fixed={2} bind:value={presetStore.state.NAISettings.topA}/>
+        <SliderInput min={0} max={1} step={0.01} marginBottom fixed={2} bind:value={activePreset.NAISettings.topA}/>
         <span class="text-textcolor">Tailfree Sampling</span>
-        <SliderInput min={0} max={1} step={0.001} marginBottom fixed={3} bind:value={presetStore.state.NAISettings.tailFreeSampling}/>
+        <SliderInput min={0} max={1} step={0.001} marginBottom fixed={3} bind:value={activePreset.NAISettings.tailFreeSampling}/>
         <span class="text-textcolor">Typical P</span>
-        <SliderInput min={0} max={1} step={0.01} marginBottom fixed={2} bind:value={presetStore.state.NAISettings.typicalp}/>
+        <SliderInput min={0} max={1} step={0.01} marginBottom fixed={2} bind:value={activePreset.NAISettings.typicalp}/>
         <span class="text-textcolor">Repetition Penalty</span>
-        <SliderInput min={0} max={3} step={0.01} marginBottom fixed={2} bind:value={presetStore.state.NAISettings.repetitionPenalty}/>
+        <SliderInput min={0} max={3} step={0.01} marginBottom fixed={2} bind:value={activePreset.NAISettings.repetitionPenalty}/>
         <span class="text-textcolor">Repetition Penalty Range</span>
-        <SliderInput min={0} max={8192} step={1} marginBottom fixed={0} bind:value={presetStore.state.NAISettings.repetitionPenaltyRange}/>
+        <SliderInput min={0} max={8192} step={1} marginBottom fixed={0} bind:value={activePreset.NAISettings.repetitionPenaltyRange}/>
         <span class="text-textcolor">Repetition Penalty Slope</span>
-        <SliderInput min={0} max={10} step={0.01} marginBottom fixed={2} bind:value={presetStore.state.NAISettings.repetitionPenaltySlope}/>
+        <SliderInput min={0} max={10} step={0.01} marginBottom fixed={2} bind:value={activePreset.NAISettings.repetitionPenaltySlope}/>
         <span class="text-textcolor">Frequency Penalty</span>
-        <SliderInput min={-2} max={2} step={0.01} marginBottom fixed={2} bind:value={presetStore.state.NAISettings.frequencyPenalty}/>
+        <SliderInput min={-2} max={2} step={0.01} marginBottom fixed={2} bind:value={activePreset.NAISettings.frequencyPenalty}/>
         <span class="text-textcolor">Presence Penalty</span>
-        <SliderInput min={-2} max={2} step={0.01} marginBottom fixed={2} bind:value={presetStore.state.NAISettings.presencePenalty}/>
+        <SliderInput min={-2} max={2} step={0.01} marginBottom fixed={2} bind:value={activePreset.NAISettings.presencePenalty}/>
         <span class="text-textcolor">Mirostat LR</span>
-        <SliderInput min={0} max={1} step={0.01} marginBottom fixed={2} bind:value={presetStore.state.NAISettings.mirostat_lr}/>
+        <SliderInput min={0} max={1} step={0.01} marginBottom fixed={2} bind:value={activePreset.NAISettings.mirostat_lr}/>
         <span class="text-textcolor">Mirostat Tau</span>
-        <SliderInput min={0} max={6} step={0.01} marginBottom fixed={2} bind:value={presetStore.state.NAISettings.mirostat_tau}/>
+        <SliderInput min={0} max={6} step={0.01} marginBottom fixed={2} bind:value={activePreset.NAISettings.mirostat_tau}/>
         <span class="text-textcolor">Cfg Scale</span>
-        <SliderInput min={1} max={3} step={0.01} marginBottom fixed={2} bind:value={presetStore.state.NAISettings.cfg_scale}/>
+        <SliderInput min={1} max={3} step={0.01} marginBottom fixed={2} bind:value={activePreset.NAISettings.cfg_scale}/>
 
     {:else if modelInfo.format === LLMFormat.NovelList}
         <span class="text-textcolor">Top P</span>
-        <SliderInput min={0} max={2} step={0.01} marginBottom fixed={2} bind:value={presetStore.state.ainconfig.top_p}/>
+        <SliderInput min={0} max={2} step={0.01} marginBottom fixed={2} bind:value={activePreset.ainconfig.top_p}/>
         <span class="text-textcolor">Reputation Penalty</span>
-        <SliderInput min={0} max={2} step={0.01} marginBottom fixed={2} bind:value={presetStore.state.ainconfig.rep_pen}/>
+        <SliderInput min={0} max={2} step={0.01} marginBottom fixed={2} bind:value={activePreset.ainconfig.rep_pen}/>
         <span class="text-textcolor">Reputation Penalty Range</span>
-        <SliderInput min={0} max={2048} step={1} marginBottom fixed={2} bind:value={presetStore.state.ainconfig.rep_pen_range}/>
+        <SliderInput min={0} max={2048} step={1} marginBottom fixed={2} bind:value={activePreset.ainconfig.rep_pen_range}/>
         <span class="text-textcolor">Reputation Penalty Slope</span>
-        <SliderInput min={0} max={10} step={0.1} marginBottom fixed={2} bind:value={presetStore.state.ainconfig.rep_pen_slope}/>
+        <SliderInput min={0} max={10} step={0.1} marginBottom fixed={2} bind:value={activePreset.ainconfig.rep_pen_slope}/>
         <span class="text-textcolor">Top K</span>
-        <SliderInput min={1} max={500} step={1} marginBottom fixed={2} bind:value={presetStore.state.ainconfig.top_k}/>
+        <SliderInput min={1} max={500} step={1} marginBottom fixed={2} bind:value={activePreset.ainconfig.top_k}/>
         <span class="text-textcolor">Top A</span>
-        <SliderInput min={0} max={1} step={0.01} marginBottom fixed={2} bind:value={presetStore.state.ainconfig.top_a}/>
+        <SliderInput min={0} max={1} step={0.01} marginBottom fixed={2} bind:value={activePreset.ainconfig.top_a}/>
         <span class="text-textcolor">Typical P</span>
-        <SliderInput min={0} max={1} step={0.01} marginBottom fixed={2} bind:value={presetStore.state.ainconfig.typical_p}/>
+        <SliderInput min={0} max={1} step={0.01} marginBottom fixed={2} bind:value={activePreset.ainconfig.typical_p}/>
     {:else}
         <!-- Standard parameters now handled by SettingRenderer above -->
     {/if}
 
-    {#if (settingsStore.state.reverseProxyOobaMode && presetStore.state.aiModel === 'reverse_proxy') || (presetStore.state.aiModel === 'ooba')}
-        <OobaSettings instructionMode={presetStore.state.aiModel === 'ooba'} />
+    {#if (appSettings.reverseProxyOobaMode && activePreset.aiModel === 'reverse_proxy') || (activePreset.aiModel === 'ooba')}
+        <OobaSettings instructionMode={activePreset.aiModel === 'ooba'} />
     {/if}
 
-    {#if presetStore.state.aiModel.startsWith('openrouter')}
+    {#if activePreset.aiModel.startsWith('openrouter')}
         <OpenrouterSettings />
     {/if}
 
@@ -1419,30 +1424,30 @@
                 <th class="font-medium">{language.value}</th>
                 <th>
                     <button class="font-medium cursor-pointer hover:text-green-500 w-full flex justify-center items-center" onclick={() => {
-                        let bia = presetStore.state.bias
+                        let bia = activePreset.bias
                         bia.push(['', 0])
-                        presetStore.state.bias = bia
+                        activePreset.bias = bia
                     }}><PlusIcon /></button>
                 </th>
             </tr>
-            {#if presetStore.state.bias.length === 0}
+            {#if activePreset.bias.length === 0}
                 <tr>
                     <td colspan="3" class="text-textcolor2">{language.noBias}</td>
                 </tr>
             {/if}
-            {#each presetStore.state.bias as bias, i}
+            {#each activePreset.bias as bias, i}
                 <tr>
                     <td class="font-medium truncate">
-                        <TextInput bind:value={presetStore.state.bias[i][0]} size="lg" fullwidth/>
+                        <TextInput bind:value={activePreset.bias[i][0]} size="lg" fullwidth/>
                     </td>
                     <td class="font-medium truncate">
-                        <NumberInput bind:value={presetStore.state.bias[i][1]} max={100} min={-101} size="lg" fullwidth/>
+                        <NumberInput bind:value={activePreset.bias[i][1]} max={100} min={-101} size="lg" fullwidth/>
                     </td>
                     <td>
                         <button class="font-medium flex justify-center items-center h-full cursor-pointer hover:text-green-500 w-full" onclick={() => {
-                            let bia = presetStore.state.bias
+                            let bia = activePreset.bias
                             bia.splice(i, 1)
-                            presetStore.state.bias = bia
+                            activePreset.bias = bia
                         }}><TrashIcon /></button>
                     </td>
                 </tr>
@@ -1451,14 +1456,14 @@
         </table>
         <div class="text-textcolor2 mt-2 flex items-center gap-2">
             <button class="font-medium cursor-pointer hover:text-textcolor gap-2" onclick={() => {
-                const data = JSON.stringify(presetStore.state.bias, null, 2)
+                const data = JSON.stringify(activePreset.bias, null, 2)
                 downloadFile('bias.json', data)
             }}><DownloadIcon /></button>
             <button class="font-medium cursor-pointer hover:text-textcolor" onclick={async () => {
                 const sel = await selectSingleFile(['json'])
                 const utf8 = new TextDecoder().decode(sel.data)
                 if(Array.isArray(JSON.parse(utf8))){
-                    presetStore.state.bias = JSON.parse(utf8)
+                    activePreset.bias = JSON.parse(utf8)
                 }
             }}><HardDriveUploadIcon /></button>
         </div>
@@ -1472,28 +1477,28 @@
                 <th class="font-medium">{language.value}</th>
                 <th>
                     <button class="font-medium cursor-pointer hover:text-green-500 w-full flex justify-center items-center" onclick={() => {
-                        settingsStore.state.additionalParams.push(['', ''])
+                        appSettings.additionalParams.push(['', ''])
                     }}><PlusIcon /></button>
                 </th>
             </tr>
-            {#if settingsStore.state.additionalParams.length === 0}
+            {#if appSettings.additionalParams.length === 0}
                 <tr class="text-textcolor2">
                     <td colspan="3">{language.noData}</td>
                 </tr>
             {/if}
-            {#each settingsStore.state.additionalParams as additionalParams, i}
+            {#each appSettings.additionalParams as additionalParams, i}
                 <tr>
                     <td class="font-medium truncate">
-                        <TextInput bind:value={settingsStore.state.additionalParams[i][0]} size="lg" fullwidth/>
+                        <TextInput bind:value={appSettings.additionalParams[i][0]} size="lg" fullwidth/>
                     </td>
                     <td class="font-medium truncate">
-                        <TextInput bind:value={settingsStore.state.additionalParams[i][1]} size="lg" fullwidth/>
+                        <TextInput bind:value={appSettings.additionalParams[i][1]} size="lg" fullwidth/>
                     </td>
                     <td>
                         <button class="font-medium flex justify-center items-center h-full cursor-pointer hover:text-green-500 w-full" onclick={() => {
-                            let additionalParams = settingsStore.state.additionalParams
+                            let additionalParams = appSettings.additionalParams
                             additionalParams.splice(i, 1)
-                            settingsStore.state.additionalParams = additionalParams
+                            appSettings.additionalParams = additionalParams
                         }}><TrashIcon /></button>
                     </td>
                 </tr>
@@ -1504,35 +1509,35 @@
 
 
     <Accordion styled name={language.promptTemplate}>
-        {#if presetStore.state.promptTemplate}
+        {#if activePreset.promptTemplate}
             {#if submenu !== -1}
                 <PromptSettings mode='inline' subMenu={1} />
             {/if}
         {:else}
             <Check check={false} name={language.usePromptTemplate} onChange={() => {
-                presetStore.state.promptTemplate = []
+                activePreset.promptTemplate = []
             }}/>
         {/if}
     </Accordion>
 
     {#snippet CustomFlagButton(name:string,flag:number)}
         <Button className="mt-2" onclick={(e) => {
-            if(presetStore.state.customFlags.includes(flag as LLMFlags)){
-                presetStore.state.customFlags = presetStore.state.customFlags.filter((f: LLMFlags) => f !== flag)
+            if(activePreset.customFlags.includes(flag as LLMFlags)){
+                activePreset.customFlags = activePreset.customFlags.filter((f: LLMFlags) => f !== flag)
             }
             else{
-                presetStore.state.customFlags.push(flag as LLMFlags)
+                activePreset.customFlags.push(flag as LLMFlags)
             }
-        }} styled={presetStore.state.customFlags.includes(flag as LLMFlags) ? 'primary' : 'outlined'}>
+        }} styled={activePreset.customFlags.includes(flag as LLMFlags) ? 'primary' : 'outlined'}>
             {name}
         </Button>
     {/snippet}
 
     <Accordion styled name={language.customFlags}>
-        <Check bind:check={presetStore.state.enableCustomFlags} name={language.enableCustomFlags}/>
+        <Check bind:check={activePreset.enableCustomFlags} name={language.enableCustomFlags}/>
 
 
-        {#if presetStore.state.enableCustomFlags}
+        {#if activePreset.enableCustomFlags}
             {@render CustomFlagButton('hasImageInput', 0)}
             {@render CustomFlagButton('hasImageOutput', 1)}
             {@render CustomFlagButton('hasAudioInput', 2)}
@@ -1562,22 +1567,22 @@
     </Accordion>
 
     <Accordion styled name={language.moduleIntergration} help="moduleIntergration">
-        <TextAreaInput bind:value={presetStore.state.moduleIntergration} fullwidth height={"32"} autocomplete="off"/>
+        <TextAreaInput bind:value={activePreset.moduleIntergration} fullwidth height={"32"} autocomplete="off"/>
     </Accordion>
 
     <Accordion styled name={language.tools}>
-        <Check name={language.search} check={presetStore.state.modelTools.includes('search')} onChange={() => {
-            if(presetStore.state.modelTools.includes('search')){
-                presetStore.state.modelTools = presetStore.state.modelTools.filter((tool: string) => tool !== 'search')
+        <Check name={language.search} check={activePreset.modelTools.includes('search')} onChange={() => {
+            if(activePreset.modelTools.includes('search')){
+                activePreset.modelTools = activePreset.modelTools.filter((tool: string) => tool !== 'search')
             }
             else{
-                presetStore.state.modelTools.push('search')
+                activePreset.modelTools.push('search')
             }
         }} />
     </Accordion>
 
     <Accordion styled name={language.regexScript}>
-        <RegexList bind:value={presetStore.state.regex} buttons />
+        <RegexList bind:value={activePreset.regex} buttons />
     </Accordion>
 
     <Accordion styled name={language.icon}>
@@ -1586,9 +1591,9 @@
                 {language.preview}
             </span>
             <div class="flex items-center justify-center gap-2">
-                {#if presetStore.activePreset?.image}
-                    <img src={presetStore.activePreset.image} alt="icon" class="w-6 h-6 rounded-md" decoding="async"/>
-                    <span class="text-textcolor2">{presetStore.activePreset.name}</span>
+                {#if presetMeta.activeImage}
+                    <img src={presetMeta.activeImage} alt="icon" class="w-6 h-6 rounded-md" decoding="async"/>
+                    <span class="text-textcolor2">{presetMeta.activeName}</span>
                 {:else}
                     <span class="text-textcolor2">{language.noImages}</span>
                 {/if}
@@ -1609,9 +1614,9 @@
                 canvas.height = 48
                 ctx.drawImage(img, 0, 0, 48, 48)
                 const data = canvas.toDataURL('image/jpeg', 0.7)
-                const activePreset = presetStore.activePreset
-                if (activePreset) {
-                    await presetStore.savePreset({...activePreset, image: data})
+                const active = getActivePresetSummaryRecord()
+                if (active) {
+                    await savePresetToStorage({...active, image: data})
                 }
             } finally {
                 img.src = ''
@@ -1627,20 +1632,20 @@
 {/if}
 
 {#if submenu === 2 || submenu === -1}
-    {#if !presetStore.state.promptTemplate}
+    {#if !activePreset.promptTemplate}
         <span class="text-textcolor">{language.mainPrompt} <Help key="mainprompt"/></span>
-        <TextAreaInput fullwidth autocomplete="off" height={"32"} bind:value={presetStore.state.mainPrompt}></TextAreaInput>
+        <TextAreaInput fullwidth autocomplete="off" height={"32"} bind:value={activePreset.mainPrompt}></TextAreaInput>
         <span class="text-textcolor2 mb-6 text-sm mt-2">{tokens.mainPrompt} {language.tokens}</span>
         <span class="text-textcolor">{language.jailbreakPrompt} <Help key="jailbreak"/></span>
-        <TextAreaInput fullwidth autocomplete="off" height={"32"} bind:value={presetStore.state.jailbreak}></TextAreaInput>
+        <TextAreaInput fullwidth autocomplete="off" height={"32"} bind:value={activePreset.jailbreak}></TextAreaInput>
         <span class="text-textcolor2 mb-6 text-sm mt-2">{tokens.jailbreak} {language.tokens}</span>
         <span class="text-textcolor">{language.globalNote} <Help key="globalNote"/></span>
-        <TextAreaInput fullwidth autocomplete="off" height={"32"} bind:value={presetStore.state.globalNote}></TextAreaInput>
+        <TextAreaInput fullwidth autocomplete="off" height={"32"} bind:value={activePreset.globalNote}></TextAreaInput>
         <span class="text-textcolor2 mb-6 text-sm mt-2">{tokens.globalNote} {language.tokens}</span>
         <span class="text-textcolor mb-2 mt-4">{language.formatingOrder} <Help key="formatOrder"/></span>
-        <DropList bind:list={presetStore.state.formatingOrder} />
+        <DropList bind:list={activePreset.formatingOrder} />
         <div class="flex items-center mt-4">
-            <Check bind:check={presetStore.state.promptPreprocess} name={language.promptPreprocess}/>
+            <Check bind:check={activePreset.promptPreprocess} name={language.promptPreprocess}/>
         </div>
     {:else if submenu === 2}
         <PromptSettings mode='inline' />
@@ -1648,7 +1653,7 @@
 {/if}
 
 
-{#if presetStore.state.promptTemplate && submenu === -1}
+{#if activePreset.promptTemplate && submenu === -1}
     <div class="mt-2">
         <Button onclick={goPromptTemplate} size="sm">{language.promptTemplate}</Button>
     </div>

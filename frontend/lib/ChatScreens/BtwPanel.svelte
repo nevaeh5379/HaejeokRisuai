@@ -31,7 +31,9 @@ import type { BtwSession } from "@risuai/protocol/domain/database.ts";
     type BtwToggleDefinition,
   } from "src/ts/process/btwSession.svelte";
   import { btwRuntime } from "src/ts/process/btwRuntime.svelte";
-  import { characterStore, moduleStore, presetStore } from "src/ts/stores/domain";
+  import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+  import { presetMeta } from "src/ts/storage/sql/presetStorage.svelte";
+  import { moduleState } from "src/ts/storage/sql/moduleStorage.svelte";
   import ChatMessage from "./Chat.svelte";
 
   let input = $state("");
@@ -43,9 +45,9 @@ import type { BtwSession } from "@risuai/protocol/domain/database.ts";
   let characterIndex = $derived(btwRuntime.characterIndex);
   let chatIndex = $derived(btwRuntime.chatIndex);
   let chat = $derived(
-    characterStore.characters[characterIndex]?.chats?.[chatIndex],
+    charactersState.list[characterIndex]?.chats?.[chatIndex],
   );
-  let room = $derived(characterStore.characters[characterIndex]);
+  let room = $derived(charactersState.list[characterIndex]);
   let chatTarget = $derived(
     chatTargetFromIndexes(characterIndex, chatIndex) ?? undefined,
   );
@@ -67,7 +69,7 @@ import type { BtwSession } from "@risuai/protocol/domain/database.ts";
     activeSession ? Boolean(btwRuntime.generating[activeSession.id]) : false,
   );
   let filteredModules = $derived(
-    moduleStore.list.filter((module) =>
+    moduleState.list.filter((module) =>
       (module.name || module.namespace || module.id)
         .toLowerCase()
         .includes(moduleSearch.trim().toLowerCase()),
@@ -260,7 +262,7 @@ import type { BtwSession } from "@risuai/protocol/domain/database.ts";
             <span class="text-xs font-medium text-textcolor2">Prompt preset</span>
             <select
               class="rounded-md border border-darkborderc bg-bgcolor px-2.5 py-2 text-textcolor"
-              value={activeSession.config.promptPresetId ?? presetStore.activeId}
+              value={activeSession.config.promptPresetId ?? presetMeta.activeId}
               onchange={(event) => {
                 setConfig(activeSession, {
                   promptPresetId: event.currentTarget.value || undefined,
@@ -268,7 +270,7 @@ import type { BtwSession } from "@risuai/protocol/domain/database.ts";
                 void refreshToggles(activeSession);
               }}
             >
-              {#each presetStore.summaries as preset (preset.id)}
+              {#each presetMeta.summaries as preset (preset.id)}
                 <option value={preset.id}>{preset.name}</option>
               {/each}
             </select>

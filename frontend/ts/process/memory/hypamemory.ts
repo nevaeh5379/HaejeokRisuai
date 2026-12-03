@@ -1,4 +1,4 @@
-import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import localforage from "localforage";
 import { forageStorage, globalFetch } from "src/ts/globalApi.svelte";
 import { appendLastPath } from "src/ts/util";
@@ -53,7 +53,7 @@ export class HypaProcesser {
       name: "hypaVector",
     });
     this.vectors = [];
-    const db = settingsStore.state;
+    const db = appSettings;
     this.model = normalizeHypaModel(model === "auto" ? db.hypaModel : model);
     this.customEmbeddingUrl =
       customEmbeddingUrl?.trim() || db.hypaCustomSettings?.url?.trim() || "";
@@ -100,7 +100,7 @@ export class HypaProcesser {
         ? customEmbeddingUrl
         : appendLastPath(customEmbeddingUrl, "embeddings");
 
-      const db = settingsStore.state;
+      const db = appSettings;
       const fetchArgs = {
         headers: {
           ...(db.hypaCustomSettings?.key?.trim()
@@ -122,7 +122,7 @@ export class HypaProcesser {
       this.model === "openai3small" ||
       this.model === "openai3large"
     ) {
-      const db = settingsStore.state;
+      const db = appSettings;
       const models = {
         ada: "text-embedding-ada-002",
         openai3small: "text-embedding-3-small",
@@ -162,7 +162,7 @@ export class HypaProcesser {
   }
 
   private getEmbeddingCacheKey(text: string): string {
-    const db = settingsStore.state;
+    const db = appSettings;
     const suffix =
       this.model === "custom" && db.hypaCustomSettings?.model?.trim()
         ? `-${db.hypaCustomSettings.model.trim()}`
@@ -172,7 +172,7 @@ export class HypaProcesser {
 
   private getServerVectorIndexId(): string | null {
     if (!this.serverIndexId || isContextModel(this.model)) return null;
-    const db = settingsStore.state;
+    const db = appSettings;
     return [
       this.serverIndexId,
       this.model,

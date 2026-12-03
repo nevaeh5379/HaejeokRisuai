@@ -1,9 +1,9 @@
-import { characterStore } from "src/ts/stores/domain/characterStore.svelte";
+import { getCurrentCharacter } from "src/ts/storage/sql/characterStorage.svelte";
 
 import type { RequestDataArgumentExtended } from "./requestContracts";
 
 export function resolveRequestCharacter(arg: RequestDataArgumentExtended) {
-  return arg.currentChar ?? characterStore.currentCharacter;
+  return arg.currentChar ?? getCurrentCharacter();
 }
 
 export function resolveRequestParserContext(arg: RequestDataArgumentExtended) {

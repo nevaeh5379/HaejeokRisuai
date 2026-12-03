@@ -1,9 +1,12 @@
 import { forageStorage } from "src/ts/globalApi.svelte";
 import { NodeStorage } from "src/ts/storage/files/nodeStorage";
-import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
-import { characterStore } from "src/ts/stores/domain/characterStore.svelte";
-import { personaStore } from "src/ts/stores/domain/personaStore.svelte";
-import { moduleStore } from "src/ts/stores/domain/moduleStore.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import {
+  charactersState,
+  ensureCharacterDetailsLoaded,
+} from "src/ts/storage/sql/characterStorage.svelte";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+import { moduleState } from "src/ts/storage/sql/moduleStorage.svelte";
 import { language } from "src/lang";
 import type {
   AssetUsageInfo,
@@ -129,32 +132,14 @@ export async function runStorageAnalysis(
   assetMap: Map<string, NodeStorageAssetItem>,
   assetDetails: NodeStorageAssetDetails | null,
 ): Promise<AnalysisResult> {
-  await personaStore.ensureLoaded();
-  const characters = characterStore.characters || [];
+  const storage = await getSqlStorage();
+  const characters = charactersState.list || [];
 
-  // SQL storage lazy-loads characters with only core fields. The analyzer
-  // only needs asset-bearing fields, so use the targeted asset-field loader
-  // instead of hydrating every character's full tree (chats included).
-  const sqlStorage = (characterStore as any).storage;
-  if (sqlStorage?.character.assetFields) {
-    await Promise.allSettled(
-      characters
-        .filter((c: any) => c && c.detailsLoaded === false && c.chaId)
-        .map(async (c: any) => {
-          const assets = await sqlStorage.character.assetFields(c.chaId);
-          if (assets && typeof assets === "object") Object.assign(c, assets);
-        }),
-    );
-  } else
-  // Backends without a targeted loader: hydrate the missing characters
-  // through the standard lazy-loads path.
-  {
-    await Promise.allSettled(
-      characters
-        .filter((c: any) => c && c.detailsLoaded === false && c.chaId)
-        .map((c: any) => characterStore.ensureCharacterDetails(c.chaId)),
-    );
-  }
+  await Promise.allSettled(
+    characters
+      .filter((c: any) => c && c.detailsLoaded === false && c.chaId)
+      .map((c: any) => ensureCharacterDetailsLoaded(c.chaId)),
+  );
 
   const referencedKeys = new Set<string>();
   const assetUsageMap: AssetUsageMap = new Map();
@@ -353,14 +338,18 @@ export async function runStorageAnalysis(
   }
 
   const modules: ModuleStorageInfo[] = [];
-  const moduleEntries = (moduleStore.modules || []).map(
+  const moduleEntries = (moduleState.list || []).map(
     (module: any, index: number) => ({
       module,
       storageId: module.id || `module:${index}`,
       displayName: module.name,
     }),
   );
-  const personaList = personaStore.list;
+  const personaList = await storage.persona.list(
+    { offset: 0, limit: 1000 },
+    "name",
+    "embeddedModule",
+  );
   for (let index = 0; index < personaList.length; index++) {
     const persona = personaList[index];
     if (!persona?.embeddedModule) continue;
@@ -471,9 +460,9 @@ export async function runStorageAnalysis(
   }
 
   // Include global custom background. Persona icons are tracked above.
-  if (settingsStore.state.customBackground) {
-    resolveAsset(settingsStore.state.customBackground);
-    recordUsage(settingsStore.state.customBackground, {
+  if (appSettings.customBackground) {
+    resolveAsset(appSettings.customBackground);
+    recordUsage(appSettings.customBackground, {
       ownerId: "global:customBackground",
       ownerName: "Global Background",
       ownerType: "background",
@@ -483,7 +472,7 @@ export async function runStorageAnalysis(
   }
 
   // Include character order folder icons
-  const charOrder = settingsStore.state.characterOrder;
+  const charOrder = appSettings.characterOrder;
   if (Array.isArray(charOrder)) {
     for (let index = 0; index < charOrder.length; index++) {
       const item = charOrder[index];

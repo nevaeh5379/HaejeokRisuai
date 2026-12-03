@@ -2,21 +2,21 @@
     import SelectInput from "src/lib/UI/GUI/SelectInput.svelte";
     import SliderInput from "src/lib/UI/GUI/SliderInput.svelte";
     import { language } from "src/lang";
-    import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
+    import { appSettings, flushPendingSettingWrites, setSetting } from "src/ts/storage/sql/settingsStorage.svelte";
     import {
         setLinuxWindowDecorationPreference,
         type LinuxWindowDecoration,
     } from "src/ts/linuxWindowIntegration";
 
     let requested = $state<LinuxWindowDecoration>(
-        settingsStore.state.linuxWindowDecoration ?? "ssd",
+        appSettings.linuxWindowDecoration ?? "ssd",
     );
 
     async function updateDecoration(value: LinuxWindowDecoration) {
         requested = value;
-        settingsStore.set("linuxWindowDecoration", value);
+        setSetting("linuxWindowDecoration", value);
         await Promise.all([
-            settingsStore.flush(),
+            flushPendingSettingWrites(),
             setLinuxWindowDecorationPreference(value),
         ]);
     }
@@ -45,8 +45,8 @@
             min={0}
             max={100}
             step={1}
-            customText={`${settingsStore.state.linuxCsdSidebarOpacity ?? 94}%`}
-            bind:value={settingsStore.state.linuxCsdSidebarOpacity}
+            customText={`${appSettings.linuxCsdSidebarOpacity ?? 94}%`}
+            bind:value={appSettings.linuxCsdSidebarOpacity}
         />
     </div>
 {/if}

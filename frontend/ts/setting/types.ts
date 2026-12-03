@@ -9,7 +9,7 @@ import type { DatabaseSettings } from "@risuai/protocol/domain/database.ts";
 import type {
   PresetState,
   SettingsState,
-} from "../stores/domain/stateOwnership";
+} from "../storage/sql/settingsStorage.svelte";
 
 export type SettingKey = keyof (SettingsState & PresetState);
 /** Nested bindings must name an existing property of a settings/preset object. */
@@ -145,7 +145,7 @@ export interface SettingItem {
 
   /**
    * Path for nested object binding (e.g., 'ooba.top_p')
-   * Use when binding to nested properties like presetStore.state.ooba.top_p
+   * Use when binding to nested properties like activePreset.ooba.top_p
    * Takes precedence over bindKey if both are specified
    */
   bindPath?: SettingPath;

@@ -1,5 +1,5 @@
-import { presetStore } from "src/ts/stores/domain/presetStore.svelte";
-import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
+import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { invoke } from "@tauri-apps/api/core";
 import * as path from "@tauri-apps/api/path";
 import { exists, readTextFile } from "@tauri-apps/plugin-fs";
@@ -84,8 +84,8 @@ async function getLocalKey(retry = true) {
 
 export async function tokenizeGGUFModel(prompt: string): Promise<number[]> {
   const key = await getLocalKey();
-  const db = settingsStore.state;
-  const modelPath = presetStore.state.aiModel.replace("local_", "");
+  const db = appSettings;
+  const modelPath = activePreset.aiModel.replace("local_", "");
   const b = await fetch("http://localhost:10026/llamacpp/tokenize", {
     method: "POST",
     headers: {
@@ -94,7 +94,7 @@ export async function tokenizeGGUFModel(prompt: string): Promise<number[]> {
     },
     body: JSON.stringify({
       prompt: prompt,
-      n_ctx: presetStore.state.maxContext,
+      n_ctx: activePreset.maxContext,
       model_path: modelPath,
     }),
   });

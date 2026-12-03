@@ -1,19 +1,15 @@
 <script lang="ts">
     import ChatBody from 'src/lib/ChatScreens/ChatBody.svelte'
     import type { Message } from '@risuai/protocol/domain/database.ts'
-    import { characterStore } from 'src/ts/stores/domain/characterStore.svelte'
-    import { settingsStore } from 'src/ts/stores/domain'
-
-    let { initialMessage }: { initialMessage: Message } = $props()
+    import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";let { initialMessage }: { initialMessage: Message } = $props()
     const getInitialMessage = () => initialMessage
     let message = $state(getInitialMessage())
-    let characters = $state(characterStore.characters)
-    characterStore.characters = characters
+    let characters = $state(charactersState.list)
+    charactersState.list = characters
     characters[0].chats[0].message[0] = getInitialMessage()
     let root = $state<HTMLDivElement>()
     let chatTarget = $state({ characterId: 'character', chatId: 'chat' })
-    let settings = $state(settingsStore.state)
-    Object.defineProperty(settingsStore, 'state', { get: () => settings, configurable: true })
+    let settings = appSettings
 
     export function setMessage(next: Message) {
         message = next

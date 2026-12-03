@@ -1,7 +1,8 @@
 <script lang="ts">
 import type { groupChat, folder } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
-    import { characterStore, settingsStore } from 'src/ts/stores/domain';
+    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { charactersState, scheduleCharacterOrderSave, scheduleCharacterSave } from "src/ts/storage/sql/characterStorage.svelte";
     import BarIcon from "../SideBars/BarIcon.svelte";
     import { createNewCharacter, createNewGroup, changeChar, getCharImage, removeChar, duplicateCharacter } from "src/ts/characters";
     import { exportChar, importCharacter } from "src/ts/characterCards";
@@ -94,7 +95,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
     // Extract all unique tags across non-deleted characters
     let availableTags = $derived.by(() => {
         const tagSet = new Set<string>();
-        for (const c of characterStore.characters) {
+        for (const c of charactersState.list) {
             if (c.trashTime) continue;
             const tags = (c as any).tags ?? (c as any).category ?? [];
             if (Array.isArray(tags)) {
@@ -108,7 +109,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 
     // Available Folders
     let availableFolders = $derived.by(() => {
-        const order = settingsStore.state.characterOrder || [];
+        const order = appSettings.characterOrder || [];
         const folders: folder[] = [];
         for (const item of order) {
             if (typeof item === 'object' && item && 'data' in item && 'name' in item) {
@@ -120,12 +121,12 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 
     // Count of deleted characters in trash
     let trashCount = $derived.by(() => {
-        return characterStore.characters.filter(c => Boolean(c.trashTime)).length;
+        return charactersState.list.filter(c => Boolean(c.trashTime)).length;
     });
 
     // Main sorted & filtered characters list
     let filteredChars = $derived.by(() => {
-        const chars = characterStore.characters;
+        const chars = charactersState.list;
         const result: Array<{
             c: character | groupChat;
             i: number;
@@ -258,12 +259,12 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
     }
 
     async function handleRestoreChar(charIndex: number) {
-        const char = characterStore.characters[charIndex];
+        const char = charactersState.list[charIndex];
         if (char) {
             char.trashTime = undefined;
             checkCharOrder();
-            characterStore.markCharacterDirty(char.chaId);
-            characterStore.markCharacterOrderDirty();
+            scheduleCharacterSave(char.chaId);
+            scheduleCharacterOrderSave();
             alertNormal("Character restored");
         }
     }
@@ -274,9 +275,9 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 
     async function handleEmptyTrash() {
         if (await alertConfirm("Permanently delete all characters in trash?")) {
-            characterStore.characters = characterStore.characters.filter(c => !c.trashTime);
+            charactersState.list = charactersState.list.filter(c => !c.trashTime);
             checkCharOrder();
-            characterStore.markCharacterOrderDirty();
+            scheduleCharacterOrderSave();
             showTrash = false;
         }
     }
@@ -324,7 +325,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
                 >
                     <UserIcon size={14} />
                     <span>All</span>
-                    <span class="text-[10px] opacity-80">({characterStore.characters.filter(c => !c.trashTime).length})</span>
+                    <span class="text-[10px] opacity-80">({charactersState.list.filter(c => !c.trashTime).length})</span>
                 </button>
 
                 {#if trashCount > 0}

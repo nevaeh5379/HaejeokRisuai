@@ -1,6 +1,6 @@
 <script lang="ts">
     import { language } from 'src/lang';
-    import { settingsStore } from 'src/ts/stores/domain/settingsStore.svelte';
+    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
     import Check from 'src/lib/UI/GUI/CheckInput.svelte';
 
     interface Props {
@@ -10,7 +10,7 @@
     }
 
     let { field, labelKey, defaultColor }: Props = $props();
-    let currentValue = $derived(settingsStore.state[field]);
+    let currentValue = $derived(appSettings[field]);
 </script>
 
 {#if currentValue}
@@ -18,7 +18,7 @@
         <Check
             check={true}
             onChange={() => {
-                settingsStore.state[field] = null;
+                appSettings[field] = null;
             }}
             name={language[labelKey]}
             hiddenName
@@ -28,7 +28,7 @@
             class="style2 text-sm mr-2"
             value={currentValue}
             oninput={(e) => {
-                settingsStore.state[field] = e.currentTarget.value;
+                appSettings[field] = e.currentTarget.value;
             }}
         />
         <span>{language[labelKey]}</span>
@@ -38,7 +38,7 @@
         <Check
             check={false}
             onChange={() => {
-                settingsStore.state[field] = defaultColor;
+                appSettings[field] = defaultColor;
             }}
             name={language[labelKey]}
         />

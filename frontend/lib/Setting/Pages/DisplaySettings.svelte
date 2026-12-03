@@ -1,6 +1,6 @@
 <script lang="ts">
     import { language } from "src/lang";
-    import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
+    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
     import SettingRenderer from "../SettingRenderer.svelte";
     import {
         displayOtherSettingsItems,
@@ -16,9 +16,9 @@
     }
 
     let { targetSubmenu }: Props = $props();
-    let submenu = $state(settingsStore.state.useLegacyGUI ? -1 : 0);
+    let submenu = $state(appSettings.useLegacyGUI ? -1 : 0);
     $effect(() => {
-        if (targetSubmenu !== undefined && !settingsStore.state.useLegacyGUI) {
+        if (targetSubmenu !== undefined && !appSettings.useLegacyGUI) {
             submenu = targetSubmenu;
         }
     });

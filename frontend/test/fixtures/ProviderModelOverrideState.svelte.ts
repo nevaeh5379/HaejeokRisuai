@@ -1,6 +1,6 @@
-import { presetStore } from "src/ts/stores/domain/presetStore.svelte";
+import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
 /**
- * `$state`-backed stand-in for `presetStore.state.providerModelOverrides[role]`.
+ * `$state`-backed stand-in for `activePreset.providerModelOverrides[role]`.
  *
  * BotSettings binds directly into the store object (`bind:value={currentOverride.*}`)
  * and Svelte relies on the source being a reactive state proxy to propagate changes

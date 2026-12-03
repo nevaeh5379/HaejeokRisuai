@@ -1,7 +1,8 @@
 <script lang="ts">
     import { getCustomBackground, getEmotion } from "../../ts/util";
     
-    import { characterStore, settingsStore } from 'src/ts/stores/domain';
+    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
     import { CharEmotion, MobileGUI, selectedCharID } from "../../ts/stores.svelte";
     import ResizeBox from './ResizeBox.svelte'
     import DefaultChatScreen from "./DefaultChatScreen.svelte";
@@ -23,15 +24,15 @@
 
     const wallPaper = `background: url(${defaultWallpaper})`
     const externalStyles = 
-            ("background: " + (settingsStore.state.textScreenColor ? (settingsStore.state.textScreenColor + '80') : "rgba(0,0,0,0.8)") + ';\n')
-        +   (settingsStore.state.textBorder ? "text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000;" : '')
-        +   (settingsStore.state.textScreenRounded ? "border-radius: 2rem; padding: 1rem;" : '')
-        +   (settingsStore.state.textScreenBorder ? `border: 0.3rem solid ${settingsStore.state.textScreenBorder};` : '')
+            ("background: " + (appSettings.textScreenColor ? (appSettings.textScreenColor + '80') : "rgba(0,0,0,0.8)") + ';\n')
+        +   (appSettings.textBorder ? "text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000;" : '')
+        +   (appSettings.textScreenRounded ? "border-radius: 2rem; padding: 1rem;" : '')
+        +   (appSettings.textScreenBorder ? `border: 0.3rem solid ${appSettings.textScreenBorder};` : '')
     let bgImg= $state('')
     let lastBg = $state('')
     $effect.pre(() => {
         (async () =>{
-            const customBackground = settingsStore.state.customBackground ?? ''
+            const customBackground = appSettings.customBackground ?? ''
             if(customBackground !== lastBg){
                 lastBg = customBackground
                 bgImg = await getCustomBackground(customBackground)
@@ -101,35 +102,35 @@
             </div>
         </div>
     </div>
-{:else if settingsStore.state.theme === 'waifu'}
+{:else if appSettings.theme === 'waifu'}
     <div class="grow h-full flex justify-center relative" style="{bgImg.length < 4 ? wallPaper : bgImg}">
         <SideBarArrow />
         <BackgroundDom />
         {#if $selectedCharID >= 0}
-            {#if characterStore.characters[$selectedCharID].viewScreen !== 'none'}
-                <div class="h-full mr-10 flex justify-end halfw" style:width="{42 * (settingsStore.state.waifuWidth2 / 100)}rem">
-                    <TransitionImage classType="waifu" src={getEmotion({ characters: characterStore.characters } as any, $CharEmotion, 'plain')}/>
+            {#if charactersState.list[$selectedCharID].viewScreen !== 'none'}
+                <div class="h-full mr-10 flex justify-end halfw" style:width="{42 * (appSettings.waifuWidth2 / 100)}rem">
+                    <TransitionImage classType="waifu" src={getEmotion({ characters: charactersState.list } as any, $CharEmotion, 'plain')}/>
                 </div>
             {/if}
         {/if}
-        <div class="h-full w-2xl" style:width="{42 * (settingsStore.state.waifuWidth / 100)}rem" class:halfwp={$selectedCharID >= 0 && characterStore.characters[$selectedCharID].viewScreen !== 'none'}>
+        <div class="h-full w-2xl" style:width="{42 * (appSettings.waifuWidth / 100)}rem" class:halfwp={$selectedCharID >= 0 && charactersState.list[$selectedCharID].viewScreen !== 'none'}>
             <DefaultChatScreen customStyle={`${externalStyles}backdrop-filter: blur(4px);`} bind:openChatList bind:openModuleList/>
         </div>
     </div>
-{:else if settingsStore.state.theme === 'waifuMobile'}
+{:else if appSettings.theme === 'waifuMobile'}
     <div class="grow h-full relative" style={bgImg.length < 4 ? wallPaper : bgImg}>
         <SideBarArrow />
         <BackgroundDom />
         <div class="w-full absolute z-10 bottom-0 left-0"
-            class:per33={$selectedCharID >= 0 && characterStore.characters[$selectedCharID].viewScreen !== 'none'}
-            class:h-full={!($selectedCharID >= 0 && characterStore.characters[$selectedCharID].viewScreen !== 'none')}
+            class:per33={$selectedCharID >= 0 && charactersState.list[$selectedCharID].viewScreen !== 'none'}
+            class:h-full={!($selectedCharID >= 0 && charactersState.list[$selectedCharID].viewScreen !== 'none')}
         >
             <DefaultChatScreen customStyle={`${externalStyles}backdrop-filter: blur(4px);`} bind:openChatList bind:openModuleList/>
         </div>
         {#if $selectedCharID >= 0}
-            {#if characterStore.characters[$selectedCharID].viewScreen !== 'none'}
+            {#if charactersState.list[$selectedCharID].viewScreen !== 'none'}
                 <div class="h-full w-full absolute bottom-0 left-0 max-w-full">
-                    <TransitionImage classType="mobile" src={getEmotion({ characters: characterStore.characters } as any, $CharEmotion, 'plain')}/>
+                    <TransitionImage classType="mobile" src={getEmotion({ characters: charactersState.list } as any, $CharEmotion, 'plain')}/>
                 </div>
             {/if}
         {/if}
@@ -139,9 +140,9 @@
         <SideBarArrow />
         <div class="rs-classic-chat-layers h-full w-full min-w-0 flex justify-center">
             <BackgroundDom />
-            <div style={bgImg} class="h-full w-full min-w-0" class:max-w-6xl={settingsStore.state.classicMaxWidth}>
+            <div style={bgImg} class="h-full w-full min-w-0" class:max-w-6xl={appSettings.classicMaxWidth}>
                 {#if $selectedCharID >= 0}
-                    {#if characterStore.characters[$selectedCharID].viewScreen !== 'none' && (characterStore.characters[$selectedCharID].type === 'group' || (!characterStore.characters[$selectedCharID].inlayViewScreen))}
+                    {#if charactersState.list[$selectedCharID].viewScreen !== 'none' && (charactersState.list[$selectedCharID].type === 'group' || (!charactersState.list[$selectedCharID].inlayViewScreen))}
                         <ResizeBox />
                     {/if}
                 {/if}

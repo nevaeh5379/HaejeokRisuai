@@ -30,9 +30,9 @@ import {
   bodyIntercepterStore,
   saving,
 } from "./stores.svelte";
-import { settingsStore } from "./stores/domain/settingsStore.svelte";
-import { moduleStore } from "./stores/domain/moduleStore.svelte";
-import { characterStore } from "./stores/domain/characterStore.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { moduleState } from "./storage/sql/moduleStorage.svelte";
+import { charactersState, getCurrentCharacter, getSelectedCharacterId, touchCharacterInteraction } from "src/ts/storage/sql/characterStorage.svelte";
 import {
   alertConfirm,
   alertError,
@@ -90,7 +90,7 @@ import { generateClientThumbnail } from "./media/thumbnail";
 import { getMimeType } from "./media/mimeType";
 import { BoundedCache } from "./memory/boundedCache";
 import { getImageCacheLimit } from "./memory/imageCacheLimits";
-import { releaseInactiveChatMessages } from "./stores/domain/messageStore.svelte";
+import { releaseInactiveChatMessages } from "./storage/sql/chatMemoryControl";
 import { hasCompatibleServiceWorkerController } from "./bootstrap/serviceWorkerProtocol";
 import { getProtectedChatIds } from "./memory/chatWorkingSet";
 import { CapacitorFileWriter } from "./files/capacitorFileWriter";
@@ -140,7 +140,7 @@ const fetchLog: fetchLog[] = [];
 export { downloadFile } from "./files/downloadFile";
 
 const pathCache = new BoundedCache<string, string>({
-  maxEntries: () => (settingsStore.state.lowSpecMode ? 256 : 1024),
+  maxEntries: () => (appSettings.lowSpecMode ? 256 : 1024),
 });
 
 /**
@@ -188,7 +188,7 @@ const revokeObjectUrl = (url: string) => {
 const tauriThumbnailUrls = new BoundedCache<string, string>({
   maxEntries: () =>
     getImageCacheLimit(
-      settingsStore.state,
+      appSettings,
       "thumbnailCacheEntries",
       isCapacitor,
     ),
@@ -206,13 +206,13 @@ class ThumbnailBatchLoader {
   private cache = new BoundedCache<string, string>({
     maxEntries: () =>
       getImageCacheLimit(
-        settingsStore.state,
+        appSettings,
         "thumbnailCacheEntries",
         isCapacitor,
       ),
     maxWeight: () =>
       getImageCacheLimit(
-        settingsStore.state,
+        appSettings,
         "thumbnailCacheSizeMB",
         isCapacitor,
       ) *
@@ -416,7 +416,7 @@ export async function preloadThumbnailsDecoded(keys: string[]) {
 }
 
 const preparedNativeThumbnailKeys = new BoundedCache<string, true>({
-  maxEntries: () => (settingsStore.state.lowSpecMode ? 4096 : 32768),
+  maxEntries: () => (appSettings.lowSpecMode ? 4096 : 32768),
 });
 
 function nativeThumbnailCacheKey(loc: string, width: number, height: number) {
@@ -484,15 +484,15 @@ export function invalidateThumbnailCache(loc?: string) {
 }
 
 const registeredSwCaches = new BoundedCache<string, true>({
-  maxEntries: () => (settingsStore.state.lowSpecMode ? 512 : 4096),
+  maxEntries: () => (appSettings.lowSpecMode ? 512 : 4096),
 });
 const swRegistrationPromises = new Map<string, Promise<void>>();
 const browserAssetWeights = new Map<string, number>();
 const browserAssetUrls = new BoundedCache<string, string>({
   maxEntries: () =>
-    getImageCacheLimit(settingsStore.state, "assetCacheEntries", isCapacitor),
+    getImageCacheLimit(appSettings, "assetCacheEntries", isCapacitor),
   maxWeight: () =>
-    getImageCacheLimit(settingsStore.state, "assetCacheSizeMB", isCapacitor) *
+    getImageCacheLimit(appSettings, "assetCacheSizeMB", isCapacitor) *
     1024 *
     1024,
   weigh: (_url, key) => browserAssetWeights.get(key) ?? 1,
@@ -996,7 +996,7 @@ export async function globalFetch(
   arg: GlobalFetchArgs = {},
 ): Promise<GlobalFetchResult> {
   try {
-    const db = settingsStore.state;
+    const db = appSettings;
     if (arg.abortSignal?.aborted) {
       return { ok: false, data: "aborted", headers: {}, status: 400 };
     }
@@ -1360,8 +1360,8 @@ async function fetchWithProxy(
         ).toString(),
       }),
       ...(nodeProxyAuth && { "risu-auth": nodeProxyAuth }),
-      ...(settingsStore.state.requestLocation && {
-        "risu-location": settingsStore.state.requestLocation,
+      ...(appSettings.requestLocation && {
+        "risu-location": appSettings.requestLocation,
       }),
     };
 
@@ -1537,7 +1537,7 @@ export function getUncleanablesSync(
     }
   }
 
-  for (const module of db.modules ?? moduleStore.list) {
+  for (const module of db.modules ?? moduleState.list) {
     const assets = module.assets;
     if (assets) for (const asset of assets) addUncleanable(asset[1]);
 
@@ -1619,10 +1619,10 @@ export function replaceDbResources(
  * Ensures that all characters are properly ordered and removes any invalid entries.
  */
 export function checkCharOrder() {
-  settingsStore.state.characterOrder = settingsStore.state.characterOrder ?? [];
+  appSettings.characterOrder = appSettings.characterOrder ?? [];
   const ordered = new Set<string>();
-  for (let i = 0; i < settingsStore.state.characterOrder.length; i++) {
-    const folder = settingsStore.state.characterOrder[i];
+  for (let i = 0; i < appSettings.characterOrder.length; i++) {
+    const folder = appSettings.characterOrder[i];
     if (typeof folder !== "string" && folder) {
       for (const f of folder.data) ordered.add(f);
     }
@@ -1632,28 +1632,28 @@ export function checkCharOrder() {
 
   const charIdList = new Set<string>();
 
-  for (let i = 0; i < characterStore.characters.length; i++) {
-    const char = characterStore.characters[i];
+  for (let i = 0; i < charactersState.list.length; i++) {
+    const char = charactersState.list[i];
     const charId = char.chaId;
     if (!char.trashTime) charIdList.add(charId);
 
     if (!ordered.has(charId)) {
       if (charId !== "§temp" && charId !== "§playground" && !char.trashTime) {
-        settingsStore.state.characterOrder.push(charId);
+        appSettings.characterOrder.push(charId);
       }
     }
   }
 
-  for (let i = 0; i < settingsStore.state.characterOrder.length; i++) {
-    const data = settingsStore.state.characterOrder[i];
+  for (let i = 0; i < appSettings.characterOrder.length; i++) {
+    const data = appSettings.characterOrder[i];
     if (typeof data !== "string") {
       if (!data) {
-        settingsStore.state.characterOrder.splice(i, 1);
+        appSettings.characterOrder.splice(i, 1);
         i--;
         continue;
       }
       if (data.data.length === 0) {
-        settingsStore.state.characterOrder.splice(i, 1);
+        appSettings.characterOrder.splice(i, 1);
         i--;
         continue;
       }
@@ -1664,9 +1664,9 @@ export function checkCharOrder() {
           i2--;
         }
       }
-      settingsStore.state.characterOrder[i] = data;
+      appSettings.characterOrder[i] = data;
     } else if (!charIdList.has(data)) {
-      settingsStore.state.characterOrder.splice(i, 1);
+      appSettings.characterOrder.splice(i, 1);
       i--;
     }
   }
@@ -2488,7 +2488,7 @@ export async function fetchNative(
   const throughProxy =
     isNodeServer &&
     (useLocalNetworkRoute ||
-      (!settingsStore.state.usePlainFetch && !window.userScriptFetch));
+      (!appSettings.usePlainFetch && !window.userScriptFetch));
   const shouldLogFetch = arg.logFetch ?? true;
   let fetchLogIndex: number | null = null;
   if (shouldLogFetch) {
@@ -2846,8 +2846,8 @@ export async function fetchNative(
                 ).toString(),
               }),
               ...(nodeProxyAuth ? { "risu-auth": nodeProxyAuth } : {}),
-              ...(settingsStore.state.requestLocation && {
-                "risu-location": settingsStore.state.requestLocation,
+              ...(appSettings.requestLocation && {
+                "risu-location": appSettings.requestLocation,
               }),
             }
           : {
@@ -2861,8 +2861,8 @@ export async function fetchNative(
                 ).toString(),
               }),
               ...(nodeProxyAuth ? { "risu-auth": nodeProxyAuth } : {}),
-              ...(settingsStore.state.requestLocation && {
-                "risu-location": settingsStore.state.requestLocation,
+              ...(appSettings.requestLocation && {
+                "risu-location": appSettings.requestLocation,
               }),
             },
         method: arg.method,
@@ -3099,9 +3099,9 @@ export function getLanguageCodes() {
         code: v.code.toLocaleLowerCase(),
         name: new Intl.DisplayNames(
           [
-            settingsStore.state.language === "cn"
+            appSettings.language === "cn"
               ? "zh"
-              : settingsStore.state.language,
+              : appSettings.language,
           ],
           {
             type: "language",
@@ -3298,7 +3298,7 @@ $effect.root(() => {
   $effect(() => {
     if (!chatFoldedState.data) return;
 
-    const char = characterStore.characters[characterStore.selectedId];
+    const char = charactersState.list[getSelectedCharacterId()];
     if (!char || !char.chats) return;
     const chat = char.chats[char.chatPage];
     if (!chat) return;
@@ -3316,7 +3316,7 @@ $effect.root(() => {
       chatFoldedStateMessageIndex.index = -1;
       return;
     }
-    const char = characterStore.characters[characterStore.selectedId];
+    const char = charactersState.list[getSelectedCharacterId()];
     if (!char || !char.chats) return;
     const chat = char.chats[char.chatPage];
     if (!chat) return;
@@ -3339,13 +3339,13 @@ $effect.root(() => {
 export function foldChatToMessage(targetMessageIdOrIndex: string | number) {
   let targetMessageId = "";
   if (typeof targetMessageIdOrIndex === "number") {
-    const char = characterStore.currentCharacter;
+    const char = getCurrentCharacter();
     const chat = char.chats[char.chatPage];
     const message = chat.message[targetMessageIdOrIndex];
     targetMessageId = message.chatId;
   } else targetMessageId = targetMessageIdOrIndex;
 
-  const char = characterStore.currentCharacter;
+  const char = getCurrentCharacter();
   const chat = char.chats[char.chatPage];
   chatFoldedState.data = {
     targetCharacterId: char.chaId,
@@ -3359,7 +3359,7 @@ export function changeChatTo(IdOrIndex: string | number) {
   if (typeof IdOrIndex === "number") index = IdOrIndex;
 
   if (typeof IdOrIndex === "string") {
-    const currentCharacter = characterStore.currentCharacter;
+    const currentCharacter = getCurrentCharacter();
     index = currentCharacter.chats.findIndex((v) => {
       return v.id === IdOrIndex;
     });
@@ -3368,14 +3368,14 @@ export function changeChatTo(IdOrIndex: string | number) {
   if (index === -1) return;
 
   const nextChat =
-    characterStore.characters[characterStore.selectedId]?.chats?.[index];
-  if (characterStore.characters[characterStore.selectedId]) {
-    characterStore.characters[characterStore.selectedId].chatPage = index;
+    charactersState.list[getSelectedCharacterId()]?.chats?.[index];
+  if (charactersState.list[getSelectedCharacterId()]) {
+    charactersState.list[getSelectedCharacterId()].chatPage = index;
   }
 
   // Touch the character so same-character chat switches also refresh the
   // recent-sessions ordering (it ranks by last interaction).
-  characterStore.touchCharacterInteraction(characterStore.selectedId);
+  touchCharacterInteraction(getSelectedCharacterId());
   ReloadGUIPointer.set(Math.random());
   releaseInactiveChatMessages(() => getProtectedChatIds([nextChat?.id]));
 }
@@ -3391,7 +3391,7 @@ export function createChatCopyName(
   if (!name) name = "Chat";
   let copyIndex = 1;
   let newName = `${name} (${type})`;
-  const chats = existingChats ?? characterStore.currentCharacter?.chats ?? [];
+  const chats = existingChats ?? getCurrentCharacter()?.chats ?? [];
   while (chats.some((v) => v?.name === newName)) {
     copyIndex++;
     newName = `${name} (${type} ${copyIndex})`;

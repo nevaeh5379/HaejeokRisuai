@@ -1,11 +1,11 @@
 <script lang="ts">
 
-  import { presetStore } from "src/ts/stores/domain/presetStore.svelte";
+  import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
 import { fade, fly } from "svelte/transition";
     import { onMount } from "svelte";
     import IrisImage from "../../etc/Airisu.webp";
     import { irisStore } from "src/ts/stores.svelte";
-    import { settingsStore } from "src/ts/stores/domain";
+    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
     import { requestChatData } from "src/ts/process/request/chatRequestOrchestrator";
     import { alertError } from "src/ts/alert";
     import { getIrisSystemPrompt } from "src/ts/iris";
@@ -54,7 +54,7 @@ import { fade, fly } from "svelte/transition";
     });
 
     let dialogue = $state<DialogueLine[]>(
-        introDialogue[settingsStore.state.language] ?? introDialogue.en
+        introDialogue[appSettings.language] ?? introDialogue.en
     );
 
     let currentIndex = $state(0);
@@ -68,7 +68,7 @@ import { fade, fly } from "svelte/transition";
     let userInputEl = $state<HTMLInputElement | null>(null);
 
     let isUnsupportedModel = $derived.by(() => {
-        const currentModel = (presetStore.state.seperateModelsForAxModels ? presetStore.state.seperateModels.otherAx : '') || presetStore.state.subModel;
+        const currentModel = (activePreset.seperateModelsForAxModels ? activePreset.seperateModels.otherAx : '') || activePreset.subModel;
         const modelInfo = getModelInfo(currentModel);
         return !(
             modelInfo.format === LLMFormat.Anthropic ||
@@ -248,12 +248,12 @@ import { fade, fly } from "svelte/transition";
                 dialogue = saved;
                 currentIndex = dialogue.length - 1;
             } else {
-                dialogue = introDialogue[settingsStore.state.language] ?? introDialogue.en;
+                dialogue = introDialogue[appSettings.language] ?? introDialogue.en;
                 currentIndex = 0;
             }
             startTyping(dialogue[currentIndex].text);
         }).catch(() => {
-            dialogue = introDialogue[settingsStore.state.language] ?? introDialogue.en;
+            dialogue = introDialogue[appSettings.language] ?? introDialogue.en;
             currentIndex = 0;
             startTyping(dialogue[currentIndex].text);
         });
@@ -281,7 +281,7 @@ import { fade, fly } from "svelte/transition";
     });
 
     function resetDialogue() {
-        dialogue = introDialogue[settingsStore.state.language] ?? introDialogue.en;
+        dialogue = introDialogue[appSettings.language] ?? introDialogue.en;
         currentIndex = 0;
         saveDialogue();
         startTyping(dialogue[0].text);
@@ -477,7 +477,7 @@ import { fade, fly } from "svelte/transition";
                 {/if}
                 {#if isUnsupportedModel}
                     <div class="mt-2 rounded-md bg-red-600/80 px-3 py-2 text-sm text-white">
-                        {unsupportedModelDialogue[settingsStore.state.language]?.[0].text ?? unsupportedModelDialogue.en[0].text}
+                        {unsupportedModelDialogue[appSettings.language]?.[0].text ?? unsupportedModelDialogue.en[0].text}
                     </div>
                 {/if}
             </div>

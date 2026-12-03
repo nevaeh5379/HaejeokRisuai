@@ -16,7 +16,10 @@
         PackageIcon
     } from "@lucide/svelte";
     import { language } from "src/lang";
-    import { characterStore, settingsStore, presetStore, personaStore } from 'src/ts/stores/domain';
+    
+import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+    import { activePreset, presetMeta } from 'src/ts/storage/sql/presetStorage.svelte';
+    import { activePersonaState } from 'src/ts/storage/sql/activePersona.svelte';
     import {
         MobileGUIStack,
         MobileSearch,
@@ -46,13 +49,13 @@
     let chatQuickMenuOpen = $state(false);
     let openModuleMenu = $state(false);
 
-    let currentChar = $derived(characterStore.characters[$selectedCharID]);
-    let activePersonaIcon = $derived(personaStore.activePersona?.icon ?? '');
-    let activePersonaName = $derived(personaStore.activePersona?.name ?? 'User');
+    let currentChar = $derived(charactersState.list[$selectedCharID]);
+    let activePersonaIcon = $derived(activePersonaState.active?.icon ?? '');
+    let activePersonaName = $derived(activePersonaState.active?.name ?? 'User');
 
     let currentPresetName = $derived(
-        presetStore.summaries?.[presetStore.activeIndex]?.name ||
-        presetStore.state.aiModel ||
+        presetMeta.activeName ||
+        activePreset.aiModel ||
         ''
     );
 

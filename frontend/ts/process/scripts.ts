@@ -1,7 +1,7 @@
 import { readNote } from "../authorNote";
-import { presetStore } from "src/ts/stores/domain/presetStore.svelte";
-import { characterStore } from "src/ts/stores/domain/characterStore.svelte";
-import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
+import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
+import { charactersState, getCurrentCharacter, getCurrentChat } from "src/ts/storage/sql/characterStorage.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { get } from "svelte/store";
 import {
   CharEmotion,
@@ -57,7 +57,7 @@ export async function processScript(
 }
 
 export function exportRegex(s?: customscript[]) {
-  const db = settingsStore.state;
+  const db = appSettings;
   const script = s ?? db.globalscript;
   const data = Buffer.from(
     JSON.stringify({
@@ -75,7 +75,7 @@ export async function importRegex(o?: customscript[]): Promise<customscript[]> {
   const filedata = (await selectSingleFile(["json"])).data;
   if (!filedata) return o;
 
-  const db = settingsStore.state;
+  const db = appSettings;
   try {
     const imported = JSON.parse(Buffer.from(filedata).toString("utf-8"));
     if (imported.type === "regex" && imported.data) {
@@ -178,20 +178,20 @@ export async function processScriptFull(
 ) {
   const noteChat = chatTarget
     ? resolveChatTarget(chatTarget)?.chat
-    : characterStore.characters[get(selectedCharID)]?.chats?.[
-        characterStore.characters[get(selectedCharID)]?.chatPage
+    : charactersState.list[get(selectedCharID)]?.chats?.[
+        charactersState.list[get(selectedCharID)]?.chatPage
       ];
   if (noteChat && chatTarget?.authorNoteContent === undefined) {
     const authorNoteContent = await readNote(noteChat);
     chatTarget = {
-      characterId: characterStore.characters[get(selectedCharID)]?.chaId ?? "",
+      characterId: charactersState.list[get(selectedCharID)]?.chaId ?? "",
       chatId: noteChat.id ?? "",
       ...chatTarget,
       authorNoteContent,
     };
   }
 
-  const db = settingsStore.state;
+  const db = appSettings;
   let emoChanged = false;
   data = await runLuaEditTrigger(
     char,
@@ -205,8 +205,8 @@ export async function processScriptFull(
 
   if (mode === "editdisplay") {
     const displayCharacter =
-      resolvedTarget?.character ?? characterStore.currentCharacter;
-    const displayChat = resolvedTarget?.chat ?? characterStore.currentChat;
+      resolvedTarget?.character ?? getCurrentCharacter();
+    const displayChat = resolvedTarget?.chat ?? getCurrentChat();
     if (displayCharacter && displayCharacter.type !== "group" && displayChat) {
       try {
         const perf = performance.now();
@@ -235,7 +235,7 @@ export async function processScriptFull(
   data = risuChatParser(data, { chatID: chatID, cbsConditions, chatTarget });
   const moduleRoom =
     resolvedTarget?.character ?? (char.type === "simple" ? undefined : char);
-  const scripts = (presetStore.state.regex ?? [])
+  const scripts = (activePreset.regex ?? [])
     .concat(char.customscript ?? [])
     .concat(getModuleRegexScripts(moduleRoom, undefined, resolvedTarget?.chat))
     .filter((script): script is customscript => !!script);
@@ -337,7 +337,7 @@ export async function processScriptFull(
               : null;
             const selectedIndex =
               resolvedTarget?.characterIndex ?? get(selectedCharID);
-            const selchar = characterStore.characters[selectedIndex];
+            const selchar = charactersState.list[selectedIndex];
             const targetChatIndex =
               resolvedTarget?.chatIndex ?? selchar.chatPage;
             selchar.chats[targetChatIndex].message[chatID].data = data;
@@ -400,7 +400,7 @@ export async function processScriptFull(
             : null;
           const selectedIndex =
             resolvedTarget?.characterIndex ?? get(selectedCharID);
-          const selchar = characterStore.characters[selectedIndex];
+          const selchar = charactersState.list[selectedIndex];
           const chat =
             selchar.chats[resolvedTarget?.chatIndex ?? selchar.chatPage];
           let lastChat =

@@ -1,4 +1,4 @@
-import { characterStore } from "src/ts/stores/domain/characterStore.svelte";
+import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
 import { get } from "svelte/store";
 import { selectedCharID } from "src/ts/stores.svelte";
 import type { groupChat, Message } from "@risuai/protocol/domain/database.ts";
@@ -87,7 +87,7 @@ export async function collectLogData(
   const cancelled = options.isCancelled;
 
   const selId = options.characterIndex ?? get(selectedCharID);
-  const char = characterStore.characters[selId];
+  const char = charactersState.list[selId];
   if (!char) throw new Error("No character selected");
 
   const chatPage = options.chatIndex ?? char.chatPage ?? 0;

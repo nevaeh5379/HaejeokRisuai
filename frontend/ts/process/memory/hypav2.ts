@@ -1,5 +1,5 @@
-import { presetStore } from "src/ts/stores/domain/presetStore.svelte";
-import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
+import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { parseChatML } from "src/ts/parser/chatML";
 import type {
   ChatState as Chat,
@@ -27,7 +27,7 @@ async function summary(
   stringlizedChat: string,
   context: HypaGenerationContext,
 ): Promise<{ success: boolean; data: string }> {
-  const db = settingsStore.state;
+  const db = appSettings;
   console.log("Summarizing");
 
   if (db.supaModelType === "distilbart") {
@@ -117,7 +117,7 @@ async function summary(
     }));
     console.log(
       "Using submodel: ",
-      presetStore.state.subModel,
+      activePreset.subModel,
       "for supaMemory model",
     );
     const da = await requestChatData(
@@ -333,7 +333,7 @@ export async function hypaMemoryV2(
   error?: string;
   memory?: SerializableHypaV2Data;
 }> {
-  const db = settingsStore.state;
+  const db = appSettings;
   const nodeResult = await tryRunNodeHypaMemory<{
     currentTokens: number;
     chats: OpenAIChat[];
@@ -348,7 +348,7 @@ export async function hypaMemoryV2(
       room: { id: room.id, hypaV2Data: room.hypaV2Data },
       character: { id: char.chaId, name: char.name, type: char.type },
       config: {
-        maxResponse: presetStore.state.maxResponse,
+        maxResponse: activePreset.maxResponse,
         hypaAllocatedTokens: db.hypaAllocatedTokens,
         hypaChunkSize: db.hypaChunkSize,
         hypaModel: db.hypaModel,
@@ -377,7 +377,7 @@ export async function hypaMemoryV2(
   // Subtract maxResponse from currentTokens to fix the token calculation issue.
   // This is not a fundamental solution but rather a temporary fix.
   // It is designed to minimize impact on other code.
-  currentTokens -= presetStore.state.maxResponse;
+  currentTokens -= activePreset.maxResponse;
 
   if (room.hypaV2Data) {
     if (isOldHypaV2Data(room.hypaV2Data)) {

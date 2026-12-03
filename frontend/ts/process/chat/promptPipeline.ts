@@ -1,11 +1,11 @@
-import { presetStore } from "src/ts/stores/domain/presetStore.svelte";
+import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
 import type {
   ChatState as Chat,
   groupChat,
   MessagePresetInfo,
 } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
-import { settingsStore } from "../../stores/domain/settingsStore.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { resolveIllustrationSettings } from "@risuai/protocol/src/illustration.ts";
 import { ChatTokenizer } from "../../tokenizer";
 import { setChatProcessStage } from "./runtimeState";
@@ -118,7 +118,7 @@ async function buildHistoryStage(
     usingPromptTemplate: sections.usingPromptTemplate,
     tokenizer: options.tokenizer,
     currentTokens:
-      presetStore.state.maxResponse +
+      activePreset.maxResponse +
       50 +
       estimate.tokens +
       (await options.tokenizer.tokenizeChats(appendedInstructions)),
@@ -250,10 +250,10 @@ export async function buildGenerationPrompt(
     options.generation,
   );
   const illustration = resolveIllustrationSettings(
-    settingsStore.state.illustration,
+    appSettings.illustration,
     options.currentChar.illustration,
   );
-  illustration.enabled &&= settingsStore.state.useChatIllustrations === true;
+  illustration.enabled &&= appSettings.useChatIllustrations === true;
   const markerInstructions: OpenAIChat[] =
     illustration.enabled &&
     options.nowChatroom.type !== "group" &&
@@ -294,7 +294,7 @@ export async function buildGenerationPrompt(
     ok: true as const,
     formated,
     biases: buildPromptBiases(
-      presetStore.state.bias.concat(options.currentChar.bias),
+      activePreset.bias.concat(options.currentChar.bias),
       (text) =>
         risuChatParser(text, {
           chara: options.currentChar,

@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { characterStore } from "src/ts/stores/domain/characterStore.svelte";
+    import { charactersState, scheduleChatSave } from "src/ts/storage/sql/characterStorage.svelte";
     import { resolveChatTarget } from "src/ts/chatTarget";
     import { CheckIcon, CompassIcon, XIcon } from "@lucide/svelte";
     import { tick, untrack } from "svelte";
@@ -33,7 +33,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
     let { preview = false, onclose }: Props = $props();
 
     const resolved = $derived(!preview && onboardingModalStore.target ? resolveChatTarget(onboardingModalStore.target) : null)
-    const char = $derived((resolved?.character ?? (preview ? characterStore.characters[$selectedCharID] : undefined)) as character)
+    const char = $derived((resolved?.character ?? (preview ? charactersState.list[$selectedCharID] : undefined)) as character)
     const chat = $derived(resolved?.chat)
     const target = $derived(resolved?.target)
     const onboarding = $derived(preview ? char?.onboarding : getActiveOnboarding(char))
@@ -175,7 +175,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
         if(!preview){
             if(chat){
                 chat.onboardingDone = true
-                characterStore.markChatDirty(chat.id)
+                scheduleChatSave(chat.id)
             }
         }
         close()
@@ -189,7 +189,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
         if(!preview){
             if(chat){
                 applyOnboardingAnswers(chat, $state.snapshot(answers), target)
-                characterStore.markChatDirty(chat.id)
+                scheduleChatSave(chat.id)
             }
         }
         close()

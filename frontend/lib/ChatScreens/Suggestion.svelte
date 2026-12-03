@@ -1,12 +1,13 @@
 <script lang="ts">
 
-  import { presetStore } from "src/ts/stores/domain/presetStore.svelte";
+  import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
 import { requestChatData } from "src/ts/process/request/chatRequestOrchestrator";
     import type { OpenAIChat } from "@risuai/chat-core/types.ts";
     import { activeGenerationChatIds } from "../../ts/process/chat/runtimeState";
 import type { Message, groupChat } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
-    import { characterStore, settingsStore } from 'src/ts/stores/domain';
+    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
     import { selectedCharID } from "../../ts/stores.svelte";
     import { isTauri } from 'src/ts/platform';
     import { translate } from "src/ts/translator/translator";
@@ -25,9 +26,9 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
     }
 
     let { send, messageInput }: Props = $props();
-    let suggestMessages:string[] = $state(characterStore.characters[$selectedCharID]?.chats[characterStore.characters[$selectedCharID].chatPage]?.suggestMessages)
+    let suggestMessages:string[] = $state(charactersState.list[$selectedCharID]?.chats[charactersState.list[$selectedCharID].chatPage]?.suggestMessages)
     let suggestMessagesTranslated:string[] = $state()
-    let toggleTranslate:boolean = $state(settingsStore.state.autoTranslate)
+    let toggleTranslate:boolean = $state(appSettings.autoTranslate)
     let progress:boolean = $state();
     let progressChatPage=-1;
     let abortController:AbortController|undefined;
@@ -42,7 +43,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
     }
 
     const isCurrentChatGenerating = () => {
-        const currentChar = characterStore.characters[$selectedCharID]
+        const currentChar = charactersState.list[$selectedCharID]
         const currentChat = currentChar?.chats?.[currentChar.chatPage]
         return Boolean(currentChat?.id && $activeGenerationChatIds.has(currentChat.id))
     }
@@ -52,7 +53,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
             if(progressChatPage > 0 && progressChatPage != chatPage){
                 cancelSuggestionRequest()
             }
-            let currentChar = characterStore.characters[$selectedCharID];
+            let currentChar = charactersState.list[$selectedCharID];
             suggestMessages = currentChar?.chats[currentChar.chatPage].suggestMessages
         }
     }
@@ -63,7 +64,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
         }
 
         const requestCharId = $selectedCharID
-        const currentChar:character|groupChat = characterStore.characters[requestCharId];
+        const currentChar:character|groupChat = charactersState.list[requestCharId];
         if(!currentChar){
             return
         }
@@ -82,7 +83,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
         let lastMessages:Message[] = messages.slice(Math.max(messages.length - 10, 0));
         if(lastMessages.length === 0)
             return
-        const prompt = presetStore.state.autoSuggestPrompt && presetStore.state.autoSuggestPrompt.length > 0 ? presetStore.state.autoSuggestPrompt : defaultAutoSuggestPrompt
+        const prompt = activePreset.autoSuggestPrompt && activePreset.autoSuggestPrompt.length > 0 ? activePreset.autoSuggestPrompt : defaultAutoSuggestPrompt
         let promptbody:OpenAIChat[] = [
             {
                 role:'system',
@@ -94,11 +95,11 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
             }
         ]
 
-        if(presetStore.state.subModel === "textgen_webui" || presetStore.state.subModel === 'mancer' || presetStore.state.subModel.startsWith('local_')){
+        if(activePreset.subModel === "textgen_webui" || activePreset.subModel === 'mancer' || activePreset.subModel.startsWith('local_')){
             promptbody = [
                 {
                     role: 'system',
-                    content: replacePlaceholders(presetStore.state.autoSuggestPrompt, currentChar.name, requestTarget)
+                    content: replacePlaceholders(activePreset.autoSuggestPrompt, currentChar.name, requestTarget)
                 },
                 ...lastMessages.map(({ role, data }) => ({
                     role: role === "user" ? "user" as const : "assistant" as const,
@@ -120,8 +121,8 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
             currentChar : currentChar as character,
             triggerTarget: requestTarget,
         }, 'submodel', requestController?.signal ?? null).then(rq2=>{
-            const stillCurrentRequest = suggestionRequestId === requestId && $selectedCharID === requestCharId && characterStore.characters[requestCharId]?.chatPage === requestChatPage
-            const currentTargetChat = characterStore.characters[requestCharId]?.chats[requestChatPage]
+            const stillCurrentRequest = suggestionRequestId === requestId && $selectedCharID === requestCharId && charactersState.list[requestCharId]?.chatPage === requestChatPage
+            const currentTargetChat = charactersState.list[requestCharId]?.chats[requestChatPage]
             if(rq2.type !== 'fail' && rq2.type !== 'streaming' && rq2.type !== 'multiline' && progress && stillCurrentRequest && currentTargetChat){
                 var suggestMessagesNew = rq2.result.split('\n').filter(msg => msg.startsWith('-')).map(msg => msg.replace('-','').trim())
                 currentTargetChat.suggestMessages = suggestMessagesNew
@@ -140,7 +141,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
     }
 
     const unsub = activeGenerationChatIds.subscribe(async (activeChatIds) => {
-        const currentChar = characterStore.characters[$selectedCharID]
+        const currentChar = charactersState.list[$selectedCharID]
         const currentChat = currentChar?.chats?.[currentChar.chatPage]
         if(currentChat?.id && activeChatIds.has(currentChat.id)) {
             cancelSuggestionRequest()
@@ -169,7 +170,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
     $effect.pre(() => {
         $selectedCharID
         //FIXME add selectedChatPage for optimize render
-        chatPage = characterStore.characters[$selectedCharID].chatPage
+        chatPage = charactersState.list[$selectedCharID].chatPage
         updateSuggestions()
     });
     $effect.pre(() => {translateSuggest(toggleTranslate, suggestMessages)});
@@ -182,7 +183,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
             <div>{language.creatingSuggestions}</div>
         </div>
     {:else if !isCurrentChatGenerating()}
-        {#if settingsStore.state.translator !== ''}
+        {#if appSettings.translator !== ''}
             <div class="flex mr-2 mb-2">
                 <button class={"bg-textcolor2 hover:bg-darkbutton font-bold py-2 px-4 rounded-sm " + (toggleTranslate ? 'text-green-500' : 'text-textcolor')}
                     onclick={() => {
@@ -217,7 +218,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
                     messageInput(suggest)
                     send()
                 }}>
-                {#await ParseMarkdown((settingsStore.state.translator !== '' && toggleTranslate && suggestMessagesTranslated && suggestMessagesTranslated.length > 0) ? suggestMessagesTranslated[i]??suggest : suggest) then md}
+                {#await ParseMarkdown((appSettings.translator !== '' && toggleTranslate && suggestMessagesTranslated && suggestMessagesTranslated.length > 0) ? suggestMessagesTranslated[i]??suggest : suggest) then md}
                     {@html md}
                 {/await}
                 </button>

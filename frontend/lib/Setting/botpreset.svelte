@@ -2,7 +2,7 @@
     import { alertCardExport, alertConfirm, alertError } from "../../ts/alert";
     import { language } from "../../lang";
     import { changeToPreset, copyPreset, downloadPreset, importPreset } from "../../ts/storage/presets/presetService";
-    import { settingsStore } from 'src/ts/stores/domain/settingsStore.svelte';
+    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
     import { CopyIcon, Share2Icon, PencilIcon, HardDriveUploadIcon, PlusIcon, TrashIcon, XIcon, GitCompare } from "@lucide/svelte";
     import TextInput from "../UI/GUI/TextInput.svelte";
     import { prebuiltPresets } from "src/ts/process/templates/templates";
@@ -10,7 +10,13 @@
     import PromptDiffModal from "../Others/PromptDiffModal.svelte";
     import { RISU_PRESET_DRAG_TYPE } from "src/ts/dragTypes";
     import { safeStructuredClone } from "src/ts/polyfill";
-    import { presetStore } from 'src/ts/stores/domain/presetStore.svelte';
+    import {
+        deletePresetFromStorage,
+        loadPresetById,
+        presetMeta,
+        reorderPresetsInStorage,
+        savePresetToStorage,
+    } from 'src/ts/storage/sql/presetStorage.svelte';
 
     let editMode = $state(false)
     let isDragging = $state(false)
@@ -29,16 +35,16 @@
 
     async function movePreset(fromIndex: number, toIndex: number) {
         if (fromIndex === toIndex) return;
-        if (fromIndex < 0 || toIndex < 0 || fromIndex >= presetStore.summaries.length || toIndex > presetStore.summaries.length) return;
+        if (fromIndex < 0 || toIndex < 0 || fromIndex >= presetMeta.summaries.length || toIndex > presetMeta.summaries.length) return;
 
-        let botPresets = [...presetStore.summaries];
+        let botPresets = [...presetMeta.summaries];
         const movedItem = botPresets.splice(fromIndex, 1)[0];
         if (!movedItem) return;
 
         const adjustedToIndex = fromIndex < toIndex ? toIndex - 1 : toIndex;
         botPresets.splice(adjustedToIndex, 0, movedItem);
 
-        await presetStore.reorder(botPresets.map((preset) => preset.id));
+        await reorderPresetsInStorage(botPresets.map((preset) => preset.id));
     }
 
     function isPresetDrag(e: DragEvent) {
@@ -63,7 +69,7 @@
 
 
     async function handleDiffMode(id: number) {
-        await presetStore.load(presetStore.summaries[id].id)
+        await loadPresetById(presetMeta.summaries[id].id)
         if (selectedDiffPreset === id) {
             selectedDiffPreset = null
             firstPresetId = null
@@ -80,7 +86,7 @@
         }
 
         secondPresetId = id
-        await presetStore.load(presetStore.summaries[firstPresetId].id)
+        await loadPresetById(presetMeta.summaries[firstPresetId].id)
         selectedDiffPreset = null
         showDiffModal = true
     }
@@ -104,7 +110,7 @@
                 </button>
             </div>
         </div>
-        {#each presetStore.summaries as preset, i}
+        {#each presetMeta.summaries as preset, i}
             <div class="w-full transition-all duration-200"
                 class:h-0.5={!isDragging || dragOverIndex !== i}
                 class:h-1={isDragging && dragOverIndex === i}
@@ -137,7 +143,7 @@
                 }
             }} 
             class="flex items-center text-textcolor border-t-1 border-solid border-0 border-darkborderc p-2 cursor-pointer" 
-            class:bg-selected={preset.id === presetStore.activeId}
+            class:bg-selected={preset.id === presetMeta.activeId}
             class:draggable-preset={!editMode}
             draggable={!editMode ? "true" : "false"}
             ondragstart={(e) => {
@@ -185,7 +191,7 @@
             }}>
                 {#if editMode}
                     <TextInput bind:value={preset.name} placeholder="string" padding={false} onchange={async () => {
-                        const full = await presetStore.load(preset.id); full.name = preset.name; await presetStore.savePreset(full)
+                        const full = await loadPresetById(preset.id); full.name = preset.name; await savePresetToStorage(full)
                     }}/>
                 {:else}
                     {#if i < 9}
@@ -198,7 +204,7 @@
                     <span>{preset.name}</span>
                 {/if}
                 <div class="grow flex justify-end">
-                    {#if settingsStore.state.showPromptComparison}
+                    {#if appSettings.showPromptComparison}
                         <div class="{selectedDiffPreset === i ? 'text-green-500' : 'text-textcolor2 hover:text-green-500'} cursor-pointer mr-2" role="button" tabindex="0" onclick={(e) => {
                             e.stopPropagation()
                             handleDiffMode(i)
@@ -240,13 +246,13 @@
                     </div>
                     <div class="text-textcolor2 hover:text-green-500 cursor-pointer" role="button" tabindex="0" onclick={async (e) => {
                         e.stopPropagation()
-                        if(presetStore.summaries.length === 1){
+                        if(presetMeta.summaries.length === 1){
                             alertError(language.errors.onlyOneChat)
                             return
                         }
                         const d = await alertConfirm(`${language.removeConfirm}${preset.name}`)
                         if(d){
-                            await presetStore.delete(preset.id)
+                            await deletePresetFromStorage(preset.id)
                         }
                     }} onkeydown={(e) => {
                         if(e.key === 'Enter' && e.currentTarget instanceof HTMLElement){
@@ -260,10 +266,10 @@
         {/each}
 
         <div class="w-full transition-all duration-200"
-            class:h-0.5={!isDragging || dragOverIndex !== presetStore.summaries.length}
-            class:h-1={isDragging && dragOverIndex === presetStore.summaries.length}
-            class:bg-blue-500={isDragging && dragOverIndex === presetStore.summaries.length}
-            class:shadow-lg={isDragging && dragOverIndex === presetStore.summaries.length}
+            class:h-0.5={!isDragging || dragOverIndex !== presetMeta.summaries.length}
+            class:h-1={isDragging && dragOverIndex === presetMeta.summaries.length}
+            class:bg-blue-500={isDragging && dragOverIndex === presetMeta.summaries.length}
+            class:shadow-lg={isDragging && dragOverIndex === presetMeta.summaries.length}
             class:hover:bg-gray-600={!isDragging}
             role="listitem"
             ondragover={(e) => {
@@ -273,13 +279,13 @@
                 e.preventDefault()
                 e.stopPropagation()
                 e.dataTransfer.dropEffect = 'move'
-                dragOverIndex = presetStore.summaries.length
+                dragOverIndex = presetMeta.summaries.length
             }}
             ondragleave={(e) => {
                 dragOverIndex = -1
             }}
             ondrop={(e) => {
-                handlePresetDrop(presetStore.summaries.length, e)
+                handlePresetDrop(presetMeta.summaries.length, e)
                 dragOverIndex = -1
             }}>
         </div>
@@ -288,7 +294,7 @@
             <button class="text-textcolor2 hover:text-green-500 cursor-pointer mr-1" onclick={async () => {
                 let newPreset = safeStructuredClone(prebuiltPresets.OAI2)
                 newPreset.name = `New Preset`
-                await presetStore.savePreset(newPreset, presetStore.summaries.length)
+                await savePresetToStorage(newPreset, presetMeta.summaries.length)
             }}>
                 <PlusIcon/>
             </button>

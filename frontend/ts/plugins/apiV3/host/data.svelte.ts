@@ -7,12 +7,27 @@ import {
 } from "./databaseTypes";
 import { get } from "svelte/store";
 import { v4 } from "uuid";
-import { characterStore } from "src/ts/stores/domain/characterStore.svelte";
-import { pluginStore } from "src/ts/stores/domain/pluginStore.svelte";
-import { moduleStore } from "src/ts/stores/domain/moduleStore.svelte";
-import { personaStore } from "src/ts/stores/domain/personaStore.svelte";
-import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
-import { presetStore } from "src/ts/stores/domain/presetStore.svelte";
+import {
+  charactersState,
+  loadCharacterSnapshot,
+  loadChatSnapshot,
+  saveAllCharacterSnapshots,
+  saveCharacterSnapshot,
+  saveChatSnapshot,
+} from "src/ts/storage/sql/characterStorage.svelte";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+import {
+  moduleState,
+  setEnabledModules,
+  upsertModules,
+} from "src/ts/storage/sql/moduleStorage.svelte";
+import { activePersonaState } from "src/ts/storage/sql/activePersona.svelte";
+import { changeUserPersona } from "src/ts/persona";
+import { appSettings, clearPluginCustomStorage, getPluginCustomStorageKeys, hasPluginCustomStorageKey, loadPluginCustomStorageKey, removePluginCustomStorageKey, setPluginCustomStorageKey, setSetting } from "src/ts/storage/sql/settingsStorage.svelte";
+import {
+  activePreset,
+  setActivePresetSetting,
+} from "src/ts/storage/sql/presetStorage.svelte";
 import { selectedCharID } from "src/ts/stores.svelte";
 import type { RisuPlugin } from "@risuai/protocol/domain/legacy/plugin.ts";
 import type { Chat } from "@risuai/protocol/domain/legacy/chat.ts";
@@ -48,16 +63,16 @@ type SnapshotTarget = number | string;
 export async function loadPluginCharacter(
   target: SnapshotTarget,
 ): Promise<LegacyCharacter | null> {
-  const value = await characterStore.snapshot.load(target);
+  const value = await loadCharacterSnapshot(target);
   return value ? toLegacyCharacterSnapshot(value) : null;
 }
 export async function savePluginCharacter(
   target: SnapshotTarget,
   value: LegacyCharacter,
 ): Promise<void> {
-  const current = await characterStore.snapshot.load(target);
+  const current = await loadCharacterSnapshot(target);
   if (!current) return;
-  await characterStore.snapshot.save(
+  await saveCharacterSnapshot(
     current.chaId,
     fromLegacyCharacter(value, current),
   );
@@ -66,7 +81,7 @@ export async function loadPluginChat(
   character: SnapshotTarget,
   chat: SnapshotTarget,
 ): Promise<Chat | null> {
-  const value = await characterStore.snapshot.chat.load(character, chat);
+  const value = await loadChatSnapshot(character, chat);
   return value ? toLegacyChatSnapshot(value) : null;
 }
 export async function savePluginChat(
@@ -77,18 +92,18 @@ export async function savePluginChat(
   const characterId =
     typeof character === "string"
       ? character
-      : characterStore.characters[character]?.chaId;
+      : charactersState.list[character]?.chaId;
   if (!characterId) return;
-  const current = await characterStore.snapshot.chat.load(characterId, chat);
+  const current = await loadChatSnapshot(characterId, chat);
   if (!current) return;
-  await characterStore.snapshot.chat.save(
+  await saveChatSnapshot(
     characterId,
     current.id!,
     fromLegacyChat(value, current),
   );
 }
 export async function loadPluginCharacters(): Promise<LegacyCharacter[]> {
-  const ids = characterStore.characters.map((character) => character.chaId);
+  const ids = charactersState.list.map((character) => character.chaId);
   const result: LegacyCharacter[] = [];
   for (const id of ids) {
     const value = await loadPluginCharacter(id);
@@ -101,27 +116,34 @@ export async function savePluginCharacters(
 ): Promise<void> {
   const result: CharacterSnapshot[] = [];
   for (const value of values) {
-    const current = await characterStore.snapshot.load(value.chaId);
+    const current = await loadCharacterSnapshot(value.chaId);
     result.push(fromLegacyCharacter(value, current ?? undefined));
   }
-  await characterStore.snapshot.saveAll(result);
+  await saveAllCharacterSnapshots(result);
 }
 export async function loadPluginRecords(): Promise<RisuPlugin[]> {
+  const storage = await getSqlStorage();
+  const plugins = await storage.plugin.loadAll();
   const result: RisuPlugin[] = [];
-  for (const plugin of pluginStore.plugins) {
-    const { script } = await pluginStore.loadScript(plugin.id);
-    result.push(toLegacyPlugin($state.snapshot(plugin), script));
+  for (const plugin of plugins) {
+    const loaded = await storage.plugin.script.load(plugin.id);
+    result.push(toLegacyPlugin(plugin, loaded?.script ?? ""));
   }
   return result;
 }
 export async function replacePluginRecords(
   values: RisuPlugin[],
 ): Promise<void> {
+  const storage = await getSqlStorage();
+  const existing = await storage.plugin.loadAll();
+  const existingByName = new Map(existing.map((p) => [p.name, p]));
   const metadata: PluginMetadata[] = [];
   const scripts: PluginScript[] = [];
+  const nextIds = new Set<string>();
   for (const [position, value] of values.entries()) {
-    const current = pluginStore.getByName(value.name);
+    const current = existingByName.get(value.name);
     const id = current?.id ?? v4();
+    nextIds.add(id);
     metadata.push({
       id,
       position,
@@ -135,18 +157,28 @@ export async function replacePluginRecords(
       versionOfPlugin: value.versionOfPlugin,
       updateURL: value.updateURL,
       enabled: current?.enabled ?? value.enabled,
-      allowedIPC: $state.snapshot(current?.allowedIPC ?? value.allowedIPC),
+      allowedIPC: structuredClone(current?.allowedIPC ?? value.allowedIPC),
     });
     scripts.push({ pluginId: id, script: value.script });
   }
-  await pluginStore.replaceAll(metadata, scripts);
+  const removedIds = existing
+    .filter((p) => !nextIds.has(p.id))
+    .map((p) => p.id);
+  if (removedIds.length > 0) {
+    await storage.plugin.deleteMany(removedIds);
+  }
+  if (metadata.length > 0) {
+    await storage.plugin.upsertMany(metadata);
+    await storage.plugin.script.upsertMany(scripts);
+    await storage.plugin.reorder(metadata.map((m) => m.id));
+  }
 }
 
 export function getCurrentCharacterIndex(): number {
   return get(selectedCharID);
 }
 export function getCurrentChatIndex(): number {
-  return characterStore.characters[getCurrentCharacterIndex()]?.chatPage ?? 0;
+  return charactersState.list[getCurrentCharacterIndex()]?.chatPage ?? 0;
 }
 export async function getPluginCharacter(): Promise<
   LegacyCharacter | undefined
@@ -156,27 +188,34 @@ export async function getPluginCharacter(): Promise<
 export function setPluginCharacter(value: LegacyCharacter): Promise<void> {
   return savePluginCharacter(getCurrentCharacterIndex(), value);
 }
-export function loadPluginScript(id: string): Promise<PluginScript> {
-  return pluginStore.loadScript(id);
+export async function loadPluginScript(id: string): Promise<PluginScript> {
+  const storage = await getSqlStorage();
+  const loaded = await storage.plugin.script.load(id);
+  if (!loaded) {
+    throw new Error(`Plugin script not found: ${id}`);
+  }
+  return loaded;
 }
 export function getPluginArgument(
   name: string,
   key: string,
 ): string | number | undefined {
-  return (
-    getRuntimePlugin(name)?.realArg[key] ??
-    pluginStore.getByName(name)?.realArg[key]
-  );
+  return getRuntimePlugin(name)?.realArg[key];
 }
 export function setPluginArgument(
   name: string,
   key: string,
   value: string | number,
 ): void {
-  const stored = pluginStore.getByName(name);
-  if (stored) stored.realArg[key] = value;
   const runtime = getRuntimePlugin(name);
   if (runtime) runtime.realArg[key] = value;
+  void getSqlStorage().then(async (storage) => {
+    const plugins = await storage.plugin.loadAll();
+    const stored = plugins.find((p) => p.name === name);
+    if (!stored) return;
+    stored.realArg[key] = value;
+    await storage.plugin.upsert(stored);
+  });
 }
 
 function readDatabaseKey(
@@ -184,53 +223,53 @@ function readDatabaseKey(
 ): PluginDatabaseFields[PluginDatabaseKey] | undefined {
   switch (key) {
     case "modules":
-      return moduleStore.modules.map((module) =>
+      return moduleState.list.map((module) =>
         toLegacyModule($state.snapshot(module)),
       );
     case "enabledModules":
-      return $state.snapshot(moduleStore.enabledModules);
+      return $state.snapshot(moduleState.enabledModules);
     case "personas":
-      return personaStore.personas.map((persona) =>
-        toLegacyPersona($state.snapshot(persona)),
-      );
+      return activePersonaState.active
+        ? [toLegacyPersona($state.snapshot(activePersonaState.active))]
+        : [];
     case "selectedPersona":
-      return personaStore.activeIndex;
+      return activePersonaState.active?.position ?? 0;
     case "moduleIntergration":
-      return $state.snapshot(presetStore.state.moduleIntergration);
+      return $state.snapshot(activePreset.moduleIntergration);
     case "temperature":
-      return $state.snapshot(presetStore.state.temperature);
+      return $state.snapshot(activePreset.temperature);
     case "maxContext":
-      return $state.snapshot(presetStore.state.maxContext);
+      return $state.snapshot(activePreset.maxContext);
     case "maxResponse":
-      return $state.snapshot(presetStore.state.maxResponse);
+      return $state.snapshot(activePreset.maxResponse);
     case "frequencyPenalty":
-      return $state.snapshot(presetStore.state.frequencyPenalty);
+      return $state.snapshot(activePreset.frequencyPenalty);
     case "PresensePenalty":
-      return $state.snapshot(presetStore.state.PresensePenalty);
+      return $state.snapshot(activePreset.PresensePenalty);
     case "seperateModelsForAxModels":
-      return $state.snapshot(presetStore.state.seperateModelsForAxModels);
+      return $state.snapshot(activePreset.seperateModelsForAxModels);
     case "seperateModels":
-      return $state.snapshot(presetStore.state.seperateModels);
+      return $state.snapshot(activePreset.seperateModels);
     case "pluginV2":
-      return $state.snapshot(settingsStore.state.pluginV2);
+      return $state.snapshot(appSettings.pluginV2);
     case "pluginCustomStorage":
-      return $state.snapshot(settingsStore.state.pluginCustomStorage);
+      return $state.snapshot(appSettings.pluginCustomStorage);
     case "askRemoval":
-      return $state.snapshot(settingsStore.state.askRemoval);
+      return $state.snapshot(appSettings.askRemoval);
     case "theme":
-      return $state.snapshot(settingsStore.state.theme);
+      return $state.snapshot(appSettings.theme);
     case "textTheme":
-      return $state.snapshot(settingsStore.state.textTheme);
+      return $state.snapshot(appSettings.textTheme);
     case "lineHeight":
-      return $state.snapshot(settingsStore.state.lineHeight);
+      return $state.snapshot(appSettings.lineHeight);
     case "customCSS":
-      return $state.snapshot(settingsStore.state.customCSS);
+      return $state.snapshot(appSettings.customCSS);
     case "guiHTML":
-      return $state.snapshot(settingsStore.state.guiHTML);
+      return $state.snapshot(appSettings.guiHTML);
     case "colorSchemeName":
-      return $state.snapshot(settingsStore.state.colorSchemeName);
+      return $state.snapshot(appSettings.colorSchemeName);
     case "characterOrder":
-      return $state.snapshot(settingsStore.state.characterOrder);
+      return $state.snapshot(appSettings.characterOrder);
     case "characters":
     case "plugins":
       throw new Error(`Database key requires asynchronous loading: ${key}`);
@@ -283,12 +322,12 @@ export async function setPluginDatabase(
       case "modules": {
         const modules = value.modules;
         requireArray(modules, key);
-        moduleStore.upsertModules(
+        await upsertModules(
           modules.map((module) =>
             fromLegacyModule(
               module,
               $state.snapshot(
-                moduleStore.modules.find((current) => current.id === module.id),
+                moduleState.list.find((current) => current.id === module.id),
               ),
             ),
           ),
@@ -301,7 +340,7 @@ export async function setPluginDatabase(
         if (!modules.every((id) => typeof id === "string")) {
           throw new TypeError("Module IDs must be strings");
         }
-        moduleStore.enabledModules = [...modules];
+        await setEnabledModules([...modules]);
         break;
       }
       case "plugins": {
@@ -315,110 +354,145 @@ export async function setPluginDatabase(
       case "personas": {
         const personas = value.personas;
         requireArray(personas, key);
-        personaStore.replace(
-          personas.map((persona) =>
-            fromLegacyPersona(
-              persona,
-              $state.snapshot(
-                personaStore.personas.find(
-                  (current) => current.id === persona.id,
-                ),
-              ),
-            ),
-          ),
+        const storage = await getSqlStorage();
+        const existing = await storage.persona.list(
+          { offset: 0, limit: 1000 },
+          "name",
+          "icon",
+          "personaPrompt",
+          "note",
+          "largePortrait",
+          "embeddedModule",
         );
+        const existingById = new Map(existing.map((p) => [p.id, p]));
+        const keptIds = new Set<string>();
+        for (let idx = 0; idx < personas.length; idx++) {
+          const legacy = personas[idx];
+          const current = legacy.id ? existingById.get(legacy.id) : undefined;
+          const converted = fromLegacyPersona(legacy, current);
+          if (current) {
+            keptIds.add(current.id);
+            await storage.persona.update(current.id, {
+              name: converted.name,
+              icon: converted.icon,
+              personaPrompt: converted.personaPrompt,
+              note: converted.note,
+              largePortrait: converted.largePortrait,
+              embeddedModule: converted.embeddedModule,
+            });
+            if (current.position !== idx) {
+              await storage.persona.move(current.id, idx);
+            }
+          } else {
+            const created = await storage.persona.create(converted.name);
+            keptIds.add(created.id);
+            await created.update({
+              icon: converted.icon,
+              personaPrompt: converted.personaPrompt,
+              note: converted.note,
+              largePortrait: converted.largePortrait,
+              embeddedModule: converted.embeddedModule,
+            });
+            await storage.persona.move(created.id, idx);
+          }
+        }
+        for (const item of existing) {
+          if (!keptIds.has(item.id)) {
+            await storage.persona.delete(item.id);
+          }
+        }
         break;
       }
       case "selectedPersona":
         if (typeof value.selectedPersona !== "number") {
           throw new TypeError("Persona index must be a number");
         }
-        personaStore.select(value.selectedPersona, "plugin API");
+        await changeUserPersona(value.selectedPersona);
         break;
       case "moduleIntergration":
-        presetStore.set("moduleIntergration", value.moduleIntergration);
+        setActivePresetSetting("moduleIntergration", value.moduleIntergration);
         break;
       case "temperature":
-        presetStore.set("temperature", value.temperature);
+        setActivePresetSetting("temperature", value.temperature);
         break;
       case "maxContext":
-        presetStore.set("maxContext", value.maxContext);
+        setActivePresetSetting("maxContext", value.maxContext);
         break;
       case "maxResponse":
-        presetStore.set("maxResponse", value.maxResponse);
+        setActivePresetSetting("maxResponse", value.maxResponse);
         break;
       case "frequencyPenalty":
-        presetStore.set("frequencyPenalty", value.frequencyPenalty);
+        setActivePresetSetting("frequencyPenalty", value.frequencyPenalty);
         break;
       case "PresensePenalty":
-        presetStore.set("PresensePenalty", value.PresensePenalty);
+        setActivePresetSetting("PresensePenalty", value.PresensePenalty);
         break;
       case "seperateModelsForAxModels":
-        presetStore.set(
+        setActivePresetSetting(
           "seperateModelsForAxModels",
           value.seperateModelsForAxModels,
         );
         break;
       case "seperateModels":
-        presetStore.set("seperateModels", value.seperateModels);
+        setActivePresetSetting("seperateModels", value.seperateModels);
         break;
       case "pluginV2":
-        settingsStore.set("pluginV2", value.pluginV2);
+        setSetting("pluginV2", value.pluginV2);
         break;
       case "pluginCustomStorage":
-        settingsStore.set("pluginCustomStorage", value.pluginCustomStorage);
+        setSetting("pluginCustomStorage", value.pluginCustomStorage);
         break;
       case "askRemoval":
-        settingsStore.set("askRemoval", value.askRemoval);
+        setSetting("askRemoval", value.askRemoval);
         break;
       case "theme":
-        settingsStore.set("theme", value.theme);
+        setSetting("theme", value.theme);
         break;
       case "textTheme":
-        settingsStore.set("textTheme", value.textTheme);
+        setSetting("textTheme", value.textTheme);
         break;
       case "lineHeight":
-        settingsStore.set("lineHeight", value.lineHeight);
+        setSetting("lineHeight", value.lineHeight);
         break;
       case "customCSS":
-        settingsStore.set("customCSS", value.customCSS);
+        setSetting("customCSS", value.customCSS);
         break;
       case "guiHTML":
-        settingsStore.set("guiHTML", value.guiHTML);
+        setSetting("guiHTML", value.guiHTML);
         break;
       case "colorSchemeName":
-        settingsStore.set("colorSchemeName", value.colorSchemeName);
+        setSetting("colorSchemeName", value.colorSchemeName);
         break;
       case "characterOrder":
-        settingsStore.set("characterOrder", value.characterOrder);
+        setSetting("characterOrder", value.characterOrder);
         break;
       default:
-        settingsStore.setPluginCustomStorageKey(key, value[key]);
+        setPluginCustomStorageKey(key, value[key]);
     }
   }
 }
 export const pluginStorage = {
   getItem: async (key: string): Promise<PluginStorageValue> => {
-    const value = await settingsStore.loadPluginCustomStorageKey(key);
+    const value = await loadPluginCustomStorageKey(key);
     return value === undefined ? null : $state.snapshot(value);
   },
   setItem: (key: string, value: PluginStorageValue) =>
-    settingsStore.setPluginCustomStorageKey(key, value),
-  removeItem: (key: string) => settingsStore.removePluginCustomStorageKey(key),
-  clear: () => settingsStore.clearPluginCustomStorage(),
+    setPluginCustomStorageKey(key, value),
+  removeItem: (key: string) => removePluginCustomStorageKey(key),
+  clear: () => clearPluginCustomStorage(),
   key: (index: number) =>
-    settingsStore.getPluginCustomStorageKeys()[index] ?? null,
-  keys: () => settingsStore.getPluginCustomStorageKeys(),
-  length: () => settingsStore.getPluginCustomStorageKeys().length,
+    getPluginCustomStorageKeys()[index] ?? null,
+  keys: () => getPluginCustomStorageKeys(),
+  length: () => getPluginCustomStorageKeys().length,
 };
 
 export function getPluginDatabaseView(): PluginDatabase {
   const read = (key: string): PluginStorageValue =>
     isPluginDatabaseKey(key)
       ? readDatabaseKey(key)
-      : $state.snapshot(settingsStore.state.pluginCustomStorage?.[key]);
+      : $state.snapshot(appSettings.pluginCustomStorage?.[key]);
   const has = (key: string): boolean =>
-    isPluginDatabaseKey(key) || settingsStore.hasPluginCustomStorageKey(key);
+    isPluginDatabaseKey(key) || hasPluginCustomStorageKey(key);
   return new Proxy<PluginDatabase>(
     {},
     {
@@ -433,7 +507,7 @@ export function getPluginDatabaseView(): PluginDatabase {
       ownKeys: () => [
         ...new Set([
           ...allowedDbKeys,
-          ...settingsStore.getPluginCustomStorageKeys(),
+          ...getPluginCustomStorageKeys(),
         ]),
       ],
       has: (_target, key) => typeof key === "string" && has(key),
@@ -450,7 +524,7 @@ export function getPluginDatabaseView(): PluginDatabase {
         if (typeof key !== "string" || isPluginDatabaseKey(key)) {
           return false;
         }
-        settingsStore.removePluginCustomStorageKey(key);
+        removePluginCustomStorageKey(key);
         return true;
       },
     },

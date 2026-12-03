@@ -4,8 +4,8 @@ import {
   getPreparedNativeThumbnailSrc,
   prepareNativeThumbnails,
 } from "../globalApi.svelte";
-import { characterStore } from "../stores/domain/characterStore.svelte";
-import { settingsStore } from "../stores/domain/settingsStore.svelte";
+import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 
 const startupThumbnailWarmers: HTMLImageElement[] = [];
 
@@ -28,11 +28,11 @@ export async function prepareAndroidCharacterThumbnails() {
   };
 
   const imageByCharacterId = new Map(
-    (characterStore.characters ?? []).map(
+    (charactersState.list ?? []).map(
       (character) => [character?.chaId, character?.image] as const,
     ),
   );
-  for (const item of settingsStore.state.characterOrder ?? []) {
+  for (const item of appSettings.characterOrder ?? []) {
     if (typeof item === "string") addImage(imageByCharacterId.get(item));
     else if (item && typeof item === "object") {
       addImage((item as any).imgFile);
@@ -42,7 +42,7 @@ export async function prepareAndroidCharacterThumbnails() {
     }
   }
 
-  for (const character of characterStore.characters ?? []) {
+  for (const character of charactersState.list ?? []) {
     addImage(character?.image);
   }
 

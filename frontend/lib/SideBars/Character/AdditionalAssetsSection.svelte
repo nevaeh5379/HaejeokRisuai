@@ -20,7 +20,8 @@
         EyeIcon
     } from "@lucide/svelte";
     import { selectedCharID, assetManagerModalStore } from "src/ts/stores.svelte";
-    import { characterStore, settingsStore } from "src/ts/stores/domain";
+    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
     import { language } from "src/lang";
     import { getFileSrc } from "src/ts/globalApi.svelte";
@@ -50,7 +51,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
     const PAGE_SIZE = 24;
 
     let currentChar = $derived(
-        characterStore.characters[$selectedCharID] as character | undefined
+        charactersState.list[$selectedCharID] as character | undefined
     );
 
     let rawAssets = $derived(currentChar?.additionalAssets ?? []);
@@ -563,7 +564,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
         {/if}
 
         <!-- Optional Beta Prompt Asset Command Settings -->
-        {#if settingsStore.state.newImageHandlingBeta}
+        {#if appSettings.newImageHandlingBeta}
             <div class="flex flex-col gap-2 pt-2 border-t border-darkborderc/50 mt-1">
                 <CheckInput
                     bind:check={currentChar.prebuiltAssetCommand}

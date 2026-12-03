@@ -11,13 +11,21 @@ import { installStartupData } from "../storage/database/databaseLifecycle";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 import { NodeSqlStorage } from "../storage/sql/postgres/nodeSqlStorage";
 import { getNodeServerProxyAuth } from "../storage/files/nodeStorage";
-import { characterStore } from "../stores/domain/characterStore.svelte";
-import { settingsStore } from "../stores/domain/settingsStore.svelte";
-import { deferredSettingsLoader } from "../stores/domain/deferredSettingsLoader";
-import { moduleStore } from "../stores/domain/moduleStore.svelte";
-import { personaStore } from "../stores/domain/personaStore.svelte";
-import { pluginStore } from "../stores/domain/pluginStore.svelte";
-import { presetStore } from "../stores/domain/presetStore.svelte";
+import { charactersState, ensureCharacterDetailsLoaded, flushPendingCharacterWrites, getCurrentCharacter, getCurrentChat, hasPendingCharacterWrites, refreshChatFromStorage, refreshRemoteCharactersFromStorage } from "src/ts/storage/sql/characterStorage.svelte";
+import {
+  appSettings,
+  applyRemotePluginCustomStorageClear,
+  applyRemotePluginCustomStorageDelete,
+  applyRemotePluginCustomStorageKey,
+  applyRemoteSettingKey,
+  ensureDeferredSettingLoaded,
+  isDeferredSettingLoaded,
+  refreshLoadedDeferredSettings,
+} from "../storage/sql/settingsStorage.svelte";
+import { refreshModulesFromStorage } from "../storage/sql/moduleStorage.svelte";
+import { refreshPresetsFromStorage } from "../storage/sql/presetStorage.svelte";
+import { notifyStorageChanged } from "../storage/sql/storageEvents.svelte";
+import { refreshActivePersona } from "../storage/sql/activePersona.svelte";
 import {
   PRESET_STORE_SETTING_KEYS,
   SETTINGS_STORE_EXCLUDED_KEYS,
@@ -78,7 +86,7 @@ const EXCLUDED_SETTINGS_KEYS = new Set<string>(SETTINGS_STORE_EXCLUDED_KEYS);
 
 function pruneInvalidChatTabs(): void {
   const validTargets = new Set<string>();
-  for (const character of characterStore.characters) {
+  for (const character of charactersState.list) {
     if (!character.chaId) continue;
     for (const chat of character.chats ?? []) {
       if (chat?.id) validTargets.add(`${character.chaId}\0${chat.id}`);
@@ -90,36 +98,36 @@ function pruneInvalidChatTabs(): void {
 }
 
 async function applyFullResync(storage: NodeSqlStorage): Promise<void> {
-  const selectedCharacterId = characterStore.currentCharacter?.chaId;
+  const selectedCharacterId = getCurrentCharacter()?.chaId;
   const startup = await loadInitialData(storage);
   if (!startup.initialized) {
     throw new Error("Cannot resync from an empty remote database");
   }
 
   const loadedDeferredKeys = (startup.deferredSettingKeys ?? []).filter((key) =>
-    deferredSettingsLoader.isLoaded(key),
+    isDeferredSettingLoaded(key),
   );
 
   await installStartupData(startup, storage);
   pruneInvalidChatTabs();
   await initPresetDomain(storage);
-  await changeLanguage(settingsStore.state.language);
+  await changeLanguage(appSettings.language);
   await initRuntimeSettings(storage);
   for (const key of loadedDeferredKeys) {
-    await deferredSettingsLoader.ensureKey(key);
+    await ensureDeferredSettingLoaded(key);
   }
 
   applyStartupAppearance();
 
   const { selectedCharID } = await import("../stores.svelte");
   const selectedIndex = selectedCharacterId
-    ? characterStore.characters.findIndex(
+    ? charactersState.list.findIndex(
         (character) => character.chaId === selectedCharacterId,
       )
     : -1;
   selectedCharID.set(selectedIndex);
   if (selectedIndex >= 0 && selectedCharacterId) {
-    await characterStore.ensureCharacterDetails(selectedCharacterId);
+    await ensureCharacterDetailsLoaded(selectedCharacterId);
   }
 }
 
@@ -197,14 +205,14 @@ async function applyDatabaseChange(
       !EXCLUDED_SETTINGS_KEYS.has(key) &&
       !PRESET_ROOT_KEYS.has(key) &&
       getSqlDeferredDomain(key) === null &&
-      deferredSettingsLoader.isLoaded(key),
+      isDeferredSettingLoaded(key),
   );
   const regularDeleteKeys = rootDeleteKeys.filter(
     (key) =>
       !EXCLUDED_SETTINGS_KEYS.has(key) &&
       !PRESET_ROOT_KEYS.has(key) &&
       getSqlDeferredDomain(key) === null &&
-      deferredSettingsLoader.isLoaded(key),
+      isDeferredSettingLoaded(key),
   );
 
   if (
@@ -220,21 +228,21 @@ async function applyDatabaseChange(
 
   const rootValues = await loadSettingValues(storage, regularUpsertKeys);
   for (const [key, value] of rootValues) {
-    settingsStore.hydrateRemoteSettingKey(key, value, value !== undefined);
+    applyRemoteSettingKey(key, value, value !== undefined);
   }
 
   for (const key of regularDeleteKeys) {
-    settingsStore.hydrateRemoteSettingKey(key, undefined, false);
+    applyRemoteSettingKey(key, undefined, false);
   }
 
-  await deferredSettingsLoader.refreshLoadedKeys(deferredKeys);
+  await refreshLoadedDeferredSettings(deferredKeys);
 
   if (change.pluginStorageCleared) {
-    settingsStore.hydrateRemotePluginCustomStorageClear();
+    applyRemotePluginCustomStorageClear();
   }
 
   for (const key of pluginStorageDeleteKeys) {
-    settingsStore.hydrateRemotePluginCustomStorageDelete(key);
+    applyRemotePluginCustomStorageDelete(key);
   }
 
   for (let offset = 0; offset < pluginStorageUpsertKeys.length; offset += 4) {
@@ -245,8 +253,8 @@ async function applyDatabaseChange(
       promises.push(
         storage.pluginCustomStorage.get(key).then((value) => {
           if (value === undefined) {
-            settingsStore.hydrateRemotePluginCustomStorageDelete(key);
-          } else settingsStore.hydrateRemotePluginCustomStorageKey(key, value);
+            applyRemotePluginCustomStorageDelete(key);
+          } else applyRemotePluginCustomStorageKey(key, value);
         }),
       );
     }
@@ -255,16 +263,25 @@ async function applyDatabaseChange(
 
   // Domain refreshes stay sequential so large persona/module/preset documents
   // are never decoded at the same time on low-memory Android devices.
-  if (personaChanged) await personaStore.refreshFromStorage();
-  if (modulesChanged) await moduleStore.refreshFromStorage();
-  if (presetsChanged) await presetStore.refreshFromStorage();
+  if (personaChanged) {
+    notifyStorageChanged("persona");
+    await refreshActivePersona();
+  }
+  if (modulesChanged) {
+    notifyStorageChanged("module");
+    await refreshModulesFromStorage();
+  }
+  if (presetsChanged) {
+    notifyStorageChanged("preset");
+    await refreshPresetsFromStorage();
+  }
 
   if (
     change.pluginsChanged ||
     change.action === "plugin-toggle" ||
     rootKeys.includes("plugins")
   ) {
-    await pluginStore.refreshFromStorage();
+    notifyStorageChanged("plugin");
     const { loadPlugins } = await import("../plugins/plugins.svelte");
     await loadPlugins();
   }
@@ -272,15 +289,15 @@ async function applyDatabaseChange(
   const characterIndexChanged =
     change.charactersChanged ?? characterIds.length > 0;
   if (characterIndexChanged) {
-    await characterStore.refreshRemoteCharacters(characterIds);
+    await refreshRemoteCharactersFromStorage(characterIds);
     // Remote deletions can remove characters/chats that local chat tabs are
     // still referencing; prune those tabs so activating one can never
     // deadlock the chat screen on its loading gate.
     pruneInvalidChatTabs();
   }
 
-  await characterStore.flush();
-  if (characterStore.hasPendingWrites()) {
+  await flushPendingCharacterWrites();
+  if (hasPendingCharacterWrites()) {
     throw new Error("Cannot refresh chats while local changes are pending");
   }
 
@@ -291,7 +308,7 @@ async function applyDatabaseChange(
     await Promise.all(
       refreshableChatIds
         .slice(offset, offset + 2)
-        .map((chatId) => characterStore.refreshChat(chatId)),
+        .map((chatId) => refreshChatFromStorage(chatId)),
     );
   }
 }
@@ -347,8 +364,8 @@ function applyGenerationState(event: RealtimeGenerationState): void {
   if (
     event.state === "failed" &&
     event.error &&
-    !settingsStore.state.inlayErrorResponse &&
-    characterStore.currentChat?.id === event.chatId
+    !appSettings.inlayErrorResponse &&
+    getCurrentChat()?.id === event.chatId
   ) {
     alertError(event.error);
   }

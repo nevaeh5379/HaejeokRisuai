@@ -17,7 +17,7 @@ import {
   getCurrentChatWorkspaceWindowId,
   getTauriChatWindowManager,
 } from "./tauriChatWindows";
-import { characterStore } from "./stores/domain/characterStore.svelte";
+import { charactersState, getSelectedCharacterId } from "src/ts/storage/sql/characterStorage.svelte";
 import { resolveRecentChatActiveTarget } from "./recentChatActivity";
 import { getSqlRuntime } from "./storage/sql/sqlRuntime";
 
@@ -262,7 +262,7 @@ async function openRecentChat(
 }
 
 async function openRecentBot(characterId: string): Promise<boolean> {
-  const character = characterStore.characters.find(
+  const character = charactersState.list.find(
     (item) => item.chaId === characterId,
   );
   if (!character) return false;
@@ -289,7 +289,7 @@ export async function openTauriAppMenuCommand(
 
 function localRecentChats(limit: number): TauriRecentChatMenuSource[] {
   const sessions: TauriRecentChatMenuSource[] = [];
-  for (const character of characterStore.characters) {
+  for (const character of charactersState.list) {
     if (!character || character.trashTime) continue;
     for (let index = 0; index < (character.chats?.length ?? 0); index++) {
       const chat = character.chats[index];
@@ -317,8 +317,8 @@ async function loadRecentChats(
   const storage = getSqlRuntime().storage;
   if (!storage?.chat.listRecent) return localRecentChats(limit);
   const activeChatId = resolveRecentChatActiveTarget(
-    characterStore.characters,
-    characterStore.selectedId,
+    charactersState.list,
+    getSelectedCharacterId(),
   )?.chatId;
   try {
     const rows = await storage.chat.listRecent(limit, activeChatId);
@@ -351,7 +351,7 @@ export async function refreshTauriNavigationMenu(): Promise<void> {
   if (sequence !== navigationRefreshSequence) return;
   const model = buildTauriNavigationMenuModel(
     getTauriChatWindowManager().snapshot(),
-    characterStore.characters,
+    charactersState.list,
     recentChats,
   );
   const signature = JSON.stringify(model);

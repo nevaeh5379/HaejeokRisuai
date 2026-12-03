@@ -5,12 +5,12 @@
     import { getCharImage } from "src/ts/characters";
     import { findCharacterbyId, getUserName, getUserIcon } from "src/ts/util";
     import { createSimpleCharacter, bookmarkListOpen, selectedCharID, ScrollToMessageStore } from "src/ts/stores.svelte";
-    import { characterStore } from "src/ts/stores/domain";
+    import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
     import { language } from "src/lang";
     import { alertInput } from "src/ts/alert";
 
     const close = () => $bookmarkListOpen = false;
-    let chara = $derived(characterStore.characters[$selectedCharID]);
+    let chara = $derived(charactersState.list[$selectedCharID]);
     const simpleChar = $derived(createSimpleCharacter(chara));
 
     const messageMap = $derived.by(() => {

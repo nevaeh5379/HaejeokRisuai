@@ -1,8 +1,8 @@
-import { presetStore } from "src/ts/stores/domain/presetStore.svelte";
+import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
 import type { MessagePresetInfo } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import type { ChatExecutionTarget } from "src/ts/chatTarget";
-import { settingsStore } from "../../stores/domain/settingsStore.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { safeStructuredClone } from "../../polyfill";
 import { prebuiltAssetCommand } from "../../util";
 import { parseChatML } from "../../parser/chatML";
@@ -48,12 +48,12 @@ function isCardEnabled(card: PromptItem, context: RenderContext) {
     !generationOverride(
       context.generation,
       "jailbreakToggle",
-      settingsStore.state.jailbreakToggle,
+      appSettings.jailbreakToggle,
     )
   ) {
     return false;
   }
-  if (card.type === "cot" && !settingsStore.state.chainOfThought) return false;
+  if (card.type === "cot" && !appSettings.chainOfThought) return false;
   return true;
 }
 
@@ -182,7 +182,7 @@ function renderChatCard(
     generationOverride(
       context.generation,
       "promptSettings",
-      presetStore.state.promptSettings,
+      activePreset.promptSettings,
     ).sendChatAsSystem &&
     !card.chatAsOriginalOnSystem
   ) {
@@ -282,7 +282,7 @@ function renderPostEverythingCard(context: RenderContext): RenderedCard {
   const promptSettings = generationOverride(
     context.generation,
     "promptSettings",
-    presetStore.state.promptSettings,
+    activePreset.promptSettings,
   );
   if (context.usingPromptTemplate && promptSettings.postEndInnerFormat) {
     prompts.push({
@@ -368,10 +368,10 @@ export async function estimatePromptTemplateTokens(options: {
 
 function mergePrompts(target: OpenAIChat[], prompts: OpenAIChat[]) {
   const mergeSystem =
-    presetStore.state.aiModel.startsWith("gpt") ||
-    presetStore.state.aiModel.startsWith("claude") ||
-    presetStore.state.aiModel === "openrouter" ||
-    presetStore.state.aiModel === "reverse_proxy";
+    activePreset.aiModel.startsWith("gpt") ||
+    activePreset.aiModel.startsWith("claude") ||
+    activePreset.aiModel === "openrouter" ||
+    activePreset.aiModel === "reverse_proxy";
 
   for (const chat of prompts) {
     if (!chat.content.trim() && !chat.multimodals?.length) continue;
@@ -409,7 +409,7 @@ function applyCachePoint(
 
 function shouldAppendContinuePrompt(continued?: boolean) {
   if (!continued) return false;
-  const model = presetStore.state.aiModel;
+  const model = activePreset.aiModel;
   return (
     model.startsWith("claude") ||
     model.startsWith("gpt") ||
@@ -457,7 +457,7 @@ function renderTemplateCards(
     if (capturePromptInfo) promptInfoBody.push(...rendered.promptInfo);
     if (
       card.type === "chat" &&
-      settingsStore.state.automaticCachePoint &&
+      appSettings.automaticCachePoint &&
       !options.hasCachePoint
     ) {
       applyCachePoint(formated, 3, "user");
@@ -474,7 +474,7 @@ function renderLegacyPromptOrder(
       generationOverride(
         options.context.generation,
         "formatingOrder",
-        presetStore.state.formatingOrder,
+        activePreset.formatingOrder,
       ),
     ) ?? [];
   formatOrder.push("postEverything");
@@ -534,8 +534,8 @@ export async function formatPromptForRequest(options: FormatPromptOptions) {
   const formated: OpenAIChat[] = [];
   const promptInfoBody: OpenAIChat[] = [];
   const capturePromptInfo =
-    settingsStore.state.promptInfoInsideChat &&
-    settingsStore.state.promptTextInfoInsideChat;
+    appSettings.promptInfoInsideChat &&
+    appSettings.promptTextInfoInsideChat;
 
   if (options.promptTemplate) {
     renderTemplateCards(options, formated, promptInfoBody, capturePromptInfo);

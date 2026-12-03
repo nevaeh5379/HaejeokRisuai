@@ -1,5 +1,5 @@
-import { presetStore } from "src/ts/stores/domain/presetStore.svelte";
-import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
+import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 
 import { parseAdditionalParamJsonValue } from "./additionalParams";
 
@@ -53,7 +53,7 @@ export function setObjectValue<T>(obj: T, key: string, value: any): T {
 }
 
 export function getAdditionalParameters(aiModel?: string): [string, string][] {
-  const db = settingsStore.state;
+  const db = appSettings;
 
   if (!aiModel) return [];
 
@@ -152,7 +152,7 @@ export function applyParameters(
     modelId: string;
   },
 ): Record<string, any> {
-  const db = settingsStore.state;
+  const db = appSettings;
   const reasoningDisabledEffort = parameters.includes("reasoning_effort_none")
     ? "none"
     : "minimal";
@@ -194,12 +194,12 @@ export function applyParameters(
   }
 
   if (
-    presetStore.state.seperateParametersEnabled &&
+    activePreset.seperateParametersEnabled &&
     (modelMode !== "model" || db.seperateParametersByModel)
   ) {
-    let sepParams = presetStore.state.seperateParameters[modelMode];
+    let sepParams = activePreset.seperateParameters[modelMode];
     if (db.seperateParametersByModel) {
-      sepParams = presetStore.state.seperateParameters.overrides[arg.modelId];
+      sepParams = activePreset.seperateParameters.overrides[arg.modelId];
 
       if (!sepParams) {
         throw new Error(
@@ -208,7 +208,7 @@ export function applyParameters(
       }
     }
     if (modelMode === "submodel") {
-      sepParams = presetStore.state.seperateParameters["otherAx"];
+      sepParams = activePreset.seperateParameters["otherAx"];
     }
 
     for (const parameter of parameters) {
@@ -305,7 +305,7 @@ export function applyParameters(
     if (
       parameter === "top_k" &&
       arg.ignoreTopKIfZero &&
-      presetStore.state.top_k === 0
+      activePreset.top_k === 0
     ) {
       continue;
     }
@@ -313,34 +313,34 @@ export function applyParameters(
     switch (parameter) {
       case "temperature": {
         value =
-          presetStore.state.temperature === -1000
+          activePreset.temperature === -1000
             ? -1000
-            : presetStore.state.temperature / 100;
+            : activePreset.temperature / 100;
         break;
       }
       case "top_k": {
-        value = presetStore.state.top_k;
+        value = activePreset.top_k;
         break;
       }
       case "repetition_penalty": {
-        value = presetStore.state.repetition_penalty;
+        value = activePreset.repetition_penalty;
         break;
       }
       case "min_p": {
-        value = presetStore.state.min_p;
+        value = activePreset.min_p;
         break;
       }
       case "top_a": {
-        value = presetStore.state.top_a;
+        value = activePreset.top_a;
         break;
       }
       case "top_p": {
-        value = presetStore.state.top_p;
+        value = activePreset.top_p;
         break;
       }
       case "reasoning_effort": {
         value = getEffort(
-          presetStore.state.reasonEffort,
+          activePreset.reasonEffort,
           reasoningDisabledEffort,
           supportsXHighReasoning,
           reasoningMinEffort,
@@ -348,25 +348,25 @@ export function applyParameters(
         break;
       }
       case "verbosity": {
-        value = getVerbosity(presetStore.state.verbosity);
+        value = getVerbosity(activePreset.verbosity);
         break;
       }
       case "frequency_penalty": {
         value =
-          presetStore.state.frequencyPenalty === -1000
+          activePreset.frequencyPenalty === -1000
             ? -1000
-            : presetStore.state.frequencyPenalty / 100;
+            : activePreset.frequencyPenalty / 100;
         break;
       }
       case "presence_penalty": {
         value =
-          presetStore.state.PresensePenalty === -1000
+          activePreset.PresensePenalty === -1000
             ? -1000
-            : presetStore.state.PresensePenalty / 100;
+            : activePreset.PresensePenalty / 100;
         break;
       }
       case "thinking_tokens": {
-        value = presetStore.state.thinkingTokens;
+        value = activePreset.thinkingTokens;
         break;
       }
     }

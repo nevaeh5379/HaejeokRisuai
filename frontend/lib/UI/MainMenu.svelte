@@ -1,6 +1,7 @@
 <script lang="ts">
     import { OpenRealmStore } from "src/ts/stores.svelte";
-    import { characterStore, settingsStore } from "src/ts/stores/domain";
+    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
     import { ArrowLeft, StarIcon, SortAscIcon, SearchIcon } from "@lucide/svelte";
     import { getVersionString } from "src/ts/globalApi.svelte";
     import { language } from "src/lang";
@@ -57,9 +58,9 @@
 
     let contextMenu = $state<{ x: number; y: number; index: number } | null>(null)
 
-    let allCharacters = $derived(characterStore.characters ?? [])
-    let favorites = $derived(settingsStore.state.characterFavorites ?? [])
-    let hidden = $derived(settingsStore.state.characterHidden ?? [])
+    let allCharacters = $derived(charactersState.list ?? [])
+    let favorites = $derived(appSettings.characterFavorites ?? [])
+    let hidden = $derived(appSettings.characterHidden ?? [])
 
     // Image URL cache — keyed by chaId, survives re-sort/filter without re-fetch
     let imageUrlCache = $state(new Map<string, string | null>())
@@ -208,7 +209,7 @@
         const items = isCapacitor
             ? renderedItems.filter(({ char }) => nearViewportIds.has(char.chaId))
             : renderedItems
-        const hideImages = settingsStore.state.hideAllImages
+        const hideImages = appSettings.hideAllImages
         const nextPinnedImageKeys = new Set<string>()
         const visibleCharacterIds = new Set<string>()
         let cacheUpdated = false
@@ -290,35 +291,35 @@
     function getImageUrl(charOrId: any): string | null | undefined {
         const char = typeof charOrId === 'object' && charOrId !== null
             ? charOrId
-            : characterStore.characters?.find((c: any) => c.chaId === charOrId)
-        if (!char?.image || settingsStore.state.hideAllImages) return null
+            : charactersState.list?.find((c: any) => c.chaId === charOrId)
+        if (!char?.image || appSettings.hideAllImages) return null
         if (imageUrlCache.has(char.chaId)) return imageUrlCache.get(char.chaId)
         return fullImageBlobCache.get(getCharImageBatchCacheKey(char.image, cardImageOptions)) ?? undefined
     }
 
     function toggleFavorite(index: number) {
-        const char = characterStore.characters?.[index]
+        const char = charactersState.list?.[index]
         if (!char) return
         const chaId = char.chaId
-        const favs = settingsStore.state.characterFavorites ?? []
+        const favs = appSettings.characterFavorites ?? []
         const i = favs.indexOf(chaId)
         if (i >= 0) {
-            settingsStore.state.characterFavorites = favs.filter(id => id !== chaId)
+            appSettings.characterFavorites = favs.filter(id => id !== chaId)
         } else {
-            settingsStore.state.characterFavorites = [...favs, chaId]
+            appSettings.characterFavorites = [...favs, chaId]
         }
     }
 
     function toggleHidden(index: number) {
-        const char = characterStore.characters?.[index]
+        const char = charactersState.list?.[index]
         if (!char) return
         const chaId = char.chaId
-        const hid = settingsStore.state.characterHidden ?? []
+        const hid = appSettings.characterHidden ?? []
         const i = hid.indexOf(chaId)
         if (i >= 0) {
-            settingsStore.state.characterHidden = hid.filter(id => id !== chaId)
+            appSettings.characterHidden = hid.filter(id => id !== chaId)
         } else {
-            settingsStore.state.characterHidden = [...hid, chaId]
+            appSettings.characterHidden = [...hid, chaId]
         }
     }
 
@@ -440,7 +441,7 @@
                     e.target.addEventListener('touchend', onEnd, { passive: true })
                   }}
                 >
-                  {#if char.image && !settingsStore.state.hideAllImages}
+                  {#if char.image && !appSettings.hideAllImages}
                     {@const url = getImageUrl(char)}
                     <div class="relative w-full overflow-hidden bg-darkbutton/50 rounded-xl min-h-[140px] flex items-center justify-center">
                       {#if url === undefined}
@@ -449,7 +450,7 @@
                         <img
                           src={url}
                           alt={char.name}
-                          class="w-full aspect-[3/4] object-cover object-top block transition-all duration-300 group-hover:scale-105 {isHidden(char) && settingsStore.state.blurHiddenCharacters ? 'blur-xl' : ''}"
+                          class="w-full aspect-[3/4] object-cover object-top block transition-all duration-300 group-hover:scale-105 {isHidden(char) && appSettings.blurHiddenCharacters ? 'blur-xl' : ''}"
                           loading={isCapacitor ? "eager" : "lazy"}
                           decoding="async"
                           fetchpriority="auto"
@@ -510,8 +511,8 @@
 </div>
 
 {#if contextMenu}
-  {#if characterStore.characters?.[contextMenu.index]}
-    {@const char = characterStore.characters[contextMenu.index]}
+  {#if charactersState.list?.[contextMenu.index]}
+    {@const char = charactersState.list[contextMenu.index]}
     <div
       class="fixed z-50 min-w-[180px] rounded-lg border border-borderc/20 bg-darkbg shadow-xl py-1 text-sm select-none"
       style="left: {Math.min(contextMenu.x, window.innerWidth - 200)}px; top: {Math.min(contextMenu.y, window.innerHeight - 160)}px;"

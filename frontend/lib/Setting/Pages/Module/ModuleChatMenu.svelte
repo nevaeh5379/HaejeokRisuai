@@ -6,9 +6,9 @@
 import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
     
     import { ReloadGUIPointer, selectedCharID, SettingsMenuIndex, settingsOpen, MobileGUI, MobileSideBar, openMobileSettingsPage } from "src/ts/stores.svelte";
-    import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
-    import { characterStore } from "src/ts/stores/domain/characterStore.svelte";
-    import { moduleStore, type ModuleRootItem } from "src/ts/stores/domain/moduleStore.svelte";
+    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+    import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+    import { getModuleRootItems, moduleState, type ModuleRootItem } from "src/ts/storage/sql/moduleStorage.svelte";
     import { getModelInfo } from "src/ts/model/modellist";
 
     interface Props {
@@ -18,16 +18,16 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
 
     let { close = (i:string) => {}, alertMode = false }: Props = $props();
     let moduleSearch = $state('')
-    let modules = $derived(moduleStore.list)
-    let enabledModules = $derived(moduleStore.enabledModules)
-    let currentCharacter = $derived(characterStore.characters?.[$selectedCharID])
+    let modules = $derived(moduleState.list)
+    let enabledModules = $derived(moduleState.enabledModules)
+    let currentCharacter = $derived(charactersState.list?.[$selectedCharID])
     let currentChat = $derived(currentCharacter?.chats?.[currentCharacter.chatPage])
-    let rootItems = $derived(moduleStore.getRootItems())
+    let rootItems = $derived(getModuleRootItems())
     let openFolders = $state<Set<string>>(new Set())
     let initializedFolderExpansion = false
 
     $effect(() => {
-        const folders = moduleStore.folders
+        const folders = moduleState.folders
         if (!initializedFolderExpansion && folders.length > 0) {
             initializedFolderExpansion = true
             openFolders = new Set(folders.map((f) => f.id))
@@ -94,7 +94,7 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
         <TextInput className="mt-4" placeholder={language.search} bind:value={moduleSearch} />
 
         <div class="contain w-full max-w-full mt-4 flex flex-col border-selected border-1 rounded-md max-h-[60vh] overflow-y-auto">
-            {#if modules.length === 0 && moduleStore.folders.length === 0}
+            {#if modules.length === 0 && moduleState.folders.length === 0}
                 <div class="text-textcolor2 p-3">{language.noModules}</div>
             {:else if displayItems.length === 0}
                 <div class="text-textcolor2 p-3">{language.noModules}</div>
@@ -160,7 +160,7 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
         {:else}
             <span class="truncate">{rmodule.name}</span>
         {/if}
-        {#if settingsStore.state.enableModuleSubModel && rmodule.subModel}
+        {#if appSettings.enableModuleSubModel && rmodule.subModel}
             <span class="ml-2 text-xs px-1.5 py-0.5 rounded bg-selected/50 text-textcolor2 border border-darkborderc shrink-0">
                 {getModelInfo(rmodule.subModel)?.fullName || rmodule.subModel}
             </span>

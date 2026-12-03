@@ -1,7 +1,7 @@
 <script lang="ts">
 
-  import { presetStore } from "src/ts/stores/domain/presetStore.svelte";
-import { settingsStore } from "src/ts/stores/domain";
+  import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
+
     import Help from "./Help.svelte";
     import { language } from "src/lang";
     import SliderInput from "../UI/GUI/SliderInput.svelte";
@@ -27,12 +27,12 @@ import type { SeparateParameters } from "@risuai/protocol/domain/database.ts";
     } = $props()
 
     let effectiveModel = $derived.by(() => {
-        if (!paramKey) return presetStore.state.subModel
+        if (!paramKey) return activePreset.subModel
         if (auxModelKeys.includes(paramKey as AuxModelKey)) {
-            if (presetStore.state.seperateModelsForAxModels) {
-                return presetStore.state.seperateModels[paramKey as AuxModelKey] || presetStore.state.subModel
+            if (activePreset.seperateModelsForAxModels) {
+                return activePreset.seperateModels[paramKey as AuxModelKey] || activePreset.subModel
             }
-            return presetStore.state.subModel
+            return activePreset.subModel
         }
         return paramKey
     })

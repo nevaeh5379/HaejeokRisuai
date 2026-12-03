@@ -2,7 +2,7 @@
     import { TrashIcon, XIcon } from "@lucide/svelte";
     import { language } from "src/lang";
     import { removeBlockedRealmCreator } from "src/ts/realmBlocking";
-    import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
+    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 
     interface Props {
         onClose?: () => void;
@@ -22,19 +22,19 @@
             </button>
         </div>
 
-        {#if settingsStore.state.blockedRealmCreators.length === 0}
+        {#if appSettings.blockedRealmCreators.length === 0}
             <p class="text-textcolor2">{language.noBlockedRealmCreators}</p>
         {:else}
             <div class="flex flex-col gap-2">
-                {#each settingsStore.state.blockedRealmCreators as creator (creator.id)}
+                {#each appSettings.blockedRealmCreators as creator (creator.id)}
                     <div class="flex items-center gap-3 rounded-md border border-darkborderc p-3">
                         <div class="min-w-0 grow">
                             <div class="truncate font-bold">{creator.name}</div>
                             <div class="truncate text-xs text-textcolor2">{creator.id}</div>
                         </div>
                         <button class="flex items-center gap-2 rounded-md bg-selected p-2 hover:ring-3" onclick={async () => {
-                            settingsStore.state.blockedRealmCreators = removeBlockedRealmCreator(
-                                settingsStore.state.blockedRealmCreators,
+                            appSettings.blockedRealmCreators = removeBlockedRealmCreator(
+                                appSettings.blockedRealmCreators,
                                 creator.id,
                             )
                             await onUnblock()

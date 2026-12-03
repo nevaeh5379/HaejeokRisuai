@@ -1,5 +1,5 @@
-import { presetStore } from "src/ts/stores/domain/presetStore.svelte";
-import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
+import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import {
   GOOGLE_GENERATION_PARAMETER_RENAMES,
   buildGoogleGenerateContentUrl,
@@ -52,7 +52,7 @@ export async function requestGoogleCloudVertex(
   arg: RequestDataArgumentExtended,
 ): Promise<requestDataResponse> {
   const formated = arg.formated;
-  const db = settingsStore.state;
+  const db = appSettings;
   const maxTokens = arg.maxTokens;
 
   const preparedConversation = prepareGoogleConversation(formated, {
@@ -211,7 +211,7 @@ export async function requestGoogleCloudVertex(
     includeCivicIntegrity: !arg.modelInfo.flags.includes(
       LLMFlags.noCivilIntegrity,
     ),
-    settings: presetStore.state.googleSafetySettings,
+    settings: activePreset.googleSafetySettings,
   });
 
   const para = selectGoogleGenerationParameters(arg.modelInfo.parameters, {
@@ -386,7 +386,7 @@ export async function requestGoogleCloudVertex(
 
     if (!token) throw new Error("No google access token in the response");
 
-    const db2 = settingsStore.state;
+    const db2 = appSettings;
     db2.vertexAccessToken = token;
     db2.vertexAccessTokenExpires = Date.now() + 3500 * 1000;
     return token;
@@ -410,7 +410,7 @@ export async function requestGoogleCloudVertex(
     } else headers["Authorization"] = "Bearer " + db.vertexAccessToken;
   }
 
-  if (presetStore.state.jsonSchemaEnabled || arg.schema) {
+  if (activePreset.jsonSchemaEnabled || arg.schema) {
     body.generation_config.response_mime_type = "application/json";
     body.generation_config.response_schema = getGeneralJSONSchema(
       arg.schema,
@@ -489,7 +489,7 @@ async function requestGoogle(
   headers: { [key: string]: string },
   arg: RequestDataArgumentExtended,
 ): Promise<requestDataResponse> {
-  const db = settingsStore.state;
+  const db = appSettings;
 
   const fallBackGemini = async (
     originalError: string,
@@ -526,7 +526,7 @@ async function requestGoogle(
     rDatas: { text: string; thought?: boolean }[],
   ) => {
     const shouldExtractJson =
-      arg.extractJson && (presetStore.state.jsonSchemaEnabled || arg.schema);
+      arg.extractJson && (activePreset.jsonSchemaEnabled || arg.schema);
     return formatGoogleTextResponse(rDatas, {
       transformText: shouldExtractJson
         ? (text) =>
@@ -1021,7 +1021,7 @@ function wrapToolStream(
 ): ReadableStream<StreamResponseChunk> {
   return new ReadableStream<StreamResponseChunk>({
     async start(controller) {
-      const db = settingsStore.state;
+      const db = appSettings;
       let reader = stream.getReader();
       let prefix = "";
       let lastValue = initStreamState();
@@ -1033,7 +1033,7 @@ function wrapToolStream(
 
         if (
           arg.extractJson &&
-          (presetStore.state.jsonSchemaEnabled || arg.schema)
+          (activePreset.jsonSchemaEnabled || arg.schema)
         ) {
           value["0"] = extractJSON(
             value["0"],

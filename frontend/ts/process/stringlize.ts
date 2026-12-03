@@ -1,5 +1,5 @@
-import { presetStore } from "src/ts/stores/domain/presetStore.svelte";
-import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
+import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import type { OpenAIChat } from "@risuai/chat-core/types.ts";
 import type { ChatExecutionTarget } from "src/ts/chatTarget";
 
@@ -43,10 +43,10 @@ export function stringlizeChatOba(
   continued: boolean,
   chatTarget?: ChatExecutionTarget,
 ) {
-  const db = settingsStore.state;
+  const db = appSettings;
   const resultString: string[] = [];
   let { systemPrefix, userPrefix, assistantPrefix, seperator } =
-    presetStore.state.ooba.formating;
+    activePreset.ooba.formating;
   systemPrefix = systemPrefix ?? "";
   userPrefix = userPrefix ?? "";
   assistantPrefix = assistantPrefix ?? "";
@@ -77,25 +77,25 @@ export function stringlizeChatOba(
       prefix = appendWhitespace(systemPrefix, seperator);
       name = "";
     }
-    if (presetStore.state.ooba.formating.useName) {
+    if (activePreset.ooba.formating.useName) {
       console.log(name);
       resultString.push(prefix + name + form.content);
     } else resultString.push(prefix + form.content);
   }
   if (!continued) {
-    if (presetStore.state.ooba.formating.useName) {
+    if (activePreset.ooba.formating.useName) {
       if (suggesting) {
         resultString.push(
           appendWhitespace(assistantPrefix, seperator) +
             `${getUserName(chatTarget)}:\n` +
-            presetStore.state.autoSuggestPrefix,
+            activePreset.autoSuggestPrefix,
         );
       } else resultString.push(assistantPrefix + `${characterName}:`);
     } else if (suggesting) {
       resultString.push(
         appendWhitespace(assistantPrefix, seperator) +
           `\n` +
-          presetStore.state.autoSuggestPrefix,
+          activePreset.autoSuggestPrefix,
       );
     } else resultString.push(assistantPrefix);
   }
@@ -109,8 +109,8 @@ function toTitleCase(s: string) {
   return s[0].toUpperCase() + s.slice(1).toLowerCase();
 }
 export function getStopStrings(suggesting: boolean = false) {
-  const db = settingsStore.state;
-  let { userPrefix, seperator } = presetStore.state.ooba.formating;
+  const db = appSettings;
+  let { userPrefix, seperator } = activePreset.ooba.formating;
   if (!seperator) seperator = "\n";
 
   const username = getUserName();
@@ -179,7 +179,7 @@ export function getUnstringlizerChunks(
     "system：",
   ];
   const charNames: string[] = [];
-  const db = settingsStore.state;
+  const db = appSettings;
   if (char) {
     charNames.push(char);
     if (mode === "ain") {
@@ -233,7 +233,7 @@ export function stringlizeAINChat(
   chatTarget?: ChatExecutionTarget,
 ) {
   const resultString: string[] = [];
-  const db = settingsStore.state;
+  const db = appSettings;
 
   for (const form of formated) {
     console.log(form);
@@ -324,7 +324,7 @@ export function unstringlizeAIN(
   char: string = "",
   chatTarget?: ChatExecutionTarget,
 ) {
-  const db = settingsStore.state;
+  const db = appSettings;
   const chunksResult = getUnstringlizerChunks(
     formated,
     char,

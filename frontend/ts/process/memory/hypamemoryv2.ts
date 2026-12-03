@@ -1,4 +1,4 @@
-import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import localforage from "localforage";
 import { normalizeHypaModel } from "./hypamemory";
 import type { HypaModel } from "@risuai/protocol/domain/hypaModel.ts";
@@ -44,7 +44,7 @@ export class HypaProcessorV2<TMetadata> {
   });
 
   public constructor(options?: HypaProcessorV2Options) {
-    const db = settingsStore.state;
+    const db = appSettings;
 
     const model = normalizeHypaModel(options?.model ?? db.hypaModel);
     this.options = {
@@ -343,7 +343,7 @@ export class HypaProcessorV2<TMetadata> {
       return null;
     }
 
-    const db = settingsStore.state;
+    const db = appSettings;
     const indexId = [
       this.options.serverIndexId,
       this.options.model,
@@ -421,7 +421,7 @@ export class HypaProcessorV2<TMetadata> {
   }
 
   private getCacheKey(content: string, contextTexts?: string[]): string {
-    const db = settingsStore.state;
+    const db = appSettings;
     const suffix =
       this.options.model === "custom" && db.hypaCustomSettings?.model?.trim()
         ? `-${db.hypaCustomSettings.model.trim()}`
@@ -452,7 +452,7 @@ export class HypaProcessorV2<TMetadata> {
   }
 
   private async getAPIEmbeds(contents: string[]): Promise<EmbeddingVector[]> {
-    const db = settingsStore.state;
+    const db = appSettings;
     let response = null;
 
     if (this.options.model === "custom") {

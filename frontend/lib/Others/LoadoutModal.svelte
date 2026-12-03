@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { characterStore } from "src/ts/stores/domain/characterStore.svelte";
+    import { getCurrentCharacter } from "src/ts/storage/sql/characterStorage.svelte";
 import {
         XIcon,
         StarIcon,
@@ -10,14 +10,14 @@ import {
         TrashIcon,
     } from "@lucide/svelte";
     import { loadoutModalStore } from "src/ts/stores.svelte";
-    import { settingsStore } from "src/ts/stores/domain";
+    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
     import { applyLoadout, saveCurrentLoadout } from "src/ts/loadout";
     import type { Loadout } from "@risuai/protocol/domain/loadout.ts";
     
 
     type LoadoutApplyOption = 'modules' | 'globalVariables' | 'preset' | 'persona';
 
-    let loadOptions = $derived(settingsStore.state.loadoutApplyOptions);
+    let loadOptions = $derived(appSettings.loadoutApplyOptions);
 
     const loadOptionLabels: Record<LoadoutApplyOption, string> = {
         modules: 'Modules',
@@ -35,7 +35,7 @@ import {
     const RECENT_LIMIT = 3;
 
     function getSortedLoadouts(): Loadout[] {
-        return [...(settingsStore.state.loadouts ?? [])].sort(
+        return [...(appSettings.loadouts ?? [])].sort(
             (a, b) => b.lastUsed - a.lastUsed,
         );
     }
@@ -45,7 +45,7 @@ import {
     }
 
     function getCharacterLoadouts(): Loadout[] {
-        const chaId = characterStore.currentCharacter?.chaId;
+        const chaId = getCurrentCharacter()?.chaId;
         if (!chaId) return [];
         return getSortedLoadouts()
             .filter((l) => l.characterIds?.includes(chaId))
@@ -82,9 +82,9 @@ import {
     }
 
     function removeLoadout(loadout: Loadout) {
-        const index = settingsStore.state.loadouts.findIndex(l => l.id === loadout.id);
+        const index = appSettings.loadouts.findIndex(l => l.id === loadout.id);
         if (index !== -1) {
-            settingsStore.state.loadouts.splice(index, 1);
+            appSettings.loadouts.splice(index, 1);
         }
     }
 </script>

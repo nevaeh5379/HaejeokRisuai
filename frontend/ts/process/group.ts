@@ -4,12 +4,12 @@ import { language } from "src/lang";
 import { get } from "svelte/store";
 
 import { selectedCharID } from "../stores.svelte";
-import { characterStore } from "../stores/domain/characterStore.svelte";
+import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
 import { orderGroupSpeakers } from "@risuai/chat-core/group.ts";
 
 export async function addGroupChar() {
   const selectedId = get(selectedCharID);
-  const group = characterStore.characters[selectedId];
+  const group = charactersState.list[selectedId];
   if (group && group.type === "group") {
     const res = await alertSelectChar();
     if (res) {
@@ -34,7 +34,7 @@ export async function addGroupChar() {
 
 export function rmCharFromGroup(index: number) {
   const selectedId = get(selectedCharID);
-  const group = characterStore.characters[selectedId];
+  const group = charactersState.list[selectedId];
   if (group && group.type === "group") {
     group.characters.splice(index, 1);
     group.characterTalks.splice(index, 1);

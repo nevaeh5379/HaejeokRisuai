@@ -1,4 +1,4 @@
-import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import type { ChatExecutionTarget } from "src/ts/chatTarget";
 import type { ChatState as Chat } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
@@ -12,7 +12,7 @@ export async function additionalInformations(
   chatTarget?: ChatExecutionTarget,
 ) {
   const processer = new HypaProcesser();
-  const db = settingsStore.state;
+  const db = appSettings;
 
   const info = char.additionalText;
   if (info) {

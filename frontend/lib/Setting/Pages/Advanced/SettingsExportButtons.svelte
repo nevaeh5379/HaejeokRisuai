@@ -2,7 +2,7 @@
     import { createDatabaseSnapshot } from "src/ts/storage/database/databaseSnapshot";
     import { language } from "src/lang";
     import Button from "src/lib/UI/GUI/Button.svelte";
-    import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
+    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
     import { alertError, alertMd, alertNormal } from "src/ts/alert";
     import { downloadFile, getRequestLog } from "src/ts/globalApi.svelte";
     
@@ -47,7 +47,7 @@
     className="mt-4"
     onclick={async () => {
         let mdTable = "| Type | Value |\n| --- | --- |\n"
-        const s = settingsStore.state.statics
+        const s = appSettings.statics
         for (const key in s) {
             mdTable += `| ${key} | ${s[key]} |\n`
         }

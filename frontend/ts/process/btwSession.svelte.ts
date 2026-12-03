@@ -10,10 +10,15 @@ import type {
 } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import { safeStructuredClone } from "../polyfill";
-import { characterStore } from "../stores/domain/characterStore.svelte";
-import { settingsStore } from "../stores/domain/settingsStore.svelte";
-import { presetStore } from "../stores/domain/presetStore.svelte";
-import { moduleStore } from "../stores/domain/moduleStore.svelte";
+import { charactersState, scheduleChatSave } from "src/ts/storage/sql/characterStorage.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import {
+  activePreset,
+  getActivePresetSummaryRecord,
+  loadPresetById,
+  presetMeta,
+} from "../storage/sql/presetStorage.svelte";
+import { moduleState } from "../storage/sql/moduleStorage.svelte";
 import { preLoadChat } from "./coldstorage.svelte";
 import { getModules, getModuleToggles } from "./modules";
 import { getGlobalChatVar } from "../parser/chatVar.svelte";
@@ -55,25 +60,25 @@ function createStageTimings(): ChatStageTimings {
 }
 
 function activeChat(characterIndex: number, chatIndex: number) {
-  return characterStore.characters[characterIndex]?.chats?.[chatIndex] ?? null;
+  return charactersState.list[characterIndex]?.chats?.[chatIndex] ?? null;
 }
 
 function markBtwDirty(chat: Chat, session?: BtwSession) {
   if (session) session.updatedAt = Date.now();
-  if (chat.id) characterStore.markChatDirty(chat.id);
+  if (chat.id) scheduleChatSave(chat.id);
 }
 
 async function loadPromptPreset(id?: string): Promise<botPreset | undefined> {
-  const targetId = id || presetStore.activeId;
-  if (!targetId) return presetStore.activePreset;
+  const targetId = id || presetMeta.activeId;
+  if (!targetId) return getActivePresetSummaryRecord();
   try {
-    return await presetStore.load(targetId);
+    return await loadPresetById(targetId);
   } catch (error) {
     console.warn(
       "[BTW] Failed to load prompt preset; using active prompt",
       error,
     );
-    return presetStore.activePreset;
+    return getActivePresetSummaryRecord();
   }
 }
 
@@ -86,16 +91,16 @@ function promptOverridesFromPreset(
       ? {
           promptTemplate: safeStructuredClone(preset.promptTemplate ?? null),
           promptSettings: safeStructuredClone(
-            preset.promptSettings ?? presetStore.state.promptSettings,
+            preset.promptSettings ?? activePreset.promptSettings,
           ),
-          mainPrompt: preset.mainPrompt ?? presetStore.state.mainPrompt,
-          jailbreak: preset.jailbreak ?? presetStore.state.jailbreak,
-          globalNote: preset.globalNote ?? presetStore.state.globalNote,
+          mainPrompt: preset.mainPrompt ?? activePreset.mainPrompt,
+          jailbreak: preset.jailbreak ?? activePreset.jailbreak,
+          globalNote: preset.globalNote ?? activePreset.globalNote,
           formatingOrder: safeStructuredClone(
-            preset.formatingOrder ?? presetStore.state.formatingOrder,
+            preset.formatingOrder ?? activePreset.formatingOrder,
           ),
           promptPreprocess:
-            preset.promptPreprocess ?? presetStore.state.promptPreprocess,
+            preset.promptPreprocess ?? activePreset.promptPreprocess,
         }
       : {}),
     jailbreakToggle: config.jailbreakToggle,
@@ -112,7 +117,7 @@ function promptOverridesFromPreset(
 function findCharacter(id: string): character | undefined {
   const direct = findCharacterbyId(id);
   if (direct?.type === "character") return direct;
-  return characterStore.characters.find(
+  return charactersState.list.find(
     (entry): entry is character =>
       entry?.type === "character" && entry.chaId === id,
   );
@@ -222,7 +227,7 @@ export async function getBtwToggleDefinitions(
   characterIndex: number,
   session: BtwSession,
 ): Promise<BtwToggleDefinition[]> {
-  const room = characterStore.characters[characterIndex];
+  const room = charactersState.list[characterIndex];
   if (!room) return [];
   const preset = await loadPromptPreset(session.config.promptPresetId);
   return parseToggleSyntax(
@@ -265,11 +270,11 @@ async function createSession(
   name?: string,
 ): Promise<BtwSession> {
   await preLoadChat(characterIndex, chatIndex, { full: true });
-  const room = characterStore.characters[characterIndex];
+  const room = charactersState.list[characterIndex];
   const chat = room?.chats?.[chatIndex];
   if (!room || !chat) throw new Error("BTW target chat not found");
   const moduleIds = getModules(room).map((module) => module.id);
-  const preset = await loadPromptPreset(presetStore.activeId);
+  const preset = await loadPromptPreset(presetMeta.activeId);
   const toggleDefinitions = parseToggleSyntax(
     `${preset?.customPromptTemplateToggle ?? ""}\n${getModuleToggles(room, moduleIds)}`,
   );
@@ -299,10 +304,10 @@ async function createSession(
     baseMessageCount: chat.message.length,
     messages: [],
     config: {
-      promptPresetId: presetStore.activeId || undefined,
+      promptPresetId: presetMeta.activeId || undefined,
       moduleIds,
       toggleValues,
-      jailbreakToggle: settingsStore.state.jailbreakToggle,
+      jailbreakToggle: appSettings.jailbreakToggle,
       pluginsEnabled: true,
     },
   };
@@ -387,7 +392,7 @@ export async function sendBtwMessage(
   const trimmed = text.trim();
   if (!trimmed || btwRuntime.generating[sessionId]) return;
   await preLoadChat(characterIndex, chatIndex, { full: true });
-  const room = characterStore.characters[characterIndex];
+  const room = charactersState.list[characterIndex];
   const parent = room?.chats?.[chatIndex];
   const session = parent?.btwSessions?.find((item) => item.id === sessionId);
   if (!room || !parent || !session) throw new Error("BTW session not found");
@@ -431,15 +436,15 @@ export async function sendBtwMessage(
     const preset = await loadPromptPreset(session.config.promptPresetId);
     const generation = promptOverridesFromPreset(preset, session.config);
     const tokenizer = new ChatTokenizer(
-      presetStore.state.aiModel.startsWith("gpt") ? 5 : 3,
-      presetStore.state.aiModel.startsWith("gpt") ? "noName" : "name",
+      activePreset.aiModel.startsWith("gpt") ? 5 : 3,
+      activePreset.aiModel.startsWith("gpt") ? "noName" : "name",
     );
     const prompt = await buildGenerationPrompt({
       currentChar,
       currentChat: syntheticChat,
       nowChatroom: room,
       tokenizer,
-      maxContextTokens: presetStore.state.maxContext,
+      maxContextTokens: activePreset.maxContext,
       selectedChar: characterIndex,
       selectedChat: chatIndex,
       stageTimings: createStageTimings(),
@@ -460,13 +465,13 @@ export async function sendBtwMessage(
     const plan =
       (await tryCreateNodeChatGenerationPlan({
         formated: prompt.formated,
-        maxContextTokens: presetStore.state.maxContext,
+        maxContextTokens: activePreset.maxContext,
         tokenizer,
         runtime,
       })) ??
       (await createChatGenerationPlan(runtime, {
         formated: prompt.formated,
-        maxContextTokens: presetStore.state.maxContext,
+        maxContextTokens: activePreset.maxContext,
       }));
     if (!plan.ok) {
       throw new Error("BTW context is too large for the current model");
@@ -499,7 +504,7 @@ export async function sendBtwMessage(
       generationId: plan.generationId,
       inputTokens: plan.inputTokens,
       outputTokens: plan.outputTokens,
-      maxContext: presetStore.state.maxContext,
+      maxContext: activePreset.maxContext,
     };
     if (session.config.pluginsEnabled) {
       await runChatOutputListeners(
@@ -558,5 +563,5 @@ export async function openBtwPanel(
   return session;
 }
 
-export { moduleStore, presetStore };
+export { moduleState, activePreset };
 export { btwRuntime } from "./btwRuntime.svelte";

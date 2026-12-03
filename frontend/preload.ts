@@ -14,14 +14,11 @@ export function preLoadCheck() {
       void import("./ts/authorNoteEditor")
         .then(({ flushAuthorNoteEditors }) => flushAuthorNoteEditors())
         .catch(() => undefined);
-      void import("./ts/stores/domain/settingsStore.svelte").then(
-        ({ settingsStore }) => settingsStore.flush(),
+      void import("./ts/storage/sql/settingsStorage.svelte").then(
+        ({ flushPendingSettingWrites }) => flushPendingSettingWrites(),
       );
-      void import("./ts/stores/domain/characterStore.svelte").then(
-        ({ characterStore }) => characterStore.flush(),
-      );
-      void import("./ts/stores/domain/messageStore.svelte").then(
-        ({ messageStore }) => messageStore.flush(),
+      void import("./ts/storage/sql/characterStorage.svelte").then(
+        ({ flushPendingCharacterWrites }) => flushPendingCharacterWrites(),
       );
     };
     window.addEventListener("pagehide", flushStores);

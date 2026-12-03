@@ -5,9 +5,9 @@ import type {
   MessagePresetInfo,
 } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
-import { characterStore } from "../../stores/domain/characterStore.svelte";
+import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
 import type { ChatModelResponse } from "@risuai/chat-core/types.ts";
-import { settingsStore } from "../../stores/domain/settingsStore.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { processScriptFull } from "../scripts";
 import { addRerolls } from "../prereroll";
 import { runInlayScreen } from "../inlayScreen";
@@ -48,7 +48,7 @@ function getResponses(req: NonStreamingRequest): readonly ResponseTuple[] {
 }
 
 function getMessages(options: NonStreamingOptions) {
-  return characterStore.characters[options.selectedChar].chats[
+  return charactersState.list[options.selectedChar].chats[
     options.selectedChat
   ].message;
 }
@@ -67,7 +67,7 @@ async function processResponseContent(
     {},
     requireChatTargetFromIndexes(options.selectedChar, options.selectedChat),
   );
-  if (settingsStore.state.removeIncompleteResponse) {
+  if (appSettings.removeIncompleteResponse) {
     processed.data = trimUntilPunctuation(processed.data);
   }
 
@@ -174,8 +174,8 @@ async function consumeNonStreamingResponses(
       if (!options.continueGeneration) rerolls.push(result);
     } else rerolls.push(result);
 
-    characterStore.characters[options.selectedChar].reloadKeys += 1;
-    if (settingsStore.state.ttsAutoSpeech) {
+    charactersState.list[options.selectedChar].reloadKeys += 1;
+    if (appSettings.ttsAutoSpeech) {
       await sayTTS(options.currentChar, result);
     }
   }

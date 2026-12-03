@@ -1,5 +1,5 @@
-import { presetStore } from "src/ts/stores/domain/presetStore.svelte";
-import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
+import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { DEFAULT_OPENAI_COMPLETIONS_URL } from "@risuai/chat-core/openAIProvider.ts";
 import { language } from "src/lang";
 import { globalFetch } from "src/ts/globalApi.svelte";
@@ -57,7 +57,7 @@ export function buildOpenAILegacyInstructPrompt(
 export async function requestOpenAILegacyInstruct(
   arg: RequestDataArgumentExtended,
 ): Promise<requestDataResponse> {
-  const db = settingsStore.state;
+  const db = appSettings;
   const prompt = buildOpenAILegacyInstructPrompt(arg.formated);
 
   let body: any = {
@@ -68,9 +68,9 @@ export async function requestOpenAILegacyInstruct(
     top_p: 1,
     stop: ["User:", " User:", "user:", " user:"],
     presence_penalty:
-      arg.PresensePenalty || presetStore.state.PresensePenalty / 100,
+      arg.PresensePenalty || activePreset.PresensePenalty / 100,
     frequency_penalty:
-      arg.frequencyPenalty || presetStore.state.frequencyPenalty / 100,
+      arg.frequencyPenalty || activePreset.frequencyPenalty / 100,
   };
 
   const headers: Record<string, string> = {

@@ -6,7 +6,7 @@ import { BufferToText, selectSingleFile } from "../util";
 import { alertError } from "../alert";
 import { isLite } from "../lite";
 import { CustomCSSStore, SafeModeStore } from "../stores.svelte";
-import { settingsStore } from "../stores/domain/settingsStore.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import {
   isCapacitorAndroid,
   isTauriLinux,
@@ -291,7 +291,7 @@ export const colorSchemeList = Object.keys(
 ) as (keyof typeof colorShemes)[];
 
 export function getCurrentlyColorScheme(): ColorScheme["type"] {
-  return settingsStore.state.colorScheme?.type ?? "dark";
+  return appSettings.colorScheme?.type ?? "dark";
 }
 
 export function isLight() {
@@ -301,33 +301,33 @@ export function isLight() {
 export function changeColorScheme(colorScheme: string) {
   try {
     if (colorScheme === "custom") {
-      settingsStore.state.colorScheme = safeStructuredClone(
-        settingsStore.state.customColorScheme ?? defaultColorScheme,
+      appSettings.colorScheme = safeStructuredClone(
+        appSettings.customColorScheme ?? defaultColorScheme,
       );
     } else {
-      settingsStore.state.colorScheme = safeStructuredClone(
+      appSettings.colorScheme = safeStructuredClone(
         colorShemes[colorScheme],
       );
     }
 
-    settingsStore.state.colorSchemeName = colorScheme;
+    appSettings.colorSchemeName = colorScheme;
     updateColorScheme();
   } catch (error) {}
 }
 
 export function updateCustomColorScheme() {
   try {
-    settingsStore.state.colorScheme = safeStructuredClone(
-      settingsStore.state.customColorScheme ?? defaultColorScheme,
+    appSettings.colorScheme = safeStructuredClone(
+      appSettings.customColorScheme ?? defaultColorScheme,
     );
-    settingsStore.state.colorSchemeName = "custom";
+    appSettings.colorSchemeName = "custom";
     updateColorScheme();
   } catch (error) {}
 }
 
 export function updateColorScheme() {
   try {
-    const db = settingsStore.state;
+    const db = appSettings;
 
     let colorScheme = db.colorScheme;
 
@@ -393,14 +393,14 @@ export function updateColorScheme() {
 
 export function changeColorSchemeType(type: "light" | "dark") {
   try {
-    settingsStore.state.customColorScheme.type = type;
+    appSettings.customColorScheme.type = type;
     updateCustomColorScheme();
     updateTextThemeAndCSS();
   } catch (error) {}
 }
 
 export function exportColorScheme() {
-  const json = JSON.stringify(settingsStore.state.customColorScheme);
+  const json = JSON.stringify(appSettings.customColorScheme);
   downloadFile("colorScheme.json", json);
 }
 
@@ -415,7 +415,7 @@ export async function importColorScheme() {
       alertError("Invalid color scheme");
       return;
     }
-    settingsStore.state.customColorScheme = result.output;
+    appSettings.customColorScheme = result.output;
     updateCustomColorScheme();
   } catch (e) {
     alertError("Invalid color scheme");
@@ -424,7 +424,7 @@ export async function importColorScheme() {
 }
 
 export function updateTextThemeAndCSS() {
-  const db = settingsStore.state;
+  const db = appSettings;
   const root = document.querySelector(":root") as HTMLElement;
   if (!root) return;
 

@@ -1,19 +1,25 @@
-import { characterStore } from "src/ts/stores/domain/characterStore.svelte";
+import { getCurrentCharacter } from "src/ts/storage/sql/characterStorage.svelte";
 import { changeUserPersona } from "./persona";
 import { changeToPreset } from "./storage/presets/presetService";
 
 import { safeStructuredClone } from "./polyfill";
-import { settingsStore } from "./stores/domain/settingsStore.svelte";
-import { presetStore } from "./stores/domain/presetStore.svelte";
-import { personaStore } from "./stores/domain/personaStore.svelte";
-import { moduleStore } from "./stores/domain/moduleStore.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import {
+  getActivePresetSummaryRecord,
+  presetMeta,
+} from "./storage/sql/presetStorage.svelte";
+import { activePersonaState } from "./storage/sql/activePersona.svelte";
+import {
+  moduleState,
+  setEnabledModules,
+} from "./storage/sql/moduleStorage.svelte";
 
 import type { Loadout } from "../../shared/protocol/domain/loadout.ts";
 
 export function makeLoadout(options: { name: string }): Loadout {
-  const character = characterStore.currentCharacter;
+  const character = getCurrentCharacter();
   const id = crypto.randomUUID();
-  const preset = presetStore.activePreset;
+  const preset = getActivePresetSummaryRecord();
   const icons = [];
 
   if (character?.image) icons.push(character.image);
@@ -24,10 +30,10 @@ export function makeLoadout(options: { name: string }): Loadout {
     lastUsed: Date.now(),
     favorite: false,
     characterIds: character ? [character.chaId] : [],
-    modules: moduleStore.enabledModules,
-    globalVariables: settingsStore.state.globalChatVariables,
+    modules: moduleState.enabledModules,
+    globalVariables: appSettings.globalChatVariables,
     presetName: preset?.name ?? "",
-    personaId: personaStore.activePersona?.id,
+    personaId: activePersonaState.active?.id,
     icons: icons,
   });
 }
@@ -44,34 +50,31 @@ export function applyLoadout(
   ],
 ) {
   loadout.lastUsed = Date.now();
-  const char = characterStore.currentCharacter;
+  const char = getCurrentCharacter();
   if (char) loadout.characterIds.push(char.chaId);
 
-  if (apply.includes("persona")) {
-    const personaIndex = personaStore.list.findIndex(
-      (p) => p.id === loadout.personaId,
-    );
-    if (personaIndex !== -1) changeUserPersona(personaIndex);
+  if (apply.includes("persona") && loadout.personaId) {
+    void changeUserPersona(loadout.personaId);
   }
   if (apply.includes("preset")) {
-    const presetIndex = presetStore.list.findIndex(
+    const presetIndex = presetMeta.summaries.findIndex(
       (p) => p.name === loadout.presetName,
     );
     if (presetIndex !== -1) changeToPreset(presetIndex);
   }
-  if (apply.includes("modules")) moduleStore.enabledModules = loadout.modules;
+  if (apply.includes("modules")) void setEnabledModules(loadout.modules);
 
   if (apply.includes("globalVariables")) {
-    settingsStore.state.globalChatVariables = loadout.globalVariables;
+    appSettings.globalChatVariables = loadout.globalVariables;
   }
 
-  settingsStore.state.lastLoadedLoadoutName = loadout.name;
+  appSettings.lastLoadedLoadoutName = loadout.name;
 }
 
 export function saveCurrentLoadout(name: string) {
   const loadout = makeLoadout({ name });
-  settingsStore.state.loadouts ??= [];
-  settingsStore.state.loadouts.push(loadout);
+  appSettings.loadouts ??= [];
+  appSettings.loadouts.push(loadout);
   return loadout;
 }
 

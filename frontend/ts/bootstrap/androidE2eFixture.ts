@@ -2,11 +2,16 @@ import { createBlankChar } from "../characterDefaults";
 import { updateColorScheme } from "../gui/colorscheme";
 import { applyUITheme } from "../gui/uiTheme";
 import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
-import { characterStore } from "../stores/domain/characterStore.svelte";
-import { messageStore } from "../stores/domain/messageStore.svelte";
-import { moduleStore } from "../stores/domain/moduleStore.svelte";
-import { presetStore } from "../stores/domain/presetStore.svelte";
-import { settingsStore } from "../stores/domain/settingsStore.svelte";
+import { addCharacter, charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+import { persistNewChatMessages } from "../storage/sql/messagePersistence";
+import {
+  getModuleById,
+  installModule,
+  moduleState,
+  setEnabledModules,
+} from "../storage/sql/moduleStorage.svelte";
+import { setActivePresetSetting } from "../storage/sql/presetStorage.svelte";
+import { flushPendingSettingWrites, setSetting } from "src/ts/storage/sql/settingsStorage.svelte";
 
 const fixtureReadyKey = "risu_android_e2e_module_rendering_fixture_ready_v5";
 const tosAcceptanceKey = "haejeok_tos_2026_08_23";
@@ -57,7 +62,7 @@ const promptFixtureModule: RisuModule = {
 };
 
 export async function prepareAndroidE2eFixture(): Promise<"ready" | "reload"> {
-  if (!moduleStore.loaded) {
+  if (!moduleState.loaded) {
     throw new Error(
       "Android E2E fixture cannot seed modules before ModuleStore hydration",
     );
@@ -68,45 +73,45 @@ export async function prepareAndroidE2eFixture(): Promise<"ready" | "reload"> {
   // Exercise the Android-specific appearance path in every packaged E2E run.
   // This intentionally goes through the same theme/color functions used by
   // Display Settings so Material You colors and immersive system bars are covered.
-  settingsStore.set("uiTheme", "android");
+  setSetting("uiTheme", "android");
   applyUITheme("android");
   updateColorScheme();
 
-  const characterIndex = characterStore.characters.findIndex(
+  const characterIndex = charactersState.list.findIndex(
     (character) => character.chaId === characterId,
   );
   if (
     characterIndex >= 0 &&
-    moduleStore.getById(moduleId) &&
-    moduleStore.getById(promptModuleId)
+    getModuleById(moduleId) &&
+    getModuleById(promptModuleId)
   ) {
     localStorage.setItem(fixtureReadyKey, "true");
     return "ready";
   }
 
-  settingsStore.set("didFirstSetup", true);
+  setSetting("didFirstSetup", true);
 
-  if (!moduleStore.getById(moduleId)) {
-    await moduleStore.installModule(fixtureModule);
+  if (!getModuleById(moduleId)) {
+    await installModule(fixtureModule);
   }
 
-  if (!moduleStore.getById(promptModuleId)) {
-    await moduleStore.installModule(promptFixtureModule);
+  if (!getModuleById(promptModuleId)) {
+    await installModule(promptFixtureModule);
   }
 
-  const enabledModules = moduleStore.enabledModules.filter(
+  const enabledModules = moduleState.enabledModules.filter(
     (id) => id !== promptModuleId,
   );
   if (!enabledModules.includes(moduleId)) enabledModules.push(moduleId);
 
   if (
-    enabledModules.length !== moduleStore.enabledModules.length ||
-    enabledModules.some((id, index) => id !== moduleStore.enabledModules[index])
+    enabledModules.length !== moduleState.enabledModules.length ||
+    enabledModules.some((id, index) => id !== moduleState.enabledModules[index])
   ) {
-    await moduleStore.setEnabledModules(enabledModules);
+    await setEnabledModules(enabledModules);
   }
 
-  presetStore.set("moduleIntergration", promptModuleNamespace);
+  setActivePresetSetting("moduleIntergration", promptModuleNamespace);
 
   if (characterIndex < 0) {
     const character = createBlankChar();
@@ -124,16 +129,15 @@ export async function prepareAndroidE2eFixture(): Promise<"ready" | "reload"> {
         chatId: "android-e2e-module-message",
       },
     ];
-    characterStore.add(character);
-    await messageStore.persistNewChat(
+    addCharacter(character);
+    await persistNewChatMessages(
       characterId,
       chatId,
       character.chats[0].message,
     );
   }
 
-  await settingsStore.flush();
-  await presetStore.flush();
+  await flushPendingSettingWrites();
 
   localStorage.setItem(fixtureReadyKey, "true");
   return "ready";

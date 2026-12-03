@@ -3,7 +3,7 @@
     import { onMount } from 'svelte';
     import TransitionImage from './TransitionImage.svelte';
     import { getEmotion } from '../../ts/util';
-    import { characterStore } from 'src/ts/stores/domain';
+    import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
 
     let box = $state();
     let isResizing = false;
@@ -12,7 +12,7 @@
     let initialX;
     let initialY;
 
-    const emotionDb = { characters: characterStore.characters };
+    const emotionDb = { characters: charactersState.list };
 
     function handleStart(event) {
         isResizing = true;

@@ -1,5 +1,5 @@
-import { presetStore } from "src/ts/stores/domain/presetStore.svelte";
-import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
+import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { language } from "../../../lang";
 import { globalFetch } from "../../globalApi.svelte";
 import { LLMFormat } from "../../model/modellist";
@@ -35,7 +35,7 @@ export async function requestNovelAI(
   arg: RequestDataArgumentExtended,
 ): Promise<requestDataResponse> {
   const formated = arg.formated;
-  const db = settingsStore.state;
+  const db = appSettings;
   const aiModel = arg.aiModel;
   const temperature = arg.temperature;
   const maxTokens = arg.maxTokens;
@@ -73,10 +73,10 @@ export async function requestNovelAI(
   const { variant, body: requestBody } = buildNovelAIRequest({
     prompt,
     modelId: aiModel ?? "",
-    adventureMode: presetStore.state.NAIadventure,
+    adventureMode: activePreset.NAIadventure,
     temperature,
     maxTokens,
-    settings: presetStore.state.NAISettings,
+    settings: activePreset.NAISettings,
     logitBiasExp: logit_bias_exp,
   });
   let body = requestBody;

@@ -1,5 +1,5 @@
-import { presetStore } from "src/ts/stores/domain/presetStore.svelte";
-import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
+import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { v4 } from "uuid";
 import { getImageType } from "src/ts/media";
 
@@ -413,8 +413,8 @@ async function getInlayStorageItem(id: string): Promise<InlayAsset | null> {
 export { clearInlayCache };
 
 export function supportsInlayImage() {
-  const db = settingsStore.state;
-  return getModelInfo(presetStore.state.aiModel).flags.includes(
+  const db = appSettings;
+  return getModelInfo(activePreset.aiModel).flags.includes(
     LLMFlags.hasImageInput,
   );
 }

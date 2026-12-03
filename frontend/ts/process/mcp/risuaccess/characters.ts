@@ -2,7 +2,7 @@ import { language } from "src/lang";
 import { alertConfirm } from "src/ts/alert";
 import type { groupChat, loreBook } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
-import { characterStore } from "src/ts/stores/domain/characterStore.svelte";
+import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
 import { pickHashRand } from "src/ts/util";
 import {
   type MCPTool,
@@ -1183,7 +1183,7 @@ export class CharacterHandler extends MCPToolHandler {
     if (count < 1) count = 1;
     if (offset < 0) offset = 0;
 
-    const characters = characterStore.characters
+    const characters = charactersState.list
       .slice(offset, offset + count)
       .map((char) => ({
         id: char.chaId,

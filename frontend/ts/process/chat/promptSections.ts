@@ -1,12 +1,12 @@
 import { readNote, resolveNote } from "../../authorNote";
-import { presetStore } from "src/ts/stores/domain/presetStore.svelte";
+import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
 import type {
   ChatState as Chat,
   groupChat,
 } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import type { ChatExecutionTarget } from "src/ts/chatTarget";
-import { settingsStore } from "../../stores/domain/settingsStore.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { safeStructuredClone } from "../../polyfill";
 import { getAuthorNoteDefaultText, getPersonaPrompt } from "../../util";
 import { risuChatParser } from "../scripts";
@@ -74,7 +74,7 @@ function resolvePromptTemplate(
     generationOverride(
       generation,
       "promptTemplate",
-      presetStore.state.promptTemplate,
+      activePreset.promptTemplate,
     ),
   );
   const usingPromptTemplate = !!promptTemplate;
@@ -87,7 +87,7 @@ function resolvePromptTemplate(
       generationOverride(
         generation,
         "promptSettings",
-        presetStore.state.promptSettings,
+        activePreset.promptSettings,
       ).utilOverride
     )
   ) {
@@ -120,7 +120,7 @@ function buildLegacyMainPrompts(
   const baseMainPrompt = generationOverride(
     generation,
     "mainPrompt",
-    presetStore.state.mainPrompt,
+    activePreset.mainPrompt,
   );
   const mainPrompt =
     currentChar.systemPrompt?.replaceAll("{{original}}", baseMainPrompt) ||
@@ -128,11 +128,11 @@ function buildLegacyMainPrompts(
   const promptPreprocess = generationOverride(
     generation,
     "promptPreprocess",
-    presetStore.state.promptPreprocess,
+    activePreset.promptPreprocess,
   );
   const additionalPrompt =
-    settingsStore.state.additionalPrompt && promptPreprocess
-      ? `\n${settingsStore.state.additionalPrompt}`
+    appSettings.additionalPrompt && promptPreprocess
+      ? `\n${appSettings.additionalPrompt}`
       : "";
   sections.main.push(
     ...parseLegacyPrompt(
@@ -146,7 +146,7 @@ function buildLegacyMainPrompts(
     generationOverride(
       generation,
       "jailbreakToggle",
-      settingsStore.state.jailbreakToggle,
+      appSettings.jailbreakToggle,
     )
   ) {
     sections.jailbreak.push(
@@ -155,7 +155,7 @@ function buildLegacyMainPrompts(
           generationOverride(
             generation,
             "jailbreak",
-            presetStore.state.jailbreak,
+            activePreset.jailbreak,
           ),
           {
             chara: currentChar,
@@ -176,7 +176,7 @@ function buildLegacyGlobalNote(
   const baseGlobalNote = generationOverride(
     generation,
     "globalNote",
-    presetStore.state.globalNote,
+    activePreset.globalNote,
   );
   const globalNote =
     currentChar.replaceGlobalNote?.replaceAll("{{original}}", baseGlobalNote) ||
@@ -225,10 +225,10 @@ function buildAuthorAndControlPrompts(
   const promptSettings = generationOverride(
     generation,
     "promptSettings",
-    presetStore.state.promptSettings,
+    activePreset.promptSettings,
   );
   if (
-    settingsStore.state.chainOfThought &&
+    appSettings.chainOfThought &&
     !(usingPromptTemplate && promptSettings.customChainOfThought)
   ) {
     sections.postEverything.push({
@@ -248,10 +248,10 @@ async function buildDescriptionText(
   const promptPreprocess = generationOverride(
     generation,
     "promptPreprocess",
-    presetStore.state.promptPreprocess,
+    activePreset.promptPreprocess,
   );
   let description = risuChatParser(
-    (promptPreprocess ? settingsStore.state.descriptionPrefix : "") +
+    (promptPreprocess ? appSettings.descriptionPrefix : "") +
       currentChar.desc,
     { chara: currentChar, chatTarget: target },
   );

@@ -1,12 +1,12 @@
-import { presetStore } from "src/ts/stores/domain/presetStore.svelte";
-import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
+import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { executeChatRequestFallbacks } from "@risuai/chat-core/requestLoop.ts";
 import { risuEscape, risuUnescape } from "../../parser/parser.svelte";
 import { pluginV2 } from "../../plugins/plugins.svelte";
 import { safeStructuredClone } from "../../polyfill";
 
 import { sleep } from "../../util";
-import { characterStore } from "../../stores/domain/characterStore.svelte";
+import { getCurrentCharacter, getCurrentChat } from "src/ts/storage/sql/characterStorage.svelte";
 import { getTools } from "../mcp/mcp";
 import { runTrigger } from "../triggers";
 import { requestChatDataMain } from "./request";
@@ -25,11 +25,11 @@ export async function requestChatData(
   model: ModelModeExtended,
   abortSignal: AbortSignal = null,
 ): Promise<requestDataResponse> {
-  const db = settingsStore.state;
+  const db = appSettings;
   const fallBackModels: string[] = safeStructuredClone(
-    presetStore.state.fallbackModels?.[model] ?? [],
+    activePreset.fallbackModels?.[model] ?? [],
   );
-  const requestCharacter = arg.currentChar ?? characterStore.currentCharacter;
+  const requestCharacter = arg.currentChar ?? getCurrentCharacter();
   const requestChat = arg.triggerTarget
     ? resolveChatTarget(arg.triggerTarget)?.chat
     : requestCharacter?.chats?.[requestCharacter.chatPage];
@@ -68,7 +68,7 @@ export async function requestChatData(
       fallbackModels: fallBackModels,
       requestRetries: db.requestRetrys,
       antiServerOverloads: db.antiServerOverloads,
-      fallbackWhenBlankResponse: presetStore.state.fallbackWhenBlankResponse,
+      fallbackWhenBlankResponse: activePreset.fallbackWhenBlankResponse,
       bannedCharacterSets: db.banCharacterset,
     },
     {
@@ -90,7 +90,7 @@ export async function requestChatData(
           const currentChar = requestCharacter;
           const triggerChat = arg.triggerTarget
             ? resolveChatTarget(arg.triggerTarget)?.chat
-            : characterStore.currentChat;
+            : getCurrentChat();
           if (currentChar?.type !== "group" && triggerChat) {
             const perf = performance.now();
             const triggerResult = await runTrigger(currentChar, "request", {

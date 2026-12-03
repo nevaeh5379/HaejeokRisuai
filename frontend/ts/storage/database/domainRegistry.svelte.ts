@@ -7,10 +7,14 @@ import type {
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
 
-import { characterStore } from "../../stores/domain/characterStore.svelte";
-import { personaStore } from "../../stores/domain/personaStore.svelte";
-import { moduleStore } from "../../stores/domain/moduleStore.svelte";
-import { presetStore } from "../../stores/domain/presetStore.svelte";
+import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+import { activePersonaState } from "../sql/activePersona.svelte";
+import { moduleState } from "../sql/moduleStorage.svelte";
+import {
+  getActivePresetIndex,
+  getActivePresetSummaryRecord,
+  presetMeta,
+} from "../sql/presetStorage.svelte";
 import { getSqlStorage } from "../sql/sqlStorageFactory";
 import type { BackupAssetScope } from "@risuai/backup-core/assetScope";
 
@@ -70,8 +74,8 @@ export const CharacterDomainHandler: DomainHandler<(character | groupChat)[]> =
     },
     ensureDomain(db) {
       if (!Array.isArray(db.characters) || db.characters.length === 0) {
-        if (characterStore.characters.length > 0) {
-          db.characters = $state.snapshot(characterStore.characters);
+        if (charactersState.list.length > 0) {
+          db.characters = $state.snapshot(charactersState.list);
         } else db.characters ??= [];
       }
     },
@@ -88,9 +92,10 @@ export const PersonaDomainHandler: DomainHandler<RisuPersona[]> = {
   },
   ensureDomain(db) {
     if (!Array.isArray(db.personas) || db.personas.length === 0) {
-      if (personaStore.personas.length > 0) {
-        db.personas = $state.snapshot(personaStore.personas);
-        db.selectedPersona = personaStore.activeIndex;
+      const active = activePersonaState.active;
+      if (active) {
+        db.personas = [$state.snapshot(active)];
+        db.selectedPersona = 0;
       } else {
         db.personas = [
           {
@@ -125,8 +130,8 @@ export const ModuleDomainHandler: DomainHandler<RisuModule[]> = {
   },
   ensureDomain(db) {
     if (!Array.isArray(db.modules) || db.modules.length === 0) {
-      if (moduleStore.modules.length > 0) {
-        db.modules = $state.snapshot(moduleStore.modules);
+      if (moduleState.list.length > 0) {
+        db.modules = $state.snapshot(moduleState.list);
       } else db.modules ??= [];
     }
   },
@@ -145,9 +150,10 @@ export const PresetDomainHandler: DomainHandler<botPreset[]> = {
   },
   ensureDomain(db) {
     if (!Array.isArray(db.botPresets) || db.botPresets.length === 0) {
-      if (presetStore.summaries.length > 0) {
-        db.botPresets = presetStore.list;
-        db.botPresetsId = presetStore.activeIndex;
+      if (presetMeta.summaries.length > 0) {
+        const active = getActivePresetSummaryRecord();
+        db.botPresets = active ? [active] : [];
+        db.botPresetsId = getActivePresetIndex();
       } else {
         db.botPresets ??= [];
         db.botPresetsId ??= 0;

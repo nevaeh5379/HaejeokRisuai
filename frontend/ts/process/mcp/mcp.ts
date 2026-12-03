@@ -4,8 +4,8 @@ import {
   type MCPTool,
   type RPCToolCallContent,
 } from "./mcplib";
-import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
-import { moduleStore } from "src/ts/stores/domain/moduleStore.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { installModule } from "src/ts/storage/sql/moduleStorage.svelte";
 import { getModuleMcps } from "../modules";
 import type { groupChat } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
@@ -195,8 +195,8 @@ async function initializeMCPsUnlocked(
       const registerRefresh: typeof MCPClient.prototype.registerRefreshToken = (
         arg,
       ) => {
-        settingsStore.state.authRefreshes ??= [];
-        settingsStore.state.authRefreshes.push({
+        appSettings.authRefreshes ??= [];
+        appSettings.authRefreshes.push({
           url: mcp,
           ...arg,
         });
@@ -204,7 +204,7 @@ async function initializeMCPsUnlocked(
 
       const getRefresh: typeof MCPClient.prototype.getRefreshToken =
         async () => {
-          return settingsStore.state.authRefreshes?.find(
+          return appSettings.authRefreshes?.find(
             (refresh) => refresh.url === mcp,
           );
         };
@@ -360,7 +360,7 @@ export async function importMCPModule() {
       alertError("MCP module not found or invalid URL");
       return;
     }
-    await moduleStore.installModule({
+    await installModule({
       name: meta.serverInfo.name,
       description: "MCP from " + x,
       mcp: {

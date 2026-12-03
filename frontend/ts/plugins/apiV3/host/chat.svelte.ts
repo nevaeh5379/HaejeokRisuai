@@ -1,8 +1,11 @@
 import { toLegacyLorebook } from "../../legacyObjects";
-import { presetStore } from "src/ts/stores/domain/presetStore.svelte";
+import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
 import { selectedCharID } from "src/ts/stores.svelte";
-import { characterStore } from "src/ts/stores/domain/characterStore.svelte";
-import { messageStore } from "src/ts/stores/domain/messageStore.svelte";
+import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+import {
+  persistNewChatMessages,
+  saveChatMessage,
+} from "src/ts/storage/sql/messagePersistence";
 import { v4 } from "uuid";
 import { get } from "svelte/store";
 import {
@@ -28,7 +31,7 @@ export const pluginChat = {
       cbsConditions?: CbsConditions;
     },
   ) => {
-    const char = characterStore.characters[get(selectedCharID)];
+    const char = charactersState.list[get(selectedCharID)];
     if (!char) throw new Error("No character selected");
 
     const chat = char.chats?.[char.chatPage];
@@ -78,7 +81,7 @@ export const pluginChat = {
   },
   getCurrentLorebookEntries: () => {
     const charId = get(selectedCharID);
-    const char = characterStore.characters[charId];
+    const char = charactersState.list[charId];
     if (!char) return [];
 
     const page = char.chatPage;
@@ -94,7 +97,7 @@ export const pluginChat = {
       throw new Error("Message must be a string");
     }
 
-    if (getModelInfo(presetStore.state.aiModel).id.startsWith("pluginmodel:::"))
+    if (getModelInfo(activePreset.aiModel).id.startsWith("pluginmodel:::"))
     // Executing plugin provider is block because it can be used for loopholes for ipc right now.
     {
       throw new Error(
@@ -103,7 +106,7 @@ export const pluginChat = {
     }
 
     const charId = get(selectedCharID);
-    const char = characterStore.characters[charId];
+    const char = charactersState.list[charId];
     if (!char) throw new Error("No character selected");
 
     const chat = char.chats[char.chatPage];
@@ -126,9 +129,9 @@ export const pluginChat = {
     }
 
     if (chatWasNew) {
-      await messageStore.persistNewChat(char.chaId, chat.id, chat.message);
+      await persistNewChatMessages(char.chaId, chat.id, chat.message);
     } else if (appendedUserMessage) {
-      await messageStore.appendMessage(chat.id, appendedUserMessage);
+      await saveChatMessage(chat.id, appendedUserMessage);
     }
 
     const { sendChat: processSendChat } =

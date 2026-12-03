@@ -1,5 +1,5 @@
-import { presetStore } from "src/ts/stores/domain/presetStore.svelte";
-import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
+import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import {
   appendOpenAIStreamingFragment,
   mergeOpenAIStreamingToolCallDeltas,
@@ -115,7 +115,7 @@ export function getTranStream(
 
     if (
       arg.extractJson &&
-      (presetStore.state.jsonSchemaEnabled || arg.schema)
+      (activePreset.jsonSchemaEnabled || arg.schema)
     ) {
       const JSONreaded: Record<string, string> = {};
       for (const key in readed) {
@@ -165,7 +165,7 @@ export function wrapToolStream(
 ): ReadableStream<StreamResponseChunk> {
   return new ReadableStream<StreamResponseChunk>({
     async start(controller) {
-      const db = settingsStore.state;
+      const db = appSettings;
       let reader = stream.getReader();
       let prefix = "";
       let lastValue;
@@ -217,7 +217,7 @@ export function wrapToolStream(
             const shouldPassDeepSeekReasoning =
               arg.modelInfo.flags.includes(LLMFlags.deepSeekThinkingInput) ||
               (arg.modelInfo.flags.includes(LLMFlags.deepSeekThinkingToggle) &&
-                presetStore.state.deepseekThinkingType === "enabled");
+                activePreset.deepseekThinkingType === "enabled");
 
             if (shouldPassDeepSeekReasoning) {
               const extracted = extractThoughts(content);

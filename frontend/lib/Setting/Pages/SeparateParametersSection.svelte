@@ -1,8 +1,8 @@
 <script lang="ts">
 
-  import { presetStore } from "src/ts/stores/domain/presetStore.svelte";
+  import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
 import { language } from 'src/lang';
-    import { settingsStore } from 'src/ts/stores/domain/settingsStore.svelte';
+    
     import Accordion from 'src/lib/UI/Accordion.svelte';
     import CheckInput from 'src/lib/UI/GUI/CheckInput.svelte';
     import AllSeperateParameters from 'src/lib/Others/AllSeperateParameters.svelte';
@@ -16,11 +16,11 @@ import { language } from 'src/lang';
 </script>
 
 <Accordion name={language.seperateParameters} styled>
-    <CheckInput bind:check={presetStore.state.seperateParametersEnabled} name={language.seperateParametersEnabled} />
-    {#if presetStore.state.seperateParametersEnabled}
-        {#each Object.keys(presetStore.state.seperateParameters) as param}
+    <CheckInput bind:check={activePreset.seperateParametersEnabled} name={language.seperateParametersEnabled} />
+    {#if activePreset.seperateParametersEnabled}
+        {#each Object.keys(activePreset.seperateParameters) as param}
             <Accordion name={language[paramLabels[param]] ?? param} styled>
-                <AllSeperateParameters bind:value={presetStore.state.seperateParameters[param]} paramKey={param} />
+                <AllSeperateParameters bind:value={activePreset.seperateParameters[param]} paramKey={param} />
             </Accordion>
         {/each}
     {/if}

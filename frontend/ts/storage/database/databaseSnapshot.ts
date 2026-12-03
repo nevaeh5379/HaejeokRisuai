@@ -1,18 +1,21 @@
-import { settingsStore } from "../../stores/domain/settingsStore.svelte";
-import { characterStore } from "../../stores/domain/characterStore.svelte";
-import { personaStore } from "../../stores/domain/personaStore.svelte";
-import { moduleStore } from "../../stores/domain/moduleStore.svelte";
-import { presetStore } from "../../stores/domain/presetStore.svelte";
+import { getSettingsRecord } from "../sql/settingsStorage.svelte";
+import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+import { activePersonaState } from "../sql/activePersona.svelte";
+import { moduleState } from "../sql/moduleStorage.svelte";
+import {
+  getActivePresetRecord,
+  presetMeta,
+} from "../sql/presetStorage.svelte";
 import { safeStructuredClone } from "../../polyfill";
 import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
 
 /** Builds a detached aggregate only at serialization and external API boundaries. */
 export function createDatabaseSnapshot(): Database {
-  const settings = settingsStore.getStateRecord();
-  const activePersona = personaStore.activePersona;
+  const settings = getSettingsRecord();
+  const activePersona = activePersonaState.active;
   const target: Partial<Database> = {
     ...settings,
-    ...presetStore.getStateRecord(),
+    ...getActivePresetRecord(),
     ...(activePersona
       ? {
           username: activePersona.name,
@@ -21,15 +24,15 @@ export function createDatabaseSnapshot(): Database {
           personaPrompt: activePersona.personaPrompt,
         }
       : {}),
-    characters: characterStore.characters,
-    personas: personaStore.list,
-    selectedPersona: personaStore.activeIndex,
-    modules: moduleStore.modules,
-    enabledModules: moduleStore.enabledModules,
-    moduleFolders: moduleStore.moduleFolders,
-    moduleOrder: moduleStore.moduleOrder,
-    moduleSandboxGroups: moduleStore.sandboxGroups,
-    activeBotPresetId: presetStore.activeId || undefined,
+    characters: charactersState.list,
+    personas: activePersona ? [activePersona] : [],
+    selectedPersona: activePersona?.position ?? 0,
+    modules: moduleState.list,
+    enabledModules: moduleState.enabledModules,
+    moduleFolders: moduleState.folders,
+    moduleOrder: moduleState.order,
+    moduleSandboxGroups: moduleState.sandboxGroups,
+    activeBotPresetId: presetMeta.activeId || undefined,
   };
   try {
     return $state.snapshot(target) as Database;

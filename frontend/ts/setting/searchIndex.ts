@@ -1,11 +1,11 @@
-import { presetStore } from "src/ts/stores/domain/presetStore.svelte";
+import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
 import { language } from "src/lang";
 import { languageEnglish } from "src/lang/en";
 import { get, writable } from "svelte/store";
 import { getModelInfo } from "../model/modellist";
 import { isLite } from "../lite";
 import { isTauri } from "../platform";
-import { settingsStore } from "../stores/domain/settingsStore.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { checkCondition, getLabel } from "./utils";
 import type { SettingItem, SettingContext } from "./types";
 import { accessibilitySettingsItems } from "./accessibilitySettingsData";
@@ -405,10 +405,10 @@ manualEntries.push(
 
 function currentContext(): SettingContext {
   return {
-    db: settingsStore.state,
-    preset: presetStore.state,
-    modelInfo: getModelInfo(presetStore.state.aiModel),
-    subModelInfo: getModelInfo(presetStore.state.subModel),
+    db: appSettings,
+    preset: activePreset,
+    modelInfo: getModelInfo(activePreset.aiModel),
+    subModelInfo: getModelInfo(activePreset.subModel),
   };
 }
 

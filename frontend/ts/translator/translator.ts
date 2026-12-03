@@ -1,6 +1,6 @@
-import { presetStore } from "src/ts/stores/domain/presetStore.svelte";
-import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
-import { characterStore } from "src/ts/stores/domain/characterStore.svelte";
+import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
 import { get } from "svelte/store";
 import { parseChatML } from "../parser/chatML";
 import type {
@@ -58,12 +58,12 @@ export const LLMCacheStorage = localforage.createInstance({
 let waitTrans = 0;
 
 export function getCurrentTranslatorPreset(): TranslatorPreset {
-  return getCurrentTranslatorPresetFromState(settingsStore.state);
+  return getCurrentTranslatorPresetFromState(appSettings);
 }
 
 export async function translate(text: string, reverse: boolean) {
-  const db = settingsStore.state;
-  const modelLanguage = presetStore.state.aiModel.startsWith("novellist")
+  const db = appSettings;
+  const modelLanguage = activePreset.aiModel.startsWith("novellist")
     ? "ja"
     : "en";
   const sourceLanguage =
@@ -97,7 +97,7 @@ export async function runTranslator(
 
     translatorNote: exarg?.translatorNote,
   };
-  const engine = settingsStore.state.translatorType;
+  const engine = appSettings.translatorType;
   const texts = text.split("\n");
   const chunks: [string, boolean][] = [];
 
@@ -153,7 +153,7 @@ async function translateMain(
   text: string,
   arg: { from: string; to: string; host: string; translatorNote?: string },
 ) {
-  const db = settingsStore.state;
+  const db = appSettings;
   if (db.translatorType === "llm") {
     const tr = arg.to || "en";
     return translateLLM(text, {
@@ -291,7 +291,7 @@ async function jaTrans(text: string) {
 }
 
 export function isExpTranslator() {
-  const db = settingsStore.state;
+  const db = appSettings;
   return (
     db.translatorType === "llm" ||
     db.translatorType === "deepl" ||
@@ -315,7 +315,7 @@ export async function translateHTML(
     if (typeof charArg === "string") {
       const charId = get(selectedCharID);
       alwaysExistChar =
-        resolvedTarget?.character ?? characterStore.characters[charId];
+        resolvedTarget?.character ?? charactersState.list[charId];
     } else alwaysExistChar = charArg;
   } else {
     alwaysExistChar = {
@@ -327,7 +327,7 @@ export async function translateHTML(
     };
   }
 
-  const db = settingsStore.state;
+  const db = appSettings;
   const DoingChat = get(doingChat);
   if (DoingChat) {
     if (isExpTranslator()) {
@@ -351,7 +351,7 @@ export async function translateHTML(
     return applyEdittransRegex(r, charArg, alwaysExistChar, chatID, chatTarget);
   }
   if (db.translatorType == "bergamot" && db.htmlTranslation) {
-    const from = presetStore.state.aiModel.startsWith("novellist")
+    const from = activePreset.aiModel.startsWith("novellist")
       ? "ja"
       : "en";
     const to = db.translator || "en";
@@ -575,7 +575,7 @@ export async function translateHTML(
 }
 
 function needSuperChunkedTranslate() {
-  return settingsStore.state.translatorType === "deeplX";
+  return appSettings.translatorType === "deeplX";
 }
 
 //TODO arg.to 와 arg.from는 언어 이름인데 따로 타입으로 정의해야할 듯
@@ -601,9 +601,9 @@ async function translateLLM(
     return `<style-data style-index="${styleDecodes.length - 1}"></style-data>`;
   });
 
-  // const db = settingsStore.state;
+  // const db = appSettings;
   const charIndex = get(selectedCharID);
-  const currentChar = characterStore.characters[charIndex];
+  const currentChar = charactersState.list[charIndex];
   let translatorNote = "";
   console.log(arg.translatorNote);
   if (arg.translatorNote) translatorNote = arg.translatorNote;
@@ -732,13 +732,13 @@ export function applyEdittransRegex(
 ): string {
   if (charArg === "") return text;
 
-  const db = settingsStore.state;
+  const db = appSettings;
   const resolvedTarget = chatTarget ? resolveChatTarget(chatTarget) : null;
   const moduleCharacter =
     resolvedTarget?.character ??
     (alwaysExistChar.type === "simple" ? undefined : alwaysExistChar);
   let scripts: customscript[] = [];
-  scripts = (presetStore.state.regex ?? [])
+  scripts = (activePreset.regex ?? [])
     .concat(
       getModuleRegexScripts(moduleCharacter, undefined, resolvedTarget?.chat) ??
         [],

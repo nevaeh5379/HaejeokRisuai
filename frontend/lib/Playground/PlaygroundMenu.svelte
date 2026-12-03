@@ -9,7 +9,7 @@
     import { findCharacterIndexbyId } from "src/ts/util";
     import { characterFormatUpdate, createBlankChar } from "src/ts/characters";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
-    import { characterStore } from 'src/ts/stores/domain';
+    import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
     import PlaygroundImageGen from "./PlaygroundImageGen.svelte";
     import PlaygroundParser from "./PlaygroundParser.svelte";
     import ToolConversion from "./ToolConversion.svelte";
@@ -29,11 +29,11 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 
         if (charIndex !== -1) {
 
-            const char = characterStore.characters[charIndex] as character
+            const char = charactersState.list[charIndex] as character
             char.utilityBot = true
             char.name = 'assistant'
             char.firstMessage = '{{none}}'
-            characterStore.characters[charIndex] = char
+            charactersState.list[charIndex] = char
             characterFormatUpdate(charIndex)
 
             selectedCharID.set(charIndex)
@@ -43,7 +43,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
         const character = createBlankChar()
         character.chaId = '§playground'
 
-        characterStore.characters.push(character)
+        charactersState.list.push(character)
 
         playgroundChat()
 

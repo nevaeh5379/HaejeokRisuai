@@ -1,4 +1,4 @@
-import { settingsStore } from "../stores/domain/settingsStore.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { isCapacitorAndroid, isTauriWindows } from "../platform";
 import { applyAndroidDynamicPalette } from "../android/androidNativeIntegration";
 import { ensureFluentWindowsBackdrop } from "../windowsTransparency";
@@ -12,7 +12,7 @@ export const FLUENT_FONT_STACK =
  * Returns the currently active UI Theme.
  */
 export function getUITheme(): UITheme {
-  const current = settingsStore.state?.uiTheme;
+  const current = appSettings?.uiTheme;
   if (current === "windows") return "windows";
   if (current === "android") return "android";
   return "default";
@@ -42,7 +42,7 @@ export function applyUITheme(theme?: string): void {
   );
 
   const root = document.querySelector(":root") as HTMLElement | null;
-  const db = settingsStore.state;
+  const db = appSettings;
   const isDark = db?.colorScheme?.type !== "light";
 
   document.documentElement.classList.toggle(
@@ -82,6 +82,6 @@ export function applyUITheme(theme?: string): void {
  * Sets the active UI Theme and immediately applies it.
  */
 export function setUITheme(theme: UITheme): void {
-  settingsStore.state.uiTheme = theme;
+  appSettings.uiTheme = theme;
   applyUITheme(theme);
 }

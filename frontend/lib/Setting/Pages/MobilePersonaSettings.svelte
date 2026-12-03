@@ -12,9 +12,11 @@
         importUserPersona, 
         selectUserImg 
     } from "src/ts/persona";
-    import { settingsStore, personaStore } from 'src/ts/stores/domain';
-    import { onMount } from "svelte";
-    import { v4 } from "uuid";
+    import { getSqlStorage } from 'src/ts/storage/sql/sqlStorageFactory';
+    import { storageVersion } from 'src/ts/storage/sql/storageEvents.svelte';
+    import { activePersonaState } from 'src/ts/storage/sql/activePersona.svelte';
+    import type { PersonaFields, PersonaUpdate } from '@risuai/protocol/domain/persona.ts';
+    import { onDestroy } from "svelte";
     import { 
         PlusIcon, 
         UserIcon, 
@@ -38,19 +40,49 @@
     let displayMode = $state<'list' | 'grid'>('list');
     let searchQuery = $state('');
 
-    let personasReady = $state(personaStore.isLoaded);
-    let selectedPersona = $derived(personaStore.activePersona);
+    let personas = $state<PersonaFields[]>([]);
+    let personasReady = $state(false);
+    let activeId = $derived(activePersonaState.active?.id ?? personas[0]?.id ?? '');
+    let selectedPersona = $derived(
+        personas.find((p) => p.id === activeId) ?? personas[0]
+    );
     let selectedPersonaIcon = $derived(selectedPersona?.icon ?? '');
 
-    onMount(() => {
-        if (personasReady) return;
-        void personaStore.ensureLoaded().then(() => {
-            personasReady = true;
-        });
+    async function loadPersonas() {
+        const storage = await getSqlStorage();
+        personas = (await storage.persona.list(
+            { offset: 0, limit: 1000 },
+            'name',
+            'icon',
+            'personaPrompt',
+            'note',
+            'largePortrait',
+        )) as PersonaFields[];
+        personasReady = true;
+    }
+
+    let saveTimer: ReturnType<typeof setTimeout> | null = null;
+    function persistSelectedPatch(patch: PersonaUpdate) {
+        const id = selectedPersona?.id;
+        if (!id) return;
+        if (saveTimer) clearTimeout(saveTimer);
+        saveTimer = setTimeout(() => {
+            saveTimer = null;
+            void getSqlStorage().then((storage) => storage.persona.update(id, patch));
+        }, 150);
+    }
+
+    $effect(() => {
+        void storageVersion.persona;
+        void loadPersonas();
+    });
+
+    onDestroy(() => {
+        if (saveTimer) clearTimeout(saveTimer);
     });
 
     let filteredPersonas = $derived.by(() => {
-        const list = personaStore.list;
+        const list = personas;
         const q = searchQuery.trim().toLowerCase();
         if (!q) {
             return list.map((p, idx) => ({ persona: p, originalIndex: idx }));
@@ -68,15 +100,9 @@
     async function addNewPersona() {
         const sel = parseInt(await alertSelect([language.createfromScratch, language.importCharacter]));
         if (sel === 0) {
-            const index = personaStore.add({
-                name: 'New Persona',
-                icon: '',
-                personaPrompt: '',
-                note: '',
-                largePortrait: false,
-                id: v4()
-            });
-            changeUserPersona(index);
+            const storage = await getSqlStorage();
+            const created = await storage.persona.create('New Persona');
+            await changeUserPersona(created.id);
             viewMode = 'edit';
         } else if (sel === 1) {
             await importUserPersona();
@@ -84,45 +110,49 @@
         }
     }
 
-    function duplicateCurrentPersona() {
-        const current = personaStore.activePersona;
+    async function duplicateCurrentPersona() {
+        const current = selectedPersona;
         if (!current) return;
-        const index = personaStore.add({
-            name: `${current.name || 'Persona'} (Copy)`,
+        const storage = await getSqlStorage();
+        const created = await storage.persona.create(`${current.name || 'Persona'} (Copy)`);
+        await created.update({
             icon: current.icon || '',
             personaPrompt: current.personaPrompt || '',
             note: current.note || '',
             largePortrait: current.largePortrait || false,
-            id: v4()
         });
-        changeUserPersona(index);
+        await changeUserPersona(created.id);
         viewMode = 'edit';
     }
 
-    function removeUserImg() {
-        if (selectedPersona) selectedPersona.icon = '';
+    async function removeUserImg() {
+        if (!selectedPersona) return;
+        selectedPersona.icon = '';
+        const storage = await getSqlStorage();
+        await storage.persona.update(selectedPersona.id, { icon: '' });
     }
 
     async function deleteCurrentPersona() {
-        if (personaStore.list.length <= 1) return;
-        const currentName = personaStore.activePersona?.name ?? '';
+        if (personas.length <= 1 || !selectedPersona) return;
+        const currentName = selectedPersona.name ?? '';
         const d = await alertConfirm(`${language.removeConfirm}${currentName}`);
         if (d) {
-            const personas = [...personaStore.list];
-            personas.splice(personaStore.activeIndex, 1);
-            personaStore.replace(personas);
-            changeUserPersona(0);
+            const deletingId = selectedPersona.id;
+            const next = personas.find((p) => p.id !== deletingId);
+            const storage = await getSqlStorage();
+            await storage.persona.delete(deletingId);
+            if (next) await changeUserPersona(next.id);
             viewMode = 'list';
         }
     }
 
-    function handleSelectPersona(index: number) {
-        changeUserPersona(index);
+    function handleSelectPersona(id: string) {
+        void changeUserPersona(id);
     }
 
-    function handleEditPersona(index: number, e: MouseEvent) {
+    function handleEditPersona(id: string, e: MouseEvent) {
         e.stopPropagation();
-        changeUserPersona(index);
+        void changeUserPersona(id);
         viewMode = 'edit';
     }
 
@@ -145,7 +175,7 @@
                     <input 
                         type="text"
                         bind:value={searchQuery}
-                        placeholder={`${language.persona} (${personaStore.list.length})...`}
+                        placeholder={`${language.persona} (${personas.length})...`}
                         class="w-full h-9 pl-8 pr-8 rounded-lg border border-darkborderc bg-darkbutton/70 text-textcolor placeholder-textcolor2/60 text-xs focus:outline-none focus:ring-1 focus:ring-selected/50 transition-all"
                     />
                     {#if searchQuery}
@@ -205,14 +235,14 @@
             {#if displayMode === 'list'}
                 <!-- Persona Cards List (List View) -->
                 <div class="flex flex-col gap-1.5 flex-1 min-h-0 overflow-y-auto pr-0.5">
-                    {#each filteredPersonas as { persona, originalIndex }}
-                        {@const isSelected = originalIndex === personaStore.activeIndex}
+                    {#each filteredPersonas as { persona } (persona.id)}
+                        {@const isSelected = persona.id === activeId}
                         <!-- svelte-ignore a11y_click_events_have_key_events -->
                         <div
                             class="group relative flex items-center justify-between gap-2.5 p-2 rounded-lg border transition-all cursor-pointer active:scale-[0.99] {isSelected ? 'border-selected bg-selected/20 ring-1 ring-selected/70 shadow-xs' : 'border-darkborderc/70 bg-darkbg/40 hover:bg-darkbutton/50 hover:border-textcolor/30'}"
                             role="button"
                             tabindex="0"
-                            onclick={() => handleSelectPersona(originalIndex)}
+                            onclick={() => handleSelectPersona(persona.id)}
                         >
                             <!-- Left Info: Avatar + Details -->
                             <div class="flex items-center gap-2.5 min-w-0 flex-1">
@@ -252,7 +282,7 @@
                             <!-- Right Actions: Edit Button -->
                             <div class="flex items-center gap-1 shrink-0">
                                 <button
-                                    onclick={(e) => handleEditPersona(originalIndex, e)}
+                                    onclick={(e) => handleEditPersona(persona.id, e)}
                                     class="p-1.5 rounded-md text-textcolor2 hover:text-textcolor hover:bg-darkbutton transition-colors cursor-pointer flex items-center justify-center"
                                     title={language.edit || "Edit"}
                                     aria-label="Edit persona"
@@ -273,14 +303,14 @@
             {:else}
                 <!-- Persona Image Grid (Grid View: 2 cols in portrait, 3 cols in landscape) -->
                 <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 flex-1 min-h-0 overflow-y-auto pr-0.5 content-start">
-                    {#each filteredPersonas as { persona, originalIndex }}
-                        {@const isSelected = originalIndex === personaStore.activeIndex}
+                    {#each filteredPersonas as { persona } (persona.id)}
+                        {@const isSelected = persona.id === activeId}
                         <!-- svelte-ignore a11y_click_events_have_key_events -->
                         <div
                             class="group relative flex flex-col rounded-lg border overflow-hidden transition-all cursor-pointer active:scale-[0.98] {isSelected ? 'border-selected ring-2 ring-selected/70 shadow-sm bg-selected/10' : 'border-darkborderc/70 bg-darkbg/40 hover:bg-darkbutton/50 hover:border-textcolor/30'}"
                             role="button"
                             tabindex="0"
-                            onclick={() => handleSelectPersona(originalIndex)}
+                            onclick={() => handleSelectPersona(persona.id)}
                         >
                             <!-- Avatar Image (Aspect Square for clean card layout) -->
                             <div class="relative w-full aspect-square bg-darkbg overflow-hidden flex items-center justify-center border-b border-darkborderc/40">
@@ -304,7 +334,7 @@
 
                                 <!-- Edit Button (Top-right) -->
                                 <button
-                                    onclick={(e) => handleEditPersona(originalIndex, e)}
+                                    onclick={(e) => handleEditPersona(persona.id, e)}
                                     class="absolute top-1 right-1 p-1 rounded bg-black/60 hover:bg-black/80 text-white/90 hover:text-white backdrop-blur-xs transition-colors cursor-pointer"
                                     title={language.edit || "Edit"}
                                     aria-label="Edit persona"
@@ -419,7 +449,7 @@
                                 size="sm" 
                                 placeholder="User" 
                                 bind:value={selectedPersona.name}
-
+                                oninput={() => persistSelectedPatch({ name: selectedPersona.name })}
                                 fullwidth
                             />
                         </div>
@@ -431,7 +461,7 @@
                                 marginBottom={false} 
                                 size="sm" 
                                 bind:value={selectedPersona.note}
-
+                                oninput={() => persistSelectedPatch({ note: selectedPersona.note })}
                                 placeholder={language.personaNotePlaceholder}
                                 fullwidth
                             />
@@ -441,7 +471,7 @@
                         <!-- Large Portrait Checkbox -->
                         {#if selectedPersona}
                             <div class="pt-0.5">
-                                <Check bind:check={selectedPersona.largePortrait} name={language.largePortrait || "세로형 큰 이미지"} />
+                                <Check bind:check={selectedPersona.largePortrait} onChange={(checked) => persistSelectedPatch({ largePortrait: checked })} name={language.largePortrait || "세로형 큰 이미지"} />
                             </div>
                         {/if}
                     </div>
@@ -455,7 +485,7 @@
                             autocomplete="off" 
                             height={"full"} 
                             bind:value={selectedPersona.personaPrompt}
-
+                            onInput={() => persistSelectedPatch({ personaPrompt: selectedPersona.personaPrompt })}
                             placeholder={`페르소나에 대한 설명이나 프롬프트를 입력하세요.\n예: [{{user}}는 활발하고 정의감이 넘치는 모험가이다.]`} 
                             fullwidth
                         />
@@ -484,7 +514,7 @@
                                 <span>복제</span>
                             </span>
                         </Button>
-                        {#if personaStore.list.length > 1}
+                        {#if personas.length > 1}
                             <Button styled="danger" size="sm" onclick={deleteCurrentPersona}>
                                 <span class="flex items-center justify-center gap-1.5 w-full text-xs">
                                     <TrashIcon size={13} />

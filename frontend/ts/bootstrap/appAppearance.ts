@@ -3,14 +3,14 @@ import { updateColorScheme, updateTextThemeAndCSS } from "../gui/colorscheme";
 import { applyUITheme } from "../gui/uiTheme";
 import { updateGuisize } from "../gui/guisize";
 import { syncMobileGUI } from "../stores.svelte";
-import { settingsStore } from "../stores/domain/settingsStore.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 
 /**
  * Updates the height mode of the document based on the value stored in the
  * database.
  */
 export function updateHeightMode() {
-  const db = settingsStore.state;
+  const db = appSettings;
   const root = document.querySelector(":root") as HTMLElement;
   switch (db.heightMode) {
     case "auto":
@@ -45,5 +45,5 @@ export function applyStartupAppearance(): void {
   updateAnimationSpeed();
   updateHeightMode();
   updateGuisize();
-  syncMobileGUI(settingsStore.state.betaMobileGUI);
+  syncMobileGUI(appSettings.betaMobileGUI);
 }

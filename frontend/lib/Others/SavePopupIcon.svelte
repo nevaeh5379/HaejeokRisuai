@@ -2,7 +2,7 @@
   import { CheckIcon, OctagonAlert, SaveIcon } from "@lucide/svelte";
   import { alertMd } from "src/ts/alert";
   import { AccountWarning, saving } from "src/ts/stores.svelte";
-  import { settingsStore } from "src/ts/stores/domain";
+  import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 
   let savedVisible = $state(false);
   let hideTimer: ReturnType<typeof setTimeout> | null = null;
@@ -19,7 +19,7 @@
       wasSaving = true;
     } else if (wasSaving) {
       wasSaving = false;
-      if (settingsStore.state?.showSavingIcon) {
+      if (appSettings?.showSavingIcon) {
         savedVisible = true;
         if (hideTimer) clearTimeout(hideTimer);
         hideTimer = setTimeout(() => {
@@ -38,7 +38,7 @@
   });
 </script>
 
-{#if settingsStore.state?.showSavingIcon && (saving.state || savedVisible)}
+{#if appSettings?.showSavingIcon && (saving.state || savedVisible)}
   <div
     data-save-indicator={saving.state ? "saving" : "saved"}
     class="absolute top-3 right-3 z-50 text-white p-2 rounded-sm pointer-events-none opacity-15 transition-all duration-300 {saving.state

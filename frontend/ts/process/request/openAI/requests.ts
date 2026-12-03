@@ -1,4 +1,4 @@
-import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { normalizeOpenAIProviderMessages } from "@risuai/chat-core/openAIProvider.ts";
 import { prepareOpenAILogitBias } from "./biasPreparation";
 import { prepareOpenAIProviderMessages } from "./messagePreparation";
@@ -20,7 +20,7 @@ export async function requestOpenAI(
   arg: RequestDataArgumentExtended,
 ): Promise<requestDataResponse> {
   const formated = arg.formated;
-  const db = settingsStore.state;
+  const db = appSettings;
   const aiModel = arg.aiModel;
   let formatedChat = await prepareOpenAIProviderMessages(
     formated as OpenAIChatExtra[],

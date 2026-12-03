@@ -1,5 +1,5 @@
-import { presetStore } from "src/ts/stores/domain/presetStore.svelte";
-import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
+import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { language } from "../../../lang";
 import { globalFetch } from "../../globalApi.svelte";
 import { risuChatParser } from "../../parser/parser.svelte";
@@ -25,17 +25,17 @@ export async function requestOobaLegacy(
   arg: RequestDataArgumentExtended,
 ): Promise<requestDataResponse> {
   const formated = arg.formated;
-  const db = settingsStore.state;
+  const db = appSettings;
   const aiModel = arg.aiModel;
   const maxTokens = arg.maxTokens;
   const currentChar = resolveRequestCharacter(arg);
   const useStreaming = arg.useStreaming;
   const abortSignal = arg.abortSignal;
-  const streamUrl = presetStore.state.textgenWebUIStreamURL.replace(
+  const streamUrl = activePreset.textgenWebUIStreamURL.replace(
     /\/api.*/,
     "/api/v1/stream",
   );
-  const blockingUrl = presetStore.state.textgenWebUIBlockingURL.replace(
+  const blockingUrl = activePreset.textgenWebUIBlockingURL.replace(
     /\/api.*/,
     "/api/v1/generate",
   );
@@ -45,8 +45,8 @@ export async function requestOobaLegacy(
     chatTarget: arg.triggerTarget,
   });
   let stopStrings = getStopStrings(false);
-  if (presetStore.state.localStopStrings) {
-    stopStrings = presetStore.state.localStopStrings.map((v) => {
+  if (activePreset.localStopStrings) {
+    stopStrings = activePreset.localStopStrings.map((v) => {
       return risuChatParser(
         v.replace(/\\n/g, "\n"),
         resolveRequestParserContext(arg),
@@ -55,27 +55,27 @@ export async function requestOobaLegacy(
   }
 
   bodyTemplate = {
-    max_new_tokens: presetStore.state.maxResponse,
-    do_sample: presetStore.state.ooba.do_sample,
-    temperature: presetStore.state.temperature / 100,
-    top_p: presetStore.state.ooba.top_p,
-    typical_p: presetStore.state.ooba.typical_p,
-    repetition_penalty: presetStore.state.ooba.repetition_penalty,
+    max_new_tokens: activePreset.maxResponse,
+    do_sample: activePreset.ooba.do_sample,
+    temperature: activePreset.temperature / 100,
+    top_p: activePreset.ooba.top_p,
+    typical_p: activePreset.ooba.typical_p,
+    repetition_penalty: activePreset.ooba.repetition_penalty,
     encoder_repetition_penalty:
-      presetStore.state.ooba.encoder_repetition_penalty,
-    top_k: presetStore.state.ooba.top_k,
-    min_length: presetStore.state.ooba.min_length,
-    no_repeat_ngram_size: presetStore.state.ooba.no_repeat_ngram_size,
-    num_beams: presetStore.state.ooba.num_beams,
-    penalty_alpha: presetStore.state.ooba.penalty_alpha,
-    length_penalty: presetStore.state.ooba.length_penalty,
+      activePreset.ooba.encoder_repetition_penalty,
+    top_k: activePreset.ooba.top_k,
+    min_length: activePreset.ooba.min_length,
+    no_repeat_ngram_size: activePreset.ooba.no_repeat_ngram_size,
+    num_beams: activePreset.ooba.num_beams,
+    penalty_alpha: activePreset.ooba.penalty_alpha,
+    length_penalty: activePreset.ooba.length_penalty,
     early_stopping: false,
     truncation_length: maxTokens,
-    ban_eos_token: presetStore.state.ooba.ban_eos_token,
+    ban_eos_token: activePreset.ooba.ban_eos_token,
     stopping_strings: stopStrings,
     seed: -1,
-    add_bos_token: presetStore.state.ooba.add_bos_token,
-    topP: presetStore.state.top_p,
+    add_bos_token: activePreset.ooba.add_bos_token,
+    topP: activePreset.top_p,
     prompt: prompt,
   };
 
@@ -192,7 +192,7 @@ export async function requestOoba(
   arg: RequestDataArgumentExtended,
 ): Promise<requestDataResponse> {
   const formated = arg.formated;
-  const db = settingsStore.state;
+  const db = appSettings;
   const aiModel = arg.aiModel;
   const maxTokens = arg.maxTokens;
   const temperature = arg.temperature;
@@ -202,8 +202,8 @@ export async function requestOoba(
     chatTarget: arg.triggerTarget,
   });
   let stopStrings = getStopStrings(false);
-  if (presetStore.state.localStopStrings) {
-    stopStrings = presetStore.state.localStopStrings.map((v) => {
+  if (activePreset.localStopStrings) {
+    stopStrings = activePreset.localStopStrings.map((v) => {
       return risuChatParser(
         v.replace(/\\n/g, "\n"),
         resolveRequestParserContext(arg),
@@ -214,21 +214,21 @@ export async function requestOoba(
   let bodyTemplate: Record<string, any> = {
     prompt: prompt,
     presence_penalty:
-      arg.PresensePenalty || presetStore.state.PresensePenalty / 100,
+      arg.PresensePenalty || activePreset.PresensePenalty / 100,
     frequency_penalty:
-      arg.frequencyPenalty || presetStore.state.frequencyPenalty / 100,
+      arg.frequencyPenalty || activePreset.frequencyPenalty / 100,
     logit_bias: {},
     max_tokens: maxTokens,
     stop: stopStrings,
     temperature: temperature,
-    top_p: presetStore.state.top_p,
+    top_p: activePreset.top_p,
   };
 
-  const url = new URL(presetStore.state.textgenWebUIBlockingURL);
+  const url = new URL(activePreset.textgenWebUIBlockingURL);
   url.pathname = "/v1/completions";
   const urlStr = url.toString();
 
-  const OobaBodyTemplate = presetStore.state.reverseProxyOobaArgs;
+  const OobaBodyTemplate = activePreset.reverseProxyOobaArgs;
   const keys = Object.keys(OobaBodyTemplate);
   for (const key of keys) {
     if (
@@ -283,7 +283,7 @@ export async function requestKobold(
   arg: RequestDataArgumentExtended,
 ): Promise<requestDataResponse> {
   const formated = arg.formated;
-  const db = settingsStore.state;
+  const db = appSettings;
   const maxTokens = arg.maxTokens;
   const abortSignal = arg.abortSignal;
   const currentChar = resolveRequestCharacter(arg);
@@ -292,14 +292,14 @@ export async function requestKobold(
     currentChar,
     chatTarget: arg.triggerTarget,
   });
-  const url = new URL(presetStore.state.koboldURL);
+  const url = new URL(activePreset.koboldURL);
   if (url.pathname.length < 3) url.pathname = "api/v1/generate";
 
   let body = applyParameters(
     {
       prompt: prompt,
       max_length: maxTokens,
-      max_context_length: presetStore.state.maxContext,
+      max_context_length: activePreset.maxContext,
       n: 1,
     },
     ["temperature", "top_p", "repetition_penalty", "top_k", "top_a"],

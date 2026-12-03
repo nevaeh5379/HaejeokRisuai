@@ -5,7 +5,7 @@
     import SelectInput from "../UI/GUI/SelectInput.svelte";
     import Button from "../UI/GUI/Button.svelte";
     import { HypaProcesser } from "src/ts/process/memory/hypamemory";
-    import { settingsStore } from "src/ts/stores/domain";
+    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 
     let query = $state("");
     let model = $state("openai3small");
@@ -38,21 +38,21 @@
 
 {#if model === 'openai3small' || model === 'openai3large' || model === 'ada'}
     <span class="text-textcolor text-lg">OpenAI API Key</span>
-    <TextInput size="sm" marginBottom bind:value={settingsStore.state.supaMemoryKey}/>
+    <TextInput size="sm" marginBottom bind:value={appSettings.supaMemoryKey}/>
 {/if}
 
 {#if model === "custom"}
     <span class="text-textcolor text-lg">URL</span>
-    <TextInput size="sm" marginBottom bind:value={settingsStore.state.hypaCustomSettings.url}/>
+    <TextInput size="sm" marginBottom bind:value={appSettings.hypaCustomSettings.url}/>
     <span class="text-textcolor text-lg">Key/Password</span>
-    <TextInput size="sm" marginBottom bind:value={settingsStore.state.hypaCustomSettings.key}/>
+    <TextInput size="sm" marginBottom bind:value={appSettings.hypaCustomSettings.key}/>
     <span class="text-textcolor text-lg">Request Model</span>
-    <TextInput size="sm" marginBottom bind:value={settingsStore.state.hypaCustomSettings.model}/>
+    <TextInput size="sm" marginBottom bind:value={appSettings.hypaCustomSettings.model}/>
 {/if}
 
 {#if model === 'voyageContext3'}
     <span class="text-textcolor text-lg">Voyage API Key</span>
-    <TextInput size="sm" marginBottom bind:value={settingsStore.state.voyageApiKey}/>
+    <TextInput size="sm" marginBottom bind:value={appSettings.voyageApiKey}/>
 {/if}
 
 <div class="mb-4"></div>

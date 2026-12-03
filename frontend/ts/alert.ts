@@ -1,4 +1,4 @@
-import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { get, writable } from "svelte/store";
 import { sleep } from "./util";
 import { language } from "../lang";
@@ -186,7 +186,7 @@ export const alert = {
   /** Show an error alert. Accepts an Error and keeps its stack trace. */
   error(msg: string | Error) {
     console.error(msg);
-    const db = settingsStore.state;
+    const db = appSettings;
 
     let stackTrace: string | undefined = undefined;
 

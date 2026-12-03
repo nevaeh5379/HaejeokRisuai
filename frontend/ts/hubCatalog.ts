@@ -1,5 +1,5 @@
 import { filterBlockedRealmCards } from "./realmBlocking";
-import { settingsStore } from "./stores/domain/settingsStore.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { appVer } from "./appVersion";
 import { hubURL } from "./hub";
 import { isNodeServer, isTauri } from "./platform";
@@ -50,13 +50,13 @@ export async function getRisuHub(arg: {
     if (Array.isArray(result)) {
       return filterBlockedRealmCards(
         result,
-        settingsStore.state.blockedRealmCreators,
+        appSettings.blockedRealmCreators,
       );
     }
     hubAdditionalHTML = result.additionalHTML || hubAdditionalHTML;
     return filterBlockedRealmCards(
       result.cards,
-      settingsStore.state.blockedRealmCreators,
+      appSettings.blockedRealmCreators,
     );
   } catch {
     return [];

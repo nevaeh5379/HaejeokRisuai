@@ -1,6 +1,6 @@
-import { presetStore } from "src/ts/stores/domain/presetStore.svelte";
-import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
-import { characterStore } from "src/ts/stores/domain/characterStore.svelte";
+import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { charactersState, getCurrentCharacter, setCurrentCharacter } from "src/ts/storage/sql/characterStorage.svelte";
 import { language } from "src/lang";
 import {
   alertClear,
@@ -44,8 +44,12 @@ import {
   convertModuleToCharacter,
 } from "../interchangeability";
 import { exportCharacterCard, importCharacterProcess } from "../characterCards";
-import { moduleStore } from "../stores/domain/moduleStore.svelte";
-import { personaStore } from "../stores/domain/personaStore.svelte";
+import {
+  getModuleById,
+  installModule,
+  moduleState,
+} from "../storage/sql/moduleStorage.svelte";
+import { getCachedPersonaById } from "../storage/sql/activePersona.svelte";
 
 import type {
   MCPModule,
@@ -302,7 +306,7 @@ export async function importModule() {
         return;
       }
       const module = convertCharacterToModule(char);
-      await moduleStore.installModule(module);
+      await installModule(module);
     } catch (error) {
       console.error(error);
       alertError(language.errors.noData);
@@ -314,7 +318,7 @@ export async function importModule() {
     try {
       const buf = Buffer.from(fileData);
       const module = await readModule(buf);
-      await moduleStore.installModule(module);
+      await installModule(module);
     } catch (error) {
       console.error(error);
       alertError(language.errors.noData);
@@ -334,7 +338,7 @@ export async function importModule() {
         const conf = await alertConfirm(language.lowLevelAccessConfirm);
         if (!conf) return false;
       }
-      await moduleStore.installModule(importData);
+      await installModule(importData);
       return;
     }
     // importData.type === 'risu' in conflict with HypaV3 preset exports
@@ -351,7 +355,7 @@ export async function importModule() {
         lorebook: lores,
         id: v4(),
       };
-      await moduleStore.installModule(importModule);
+      await installModule(importModule);
       return;
     }
     if (importData.entries) {
@@ -363,7 +367,7 @@ export async function importModule() {
         lorebook: lores,
         id: v4(),
       };
-      await moduleStore.installModule(importModule);
+      await installModule(importModule);
       return;
     }
     if (importData.type === "regex" && importData.data) {
@@ -374,7 +378,7 @@ export async function importModule() {
         regex: regexs,
         id: v4(),
       };
-      await moduleStore.installModule(importModule);
+      await installModule(importModule);
       return;
     }
   } catch (error) {
@@ -385,7 +389,7 @@ export async function importModule() {
 }
 
 function getModuleById(id: string) {
-  const module = moduleStore.getById(id);
+  const module = getModuleById(id);
   if (module) return module;
 
   if (id === "$embedded") {
@@ -397,7 +401,7 @@ function getModuleById(id: string) {
 
 function getModuleByIds(ids: string[]) {
   const idSet = new Set(ids);
-  const modules = moduleStore.list.filter(
+  const modules = moduleState.list.filter(
     (m) => idSet.has(m.id) || (m.namespace && idSet.has(m.namespace)),
   );
   return deduplicateModuleById(modules);
@@ -419,12 +423,12 @@ function getModulesForCharacter(
   character: character | groupChat | undefined,
   chat?: Chat,
 ) {
-  const db = settingsStore.state;
+  const db = appSettings;
   const currentChat = chat ?? character?.chats?.[character.chatPage];
   const persona = currentChat?.bindedPersona
-    ? personaStore.list.find((item) => item.id === currentChat.bindedPersona)
+    ? getCachedPersonaById(currentChat.bindedPersona)
     : null;
-  let ids = moduleStore.enabledModules ?? [];
+  let ids = moduleState.enabledModules ?? [];
   if (currentChat) ids = ids.concat(currentChat.modules ?? []);
 
   if (character && character.modules) ids = ids.concat(character.modules);
@@ -433,8 +437,8 @@ function getModulesForCharacter(
     ids = ids.concat([persona.embeddedModule?.id]);
   }
 
-  if (presetStore.state.moduleIntergration) {
-    const intList = presetStore.state.moduleIntergration
+  if (activePreset.moduleIntergration) {
+    const intList = activePreset.moduleIntergration
       .split(",")
       .map((s) => s.trim());
     ids = ids.concat(intList);
@@ -449,7 +453,7 @@ export function getModules(
 ) {
   if (overrideIds !== undefined) return getModuleByIds(overrideIds);
   return getModulesForCharacter(
-    character ?? characterStore.currentCharacter,
+    character ?? getCurrentCharacter(),
     chat,
   );
 }
@@ -460,10 +464,10 @@ export function getModules(
  */
 export function getModuleSandboxes(): ResolvedModuleSandbox[] {
   const definitions = new Map(
-    moduleStore.list.map((module) => [module.id, module] as const),
+    moduleState.list.map((module) => [module.id, module] as const),
   );
 
-  return moduleStore.sandboxGroups
+  return moduleState.sandboxGroups
     .map((group) => ({
       id: group.id,
       name: group.name,
@@ -548,7 +552,7 @@ export function getModuleTriggers(
   for (const module of modules) {
     if (!module?.trigger) continue;
 
-    const sandboxOwnerModuleIds = settingsStore.state.enableModuleSubModel
+    const sandboxOwnerModuleIds = appSettings.enableModuleSubModel
       ? modules
           .filter(
             (candidate) =>
@@ -566,7 +570,7 @@ export function getModuleTriggers(
         if (!trigger) return [];
         trigger.sourceModuleId = module.id;
         trigger.lowLevelAccess = module.lowLevelAccess;
-        if (settingsStore.state.enableModuleSubModel && module.subModel) {
+        if (appSettings.enableModuleSubModel && module.subModel) {
           trigger.subModel = module.subModel;
         }
 
@@ -658,7 +662,7 @@ export async function applyModule() {
   const module = safeStructuredClone(getModuleById(sel));
   if (!module) return;
 
-  const currentChar = characterStore.currentCharacter;
+  const currentChar = getCurrentCharacter();
   if (!currentChar) return;
 
   if (currentChar.type === "group") return;
@@ -682,7 +686,7 @@ export async function applyModule() {
     }
   }
 
-  characterStore.setCurrentCharacter(currentChar);
+  setCurrentCharacter(currentChar);
 
   alertNormal(language.successApplyModule);
 }
@@ -697,8 +701,8 @@ export function moduleUpdate(
 ) {
   const character =
     characterIndex === undefined
-      ? characterStore.currentCharacter
-      : characterStore.characters[characterIndex];
+      ? getCurrentCharacter()
+      : charactersState.list[characterIndex];
   const m = getModulesForCharacter(character);
 
   const ids = m.map((m) => m.id).join("-");

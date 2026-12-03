@@ -1,5 +1,5 @@
 import { DEFAULT_SETTINGS, type LogExporterSettings } from "./types";
-import { settingsStore } from "src/ts/stores/domain";
+import { loadPluginCustomStorageKey, setPluginCustomStorageKey } from "src/ts/storage/sql/settingsStorage.svelte";
 
 /**
  * Settings persistence for the Log Exporter.
@@ -35,7 +35,7 @@ function parseRecord(raw: unknown): Record<string, unknown> {
 export async function loadAllCharSettings(): Promise<CharacterSettingsMap> {
   try {
     return parseRecord(
-      await settingsStore.loadPluginCustomStorageKey(CHAR_SETTINGS_KEY),
+      await loadPluginCustomStorageKey(CHAR_SETTINGS_KEY),
     ) as CharacterSettingsMap;
   } catch (e) {
     console.error("[logexporter] Failed to load character settings:", e);
@@ -57,7 +57,7 @@ export async function saveCharSettings(
   try {
     const all = await loadAllCharSettings();
     all[charId] = { ...(all[charId] || {}), ...settings };
-    settingsStore.setPluginCustomStorageKey(CHAR_SETTINGS_KEY, all);
+    setPluginCustomStorageKey(CHAR_SETTINGS_KEY, all);
   } catch (e) {
     console.error("[logexporter] Failed to save character settings:", e);
   }
@@ -71,7 +71,7 @@ export interface GlobalExporterSettings {
 export async function loadGlobalExporterSettings(): Promise<GlobalExporterSettings> {
   try {
     return parseRecord(
-      await settingsStore.loadPluginCustomStorageKey(GLOBAL_SETTINGS_KEY),
+      await loadPluginCustomStorageKey(GLOBAL_SETTINGS_KEY),
     ) as GlobalExporterSettings;
   } catch (e) {
     console.error("[logexporter] Failed to load global settings:", e);
@@ -84,7 +84,7 @@ export async function saveGlobalExporterSettings(
 ): Promise<void> {
   try {
     const merged = { ...(await loadGlobalExporterSettings()), ...patch };
-    settingsStore.setPluginCustomStorageKey(GLOBAL_SETTINGS_KEY, merged);
+    setPluginCustomStorageKey(GLOBAL_SETTINGS_KEY, merged);
   } catch (e) {
     console.error("[logexporter] Failed to save global settings:", e);
   }

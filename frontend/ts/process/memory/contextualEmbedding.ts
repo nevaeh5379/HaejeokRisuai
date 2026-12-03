@@ -1,4 +1,4 @@
-import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { globalFetch } from "src/ts/globalApi.svelte";
 
 import { contextHash, type VectorArray } from "./hypamemory";
@@ -34,7 +34,7 @@ class VoyageContext3Provider implements ContextualEmbeddingProvider {
   readonly modelId = VOYAGE_MODEL;
 
   private getApiKey(): string {
-    const db = settingsStore.state;
+    const db = appSettings;
     const apiKey = db.voyageApiKey?.trim();
     if (!apiKey) throw new Error("Voyage Context 3 requires a Voyage API Key");
 

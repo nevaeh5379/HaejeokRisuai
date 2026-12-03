@@ -3,7 +3,7 @@
     import type { groupChat } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
     import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
-    import { characterStore } from 'src/ts/stores/domain';
+    import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
     import { findCharacterIndexbyId } from "../../ts/util";
     import BarIcon from "../SideBars/BarIcon.svelte";
     import { ArrowLeft, User, Users, SquareMousePointer, TrashIcon, Undo2Icon } from "@lucide/svelte";
@@ -54,12 +54,12 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
         }
         // In-memory fallback
         const lower = tag.toLowerCase();
-        tagResults = characterStore.characters
+        tagResults = charactersState.list
             .filter((c) => !c.trashTime && ((c as any).tags ?? []).some((t: string) => t.toLowerCase().includes(lower)))
             .map((c) => ({ id: c.chaId, name: c.name, image: c.image ?? null, kind: c.type === 'group' ? 'group' : 'character' }));
     }
 
-    function formatChars(search:string, chars: (character|groupChat)[] = characterStore.characters, trash = false){
+    function formatChars(search:string, chars: (character|groupChat)[] = charactersState.list, trash = false){
         let charas:{
             image:string
             index:number
@@ -196,7 +196,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
             {/each}
         {:else if selected === 2}
             <span class="text-textcolor2 text-sm mb-2">{language.trashDesc}</span>
-            {#each formatChars(search, characterStore.characters, true) as char}
+            {#each formatChars(search, charactersState.list, true) as char}
                 <div class="flex p-2 border border-darkborderc rounded-md mb-2">
                     <BarIcon onClick={() => {changeChar(char.index)}} additionalStyle={getCharImage(char.image, 'css', { thumbnail: true })}></BarIcon>
                     <div class="flex-1 flex flex-col ml-2">
@@ -206,7 +206,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
                             <button class="hover:text-textcolor text-textcolor2" onclick={() => {
                                 const restoreIdx = findCharacterIndexbyId(char.chaId)
                                 if (restoreIdx !== -1) {
-                                    characterStore.characters[restoreIdx].trashTime = undefined
+                                    charactersState.list[restoreIdx].trashTime = undefined
                                     checkCharOrder()
                                 }
                             }}>

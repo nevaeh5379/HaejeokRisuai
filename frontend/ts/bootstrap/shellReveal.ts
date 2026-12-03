@@ -1,5 +1,5 @@
 import { loadedStore, startupPhase } from "../stores.svelte";
-import { settingsStore } from "../stores/domain/settingsStore.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 
 /**
  * Controls the single transition from the startup screen to the app shell.
@@ -10,7 +10,7 @@ import { settingsStore } from "../stores/domain/settingsStore.svelte";
  */
 export function createShellRevealer(forceDeferred = false): () => void {
   const deferShellUntilRuntimeReady =
-    forceDeferred || settingsStore.state.lowSpecMode === true;
+    forceDeferred || appSettings.lowSpecMode === true;
   let shellReady = false;
   const revealShell = () => {
     if (shellReady) return;

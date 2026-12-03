@@ -1,5 +1,5 @@
 import { writeLegacyPresetFields } from "../presets/legacyPresetCompatibility";
-import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { Packr, Unpackr, decode } from "msgpackr/index-no-eval";
 import * as fflate from "fflate";
 import { presetTemplate } from "../presets/presetDefaults";
@@ -33,7 +33,7 @@ const unpackr = new Unpackr({
 
 const disableRemoteSaving = () => {
   try {
-    const db = settingsStore.state;
+    const db = appSettings;
     return !db.enableRemoteSaving;
   } catch (error) {
     return true;

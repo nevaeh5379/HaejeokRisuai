@@ -1,5 +1,5 @@
-import { presetStore } from "src/ts/stores/domain/presetStore.svelte";
-import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
+import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { prepareProviderExecutionContext } from "@risuai/chat-core/providerContext.ts";
 import { getModelInfo } from "../../model/modellist";
 
@@ -15,10 +15,10 @@ export function prepareBrowserProviderContext(
   arg: requestDataArgument,
   model: ModelModeExtended,
 ) {
-  const db = settingsStore.state;
+  const db = appSettings;
   const modeOverride = getProviderModeOverride(
-    presetStore.state.seperateModelsForAxModels,
-    presetStore.state.providerModelOverrides,
+    activePreset.seperateModelsForAxModels,
+    activePreset.providerModelOverrides,
     model,
   );
 
@@ -26,33 +26,33 @@ export function prepareBrowserProviderContext(
     prepared: prepareProviderExecutionContext(
       { ...arg, mode: model },
       {
-        primaryModel: presetStore.state.aiModel,
-        subModel: presetStore.state.subModel,
-        separateModelsForAxModels: presetStore.state.seperateModelsForAxModels,
-        separateModels: presetStore.state.seperateModels,
-        maxResponseTokens: presetStore.state.maxResponse,
-        temperaturePercent: presetStore.state.temperature,
+        primaryModel: activePreset.aiModel,
+        subModel: activePreset.subModel,
+        separateModelsForAxModels: activePreset.seperateModelsForAxModels,
+        separateModels: activePreset.seperateModels,
+        maxResponseTokens: activePreset.maxResponse,
+        temperaturePercent: activePreset.temperature,
         useStreaming: db.useStreaming,
         genTime: db.genTime,
-        extractJson: presetStore.state.extractJson,
+        extractJson: activePreset.extractJson,
         reverseProxy: {
           requestModel: resolveProviderRoleModelForMode(
-            presetStore.state.customProxyRequestModel,
-            presetStore.state.customProxySubRequestModel,
+            activePreset.customProxyRequestModel,
+            activePreset.customProxySubRequestModel,
             model,
             modeOverride?.customProxyRequestModel,
           ),
-          format: presetStore.state.customAPIFormat,
-          url: presetStore.state.forceReplaceUrl,
-          key: presetStore.state.proxyKey,
+          format: activePreset.customAPIFormat,
+          url: activePreset.forceReplaceUrl,
+          key: activePreset.proxyKey,
         },
         customModels: db.customModels,
       },
       getModelInfo,
     ),
     messageFormatting: {
-      systemContentReplacement: presetStore.state.systemContentReplacement,
-      systemRoleReplacement: presetStore.state.systemRoleReplacement,
+      systemContentReplacement: activePreset.systemContentReplacement,
+      systemRoleReplacement: activePreset.systemRoleReplacement,
     },
   };
 }

@@ -1,5 +1,5 @@
 import { writable } from "svelte/store";
-import type { GlobalAuthorNote } from "./stores/domain/globalAuthorNoteStore";
+import type { AuthorNote } from "@risuai/protocol/domain/authorNote.ts";
 
 /** Drafts and debounce belong to editing sessions, never to the SQL store. */
 export class AuthorNoteEditor {
@@ -18,7 +18,7 @@ export class AuthorNoteEditor {
     return this.ready && (this.draft !== this.saved || this.pending !== null);
   }
   constructor(
-    readonly note: GlobalAuthorNote,
+    readonly note: AuthorNote,
     private readonly changed: () => void = () => undefined,
   ) {
     editors.add(this);
@@ -34,8 +34,8 @@ export class AuthorNoteEditor {
   }
   load(): Promise<void> {
     const operation = this.note
-      .getContent()
-      .then((content) => {
+      .get()
+      .then(({ content }) => {
         this.draft = this.saved = content;
         this.ready = true;
         this.notify();
@@ -71,7 +71,7 @@ export class AuthorNoteEditor {
     if (!this.ready || (!force && this.draft === this.saved)) return;
     const draft = this.draft;
     this.pending = this.note
-      .setContent(draft, { force })
+      .update({ content: draft })
       .then(() => {
         this.saved = draft;
         this.error = null;
@@ -98,7 +98,7 @@ export class AuthorNoteEditor {
       this.timer = null;
     }
     if (this.pending) await this.pending.catch(() => undefined);
-    const content = await this.note.getContent();
+    const { content } = await this.note.get();
     this.draft = this.saved = content;
     this.error = null;
     this.ready = true;

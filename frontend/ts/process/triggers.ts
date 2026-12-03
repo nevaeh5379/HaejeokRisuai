@@ -1,9 +1,10 @@
 import { alertToast } from "../alert";
 import { language } from "../../lang";
 import { NoteSource } from "../authorNote";
-import { globalAuthorNoteStore } from "../stores/domain/globalAuthorNoteStore";
-import { AuthorNoteError } from "../../../shared/protocol/src/authorNotes.ts";
-import { presetStore } from "src/ts/stores/domain/presetStore.svelte";
+import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
+import type { AuthorNote } from "@risuai/protocol/domain/authorNote.ts";
+import { AuthorNoteError } from "@risuai/protocol/src/authorNotes.ts";
+import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
 import { parseChatML } from "../parser/chatML";
 import { risuChatParser } from "../parser/parser.svelte";
 import type { ChatState as Chat } from "@risuai/protocol/domain/database.ts";
@@ -17,9 +18,9 @@ import {
   ReloadGUIPointer,
   selectedCharID,
 } from "../stores.svelte";
-import { settingsStore } from "../stores/domain/settingsStore.svelte";
-import { personaStore } from "../stores/domain/personaStore.svelte";
-import { characterStore } from "../stores/domain/characterStore.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { activePersonaState } from "../storage/sql/activePersona.svelte";
+import { charactersState, scheduleCharacterSave, scheduleChatSave } from "src/ts/storage/sql/characterStorage.svelte";
 import { processMultiCommand } from "./command";
 import { parseKeyValue, sleep } from "../util";
 import { alertError, alertInput, alertNormal, alertSelect } from "../alert";
@@ -143,7 +144,7 @@ export async function runTrigger(
     historyend: "",
     promptend: "",
   };
-  const db = settingsStore.state;
+  const db = appSettings;
   const target: ChatExecutionTarget | undefined =
     arg.target ??
     (char.chaId && arg.chat.id
@@ -170,7 +171,7 @@ export async function runTrigger(
     .filter((v) => v && typeof v === "object")
     .concat(getModuleTriggers(moduleRoom, undefined, resolvedTarget?.chat));
   const getStoredTriggerCharacter = () => {
-    const stored = characterStore.characters.find(
+    const stored = charactersState.list.find(
       (candidate) => candidate?.chaId === char.chaId,
     );
     return stored?.type === "group" ? undefined : stored;
@@ -179,28 +180,28 @@ export async function runTrigger(
     const stored = getStoredTriggerCharacter();
     if (!stored) return;
     stored.globalLore = safeStructuredClone(char.globalLore ?? []);
-    if (stored.chaId) characterStore.markCharacterDirty(stored.chaId);
+    if (stored.chaId) scheduleCharacterSave(stored.chaId);
   };
   const persistCharacterDescription = () => {
     const stored = getStoredTriggerCharacter();
     if (!stored) return;
     stored.desc = char.desc;
-    if (stored.chaId) characterStore.markCharacterDirty(stored.chaId);
+    if (stored.chaId) scheduleCharacterSave(stored.chaId);
   };
   const persistReplaceGlobalNote = () => {
     const stored = getStoredTriggerCharacter();
     if (!stored) return;
     stored.replaceGlobalNote = char.replaceGlobalNote;
-    if (stored.chaId) characterStore.markCharacterDirty(stored.chaId);
+    if (stored.chaId) scheduleCharacterSave(stored.chaId);
   };
   const persistTargetAuthorNote = (value: string) => {
     const targetChat = getTargetChat();
     if (!targetChat) return;
     targetChat.note = value;
-    if (targetChat.id) characterStore.markChatDirty(targetChat.id);
+    if (targetChat.id) scheduleChatSave(targetChat.id);
   };
   const defaultVariables = parseKeyValue(char.defaultVariables).concat(
-    parseKeyValue(presetStore.state.templateDefaultVariables),
+    parseKeyValue(activePreset.templateDefaultVariables),
   );
   let chat = arg.displayMode
     ? arg.chat
@@ -209,16 +210,16 @@ export async function runTrigger(
   if (!triggers || triggers.length === 0) return null;
 
   const noteSource = NoteSource.get(chat);
-  const sharedNote =
-    noteSource.mode === "global"
-      ? await globalAuthorNoteStore.get(noteSource.noteId)
-      : null;
+  let sharedNote: AuthorNote | null = null;
   let authorNoteContent = chat.note ?? "";
   if (noteSource.mode === "global") {
+    const storage = await getSqlStorage();
     try {
-      authorNoteContent = sharedNote ? await sharedNote.getContent() : "";
+      sharedNote = await storage.authorNote.load(noteSource.noteId);
+      authorNoteContent = (await sharedNote.get()).content;
     } catch (error) {
       if (error instanceof AuthorNoteError && error.code === "missing") {
+        sharedNote = null;
         authorNoteContent = "";
       } else throw error;
     }
@@ -630,7 +631,7 @@ export async function runTrigger(
               noMultiGen: true,
               currentChar: char,
               triggerTarget: target,
-              staticModel: settingsStore.state.enableModuleSubModel
+              staticModel: appSettings.enableModuleSubModel
                 ? trigger.subModel
                 : undefined,
               sourceModuleId: trigger.sourceModuleId,
@@ -717,7 +718,7 @@ export async function runTrigger(
               chat: chat,
               chatTarget: target,
               triggerId: arg.triggerId,
-              subModel: settingsStore.state.enableModuleSubModel
+              subModel: appSettings.enableModuleSubModel
                 ? trigger.subModel
                 : undefined,
               sourceModuleId: trigger.sourceModuleId,
@@ -1126,7 +1127,7 @@ export async function runTrigger(
               triggerTarget: target,
               staticModel:
                 effect.model === "submodel" &&
-                settingsStore.state.enableModuleSubModel
+                appSettings.enableModuleSubModel
                   ? trigger.subModel
                   : undefined,
               sourceModuleId: trigger.sourceModuleId,
@@ -1466,7 +1467,7 @@ export async function runTrigger(
         case "v2GetPersonaDesc": {
           setVar(
             parseTriggerText(effect.outputVar, { chara: char }),
-            personaStore.activePersona?.personaPrompt ?? "",
+            activePersonaState.active?.personaPrompt ?? "",
           );
           break;
         }
@@ -1475,7 +1476,11 @@ export async function runTrigger(
             effect.valueType === "value"
               ? parseTriggerText(effect.value, { chara: char })
               : getVar(parseTriggerText(effect.value, { chara: char }));
-          personaStore.requireActive("v2SetPersonaDesc").personaPrompt = value;
+          const storage = await getSqlStorage();
+          const active = await storage.persona.active.get();
+          if (active) {
+            await active.update({ personaPrompt: value });
+          }
           break;
         }
         case "v2GetReplaceGlobalNote": {
@@ -2178,13 +2183,14 @@ export async function runTrigger(
             chat.note = authorNoteContent = value;
             if (!arg.displayMode) persistTargetAuthorNote(value);
           } else if (!arg.displayMode) {
-            if (!(await globalAuthorNoteStore.getAllowScriptWrite())) {
+            const storage = await getSqlStorage();
+            if (!(await storage.authorNote.scriptWrite.get())) {
               alertToast(language.globalAuthorNote.scriptBlocked);
               break;
             }
             if (!sharedNote || sharedNote.id === "__none__") break;
             try {
-              await globalAuthorNoteStore.setScriptContent(sharedNote, value);
+              await sharedNote.update({ content: value });
               authorNoteContent = value;
             } catch (error) {
               if (!(error instanceof AuthorNoteError)) throw error;
@@ -2468,7 +2474,7 @@ export async function runTrigger(
     const targetChat = getTargetChat();
     if (targetChat) {
       targetChat.scriptstate = chat.scriptstate;
-      if (targetChat.id) characterStore.markChatDirty(targetChat.id);
+      if (targetChat.id) scheduleChatSave(targetChat.id);
     }
     ReloadGUIPointer.set(get(ReloadGUIPointer) + 1);
   }

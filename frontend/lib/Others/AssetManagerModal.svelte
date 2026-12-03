@@ -29,7 +29,8 @@
         HomeIcon
     } from "@lucide/svelte";
     import { selectedCharID, assetManagerModalStore } from "src/ts/stores.svelte";
-    import { characterStore, settingsStore } from "src/ts/stores/domain";
+    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
     import { language } from "src/lang";
     import { getFileSrc } from "src/ts/globalApi.svelte";
@@ -94,7 +95,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
     let isDraggingFiles = $state(false);
 
     let currentChar = $derived(
-        characterStore.characters[$selectedCharID] as character | undefined
+        charactersState.list[$selectedCharID] as character | undefined
     );
 
     let rawAssets = $derived(currentChar?.additionalAssets ?? []);
@@ -229,7 +230,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
             },
             {
                 root: galleryEl,
-                rootMargin: settingsStore.state.lowSpecMode ? "100px 0px" : "200px 0px",
+                rootMargin: appSettings.lowSpecMode ? "100px 0px" : "200px 0px",
                 threshold: 0
             }
         );

@@ -3,7 +3,7 @@ import { getCurrentHypaV3Preset } from "src/ts/process/memory/hypav3";
   import type { SerializableHypaV3Data } from "@risuai/protocol/domain/hypaV3Data.ts";
 import type { Message } from "@risuai/protocol/domain/database.ts";
   import { selectedCharID } from "src/ts/stores.svelte";
-  import { characterStore } from "src/ts/stores/domain";
+  import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
   import { language } from "src/lang";
   import { getFirstMessage, processRegexScript } from "./utils";
 
@@ -14,8 +14,8 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
   let { hypaV3Data }: Props = $props();
 
   async function getNextSummarizationTarget(): Promise<Message | null> {
-    const char = characterStore.characters[$selectedCharID];
-    const chat = char.chats[characterStore.characters[$selectedCharID].chatPage];
+    const char = charactersState.list[$selectedCharID];
+    const chat = char.chats[charactersState.list[$selectedCharID].chatPage];
     const shouldProcess = getCurrentHypaV3Preset().settings.processRegexScript;
 
     // Summaries exist

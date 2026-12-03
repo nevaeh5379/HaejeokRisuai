@@ -6,8 +6,8 @@ import {
   IMAGE_GENERATION_SETTING_KEYS,
   getComfyGenerationConfig,
 } from "@risuai/protocol/src/imageGeneration.ts";
-import { settingsStore } from "../stores/domain/settingsStore.svelte";
-import { presetStore } from "../stores/domain/presetStore.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
 import { PRESET_STORE_SETTING_KEYS } from "../storage/sql/sqlDeferredSettings";
 import { fetchNative, globalFetch, readImage } from "../globalApi.svelte";
 import { processZip } from "./processzip";
@@ -28,10 +28,10 @@ export function getImageGenerationSettings(): ImageGenerationSettings {
     const key = IMAGE_GENERATION_SETTING_KEYS[i];
     const sourceValue =
       key === "comfyConfig"
-        ? getComfyGenerationConfig(settingsStore.state.comfyConfig)
+        ? getComfyGenerationConfig(appSettings.comfyConfig)
         : PRESET_KEYS_SET.has(key)
-          ? presetStore.state[key]
-          : settingsStore.state[key];
+          ? activePreset[key]
+          : appSettings[key];
     result[key] = safeStructuredClone(sourceValue);
   }
   return result as unknown as ImageGenerationSettings;

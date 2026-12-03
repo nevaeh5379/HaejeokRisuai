@@ -19,7 +19,7 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
     import { selectMultipleFile } from "src/ts/util";
     import { getMimeType } from "src/ts/media";
     
-    import { settingsStore } from 'src/ts/stores/domain/settingsStore.svelte';
+    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
     import { v4 } from "uuid";
 
     let submenu = $state(0)
@@ -32,7 +32,7 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
     let assetFilePath:string[] = $state([])
 
     $effect.pre(() => {
-        if(settingsStore.state.useAdditionalAssetsPreview){
+        if(appSettings.useAdditionalAssetsPreview){
             if(currentModule?.assets){
                 for(let i = 0; i < currentModule.assets.length; i++){
                     if(currentModule.assets[i].length > 2 && currentModule.assets[i][2]) {
@@ -204,7 +204,7 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
     <TextInput bind:value={currentModule.description} className="mt-1" size="sm"/>
     <span class="mt-4">{language.namespace} <Help key="namespace" /></span>
     <TextInput bind:value={currentModule.namespace} className="mt-1" size="sm"/>
-    {#if settingsStore.state.enableModuleSubModel}
+    {#if appSettings.enableModuleSubModel}
         <span class="mt-4">{language.moduleSubModel || language.submodel} <Help key="moduleSubModel" /></span>
         <div class="mt-1 flex items-center">
             <ModelList bind:value={currentModule.subModel} blankable noneText={language.defaultSubModel || language.none} noMargin />
@@ -287,7 +287,7 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
                 {#each currentModule.assets as assets, i}
                     <tr>
                         <td class="font-medium truncate">
-                            {#if assetFilePath[i] && settingsStore.state.useAdditionalAssetsPreview}
+                            {#if assetFilePath[i] && appSettings.useAdditionalAssetsPreview}
                                 {#if ['mp4', 'webm', 'mkv', 'mov', 'avi'].includes(assetFileExtensions[i])}
                                 <!-- svelte-ignore a11y_media_has_caption -->
                                     <video controls class="mt-2 px-2 w-full m-1 rounded-md"><source src={assetFilePath[i]} type={getMimeType(assetFileExtensions[i])}></video>

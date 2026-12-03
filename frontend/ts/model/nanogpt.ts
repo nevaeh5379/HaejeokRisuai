@@ -1,4 +1,4 @@
-import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 
 import {
   NANOGPT_PERSONALIZED_MODELS_ENDPOINT,
@@ -177,7 +177,7 @@ export async function getNanoGPTSubscriptionModels(
 
 export async function getNanoGPTModels(): Promise<NanoGPTModelInfo[]> {
   try {
-    const db = settingsStore.state;
+    const db = appSettings;
     const key = db.nanogptKey;
 
     const endpoint =

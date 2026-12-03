@@ -1,4 +1,4 @@
-import { presetStore } from "src/ts/stores/domain/presetStore.svelte";
+import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
 
 import {
   LLMFlags,
@@ -15,7 +15,7 @@ import { OpenAIModels } from "./providers/openai";
 import { AnthropicModels } from "./providers/anthropic";
 import { GoogleModels } from "./providers/google";
 import { fetchNative } from "../globalApi.svelte";
-import { settingsStore } from "../stores/domain/settingsStore.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { customV3ProviderMetaStore } from "../plugins/apiV3/providerStore";
 
 // Re-export types for backwards compatibility
@@ -852,13 +852,13 @@ function indexLLMModels() {
 indexLLMModels();
 
 export async function registerModelDynamic() {
-  if (!settingsStore.state.dynamicModelRegistry) return;
+  if (!appSettings.dynamicModelRegistry) return;
 
   //google
   try {
-    if (settingsStore.state.google?.accessToken) {
+    if (appSettings.google?.accessToken) {
       const res = await fetchNative(
-        `https://generativelanguage.googleapis.com/v1beta/models?key=${settingsStore.state.google.accessToken}`,
+        `https://generativelanguage.googleapis.com/v1beta/models?key=${appSettings.google.accessToken}`,
         {
           method: "GET",
         },
@@ -916,12 +916,12 @@ export async function registerModelDynamic() {
 
   //Anthropic
   try {
-    if (settingsStore.state.claudeAPIKey) {
+    if (appSettings.claudeAPIKey) {
       const res = await fetchNative("https://api.anthropic.com/v1/models", {
         method: "GET",
         headers: {
           "anthropic-version": "2023-06-01",
-          "x-api-key": settingsStore.state.claudeAPIKey,
+          "x-api-key": appSettings.claudeAPIKey,
         },
       });
 
@@ -966,11 +966,11 @@ export async function registerModelDynamic() {
   }
 
   try {
-    if (settingsStore.state.openAIKey) {
+    if (appSettings.openAIKey) {
       const res = await fetchNative(`https://api.openai.com/v1/models`, {
         method: "GET",
         headers: {
-          Authorization: "Bearer " + settingsStore.state.openAIKey,
+          Authorization: "Bearer " + appSettings.openAIKey,
         },
       });
       const json = await res.json();
@@ -1030,7 +1030,7 @@ export async function registerModelDynamic() {
 globalThis.registerModelDynamic = registerModelDynamic;
 
 export function getModelInfo(id?: string | null): LLMModel {
-  const db = settingsStore.state;
+  const db = appSettings;
   if (!id) {
     return {
       id: "",
@@ -1053,10 +1053,10 @@ export function getModelInfo(id?: string | null): LLMModel {
   }
 
   if (found) {
-    if (presetStore.state.enableCustomFlags) {
+    if (activePreset.enableCustomFlags) {
       return {
         ...found,
-        flags: presetStore.state.customFlags,
+        flags: activePreset.customFlags,
       };
     }
 

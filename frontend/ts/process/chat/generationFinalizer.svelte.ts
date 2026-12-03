@@ -1,8 +1,8 @@
 import type { MessageGenerationInfo } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
-import { settingsStore } from "../../stores/domain/settingsStore.svelte";
-import { characterStore } from "../../stores/domain/characterStore.svelte";
-import { messageStore } from "../../stores/domain/messageStore.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+import { commitChatMessages } from "../../storage/sql/messagePersistence";
 import { tokenize } from "../../tokenizer";
 import { parseChatML } from "../../parser/chatML";
 import { requestChatData } from "../request/chatRequestOrchestrator";
@@ -37,8 +37,8 @@ function updateGenerationStageTimings(
 }
 
 async function shouldAutoContinue(result: string, usedContinueTokens: number) {
-  const minimumTokens = settingsStore.state.autoContinueMinTokens;
-  const continueIncomplete = settingsStore.state.autoContinueChat;
+  const minimumTokens = appSettings.autoContinueMinTokens;
+  const continueIncomplete = appSettings.autoContinueChat;
   const remote = await tryCreateNodeAutoContinuationDecision(
     result,
     usedContinueTokens,
@@ -63,7 +63,7 @@ async function appendIgpResult(
   abortSignal: AbortSignal,
 ) {
   const chatTarget = requireChatTargetFromIndexes(selectedChar, selectedChat);
-  const igp = risuChatParser(settingsStore.state.igpPrompt ?? "", {
+  const igp = risuChatParser(appSettings.igpPrompt ?? "", {
     chara: currentChar,
     chatTarget,
   });
@@ -80,7 +80,7 @@ async function appendIgpResult(
     abortSignal,
   );
   const messages =
-    characterStore.characters[selectedChar].chats[selectedChat].message;
+    charactersState.list[selectedChar].chats[selectedChat].message;
   messages[messages.length - 1].data += response;
 }
 
@@ -90,18 +90,18 @@ function attachGenerationInfoToLastMessage(
   generationInfo: MessageGenerationInfo,
 ) {
   const messages =
-    characterStore.characters[selectedChar].chats[selectedChat].message;
+    charactersState.list[selectedChar].chats[selectedChat].message;
   const lastMessage = messages.at(-1);
   if (lastMessage?.generationInfo) lastMessage.generationInfo = generationInfo;
 }
 
 function commitRecentMessages(selectedChar: number, selectedChat: number) {
-  const chat = characterStore.characters[selectedChar]?.chats?.[selectedChat];
+  const chat = charactersState.list[selectedChar]?.chats?.[selectedChat];
   if (!chat?.id) return;
 
   const messages = (chat.message ?? []).slice(-2);
   if (messages.length === 0) return;
-  void messageStore.commitMessages(chat.id, messages).catch((error) => {
+  void commitChatMessages(chat.id, messages).catch((error) => {
     console.error("[requestProcess] Failed to commit chat messages:", error);
   });
 }

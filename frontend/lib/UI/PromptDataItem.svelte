@@ -1,6 +1,6 @@
 <script lang="ts">
 
-  import { presetStore } from "src/ts/stores/domain/presetStore.svelte";
+  import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
 import type { PromptItem, PromptItemChat, PromptRole } from "@risuai/protocol/domain/promptTypes.ts";
     import OptionInput from "./GUI/OptionInput.svelte";
     import TextAreaInput from "./GUI/TextAreaInput.svelte";
@@ -10,7 +10,7 @@ import type { PromptItem, PromptItemChat, PromptRole } from "@risuai/protocol/do
     import CheckInput from "./GUI/CheckInput.svelte";
     import { ArrowDown, ArrowUp, XIcon, GripVertical } from "@lucide/svelte";
     import TextInput from "./GUI/TextInput.svelte";
-    import { settingsStore } from 'src/ts/stores/domain';
+    
     import { RISU_PROMPT_DRAG_TYPE } from "src/ts/dragTypes";
 
     interface Props {
@@ -110,17 +110,17 @@ import type { PromptItem, PromptItemChat, PromptRole } from "@risuai/protocol/do
             return
         }
 
-        const ind = presetStore.state.promptTemplate.findIndex((item, index) => {
+        const ind = activePreset.promptTemplate.findIndex((item, index) => {
             return JSON.stringify(item) === JSON.stringify(prompt)
         })
 
         if(ind !== -1){
-            presetStore.state.promptTemplate.splice(ind, 1)
+            activePreset.promptTemplate.splice(ind, 1)
         }
-        const myInd = presetStore.state.promptTemplate.findIndex((item, index) => {
+        const myInd = activePreset.promptTemplate.findIndex((item, index) => {
             return JSON.stringify(item) === JSON.stringify(promptItem)
         })
-        presetStore.state.promptTemplate.splice(myInd, 0, prompt)
+        activePreset.promptTemplate.splice(myInd, 0, prompt)
 
     }
 
@@ -381,7 +381,7 @@ import type { PromptItem, PromptItemChat, PromptRole } from "@risuai/protocol/do
                                         promptItem.rangeEnd = promptItem.rangeEnd === 'end' ? 0 : 'end'
                                     }
                                 }} />
-                                {#if presetStore.state.promptSettings.sendChatAsSystem}
+                                {#if activePreset.promptSettings.sendChatAsSystem}
                                     <CheckInput name={language.chatAsOriginalOnSystem} bind:check={promptItem.chatAsOriginalOnSystem}/>
                                 {/if}
                             </div>
@@ -440,7 +440,7 @@ import type { PromptItem, PromptItemChat, PromptRole } from "@risuai/protocol/do
                         <OptionInput value="postEverything">{language.formating.postEverything}</OptionInput>
                         <OptionInput value="chatML">{"chatML"}</OptionInput>
                         <OptionInput value="cache">{language.cachePoint}</OptionInput>
-                        {#if presetStore.state.promptSettings.customChainOfThought}
+                        {#if activePreset.promptSettings.customChainOfThought}
                             <OptionInput value="cot">{language.cot}</OptionInput>
                         {/if}
                     </SelectInput>

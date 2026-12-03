@@ -1,5 +1,5 @@
-import { presetStore } from "src/ts/stores/domain/presetStore.svelte";
-import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
+import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import {
   STABLE_HORDE_TEXT_ASYNC_URL,
   buildStableHordeStatusUrl,
@@ -33,7 +33,7 @@ export async function requestHorde(
   arg: RequestDataArgumentExtended,
 ): Promise<requestDataResponse> {
   const formated = arg.formated;
-  const db = settingsStore.state;
+  const db = appSettings;
   const aiModel = arg.aiModel;
   const currentChar = resolveRequestCharacter(arg);
   const abortSignal = arg.abortSignal;
@@ -50,12 +50,12 @@ export async function requestHorde(
     prompt: prompt,
     params: {
       n: 1,
-      max_context_length: presetStore.state.maxContext + 100,
-      max_length: presetStore.state.maxResponse,
+      max_context_length: activePreset.maxContext + 100,
+      max_length: activePreset.maxResponse,
       singleline: false,
-      temperature: presetStore.state.temperature / 100,
-      top_k: presetStore.state.top_k,
-      top_p: presetStore.state.top_p,
+      temperature: activePreset.temperature / 100,
+      top_k: activePreset.top_k,
+      top_p: activePreset.top_p,
     },
     trusted_workers: false,
     workerslow_workers: true,

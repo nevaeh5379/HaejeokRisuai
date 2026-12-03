@@ -1,5 +1,5 @@
-import { presetStore } from "src/ts/stores/domain/presetStore.svelte";
-import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
+import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { language } from "../../../lang";
 import { pluginProcess, pluginV2 } from "../../plugins/plugins.svelte";
 
@@ -21,7 +21,7 @@ import {
 export async function requestPlugin(
   arg: RequestDataArgumentExtended,
 ): Promise<requestDataResponse> {
-  const db = settingsStore.state;
+  const db = appSettings;
   const isV3Model = arg.aiModel.startsWith("pluginmodel:::");
   const responseModel = isV3Model ? arg.aiModel : "custom";
   try {
@@ -30,7 +30,7 @@ export async function requestPlugin(
     const bias = arg.biasString;
     const model = isV3Model
       ? arg.aiModel.replace("pluginmodel:::", "")
-      : presetStore.state.currentPluginProvider;
+      : activePreset.currentPluginProvider;
     const v2Function = pluginV2.providers.get(model);
 
     if (arg.previewBody) {
@@ -71,10 +71,10 @@ export async function requestPlugin(
       : await pluginProcess({
           bias: bias,
           prompt_chat: formated,
-          temperature: presetStore.state.temperature / 100,
+          temperature: activePreset.temperature / 100,
           max_tokens: maxTokens,
-          presence_penalty: presetStore.state.PresensePenalty / 100,
-          frequency_penalty: presetStore.state.frequencyPenalty / 100,
+          presence_penalty: activePreset.PresensePenalty / 100,
+          frequency_penalty: activePreset.frequencyPenalty / 100,
         });
 
     if (!d) {
@@ -120,7 +120,7 @@ export async function requestPlugin(
     return {
       type: "fail",
       result:
-        `Plugin Error from ${presetStore.state.currentPluginProvider}: ` +
+        `Plugin Error from ${activePreset.currentPluginProvider}: ` +
         JSON.stringify(error),
       model: responseModel,
     };
@@ -131,7 +131,7 @@ export async function requestWebLLM(
   arg: RequestDataArgumentExtended,
 ): Promise<requestDataResponse> {
   const formated = arg.formated;
-  const db = settingsStore.state;
+  const db = appSettings;
   const aiModel = arg.aiModel;
   const currentChar = resolveRequestCharacter(arg);
   const maxTokens = arg.maxTokens;
@@ -154,10 +154,10 @@ export async function requestWebLLM(
   const transformersParams = {
     temperature: temperature,
     max_new_tokens: maxTokens,
-    top_k: presetStore.state.ooba.top_k,
-    top_p: presetStore.state.ooba.top_p,
-    repetition_penalty: presetStore.state.ooba.repetition_penalty,
-    typical_p: presetStore.state.ooba.typical_p,
+    top_k: activePreset.ooba.top_k,
+    top_p: activePreset.ooba.top_p,
+    repetition_penalty: activePreset.ooba.repetition_penalty,
+    typical_p: activePreset.ooba.typical_p,
   } as any;
 
   const finalParams = applyAdditionalParameters(

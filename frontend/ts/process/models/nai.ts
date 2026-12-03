@@ -1,5 +1,5 @@
-import { presetStore } from "src/ts/stores/domain/presetStore.svelte";
-import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
+import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 
 import { getUserName } from "src/ts/util";
 import type { OpenAIChat } from "@risuai/chat-core/types.ts";
@@ -9,11 +9,11 @@ export function stringlizeNAIChat(
   char: string,
   continued: boolean,
 ) {
-  const db = settingsStore.state;
+  const db = appSettings;
   const seperator =
-    presetStore.state.NAISettings.seperator.replaceAll("\\n", "\n") || "\n";
+    activePreset.NAISettings.seperator.replaceAll("\\n", "\n") || "\n";
   const starter =
-    presetStore.state.NAISettings.starter.replaceAll("\\n", "\n") || "⁂";
+    activePreset.NAISettings.starter.replaceAll("\\n", "\n") || "⁂";
   const resultString: string[] = [];
 
   for (const form of formated) {
@@ -26,13 +26,13 @@ export function stringlizeNAIChat(
         resultString.push(starter);
       } else resultString.push(form.content);
     } else if (form.name || form.role === "assistant") {
-      if (!presetStore.state.NAIappendName) resultString.push(form.content);
+      if (!activePreset.NAIappendName) resultString.push(form.content);
       else resultString.push((form.name ?? char) + ": " + form.content);
     } else if (form.role === "user") {
       let res = "";
-      if (presetStore.state.NAIadventure) res += "> ";
+      if (activePreset.NAIadventure) res += "> ";
 
-      if (presetStore.state.NAIappendName) res += getUserName() + ": ";
+      if (activePreset.NAIappendName) res += getUserName() + ": ";
 
       res += form.content;
       resultString.push(res);

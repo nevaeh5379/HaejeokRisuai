@@ -1,11 +1,27 @@
 <script lang="ts">
 
-  import { presetStore } from "src/ts/stores/domain/presetStore.svelte";
+  import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
   import { language } from "src/lang";
 
-    import { settingsStore } from 'src/ts/stores/domain/settingsStore.svelte';
-    import { characterStore } from 'src/ts/stores/domain/characterStore.svelte';
-    import { moduleStore, type ModuleRootItem } from 'src/ts/stores/domain/moduleStore.svelte';
+    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+    import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+    import {
+        addModuleFolder,
+        getModuleById,
+        getModuleRootItems,
+        getModulesInFolder,
+        installModule,
+        moduleState,
+        moveModule,
+        moveModuleRootItem,
+        removeModule,
+        removeModuleFolder,
+        renameModuleFolder,
+        reorderFolderModules,
+        toggleModule,
+        updateModule,
+        type ModuleRootItem,
+    } from 'src/ts/storage/sql/moduleStorage.svelte';
     import Button from "src/lib/UI/GUI/Button.svelte";
     import ModuleMenu from "src/lib/Setting/Pages/Module/ModuleMenu.svelte";
     import ModuleSandboxGroups from "src/lib/Setting/Pages/Module/ModuleSandboxGroups.svelte";
@@ -33,10 +49,10 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
     let moduleSearch = $state('')
     let charConversionMode = $state(false)
     let openFolders = $state<Set<string>>(new Set())
-    let modules = $derived(moduleStore.list)
-    let enabledModules = $derived(moduleStore.enabledModules)
-    let moduleFolders = $derived(moduleStore.folders)
-    let rootItems = $derived(moduleStore.getRootItems())
+    let modules = $derived(moduleState.list)
+    let enabledModules = $derived(moduleState.enabledModules)
+    let moduleFolders = $derived(moduleState.folders)
+    let rootItems = $derived(getModuleRootItems())
 
     let rootEle: HTMLDivElement | undefined = $state()
     let sorted = $state(0)
@@ -88,19 +104,19 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
     async function createFolder() {
         const name = await alertInput(language.folderName)
         if (!name || name.trim() === '') return
-        await moduleStore.addFolder(name.trim())
+        await addModuleFolder(name.trim())
     }
 
     async function renameFolder(folder: ModuleFolder) {
         const name = await alertInput(language.changeFolderName, undefined, folder.name)
         if (!name || name.trim() === '') return
-        await moduleStore.renameFolder(folder.id, name.trim())
+        await renameModuleFolder(folder.id, name.trim())
     }
 
     async function removeFolder(folder: ModuleFolder) {
         const d = await alertConfirm(language.removeFolderConfirm)
         if (!d) return
-        await moduleStore.removeFolder(folder.id)
+        await removeModuleFolder(folder.id)
     }
 
     async function moveModuleToFolder(module: RisuModule) {
@@ -117,17 +133,17 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
         if (Number.isNaN(sel)) return
         if (isInsideFolder) {
             if (sel === 0) {
-                await moduleStore.moveModule(module.id, undefined)
+                await moveModule(module.id, undefined)
             } else {
                 const folder = folders[sel - 1]
                 if (folder) {
-                    await moduleStore.moveModule(module.id, folder.id)
+                    await moveModule(module.id, folder.id)
                 }
             }
         } else {
             const folder = folders[sel]
             if (folder) {
-                await moduleStore.moveModule(module.id, folder.id)
+                await moveModule(module.id, folder.id)
             }
         }
     }
@@ -345,15 +361,15 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
 
         if (fromEl === toEl) {
             if (fromEl === rootEle) {
-                await moduleStore.moveRootItem(oldIndex, newIndex)
+                await moveModuleRootItem(oldIndex, newIndex)
             } else {
                 const folderId = fromEl.getAttribute('data-folder-container-id')
                 if (folderId) {
-                    const fModules = moduleStore.modulesInFolder(folderId)
+                    const fModules = getModulesInFolder(folderId)
                     const copy = fModules.map((m) => m.id)
                     const [moved] = copy.splice(oldIndex, 1)
                     copy.splice(newIndex, 0, moved)
-                    await moduleStore.reorderFolderModules(folderId, copy)
+                    await reorderFolderModules(folderId, copy)
                 }
             }
         } else {
@@ -364,11 +380,11 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
             if (!moduleId) return
 
             if (toEl === rootEle) {
-                await moduleStore.moveModule(moduleId, undefined, newIndex)
+                await moveModule(moduleId, undefined, newIndex)
             } else {
                 const targetFolderId = toEl.getAttribute('data-folder-container-id')
                 if (targetFolderId) {
-                    await moduleStore.moveModule(moduleId, targetFolderId, newIndex)
+                    await moveModule(moduleId, targetFolderId, newIndex)
                 }
             }
         }
@@ -620,7 +636,7 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
     <h2 class="mb-2 text-2xl font-bold mt-2">{language.createModule}</h2>
     <ModuleMenu bind:currentModule={tempModule}/>
     <Button className="mt-6" onclick={async () => {
-        await moduleStore.installModule(tempModule)
+        await installModule(tempModule)
         mode = 0
     }}>{language.createModule}</Button>
 {:else if mode === 2}
@@ -628,7 +644,7 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
     <ModuleMenu bind:currentModule={tempModule}/>
     {#if tempModule.name !== ''}
         <Button className="mt-6" onclick={async () => {
-            await moduleStore.updateModule(tempModule.id, tempModule)
+            await updateModule(tempModule.id, tempModule)
             mode = 0
         }}>{language.editModule}</Button>
     {/if}
@@ -656,10 +672,10 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
             {#if charConversionMode}
                 <button class="cursor-pointer text-violet-500 mr-2" onclick={async (e) => {
                     e.stopPropagation()
-                    const module = moduleStore.getById(rmodule.id)
+                    const module = getModuleById(rmodule.id)
                     if (!module) return
                     const char = convertModuleToCharacter(module)
-                    characterStore.characters.push(char)
+                    charactersState.list.push(char)
                     alertNormal(language.successfullyConverted)
                     checkCharOrder()
                 }}>
@@ -669,12 +685,12 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
                 <button class={(enabledModules.includes(rmodule.id)) ?
                         "mr-2 cursor-pointer text-blue-500" :
                         rmodule.namespace &&
-                        presetStore.state.moduleIntergration?.split(',').map((s: string) => s.trim()).includes(rmodule.namespace) ?
+                        activePreset.moduleIntergration?.split(',').map((s: string) => s.trim()).includes(rmodule.namespace) ?
                         "text-amber-500 hover:text-green-500 mr-2 cursor-pointer" :
                         "text-textcolor2 hover:text-green-500 mr-2 cursor-pointer"
                     } use:tooltip={language.enableGlobal} onclick={async (e) => {
                     e.stopPropagation()
-                    await moduleStore.toggleModule(rmodule.id)
+                    await toggleModule(rmodule.id)
                     charConversionMode = false
                 }}>
                     <Globe size={18}/>
@@ -718,7 +734,7 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
                     e.stopPropagation()
                     const d = await alertConfirm(`${language.removeConfirm}` + rmodule.name)
                     if(d){
-                        await moduleStore.removeModule(rmodule.id)
+                        await removeModule(rmodule.id)
                     }
                 }}>
                     <TrashIcon size={18}/>
@@ -729,7 +745,7 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
     </div>
     <div class="mt-1 mb-3 pl-3 pr-3 flex flex-wrap items-center gap-2">
         <span class="text-sm text-textcolor2">{rmodule.description || 'No description provided'}</span>
-        {#if settingsStore.state.enableModuleSubModel && rmodule.subModel}
+        {#if appSettings.enableModuleSubModel && rmodule.subModel}
             <span class="text-xs px-2 py-0.5 rounded-md bg-selected/50 text-textcolor border border-darkborderc flex items-center gap-1">
                 <span class="text-textcolor2">{language.submodel}:</span>
                 {getModelInfo(rmodule.subModel)?.fullName || rmodule.subModel}

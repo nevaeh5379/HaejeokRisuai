@@ -1,6 +1,6 @@
 <script lang="ts">
     import { customSideBarConfigDialogStore } from "src/ts/stores.svelte";
-    import { settingsStore } from "src/ts/stores/domain";
+    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
     import Button from "../UI/GUI/Button.svelte";
     import { language } from "src/lang";
     import { getFullSettingsData } from "src/ts/setting/utils";
@@ -25,13 +25,13 @@
             <div
                 class="m-4 border-darkborderc p-2 border rounded-sm flex flex-col w-xl max-w-full"
             >
-                {#if settingsStore.state.customSidebarItems.length === 0}
+                {#if appSettings.customSidebarItems.length === 0}
                     <div class="text-textcolor2">
                         No custom sidebar items configured
                     </div>
                 {/if}
 
-                {#each settingsStore.state.customSidebarItems as item}
+                {#each appSettings.customSidebarItems as item}
                     <div
                         class="border-darkborderc p-2 border rounded-sm flex items-start"
                     >
@@ -40,8 +40,8 @@
                         <button
                             class="ml-2"
                             onclick={() => {
-                                settingsStore.state.customSidebarItems =
-                                    settingsStore.state.customSidebarItems.filter(
+                                appSettings.customSidebarItems =
+                                    appSettings.customSidebarItems.filter(
                                         (i) => i.id !== item.id,
                                     );
                             }}
@@ -72,7 +72,7 @@
         {#if configPage === "add"}
             <Button
                 onclick={() => {
-                    settingsStore.state.customSidebarItems.push({
+                    appSettings.customSidebarItems.push({
                         id: crypto.randomUUID(),
                         type: "model",
                         subType: "none",
@@ -86,7 +86,7 @@
 
             <Button
                 onclick={() => {
-                    settingsStore.state.customSidebarItems.push({
+                    appSettings.customSidebarItems.push({
                         id: crypto.randomUUID(),
                         type: "preset",
                         subType: "none",
@@ -100,7 +100,7 @@
 
             <Button
                 onclick={() => {
-                    settingsStore.state.customSidebarItems.push({
+                    appSettings.customSidebarItems.push({
                         id: crypto.randomUUID(),
                         type: "loadout",
                         subType: "none",
@@ -114,7 +114,7 @@
 
             <Button
                 onclick={() => {
-                    settingsStore.state.customSidebarItems.push({
+                    appSettings.customSidebarItems.push({
                         id: crypto.randomUUID(),
                         type: "persona",
                         subType: "none",
@@ -158,7 +158,7 @@
                 {#each getFullSettingsData(search) as type}
                     <Button
                         onclick={() => {
-                            settingsStore.state.customSidebarItems.push({
+                            appSettings.customSidebarItems.push({
                                 id: crypto.randomUUID(),
                                 type: "setting",
                                 subType: type.id,

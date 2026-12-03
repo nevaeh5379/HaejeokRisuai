@@ -21,11 +21,9 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
     selectedCharID,
     bookmarkListOpen,
   } from "src/ts/stores.svelte";
-  import {
-    characterStore,
-    personaStore,
-    messageStore,
-  } from "src/ts/stores/domain";
+  import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+  import { persistNewChatMessages } from "src/ts/storage/sql/messagePersistence";
+  import { activePersonaState } from "src/ts/storage/sql/activePersona.svelte";
 
   import CheckInput from "../UI/GUI/CheckInput.svelte";
   import Button from "../UI/GUI/Button.svelte";
@@ -41,7 +39,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
   } from "src/ts/alert";
   import { language } from "src/lang";
   import Toggles from "./Toggles.svelte";
-  import { releaseInactiveChatMessages } from "src/ts/stores/domain/messageStore.svelte";
+  import { releaseInactiveChatMessages } from "src/ts/storage/sql/chatMemoryControl";
   import { getProtectedChatIds } from "src/ts/memory/chatWorkingSet";
   import { chatTabsStore, pruneChatTargets } from "src/ts/chatTabs.svelte";
   import { duplicateChat } from "src/ts/characters";
@@ -379,12 +377,11 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
             language.doYouWantToBindCurrentPersona,
           );
           if (!confirm) return;
-          const currentPersona = personaStore.activePersona;
+          const currentPersona = activePersonaState.active;
           if (!currentPersona) {
             console.warn("activePersona is null");
             return;
           }
-          if (!currentPersona.id) currentPersona.id = v4();
 
           chat.bindedPersona = currentPersona.id;
           alertNormal(language.personaBindedSuccess);
@@ -522,7 +519,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
       }
       chara.chats.unshift(newChat);
       if (newChat.id) {
-        await messageStore.persistNewChat(
+        await persistNewChatMessages(
           chara.chaId,
           newChat.id,
           newChat.message,
@@ -683,11 +680,11 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
           let characterIndex = $selectedCharID;
           let chatIndex = chara.chatPage;
           if (focusedTab) {
-            const focusedCharacterIndex = characterStore.characters.findIndex(
+            const focusedCharacterIndex = charactersState.list.findIndex(
               (character) => character.chaId === focusedTab.characterId,
             );
             const focusedChatIndex =
-              characterStore.characters[
+              charactersState.list[
                 focusedCharacterIndex
               ]?.chats?.findIndex((chat) => chat.id === focusedTab.chatId) ??
               -1;
@@ -697,7 +694,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
             }
           }
           const activeChat =
-            characterStore.characters[characterIndex]?.chats?.[chatIndex];
+            charactersState.list[characterIndex]?.chats?.[chatIndex];
           if (!activeChat) return;
           activeChat.id ??= v4();
           const targetChatId = activeChat.id;
@@ -705,7 +702,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
             await import("src/ts/process/coldstorage.svelte");
           await preLoadChat(characterIndex, chatIndex, { full: true });
           const loadedChat =
-            characterStore.characters[characterIndex]?.chats?.[chatIndex];
+            charactersState.list[characterIndex]?.chats?.[chatIndex];
           if (loadedChat?.id !== targetChatId) return;
           alertStore.set({
             type: "branches",
@@ -744,7 +741,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
     </div>
 
     <div class="flex-1 min-h-0 overflow-y-auto flex flex-col gap-2 pr-0.5">
-      {#if characterStore.characters[$selectedCharID]?.chaId !== "§playground"}
+      {#if charactersState.list[$selectedCharID]?.chaId !== "§playground"}
         <Toggles bind:chara noContainer />
       {/if}
       {#if chara.type === "group"}

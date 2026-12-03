@@ -1,4 +1,4 @@
-import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { get } from "svelte/store";
 import {
   alertMd,
@@ -29,8 +29,8 @@ import { updateTextThemeAndCSS } from "./gui/colorscheme";
 import { defaultHotkeys } from "./defaulthotkeys";
 import type { Hotkey } from "@risuai/protocol/domain/hotkeys.ts";
 import { RISU_SIDEBAR_DRAG_TYPE } from "./dragTypes";
-import { presetStore } from "./stores/domain/presetStore.svelte";
-import { characterStore } from "./stores/domain/characterStore.svelte";
+import { presetMeta } from "./storage/sql/presetStorage.svelte";
+import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
 
 export function initHotkey() {
   document.addEventListener("keydown", async (ev) => {
@@ -43,7 +43,7 @@ export function initHotkey() {
       return;
     }
 
-    const database = settingsStore.state;
+    const database = appSettings;
 
     const hotKeys = database?.hotkeys ?? defaultHotkeys;
 
@@ -111,7 +111,7 @@ export function initHotkey() {
           break;
         }
         case "prevChar": {
-          const sorted = characterStore.characters
+          const sorted = charactersState.list
             .map((v, i) => {
               return { name: v.name, i };
             })
@@ -129,7 +129,7 @@ export function initHotkey() {
           break;
         }
         case "nextChar": {
-          const sorted = characterStore.characters
+          const sorted = charactersState.list
             .map((v, i) => {
               return { name: v.name, i };
             })
@@ -323,7 +323,7 @@ export function initHotkey() {
         const isCharacterDrag = types.includes(RISU_SIDEBAR_DRAG_TYPE);
 
         if (isCharacterDrag) {
-          const db = settingsStore.state;
+          const db = appSettings;
           if (db.enableScrollToActiveChar !== false) {
             const now = Date.now();
             if (now - lastScrollTime > SCROLL_COOLDOWN) {
@@ -496,7 +496,7 @@ export function initMobileGesture() {
 
 function changeToPreset(num: number) {
   if (!doingAlert()) {
-    const summary = presetStore.summaries[num];
+    const summary = presetMeta.summaries[num];
     if (summary) {
       alertToast(`Changed to Preset: ${summary.name}`);
       void changeToPreset2(num);

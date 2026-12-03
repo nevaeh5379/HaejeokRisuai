@@ -1,8 +1,9 @@
 <script lang="ts">
-    import { flushDurableStores } from "./ts/stores/domain/flushDurableStores";
     import AuthorNoteDraftRecovery from "./lib/Others/AuthorNoteDraftRecovery.svelte";
     import { DynamicGUI, settingsOpen, sideBarStore, ShowRealmFrameStore, openPresetList, openPersonaList, MobileGUI, MobileGUIStack, MobileSideBar, SettingsMenuIndex, CustomGUISettingMenuStore, loadedStore, alertStore, LoadingStatusState, bookmarkListOpen, popupStore, easyPanelStore, popUpEditorStore, loadoutModalStore, onboardingModalStore, irisStore, customSideBarConfigDialogStore, assetManagerModalStore, messageSearchOpen, sqlConfiguredStore, pluginAlertModalStore, selectedCharID, PlaygroundStore, mobileSettingsReturnChar } from './ts/stores.svelte';
-    import { settingsStore, moduleStore, characterStore, messageStore } from './ts/stores/domain';
+    import { appSettings, flushAllPendingSqlWrites, hasPendingSettingWrites } from './ts/storage/sql/settingsStorage.svelte';
+    import { hasPendingCharacterWrites } from './ts/storage/sql/characterStorage.svelte';
+    import { installModule } from './ts/storage/sql/moduleStorage.svelte';
     import { showRealmInfoStore } from './ts/realmStore';
     import { isCapacitor, isCapacitorAndroid, isNodeServer, isTauri, isTauriLinux, isTauriMacOS, isTauriWindows } from './ts/platform';
     import { parseTauriChatWorkspaceLaunch } from './ts/tauriChatWindows';
@@ -29,7 +30,7 @@
     const auxiliaryChatLaunch = isTauri ? parseTauriChatWorkspaceLaunch(location.search) : null
     const detachedChatWindow = auxiliaryChatLaunch !== null
     const detachedChatPresentation = auxiliaryChatLaunch?.presentation ?? {}
-    let didFirstSetup: boolean  = $derived(settingsStore.state.didFirstSetup)
+    let didFirstSetup: boolean  = $derived(appSettings.didFirstSetup)
     let gridOpen = $state(false)
     let aprilFools = $state(new Date().getMonth() === 3 && new Date().getDate() === 1)
     let aprilFoolsPage = $state(0)
@@ -45,28 +46,28 @@
         // A newly opened window must not broadcast its unhydrated default to
         // windows that already use the saved material preference.
         if (!isTauriMacOS || !$loadedStore) return
-        void applyMacOSNativeSidebarBlur(settingsStore.state.macosNativeSidebarBlur ?? false)
+        void applyMacOSNativeSidebarBlur(appSettings.macosNativeSidebarBlur ?? false)
             .catch((error) => console.error('[macOS sidebar] Failed to change blur effect', error))
     })
 
     $effect(() => {
         if (!isTauriLinux) return
-        applyLinuxCsdSidebarOpacity(settingsStore.state.linuxCsdSidebarOpacity ?? 94)
+        applyLinuxCsdSidebarOpacity(appSettings.linuxCsdSidebarOpacity ?? 94)
     })
 
     $effect(() => {
         if (!isTauriMacOS) return
         applyMacOSSidebarTransparency(
-            settingsStore.state.macosSidebarTransparency ?? true,
-            settingsStore.state.macosSidebarOpacity ?? 0,
+            appSettings.macosSidebarTransparency ?? true,
+            appSettings.macosSidebarOpacity ?? 0,
         )
     })
 
     $effect(() => {
         if (!isCapacitorAndroid) return
         void setAndroidNavigationBarHidden(shouldHideAndroidNavigationBar({
-            chatEnabled: settingsStore.state.autoHideAndroidNavigationBar,
-            sidebarEnabled: settingsStore.state.autoHideAndroidNavigationBarInSidebar,
+            chatEnabled: appSettings.autoHideAndroidNavigationBar,
+            sidebarEnabled: appSettings.autoHideAndroidNavigationBarInSidebar,
             settingsOpen: $settingsOpen,
             selectedCharacterId: $selectedCharID,
             sidebarOpen: $sideBarStore,
@@ -141,12 +142,11 @@
                     import('./lang'),
                 ])
                 if (await alertConfirm(language.exitAppConfirm)) {
-                    const flushResults = await Promise.allSettled([flushDurableStores()])
+                    const flushResults = await Promise.allSettled([flushAllPendingSqlWrites()])
                     if (
                         flushResults.some((result) => result.status === 'rejected') ||
-                        settingsStore.hasPendingWrites() ||
-                        characterStore.hasPendingWrites() ||
-                        messageStore.hasPendingWrites()
+                        hasPendingSettingWrites() ||
+                        hasPendingCharacterWrites()
                     ) {
                         console.error('[App] Exit cancelled because data is still waiting to be saved')
                         return
@@ -274,7 +274,7 @@
         const data = new Uint8Array(await file.arrayBuffer())
         const { readModule } = await import('./ts/process/modules')
         const module = await readModule(Buffer.from(data))
-        await moduleStore.installModule(module)
+        await installModule(module)
         alertNormal(language.successImport)
     } else {
         const { importCharacterProcess } = await import('./ts/characterCards')
@@ -290,7 +290,7 @@
         return
     }
 
-    const aliveMode = settingsStore.state?.keepSessionAlive
+    const aliveMode = appSettings?.keepSessionAlive
     switch(aliveMode){
         case 'pip':{
 

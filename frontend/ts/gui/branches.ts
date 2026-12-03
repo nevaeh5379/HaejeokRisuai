@@ -1,4 +1,4 @@
-import { characterStore } from "src/ts/stores/domain/characterStore.svelte";
+import { getCurrentCharacter } from "src/ts/storage/sql/characterStorage.svelte";
 import type {
   ChatState as Chat,
   ChatBranchReason,
@@ -979,7 +979,7 @@ export function getChatBranches(
   options: ChatGraphBuildOptions = {},
 ): ChatBranchGraph {
   const character =
-    targetChat === undefined ? characterStore.currentCharacter : undefined;
+    targetChat === undefined ? getCurrentCharacter() : undefined;
   const chat =
     targetChat === undefined
       ? character?.chats?.[character.chatPage ?? 0]

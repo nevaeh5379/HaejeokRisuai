@@ -3,8 +3,8 @@ import type {
   groupChat,
 } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
-import { characterStore } from "../../stores/domain/characterStore.svelte";
-import { settingsStore } from "../../stores/domain/settingsStore.svelte";
+import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { language } from "../../../lang";
 import { ChatTokenizer } from "../../tokenizer";
 import { setChatProcessStage } from "./runtimeState";
@@ -24,10 +24,10 @@ interface MemoryState {
 function memoryEnabled(room: character | groupChat) {
   return (
     room.supaMemory &&
-    (settingsStore.state.supaModelType !== "none" ||
-      settingsStore.state.hanuraiEnable ||
-      settingsStore.state.hypav2 ||
-      settingsStore.state.hypaV3)
+    (appSettings.supaModelType !== "none" ||
+      appSettings.hanuraiEnable ||
+      appSettings.hypav2 ||
+      appSettings.hypaV3)
   );
 }
 
@@ -72,7 +72,7 @@ export interface ApplyChatMemoryOptions {
 }
 
 function storedChat(options: ApplyChatMemoryOptions) {
-  return characterStore.characters[options.selectedChar].chats[
+  return charactersState.list[options.selectedChar].chats[
     options.selectedChat
   ];
 }
@@ -205,7 +205,7 @@ async function applySupaMemory(
     options.nowChatroom,
     options.tokenizer,
     {
-      asHyper: settingsStore.state.hypaMemory,
+      asHyper: appSettings.hypaMemory,
       chatTarget: requireChatTargetFromIndexes(
         options.selectedChar,
         options.selectedChat,
@@ -236,11 +236,11 @@ function runConfiguredMemory(
   options: ApplyChatMemoryOptions,
   state: MemoryState,
 ) {
-  if (settingsStore.state.hanuraiEnable) {
+  if (appSettings.hanuraiEnable) {
     return applyHanuraiMemory(options, state);
   }
-  if (settingsStore.state.hypav2) return applyHypaV2Memory(options, state);
-  if (settingsStore.state.hypaV3) return applyHypaV3Memory(options, state);
+  if (appSettings.hypav2) return applyHypaV2Memory(options, state);
+  if (appSettings.hypaV3) return applyHypaV3Memory(options, state);
   return applySupaMemory(options, state);
 }
 

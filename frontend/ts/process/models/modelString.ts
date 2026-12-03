@@ -1,18 +1,18 @@
-import { presetStore } from "src/ts/stores/domain/presetStore.svelte";
-import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
+import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 
 export function getGenerationModelString(name?: string) {
-  const db = settingsStore.state;
-  switch (name ?? presetStore.state.aiModel) {
+  const db = appSettings;
+  switch (name ?? activePreset.aiModel) {
     case "reverse_proxy":
       return (
         "custom-" +
         (db.reverseProxyOobaMode
           ? "ooba"
-          : presetStore.state.customProxyRequestModel)
+          : activePreset.customProxyRequestModel)
       );
     case "openrouter":
-      return "openrouter-" + presetStore.state.openrouterRequestModel;
+      return "openrouter-" + activePreset.openrouterRequestModel;
     case "nanogpt": {
       const modelLabel = db.nanogptRequestModelName || db.nanogptRequestModel;
       return (
@@ -30,6 +30,6 @@ export function getGenerationModelString(name?: string) {
       return `Ollama ${name === "ollama-cloud" ? "Cloud" : "Local"} ${modelLabel}`;
     }
     default:
-      return name ?? presetStore.state.aiModel;
+      return name ?? activePreset.aiModel;
   }
 }

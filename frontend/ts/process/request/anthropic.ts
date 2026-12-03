@@ -1,5 +1,5 @@
-import { presetStore } from "src/ts/stores/domain/presetStore.svelte";
-import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
+import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { Sha256 } from "@aws-crypto/sha256-js";
 import { HttpRequest } from "@smithy/protocol-http";
 import { SignatureV4 } from "@smithy/signature-v4";
@@ -50,7 +50,7 @@ export async function requestClaude(
   arg: RequestDataArgumentExtended,
 ): Promise<requestDataResponse> {
   const formated = arg.formated;
-  const db = settingsStore.state;
+  const db = appSettings;
   const aiModel = arg.aiModel;
   const useStreaming = arg.useStreaming;
   const ollamaCloudAnthropic = aiModel === "ollama-cloud";
@@ -58,7 +58,7 @@ export async function requestClaude(
   const apiKey =
     arg.key ||
     (aiModel === "reverse_proxy"
-      ? presetStore.state.proxyKey
+      ? activePreset.proxyKey
       : db.claudeAPIKey);
   const maxTokens = arg.maxTokens;
   if (aiModel === "reverse_proxy" && db.autofillRequestUrl) {
@@ -189,7 +189,7 @@ export async function requestClaude(
   // Handle thinking mode: off, adaptive, or budget
   const thinkingType = resolveClaudeThinkingType(
     arg.modelInfo.flags,
-    presetStore.state.thinkingType,
+    activePreset.thinkingType,
   );
 
   if (thinkingType === "off") {
@@ -203,7 +203,7 @@ export async function requestClaude(
     // Adaptive thinking mode
     delete body.thinking;
     body.thinking = { type: "adaptive", display: "summarized" };
-    let effort = presetStore.state.adaptiveThinkingEffort ?? "high";
+    let effort = activePreset.adaptiveThinkingEffort ?? "high";
     if (
       effort === "xhigh" &&
       !arg.modelInfo.flags.includes(LLMFlags.claudeXHighEffort)
@@ -381,12 +381,12 @@ export async function requestClaude(
 
     if (thinking) resText += "</Thoughts>\n\n";
 
-    if (arg.extractJson && presetStore.state.jsonSchemaEnabled) {
+    if (arg.extractJson && activePreset.jsonSchemaEnabled) {
       return {
         type: "success",
         result: extractJSON(
           resText,
-          presetStore.state.jsonSchema,
+          activePreset.jsonSchema,
           resolveRequestParserContext(arg),
         ),
       };
@@ -903,7 +903,7 @@ async function requestClaudeHTTP(
     };
   }
 
-  const db = settingsStore.state;
+  const db = appSettings;
   let nodeTransport: {
     format: LLMFormat;
     payload: Record<string, unknown>;
@@ -1093,14 +1093,14 @@ async function requestClaudeHTTP(
   if (thinking) resText += "</Thoughts>\n\n";
 
   arg.additionalOutput ??= "";
-  if (arg.extractJson && presetStore.state.jsonSchemaEnabled) {
+  if (arg.extractJson && activePreset.jsonSchemaEnabled) {
     return {
       type: "success",
       result:
         arg.additionalOutput +
         extractJSON(
           resText,
-          presetStore.state.jsonSchema,
+          activePreset.jsonSchema,
           resolveRequestParserContext(arg),
         ),
     };

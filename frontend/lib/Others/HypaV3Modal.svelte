@@ -5,7 +5,7 @@ import { summarize } from "src/ts/process/memory/hypav3";
   import type { SerializableSummary } from "@risuai/protocol/domain/hypaV3Data.ts";
   import { alertNormalWait } from "src/ts/alert";
   import { selectedCharID, hypaV3ModalOpen } from "src/ts/stores.svelte";
-  import { characterStore } from "src/ts/stores/domain";
+  import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
   import { language } from "src/lang";
   import { translateHTML } from "src/ts/translator/translator";
   import { alertConfirmTwice } from "./HypaV3Modal/utils";
@@ -38,8 +38,8 @@ import { summarize } from "src/ts/process/memory/hypav3";
     import type { OpenAIChat } from "@risuai/chat-core/types.ts";
 
   const hypaV3Data = $derived(
-    characterStore.characters[$selectedCharID].chats[
-      characterStore.characters[$selectedCharID].chatPage
+    charactersState.list[$selectedCharID].chats[
+      charactersState.list[$selectedCharID].chatPage
     ].hypaV3Data
   );
 
@@ -98,8 +98,8 @@ import { summarize } from "src/ts/process/memory/hypav3";
     filterSelected;
 
     untrack(() => {
-      characterStore.characters[$selectedCharID].chats[
-        characterStore.characters[$selectedCharID].chatPage
+      charactersState.list[$selectedCharID].chats[
+        charactersState.list[$selectedCharID].chatPage
       ].hypaV3Data ??= {
         summaries: [],
         categories: [{ id: "", name: language.hypaV3Modal.unclassified }],
@@ -357,8 +357,8 @@ import { summarize } from "src/ts/process/memory/hypav3";
         language.hypaV3Modal.resetConfirmSecondMessage
       )
     ) {
-      characterStore.characters[$selectedCharID].chats[
-        characterStore.characters[$selectedCharID].chatPage
+      charactersState.list[$selectedCharID].chats[
+        charactersState.list[$selectedCharID].chatPage
       ].hypaV3Data = {
         summaries: [],
       };
@@ -583,16 +583,16 @@ import { summarize } from "src/ts/process/memory/hypav3";
   }
 
   function isHypaV2ConversionPossible(): boolean {
-    const char = characterStore.characters[$selectedCharID];
-    const chat = char.chats[characterStore.characters[$selectedCharID].chatPage];
+    const char = charactersState.list[$selectedCharID];
+    const chat = char.chats[charactersState.list[$selectedCharID].chatPage];
 
     return chat.hypaV3Data?.summaries?.length === 0 && chat.hypaV2Data != null;
   }
 
   function convertHypaV2ToV3(): { success: boolean; error?: string } {
     try {
-      const char = characterStore.characters[$selectedCharID];
-      const chat = char.chats[characterStore.characters[$selectedCharID].chatPage];
+      const char = charactersState.list[$selectedCharID];
+      const chat = char.chats[charactersState.list[$selectedCharID].chatPage];
       const hypaV2Data = chat.hypaV2Data;
 
       if (chat.hypaV3Data?.summaries?.length > 0) {

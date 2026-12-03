@@ -1,4 +1,4 @@
-import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { writable } from "svelte/store";
 
 export const textAreaSize = writable(0);
@@ -6,7 +6,7 @@ export const sideBarSize = writable(0);
 export const textAreaTextSize = writable(0);
 
 export function updateGuisize() {
-  const db = settingsStore.state;
+  const db = appSettings;
   const root = document.querySelector(":root") as HTMLElement;
   if (!root) return;
 

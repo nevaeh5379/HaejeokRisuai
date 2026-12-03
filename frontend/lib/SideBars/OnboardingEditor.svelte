@@ -15,8 +15,8 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
     import SegmentedControl from "../UI/GUI/SegmentedControl.svelte";
     import Button from "../UI/GUI/Button.svelte";
 
-    import { characterStore } from "src/ts/stores/domain/characterStore.svelte";
-    const char = $derived(characterStore.characters[$selectedCharID] as character)
+    import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+    const char = $derived(charactersState.list[$selectedCharID] as character)
     let showPreview = $state(false)
 
     const modeOptions = [

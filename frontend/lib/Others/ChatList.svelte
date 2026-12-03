@@ -2,7 +2,8 @@
     import { alertConfirm, alertError } from "../../ts/alert";
     import { language } from "../../lang";
     
-    import { characterStore, messageStore } from 'src/ts/stores/domain';
+    import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+    import { persistNewChatMessages } from 'src/ts/storage/sql/messagePersistence';
     import { ReloadGUIPointer, selectedCharID } from "../../ts/stores.svelte";
     import { DownloadIcon, SquarePenIcon, HardDriveUploadIcon, PlusIcon, TrashIcon, XIcon } from "@lucide/svelte";
     import { exportChat, importChat } from "../../ts/characters";
@@ -26,15 +27,15 @@
                 </button>
             </div>
         </div>
-        {#each characterStore.characters[$selectedCharID].chats as chat, i}
+        {#each charactersState.list[$selectedCharID].chats as chat, i}
             <button onclick={() => {
                 if(!editMode){
                     changeChatTo(i)
                     close()
                 }
-            }} class="flex items-center text-textcolor border-t-1 border-solid border-0 border-darkborderc p-2 cursor-pointer" class:bg-selected={i === characterStore.characters[$selectedCharID].chatPage}>
+            }} class="flex items-center text-textcolor border-t-1 border-solid border-0 border-darkborderc p-2 cursor-pointer" class:bg-selected={i === charactersState.list[$selectedCharID].chatPage}>
                 {#if editMode}
-                    <TextInput bind:value={characterStore.characters[$selectedCharID].chats[i].name} padding={false}/>
+                    <TextInput bind:value={charactersState.list[$selectedCharID].chats[i].name} padding={false}/>
                 {:else}
                     <span>{chat.name}</span>
                 {/if}
@@ -49,16 +50,16 @@
                     </div>
                     <div class="text-textcolor2 hover:text-green-500 cursor-pointer" role="button" tabindex="0" onclick={async (e) => {
                         e.stopPropagation()
-                        if(characterStore.characters[$selectedCharID].chats.length === 1){
+                        if(charactersState.list[$selectedCharID].chats.length === 1){
                             alertError(language.errors.onlyOneChat)
                             return
                         }
                         const d = await alertConfirm(`${language.removeConfirm}${chat.name}`)
                         if(d){
                             changeChatTo(0)
-                            let chats = characterStore.characters[$selectedCharID].chats
+                            let chats = charactersState.list[$selectedCharID].chats
                             chats.splice(i, 1)
-                            characterStore.characters[$selectedCharID].chats = chats
+                            charactersState.list[$selectedCharID].chats = chats
                         }
                     }} onkeydown={() => {
                         
@@ -70,7 +71,7 @@
         {/each}
         <div class="flex mt-2 items-center">
             <button class="text-textcolor2 hover:text-green-500 cursor-pointer mr-1" onclick={async () => {
-                const cha = characterStore.characters[$selectedCharID]
+                const cha = charactersState.list[$selectedCharID]
                 const len = cha.chats.length
                 const newChat = {
                     id: v4(),
@@ -92,7 +93,7 @@
                 }
                 cha.chats.unshift(newChat)
                 if (newChat.id) {
-                    await messageStore.persistNewChat(cha.chaId, newChat.id, newChat.message)
+                    await persistNewChatMessages(cha.chaId, newChat.id, newChat.message)
                 }
                 changeChatTo(0)
                 close()

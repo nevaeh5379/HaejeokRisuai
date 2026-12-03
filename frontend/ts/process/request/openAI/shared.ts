@@ -1,5 +1,5 @@
-import { presetStore } from "src/ts/stores/domain/presetStore.svelte";
-import type { PresetState } from "src/ts/stores/domain/stateOwnership";
+import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
+import type { PresetState } from "src/ts/storage/sql/settingsStorage.svelte";
 
 import { isLocalNetworkUrl } from "src/ts/network/localNetwork";
 
@@ -13,7 +13,7 @@ export function getLocalNetworkRequestOptions(
   db: Pick<
     PresetState,
     "localNetworkMode" | "localNetworkTimeoutSec"
-  > = presetStore.state,
+  > = activePreset,
   useStreaming = false,
 ): LocalNetworkRequestOptions {
   if (!db.localNetworkMode || !isLocalNetworkUrl(url)) return {};

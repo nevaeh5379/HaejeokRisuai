@@ -1,5 +1,5 @@
-import { characterStore } from "src/ts/stores/domain/characterStore.svelte";
-import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
+import { getCurrentCharacter } from "src/ts/storage/sql/characterStorage.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { alertError } from "../alert";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 
@@ -96,7 +96,7 @@ async function playAudio(
 export async function sayTTS(character: character, text: string) {
   try {
     if (!character) {
-      const v = characterStore.currentCharacter;
+      const v = getCurrentCharacter();
       if (v.type === "group") return;
 
       character = v;
@@ -104,7 +104,7 @@ export async function sayTTS(character: character, text: string) {
 
     if (!text) return;
 
-    const db = settingsStore.state;
+    const db = appSettings;
     text = text.replace(/\*/g, "");
 
     if (character.ttsReadOnlyQuoted) {
@@ -507,7 +507,7 @@ export function getWebSpeechTTSVoices() {
 }
 
 export async function getElevenTTSVoices() {
-  const db = settingsStore.state;
+  const db = appSettings;
 
   const data = await fetch("https://api.elevenlabs.io/v1/voices", {
     headers: {
@@ -521,7 +521,7 @@ export async function getElevenTTSVoices() {
 }
 
 export async function getVOICEVOXVoices() {
-  const db = settingsStore.state;
+  const db = appSettings;
   const speakerData = await fetch(`${db.voicevoxUrl}/speakers`);
   const speakerList = await speakerData.json();
   const speakersInfo = speakerList.map((speaker) => {

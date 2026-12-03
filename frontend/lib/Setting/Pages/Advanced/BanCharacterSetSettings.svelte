@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
+    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
     import { language } from "src/lang";
     import { getSafeNavigatorLanguage } from "src/ts/locale";
     import Button from "src/lib/UI/GUI/Button.svelte";
@@ -20,11 +20,11 @@
 
 <Accordion styled name={language.banCharacterset}>
     {#each characterSets as set}
-        <Button styled={settingsStore.state.banCharacterset.includes(set) ? 'primary' : "outlined"} onclick={(e) => {
-            if (settingsStore.state.banCharacterset.includes(set)) {
-                settingsStore.state.banCharacterset = settingsStore.state.banCharacterset.filter((item: string) => item !== set)
+        <Button styled={appSettings.banCharacterset.includes(set) ? 'primary' : "outlined"} onclick={(e) => {
+            if (appSettings.banCharacterset.includes(set)) {
+                appSettings.banCharacterset = appSettings.banCharacterset.filter((item: string) => item !== set)
             } else {
-                settingsStore.state.banCharacterset.push(set)
+                appSettings.banCharacterset.push(set)
             }
         }}>
             {new Intl.DisplayNames([getSafeNavigatorLanguage(),'en'], { type: 'script' }).of(set)} ({characterSetsPreview[set]})

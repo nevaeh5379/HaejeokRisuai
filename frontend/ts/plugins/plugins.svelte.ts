@@ -5,12 +5,13 @@ export type {
   PluginV2ProviderOptions,
 } from "./apiV3/hooks";
 import { writable } from "svelte/store";
+import { v4 } from "uuid";
 import { language } from "../../lang";
 import { alertConfirm, alertError } from "../alert";
 import { selectSingleFile } from "../util";
 import type { OpenAIChat } from "@risuai/chat-core/types.ts";
 import { hotReloading } from "../stores.svelte";
-import { pluginStore } from "../stores/domain/pluginStore.svelte";
+import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 import { PluginCrashGuard } from "./pluginCrashGuard";
 import type { PluginMetadata } from "@risuai/protocol/domain/pluginTypes.ts";
 import { isSafeModeEnabled } from "../safeMode";
@@ -376,7 +377,9 @@ export async function importPlugin(
       enabled: true,
     };
 
-    const oldPlugin = pluginStore.getByName(pluginMetadata.name);
+    const storage = await getSqlStorage();
+    const existingPlugins = await storage.plugin.loadAll();
+    const oldPlugin = existingPlugins.find((p) => p.name === pluginMetadata.name);
 
     if (originalPluginName && originalPluginName !== pluginMetadata.name) {
       showError(
@@ -391,7 +394,26 @@ export async function importPlugin(
     }
 
     if (oldPlugin || !isUpdate || argu.isHotReload) {
-      await pluginStore.install(pluginMetadata, jsFile, oldPlugin?.id);
+      const id = oldPlugin?.id ?? v4();
+      const position = oldPlugin?.position ?? existingPlugins.length;
+      const mergedRealArg: Record<string, string | number> = {
+        ...pluginMetadata.realArg,
+      };
+      if (oldPlugin) {
+        for (const key of Object.keys(pluginMetadata.arguments)) {
+          if (key in oldPlugin.realArg) {
+            mergedRealArg[key] = oldPlugin.realArg[key];
+          }
+        }
+      }
+      await storage.plugin.upsert({
+        ...pluginMetadata,
+        id,
+        position,
+        realArg: mergedRealArg,
+        enabled: oldPlugin?.enabled ?? pluginMetadata.enabled ?? true,
+      });
+      await storage.plugin.script.upsert({ pluginId: id, script: jsFile });
     }
 
     if (argu.isHotReload && !hotReloading.includes(pluginMetadata.name)) {
@@ -412,11 +434,17 @@ export function getRuntimePlugin(name: string): PluginMetadata | undefined {
   return runtimePlugins.find((plugin) => plugin.name === name);
 }
 
-export async function togglePluginEnabled(index: number): Promise<void> {
-  const plugin = pluginStore.plugins[index];
+export async function togglePluginEnabled(
+  pluginIdOrIndex: string | number,
+): Promise<void> {
+  const storage = await getSqlStorage();
+  const plugin =
+    typeof pluginIdOrIndex === "string"
+      ? await storage.plugin.load(pluginIdOrIndex)
+      : (await storage.plugin.loadAll())[pluginIdOrIndex];
   if (!plugin) return;
 
-  await pluginStore.setEnabled(plugin.id, !plugin.enabled);
+  await storage.plugin.setEnabled(plugin.id, !plugin.enabled);
   await loadPlugins();
 }
 
@@ -428,7 +456,8 @@ export async function loadPlugins() {
   const crashGuard = PluginCrashGuard.getInstance();
   const blocked = (await crashGuard?.getBlocked()) ?? [];
   const blockedSet = new Set(blocked);
-  const enabled = pluginStore.enabled;
+  const storage = await getSqlStorage();
+  const enabled = await storage.plugin.loadAll({ enabledOnly: true });
   const enabledPlugins = safeStructuredClone(
     enabled.filter((plugin) => !blockedSet.has(plugin.name)),
   );
@@ -461,9 +490,10 @@ async function applyBlockedPlugins(blockedPresent: PluginMetadata[]) {
     `CrashGuard: permanently disabling plugin(s) blamed for a renderer crash: ${names.join(", ")}`,
   );
   const crashGuard = PluginCrashGuard.getInstance();
+  const storage = await getSqlStorage();
   for (const plugin of blockedPresent) {
     try {
-      await pluginStore.setEnabled(plugin.id, false);
+      await storage.plugin.setEnabled(plugin.id, false);
       await crashGuard?.clearBlocked(plugin.name);
     } catch (error) {
       console.error(
@@ -513,14 +543,18 @@ export async function pluginProcess(
 export async function handlePluginInstallViaPlugin(
   plugins: Array<Omit<PluginMetadata, "id" | "position"> & { script: string }>,
 ) {
+  const storage = await getSqlStorage();
+  const existingPlugins = await storage.plugin.loadAll();
   const trimmedPlugins: Array<
     Omit<PluginMetadata, "id" | "position"> & { script: string }
   > = [];
   for (const plugin of plugins) {
-    const storedPlugin = pluginStore.getByName(plugin.name);
+    const storedPlugin = existingPlugins.find((p) => p.name === plugin.name);
+    const storedScript = storedPlugin
+      ? await storage.plugin.script.load(storedPlugin.id)
+      : null;
     const samePlugin =
-      storedPlugin &&
-      (await pluginStore.loadScript(storedPlugin.id)).script === plugin.script;
+      storedPlugin && storedScript?.script === plugin.script;
     if (!samePlugin) {
       if (plugin.version !== "3.0") {
         console.warn(

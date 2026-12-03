@@ -5,8 +5,8 @@ import {
 } from "../network/durableModelJobs";
 import { notifyChatResponse } from "../chatNotifications";
 import { preLoadChat } from "./coldstorage.svelte";
-import { characterStore } from "../stores/domain/characterStore.svelte";
-import { messageStore } from "../stores/domain/messageStore.svelte";
+import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+import { saveChatMessage } from "../storage/sql/messagePersistence";
 import { getNodeServerProxyAuth } from "../storage/files/nodeStorage";
 import type { Message } from "@risuai/protocol/domain/database.ts";
 import type { DurableModelJobRecord } from "../../../shared/protocol/modelJobs.ts";
@@ -243,10 +243,10 @@ type LocatedChat = {
 async function locateChat(chatId: string): Promise<LocatedChat | null> {
   for (
     let characterIndex = 0;
-    characterIndex < characterStore.characters.length;
+    characterIndex < charactersState.list.length;
     characterIndex++
   ) {
-    const character = characterStore.characters[characterIndex];
+    const character = charactersState.list[characterIndex];
     const chatIndex =
       character?.chats?.findIndex((chat) => chat?.id === chatId) ?? -1;
     if (chatIndex < 0) continue;
@@ -260,7 +260,7 @@ const remotePreviewGenerationIds = new Set<string>();
 
 function previewRecoveredText(job: DurableModelJobRecord, text: string): void {
   if (!job.generationId || !text.trim()) return;
-  for (const character of characterStore.characters) {
+  for (const character of charactersState.list) {
     const chat = character?.chats?.find((item) => item?.id === job.chatId);
     if (!chat || chat.messagesLoaded === false) continue;
     chat.message ??= [];
@@ -299,7 +299,7 @@ function clearRecoveredPreview(job: DurableModelJobRecord): void {
   ) {
     return;
   }
-  for (const character of characterStore.characters) {
+  for (const character of charactersState.list) {
     const chat = character?.chats?.find((item) => item?.id === job.chatId);
     if (!chat?.message) continue;
     chat.message = chat.message.filter(
@@ -321,7 +321,7 @@ async function slotRecoveredText(
     await claimJob(job.id);
     return;
   }
-  const character = characterStore.characters[location.characterIndex];
+  const character = charactersState.list[location.characterIndex];
   const chat = character.chats[location.chatIndex];
   chat.message ??= [];
   const existingIndex = chat.message.findIndex(
@@ -339,7 +339,7 @@ async function slotRecoveredText(
     existing.generationInfo.generationId = job.generationId;
     if (job.model) existing.generationInfo.model = job.model;
     if (wasPreview || changed) {
-      await messageStore.updateMessage(job.chatId, existing);
+      await saveChatMessage(job.chatId, existing);
     }
   } else {
     const message: Message = {
@@ -353,7 +353,7 @@ async function slotRecoveredText(
       },
     };
     if (job.speakerId) message.saying = job.speakerId;
-    await messageStore.appendMessage(job.chatId, message);
+    await saveChatMessage(job.chatId, message);
   }
   chat.isStreaming = false;
   chat.activeStreamingDisplayOptimizationMode = undefined;

@@ -6,7 +6,9 @@
 import type { groupChat } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 
-    import { characterStore, settingsStore, moduleStore } from 'src/ts/stores/domain';
+    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { charactersState, getCurrentCharacter } from "src/ts/storage/sql/characterStorage.svelte";
+    import { moduleState } from 'src/ts/storage/sql/moduleStorage.svelte';
     import { onDestroy } from 'svelte';
     import { CharConfigSubMenu, MobileGUI, ShowRealmFrameStore, selectedCharID, hypaV3ModalOpen } from "../../ts/stores.svelte";
     import { PlusIcon, SmileIcon, TrashIcon, UserIcon, ActivityIcon, BookIcon, User, Braces, Volume2Icon, DownloadIcon, HardDriveUploadIcon, Share2Icon, ImageIcon, ImageOffIcon, ArrowUp, ArrowDown } from '@lucide/svelte'
@@ -67,14 +69,14 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
     onDestroy(() => tokenCalculator.dispose())
 
 
-    let licensed = $state((characterStore.characters[$selectedCharID].type === 'character') ? (characterStore.characters[$selectedCharID] as character).license : '')
+    let licensed = $state((charactersState.list[$selectedCharID].type === 'character') ? (charactersState.list[$selectedCharID] as character).license : '')
 
     $effect.pre(() => {
-        emos = characterStore.characters[$selectedCharID].emotionImages
+        emos = charactersState.list[$selectedCharID].emotionImages
     });
 
     $effect(() => {
-        const chara = characterStore.characters[$selectedCharID]
+        const chara = charactersState.list[$selectedCharID]
         const desc = chara.type !== 'group' ? (chara as character).desc : null
         const firstMsg = chara.type !== 'group' ? chara.firstMessage : null
         const localNote = chara.chats[chara.chatPage].note
@@ -90,11 +92,11 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
     });
 
     $effect.pre(() => {
-        licensed = (characterStore.characters[$selectedCharID].type === 'character') ? (characterStore.characters[$selectedCharID] as character).license : ''
+        licensed = (charactersState.list[$selectedCharID].type === 'character') ? (charactersState.list[$selectedCharID] as character).license : ''
     });
     $effect.pre(() => {
-        if (characterStore.characters[$selectedCharID].ttsMode === 'novelai' && (characterStore.characters[$selectedCharID] as character).naittsConfig === undefined) {
-            (characterStore.characters[$selectedCharID] as character).naittsConfig = {
+        if (charactersState.list[$selectedCharID].ttsMode === 'novelai' && (charactersState.list[$selectedCharID] as character).naittsConfig === undefined) {
+            (charactersState.list[$selectedCharID] as character).naittsConfig = {
                 customvoice: false,
                 voice: 'Aini',
                 version: 'v2'
@@ -102,8 +104,8 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
         }
     });
     $effect.pre(() => {
-        if (characterStore.characters[$selectedCharID].ttsMode === 'gptsovits' && (characterStore.characters[$selectedCharID] as character).gptSoVitsConfig === undefined) {
-            (characterStore.characters[$selectedCharID] as character).gptSoVitsConfig = {
+        if (charactersState.list[$selectedCharID].ttsMode === 'gptsovits' && (charactersState.list[$selectedCharID] as character).gptSoVitsConfig === undefined) {
+            (charactersState.list[$selectedCharID] as character).gptSoVitsConfig = {
                 url: '',
                 use_auto_path: false,
                 ref_audio_path: '',
@@ -133,8 +135,8 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
     }[] = $state([])
 
     $effect.pre(() => {
-        if (characterStore.characters[$selectedCharID].ttsMode === 'fishspeech' && (characterStore.characters[$selectedCharID] as character).fishSpeechConfig === undefined) {
-            (characterStore.characters[$selectedCharID] as character).fishSpeechConfig = {
+        if (charactersState.list[$selectedCharID].ttsMode === 'fishspeech' && (charactersState.list[$selectedCharID] as character).fishSpeechConfig === undefined) {
+            (charactersState.list[$selectedCharID] as character).fishSpeechConfig = {
                 model: {
                     _id: '',
                     title: '',
@@ -147,8 +149,8 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
     });
 
     $effect.pre(() => {
-        if (characterStore.characters[$selectedCharID].ttsMode === 'openai' && (characterStore.characters[$selectedCharID] as character).oaiTTSConfig === undefined) {
-            (characterStore.characters[$selectedCharID] as character).oaiTTSConfig = {
+        if (charactersState.list[$selectedCharID].ttsMode === 'openai' && (charactersState.list[$selectedCharID] as character).oaiTTSConfig === undefined) {
+            (charactersState.list[$selectedCharID] as character).oaiTTSConfig = {
                 enabled: false,
                 format: 'mp3',
             };
@@ -156,7 +158,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
     });
 
     $effect.pre(() => {
-        if(characterStore.characters[$selectedCharID].type === 'group' && ($CharConfigSubMenu === 4 || $CharConfigSubMenu === 5)){
+        if(charactersState.list[$selectedCharID].type === 'group' && ($CharConfigSubMenu === 4 || $CharConfigSubMenu === 5)){
             $CharConfigSubMenu = 0
         }
 
@@ -166,12 +168,12 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
         try {
             const res = await fetch(`https://api.fish.audio/model?self=true`, {
                 headers: {
-                    'Authorization': `Bearer ${settingsStore.state.fishSpeechKey}`
+                    'Authorization': `Bearer ${appSettings.fishSpeechKey}`
                 }
             });
             const data = await res.json();
             console.log(data.items);
-            console.log(characterStore.characters[$selectedCharID])
+            console.log(charactersState.list[$selectedCharID])
             
             if (Array.isArray(data.items)) {
                 fishSpeechModels = data.items.map((item) => ({
@@ -191,23 +193,23 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 
     function moveAlternateGreetingUp(index: number) {
         if(index === 0) return
-        if(characterStore.characters[$selectedCharID].type === 'character'){
-            let alternateGreetings = characterStore.characters[$selectedCharID].alternateGreetings
+        if(charactersState.list[$selectedCharID].type === 'character'){
+            let alternateGreetings = charactersState.list[$selectedCharID].alternateGreetings
             let temp = alternateGreetings[index]
             alternateGreetings[index] = alternateGreetings[index - 1]
             alternateGreetings[index - 1] = temp
-            characterStore.characters[$selectedCharID].alternateGreetings = alternateGreetings
+            charactersState.list[$selectedCharID].alternateGreetings = alternateGreetings
         }
     }
 
     function moveAlternateGreetingDown(index: number) {
-        if(index === characterStore.characters[$selectedCharID].alternateGreetings.length - 1) return
-        if(characterStore.characters[$selectedCharID].type === 'character'){
-            let alternateGreetings = characterStore.characters[$selectedCharID].alternateGreetings
+        if(index === charactersState.list[$selectedCharID].alternateGreetings.length - 1) return
+        if(charactersState.list[$selectedCharID].type === 'character'){
+            let alternateGreetings = charactersState.list[$selectedCharID].alternateGreetings
             let temp = alternateGreetings[index]
             alternateGreetings[index] = alternateGreetings[index + 1]
             alternateGreetings[index + 1] = temp
-            characterStore.characters[$selectedCharID].alternateGreetings = alternateGreetings
+            charactersState.list[$selectedCharID].alternateGreetings = alternateGreetings
         }
     }
 
@@ -224,7 +226,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
         <button class={$CharConfigSubMenu === 3 ? 'text-textcolor' : 'text-textcolor2'} onclick={() => {$CharConfigSubMenu = 3}}>
             <BookIcon size={iconButtonSize} />
         </button>
-        {#if characterStore.characters[$selectedCharID].type === 'character'}
+        {#if charactersState.list[$selectedCharID].type === 'character'}
             <button class={$CharConfigSubMenu === 5 ? 'text-textcolor' : 'text-textcolor2'} onclick={() => {$CharConfigSubMenu = 5}}>
                 <Volume2Icon size={iconButtonSize} />
             </button>
@@ -235,7 +237,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
         <button class={$CharConfigSubMenu === 2 ? 'text-textcolor' : 'text-textcolor2'} onclick={() => {$CharConfigSubMenu = 2}}>
             <ActivityIcon size={iconButtonSize} />
         </button>
-        {#if characterStore.characters[$selectedCharID].type === 'character'}
+        {#if charactersState.list[$selectedCharID].type === 'character'}
             <button class={$CharConfigSubMenu === 6 ? 'text-textcolor' : 'text-textcolor2'} onclick={() => {$CharConfigSubMenu = 6}}>
                 <Share2Icon size={iconButtonSize} />
             </button>
@@ -245,9 +247,9 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 
 
 {#if $CharConfigSubMenu === 0}
-    {#if characterStore.characters[$selectedCharID].type !== 'group' && licensed !== 'private'}
+    {#if charactersState.list[$selectedCharID].type !== 'group' && licensed !== 'private'}
         <div class="flex flex-col flex-1 min-h-0 h-full">
-            <TextInput size="xl" marginBottom placeholder="Character Name" bind:value={characterStore.characters[$selectedCharID].name} />
+            <TextInput size="xl" marginBottom placeholder="Character Name" bind:value={charactersState.list[$selectedCharID].name} />
 
             <div class="rs-segmented-control flex w-full rounded-md border border-selected mb-3 shrink-0">
                 <button onclick={() => {
@@ -273,7 +275,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
                     <span class="rs-charconfig-token-badge text-textcolor2 text-sm">{tokens.desc ?? '…'} {language.tokens}</span>
                 </div>
                 <div class="flex-1 min-h-0 flex flex-col mb-1">
-                    <TextAreaInput height="full" className="flex-1 h-full min-h-0" highlight autocomplete="off" bind:value={(characterStore.characters[$selectedCharID] as character).desc}></TextAreaInput>
+                    <TextAreaInput height="full" className="flex-1 h-full min-h-0" highlight autocomplete="off" bind:value={(charactersState.list[$selectedCharID] as character).desc}></TextAreaInput>
                 </div>
             {:else if charMainTab === 1}
                 <div class="flex items-center justify-between mb-1 shrink-0">
@@ -281,34 +283,34 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
                     <span class="rs-charconfig-token-badge text-textcolor2 text-sm">{tokens.firstMsg ?? '…'} {language.tokens}</span>
                 </div>
                 <div class="flex-1 min-h-0 flex flex-col mb-1">
-                    <TextAreaInput height="full" className="flex-1 h-full min-h-0" highlight autocomplete="off" bind:value={characterStore.characters[$selectedCharID].firstMessage}></TextAreaInput>
+                    <TextAreaInput height="full" className="flex-1 h-full min-h-0" highlight autocomplete="off" bind:value={charactersState.list[$selectedCharID].firstMessage}></TextAreaInput>
                 </div>
             {:else if charMainTab === 2}
                 <div class="flex items-center justify-between mb-1 shrink-0">
                     <span class="text-textcolor flex items-center gap-1">{language.authorNote} <Help key="chatNote"/></span>
-                  {#if !characterStore.characters[$selectedCharID].chats[characterStore.characters[$selectedCharID].chatPage].globalAuthorNoteId}
+                  {#if !charactersState.list[$selectedCharID].chats[charactersState.list[$selectedCharID].chatPage].globalAuthorNoteId}
                     <span class="rs-charconfig-token-badge text-textcolor2 text-sm">{tokens.localNote ?? '…'} {language.tokens}</span>
                   {/if}
                 </div>
                 <div class="flex-1 min-h-0 flex flex-col mb-1">
-                    {#key `${characterStore.characters[$selectedCharID].chaId}/${characterStore.characters[$selectedCharID].chats[characterStore.characters[$selectedCharID].chatPage].id}`}
-                        <AuthorNoteEditor target={{ characterId: characterStore.characters[$selectedCharID].chaId, chatId: characterStore.characters[$selectedCharID].chats[characterStore.characters[$selectedCharID].chatPage].id! }} />
+                    {#key `${charactersState.list[$selectedCharID].chaId}/${charactersState.list[$selectedCharID].chats[charactersState.list[$selectedCharID].chatPage].id}`}
+                        <AuthorNoteEditor target={{ characterId: charactersState.list[$selectedCharID].chaId, chatId: charactersState.list[$selectedCharID].chats[charactersState.list[$selectedCharID].chatPage].id! }} />
                     {/key}
                 </div>
             {/if}
         </div>
 
-    {:else if licensed !== 'private' && characterStore.characters[$selectedCharID].type === 'group'}
-        <TextInput size="xl" marginBottom placeholder="Group Name" bind:value={characterStore.characters[$selectedCharID].name} />
+    {:else if licensed !== 'private' && charactersState.list[$selectedCharID].type === 'group'}
+        <TextInput size="xl" marginBottom placeholder="Group Name" bind:value={charactersState.list[$selectedCharID].name} />
         <span class="text-textcolor">{language.character}</span>
         <div class="rs-charconfig-card p-4 gap-2 bg-bgcolor rounded-lg char-grid">
-            {#if (characterStore.characters[$selectedCharID] as groupChat).characters.length === 0}
+            {#if (charactersState.list[$selectedCharID] as groupChat).characters.length === 0}
                 <span class="text-textcolor2">No Character</span>
             {:else}
                 <div></div>
                 <div class="text-center">{language.talkness}</div>
                 <div class="text-center">{language.active}</div>
-                {#each (characterStore.characters[$selectedCharID] as groupChat).characters as char, i}
+                {#each (charactersState.list[$selectedCharID] as groupChat).characters as char, i}
                     {#await getCharImage(findCharacterbyId(char).image, 'css', { thumbnail: true })}
                         <BarIcon onClick={() => {
                             rmCharFromGroup(i)
@@ -324,20 +326,20 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
                         {#each [1,2,3,4,5,6] as barIndex}
                             <button class="bg-selected h-full flex-1 border-r-bgcolor border-r" 
                                 aria-labelledby="loading"
-                                class:bg-green-500={(characterStore.characters[$selectedCharID] as groupChat).characterTalks[i] >= (1 / 6 * barIndex)}
-                                class:bg-selected={(characterStore.characters[$selectedCharID] as groupChat).characterTalks[i] < (1 / 6 * barIndex)}
+                                class:bg-green-500={(charactersState.list[$selectedCharID] as groupChat).characterTalks[i] >= (1 / 6 * barIndex)}
+                                class:bg-selected={(charactersState.list[$selectedCharID] as groupChat).characterTalks[i] < (1 / 6 * barIndex)}
                                 class:rounded-l-lg={barIndex === 1}
                                 class:rounded-r-lg={barIndex === 6}
                                 onclick={() => {
-                                    if(characterStore.characters[$selectedCharID].type === 'group'){
-                                        (characterStore.characters[$selectedCharID] as groupChat).characterTalks[i] = (1 / 6 * barIndex)
+                                    if(charactersState.list[$selectedCharID].type === 'group'){
+                                        (charactersState.list[$selectedCharID] as groupChat).characterTalks[i] = (1 / 6 * barIndex)
                                     }
                                 }}
                             ></button>
                         {/each}
                     </div>
                     <div class="flex items-center justify-center">
-                        <Check margin={false} bind:check={(characterStore.characters[$selectedCharID] as groupChat).characterActive[i]} />
+                        <Check margin={false} bind:check={(charactersState.list[$selectedCharID] as groupChat).characterActive[i]} />
                     </div>
                 {/each}
             {/if}
@@ -349,16 +351,16 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
         </div>
 
         <span class="text-textcolor">{language.authorNote} <Help key="chatNote"/></span>
-        {#key `${characterStore.characters[$selectedCharID].chaId}/${characterStore.characters[$selectedCharID].chats[characterStore.characters[$selectedCharID].chatPage].id}`}
-                        <AuthorNoteEditor target={{ characterId: characterStore.characters[$selectedCharID].chaId, chatId: characterStore.characters[$selectedCharID].chats[characterStore.characters[$selectedCharID].chatPage].id! }} />
+        {#key `${charactersState.list[$selectedCharID].chaId}/${charactersState.list[$selectedCharID].chats[charactersState.list[$selectedCharID].chatPage].id}`}
+                        <AuthorNoteEditor target={{ characterId: charactersState.list[$selectedCharID].chaId, chatId: charactersState.list[$selectedCharID].chats[charactersState.list[$selectedCharID].chatPage].id! }} />
                     {/key}
-                  {#if !characterStore.characters[$selectedCharID].chats[characterStore.characters[$selectedCharID].chatPage].globalAuthorNoteId}
+                  {#if !charactersState.list[$selectedCharID].chats[charactersState.list[$selectedCharID].chatPage].globalAuthorNoteId}
         <span class="text-textcolor2 mb-6 text-sm">{tokens.localNote ?? '…'} {language.tokens}</span>
                   {/if}
 
         {#if !$MobileGUI}
             <div class="flex mt-2 items-center">
-                <Check bind:check={(characterStore.characters[$selectedCharID] as groupChat).orderByOrder} name={language.orderByOrder}/>
+                <Check bind:check={(charactersState.list[$selectedCharID] as groupChat).orderByOrder} name={language.orderByOrder}/>
             </div>
         {/if}
     {/if}
@@ -376,7 +378,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
         <button onclick={() => {
             viewSubMenu = 0
         }} class="p-2 flex-1" class:bg-selected={viewSubMenu === 0}>
-            <span>{characterStore.characters[$selectedCharID].type !== 'group' ? language.charIcon : language.groupIcon}</span>
+            <span>{charactersState.list[$selectedCharID].type !== 'group' ? language.charIcon : language.groupIcon}</span>
         </button>
         <button onclick={() => {
             viewSubMenu = 1
@@ -391,9 +393,9 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
     </div>
 
     {#if viewSubMenu === 0}
-        {#if characterStore.characters[$selectedCharID].type === 'group'}
+        {#if charactersState.list[$selectedCharID].type === 'group'}
             <button onclick={async () => {await selectCharImg($selectedCharID)}}>
-                {#await getCharImage(characterStore.characters[$selectedCharID].image, 'css')}
+                {#await getCharImage(charactersState.list[$selectedCharID].image, 'css')}
                     <div class="rs-charconfig-avatar rounded-md h-24 w-24 shadow-lg bg-textcolor2 cursor-pointer ring-3"></div>
                 {:then im}
                     <div class="rs-charconfig-avatar rounded-md h-24 w-24 shadow-lg bg-textcolor2 cursor-pointer ring-3" style={im}></div>
@@ -401,22 +403,22 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
             </button>
         {:else}
             <div class="rs-charconfig-card p-2 border-darkborderc border rounded-md flex flex-wrap gap-2">
-                {#if characterStore.characters[$selectedCharID].image !== '' && characterStore.characters[$selectedCharID].image}
+                {#if charactersState.list[$selectedCharID].image !== '' && charactersState.list[$selectedCharID].image}
                     <button onclick={() => {
                         if(
-                            characterStore.characters[$selectedCharID].type === 'character' &&
-                            characterStore.characters[$selectedCharID].image !== '' &&
-                            characterStore.characters[$selectedCharID].image &&
+                            charactersState.list[$selectedCharID].type === 'character' &&
+                            charactersState.list[$selectedCharID].image !== '' &&
+                            charactersState.list[$selectedCharID].image &&
                             iconRemoveMode
                         ){
-                            characterStore.characters[$selectedCharID].image = ''
-                            if((characterStore.characters[$selectedCharID] as character).ccAssets && (characterStore.characters[$selectedCharID] as character).ccAssets.length > 0){
+                            charactersState.list[$selectedCharID].image = ''
+                            if((charactersState.list[$selectedCharID] as character).ccAssets && (charactersState.list[$selectedCharID] as character).ccAssets.length > 0){
                                 changeCharImage($selectedCharID, 0)
                             }
                             iconRemoveMode = false
                         }
                     }}>
-                        {#await getCharImage(characterStore.characters[$selectedCharID].image, (characterStore.characters[$selectedCharID] as character).largePortrait ? 'lgcss' : 'css')}
+                        {#await getCharImage(charactersState.list[$selectedCharID].image, (charactersState.list[$selectedCharID] as character).largePortrait ? 'lgcss' : 'css')}
                             <div
                                 class="rs-charconfig-avatar rounded-md h-24 w-24 shadow-lg bg-textcolor2 cursor-pointer ring-3 transition-shadow"
                                 class:ring-red-500={iconRemoveMode}
@@ -430,18 +432,18 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
                         {/await}
                     </button>
                 {/if}
-                {#if (characterStore.characters[$selectedCharID] as character).ccAssets}
-                    {#each (characterStore.characters[$selectedCharID] as character).ccAssets as assets, i}
+                {#if (charactersState.list[$selectedCharID] as character).ccAssets}
+                    {#each (charactersState.list[$selectedCharID] as character).ccAssets as assets, i}
                         <button onclick={async () => {
                             if(!iconRemoveMode){
                                 changeCharImage($selectedCharID, i)
                             }
-                            else if(characterStore.characters[$selectedCharID].type === 'character'){
-                                (characterStore.characters[$selectedCharID] as character).ccAssets.splice(i, 1)
+                            else if(charactersState.list[$selectedCharID].type === 'character'){
+                                (charactersState.list[$selectedCharID] as character).ccAssets.splice(i, 1)
                                 iconRemoveMode = false
                             }
                         }}>
-                            {#await getCharImage(assets.uri, (characterStore.characters[$selectedCharID] as character).largePortrait ? 'lgcss' : 'css')}
+                            {#await getCharImage(assets.uri, (charactersState.list[$selectedCharID] as character).largePortrait ? 'lgcss' : 'css')}
                                 <div
                                     class="rs-charconfig-avatar rounded-md h-24 w-24 shadow-lg bg-textcolor2 cursor-pointer hover:ring-3 transition-shadow"
                                     class:ring-red-500={iconRemoveMode} class:ring-3={iconRemoveMode}
@@ -458,7 +460,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
                 <button onclick={async () => {await selectCharImg($selectedCharID);}}>
                     <div
                         class="rs-charconfig-avatar rounded-md h-24 w-24 cursor-pointer border-darkborderc border border-dashed flex justify-center items-center hover:border-blue-500"
-                        style={(characterStore.characters[$selectedCharID] as character).largePortrait ? 'height: 10.66rem;' : ''}
+                        style={(charactersState.list[$selectedCharID] as character).largePortrait ? 'height: 10.66rem;' : ''}
                     >
                         <PlusIcon />
                     </div>
@@ -473,13 +475,13 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
             </div>
         {/if}
 
-        {#if characterStore.characters[$selectedCharID].type === 'character' && characterStore.characters[$selectedCharID].image !== ''}
+        {#if charactersState.list[$selectedCharID].type === 'character' && charactersState.list[$selectedCharID].image !== ''}
             <div class="flex items-center mt-4">
-                <Check bind:check={(characterStore.characters[$selectedCharID] as character).largePortrait} name={language.largePortrait}/>
+                <Check bind:check={(charactersState.list[$selectedCharID] as character).largePortrait} name={language.largePortrait}/>
             </div>
         {/if}
 
-        {#if characterStore.characters[$selectedCharID].type === 'group'}
+        {#if charactersState.list[$selectedCharID].type === 'group'}
             <Button onclick={makeGroupImage}>
                 {language.createGroupImg}
             </Button>
@@ -489,10 +491,10 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
     {:else if viewSubMenu === 1}
         <!-- svelte-ignore block_empty -->
 
-        {#if characterStore.characters[$selectedCharID].type !== 'group'}
-            <SelectInput className="mb-2" bind:value={characterStore.characters[$selectedCharID].viewScreen} onchange={() => {
-                if(characterStore.characters[$selectedCharID].type === 'character'){
-                    characterStore.characters[$selectedCharID] = updateInlayScreen((characterStore.characters[$selectedCharID] as character))
+        {#if charactersState.list[$selectedCharID].type !== 'group'}
+            <SelectInput className="mb-2" bind:value={charactersState.list[$selectedCharID].viewScreen} onchange={() => {
+                if(charactersState.list[$selectedCharID].type === 'character'){
+                    charactersState.list[$selectedCharID] = updateInlayScreen((charactersState.list[$selectedCharID] as character))
                 }
             }}>
                 <OptionInput value="none">{language.none}</OptionInput>
@@ -500,7 +502,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
                 <OptionInput value="imggen">{language.imageGeneration}</OptionInput>
             </SelectInput>
         {:else}
-            <SelectInput className="mb-2" bind:value={characterStore.characters[$selectedCharID].viewScreen}>
+            <SelectInput className="mb-2" bind:value={charactersState.list[$selectedCharID].viewScreen}>
                 <OptionInput value="none">{language.none}</OptionInput>
                 <OptionInput value="single">{language.singleView}</OptionInput>
                 <OptionInput value="multiple">{language.SpacedView}</OptionInput>
@@ -509,7 +511,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
             </SelectInput>
         {/if}
 
-        {#if characterStore.characters[$selectedCharID].viewScreen === 'emotion'}
+        {#if charactersState.list[$selectedCharID].viewScreen === 'emotion'}
             <span class="text-textcolor mt-6">{language.emotionImage} <Help key="emotion"/></span>
             <span class="text-textcolor2 text-xs">{language.emotionWarn}</span>
 
@@ -522,7 +524,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
                         <th class="font-medium w-1/2">{language.emotion}</th>
                         <th class="font-medium"></th>
                     </tr>
-                    {#if characterStore.characters[$selectedCharID].emotionImages.length === 0}
+                    {#if charactersState.list[$selectedCharID].emotionImages.length === 0}
                         <tr>
                             <td colspan="3">{language.noImages}</td>
                         </tr>
@@ -535,7 +537,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
                                     <td class="font-medium truncate w-1/3"><img src={im} alt="img" class="w-full"></td>                        
                                 {/await}
                                 <td class="font-medium truncate w-1/2">
-                                    <TextInput marginBottom size='lg' bind:value={characterStore.characters[$selectedCharID].emotionImages[i][0]} />
+                                    <TextInput marginBottom size='lg' bind:value={charactersState.list[$selectedCharID].emotionImages[i][0]} />
                                 </td>
                                 <td>
                                     <button class="font-medium cursor-pointer hover:text-green-500" onclick={() => {
@@ -561,42 +563,42 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
                 {/if}
             </div>
 
-            {#if (characterStore.characters[$selectedCharID] as character).inlayViewScreen}
+            {#if (charactersState.list[$selectedCharID] as character).inlayViewScreen}
                 <span class="text-textcolor mt-2">{language.imgGenInstructions}</span>
-                <TextAreaInput highlight bind:value={(characterStore.characters[$selectedCharID] as character).newGenData.emotionInstructions} />
+                <TextAreaInput highlight bind:value={(charactersState.list[$selectedCharID] as character).newGenData.emotionInstructions} />
             {/if}
 
-            <CheckInput bind:check={(characterStore.characters[$selectedCharID] as character).inlayViewScreen} name={language.inlayViewScreen} onChange={() => {
-                if(characterStore.characters[$selectedCharID].type === 'character'){
-                    if((characterStore.characters[$selectedCharID] as character).inlayViewScreen && (characterStore.characters[$selectedCharID] as character).additionalAssets === undefined){
-                        (characterStore.characters[$selectedCharID] as character).additionalAssets = []
-                    }else if(!(characterStore.characters[$selectedCharID] as character).inlayViewScreen && (characterStore.characters[$selectedCharID] as character).additionalAssets.length === 0){
-                        (characterStore.characters[$selectedCharID] as character).additionalAssets = undefined
+            <CheckInput bind:check={(charactersState.list[$selectedCharID] as character).inlayViewScreen} name={language.inlayViewScreen} onChange={() => {
+                if(charactersState.list[$selectedCharID].type === 'character'){
+                    if((charactersState.list[$selectedCharID] as character).inlayViewScreen && (charactersState.list[$selectedCharID] as character).additionalAssets === undefined){
+                        (charactersState.list[$selectedCharID] as character).additionalAssets = []
+                    }else if(!(charactersState.list[$selectedCharID] as character).inlayViewScreen && (charactersState.list[$selectedCharID] as character).additionalAssets.length === 0){
+                        (charactersState.list[$selectedCharID] as character).additionalAssets = undefined
                     }
                     
-                    characterStore.characters[$selectedCharID] = updateInlayScreen((characterStore.characters[$selectedCharID] as character))
+                    charactersState.list[$selectedCharID] = updateInlayScreen((charactersState.list[$selectedCharID] as character))
                 }
             }}/>
         {/if}
-        {#if characterStore.characters[$selectedCharID].viewScreen === 'imggen'}
+        {#if charactersState.list[$selectedCharID].viewScreen === 'imggen'}
             <span class="text-textcolor mt-6">{language.imageGeneration} <Help key="imggen"/></span>
             <span class="text-textcolor2 text-xs">{language.emotionWarn}</span>
             
             <span class="text-textcolor mt-2">{language.imgGenPrompt}</span>
-            <TextAreaInput highlight bind:value={(characterStore.characters[$selectedCharID] as character).newGenData.prompt} />
+            <TextAreaInput highlight bind:value={(charactersState.list[$selectedCharID] as character).newGenData.prompt} />
             <span class="text-textcolor mt-2">{language.imgGenNegatives}</span>
-            <TextAreaInput highlight bind:value={(characterStore.characters[$selectedCharID] as character).newGenData.negative} />
+            <TextAreaInput highlight bind:value={(charactersState.list[$selectedCharID] as character).newGenData.negative} />
             <span class="text-textcolor mt-2">{language.imgGenInstructions}</span>
-            <TextAreaInput highlight bind:value={(characterStore.characters[$selectedCharID] as character).newGenData.instructions} />
+            <TextAreaInput highlight bind:value={(charactersState.list[$selectedCharID] as character).newGenData.instructions} />
 
-            <CheckInput bind:check={(characterStore.characters[$selectedCharID] as character).inlayViewScreen} name={language.inlayViewScreen} onChange={() => {
-                if((characterStore.characters[$selectedCharID] as character).type === 'character'){
-                    (characterStore.characters[$selectedCharID] as character) = updateInlayScreen((characterStore.characters[$selectedCharID] as character))
+            <CheckInput bind:check={(charactersState.list[$selectedCharID] as character).inlayViewScreen} name={language.inlayViewScreen} onChange={() => {
+                if((charactersState.list[$selectedCharID] as character).type === 'character'){
+                    (charactersState.list[$selectedCharID] as character) = updateInlayScreen((charactersState.list[$selectedCharID] as character))
                 }
             }}/>
         {/if}
-        {#if settingsStore.state.useChatIllustrations}
-            <IllustrationSettings characterId={characterStore.characters[$selectedCharID].chaId} />
+        {#if appSettings.useChatIllustrations}
+            <IllustrationSettings characterId={charactersState.list[$selectedCharID].chaId} />
         {/if}
     {:else if viewSubMenu === 2}
         <AdditionalAssetsSection />
@@ -607,59 +609,59 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
     {/if}
     <LoreBook />
 {:else if $CharConfigSubMenu === 4}
-    {#if characterStore.characters[$selectedCharID].type === 'character'}
+    {#if charactersState.list[$selectedCharID].type === 'character'}
         {#if !$MobileGUI}
             <h2 class="mb-2 text-2xl font-bold mt-2">{language.scripts}</h2>
         {/if}
 
         <span class="text-textcolor mt-2">{language.backgroundHTML} <Help key="backgroundHTML" /></span>
-        <TextAreaInput highlight margin="both" autocomplete="off" bind:value={characterStore.characters[$selectedCharID].backgroundHTML}></TextAreaInput>
+        <TextAreaInput highlight margin="both" autocomplete="off" bind:value={charactersState.list[$selectedCharID].backgroundHTML}></TextAreaInput>
 
         <span class="text-textcolor mt-4">{language.regexScript} <Help key="regexScript"/></span>
-        <RegexList bind:value={characterStore.characters[$selectedCharID].customscript} />
+        <RegexList bind:value={charactersState.list[$selectedCharID].customscript} />
         <div class="text-textcolor2 mt-2 flex gap-2">
             <button class="font-medium cursor-pointer hover:text-green-500" onclick={() => {
-                if(characterStore.characters[$selectedCharID].type === 'character'){
-                    let script = characterStore.characters[$selectedCharID].customscript
+                if(charactersState.list[$selectedCharID].type === 'character'){
+                    let script = charactersState.list[$selectedCharID].customscript
                     script.push({
                     comment: "",
                     in: "",
                     out: "",
                     type: "editinput"
                     })
-                    characterStore.characters[$selectedCharID].customscript = script
+                    charactersState.list[$selectedCharID].customscript = script
                 }
             }}><PlusIcon /></button>
             <button class="font-medium cursor-pointer hover:text-green-500" onclick={() => {
-                exportRegex(characterStore.characters[$selectedCharID].customscript)
+                exportRegex(charactersState.list[$selectedCharID].customscript)
             }}><DownloadIcon /></button>
             <button class="font-medium cursor-pointer hover:text-green-500" onclick={async () => {
-                characterStore.characters[$selectedCharID].customscript = await importRegex(characterStore.characters[$selectedCharID].customscript)
+                charactersState.list[$selectedCharID].customscript = await importRegex(charactersState.list[$selectedCharID].customscript)
             }}><HardDriveUploadIcon /></button>
         </div>
 
         <span class="text-textcolor mt-4">{language.triggerScript} <Help key="triggerScript"/></span>
-        <TriggerList bind:value={(characterStore.characters[$selectedCharID] as character).triggerscript} lowLevelAble={characterStore.characters[$selectedCharID].lowLevelAccess} />
+        <TriggerList bind:value={(charactersState.list[$selectedCharID] as character).triggerscript} lowLevelAble={charactersState.list[$selectedCharID].lowLevelAccess} />
 
         <OnboardingEditor />
 
 
-        {#if characterStore.characters[$selectedCharID].virtualscript || settingsStore.state.showUnrecommended}
+        {#if charactersState.list[$selectedCharID].virtualscript || appSettings.showUnrecommended}
             <span class="text-textcolor mt-4">{language.charjs} <Help key="charjs" unrecommended/></span>
-            <TextAreaInput margin="both" autocomplete="off" bind:value={characterStore.characters[$selectedCharID].virtualscript}></TextAreaInput>
+            <TextAreaInput margin="both" autocomplete="off" bind:value={charactersState.list[$selectedCharID].virtualscript}></TextAreaInput>
         {/if}
     {/if}
 {:else if $CharConfigSubMenu === 6}
 
-    {#if characterStore.characters[$selectedCharID].license !== 'CC BY-NC-SA 4.0'
-    && characterStore.characters[$selectedCharID].license !== 'CC BY-SA 4.0'
+    {#if charactersState.list[$selectedCharID].license !== 'CC BY-NC-SA 4.0'
+    && charactersState.list[$selectedCharID].license !== 'CC BY-SA 4.0'
     }
         <Button size="lg" onclick={async () => {
             if(await alertRisuServiceTOS()){
                 $ShowRealmFrameStore = 'character'
             }
         }} className="mt-2">
-            {#if characterStore.characters[$selectedCharID].realmId}
+            {#if charactersState.list[$selectedCharID].realmId}
                 {language.updateRealm}
             {:else}
                 {language.shareCloud}
@@ -667,10 +669,10 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
         </Button>
     {/if}
 
-    {#if characterStore.characters[$selectedCharID].license !== 'CC BY-NC-SA 4.0'
-        && characterStore.characters[$selectedCharID].license !== 'CC BY-SA 4.0'
-        && characterStore.characters[$selectedCharID].license !== 'CC BY-ND 4.0'
-        && characterStore.characters[$selectedCharID].license !== 'CC BY-NC-ND 4.0'
+    {#if charactersState.list[$selectedCharID].license !== 'CC BY-NC-SA 4.0'
+        && charactersState.list[$selectedCharID].license !== 'CC BY-SA 4.0'
+        && charactersState.list[$selectedCharID].license !== 'CC BY-ND 4.0'
+        && charactersState.list[$selectedCharID].license !== 'CC BY-NC-ND 4.0'
         }
         <Button size="sm" onclick={async () => {
             const res = await exportChar($selectedCharID)
@@ -678,18 +680,18 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
     {/if}
 
     <Button onclick={async () => {
-        removeChar($selectedCharID, characterStore.characters[$selectedCharID].name)
-    }} className="mt-2" size="sm">{ characterStore.characters[$selectedCharID].type === 'group' ? language.removeGroup : language.removeCharacter}</Button>
+        removeChar($selectedCharID, charactersState.list[$selectedCharID].name)
+    }} className="mt-2" size="sm">{ charactersState.list[$selectedCharID].type === 'group' ? language.removeGroup : language.removeCharacter}</Button>
     
 {:else if $CharConfigSubMenu === 5}
-    {#if characterStore.characters[$selectedCharID].type === 'character'}
+    {#if charactersState.list[$selectedCharID].type === 'character'}
         {#if !$MobileGUI}
             <h2 class="mb-2 text-2xl font-bold mt-2">TTS</h2>
         {/if}
         <span class="text-textcolor">{language.provider}</span>
-        <SelectInput className="mb-4 mt-2" bind:value={characterStore.characters[$selectedCharID].ttsMode} onchange={(e) => {
-            if(characterStore.characters[$selectedCharID].type === 'character'){
-                (characterStore.characters[$selectedCharID] as character).ttsSpeech = ''
+        <SelectInput className="mb-4 mt-2" bind:value={charactersState.list[$selectedCharID].ttsMode} onchange={(e) => {
+            if(charactersState.list[$selectedCharID].type === 'character'){
+                (charactersState.list[$selectedCharID] as character).ttsSpeech = ''
             }
         }}>
             <OptionInput value="">{language.disabled}</OptionInput>
@@ -705,72 +707,72 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
         </SelectInput>
         
 
-        {#if characterStore.characters[$selectedCharID].ttsMode === 'webspeech'}
+        {#if charactersState.list[$selectedCharID].ttsMode === 'webspeech'}
             {#if !speechSynthesis}
                 <span class="text-textcolor">Web Speech isn't supported in your browser or OS</span>
             {:else}
                 <span class="text-textcolor">{language.Speech}</span>
-                <SelectInput className="mb-4 mt-2" bind:value={(characterStore.characters[$selectedCharID] as character).ttsSpeech}>
+                <SelectInput className="mb-4 mt-2" bind:value={(charactersState.list[$selectedCharID] as character).ttsSpeech}>
                     <OptionInput value="">Auto</OptionInput>
                     {#each getWebSpeechTTSVoices() as voice}
                         <OptionInput value={voice}>{voice}</OptionInput>
                     {/each}
                 </SelectInput>
-                {#if (characterStore.characters[$selectedCharID] as character).ttsSpeech !== ''}
+                {#if (charactersState.list[$selectedCharID] as character).ttsSpeech !== ''}
                     <span class="text-red-400 text-sm">If you do not set it to Auto, it may not work properly when importing from another OS or browser.</span>
                 {/if}
             {/if}
-        {:else if characterStore.characters[$selectedCharID].ttsMode === 'elevenlab'}
+        {:else if charactersState.list[$selectedCharID].ttsMode === 'elevenlab'}
             <span class="text-sm mb-2 text-textcolor2">Please set the ElevenLabs API key in "global Settings → Bot Settings → Others → ElevenLabs API key"</span>
             {#await getElevenTTSVoices() then voices}
                 <span class="text-textcolor">{language.Speech}</span>
-                <SelectInput className="mb-4 mt-2" bind:value={(characterStore.characters[$selectedCharID] as character).ttsSpeech}>
+                <SelectInput className="mb-4 mt-2" bind:value={(charactersState.list[$selectedCharID] as character).ttsSpeech}>
                     <OptionInput value="">Unset</OptionInput>
                         {#each voices as voice}
                             <OptionInput value={voice.voice_id}>{voice.name}</OptionInput>
                         {/each}
                 </SelectInput>
             {/await}
-         {:else if characterStore.characters[$selectedCharID].ttsMode === 'VOICEVOX'}
+         {:else if charactersState.list[$selectedCharID].ttsMode === 'VOICEVOX'}
                 <span class="text-textcolor">Speaker</span>
-                <SelectInput className="mb-4 mt-2" bind:value={characterStore.characters[$selectedCharID].voicevoxConfig.speaker}>
+                <SelectInput className="mb-4 mt-2" bind:value={charactersState.list[$selectedCharID].voicevoxConfig.speaker}>
                     {#await getVOICEVOXVoices() then voices}
                         {#each voices as voice}
-                            <OptionInput value={voice.list}  selected={characterStore.characters[$selectedCharID].voicevoxConfig.speaker === voice.list}>{voice.name}</OptionInput>
+                            <OptionInput value={voice.list}  selected={charactersState.list[$selectedCharID].voicevoxConfig.speaker === voice.list}>{voice.name}</OptionInput>
                         {/each}
                     {/await}
                 </SelectInput>
-                {#if characterStore.characters[$selectedCharID].voicevoxConfig.speaker}
+                {#if charactersState.list[$selectedCharID].voicevoxConfig.speaker}
                 <span class="text=neutral-200">Style</span>
-                <SelectInput className="mb-4 mt-2" bind:value={characterStore.characters[$selectedCharID].ttsSpeech}>
-                {#each JSON.parse(characterStore.characters[$selectedCharID].voicevoxConfig.speaker) as styles}
-                        <OptionInput value={styles.id} selected={characterStore.characters[$selectedCharID].ttsSpeech === styles.id}>{styles.name}</OptionInput>
+                <SelectInput className="mb-4 mt-2" bind:value={charactersState.list[$selectedCharID].ttsSpeech}>
+                {#each JSON.parse(charactersState.list[$selectedCharID].voicevoxConfig.speaker) as styles}
+                        <OptionInput value={styles.id} selected={charactersState.list[$selectedCharID].ttsSpeech === styles.id}>{styles.name}</OptionInput>
                 {/each}
                 </SelectInput>
                 {/if}
                 <span class="text-textcolor">Speed scale</span>
-                <NumberInput size={"sm"} marginBottom bind:value={characterStore.characters[$selectedCharID].voicevoxConfig.SPEED_SCALE}/>
+                <NumberInput size={"sm"} marginBottom bind:value={charactersState.list[$selectedCharID].voicevoxConfig.SPEED_SCALE}/>
 
                 <span class="text-textcolor">Pitch scale</span>
-                <NumberInput size={"sm"} marginBottom bind:value={characterStore.characters[$selectedCharID].voicevoxConfig.PITCH_SCALE}/>
+                <NumberInput size={"sm"} marginBottom bind:value={charactersState.list[$selectedCharID].voicevoxConfig.PITCH_SCALE}/>
 
                 <span class="text-textcolor">Volume scale</span>
-                <NumberInput size={"sm"} marginBottom bind:value={characterStore.characters[$selectedCharID].voicevoxConfig.VOLUME_SCALE}/>
+                <NumberInput size={"sm"} marginBottom bind:value={charactersState.list[$selectedCharID].voicevoxConfig.VOLUME_SCALE}/>
 
                 <span class="text-textcolor">Intonation scale</span>
-                <NumberInput size={"sm"} marginBottom bind:value={characterStore.characters[$selectedCharID].voicevoxConfig.INTONATION_SCALE}/>
+                <NumberInput size={"sm"} marginBottom bind:value={charactersState.list[$selectedCharID].voicevoxConfig.INTONATION_SCALE}/>
                 <span class="text-sm mb-2 text-textcolor2">To use VOICEVOX, you need to run a colab and put the localtunnel URL in "Settings → Other Bots". https://colab.research.google.com/drive/1tyeXJSklNfjW-aZJAib1JfgOMFarAwze</span>
-        {:else if characterStore.characters[$selectedCharID].ttsMode === 'novelai'}
+        {:else if charactersState.list[$selectedCharID].ttsMode === 'novelai'}
             <span class="text-textcolor">Custom Voice Seed</span>
-            <Check bind:check={characterStore.characters[$selectedCharID].naittsConfig.customvoice}/>
-            {#if !characterStore.characters[$selectedCharID].naittsConfig.customvoice}
+            <Check bind:check={charactersState.list[$selectedCharID].naittsConfig.customvoice}/>
+            {#if !charactersState.list[$selectedCharID].naittsConfig.customvoice}
                 <span class="text-textcolor">Voice</span>
-                <SelectInput className="mb-4 mt-2" bind:value={characterStore.characters[$selectedCharID].naittsConfig.voice}>
+                <SelectInput className="mb-4 mt-2" bind:value={charactersState.list[$selectedCharID].naittsConfig.voice}>
                     {#await getNovelAIVoices() then voices}
                         {#each voices as voiceGroup}
                             <optgroup label={voiceGroup.gender} class="bg-darkbg appearance-none">
                                 {#each voiceGroup.voices as voice}
-                                    <OptionInput value={voice} selected={characterStore.characters[$selectedCharID].naittsConfig.voice === voice}>{voice}</OptionInput>
+                                    <OptionInput value={voice} selected={charactersState.list[$selectedCharID].naittsConfig.voice === voice}>{voice}</OptionInput>
                                 {/each}
                             </optgroup>
                         {/each}
@@ -778,17 +780,17 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
                 </SelectInput>
             {:else}
                 <span class="text-textcolor">Voice</span>
-                <TextInput size={"sm"} bind:value={characterStore.characters[$selectedCharID].naittsConfig.voice}/>
+                <TextInput size={"sm"} bind:value={charactersState.list[$selectedCharID].naittsConfig.voice}/>
             {/if}
             <span class="text-textcolor">Version</span>
-            <SelectInput className="mb-4 mt-2" bind:value={characterStore.characters[$selectedCharID].naittsConfig.version}>
+            <SelectInput className="mb-4 mt-2" bind:value={charactersState.list[$selectedCharID].naittsConfig.version}>
                 <OptionInput value="v1">v1</OptionInput>
                 <OptionInput value="v2">v2</OptionInput>
             </SelectInput>
-        {:else if characterStore.characters[$selectedCharID].ttsMode === 'openai'}
+        {:else if charactersState.list[$selectedCharID].ttsMode === 'openai'}
             <span class="text-textcolor">Voice</span>
-            {#if !characterStore.characters[$selectedCharID].oaiTTSConfig?.enabled}
-                <SelectInput className="mb-4 mt-2" bind:value={characterStore.characters[$selectedCharID].oaiVoice}>
+            {#if !charactersState.list[$selectedCharID].oaiTTSConfig?.enabled}
+                <SelectInput className="mb-4 mt-2" bind:value={charactersState.list[$selectedCharID].oaiVoice}>
                     <OptionInput value="">Unset</OptionInput>
                     {#each oaiVoices as voice}
                         <OptionInput value={voice}>{voice}</OptionInput>
@@ -796,32 +798,32 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
                 </SelectInput>
             {:else}
                 <TextInput className="mb-4 mt-2"
-                    bind:value={characterStore.characters[$selectedCharID].oaiTTSConfig.voice}
-                    placeholder={characterStore.characters[$selectedCharID].oaiVoice || 'alloy'} />
+                    bind:value={charactersState.list[$selectedCharID].oaiTTSConfig.voice}
+                    placeholder={charactersState.list[$selectedCharID].oaiVoice || 'alloy'} />
             {/if}
 
             <span class="text-textcolor">Advanced (OpenAI-compatible endpoint)</span>
-            <Check bind:check={characterStore.characters[$selectedCharID].oaiTTSConfig.enabled} />
+            <Check bind:check={charactersState.list[$selectedCharID].oaiTTSConfig.enabled} />
 
-            {#if characterStore.characters[$selectedCharID].oaiTTSConfig?.enabled}
+            {#if charactersState.list[$selectedCharID].oaiTTSConfig?.enabled}
                 <span class="text-textcolor">Base URL</span>
                 <TextInput className="mb-4 mt-2"
-                    bind:value={characterStore.characters[$selectedCharID].oaiTTSConfig.baseURL}
+                    bind:value={charactersState.list[$selectedCharID].oaiTTSConfig.baseURL}
                     placeholder="https://api.openai.com/v1" />
 
                 <span class="text-textcolor">API Key (overrides global)</span>
-                <TextInput className="mb-4 mt-2" hideText={settingsStore.state.hideApiKey}
-                    bind:value={characterStore.characters[$selectedCharID].oaiTTSConfig.apiKey}
+                <TextInput className="mb-4 mt-2" hideText={appSettings.hideApiKey}
+                    bind:value={charactersState.list[$selectedCharID].oaiTTSConfig.apiKey}
                     placeholder="Leave empty to use global OpenAI API key" />
 
                 <span class="text-textcolor">Model</span>
                 <TextInput className="mb-4 mt-2"
-                    bind:value={characterStore.characters[$selectedCharID].oaiTTSConfig.model}
+                    bind:value={charactersState.list[$selectedCharID].oaiTTSConfig.model}
                     placeholder="tts-1" />
 
                 <span class="text-textcolor">Response Format</span>
                 <SelectInput className="mb-4 mt-2"
-                    bind:value={characterStore.characters[$selectedCharID].oaiTTSConfig.format}>
+                    bind:value={charactersState.list[$selectedCharID].oaiTTSConfig.format}>
                     <OptionInput value="mp3">mp3</OptionInput>
                     <OptionInput value="opus">opus</OptionInput>
                     <OptionInput value="aac">aac</OptionInput>
@@ -830,41 +832,41 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
                     <OptionInput value="pcm">pcm</OptionInput>
                 </SelectInput>
             {/if}
-        {:else if characterStore.characters[$selectedCharID].ttsMode === 'huggingface'}
+        {:else if charactersState.list[$selectedCharID].ttsMode === 'huggingface'}
             <span class="text-textcolor">Model</span>
-            <TextInput className="mb-4 mt-2" bind:value={characterStore.characters[$selectedCharID].hfTTS.model} />
+            <TextInput className="mb-4 mt-2" bind:value={charactersState.list[$selectedCharID].hfTTS.model} />
 
             <span class="text-textcolor">Language</span>
-            <TextInput className="mb-4 mt-2" bind:value={characterStore.characters[$selectedCharID].hfTTS.language} placeholder="en" />
-        {:else if characterStore.characters[$selectedCharID].ttsMode === 'vits'}
-            {#if characterStore.characters[$selectedCharID].vits}
-                <span class="text-textcolor">{characterStore.characters[$selectedCharID].vits.name ?? 'Unnamed VitsModel'}</span>
+            <TextInput className="mb-4 mt-2" bind:value={charactersState.list[$selectedCharID].hfTTS.language} placeholder="en" />
+        {:else if charactersState.list[$selectedCharID].ttsMode === 'vits'}
+            {#if charactersState.list[$selectedCharID].vits}
+                <span class="text-textcolor">{charactersState.list[$selectedCharID].vits.name ?? 'Unnamed VitsModel'}</span>
             {:else}
                 <span class="text-textcolor">No Model</span>
             {/if}
             <Button onclick={async () => {
                 const { registerOnnxModel } = await import('src/ts/process/transformers')
                 const model = await registerOnnxModel()
-                if(model && characterStore.characters[$selectedCharID].type === 'character'){
-                    characterStore.characters[$selectedCharID].vits = model
+                if(model && charactersState.list[$selectedCharID].type === 'character'){
+                    charactersState.list[$selectedCharID].vits = model
                 }
             }}>{language.selectModel}</Button>
-        {:else if characterStore.characters[$selectedCharID].ttsMode === 'gptsovits'}
+        {:else if charactersState.list[$selectedCharID].ttsMode === 'gptsovits'}
             <span class="text-textcolor">Volume</span>
-            <SliderInput min={0.0} max={1.0} step={0.01} fixed={2} bind:value={characterStore.characters[$selectedCharID].gptSoVitsConfig.volume}/>
+            <SliderInput min={0.0} max={1.0} step={0.01} fixed={2} bind:value={charactersState.list[$selectedCharID].gptSoVitsConfig.volume}/>
             <span class="text-textcolor">URL</span>
-            <TextInput className="mb-4 mt-2" bind:value={characterStore.characters[$selectedCharID].gptSoVitsConfig.url}/>
+            <TextInput className="mb-4 mt-2" bind:value={charactersState.list[$selectedCharID].gptSoVitsConfig.url}/>
 
             <span class="text-textcolor">Use Auto Path</span>
-            <Check bind:check={characterStore.characters[$selectedCharID].gptSoVitsConfig.use_auto_path}/>
+            <Check bind:check={charactersState.list[$selectedCharID].gptSoVitsConfig.use_auto_path}/>
 
-            {#if !characterStore.characters[$selectedCharID].gptSoVitsConfig.use_auto_path}
+            {#if !charactersState.list[$selectedCharID].gptSoVitsConfig.use_auto_path}
                 <span class="text-textcolor">Reference Audio Path (e.g. C:/Users/user/Downloads/GPT-SoVITS-v2-240821)</span>
-                <TextInput className="mb-4 mt-2" bind:value={characterStore.characters[$selectedCharID].gptSoVitsConfig.ref_audio_path}/>
+                <TextInput className="mb-4 mt-2" bind:value={charactersState.list[$selectedCharID].gptSoVitsConfig.ref_audio_path}/>
             {/if}
 
             <span class="text-textcolor">Use Long Audio</span>
-            <Check bind:check={characterStore.characters[$selectedCharID].gptSoVitsConfig.use_long_audio}/>
+            <Check bind:check={charactersState.list[$selectedCharID].gptSoVitsConfig.use_long_audio}/>
 
             <span class="text-textcolor">Reference Audio Data (3~10s audio file)</span>
             <Button onclick={async () => {
@@ -878,7 +880,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
                     return null
                 }
                 const saveId = await saveAsset(audio.data)
-                characterStore.characters[$selectedCharID].gptSoVitsConfig.ref_audio_data = {
+                charactersState.list[$selectedCharID].gptSoVitsConfig.ref_audio_data = {
                     fileName: audio.name,
                     assetId: saveId
                 }
@@ -886,14 +888,14 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
             }}
             className="h-10">
                 
-                {#if characterStore.characters[$selectedCharID].gptSoVitsConfig.ref_audio_data.assetId === '' || characterStore.characters[$selectedCharID].gptSoVitsConfig.ref_audio_data.assetId === undefined}
+                {#if charactersState.list[$selectedCharID].gptSoVitsConfig.ref_audio_data.assetId === '' || charactersState.list[$selectedCharID].gptSoVitsConfig.ref_audio_data.assetId === undefined}
                     {language.selectFile}
                 {:else}
-                    {characterStore.characters[$selectedCharID].gptSoVitsConfig.ref_audio_data.fileName}
+                    {charactersState.list[$selectedCharID].gptSoVitsConfig.ref_audio_data.fileName}
                 {/if}
             </Button>
             <span class="text-textcolor">Text Language</span>
-            <SelectInput className="mb-4 mt-2" bind:value={characterStore.characters[$selectedCharID].gptSoVitsConfig.text_lang}>
+            <SelectInput className="mb-4 mt-2" bind:value={charactersState.list[$selectedCharID].gptSoVitsConfig.text_lang}>
                 <OptionInput value="auto">Multi-language Mixed</OptionInput>
                 <OptionInput value="auto_yue">Multi-language Mixed (Cantonese)</OptionInput>
                 <OptionInput value="en">English</OptionInput>
@@ -907,18 +909,18 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
                 <OptionInput value="all_ko">Korean</OptionInput>
             </SelectInput>
 
-            {#if !characterStore.characters[$selectedCharID].gptSoVitsConfig.use_long_audio}
+            {#if !charactersState.list[$selectedCharID].gptSoVitsConfig.use_long_audio}
                 <span class="text-textcolor">Use Reference Audio Script</span>
-                <Check bind:check={characterStore.characters[$selectedCharID].gptSoVitsConfig.use_prompt}/>
+                <Check bind:check={charactersState.list[$selectedCharID].gptSoVitsConfig.use_prompt}/>
             {/if}
 
-            {#if characterStore.characters[$selectedCharID].gptSoVitsConfig.use_prompt && !characterStore.characters[$selectedCharID].gptSoVitsConfig.use_long_audio}
+            {#if charactersState.list[$selectedCharID].gptSoVitsConfig.use_prompt && !charactersState.list[$selectedCharID].gptSoVitsConfig.use_long_audio}
                 <span class="text-textcolor">Reference Audio Script</span>
-                <TextAreaInput className="mb-4 mt-2" bind:value={characterStore.characters[$selectedCharID].gptSoVitsConfig.prompt}/>
+                <TextAreaInput className="mb-4 mt-2" bind:value={charactersState.list[$selectedCharID].gptSoVitsConfig.prompt}/>
             {/if}
 
             <span class="text-textcolor">Reference Audio Language</span>
-            <SelectInput className="mb-4 mt-2" bind:value={characterStore.characters[$selectedCharID].gptSoVitsConfig.prompt_lang}>
+            <SelectInput className="mb-4 mt-2" bind:value={charactersState.list[$selectedCharID].gptSoVitsConfig.prompt_lang}>
                 <OptionInput value="auto">Multi-language Mixed</OptionInput>
                 <OptionInput value="auto_yue">Multi-language Mixed (Cantonese)</OptionInput>
                 <OptionInput value="en">English</OptionInput>
@@ -932,19 +934,19 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
                 <OptionInput value="all_ko">Korean</OptionInput>
             </SelectInput>
             <span class="text-textcolor">Top P</span>
-            <SliderInput min={0.0} max={1.0} step={0.05} fixed={2} bind:value={characterStore.characters[$selectedCharID].gptSoVitsConfig.top_p}/>
+            <SliderInput min={0.0} max={1.0} step={0.05} fixed={2} bind:value={charactersState.list[$selectedCharID].gptSoVitsConfig.top_p}/>
 
             <span class="text-textcolor">Temperature</span>
-            <SliderInput min={0.0} max={1.0} step={0.05} fixed={2} bind:value={characterStore.characters[$selectedCharID].gptSoVitsConfig.temperature}/>
+            <SliderInput min={0.0} max={1.0} step={0.05} fixed={2} bind:value={charactersState.list[$selectedCharID].gptSoVitsConfig.temperature}/>
 
             <span class="text-textcolor">Speed</span>
-            <SliderInput min={0.6} max={1.65} step={0.05} fixed={2} bind:value={characterStore.characters[$selectedCharID].gptSoVitsConfig.speed}/>
+            <SliderInput min={0.6} max={1.65} step={0.05} fixed={2} bind:value={charactersState.list[$selectedCharID].gptSoVitsConfig.speed}/>
 
             <span class="text-textcolor">Top K</span>
-            <SliderInput min={1} max={100} step={1} bind:value={characterStore.characters[$selectedCharID].gptSoVitsConfig.top_k}/>
+            <SliderInput min={1} max={100} step={1} bind:value={charactersState.list[$selectedCharID].gptSoVitsConfig.top_k}/>
 
             <span class="text-textcolor">Text Split Method</span>
-            <SelectInput className="mb-4 mt-2" bind:value={characterStore.characters[$selectedCharID].gptSoVitsConfig.text_split_method}>
+            <SelectInput className="mb-4 mt-2" bind:value={charactersState.list[$selectedCharID].gptSoVitsConfig.text_split_method}>
                 <OptionInput value="cut0">Cut 0 (No splitting)</OptionInput>
                 <OptionInput value="cut1">Cut 1 (Split every 4 sentences)</OptionInput>
                 <OptionInput value="cut2">Cut 2 (Split every 50 characters)</OptionInput>
@@ -952,12 +954,12 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
                 <OptionInput value="cut4">Cut 4 (Split by English periods)</OptionInput>
                 <OptionInput value="cut5">Cut 5 (Split by various punctuation marks)</OptionInput>
             </SelectInput>        
-        {:else if characterStore.characters[$selectedCharID].ttsMode === 'fishspeech'}
+        {:else if charactersState.list[$selectedCharID].ttsMode === 'fishspeech'}
             {#await getFishSpeechModels()}
                 <span class="text-textcolor">Loading...</span>
             {:then}
                 <span class="text-textcolor">Model</span>
-                <SelectInput className="mb-4 mt-2" bind:value={characterStore.characters[$selectedCharID].fishSpeechConfig.model._id}>
+                <SelectInput className="mb-4 mt-2" bind:value={charactersState.list[$selectedCharID].fishSpeechConfig.model._id}>
                     <OptionInput value="">Not selected</OptionInput>
                     {#each fishSpeechModels as model}
                         <OptionInput value={model._id}>
@@ -973,14 +975,14 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
             {/await}
 
             <span class="text-textcolor">Chunk Length</span>
-            <NumberInput className="mb-4 mt-2" bind:value={characterStore.characters[$selectedCharID].fishSpeechConfig.chunk_length}/>
+            <NumberInput className="mb-4 mt-2" bind:value={charactersState.list[$selectedCharID].fishSpeechConfig.chunk_length}/>
 
             <span class="mt-2 text-textcolor">Normalize</span>
-            <Check className="mb-4 mt-2" bind:check={characterStore.characters[$selectedCharID].fishSpeechConfig.normalize}/>
+            <Check className="mb-4 mt-2" bind:check={charactersState.list[$selectedCharID].fishSpeechConfig.normalize}/>
         {/if}
-        {#if characterStore.characters[$selectedCharID].ttsMode}
+        {#if charactersState.list[$selectedCharID].ttsMode}
             <div class="flex items-center mt-2">
-                <Check bind:check={characterStore.characters[$selectedCharID].ttsReadOnlyQuoted} name={language.ttsReadOnlyQuoted}/>
+                <Check bind:check={charactersState.list[$selectedCharID].ttsReadOnlyQuoted} name={language.ttsReadOnlyQuoted}/>
             </div>
         {/if}
     {/if}
@@ -988,7 +990,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
     {#if !$MobileGUI}
         <h2 class="mb-2 text-2xl font-bold mt-2">{language.advancedSettings}</h2>
     {/if}
-        {#if characterStore.characters[$selectedCharID].type !== 'group'}
+        {#if charactersState.list[$selectedCharID].type !== 'group'}
         <span class="text-textcolor mt-2">Bias <Help key="bias"/></span>
         <div class="rs-charconfig-card w-full max-w-full border border-selected rounded-md p-2 mb-2">
 
@@ -999,30 +1001,30 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
                 <th class="font-medium w-1/3">{language.value}</th>
                 <th>
                     <button class="font-medium cursor-pointer hover:text-green-500" onclick={() => {
-                        if(characterStore.characters[$selectedCharID].type === 'character'){
-                            (characterStore.characters[$selectedCharID] as character).bias.push(['', 0])
+                        if(charactersState.list[$selectedCharID].type === 'character'){
+                            (charactersState.list[$selectedCharID] as character).bias.push(['', 0])
                         }
                     }}><PlusIcon /></button>
                 </th>
             </tr>
-            {#if (characterStore.characters[$selectedCharID] as character).bias.length === 0}
+            {#if (charactersState.list[$selectedCharID] as character).bias.length === 0}
                 <tr>
                     <td colspan="3">{language.noBias}</td>
 
                 </tr>
             {/if}
-            {#each (characterStore.characters[$selectedCharID] as character).bias as bias, i}
+            {#each (charactersState.list[$selectedCharID] as character).bias as bias, i}
                 <tr class="align-middle text-center">
                     <td class="font-medium truncate w-1/2">
-                        <TextInput fullh fullwidth bind:value={(characterStore.characters[$selectedCharID] as character).bias[i][0]} placeholder="string" />
+                        <TextInput fullh fullwidth bind:value={(charactersState.list[$selectedCharID] as character).bias[i][0]} placeholder="string" />
                     </td> 
                     <td class="font-medium truncate w-1/3">
-                        <NumberInput fullh fullwidth bind:value={(characterStore.characters[$selectedCharID] as character).bias[i][1]} max={100} min={-100} />
+                        <NumberInput fullh fullwidth bind:value={(charactersState.list[$selectedCharID] as character).bias[i][1]} max={100} min={-100} />
                     </td>
                     <td>
                         <button class="font-medium flex justify-center items-center w-full h-full cursor-pointer hover:text-green-500" onclick={() => {
-                            if(characterStore.characters[$selectedCharID].type === 'character'){
-                                (characterStore.characters[$selectedCharID] as character).bias.splice(i, 1)
+                            if(charactersState.list[$selectedCharID].type === 'character'){
+                                (charactersState.list[$selectedCharID] as character).bias.splice(i, 1)
                             }
                         }}><TrashIcon /></button>
                     </td>
@@ -1034,53 +1036,53 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
         </div>
 
         <span class="text-textcolor">{language.exampleMessage} <Help key="exampleMessage"/></span>
-        <TextAreaInput highlight margin="both" autocomplete="off" bind:value={characterStore.characters[$selectedCharID].exampleMessage}></TextAreaInput>
+        <TextAreaInput highlight margin="both" autocomplete="off" bind:value={charactersState.list[$selectedCharID].exampleMessage}></TextAreaInput>
 
         <span class="text-textcolor">{language.creatorNotes} <Help key="creatorQuotes"/></span>
-        <MultiLangInput bind:value={characterStore.characters[$selectedCharID].creatorNotes} className="my-2" onInput={() => {
-            characterStore.characters[$selectedCharID].removedQuotes = false
+        <MultiLangInput bind:value={charactersState.list[$selectedCharID].creatorNotes} className="my-2" onInput={() => {
+            charactersState.list[$selectedCharID].removedQuotes = false
         }}></MultiLangInput>
 
         <span class="text-textcolor">{language.systemPrompt} <Help key="systemPrompt"/></span>
-        <TextAreaInput highlight margin="both" autocomplete="off" bind:value={characterStore.characters[$selectedCharID].systemPrompt}></TextAreaInput>
+        <TextAreaInput highlight margin="both" autocomplete="off" bind:value={charactersState.list[$selectedCharID].systemPrompt}></TextAreaInput>
 
         <span class="text-textcolor">{language.replaceGlobalNote} <Help key="replaceGlobalNote"/></span>
-        <TextAreaInput highlight margin="both" autocomplete="off" bind:value={characterStore.characters[$selectedCharID].replaceGlobalNote}></TextAreaInput>
+        <TextAreaInput highlight margin="both" autocomplete="off" bind:value={charactersState.list[$selectedCharID].replaceGlobalNote}></TextAreaInput>
 
         <span class="text-textcolor mt-2">{language.additionalText} <Help key="additionalText" /></span>
-        <TextAreaInput highlight margin="both" autocomplete="off" bind:value={characterStore.characters[$selectedCharID].additionalText}></TextAreaInput>
+        <TextAreaInput highlight margin="both" autocomplete="off" bind:value={charactersState.list[$selectedCharID].additionalText}></TextAreaInput>
 
-        {#if settingsStore.state.showUnrecommended || characterStore.characters[$selectedCharID].personality.length > 3}
+        {#if appSettings.showUnrecommended || charactersState.list[$selectedCharID].personality.length > 3}
             <span class="text-textcolor">{language.personality} <Help key="personality" unrecommended/></span>
-            <TextAreaInput highlight margin="both" autocomplete="off" bind:value={characterStore.characters[$selectedCharID].personality}></TextAreaInput>
+            <TextAreaInput highlight margin="both" autocomplete="off" bind:value={charactersState.list[$selectedCharID].personality}></TextAreaInput>
         {/if}
-        {#if settingsStore.state.showUnrecommended || characterStore.characters[$selectedCharID].scenario.length > 3}
+        {#if appSettings.showUnrecommended || charactersState.list[$selectedCharID].scenario.length > 3}
             <span class="text-textcolor">{language.scenario} <Help key="scenario" unrecommended/></span>
-            <TextAreaInput highlight margin="both" autocomplete="off" bind:value={characterStore.characters[$selectedCharID].scenario}></TextAreaInput>
+            <TextAreaInput highlight margin="both" autocomplete="off" bind:value={charactersState.list[$selectedCharID].scenario}></TextAreaInput>
         {/if}
 
         <span class="text-textcolor mt-2">{language.defaultVariables} <Help key="defaultVariables" /></span>
-        <TextAreaInput margin="both" autocomplete="off" bind:value={characterStore.characters[$selectedCharID].defaultVariables}></TextAreaInput>
+        <TextAreaInput margin="both" autocomplete="off" bind:value={charactersState.list[$selectedCharID].defaultVariables}></TextAreaInput>
 
         <span class="text-textcolor mt-2">{language.translatorNote} <Help key="translatorNote" /></span>
-        <TextAreaInput margin="both" autocomplete="off" bind:value={characterStore.characters[$selectedCharID].translatorNote}></TextAreaInput>
+        <TextAreaInput margin="both" autocomplete="off" bind:value={charactersState.list[$selectedCharID].translatorNote}></TextAreaInput>
 
         <span class="text-textcolor mt-2">{language.customPromptTemplateToggle} <Help key="customPromptTemplateToggle" /></span>
-        <TextAreaInput margin="both" autocomplete="off" bind:value={characterStore.characters[$selectedCharID].customModuleToggle}></TextAreaInput>
+        <TextAreaInput margin="both" autocomplete="off" bind:value={charactersState.list[$selectedCharID].customModuleToggle}></TextAreaInput>
 
         <span class="text-textcolor">{language.creator}</span>
-        <TextInput size="sm" autocomplete="off" bind:value={characterStore.characters[$selectedCharID].additionalData.creator} />
+        <TextInput size="sm" autocomplete="off" bind:value={charactersState.list[$selectedCharID].additionalData.creator} />
 
         <span class="text-textcolor">{language.CharVersion}</span>
-        <TextInput size="sm" bind:value={characterStore.characters[$selectedCharID].additionalData.character_version}/>
+        <TextInput size="sm" bind:value={charactersState.list[$selectedCharID].additionalData.character_version}/>
 
         <span class="text-textcolor">{language.nickname} <Help key="nickname" /></span>
-        <TextInput size="sm" bind:value={characterStore.characters[$selectedCharID].nickname}/>
+        <TextInput size="sm" bind:value={charactersState.list[$selectedCharID].nickname}/>
 
         <span class="text-textcolor">{language.depthPrompt}</span>
         <div class="flex justify-center items-center">
-            <NumberInput size="sm" bind:value={characterStore.characters[$selectedCharID].depth_prompt.depth} className="w-12"/>
-            <TextInput size="sm" bind:value={characterStore.characters[$selectedCharID].depth_prompt.prompt} className="flex-1"/>
+            <NumberInput size="sm" bind:value={charactersState.list[$selectedCharID].depth_prompt.depth} className="w-12"/>
+            <TextInput size="sm" bind:value={charactersState.list[$selectedCharID].depth_prompt.prompt} className="flex-1"/>
         </div>
 
         <span class="text-textcolor mt-2">{language.altGreet}</span>
@@ -1091,40 +1093,40 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
                     <th class="font-medium">{language.value}</th>
                     <th class="font-medium cursor-pointer w-8">
                         <button class="hover:text-green-500" onclick={() => {
-                            if(characterStore.characters[$selectedCharID].type === 'character'){
-                                let alternateGreetings = characterStore.characters[$selectedCharID].alternateGreetings
+                            if(charactersState.list[$selectedCharID].type === 'character'){
+                                let alternateGreetings = charactersState.list[$selectedCharID].alternateGreetings
                                 alternateGreetings.push('')
-                                characterStore.characters[$selectedCharID].alternateGreetings = alternateGreetings
+                                charactersState.list[$selectedCharID].alternateGreetings = alternateGreetings
                             }
                         }}>
                             <PlusIcon />
                         </button>
                     </th>
                 </tr>
-                {#if characterStore.characters[$selectedCharID].alternateGreetings.length === 0}
+                {#if charactersState.list[$selectedCharID].alternateGreetings.length === 0}
                     <tr>
                         <td colspan="3">{language.noData}</td>
                     </tr>
                 {/if}
-                {#each characterStore.characters[$selectedCharID].alternateGreetings as bias, i}
+                {#each charactersState.list[$selectedCharID].alternateGreetings as bias, i}
                     <tr>
                         <td class="font-medium truncate">
-                            <TextAreaInput highlight bind:value={characterStore.characters[$selectedCharID].alternateGreetings[i]} placeholder="..." fullwidth />
+                            <TextAreaInput highlight bind:value={charactersState.list[$selectedCharID].alternateGreetings[i]} placeholder="..." fullwidth />
                         </td>
                         <th class="font-medium cursor-pointer w-8">
                             <div class="flex flex-col items-center">
                                 <button class="hover:text-blue-500 p-1" onclick={() => moveAlternateGreetingUp(i)} disabled={i === 0}>
                                     <ArrowUp size={16} />
                                 </button>
-                                <button class="hover:text-blue-500 p-1" onclick={() => moveAlternateGreetingDown(i)} disabled={i === characterStore.characters[$selectedCharID].alternateGreetings.length - 1}>
+                                <button class="hover:text-blue-500 p-1" onclick={() => moveAlternateGreetingDown(i)} disabled={i === charactersState.list[$selectedCharID].alternateGreetings.length - 1}>
                                     <ArrowDown size={16} />
                                 </button>
                                 <button class="hover:text-red-500 p-1" onclick={() => {
-                                    if(characterStore.characters[$selectedCharID].type === 'character'){
-                                        characterStore.characters[$selectedCharID].chats[characterStore.characters[$selectedCharID].chatPage].fmIndex = -1
-                                        let alternateGreetings = characterStore.characters[$selectedCharID].alternateGreetings
+                                    if(charactersState.list[$selectedCharID].type === 'character'){
+                                        charactersState.list[$selectedCharID].chats[charactersState.list[$selectedCharID].chatPage].fmIndex = -1
+                                        let alternateGreetings = charactersState.list[$selectedCharID].alternateGreetings
                                         alternateGreetings.splice(i, 1)
-                                        characterStore.characters[$selectedCharID].alternateGreetings = alternateGreetings
+                                        charactersState.list[$selectedCharID].alternateGreetings = alternateGreetings
                                     }
                                 }}>
                                     <TrashIcon size={16} />
@@ -1138,27 +1140,27 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
         </div>
 
         <div class="flex items-center mt-4">
-            <Check bind:check={characterStore.characters[$selectedCharID].lowLevelAccess} name={language.lowLevelAccess}/>
+            <Check bind:check={charactersState.list[$selectedCharID].lowLevelAccess} name={language.lowLevelAccess}/>
             <span> <Help key="lowLevelAccess" name={language.lowLevelAccess}/></span>
         </div>
 
         <div class="flex items-center mt-4">
-            <Check bind:check={characterStore.characters[$selectedCharID].hideChatIcon} name={language.hideChatIcon}/>
+            <Check bind:check={charactersState.list[$selectedCharID].hideChatIcon} name={language.hideChatIcon}/>
         </div>
 
         <div class="flex items-center mt-4">
-            <Check bind:check={characterStore.characters[$selectedCharID].utilityBot} name={language.utilityBot}/>
+            <Check bind:check={charactersState.list[$selectedCharID].utilityBot} name={language.utilityBot}/>
             <span> <Help key="utilityBot" name={language.utilityBot}/></span>
         </div>
 
         <div class="flex items-center mt-4">
-            <Check bind:check={characterStore.characters[$selectedCharID].escapeOutput} name={language.escapeOutput}/>
+            <Check bind:check={charactersState.list[$selectedCharID].escapeOutput} name={language.escapeOutput}/>
         </div>
 
-        {#if settingsStore.state.supaModelType !== 'none' && settingsStore.state.hypav2}
+        {#if appSettings.supaModelType !== 'none' && appSettings.hypav2}
             <Button
                 onclick={() => {
-                    characterStore.characters[$selectedCharID].chats[characterStore.characters[$selectedCharID].chatPage].hypaV2Data ??= {
+                    charactersState.list[$selectedCharID].chats[charactersState.list[$selectedCharID].chatPage].hypaV2Data ??= {
                         lastMainChunkID: 0,
                         mainChunks: [],
                         chunks: [],
@@ -1169,7 +1171,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
             >
                 {language.hypaMemoryV2Modal}
             </Button>
-        {:else if settingsStore.state.hypaV3}
+        {:else if appSettings.hypaV3}
             <Button
                 onclick={() => {
                     $hypaV3ModalOpen = true
@@ -1178,9 +1180,9 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
             >
                 {language.hypaMemoryV3Modal}
             </Button>
-        {:else if characterStore.characters[$selectedCharID].chats[characterStore.characters[$selectedCharID].chatPage].supaMemoryData && characterStore.characters[$selectedCharID].chats[characterStore.characters[$selectedCharID].chatPage].supaMemoryData.length > 4 || characterStore.characters[$selectedCharID].supaMemory}
+        {:else if charactersState.list[$selectedCharID].chats[charactersState.list[$selectedCharID].chatPage].supaMemoryData && charactersState.list[$selectedCharID].chats[charactersState.list[$selectedCharID].chatPage].supaMemoryData.length > 4 || charactersState.list[$selectedCharID].supaMemory}
             <span class="text-textcolor mt-4">{language.SuperMemory}</span>
-            <TextAreaInput margin="both" autocomplete="off" bind:value={characterStore.characters[$selectedCharID].chats[characterStore.characters[$selectedCharID].chatPage].supaMemoryData}></TextAreaInput>
+            <TextAreaInput margin="both" autocomplete="off" bind:value={charactersState.list[$selectedCharID].chats[charactersState.list[$selectedCharID].chatPage].supaMemoryData}></TextAreaInput>
         {/if}
 
         <Button
@@ -1192,12 +1194,12 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 
         <Button
             onclick={async () => {
-                const char = characterStore.currentCharacter
+                const char = getCurrentCharacter()
                 if(char.type === 'group'){
                     return
                 }
                 const m = convertCharacterToModule(char)
-                const targetModules = moduleStore.modules
+                const targetModules = moduleState.list
                 targetModules.push(m)
                 alertNormal(language.successfullyConverted)
             }}
@@ -1206,13 +1208,13 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
             {language.convertToModule}
         </Button>
     {:else}
-        {#if characterStore.characters[$selectedCharID].chats[characterStore.characters[$selectedCharID].chatPage].supaMemoryData && characterStore.characters[$selectedCharID].chats[characterStore.characters[$selectedCharID].chatPage].supaMemoryData.length > 4 || characterStore.characters[$selectedCharID].supaMemory}
+        {#if charactersState.list[$selectedCharID].chats[charactersState.list[$selectedCharID].chatPage].supaMemoryData && charactersState.list[$selectedCharID].chats[charactersState.list[$selectedCharID].chatPage].supaMemoryData.length > 4 || charactersState.list[$selectedCharID].supaMemory}
             <span class="text-textcolor mt-4">{language.SuperMemory}</span>
-            <TextAreaInput margin="both" autocomplete="off" bind:value={characterStore.characters[$selectedCharID].chats[characterStore.characters[$selectedCharID].chatPage].supaMemoryData}></TextAreaInput>
+            <TextAreaInput margin="both" autocomplete="off" bind:value={charactersState.list[$selectedCharID].chats[charactersState.list[$selectedCharID].chatPage].supaMemoryData}></TextAreaInput>
         {/if}
 
         <div class="flex items-center mt-4">
-            <Check bind:check={characterStore.characters[$selectedCharID].lowLevelAccess} name={language.lowLevelAccess}/>
+            <Check bind:check={charactersState.list[$selectedCharID].lowLevelAccess} name={language.lowLevelAccess}/>
             <span> <Help key="lowLevelAccess" name={language.lowLevelAccess}/></span>
         </div>
     {/if}

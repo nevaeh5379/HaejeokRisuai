@@ -1,9 +1,9 @@
-import { selectedCharID } from "./stores/domain/characterSelection";
-import { presetStore } from "src/ts/stores/domain/presetStore.svelte";
+import { selectedCharID } from "./storage/sql/characterStorage.svelte";
+import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
 import { writable } from "svelte/store";
-import { settingsStore } from "./stores/domain/settingsStore.svelte";
-import { characterStore } from "./stores/domain/characterStore.svelte";
-import { moduleStore } from "./stores/domain/moduleStore.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { charactersState, getSelectedCharacterId, selectCharacterById } from "src/ts/storage/sql/characterStorage.svelte";
+import { moduleState } from "./storage/sql/moduleStorage.svelte";
 
 type AlertData = {
   type:
@@ -64,7 +64,7 @@ type SimpleCharacter = import("./parser/parser.svelte").simpleCharacterArgument;
 type HubType = import("./hubCatalog").hubType;
 
 export function isMobileGUIActive(
-  betaEnabled = settingsStore.state?.betaMobileGUI,
+  betaEnabled = appSettings?.betaMobileGUI,
 ): boolean {
   return Boolean(
     import.meta.env.VITE_RISU_LITE === "TRUE" ||
@@ -73,7 +73,7 @@ export function isMobileGUIActive(
 }
 
 export function syncMobileGUI(
-  betaEnabled = settingsStore.state?.betaMobileGUI,
+  betaEnabled = appSettings?.betaMobileGUI,
 ) {
   const active = isMobileGUIActive(betaEnabled);
   if (active) {
@@ -109,7 +109,7 @@ export const AccountWarning = writable("");
 export const DynamicGUI = writable(false);
 export const sideBarClosing = writable(false);
 export const sideBarStore = writable(window.innerWidth > 1024);
-export { selectedCharID } from "./stores/domain/characterSelection";
+export { selectedCharID } from "src/ts/storage/sql/characterStorage.svelte";
 export const pendingCharID = writable(-1);
 export const CurrentTriggerIdStore = writable<string | null>(null);
 export const CharEmotion = writable(
@@ -319,27 +319,27 @@ $effect.root(() => {
     // persistence observer. Otherwise `alwaysToggleOn` changes supaMemory after
     // the baseline is captured and turns a simple bot switch into a full
     // character rewrite, including large asset/lore relational trees.
-    if (characterStore.characters?.[v]) {
+    if (charactersState.list?.[v]) {
       if (
-        settingsStore.state.hypaV3 &&
-        settingsStore.state.hypaV3Presets?.[settingsStore.state.hypaV3PresetId]
+        appSettings.hypaV3 &&
+        appSettings.hypaV3Presets?.[appSettings.hypaV3PresetId]
           ?.settings?.alwaysToggleOn
       ) {
-        characterStore.characters[v].supaMemory = true;
+        charactersState.list[v].supaMemory = true;
       }
     }
 
-    characterStore.select(v);
+    selectCharacterById(v);
   });
   $effect(() => {
-    const enabledModuleCount = moduleStore.enabledModules?.length ?? 0;
+    const enabledModuleCount = moduleState.enabledModules?.length ?? 0;
     const chatModuleCount =
-      characterStore.characters?.[characterStore.selectedId]?.chats?.[
-        characterStore.characters?.[characterStore.selectedId]?.chatPage
+      charactersState.list?.[getSelectedCharacterId()]?.chats?.[
+        charactersState.list?.[getSelectedCharacterId()]?.chatPage
       ]?.modules?.length ?? 0;
-    characterStore.characters?.[characterStore.selectedId]?.hideChatIcon;
-    characterStore.characters?.[characterStore.selectedId]?.backgroundHTML;
-    presetStore.state.moduleIntergration;
+    charactersState.list?.[getSelectedCharacterId()]?.hideChatIcon;
+    charactersState.list?.[getSelectedCharacterId()]?.backgroundHTML;
+    activePreset.moduleIntergration;
     if (enabledModuleCount > 0 || chatModuleCount > 0) {
       void import("./process/modules").then(({ moduleUpdate }) =>
         moduleUpdate(),

@@ -1,5 +1,5 @@
-import { presetStore } from "src/ts/stores/domain/presetStore.svelte";
-import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
+import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { language } from "src/lang";
 import { alertError } from "src/ts/alert";
 
@@ -127,7 +127,7 @@ async function buildResponseInputItems(
 ): Promise<ResponseItem[]> {
   const items: ResponseItem[] = [];
   const developerRole = arg.modelInfo.flags.includes(LLMFlags.DeveloperRole);
-  const db = settingsStore.state;
+  const db = appSettings;
 
   for (const content of arg.formated as OpenAIChatExtra[]) {
     switch (content.role) {
@@ -225,11 +225,11 @@ function getResponsesRequestURL(arg: RequestDataArgumentExtended): {
   requestURL: string;
   risuIdentify: boolean;
 } {
-  const db = settingsStore.state;
+  const db = appSettings;
   const aiModel = arg.aiModel;
   const modeOverride = getProviderModeOverride(
-    presetStore.state.seperateModelsForAxModels,
-    presetStore.state.providerModelOverrides,
+    activePreset.seperateModelsForAxModels,
+    activePreset.providerModelOverrides,
     arg.mode,
   );
   let requestURL =
@@ -298,11 +298,11 @@ function buildResponsesHeaders(
   arg: RequestDataArgumentExtended,
   risuIdentify: boolean,
 ): Record<string, string> {
-  const db = settingsStore.state;
+  const db = appSettings;
   const aiModel = arg.aiModel;
   const modeOverride = getProviderModeOverride(
-    presetStore.state.seperateModelsForAxModels,
-    presetStore.state.providerModelOverrides,
+    activePreset.seperateModelsForAxModels,
+    activePreset.providerModelOverrides,
     arg.mode,
   );
   const headers = {
@@ -312,7 +312,7 @@ function buildResponsesHeaders(
         (aiModel === "nanogpt"
           ? db.nanogptKey
           : aiModel === "reverse_proxy"
-            ? presetStore.state.proxyKey
+            ? activePreset.proxyKey
             : db.openAIKey)),
     "Content-Type": "application/json",
   };
@@ -351,11 +351,11 @@ function buildResponsesHeaders(
 }
 
 function getResponsesRequestModel(arg: RequestDataArgumentExtended): string {
-  const db = settingsStore.state;
+  const db = appSettings;
   if (arg.aiModel === "nanogpt") {
     const modeOverride = getProviderModeOverride(
-      presetStore.state.seperateModelsForAxModels,
-      presetStore.state.providerModelOverrides,
+      activePreset.seperateModelsForAxModels,
+      activePreset.providerModelOverrides,
       arg.mode,
     );
     return (
@@ -443,7 +443,7 @@ function toExternalResponsesBody(
 async function buildResponsesBody(
   arg: RequestDataArgumentExtended,
 ): Promise<Record<string, any>> {
-  const db = settingsStore.state;
+  const db = appSettings;
   const tools: any[] = [];
 
   if (arg.tools && arg.tools.length > 0) {
@@ -457,7 +457,7 @@ async function buildResponsesBody(
     );
   }
 
-  if (presetStore.state.modelTools.includes("search")) {
+  if (activePreset.modelTools.includes("search")) {
     tools.push({ type: "web_search_preview" });
   }
 
@@ -494,7 +494,7 @@ async function buildResponsesBody(
   }
   if (arg.aiModel === "ollama-cloud") delete body.store;
 
-  if (presetStore.state.jsonSchemaEnabled || arg.schema) {
+  if (activePreset.jsonSchemaEnabled || arg.schema) {
     body.text ??= {};
     body.text.format = {
       type: "json_schema",
@@ -548,7 +548,7 @@ function extractResponsesText(
   data: any,
   arg: RequestDataArgumentExtended,
 ): string {
-  const db = settingsStore.state;
+  const db = appSettings;
   const texts: string[] = [];
   const refusals: string[] = [];
   const thoughts: string[] = [];
@@ -585,7 +585,7 @@ function extractResponsesText(
     result = `<Thoughts>\n\n${thoughts.join("\n\n")}\n\n</Thoughts>\n${result}`;
   }
 
-  if (arg.extractJson && (presetStore.state.jsonSchemaEnabled || arg.schema)) {
+  if (arg.extractJson && (activePreset.jsonSchemaEnabled || arg.schema)) {
     return extractJSON(
       result,
       arg.extractJson,
@@ -615,7 +615,7 @@ async function appendResponsesToolOutputs(
   arg: RequestDataArgumentExtended,
   assistantText: string,
 ): Promise<string> {
-  const db = settingsStore.state;
+  const db = appSettings;
   const input = body.input as ResponseItem[];
   for (const item of body.__lastOutput ?? []) {
     const sanitized = sanitizeResponsesContinuationItem(item);
@@ -683,7 +683,7 @@ async function requestHTTPResponsesAPI(
   arg: RequestDataArgumentExtended,
   networkOptions: LocalNetworkRequestOptions,
 ): Promise<requestDataResponse> {
-  const db = settingsStore.state;
+  const db = appSettings;
   const externalBody = toExternalResponsesBody(body);
   let nodeTransport: {
     format: LLMFormat;
@@ -808,7 +808,7 @@ async function requestHTTPResponsesAPI(
 function getResponsesTranStream(
   arg: RequestDataArgumentExtended,
 ): TransformStream<Uint8Array, StreamResponseChunk> {
-  const db = settingsStore.state;
+  const db = appSettings;
   const decoder = new TextDecoder();
   let buffer = "";
   let text = "";
@@ -836,7 +836,7 @@ function getResponsesTranStream(
 
     if (
       arg.extractJson &&
-      (presetStore.state.jsonSchemaEnabled || arg.schema)
+      (activePreset.jsonSchemaEnabled || arg.schema)
     ) {
       result = extractJSON(
         result,
@@ -985,7 +985,7 @@ function wrapResponsesToolStream(
 ): ReadableStream<StreamResponseChunk> {
   return new ReadableStream<StreamResponseChunk>({
     async start(controller) {
-      const db = settingsStore.state;
+      const db = appSettings;
       let reader = stream.getReader();
       let prefix = "";
       let lastValue: StreamResponseChunk = { "0": "" };
@@ -1071,7 +1071,7 @@ function wrapResponsesToolStream(
 export async function requestOpenAIResponseAPI(
   arg: RequestDataArgumentExtended,
 ): Promise<requestDataResponse> {
-  const db = settingsStore.state;
+  const db = appSettings;
   const aiModel = arg.aiModel;
   let body = await buildResponsesBody(arg);
   const { requestURL, risuIdentify } = getResponsesRequestURL(arg);

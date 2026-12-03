@@ -10,7 +10,7 @@ import { generateMarkdownLog, generateTextLog } from "./logGenerator";
 import { escapeHtml, htmlToText } from "./chatData.svelte";
 import { applyRulesToString, imageUrlToDataUrl } from "./messageRenderer";
 import Chats from "src/lib/ChatScreens/Chats.svelte";
-import { characterStore } from "src/ts/stores/domain/characterStore.svelte";
+import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
 import { createSimpleCharacter, selectedCharID } from "src/ts/stores.svelte";
 import { get } from "svelte/store";
 import { getUserIcon, getUserName, findCharacterbyId } from "src/ts/util";
@@ -295,7 +295,7 @@ export async function renderLogHtml(
   const currentChar: character | groupChat =
     data.character ||
     (data.characterId ? findCharacterbyId(data.characterId) : null) ||
-    (selId >= 0 ? characterStore.characters[selId] : null) ||
+    (selId >= 0 ? charactersState.list[selId] : null) ||
     ({
       name: data.charInfo.name || "AI",
       image: data.charInfo.avatarUrl || "",

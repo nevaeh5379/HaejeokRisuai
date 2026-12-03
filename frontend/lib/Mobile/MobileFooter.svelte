@@ -13,7 +13,7 @@
     SlidersHorizontal
   } from "@lucide/svelte";
   import { language } from "src/lang";
-  import { characterStore } from "src/ts/stores/domain";
+  import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
   import {
     CharConfigSubMenu,
     MobileGUIStack,
@@ -21,7 +21,7 @@
     selectedCharID
   } from "src/ts/stores.svelte";
 
-  let currentChar = $derived(characterStore.characters[$selectedCharID]);
+  let currentChar = $derived(charactersState.list[$selectedCharID]);
   let isGroup = $derived(currentChar?.type === 'group');
 </script>
 

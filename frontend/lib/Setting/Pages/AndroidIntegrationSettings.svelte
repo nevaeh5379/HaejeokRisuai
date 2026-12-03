@@ -1,7 +1,7 @@
 <script lang="ts">
     import Button from '../../UI/GUI/Button.svelte';
     import NumberInput from '../../UI/GUI/NumberInput.svelte';
-    import { settingsStore } from 'src/ts/stores/domain/settingsStore.svelte';
+    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
     import {
         DEFAULT_WIDGET_BOT_COUNT,
         MAX_WIDGET_BOT_COUNT,
@@ -19,7 +19,7 @@
     let status = $state('');
 
     let botCount = $state(
-        settingsStore.state.androidWidgetBotCount ?? DEFAULT_WIDGET_BOT_COUNT
+        appSettings.androidWidgetBotCount ?? DEFAULT_WIDGET_BOT_COUNT
     );
 
     function onBotCountChange() {
@@ -28,7 +28,7 @@
             Math.min(MAX_WIDGET_BOT_COUNT, Math.floor(botCount || DEFAULT_WIDGET_BOT_COUNT))
         );
         botCount = clamped;
-        settingsStore.state.androidWidgetBotCount = clamped;
+        appSettings.androidWidgetBotCount = clamped;
         void refreshAndroidNativeSurfaces();
     }
 

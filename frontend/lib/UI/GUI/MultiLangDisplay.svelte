@@ -2,7 +2,7 @@
     import { ColorSchemeTypeStore } from "src/ts/gui/colorscheme";
     import { ParseMarkdown } from "src/ts/parser/parser.svelte";
     import { parseMultilangString, toLangName } from "src/ts/util";
-    import { settingsStore } from 'src/ts/stores/domain';
+    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 
     interface Props {
         value: string;
@@ -12,7 +12,7 @@
     let { value, markdown = false }: Props = $props();
     let valueObject: {[code:string]:string} = $derived(parseMultilangString(value))
 
-    let userLang = $derived(settingsStore.state.language)
+    let userLang = $derived(appSettings.language)
 
     let defaultLang = $derived.by(() => {
         if(valueObject[userLang] !== undefined) return userLang

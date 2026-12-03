@@ -1,6 +1,8 @@
 <script lang="ts">
   import { language } from "src/lang";
-  import { characterStore, settingsStore, presetStore } from "src/ts/stores/domain";
+  import { appSettings, setSetting } from "src/ts/storage/sql/settingsStorage.svelte";
+import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
   import { DEFAULT_ILLUSTRATION_SETTINGS, resolveIllustrationSettings, type IllustrationSettings } from "@risuai/protocol/src/illustration.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
   import { prepareBrowserProviderContext } from "src/ts/process/request/providerContextAdapter";
@@ -9,11 +11,11 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
   import Help from "src/lib/Others/Help.svelte";
 
   let { characterId }: { characterId?: string } = $props();
-  let char = $derived(characterStore.characters.find((c) => c.chaId === characterId) as character | undefined);
-  let own = $derived(characterId ? char?.illustration ?? {} : settingsStore.state.illustration ?? DEFAULT_ILLUSTRATION_SETTINGS);
-  let effective = $derived(resolveIllustrationSettings(settingsStore.state.illustration, char?.illustration));
+  let char = $derived(charactersState.list.find((c) => c.chaId === characterId) as character | undefined);
+  let own = $derived(characterId ? char?.illustration ?? {} : appSettings.illustration ?? DEFAULT_ILLUSTRATION_SETTINGS);
+  let effective = $derived(resolveIllustrationSettings(appSettings.illustration, char?.illustration));
   let browserSubmodel = $derived.by(() => {
-    presetStore.state.subModel;
+    activePreset.subModel;
     const { prepared } = prepareBrowserProviderContext({ formated: [], bias: {} }, "submodel");
     return prepared.modelInfo.format === LLMFormat.Plugin || prepared.modelInfo.format === LLMFormat.WebLLM;
   });
@@ -33,7 +35,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
       char.illustration = { ...char.illustration, [key]: value };
       if (value === undefined) delete char.illustration[key];
     } else {
-      settingsStore.set("illustration", { ...DEFAULT_ILLUSTRATION_SETTINGS, ...settingsStore.state.illustration, [key]: value });
+      setSetting("illustration", { ...DEFAULT_ILLUSTRATION_SETTINGS, ...appSettings.illustration, [key]: value });
     }
   }
   function setDisplayWidth(input: HTMLInputElement) {

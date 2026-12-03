@@ -1,6 +1,6 @@
 <script lang="ts">
     import { language } from "src/lang";
-    import { presetStore } from "src/ts/stores/domain/presetStore.svelte";
+    import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
     import {
         GOOGLE_SAFETY_CATEGORIES,
         GOOGLE_SAFETY_THRESHOLDS,
@@ -14,9 +14,9 @@
 
     function setThreshold(category: GoogleSafetyCategory, threshold: GoogleSafetyThreshold) {
         if (threshold === "OFF") {
-            delete presetStore.state.googleSafetySettings[category];
+            delete activePreset.googleSafetySettings[category];
         } else {
-            presetStore.state.googleSafetySettings[category] = threshold;
+            activePreset.googleSafetySettings[category] = threshold;
         }
     }
 </script>
@@ -33,7 +33,7 @@
                     id={`${id}-${category}`}
                     size="sm"
                     className="w-full min-w-0"
-                    value={presetStore.state.googleSafetySettings[category] ?? "OFF"}
+                    value={activePreset.googleSafetySettings[category] ?? "OFF"}
                     onchange={(event) => setThreshold(category, event.currentTarget.value as GoogleSafetyThreshold)}
                 >
                     {#each GOOGLE_SAFETY_THRESHOLDS as threshold}

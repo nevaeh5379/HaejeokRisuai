@@ -4,11 +4,11 @@ import type {
   MessageGenerationInfo,
 } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
-import { settingsStore } from "../../stores/domain/settingsStore.svelte";
-import { characterStore } from "../../stores/domain/characterStore.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
 import { selectedCharID } from "../../stores.svelte";
 import { alertError } from "../../alert";
-import { messageStore } from "../../stores/domain/messageStore.svelte";
+import { saveChatMessage } from "../../storage/sql/messagePersistence";
 import { reportNodeGenerationFailure } from "../nodeGenerationLifecycle";
 
 export interface ChatErrorContext {
@@ -21,7 +21,7 @@ export interface ChatErrorContext {
 
 function resolveErrorChat(context: ChatErrorContext) {
   if (context.targetChatId) {
-    for (const character of characterStore.characters ?? []) {
+    for (const character of charactersState.list ?? []) {
       const target = character?.chats?.find(
         (chat) => chat?.id === context.targetChatId,
       );
@@ -31,7 +31,7 @@ function resolveErrorChat(context: ChatErrorContext) {
 
   const selectedChar =
     context.selectedChar >= 0 ? context.selectedChar : get(selectedCharID);
-  const charRoom = characterStore.characters?.[selectedChar];
+  const charRoom = charactersState.list?.[selectedChar];
   if (!charRoom) return null;
   const selectedChat =
     context.selectedChat >= 0 ? context.selectedChat : charRoom.chatPage;
@@ -64,7 +64,7 @@ function appendInlayError(
 }
 
 function handleChatError(context: ChatErrorContext, error: string) {
-  if (!settingsStore.state?.inlayErrorResponse) {
+  if (!appSettings?.inlayErrorResponse) {
     alertError(error);
     return;
   }
@@ -77,7 +77,7 @@ function handleChatError(context: ChatErrorContext, error: string) {
     }
     const chatId = resolveErrorChat(context)?.id;
     const message = appendInlayError(messages, error, context);
-    if (chatId) void messageStore.appendMessage(chatId, message);
+    if (chatId) void saveChatMessage(chatId, message);
   } catch (caught) {
     console.error(caught);
     alertError(error);

@@ -3,7 +3,14 @@
   import ModelList from "src/lib/UI/ModelList.svelte";
   import { alertConfirm, alertInput } from "src/ts/alert";
 import type { ModuleSandboxGroup } from "@risuai/protocol/domain/modules.ts";
-  import { moduleStore } from "src/ts/stores/domain/moduleStore.svelte";
+  import {
+    addModuleSandboxGroup,
+    addModuleToSandbox,
+    moduleState,
+    removeModuleFromSandbox,
+    removeModuleSandboxGroup,
+    updateModuleSandboxGroup,
+  } from "src/ts/storage/sql/moduleStorage.svelte";
 
   type Position = { x: number; y: number };
   type DragState = {
@@ -14,8 +21,8 @@ import type { ModuleSandboxGroup } from "@risuai/protocol/domain/modules.ts";
     origin: Position;
   };
 
-  let groups = $derived(moduleStore.sandboxGroups);
-  let modules = $derived(moduleStore.list);
+  let groups = $derived(moduleState.sandboxGroups);
+  let modules = $derived(moduleState.list);
   let positions = $state<Record<string, Position>>({});
   let moduleChoice = $state<Record<string, string>>({});
   let dragging = $state<DragState | null>(null);
@@ -56,7 +63,7 @@ import type { ModuleSandboxGroup } from "@risuai/protocol/domain/modules.ts";
   }
 
   async function createGroup(position = defaultPosition(groups.length)) {
-    await moduleStore.addSandboxGroup(
+    await addModuleSandboxGroup(
       `${language.moduleSandboxGroups.bundle} ${groups.length + 1}`,
       position,
     );
@@ -75,7 +82,7 @@ import type { ModuleSandboxGroup } from "@risuai/protocol/domain/modules.ts";
   async function removeGroup(id: string) {
     if (!(await alertConfirm(language.moduleSandboxGroups.removeGroupConfirm)))
       return;
-    await moduleStore.removeSandboxGroup(id);
+    await removeModuleSandboxGroup(id);
     delete positions[id];
     delete moduleChoice[id];
   }
@@ -87,13 +94,13 @@ import type { ModuleSandboxGroup } from "@risuai/protocol/domain/modules.ts";
       group.name,
     );
     if (!name?.trim()) return;
-    await moduleStore.updateSandboxGroup(group.id, { name: name.trim() });
+    await updateModuleSandboxGroup(group.id, { name: name.trim() });
   }
 
   async function addModule(groupId: string) {
     const moduleId = moduleChoice[groupId];
     if (!moduleId) return;
-    await moduleStore.addModuleToSandbox(groupId, moduleId);
+    await addModuleToSandbox(groupId, moduleId);
     moduleChoice[groupId] = "";
   }
 
@@ -137,7 +144,7 @@ import type { ModuleSandboxGroup } from "@risuai/protocol/domain/modules.ts";
     dragging = null;
     const position = positions[completed.groupId];
     if (position) {
-      await moduleStore.updateSandboxGroup(completed.groupId, { position });
+      await updateModuleSandboxGroup(completed.groupId, { position });
     }
   }
 
@@ -205,7 +212,7 @@ import type { ModuleSandboxGroup } from "@risuai/protocol/domain/modules.ts";
           <ModelList
             value={group.subModel}
             onChange={(value) =>
-              moduleStore.updateSandboxGroup(group.id, { subModel: value })}
+              updateModuleSandboxGroup(group.id, { subModel: value })}
             blankable
             noneText={language.moduleSandboxGroups.defaultShort}
             noMargin
@@ -222,7 +229,7 @@ import type { ModuleSandboxGroup } from "@risuai/protocol/domain/modules.ts";
                 type="button"
                 class="shrink-0 rounded px-2 py-1 text-xs text-textcolor2 hover:bg-textcolor/10 hover:text-draculared cursor-pointer"
                 onclick={() =>
-                  moduleStore.removeModuleFromSandbox(
+                  removeModuleFromSandbox(
                     group.id,
                     member.instanceId,
                   )}

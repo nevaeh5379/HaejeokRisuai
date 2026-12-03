@@ -1,6 +1,6 @@
 <script lang="ts">
 
-  import { presetStore } from "src/ts/stores/domain/presetStore.svelte";
+  import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
 import { selectedCharID } from "src/ts/stores.svelte";
     import TextInput from "../UI/GUI/TextInput.svelte";
     import NumberInput from "../UI/GUI/NumberInput.svelte";
@@ -11,7 +11,8 @@ import { selectedCharID } from "src/ts/stores.svelte";
     import { getCharToken, getChatToken } from "src/ts/tokenizer";
     import { tokenizePreset } from "src/ts/process/prompt";
 
-    import { characterStore, settingsStore } from 'src/ts/stores/domain';
+    
+import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
     import TextAreaInput from "../UI/GUI/TextAreaInput.svelte";
     import { HardDriveUploadIcon, PlusIcon, TrashIcon } from "@lucide/svelte";
     import { selectSingleFile } from "src/ts/util";
@@ -109,15 +110,15 @@ import { selectedCharID } from "src/ts/stores.svelte";
 
 <Accordion styled name={"Variables"}>
     <div class="rounded-md border border-darkborderc grid grid-cols-2 gap-2 p-2">
-        {#if characterStore.characters[$selectedCharID].chats[characterStore.characters[$selectedCharID].chatPage].scriptstate &&  Object.keys(characterStore.characters[$selectedCharID].chats[characterStore.characters[$selectedCharID].chatPage].scriptstate).length > 0}
-            {#each Object.keys(characterStore.characters[$selectedCharID].chats[characterStore.characters[$selectedCharID].chatPage].scriptstate) as key}
+        {#if charactersState.list[$selectedCharID].chats[charactersState.list[$selectedCharID].chatPage].scriptstate &&  Object.keys(charactersState.list[$selectedCharID].chats[charactersState.list[$selectedCharID].chatPage].scriptstate).length > 0}
+            {#each Object.keys(charactersState.list[$selectedCharID].chats[charactersState.list[$selectedCharID].chatPage].scriptstate) as key}
                 <span>{key}</span>
-                {#if typeof characterStore.characters[$selectedCharID].chats[characterStore.characters[$selectedCharID].chatPage].scriptstate[key] === "object"}
+                {#if typeof charactersState.list[$selectedCharID].chats[charactersState.list[$selectedCharID].chatPage].scriptstate[key] === "object"}
                     <div class="p-2 text-center">Object</div>
-                {:else if typeof characterStore.characters[$selectedCharID].chats[characterStore.characters[$selectedCharID].chatPage].scriptstate[key] === "string"}
-                    <TextInput bind:value={characterStore.characters[$selectedCharID].chats[characterStore.characters[$selectedCharID].chatPage].scriptstate[key] as string} />
-                {:else if typeof characterStore.characters[$selectedCharID].chats[characterStore.characters[$selectedCharID].chatPage].scriptstate[key] === "number"}
-                    <NumberInput bind:value={characterStore.characters[$selectedCharID].chats[characterStore.characters[$selectedCharID].chatPage].scriptstate[key] as number} />
+                {:else if typeof charactersState.list[$selectedCharID].chats[charactersState.list[$selectedCharID].chatPage].scriptstate[key] === "string"}
+                    <TextInput bind:value={charactersState.list[$selectedCharID].chats[charactersState.list[$selectedCharID].chatPage].scriptstate[key] as string} />
+                {:else if typeof charactersState.list[$selectedCharID].chats[charactersState.list[$selectedCharID].chatPage].scriptstate[key] === "number"}
+                    <NumberInput bind:value={charactersState.list[$selectedCharID].chats[charactersState.list[$selectedCharID].chatPage].scriptstate[key] as number} />
                 {/if}
             {/each}
         {:else}
@@ -128,7 +129,7 @@ import { selectedCharID } from "src/ts/stores.svelte";
 
 <Accordion styled name={"Tokens"}>
     <div class="rounded-md border border-darkborderc grid grid-cols-2 gap-2 p-2">
-        {#await getCharToken(characterStore.characters[$selectedCharID])}
+        {#await getCharToken(charactersState.list[$selectedCharID])}
             <span>Character Persistant</span>
             <div class="p-2 text-center">Loading...</div>
             <span>Character Dynamic</span>
@@ -139,15 +140,15 @@ import { selectedCharID } from "src/ts/stores.svelte";
             <span>Character Dynamic</span>
             <div class="p-2 text-center">{token.dynamic} Tokens</div>
         {/await}
-        {#await getChatToken(characterStore.characters[$selectedCharID].chats[characterStore.characters[$selectedCharID].chatPage])}
+        {#await getChatToken(charactersState.list[$selectedCharID].chats[charactersState.list[$selectedCharID].chatPage])}
             <span>Current Chat</span>
             <div class="p-2 text-center">Loading...</div>
         {:then token}
             <span>Current Chat</span>
             <div class="p-2 text-center">{token} Tokens</div>
         {/await}
-        {#if presetStore.state.promptTemplate}
-            {#await tokenizePreset(presetStore.state.promptTemplate)}
+        {#if activePreset.promptTemplate}
+            {#await tokenizePreset(activePreset.promptTemplate)}
                 <span>Prompt Template</span>
                 <div class="p-2 text-center">Loading...</div>
             {:then token}
@@ -214,21 +215,21 @@ import { selectedCharID } from "src/ts/stores.svelte";
             return
         }
         for(let i=0;i<autopilot.length;i++){
-            let currentChar = characterStore.characters[$selectedCharID]
+            let currentChar = charactersState.list[$selectedCharID]
             let currentChat = currentChar.chats[currentChar.chatPage]
             currentChat.message.push({
                 role: 'user',
                 data: autopilot[i]
             })
             currentChar.chats[currentChar.chatPage] = currentChat
-            characterStore.characters[$selectedCharID] = currentChar
+            charactersState.list[$selectedCharID] = currentChar
             if($doingChat){
                 return
             }
             currentChar.chats[currentChar.chatPage] = currentChat
-            characterStore.characters[$selectedCharID] = currentChar
+            charactersState.list[$selectedCharID] = currentChar
             await sendChat(i);
-            currentChar = characterStore.characters[$selectedCharID]
+            currentChar = charactersState.list[$selectedCharID]
             currentChat = currentChar.chats[currentChar.chatPage]
         }
     }}>Run</Button>

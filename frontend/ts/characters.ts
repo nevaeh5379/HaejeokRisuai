@@ -1,5 +1,5 @@
 import { materializeChatNote } from "./authorNote";
-import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
+
 import { get, writable } from "svelte/store";
 import { saveImage } from "./storage/files/assetPersistence";
 import type {
@@ -39,7 +39,7 @@ import {
   selectedCharID,
   ReloadGUIPointer,
 } from "./stores.svelte";
-import { characterStore } from "./stores/domain/characterStore.svelte";
+import { cancelInactiveCharacterDetailRelease, charactersState, ensureCharacterDetailsLoaded, getCharacterByIndex, releaseInactiveCharacterDetails, scheduleCharacterOrderSave, scheduleCharacterSave, scheduleChatSave, setCharacterByIndex, syncChatManifestToStorage, touchCharacterInteraction } from "src/ts/storage/sql/characterStorage.svelte";
 import {
   AppendableBuffer,
   changeChatTo,
@@ -59,8 +59,11 @@ import { chatTabsStore } from "./chatTabs.svelte";
 import {
   cancelInactiveChatMessageRelease,
   releaseInactiveChatMessages,
-  messageStore,
-} from "./stores/domain/messageStore.svelte";
+} from "./storage/sql/chatMemoryControl";
+import {
+  persistNewChatMessages,
+  persistNewChatsMessages,
+} from "./storage/sql/messagePersistence";
 import { createBlankChar } from "./characterDefaults";
 import {
   getCharImage,
@@ -81,11 +84,11 @@ export { getCharImage, getCharImagesBatch } from "./characterImage";
 
 export function createNewCharacter() {
   const char = createBlankChar();
-  characterStore.characters.push(char);
+  charactersState.list.push(char);
   checkCharOrder();
-  characterStore.markCharacterDirty(char.chaId);
-  characterStore.markCharacterOrderDirty();
-  return characterStore.characters.length - 1;
+  scheduleCharacterSave(char.chaId);
+  scheduleCharacterOrderSave();
+  return charactersState.list.length - 1;
 }
 
 export function createNewGroup() {
@@ -116,11 +119,11 @@ export function createNewGroup() {
     characterActive: [],
     realmId: "",
   };
-  characterStore.characters.push(char);
+  charactersState.list.push(char);
   checkCharOrder();
-  characterStore.markCharacterDirty(char.chaId);
-  characterStore.markCharacterOrderDirty();
-  return characterStore.characters.length - 1;
+  scheduleCharacterSave(char.chaId);
+  scheduleCharacterOrderSave();
+  return charactersState.list.length - 1;
 }
 
 export async function selectCharImg(charIndex: number) {
@@ -134,7 +137,7 @@ export async function selectCharImg(charIndex: number) {
   if (!selected) return;
 
   const img = selected.data;
-  const targetChar = characterStore.characters[charIndex];
+  const targetChar = charactersState.list[charIndex];
 
   const type = getImageType(img);
 
@@ -175,13 +178,13 @@ export async function selectCharImg(charIndex: number) {
 
   const imgp = await saveImage(img);
   dumpCharImage(charIndex);
-  if (characterStore.characters[charIndex]) {
-    characterStore.characters[charIndex].image = imgp;
+  if (charactersState.list[charIndex]) {
+    charactersState.list[charIndex].image = imgp;
   }
 }
 
 export function dumpCharImage(charIndex: number) {
-  const char = characterStore.characters[charIndex] as character;
+  const char = charactersState.list[charIndex] as character;
   if (!char || !char.image || char.image === "") return;
 
   char.ccAssets ??= [];
@@ -192,17 +195,17 @@ export function dumpCharImage(charIndex: number) {
     ext: "png",
   });
   char.image = "";
-  characterStore.characters[charIndex] = char;
+  charactersState.list[charIndex] = char;
 }
 
 export function changeCharImage(charIndex: number, changeIndex: number) {
-  const char = characterStore.characters[charIndex] as character;
+  const char = charactersState.list[charIndex] as character;
   if (!char) return;
   const image = char.ccAssets[changeIndex].uri;
   char.ccAssets.splice(changeIndex, 1);
   dumpCharImage(charIndex);
   char.image = image;
-  characterStore.characters[charIndex] = char;
+  charactersState.list[charIndex] = char;
 }
 
 export const addingEmotion = writable(false);
@@ -218,20 +221,20 @@ export async function addCharEmotion(charId: number) {
     const img = f.data;
     const imgp = await saveImage(img);
     const name = f.name.replace(".png", "").replace(".webp", "");
-    const dbChar = characterStore.characters[charId];
+    const dbChar = charactersState.list[charId];
     if (dbChar && dbChar.type !== "group") {
       dbChar.emotionImages.push([name, imgp]);
-      characterStore.characters[charId] = dbChar;
+      charactersState.list[charId] = dbChar;
     }
   }
   addingEmotion.set(false);
 }
 
 export function rmCharEmotion(charId: number, emotionId: number) {
-  const dbChar = characterStore.characters[charId];
+  const dbChar = charactersState.list[charId];
   if (dbChar && dbChar.type !== "group") {
     dbChar.emotionImages.splice(emotionId, 1);
-    characterStore.characters[charId] = dbChar;
+    charactersState.list[charId] = dbChar;
   }
 }
 
@@ -243,14 +246,14 @@ type ChatExportCharacter = {
 async function hydrateCharacterForChatExport(
   characterId: string,
 ): Promise<ChatExportCharacter> {
-  let index = characterStore.characters.findIndex(
+  let index = charactersState.list.findIndex(
     (candidate) => candidate?.chaId === characterId,
   );
   if (index < 0) {
     throw new Error("Character changed while preparing the chat export");
   }
 
-  let char = characterStore.characters[index];
+  let char = charactersState.list[index];
   if (char.coldstorage) {
     const coldStorageKey = char.coldstorage;
     const coldData = await getColdStorageItem(coldStorageKey);
@@ -258,29 +261,29 @@ async function hydrateCharacterForChatExport(
       throw new Error(language.errors.coldStorageRestoreFailed);
     }
 
-    index = characterStore.characters.findIndex(
+    index = charactersState.list.findIndex(
       (candidate) => candidate?.chaId === characterId,
     );
     if (index < 0) {
       throw new Error("Character changed while preparing the chat export");
     }
 
-    char = characterStore.characters[index];
+    char = charactersState.list[index];
     if (char.coldstorage !== coldStorageKey) {
       throw new Error("Character changed while preparing the chat export");
     }
 
-    characterStore.characters[index] = coldData.character;
+    charactersState.list[index] = coldData.character;
     char = coldData.character;
   }
 
   if (char.detailsLoaded === false) {
-    await characterStore.ensureCharacterDetails(characterId);
-    index = characterStore.characters.findIndex(
+    await ensureCharacterDetailsLoaded(characterId);
+    index = charactersState.list.findIndex(
       (candidate) => candidate?.chaId === characterId,
     );
     const hydratedChar =
-      index >= 0 ? characterStore.characters[index] : undefined;
+      index >= 0 ? charactersState.list[index] : undefined;
     if (!hydratedChar || hydratedChar.detailsLoaded === false) {
       throw new Error(
         `Failed to hydrate character before chat export: ${characterId}`,
@@ -353,7 +356,7 @@ export async function exportChat(page: number) {
           ])) === "1"
         : false;
     const selectedID = get(selectedCharID);
-    const initialChar = characterStore.characters[selectedID];
+    const initialChar = charactersState.list[selectedID];
     if (!initialChar?.chaId) return;
     const characterId = initialChar.chaId;
     const initialChat = initialChar.chats?.[page];
@@ -621,7 +624,7 @@ export async function importChat() {
               role: presedLine.is_user ? "user" : "char",
               data: formatTavernChat(
                 presedLine.mes,
-                characterStore.characters[selectedID].name,
+                charactersState.list[selectedID].name,
               ),
             });
           }
@@ -636,17 +639,17 @@ export async function importChat() {
       }
 
       if (
-        characterStore.characters[selectedID].chatFolders.filter(
+        charactersState.list[selectedID].chatFolders.filter(
           (folder) => folder.id === newChat.folderId,
         ).length === 0
       ) {
         newChat.folderId = null;
       }
 
-      characterStore.characters[selectedID].chats.unshift(newChat);
+      charactersState.list[selectedID].chats.unshift(newChat);
       if (newChat.id) {
-        await messageStore.persistNewChat(
-          characterStore.characters[selectedID].chaId,
+        await persistNewChatMessages(
+          charactersState.list[selectedID].chaId,
           newChat.id,
           newChat.message ?? [],
         );
@@ -670,7 +673,7 @@ export async function importChat() {
           return;
         }
         const folders = json.folders || [];
-        const currentCharacter = characterStore.characters[selectedID];
+        const currentCharacter = charactersState.list[selectedID];
         const folderIdMap: Record<string, string> = {};
         folders.forEach((folder) => {
           if (currentCharacter.chatFolders?.some((f) => f.id === folder.id)) {
@@ -692,7 +695,7 @@ export async function importChat() {
 
         newChat.id = v4();
         currentCharacter.chats.unshift(newChat);
-        await messageStore.persistNewChat(
+        await persistNewChatMessages(
           currentCharacter.chaId,
           newChat.id,
           newChat.message ?? [],
@@ -719,7 +722,7 @@ export async function importChat() {
         const folderIdMap = {};
         folders.forEach((folder) => {
           if (
-            characterStore.characters[selectedID].chatFolders?.some(
+            charactersState.list[selectedID].chatFolders?.some(
               (f) => f.id === folder.id,
             )
           ) {
@@ -728,11 +731,11 @@ export async function importChat() {
             folder.id = newId;
           } else folderIdMap[folder.id] = folder.id;
         });
-        if (characterStore.characters[selectedID].chatFolders === undefined) {
-          characterStore.characters[selectedID].chatFolders = [];
+        if (charactersState.list[selectedID].chatFolders === undefined) {
+          charactersState.list[selectedID].chatFolders = [];
         }
 
-        characterStore.characters[selectedID].chatFolders.push(...folders);
+        charactersState.list[selectedID].chatFolders.push(...folders);
         chats.forEach((chat) => {
           if (chat.folderId && folderIdMap[chat.folderId]) {
             chat.folderId = folderIdMap[chat.folderId];
@@ -740,9 +743,9 @@ export async function importChat() {
 
           chat.id = v4();
         });
-        characterStore.characters[selectedID].chats.unshift(...chats);
-        await messageStore.persistNewChats(
-          characterStore.characters[selectedID].chaId,
+        charactersState.list[selectedID].chats.unshift(...chats);
+        await persistNewChatsMessages(
+          charactersState.list[selectedID].chaId,
           chats
             .filter((chat) => chat.id)
             .map((chat) => ({
@@ -764,9 +767,9 @@ export async function importChat() {
             v.fmIndex ??= -1;
             return v;
           });
-          characterStore.characters[selectedID].chats.unshift(...mappedChats);
-          await messageStore.persistNewChats(
-            characterStore.characters[selectedID].chaId,
+          charactersState.list[selectedID].chats.unshift(...mappedChats);
+          await persistNewChatsMessages(
+            charactersState.list[selectedID].chaId,
             mappedChats
               .filter((chat) => chat.id)
               .map((chat) => ({
@@ -791,10 +794,10 @@ export async function importChat() {
         )) {
           das.fmIndex ??= -1;
           das.id = v4();
-          characterStore.characters[selectedID].chats.unshift(das);
+          charactersState.list[selectedID].chats.unshift(das);
           if (das.id) {
-            await messageStore.persistNewChat(
-              characterStore.characters[selectedID].chaId,
+            await persistNewChatMessages(
+              charactersState.list[selectedID].chaId,
               das.id,
               das.message ?? [],
             );
@@ -829,10 +832,10 @@ export async function importChat() {
       ) {
         json.id = v4();
         json.fmIndex ??= -1;
-        characterStore.characters[selectedID].chats.unshift(json);
+        charactersState.list[selectedID].chats.unshift(json);
         if (json.id) {
-          await messageStore.persistNewChat(
-            characterStore.characters[selectedID].chaId,
+          await persistNewChatMessages(
+            charactersState.list[selectedID].chaId,
             json.id,
             json.message ?? [],
           );
@@ -850,7 +853,7 @@ export async function importChat() {
 export async function exportAllChats() {
   try {
     const selectedID = get(selectedCharID);
-    const initialChar = characterStore.characters[selectedID];
+    const initialChar = charactersState.list[selectedID];
     if (!initialChar?.chaId) return;
     const characterId = initialChar.chaId;
     let { char } = await hydrateCharacterForChatExport(characterId);
@@ -943,7 +946,7 @@ export function characterFormatUpdate(
 ) {
   let cha =
     typeof indexOrCharacter === "number"
-      ? characterStore.getCharacterByIndex(indexOrCharacter)
+      ? getCharacterByIndex(indexOrCharacter)
       : indexOrCharacter;
   const characterIndex =
     typeof indexOrCharacter === "number" ? indexOrCharacter : null;
@@ -951,7 +954,7 @@ export function characterFormatUpdate(
     if (arg.updateInteraction) {
       const interactionTime = Date.now();
       if (characterIndex !== null) {
-        characterStore.touchCharacterInteraction(
+        touchCharacterInteraction(
           characterIndex,
           interactionTime,
         );
@@ -1120,19 +1123,19 @@ export function characterFormatUpdate(
     if (!sqlHydrated)
     // Legacy/non-SQL objects retain the historical eager persistence path.
     {
-      characterStore.setCharacterByIndex(characterIndex, cha);
+      setCharacterByIndex(characterIndex, cha);
     } else {
       if (needsFullCharacterPersistence) {
-        characterStore.markCharacterDirty(cha.chaId);
+        scheduleCharacterSave(cha.chaId);
       } else if (interactionTime !== null) {
-        characterStore.touchCharacterInteraction(
+        touchCharacterInteraction(
           characterIndex,
           interactionTime,
         );
       }
 
-      for (const chatId of dirtyChatIds) characterStore.markChatDirty(chatId);
-      if (chatManifestChanged) characterStore.markChatManifestDirty(cha.chaId);
+      for (const chatId of dirtyChatIds) scheduleChatSave(chatId);
+      if (chatManifestChanged) void syncChatManifestToStorage(cha.chaId);
     }
   }
 
@@ -1168,7 +1171,7 @@ export async function makeGroupImage() {
       msg: `Loading..`,
     });
     const charID = get(selectedCharID);
-    const group = characterStore.characters[charID];
+    const group = charactersState.list[charID];
     if (group.type !== "group") return;
 
     const imageUrls = await Promise.all(
@@ -1226,7 +1229,7 @@ export async function makeGroupImage() {
 
     const uri = canvas.toDataURL();
     canvas.remove();
-    characterStore.characters[charID].image = await saveImage(
+    charactersState.list[charID].image = await saveImage(
       dataURLtoBuffer(uri),
     );
     alertStore.set({
@@ -1259,7 +1262,7 @@ export async function removeChar(
     const conf2 = await alertConfirm(language.removeConfirm2 + name);
     if (!conf2) return;
   }
-  const chars = characterStore.characters;
+  const chars = charactersState.list;
   // Resolve identifier to actual index at the time of deletion to avoid
   // race conditions when concurrent deletions shift the array.
   const index =
@@ -1270,7 +1273,7 @@ export async function removeChar(
 
   if (type === "normal") {
     chars[index].trashTime = Date.now();
-    characterStore.markCharacterDirty(chars[index].chaId);
+    scheduleCharacterSave(chars[index].chaId);
   } else {
     const removedChaId = chars[index].chaId;
     chars.splice(index, 1);
@@ -1280,8 +1283,8 @@ export async function removeChar(
     if (removedChaId) chatTabsStore.pruneCharacter(removedChaId);
   }
   checkCharOrder();
-  characterStore.characters = chars;
-  characterStore.markCharacterOrderDirty();
+  charactersState.list = chars;
+  scheduleCharacterOrderSave();
   selectedCharID.set(-1);
 }
 
@@ -1314,8 +1317,8 @@ export async function addCharacter(
       MobileGUIStack.set(1);
       return;
   }
-  if (characterStore.characters[characterStore.characters.length - 1]) {
-    changeChar(characterStore.characters.length - 1);
+  if (charactersState.list[charactersState.list.length - 1]) {
+    changeChar(charactersState.list.length - 1);
   }
 
   MobileGUIStack.set(1);
@@ -1332,20 +1335,20 @@ export async function changeChar(
   // Do not let the previous character's idle eviction/GC work compete with
   // SQL hydration and first paint for the character we are opening now.
   cancelInactiveChatMessageRelease();
-  characterStore.cancelInactiveCharacterDetailRelease();
-  void preloadCharacterImage(characterStore.characters?.[index]?.image);
+  cancelInactiveCharacterDetailRelease();
+  void preloadCharacterImage(charactersState.list?.[index]?.image);
   reseter();
   pendingCharID.set(index);
   const modulePromise = import("./process/modules");
-  if (characterStore.characters?.[index]?.coldstorage) {
+  if (charactersState.list?.[index]?.coldstorage) {
     const coldData = await getColdStorageItem(
-      characterStore.characters[index].coldstorage!,
+      charactersState.list[index].coldstorage!,
     );
     if (
       coldData?.character &&
-      coldData.character.chaId === characterStore.characters[index].chaId
+      coldData.character.chaId === charactersState.list[index].chaId
     ) {
-      characterStore.characters[index] = coldData.character;
+      charactersState.list[index] = coldData.character;
     } else {
       alertError(language.errors.coldStorageRestoreFailed);
       if (get(pendingCharID) === index) pendingCharID.set(-1);
@@ -1354,9 +1357,9 @@ export async function changeChar(
     }
   }
   try {
-    const targetCharacter = characterStore.characters?.[index];
+    const targetCharacter = charactersState.list?.[index];
     if (targetCharacter?.detailsLoaded === false && targetCharacter.chaId) {
-      await characterStore.ensureCharacterDetails(targetCharacter.chaId);
+      await ensureCharacterDetailsLoaded(targetCharacter.chaId);
     }
   } catch (error) {
     console.error(`SQL loadCharacter failed for character ${index}:`, error);
@@ -1366,7 +1369,7 @@ export async function changeChar(
   }
   if (get(pendingCharID) !== index) return;
 
-  const currentChar = characterStore.characters?.[index];
+  const currentChar = charactersState.list?.[index];
   if (arg.chatId && currentChar?.chats) {
     const requestedChatIndex = currentChar.chats.findIndex(
       (chat) => chat.id === arg.chatId,
@@ -1391,7 +1394,7 @@ export async function changeChar(
 
   const getProtectedIds = () => getProtectedChatIds([activeChatId]);
   releaseInactiveChatMessages(getProtectedIds);
-  characterStore.releaseInactiveCharacterDetails(getProtectedIds);
+  releaseInactiveCharacterDetails(getProtectedIds);
 
   void modulePromise
     .then(({ moduleUpdate }) => {
@@ -1419,7 +1422,7 @@ export async function duplicateChat(
   chatIndex: number,
   options: { selectNew?: boolean; insertIndex?: number } = {},
 ): Promise<Chat | null> {
-  const initialChar = characterStore.characters[characterIndex];
+  const initialChar = charactersState.list[characterIndex];
   if (!initialChar?.chats || !initialChar.chaId) return null;
   const initialSourceChat = initialChar.chats[chatIndex];
   if (!initialSourceChat) return null;
@@ -1438,7 +1441,7 @@ export async function duplicateChat(
 
   // The await above gives realtime sync/reordering a chance to move the chat. Re-find
   // both the character and chat by stable identity instead of trusting stale indexes.
-  const char = characterStore.characters.find(
+  const char = charactersState.list.find(
     (candidate) => candidate?.chaId === characterId,
   );
   if (!char?.chats) return null;
@@ -1515,16 +1518,16 @@ export async function duplicateChat(
     char.chatPage = activeChatIndex + 1;
   }
 
-  characterStore.markChatDirty(newChat.id);
-  characterStore.markChatManifestDirty(characterId);
-  characterStore.markCharacterDirty(characterId);
-  await messageStore.persistNewChat(
+  scheduleChatSave(newChat.id);
+  void syncChatManifestToStorage(characterId);
+  scheduleCharacterSave(characterId);
+  await persistNewChatMessages(
     characterId,
     newChat.id,
     newChat.message ?? [],
   );
 
-  const selectedCharacter = characterStore.characters[get(selectedCharID)];
+  const selectedCharacter = charactersState.list[get(selectedCharID)];
   if (selectNew) {
     if (selectedCharacter?.chaId === characterId) changeChatTo(insertIndex);
     else char.chatPage = insertIndex;
@@ -1539,17 +1542,17 @@ export async function duplicateCharacter(
   characterIndex: number,
   options: { selectNew?: boolean } = {},
 ): Promise<character | groupChat | null> {
-  const initialChar = characterStore.characters[characterIndex];
+  const initialChar = charactersState.list[characterIndex];
   if (!initialChar?.chaId) return null;
 
   const characterId = initialChar.chaId;
   const findSourceIndex = () =>
-    characterStore.characters.findIndex(
+    charactersState.list.findIndex(
       (candidate) => candidate.chaId === characterId,
     );
   const findSourceCharacter = () => {
     const index = findSourceIndex();
-    return index >= 0 ? characterStore.characters[index] : undefined;
+    return index >= 0 ? charactersState.list[index] : undefined;
   };
   const failHydration = (
     message: string,
@@ -1569,7 +1572,7 @@ export async function duplicateCharacter(
     const currentIndex = findSourceIndex();
     if (currentIndex < 0) return null;
     if (coldData?.character?.chaId === characterId) {
-      characterStore.characters[currentIndex] = coldData.character;
+      charactersState.list[currentIndex] = coldData.character;
     } else {
       alertError(language.errors.coldStorageRestoreFailed);
       return null;
@@ -1580,7 +1583,7 @@ export async function duplicateCharacter(
   if (!sourceChar) return null;
   if (sourceChar.detailsLoaded === false) {
     try {
-      await characterStore.ensureCharacterDetails(characterId);
+      await ensureCharacterDetailsLoaded(characterId);
     } catch (error) {
       console.error(
         "[duplicateCharacter] Failed to ensure character details:",
@@ -1630,7 +1633,7 @@ export async function duplicateCharacter(
   for (const target of chatTargets) {
     const currentCharacterIndex = findSourceIndex();
     if (currentCharacterIndex < 0) return null;
-    const currentChar = characterStore.characters[currentCharacterIndex];
+    const currentChar = charactersState.list[currentCharacterIndex];
     const chatIndex = resolveChatIndex(currentChar, target.ref, target.id);
     if (chatIndex < 0) {
       return failHydration(
@@ -1704,7 +1707,7 @@ export async function duplicateCharacter(
   newChar.name = createChatCopyName(
     sourceChar.name || "Character",
     "Copy",
-    characterStore.characters,
+    charactersState.list,
   );
   newChar.lastInteraction = Date.now();
   newChar.detailsLoaded = true;
@@ -1749,22 +1752,22 @@ export async function duplicateCharacter(
 
   newChar.chats = newChats;
 
-  characterStore.characters.push(newChar);
+  charactersState.list.push(newChar);
   checkCharOrder();
-  characterStore.markCharacterDirty(newChar.chaId);
-  characterStore.markCharacterOrderDirty();
+  scheduleCharacterSave(newChar.chaId);
+  scheduleCharacterOrderSave();
 
   for (const chat of newChats) {
-    if (chat.id) characterStore.markChatDirty(chat.id);
+    if (chat.id) scheduleChatSave(chat.id);
   }
 
-  characterStore.markChatManifestDirty(newChar.chaId);
+  void syncChatManifestToStorage(newChar.chaId);
 
   if (chatsToPersist.length > 0) {
-    await messageStore.persistNewChats(newChar.chaId, chatsToPersist);
+    await persistNewChatsMessages(newChar.chaId, chatsToPersist);
   }
 
-  const newIndex = characterStore.characters.findIndex(
+  const newIndex = charactersState.list.findIndex(
     (candidate) => candidate.chaId === newChar.chaId,
   );
   if (options.selectNew && newIndex >= 0) await changeChar(newIndex);

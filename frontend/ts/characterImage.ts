@@ -1,4 +1,4 @@
-import { settingsStore } from "./stores/domain/settingsStore.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { forageStorage, getFileSrc } from "./globalApi.svelte";
 import { NodeStorage } from "./storage/files/nodeStorage";
 import { getMimeType } from "./media/mimeType";
@@ -88,12 +88,12 @@ class CharacterImageCache extends Map<string, string> {
 
   private trim(): void {
     const maxEntries = getImageCacheLimit(
-      settingsStore.state,
+      appSettings,
       "characterImageCacheEntries",
       isCapacitor,
     );
     const maxFullResolution = getImageCacheLimit(
-      settingsStore.state,
+      appSettings,
       "fullResolutionImageCacheEntries",
       isCapacitor,
     );
@@ -151,7 +151,7 @@ export function releaseCharacterImageCache(prefix: string): void {
 export function preloadCharacterImage(loc: string): Promise<void> {
   if (
     !loc ||
-    settingsStore.state.hideAllImages ||
+    appSettings.hideAllImages ||
     typeof Image === "undefined"
   ) {
     return Promise.resolve();
@@ -165,7 +165,7 @@ export function preloadCharacterImage(loc: string): Promise<void> {
     // become interactive and then monopolize image decoding on older
     // mobile CPUs. Low-spec mode uses the same bounded thumbnail as the
     // chat message avatar, so warm that resource instead.
-    const imageOptions = settingsStore.state.lowSpecMode
+    const imageOptions = appSettings.lowSpecMode
       ? { thumbnail: true }
       : undefined;
     const source = await getCharImage(loc, "plain", imageOptions);
@@ -196,7 +196,7 @@ export async function getCharImage(
   type: "plain" | "css" | "contain" | "lgcss",
   options?: { thumbnail?: boolean },
 ) {
-  if (settingsStore.state.hideAllImages) {
+  if (appSettings.hideAllImages) {
     return type === "plain" ? "/none.webp" : "";
   }
   if (!loc) return type === "css" ? "" : null;
@@ -280,7 +280,7 @@ export async function getAssetsBatch(
   await Promise.all(
     locs.map(async (loc) => {
       if (!loc) return;
-      if (settingsStore.state.hideAllImages) {
+      if (appSettings.hideAllImages) {
         result.set(loc, "/none.webp");
         return;
       }
@@ -306,7 +306,7 @@ export async function getCharImagesBatch(
 ): Promise<Map<string, string>> {
   const result = new Map<string, string>();
   if (!locs || locs.length === 0) return result;
-  if (settingsStore.state.hideAllImages) {
+  if (appSettings.hideAllImages) {
     for (const loc of locs) result.set(loc, "/none.webp");
 
     return result;

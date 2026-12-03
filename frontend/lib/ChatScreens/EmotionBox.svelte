@@ -1,9 +1,9 @@
 <script>
-    import { characterStore } from 'src/ts/stores/domain';
+    import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
     import { CharEmotion } from '../../ts/stores.svelte';
     import { getEmotion } from '../../ts/util';
 
-    const emotionDb = { characters: characterStore.characters };
+    const emotionDb = { characters: charactersState.list };
 </script>
 
 {#await getEmotion(emotionDb, $CharEmotion, 'contain') then images}

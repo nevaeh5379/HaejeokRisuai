@@ -3,14 +3,16 @@
   import { language } from "src/lang";
   import { NoteSource } from "src/ts/authorNote";
   import { AuthorNoteEditor } from "src/ts/authorNoteEditor";
-  import { globalAuthorNoteStore, type GlobalAuthorNote } from "src/ts/stores/domain/globalAuthorNoteStore";
-  import { characterStore } from "src/ts/stores/domain/characterStore.svelte";
+  import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+  import { AuthorNoteError } from "@risuai/protocol/src/authorNotes.ts";
+  import { scheduleChatSave } from "src/ts/storage/sql/characterStorage.svelte";
   import { requireChatTarget, type ChatTarget } from "src/ts/chatTarget";
   import { getAuthorNoteDefaultText } from "src/ts/util";
   import { alertConfirm, alertInput } from "src/ts/alert";
   import TextAreaInput from "../UI/GUI/TextAreaInput.svelte";
+  type AuthorNoteListItem = { id: string; name: string; updatedAt: number };
   let { target }: { target: ChatTarget } = $props();
-  let notes = $state<readonly GlobalAuthorNote[]>([]);
+  let notes = $state<readonly AuthorNoteListItem[]>([]);
   let editor = $state.raw<AuthorNoteEditor | null>(null);
   let version = $state(0);
   let inputText = $state("");
@@ -26,15 +28,25 @@
   const saveError = $derived.by(() => { version; return editor?.error; });
   const editorReady = $derived.by(() => { version; return editor?.isReady ?? false; });
   const buttonClass = "rounded bg-darkbutton px-3 py-1 text-textcolor hover:bg-selected disabled:opacity-50";
+  async function loadNoteList(): Promise<AuthorNoteListItem[]> {
+    const storage = await getSqlStorage();
+    return storage.authorNote.list({ offset: 0, limit: 1000 }, "name", "updatedAt");
+  }
   async function load() {
     busy = true;
     try {
-      notes = await globalAuthorNoteStore.list();
+      const storage = await getSqlStorage();
+      notes = await storage.authorNote.list({ offset: 0, limit: 1000 }, "name", "updatedAt");
       if (disposed) return;
       const source = NoteSource.get(chat);
       selection = source.mode === "local" ? "local" : notes.some((note) => note.id === source.noteId) ? source.noteId : "__none__";
       if (selection !== "local" && selection !== "__none__") {
-        const note = await globalAuthorNoteStore.get(selection);
+        let note = null;
+        try {
+          note = await storage.authorNote.load(selection);
+        } catch (err) {
+          if (!(err instanceof AuthorNoteError && err.code === "missing")) throw err;
+        }
         if (note && !disposed) { editor = new AuthorNoteEditor(note, () => version++); const loading = editor; await loading.load(); if (disposed) await loading.detach(); }
       }
     } catch (e) { error = String(e); }
@@ -67,27 +79,30 @@
       await editor?.flush();
       const name = await alertInput(language.globalAuthorNote.name);
       if (name == null || name === '') return;
-      const note = await globalAuthorNoteStore.create(name);
+      const storage = await getSqlStorage();
+      const note = await storage.authorNote.create(name);
       await switchTo(note.id);
     })}>{language.globalAuthorNote.create}</button>
     {#if selection !== 'local' && selection !== '__none__'}
       <button class={buttonClass} disabled={busy} onclick={() => action(async () => {
         const name = await alertInput(language.globalAuthorNote.name);
         if (name == null || name === '') return;
-        await globalAuthorNoteStore.rename(selection, name);
-        notes = await globalAuthorNoteStore.list();
+        const storage = await getSqlStorage();
+        await storage.authorNote.update(selection, { name });
+        notes = await loadNoteList();
       })}>{language.globalAuthorNote.rename}</button>
       <button class={buttonClass} disabled={busy} onclick={() => action(async () => {
         if (!(await alertConfirm(language.globalAuthorNote.deleteConfirm))) return;
         await editor?.flush();
-        await globalAuthorNoteStore.remove(selection);
+        const storage = await getSqlStorage();
+        await storage.authorNote.delete(selection);
         await editor?.detach(); editor = null;
         await switchTo('__none__');
       })}>{language.delete}</button>
     {/if}
   </div>
   {#if selection === 'local'}
-    <TextAreaInput height="full" className="flex-1 min-h-0" highlight autocomplete="off" bind:value={chat.note} onInput={() => characterStore.markChatDirty(target.chatId)} placeholder={getAuthorNoteDefaultText()} />
+    <TextAreaInput height="full" className="flex-1 min-h-0" highlight autocomplete="off" bind:value={chat.note} onInput={() => scheduleChatSave(target.chatId)} placeholder={getAuthorNoteDefaultText()} />
   {:else if selection !== '__none__' && editor && editorReady}
     <div class="flex min-h-0 flex-1" inert={busy}>
       <TextAreaInput height="full" className="flex-1 min-h-0" highlight autocomplete="off" bind:value={inputText} onInput={() => editor?.input(inputText)} placeholder={getAuthorNoteDefaultText()} />

@@ -2,7 +2,11 @@
     import { v4 } from "uuid";
 import type { ChatState as Chat, ChatFolder } from "@risuai/protocol/domain/database.ts";
     import { ReloadGUIPointer, selectedCharID, MobileSideBar, alertStore, openPersonaList, openPresetList } from 'src/ts/stores.svelte';
-    import { characterStore, settingsStore, messageStore, presetStore, personaStore } from 'src/ts/stores/domain';
+    
+import { charactersState, scheduleCharacterSave } from "src/ts/storage/sql/characterStorage.svelte";
+    import { activePreset, presetMeta } from 'src/ts/storage/sql/presetStorage.svelte';
+    import { persistNewChatMessages } from 'src/ts/storage/sql/messagePersistence';
+    import { activePersonaState } from 'src/ts/storage/sql/activePersona.svelte';
     import {
         PlusIcon,
         SearchIcon,
@@ -30,18 +34,18 @@ import type { ChatState as Chat, ChatFolder } from "@risuai/protocol/domain/data
     import { exportChat, importChat, exportAllChats, duplicateChat } from "src/ts/characters";
     import { getCharImage } from "src/ts/characters";
 
-    let chara = $derived(characterStore.characters[$selectedCharID]);
+    let chara = $derived(charactersState.list[$selectedCharID]);
     let searchQuery = $state("");
     let selectedFolderFilter = $state<string>("all"); // 'all', 'none', or folder.id
     let collapsedFolders = $state<Record<string, boolean>>({});
     let activeActionChat = $state<{ chat: Chat; index: number } | null>(null);
     let activeFolderAction = $state<{ folder: ChatFolder; index: number } | null>(null);
 
-    let activePersonaIcon = $derived(personaStore.activePersona?.icon ?? '');
-    let activePersonaName = $derived(personaStore.activePersona?.name ?? 'User');
+    let activePersonaIcon = $derived(activePersonaState.active?.icon ?? '');
+    let activePersonaName = $derived(activePersonaState.active?.name ?? 'User');
     let currentPresetName = $derived(
-        presetStore.summaries?.[presetStore.activeIndex]?.name ||
-        presetStore.state.aiModel ||
+        presetMeta.activeName ||
+        activePreset.aiModel ||
         'Default Model'
     );
 
@@ -108,7 +112,7 @@ import type { ChatState as Chat, ChatFolder } from "@risuai/protocol/domain/data
 
         chara.chats.unshift(newChat);
         if (newChat.id) {
-            await messageStore.persistNewChat(chara.chaId, newChat.id, newChat.message);
+            await persistNewChatMessages(chara.chaId, newChat.id, newChat.message);
         }
         changeChatTo(0);
         $ReloadGUIPointer += 1;
@@ -125,7 +129,7 @@ import type { ChatState as Chat, ChatFolder } from "@risuai/protocol/domain/data
         const newName = await alertInput(language.name || "Rename Chat", undefined, currentName);
         if (newName && newName.trim() && chara) {
             chara.chats[chatIndex].name = newName.trim();
-            characterStore.markCharacterDirty(chara.chaId);
+            scheduleCharacterSave(chara.chaId);
             $ReloadGUIPointer += 1;
         }
     }
@@ -169,7 +173,7 @@ import type { ChatState as Chat, ChatFolder } from "@risuai/protocol/domain/data
             } else if ((chara.chatPage ?? 0) > chatIndex) {
                 chara.chatPage = (chara.chatPage ?? 0) - 1;
             }
-            characterStore.markCharacterDirty(chara.chaId);
+            scheduleCharacterSave(chara.chaId);
             $ReloadGUIPointer += 1;
             // Keep chat tabs consistent with the store: a tab that still
             // referenced the deleted chat would deadlock the chat screen on
@@ -199,7 +203,7 @@ import type { ChatState as Chat, ChatFolder } from "@risuai/protocol/domain/data
                 chat.folderId = folder.id;
             }
         }
-        characterStore.markCharacterDirty(chara.chaId);
+        scheduleCharacterSave(chara.chaId);
         $ReloadGUIPointer += 1;
     }
 
@@ -216,7 +220,7 @@ import type { ChatState as Chat, ChatFolder } from "@risuai/protocol/domain/data
             folded: false
         };
         chara.chatFolders.push(newFolder);
-        characterStore.markCharacterDirty(chara.chaId);
+        scheduleCharacterSave(chara.chaId);
         $ReloadGUIPointer += 1;
     }
 
@@ -226,7 +230,7 @@ import type { ChatState as Chat, ChatFolder } from "@risuai/protocol/domain/data
         const newName = await alertInput("Rename Folder", undefined, currentName);
         if (newName && newName.trim()) {
             chara.chatFolders[folderIndex].name = newName.trim();
-            characterStore.markCharacterDirty(chara.chaId);
+            scheduleCharacterSave(chara.chaId);
             $ReloadGUIPointer += 1;
         }
     }
@@ -242,7 +246,7 @@ import type { ChatState as Chat, ChatFolder } from "@risuai/protocol/domain/data
                 }
             }
             chara.chatFolders.splice(folderIndex, 1);
-            characterStore.markCharacterDirty(chara.chaId);
+            scheduleCharacterSave(chara.chaId);
             $ReloadGUIPointer += 1;
         }
     }

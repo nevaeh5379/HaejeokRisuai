@@ -6,8 +6,8 @@ import type {
   Message,
   loreBook,
 } from "@risuai/protocol/domain/database.ts";
-import { settingsStore } from "../stores/domain/settingsStore.svelte";
-import { characterStore } from "../stores/domain/characterStore.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
 import {
   requireChatTarget,
   requireSelectedChatTarget,
@@ -37,9 +37,9 @@ import {
 export function addLorebook(type: number) {
   const selectedID = get(selectedCharID);
   if (type === 0) {
-    characterStore.characters[selectedID].globalLore.push({
+    charactersState.list[selectedID].globalLore.push({
       key: "",
-      comment: `New Lore ${characterStore.characters[selectedID].globalLore.length + 1}`,
+      comment: `New Lore ${charactersState.list[selectedID].globalLore.length + 1}`,
       content: "",
       mode: "normal",
       insertorder: 100,
@@ -48,10 +48,10 @@ export function addLorebook(type: number) {
       selective: false,
     });
   } else {
-    const page = characterStore.characters[selectedID].chatPage;
-    characterStore.characters[selectedID].chats[page].localLore.push({
+    const page = charactersState.list[selectedID].chatPage;
+    charactersState.list[selectedID].chats[page].localLore.push({
       key: "",
-      comment: `New Lore ${characterStore.characters[selectedID].chats[page].localLore.length + 1}`,
+      comment: `New Lore ${charactersState.list[selectedID].chats[page].localLore.length + 1}`,
       content: "",
       mode: "normal",
       insertorder: 100,
@@ -66,7 +66,7 @@ export function addLorebookFolder(type: number) {
   const selectedID = get(selectedCharID);
   const id = v4();
   if (type === 0) {
-    characterStore.characters[selectedID].globalLore.push({
+    charactersState.list[selectedID].globalLore.push({
       key: "\uf000folder:" + id,
       comment: `New Folder`,
       content: "",
@@ -77,8 +77,8 @@ export function addLorebookFolder(type: number) {
       selective: false,
     });
   } else {
-    const page = characterStore.characters[selectedID].chatPage;
-    characterStore.characters[selectedID].chats[page].localLore.push({
+    const page = charactersState.list[selectedID].chatPage;
+    charactersState.list[selectedID].chats[page].localLore.push({
       key: "\uf000folder:" + id,
       comment: `New Folder`,
       content: "",
@@ -123,9 +123,9 @@ export async function loadLoreBookV3Prompt(
   );
   const currentChat = sourceChat.message;
   const loreDepth =
-    char.loreSettings?.scanDepth ?? settingsStore.state.loreBookDepth;
+    char.loreSettings?.scanDepth ?? appSettings.loreBookDepth;
   const loreToken =
-    char.loreSettings?.tokenBudget ?? settingsStore.state.loreBookToken;
+    char.loreSettings?.tokenBudget ?? appSettings.loreBookToken;
   const fullWordMatchingSetting = char.loreSettings?.fullWordMatching ?? false;
   const chatLength = currentChat.length + 1; //includes first message
   const recursiveScanning = char.loreSettings?.recursiveScanning ?? true;
@@ -950,11 +950,11 @@ export async function loadLoreBookV3Prompt(
 export async function importLoreBook(mode: "global" | "local" | "sglobal") {
   const selectedID = get(selectedCharID);
   const page =
-    mode === "sglobal" ? -1 : characterStore.characters[selectedID].chatPage;
+    mode === "sglobal" ? -1 : charactersState.list[selectedID].chatPage;
   const lore =
     mode === "global"
-      ? characterStore.characters[selectedID].globalLore
-      : characterStore.characters[selectedID].chats[page].localLore;
+      ? charactersState.list[selectedID].globalLore
+      : charactersState.list[selectedID].chats[page].localLore;
   const lorebook = (await selectSingleFile(["json", "lorebook"])).data;
   if (!lorebook) return;
 
@@ -968,8 +968,8 @@ export async function importLoreBook(mode: "global" | "local" | "sglobal") {
       lore.push(...convertExternalLorebook(entries));
     }
     if (mode === "global") {
-      characterStore.characters[selectedID].globalLore = lore;
-    } else characterStore.characters[selectedID].chats[page].localLore = lore;
+      charactersState.list[selectedID].globalLore = lore;
+    } else charactersState.list[selectedID].chats[page].localLore = lore;
   } catch (error) {
     alertError(error);
   }
@@ -1040,11 +1040,11 @@ export async function exportLoreBook(mode: "global" | "local" | "sglobal") {
   try {
     const selectedID = get(selectedCharID);
     const page =
-      mode === "sglobal" ? -1 : characterStore.characters[selectedID].chatPage;
+      mode === "sglobal" ? -1 : charactersState.list[selectedID].chatPage;
     const lore =
       mode === "global"
-        ? characterStore.characters[selectedID].globalLore
-        : characterStore.characters[selectedID].chats[page].localLore;
+        ? charactersState.list[selectedID].globalLore
+        : charactersState.list[selectedID].chats[page].localLore;
     const stringl = Buffer.from(
       JSON.stringify({
         type: "risu",

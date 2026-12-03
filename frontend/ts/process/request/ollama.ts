@@ -1,5 +1,5 @@
-import { presetStore } from "src/ts/stores/domain/presetStore.svelte";
-import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
+import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { Ollama } from "ollama/dist/browser.mjs";
 import { fetchNative } from "../../globalApi.svelte";
 import { LLMFormat } from "../../model/modellist";
@@ -148,12 +148,12 @@ export async function requestOllama(
   arg: RequestDataArgumentExtended,
 ): Promise<requestDataResponse> {
   const formated = arg.formated;
-  const db = settingsStore.state;
+  const db = appSettings;
   const isCloud = arg.aiModel === "ollama-cloud";
   const requestFormat = isCloud ? db.ollamaRequestFormat : LLMFormat.Ollama;
   const modeOverride = getProviderModeOverride(
-    presetStore.state.seperateModelsForAxModels,
-    presetStore.state.providerModelOverrides,
+    activePreset.seperateModelsForAxModels,
+    activePreset.providerModelOverrides,
     arg.mode,
   );
   const ollamaModel = resolveOllamaRequestModel(

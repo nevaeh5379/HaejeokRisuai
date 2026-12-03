@@ -1,4 +1,4 @@
-import { flushDurableStores } from "../../stores/domain/flushDurableStores";
+import { flushAllPendingSqlWrites } from "../sql/settingsStorage.svelte";
 import { NodeApiCompatibilityError } from "@risuai/storage-remote/nodeApiClient";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import type {
@@ -502,7 +502,7 @@ export async function stageLocalStorageToRemote(
     resumeStorage,
     signal,
     onProgress,
-    flushPendingWrites = flushDurableStores,
+    flushPendingWrites = flushAllPendingSqlWrites,
   } = options;
   throwIfAborted(signal);
   onProgress?.({ phase: "preview" });

@@ -1,7 +1,7 @@
 <script lang="ts">
 
-  import { presetStore } from "src/ts/stores/domain/presetStore.svelte";
-import { settingsStore } from 'src/ts/stores/domain/settingsStore.svelte';
+  import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
   import Check from "src/lib/UI/GUI/CheckInput.svelte";
   import { language } from 'src/lang';
   import ModelList from 'src/lib/UI/ModelList.svelte';
@@ -20,13 +20,13 @@ import { settingsStore } from 'src/ts/stores/domain/settingsStore.svelte';
         </p>
       </div>
       <div class="shrink-0">
-        <Check bind:check={presetStore.state.seperateModelsForAxModels} name="" />
+        <Check bind:check={activePreset.seperateModelsForAxModels} name="" />
       </div>
     </div>
 
-    {#if presetStore.state.seperateModelsForAxModels}
+    {#if activePreset.seperateModelsForAxModels}
       <div class="pt-2 border-t border-darkborderc/60 flex items-center">
-        <Check bind:check={settingsStore.state.doNotChangeSeperateModels} name={language.doNotChangeSeperateModels} />
+        <Check bind:check={appSettings.doNotChangeSeperateModels} name={language.doNotChangeSeperateModels} />
       </div>
 
       <div class="grid grid-cols-1 md:grid-cols-2 gap-3 mt-1">
@@ -41,7 +41,7 @@ import { settingsStore } from 'src/ts/stores/domain/settingsStore.svelte';
               <span class="text-[11px] text-textcolor2">HypaMemory / Summaries</span>
             </div>
           </div>
-          <ModelList bind:value={presetStore.state.seperateModels.memory} blankable noMargin />
+          <ModelList bind:value={activePreset.seperateModels.memory} blankable noMargin />
         </div>
 
         <!-- Translation Model -->
@@ -55,7 +55,7 @@ import { settingsStore } from 'src/ts/stores/domain/settingsStore.svelte';
               <span class="text-[11px] text-textcolor2">Input / Output Auto-translation</span>
             </div>
           </div>
-          <ModelList bind:value={presetStore.state.seperateModels.translate} blankable noMargin />
+          <ModelList bind:value={activePreset.seperateModels.translate} blankable noMargin />
         </div>
 
         <!-- Emotion Model -->
@@ -69,7 +69,7 @@ import { settingsStore } from 'src/ts/stores/domain/settingsStore.svelte';
               <span class="text-[11px] text-textcolor2">Emotion Expressions & Sprites</span>
             </div>
           </div>
-          <ModelList bind:value={presetStore.state.seperateModels.emotion} blankable noMargin />
+          <ModelList bind:value={activePreset.seperateModels.emotion} blankable noMargin />
         </div>
 
         <!-- Other Auxiliary Model -->
@@ -83,7 +83,7 @@ import { settingsStore } from 'src/ts/stores/domain/settingsStore.svelte';
               <span class="text-[11px] text-textcolor2">Secondary Tasks & Tools</span>
             </div>
           </div>
-          <ModelList bind:value={presetStore.state.seperateModels.otherAx} blankable noMargin />
+          <ModelList bind:value={activePreset.seperateModels.otherAx} blankable noMargin />
         </div>
       </div>
     {/if}

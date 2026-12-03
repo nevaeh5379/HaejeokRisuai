@@ -1,10 +1,11 @@
 import { loadPlugins } from "../plugins/plugins.svelte";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
-import { deferredSettingsLoader } from "../stores/domain/deferredSettingsLoader";
-import { moduleStore } from "../stores/domain/moduleStore.svelte";
-import { personaStore } from "../stores/domain/personaStore.svelte";
-import { pluginStore } from "../stores/domain/pluginStore.svelte";
-import { settingsStore } from "../stores/domain/settingsStore.svelte";
+import { refreshModulesFromStorage } from "../storage/sql/moduleStorage.svelte";
+import { refreshActivePersona } from "../storage/sql/activePersona.svelte";
+import {
+  ensureDeferredSettingLoaded,
+  hydratePluginCustomStorageKeyList,
+} from "../storage/sql/settingsStorage.svelte";
 import { androidDiagnosticCheckpoint } from "../android/androidCrashDiagnostics";
 
 /**
@@ -15,23 +16,20 @@ import { androidDiagnosticCheckpoint } from "../android/androidCrashDiagnostics"
  */
 export async function initRuntimeSettings(storage: ISqlStorage): Promise<void> {
   await androidDiagnosticCheckpoint("startup:custom-models");
-  await deferredSettingsLoader.ensureKey("customModels");
+  await ensureDeferredSettingLoaded("customModels", storage);
 
-  // Domain stores load their own state; SettingsStore never receives it.
   // Persona hydration is correctness-critical because prompts depend on it.
   await androidDiagnosticCheckpoint("startup:personas");
-  await personaStore.init(storage);
+  await refreshActivePersona(storage);
 
   // The remaining runtime extras retain their historical best-effort
   // behavior. Persona hydration above deliberately stays outside this catch.
   try {
     await androidDiagnosticCheckpoint("startup:modules");
-    await moduleStore.init(storage);
-    await androidDiagnosticCheckpoint("startup:plugin-records");
-    await pluginStore.init(storage);
+    await refreshModulesFromStorage(storage);
 
-    settingsStore.hydratePluginCustomStorageKeys(
-      await storage.pluginCustomStorage.keys(),
+    hydratePluginCustomStorageKeyList(
+      await storage.pluginCustomStorage.keys({ offset: 0, limit: 10000 }),
     );
     await androidDiagnosticCheckpoint("startup:plugins");
     await loadPlugins();

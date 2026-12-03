@@ -3,9 +3,7 @@
     import { language } from '../../lang'
     import { createDeferredTokenCalculator } from '../../ts/deferredTokenCalculator'
     import { calculateChatGenerationMetrics, chatGenerationStats, getChatGenerationStats } from '../../ts/process/chat/generationStats'
-    import { settingsStore } from '../../ts/stores/domain/settingsStore.svelte'
-
-    interface Props {
+    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";interface Props {
         selectedChar: number
         selectedChat: number
     }
@@ -30,7 +28,7 @@
         getChatGenerationStats($chatGenerationStats, selectedChar, selectedChat)
     )
 
-    let position = $derived(settingsStore.state.generationStatsPosition ?? 'bottom-right')
+    let position = $derived(appSettings.generationStatsPosition ?? 'bottom-right')
 
     let positionClass = $derived.by(() => {
         switch (position) {

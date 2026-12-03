@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { settingsStore } from 'src/ts/stores/domain';
+    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
     import { openURL } from "src/ts/globalApi.svelte";
     
 let specialDay = $state('')
@@ -20,10 +20,10 @@ let specialDay = $state('')
         specialDay = 'halloween'
     }
     if( (today.getMonth() === 8 && today.getDate() === 16)){
-        if(settingsStore.state.language === 'ko'){
+        if(appSettings.language === 'ko'){
             specialDay = 'chuseok'
         }
-        else if(settingsStore.state.language === 'zh-Hant' || settingsStore.state.language === 'zh'){
+        else if(appSettings.language === 'zh-Hant' || appSettings.language === 'zh'){
             specialDay = 'midAutumn'
         }
     }

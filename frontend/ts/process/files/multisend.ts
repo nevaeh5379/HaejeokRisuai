@@ -1,5 +1,5 @@
 import { selectedCharID } from "src/ts/stores.svelte";
-import { characterStore } from "src/ts/stores/domain/characterStore.svelte";
+import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
 import { get } from "svelte/store";
 import { downloadFile } from "src/ts/globalApi.svelte";
 import { isTauri } from "src/ts/platform";
@@ -19,18 +19,18 @@ async function sendPofile(arg: sendFileArg) {
   let speaker = "";
   let parseMode = 0;
   const initialCharacterIndex = get(selectedCharID);
-  const initialCharacter = characterStore.characters[initialCharacterIndex];
+  const initialCharacter = charactersState.list[initialCharacterIndex];
   const initialChatIndex = initialCharacter.chatPage;
   const initialChat = initialCharacter.chats[initialChatIndex];
   const targetCharacterId = initialCharacter.chaId;
   const targetChatId = initialChat.id;
   const resolveTarget = () => {
     const characterIndex = targetCharacterId
-      ? characterStore.characters.findIndex(
+      ? charactersState.list.findIndex(
           (character) => character?.chaId === targetCharacterId,
         )
       : initialCharacterIndex;
-    const currentChar = characterStore.characters[characterIndex];
+    const currentChar = charactersState.list[characterIndex];
     const chatIndex = targetChatId
       ? currentChar?.chats?.findIndex((chat) => chat?.id === targetChatId)
       : initialChatIndex;
@@ -61,7 +61,7 @@ async function sendPofile(arg: sendFileArg) {
         data: text,
       });
       target.currentChar.chats[target.chatIndex] = target.currentChat;
-      characterStore.characters[target.characterIndex] = target.currentChar;
+      charactersState.list[target.characterIndex] = target.currentChar;
       const { sendChat } = await import("../index.svelte");
       await sendChat(-1, { targetCharacterId, targetChatId });
       target = resolveTarget();

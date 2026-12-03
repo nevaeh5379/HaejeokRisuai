@@ -1,9 +1,10 @@
 <script lang="ts">
 
-  import { presetStore } from "src/ts/stores/domain/presetStore.svelte";
+  import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
 import { getModuleToggles } from "src/ts/process/modules";
     import { selectedCharID } from "src/ts/stores.svelte";
-    import { characterStore, settingsStore } from "src/ts/stores/domain";
+    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { charactersState, getCurrentChat } from "src/ts/storage/sql/characterStorage.svelte";
     import { parseToggleSyntax, type sidebarToggle, type sidebarToggleGroup } from "src/ts/util";
     import { language } from "src/lang";
 import type { PromptItem } from "@risuai/protocol/domain/promptTypes.ts";
@@ -50,16 +51,16 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
         })
 
     let hasJailbreakPrompt = $derived.by(() => {
-        const template = presetStore.state.promptTemplate
+        const template = activePreset.promptTemplate
         if (!template) {
-            return (presetStore.state.jailbreak ?? '').trim().length > 0
+            return (activePreset.jailbreak ?? '').trim().length > 0
         }
         return templateUsesJailbreakToggle(template)
     })
 
-    let charToggle = $state((characterStore.characters?.[$selectedCharID] as character)?.customModuleToggle)
+    let charToggle = $state((charactersState.list?.[$selectedCharID] as character)?.customModuleToggle)
     $effect(() => {
-        const charToggleTemp = (characterStore.characters?.[$selectedCharID] as character)?.customModuleToggle
+        const charToggleTemp = (charactersState.list?.[$selectedCharID] as character)?.customModuleToggle
         if(charToggleTemp !== charToggle) {
             charToggle = charToggleTemp
         }
@@ -67,7 +68,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 
     let groupedToggles = $derived.by(() => {
         const ungrouped = parseToggleSyntax(
-            presetStore.state.customPromptTemplateToggle + '\n' +
+            activePreset.customPromptTemplateToggle + '\n' +
             getModuleToggles() + '\n' +
             charToggle
         )
@@ -180,14 +181,14 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 
         {#if hasJailbreakPrompt}
             <div class="flex mt-2 items-center w-full">
-                <CheckInput bind:check={settingsStore.state.jailbreakToggle} name={language.jailbreakToggle} reverse />
+                <CheckInput bind:check={appSettings.jailbreakToggle} name={language.jailbreakToggle} reverse />
             </div>
         {/if}
 
         {@render toggles(groupedToggles, true)}
-        {#if chara && (settingsStore.state.supaModelType !== 'none' || settingsStore.state.hanuraiEnable || settingsStore.state.hypaV3)}
+        {#if chara && (appSettings.supaModelType !== 'none' || appSettings.hanuraiEnable || appSettings.hypaV3)}
             <div class="flex mt-2 items-center w-full">
-                <CheckInput bind:check={chara.supaMemory} reverse name={settingsStore.state.hypaV3 ? language.ToggleHypaMemory : settingsStore.state.hanuraiEnable ? language.hanuraiMemory : settingsStore.state.hypaMemory ? language.ToggleHypaMemory : language.ToggleSuperMemory}/>
+                <CheckInput bind:check={chara.supaMemory} reverse name={appSettings.hypaV3 ? language.ToggleHypaMemory : appSettings.hanuraiEnable ? language.hanuraiMemory : appSettings.hypaMemory ? language.ToggleHypaMemory : language.ToggleSuperMemory}/>
             </div>
         {/if}
     </div>
@@ -196,19 +197,19 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 
     {#if hasJailbreakPrompt}
         <div class="flex mt-2 items-center">
-            <CheckInput bind:check={settingsStore.state.jailbreakToggle} name={language.jailbreakToggle}/>
+            <CheckInput bind:check={appSettings.jailbreakToggle} name={language.jailbreakToggle}/>
         </div>
     {/if}
     {@render toggles(groupedToggles)}
-    {#if chara && (settingsStore.state.supaModelType !== 'none' || settingsStore.state.hanuraiEnable || settingsStore.state.hypaV3)}
+    {#if chara && (appSettings.supaModelType !== 'none' || appSettings.hanuraiEnable || appSettings.hypaV3)}
         <div class="flex mt-2 items-center">
-            <CheckInput bind:check={chara.supaMemory} name={settingsStore.state.hypaV3 ? language.ToggleHypaMemory : settingsStore.state.hanuraiEnable ? language.hanuraiMemory : settingsStore.state.hypaMemory ? language.ToggleHypaMemory : language.ToggleSuperMemory}/>
+            <CheckInput bind:check={chara.supaMemory} name={appSettings.hypaV3 ? language.ToggleHypaMemory : appSettings.hanuraiEnable ? language.hanuraiMemory : appSettings.hypaMemory ? language.ToggleHypaMemory : language.ToggleSuperMemory}/>
         </div>
     {/if}
     {#if chara}
         <div class="flex mt-2 items-center w-full">
-            <CheckInput check={characterStore.getCurrentChat()?.useLocallySetGlobalVariables ?? false} name={language.localToggles} onChange={() => {
-                const chat = characterStore.getCurrentChat()
+            <CheckInput check={getCurrentChat()?.useLocallySetGlobalVariables ?? false} name={language.localToggles} onChange={() => {
+                const chat = getCurrentChat()
                 if(chat){
                     chat.useLocallySetGlobalVariables = !chat.useLocallySetGlobalVariables
                 }

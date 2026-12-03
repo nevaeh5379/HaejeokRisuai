@@ -7,7 +7,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import type {
   PresetState,
   SettingsState,
-} from "./stores/domain/stateOwnership";
+} from "./storage/sql/settingsStorage.svelte";
 import type { CbsConditions } from "./parser/parser.svelte";
 import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
 import type { LLMModel } from "./model/modellist";

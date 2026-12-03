@@ -1,26 +1,31 @@
-import { getPresetApplyPolicy } from "../storage/presets/presetService";
 import { repairLegacyModuleIntegration } from "../storage/presets/legacyPresetMigration";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
-import { presetStore } from "../stores/domain/presetStore.svelte";
-import { settingsStore } from "../stores/domain/settingsStore.svelte";
+import {
+  getActivePresetIndex,
+  presetMeta,
+  refreshPresetsFromStorage,
+} from "../storage/sql/presetStorage.svelte";
+import {
+  getBootstrapModuleIntegration,
+  releaseBootstrapSettingsState,
+} from "../storage/sql/settingsStorage.svelte";
 
 /** Load the independent preset domain, then release legacy root mirrors. */
 export async function initPresetDomain(storage: ISqlStorage): Promise<void> {
   try {
-    presetStore.setPolicyProvider(getPresetApplyPolicy);
-    await presetStore.init(storage);
+    await refreshPresetsFromStorage(storage);
     if (
       await repairLegacyModuleIntegration(
         storage,
-        presetStore.activeId,
-        presetStore.activeIndex,
-        settingsStore.getBootstrapState().moduleIntergration,
+        presetMeta.activeId,
+        getActivePresetIndex(),
+        getBootstrapModuleIntegration(),
       )
     ) {
-      await presetStore.retryActive();
+      await refreshPresetsFromStorage(storage);
     }
 
-    settingsStore.releasePresetOwnedState();
+    releaseBootstrapSettingsState();
     performance.mark("active-preset-ready");
   } catch (error) {
     console.error("[PRESET DOMAIN INIT ERROR]:", error);

@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
+    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
     import { language } from "src/lang";
     import Button from "src/lib/UI/GUI/Button.svelte";
     import TextInput from "src/lib/UI/GUI/TextInput.svelte";
@@ -19,16 +19,16 @@
 </script>
 
 {#snippet CustomFlagButton(index:number,name:string,flag:LLMFlags)}
-    {@const flags = settingsStore.state.customModels[index]?.flags ?? []}
+    {@const flags = appSettings.customModels[index]?.flags ?? []}
     <Button className="mt-2" onclick={(e) => {
-        if(!settingsStore.state.customModels[index].flags){
-            settingsStore.state.customModels[index].flags = []
+        if(!appSettings.customModels[index].flags){
+            appSettings.customModels[index].flags = []
         }
-        if(settingsStore.state.customModels[index].flags.includes(flag)){
-            settingsStore.state.customModels[index].flags = settingsStore.state.customModels[index].flags.filter((f: LLMFlags) => f !== flag)
+        if(appSettings.customModels[index].flags.includes(flag)){
+            appSettings.customModels[index].flags = appSettings.customModels[index].flags.filter((f: LLMFlags) => f !== flag)
         }
         else{
-            settingsStore.state.customModels[index].flags.push(flag)
+            appSettings.customModels[index].flags.push(flag)
         }
     }} styled={flags.includes(flag) ? 'primary' : 'outlined'}>
         {name}
@@ -36,7 +36,7 @@
 {/snippet}
 
 {#snippet mainBody()}
-    {#each settingsStore.state.customModels ?? [] as model, index (model.id)}
+    {#each appSettings.customModels ?? [] as model, index (model.id)}
         <div class="flex flex-col mt-2">
             <button class="hover:bg-selected px-6 py-2 text-lg rounded-t-md border-selected border flex justify-between items-center"
                 class:bg-selected={openedModels.has(model.id)}
@@ -55,30 +55,30 @@
                     <Button size="sm" styled="outlined" onclick={(e) => {
                         e.stopPropagation()
                         if(index === 0) return
-                        let models = settingsStore.state.customModels
+                        let models = appSettings.customModels
                         let temp = models[index]
                         models[index] = models[index - 1]
                         models[index - 1] = temp
-                        settingsStore.state.customModels = models
+                        appSettings.customModels = models
                     }}>
                         <ArrowUp />
                     </Button>
                     <Button size="sm" styled="outlined" onclick={(e) => {
                         e.stopPropagation()
-                        if(index === settingsStore.state.customModels.length - 1) return
-                        let models = settingsStore.state.customModels
+                        if(index === appSettings.customModels.length - 1) return
+                        let models = appSettings.customModels
                         let temp = models[index]
                         models[index] = models[index + 1]
                         models[index + 1] = temp
-                        settingsStore.state.customModels = models
+                        appSettings.customModels = models
                     }}>
                         <ArrowDown />
                     </Button>
                     <Button size="sm" styled="outlined" onclick={(e) => {
                         e.stopPropagation()
-                        let models = settingsStore.state.customModels
+                        let models = appSettings.customModels
                         models.splice(index, 1)
-                        settingsStore.state.customModels = models
+                        appSettings.customModels = models
                         openedModels.delete(model.id)
                         openedModels = new Set(openedModels)
                     }}>
@@ -89,14 +89,14 @@
             {#if openedModels.has(model.id)}
             <div class="flex flex-col border border-selected p-2 rounded-b-md overflow-x-auto">
             <span class="text-textcolor mt-4">{language.name}</span>
-            <TextInput size={"sm"} bind:value={settingsStore.state.customModels[index].name}/>
+            <TextInput size={"sm"} bind:value={appSettings.customModels[index].name}/>
             <span class="text-textcolor mt-4">{language.proxyRequestModel}</span>
-            <TextInput size={"sm"} bind:value={settingsStore.state.customModels[index].internalId}/>
+            <TextInput size={"sm"} bind:value={appSettings.customModels[index].internalId}/>
             <span class="text-textcolor mt-4">URL</span>
-            <TextInput size={"sm"} bind:value={settingsStore.state.customModels[index].url}/>
+            <TextInput size={"sm"} bind:value={appSettings.customModels[index].url}/>
             <span class="text-textcolor mt-4">{language.tokenizer}</span>
-            <SelectInput size={"sm"} value={settingsStore.state.customModels[index].tokenizer.toString()} onchange={(e) => {
-                settingsStore.state.customModels[index].tokenizer = parseInt(e.currentTarget.value) as LLMTokenizer
+            <SelectInput size={"sm"} value={appSettings.customModels[index].tokenizer.toString()} onchange={(e) => {
+                appSettings.customModels[index].tokenizer = parseInt(e.currentTarget.value) as LLMTokenizer
             }}>
                 <OptionInput value="0">Unknown</OptionInput>
                 <OptionInput value="1">tiktokenCl100kBase</OptionInput>
@@ -116,8 +116,8 @@
                 <OptionInput value="16">GLM5</OptionInput>
             </SelectInput>
             <span class="text-textcolor">{language.format}</span>
-            <SelectInput size={"sm"} value={settingsStore.state.customModels[index].format.toString()} onchange={(e) => {
-                settingsStore.state.customModels[index].format = parseInt(e.currentTarget.value) as LLMFormat
+            <SelectInput size={"sm"} value={appSettings.customModels[index].format.toString()} onchange={(e) => {
+                appSettings.customModels[index].format = parseInt(e.currentTarget.value) as LLMFormat
             }}>
                 <OptionInput value="0">OpenAICompatible</OptionInput>
                 <OptionInput value="1">OpenAILegacyInstruct</OptionInput>
@@ -136,9 +136,9 @@
                 <OptionInput value="18">OpenAIResponseAPI</OptionInput>
             </SelectInput>
             <span class="text-textcolor">{language.proxyAPIKey}</span>
-            <TextInput size={"sm"} bind:value={settingsStore.state.customModels[index].key}/>
+            <TextInput size={"sm"} bind:value={appSettings.customModels[index].key}/>
             <span class="text-textcolor">{language.additionalParams}</span>
-            <TextAreaInput bind:value={settingsStore.state.customModels[index].params} placeholder={`temperature=0.7
+            <TextAreaInput bind:value={appSettings.customModels[index].params} placeholder={`temperature=0.7
     max_tokens=2000
     reasoning_effort="high"
     header::anthropic-dangerous-direct-browser-access=true
@@ -176,8 +176,8 @@
     {/each}
     <div class="flex flex-col mt-2">
         <button class="hover:bg-selected px-6 py-2 text-lg rounded-md border-selected border flex justify-center items-center cursor-pointer" onclick={() => {
-            settingsStore.state.customModels ??= []
-            settingsStore.state.customModels.push({
+            appSettings.customModels ??= []
+            appSettings.customModels.push({
                 internalId: "",
                 url: "",
                 tokenizer: 0,

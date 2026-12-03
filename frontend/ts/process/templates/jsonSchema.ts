@@ -1,4 +1,4 @@
-import { presetStore } from "src/ts/stores/domain/presetStore.svelte";
+import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
 import { risuChatParser } from "src/ts/parser/parser.svelte";
 import type { ChatExecutionTarget } from "src/ts/chatTarget";
 import type { groupChat } from "@risuai/protocol/domain/database.ts";
@@ -136,9 +136,9 @@ export function getOpenAIJSONSchema(
 ) {
   return {
     name: "format",
-    strict: presetStore.state.strictJsonSchema,
+    strict: activePreset.strictJsonSchema,
     schema: convertInterfaceToSchema(
-      schema ?? presetStore.state.jsonSchema,
+      schema ?? activePreset.jsonSchema,
       context,
     ),
   };
@@ -163,7 +163,7 @@ export function getGeneralJSONSchema(
   }
 
   const d = convertInterfaceToSchema(
-    schema ?? presetStore.state.jsonSchema,
+    schema ?? activePreset.jsonSchema,
     context,
   );
   return process(d);

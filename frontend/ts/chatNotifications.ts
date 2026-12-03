@@ -11,8 +11,8 @@ import {
   findChatTarget,
   openChatTargetInTab,
 } from "./chatTabs.svelte";
-import { characterStore } from "./stores/domain/characterStore.svelte";
-import { settingsStore } from "./stores/domain/settingsStore.svelte";
+import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { refreshAndroidNativeSurfaces } from "./android/androidNativeSurfaces";
 
 export interface ChatResponseNotificationOptions {
@@ -47,7 +47,7 @@ function compactText(value: string, maxLength: number): string {
 
 function findLatestResponse(chatId?: string): string {
   if (!chatId) return "";
-  for (const character of characterStore.characters) {
+  for (const character of charactersState.list) {
     const chat = character.chats?.find((item) => item.id === chatId);
     if (!chat) continue;
     for (let index = (chat.message?.length ?? 0) - 1; index >= 0; index--) {
@@ -75,7 +75,7 @@ export function resetChatNotificationPermissionForTests(): void {
  * when the user is still interacting with the app.
  */
 export async function ensureChatNotificationPermission(): Promise<void> {
-  if (!settingsStore.state.notification || permissionRequestedThisSession) {
+  if (!appSettings.notification || permissionRequestedThisSession) {
     return;
   }
   permissionRequestedThisSession = true;
@@ -104,7 +104,7 @@ export async function notifyChatResponse(
 
   if (chatId) chatTabsStore.markUnread(chatId);
   if (
-    (!settingsStore.state.notification && !settingsStore.state.playMessage) ||
+    (!appSettings.notification && !appSettings.playMessage) ||
     !rememberNotification(options.dedupeKey)
   ) {
     return;
@@ -121,14 +121,14 @@ export async function notifyChatResponse(
   // a duplicate alarm when the user returns to the tab.
   if (await swAlreadyNotifiedChatResponse(generationId)) return;
 
-  if (settingsStore.state.playMessage && typeof Audio !== "undefined") {
+  if (appSettings.playMessage && typeof Audio !== "undefined") {
     try {
       const audio = new Audio(sendSound);
       audio.play().catch(() => {});
     } catch {}
   }
 
-  if (!settingsStore.state.notification) return;
+  if (!appSettings.notification) return;
 
   const characterName =
     options.characterName || target?.characterName || "RisuAI";

@@ -18,8 +18,8 @@ import {
   getRemoteSavePayloadName,
 } from "../storage/backup/remoteSaveCleanup";
 import { getSqlRuntime } from "../storage/sql/sqlRuntime";
-import { characterStore } from "../stores/domain/characterStore.svelte";
-import { settingsStore } from "../stores/domain/settingsStore.svelte";
+import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 
 /**
  * Minimal file operations the startup asset sweep needs. Lets the cleanup
@@ -162,7 +162,7 @@ async function cleanupRemoteSaves(
  * Purges chunks of data that are not needed.
  */
 export async function cleanChunks(): Promise<void> {
-  const db = settingsStore.state;
+  const db = appSettings;
   // SQL startup intentionally keeps character details lazy. A destructive
   // asset sweep cannot prove that images referenced by unhydrated fields
   // (emotionImages/additionalAssets/VITS/etc.) are unused, so never delete
@@ -173,7 +173,7 @@ export async function cleanChunks(): Promise<void> {
 
   const uncleanable = new Set(
     await getUncleanables(db, "basename", {
-      chars: characterStore.characters,
+      chars: charactersState.list,
     }),
   );
 
@@ -183,6 +183,6 @@ export async function cleanChunks(): Promise<void> {
   await sweepUncleanableAssets(fs, "assets", uncleanable);
   await cleanupRemoteSaves(
     fs,
-    new Set(characterStore.characters.map((v) => v.chaId)),
+    new Set(charactersState.list.map((v) => v.chaId)),
   );
 }

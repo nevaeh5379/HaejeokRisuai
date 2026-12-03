@@ -1,5 +1,5 @@
-import { presetStore } from "src/ts/stores/domain/presetStore.svelte";
-import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
+import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { type memoryVector, HypaProcesser, similarity } from "./hypamemory";
 import { isContextModel, getContextProvider } from "./contextualEmbedding";
 import {
@@ -83,7 +83,7 @@ export async function hypaMemoryV3(
   const settings = getCurrentHypaV3Preset().settings;
 
   try {
-    const db = settingsStore.state;
+    const db = appSettings;
     const nodeResult = await tryRunNodeHypaMemory<HypaV3Result>(
       {
         mode: "v3",
@@ -93,7 +93,7 @@ export async function hypaMemoryV3(
         room: { id: room.id, hypaV3Data: room.hypaV3Data },
         character: { id: char.chaId, name: char.name, type: char.type },
         config: {
-          maxResponse: presetStore.state.maxResponse,
+          maxResponse: activePreset.maxResponse,
           hypaModel: db.hypaModel,
           supaMemoryKey: db.supaMemoryKey,
           customEmbedding: {
@@ -162,7 +162,7 @@ async function hypaMemoryV3MainExp(
   tokenizer: ChatTokenizer,
   context: HypaGenerationContext,
 ): Promise<HypaV3Result> {
-  const db = settingsStore.state;
+  const db = appSettings;
   const settings = getCurrentHypaV3Preset().settings;
 
   // Validate settings
@@ -175,7 +175,7 @@ async function hypaMemoryV3MainExp(
   }
 
   // Initial token correction
-  currentTokens -= presetStore.state.maxResponse;
+  currentTokens -= activePreset.maxResponse;
 
   // Load existing hypa data if available
   const data: HypaV3Data = room.hypaV3Data
@@ -927,7 +927,7 @@ async function hypaMemoryV3Main(
   tokenizer: ChatTokenizer,
   context: HypaGenerationContext,
 ): Promise<HypaV3Result> {
-  const db = settingsStore.state;
+  const db = appSettings;
   const settings = getCurrentHypaV3Preset().settings;
 
   // Validate settings
@@ -940,7 +940,7 @@ async function hypaMemoryV3Main(
   }
 
   // Initial token correction
-  currentTokens -= presetStore.state.maxResponse;
+  currentTokens -= activePreset.maxResponse;
 
   // Load existing hypa data if available
   const data: HypaV3Data = room.hypaV3Data
@@ -1663,7 +1663,7 @@ export async function summarize(
   isResummarize: boolean = false,
   context: HypaGenerationContext = {},
 ): Promise<string> {
-  const db = settingsStore.state;
+  const db = appSettings;
   const settings = getCurrentHypaV3Preset().settings;
 
   const strMessages = oaiMessages
@@ -1693,7 +1693,7 @@ export async function summarize(
 
   console.log(
     logPrefix,
-    `Using ax model ${presetStore.state.subModel} for summarization.`,
+    `Using ax model ${activePreset.subModel} for summarization.`,
   );
 
   const response = await requestChatData(
@@ -1729,7 +1729,7 @@ export async function summarize(
 }
 
 export function getCurrentHypaV3Preset(): HypaV3Preset {
-  const db = settingsStore.state;
+  const db = appSettings;
   const preset = db.hypaV3Presets?.[db.hypaV3PresetId];
 
   if (!preset) {

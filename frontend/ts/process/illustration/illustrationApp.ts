@@ -32,10 +32,10 @@ import {
   readIllustrationHistory,
   readIllustrationMessage,
 } from "@risuai/protocol/src/illustrationStorage.ts";
-import { characterStore } from "../../stores/domain/characterStore.svelte";
-import { settingsStore } from "../../stores/domain/settingsStore.svelte";
-import { presetStore } from "../../stores/domain/presetStore.svelte";
-import { messageStore } from "../../stores/domain/messageStore.svelte";
+import { charactersState, getCharacterById } from "src/ts/storage/sql/characterStorage.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
+import { commitChatMessages } from "../../storage/sql/messagePersistence";
 import { getSqlStorage } from "../../storage/sql/sqlStorageFactory";
 import { mutateSqlMessage } from "../../storage/sql/sqlCommitCoordinator";
 import { sqlMessageData } from "../../storage/sql/sqlCommit";
@@ -69,7 +69,7 @@ const serverSubmissions = new IllustrationQueue();
 function resolveTarget(
   target: Pick<IllustrationTarget, "characterId" | "chatId">,
 ) {
-  const char = characterStore.characters.find(
+  const char = charactersState.list.find(
     (c) => c.chaId === target.characterId,
   );
   const chat = char?.chats?.find((c) => c.id === target.chatId);
@@ -86,13 +86,13 @@ function resolveTarget(
  * @throws When the resident chat no longer exists. / 적재된 대상 채팅이 사라진 경우.
  */
 function getSettings(target: IllustrationTarget) {
-  if (!settingsStore.state.useChatIllustrations) {
+  if (!appSettings.useChatIllustrations) {
     throw new Error("Chat illustrations are disabled");
   }
   const resolved = resolveTarget(target);
   if (!resolved) throw new Error("The illustration chat was removed");
   return resolveIllustrationSettings(
-    settingsStore.state.illustration,
+    appSettings.illustration,
     resolved.char.illustration,
   );
 }
@@ -262,7 +262,7 @@ async function tagArguments(
       }
       return total;
     },
-    presetStore.state.maxContext,
+    activePreset.maxContext,
   );
   return { ...arg, formated, staticModel: prepared.aiModel };
 }
@@ -434,7 +434,7 @@ async function submit(
   selectedImageId?: string,
 ) {
   const key = illustrationJobKey(target);
-  if (!settingsStore.state.useChatIllustrations) {
+  if (!appSettings.useChatIllustrations) {
     contexts.delete(key);
     return;
   }
@@ -550,12 +550,12 @@ export async function enqueueAnswerIllustrations(
   target: Omit<IllustrationTarget, "illustrationId">,
   context: IllustrationContext,
 ) {
-  if (!settingsStore.state.useChatIllustrations) return;
+  if (!appSettings.useChatIllustrations) return;
   const answerKey = JSON.stringify(target);
   if (scheduling.has(answerKey)) return;
   scheduling.add(answerKey);
   try {
-    const targetChar = characterStore.getById(target.characterId);
+    const targetChar = getCharacterById(target.characterId);
     if (!targetChar) {
       throw new Error(
         `Illustration character not found: ${target.characterId}`,
@@ -584,7 +584,7 @@ export async function enqueueAnswerIllustrations(
     // if (
     //   targetMessage.role !== "char" ||
     //   !resolveIllustrationSettings(
-    //     settingsStore.state.illustration,
+    //     appSettings.illustration,
     //     targetChar.illustration,
     //   ).enabled
     // )
@@ -592,7 +592,6 @@ export async function enqueueAnswerIllustrations(
     if (!findIllustrationMarkers(targetMessage.data).length) return;
     const answerData = targetMessage.data;
     const branchId = targetChat.activeBranchId;
-    await messageStore.flush();
     const storedChat = await (
       await getSqlStorage()
     ).chat.load(target.chatId, {
@@ -619,8 +618,7 @@ export async function enqueueAnswerIllustrations(
       usesAppIllustrationExecutor() ? "app" : "server",
       appRunId,
     );
-    await messageStore.commitMessages(target.chatId, [targetMessage], [], true);
-    await messageStore.flush();
+    await commitChatMessages(target.chatId, [targetMessage], [], true);
     for (const item of items) {
       const slot = { ...target, illustrationId: item.id };
       contexts.set(illustrationJobKey(slot), context);
@@ -652,7 +650,7 @@ export async function illustrationAction(
   action: IllustrationAction,
   selectedImageId?: string,
 ) {
-  if (!settingsStore.state.useChatIllustrations) return;
+  if (!appSettings.useChatIllustrations) return;
   const key = illustrationJobKey(target);
   if (actions.has(key) || submissions.has(key) || runner.has(target)) return;
   actions.add(key);
@@ -705,8 +703,7 @@ export async function illustrationAction(
       delete item.prompt;
       delete item.negativePrompt;
     }
-    await messageStore.commitMessages(target.chatId, [message], [], true);
-    await messageStore.flush();
+    await commitChatMessages(target.chatId, [message], [], true);
     void submit(target, item, action, selectedImageId);
   } finally {
     actions.delete(key);
@@ -834,6 +831,6 @@ export async function recoverIllustration(target: IllustrationTarget) {
     item.status = "interrupted";
     item.error = "Illustration interrupted. Retry to continue.";
     delete item.errorDetails;
-    await messageStore.commitMessages(target.chatId, [message], [], true);
+    await commitChatMessages(target.chatId, [message], [], true);
   }
 }

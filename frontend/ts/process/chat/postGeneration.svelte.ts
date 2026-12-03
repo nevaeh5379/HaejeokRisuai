@@ -1,7 +1,7 @@
 import { get } from "svelte/store";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
-import { characterStore } from "../../stores/domain/characterStore.svelte";
-import { settingsStore } from "../../stores/domain/settingsStore.svelte";
+import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { CharEmotion } from "../../stores.svelte";
 import { tokenizeNum } from "../../tokenizer";
 import { language } from "../../../lang";
@@ -127,7 +127,7 @@ function buildModelEmotionPrompt(
   result: string,
 ): OpenAIChat[] {
   const instruction =
-    settingsStore.state.emotionPrompt2 ||
+    appSettings.emotionPrompt2 ||
     "From the list below, choose a word that best represents a character's outfit description, action, or emotion in their dialogue. Prioritize selecting words related to outfit first, then action, and lastly emotion. Print out the chosen word.";
   return [
     {
@@ -197,7 +197,7 @@ function buildImageGenerationTranscript(
   selectedChat: number,
 ) {
   const messages =
-    characterStore.characters[selectedChar].chats[selectedChat].message;
+    charactersState.list[selectedChar].chats[selectedChat].message;
   let transcript = "";
   for (let i = messages.length - 1; i >= 0; i--) {
     if (messages[i].role === "char") {
@@ -254,7 +254,7 @@ async function processEmotionEffects(
   }
 
   const state = getState();
-  if (settingsStore.state.emotionProcesser === "embedding") {
+  if (appSettings.emotionProcesser === "embedding") {
     await processEmbeddingEmotion(options.currentChar, state, options.result);
   } else {
     await processModelEmotion(

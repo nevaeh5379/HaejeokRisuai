@@ -5,7 +5,8 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
     import Chat from './Chat.svelte';
     import { getCharImage } from 'src/ts/characters';
     import { createSimpleCharacter, selectedCharID, ReloadChatPointer, ReloadGUIPointer } from 'src/ts/stores.svelte';
-    import { characterStore, settingsStore } from 'src/ts/stores/domain';
+    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
     import { chatFoldedStateMessageIndex } from 'src/ts/globalApi.svelte';
     import { get } from 'svelte/store';
     import { getAbsoluteChatMessageIndex } from 'src/ts/chatLoadPages';
@@ -14,7 +15,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
     
     const getCurrentChatRoomId = () => {
         if (targetCharacterIndex < 0 || targetChatIndex < 0) return null;
-        const char = characterStore.characters[targetCharacterIndex];
+        const char = charactersState.list[targetCharacterIndex];
         if (!char) return null;
         return char.chats?.[targetChatIndex]?.id ?? null;
     };
@@ -32,7 +33,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
         hideButtons = false,
         renderFromBeginning = false,
         targetCharacterIndex = get(selectedCharID),
-        targetChatIndex = characterStore.characters[targetCharacterIndex]?.chatPage ?? 0,
+        targetChatIndex = charactersState.list[targetCharacterIndex]?.chatPage ?? 0,
     }:{
         messages: Message[]
         currentCharacter: character|groupChat
@@ -127,7 +128,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
             loadEnd = 0
         }
         const currentChat = currentCharacter?.chats?.[targetChatIndex]
-        const configuredPerformanceMode = settingsStore.state.streamingDisplayOptimizationMode ?? 'off';
+        const configuredPerformanceMode = appSettings.streamingDisplayOptimizationMode ?? 'off';
         const performanceMode = currentChat?.isStreaming
             ? currentChat.activeStreamingDisplayOptimizationMode ?? configuredPerformanceMode
             : configuredPerformanceMode
@@ -280,10 +281,10 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
         // Only auto-scroll if it's the same chat and new messages were added
         if(!hideButtons && isSameChat && messages.length > previousLength){
             const lastMsg = messages[messages.length - 1];
-            if(lastMsg && lastMsg.role === 'char' && settingsStore.state.autoScrollToNewMessage){
+            if(lastMsg && lastMsg.role === 'char' && appSettings.autoScrollToNewMessage){
                 if(renderFromBeginning){
                     hasNewUnreadMessage = true;
-                } else if(wasAtBottom || settingsStore.state.alwaysScrollToNewMessage){
+                } else if(wasAtBottom || appSettings.alwaysScrollToNewMessage){
                     const element = chatBody.firstElementChild;
                     if(element){
                         setTimeout(() => {

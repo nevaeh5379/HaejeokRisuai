@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { settingsStore } from 'src/ts/stores/domain';
+  import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
   import { getHordeModels } from "src/ts/horde/getModels";
   import Accordion from "./Accordion.svelte";
   import { language } from "src/lang";
@@ -106,9 +106,9 @@
         {/await}
       </Accordion>
 
-      {#if settingsStore.state.customModels?.length > 0}
+      {#if appSettings.customModels?.length > 0}
         <Accordion name={language.customModels}>
-          {#each settingsStore.state.customModels as model}
+          {#each appSettings.customModels as model}
             <button class="hover:bg-selected px-4 py-2 text-base text-left rounded-lg transition-colors cursor-pointer" onclick={() => { changeModel(model.id); }}>{model.name || "Unnamed"}</button>
           {/each}
         </Accordion>

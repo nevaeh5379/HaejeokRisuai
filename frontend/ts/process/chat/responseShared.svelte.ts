@@ -4,7 +4,7 @@ import {
 } from "../../plugins/legacyObjects";
 import type { ChatState as Chat } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
-import { characterStore } from "../../stores/domain/characterStore.svelte";
+import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
 import { pluginV2 } from "../../plugins/plugins.svelte";
 import { risuChatParser } from "../scripts";
 import { runTrigger } from "../triggers";
@@ -65,21 +65,21 @@ export async function applyOutputTrigger(
   selectedChat: number,
 ) {
   const chatTarget = requireChatTargetFromIndexes(selectedChar, selectedChat);
-  characterStore.characters[selectedChar].chats[selectedChat] =
+  charactersState.list[selectedChar].chats[selectedChat] =
     runCurrentChatVariables(
-      characterStore.characters[selectedChar].chats[selectedChat],
+      charactersState.list[selectedChar].chats[selectedChat],
       currentChar,
       chatTarget,
     );
-  let currentChat = characterStore.characters[selectedChar].chats[selectedChat];
+  let currentChat = charactersState.list[selectedChar].chats[selectedChat];
   const triggerResult = await runTrigger(currentChar, "output", {
     chat: currentChat,
     target: chatTarget,
   });
   if (triggerResult?.chat) currentChat = triggerResult.chat;
-  characterStore.characters[selectedChar].chats[selectedChat] = currentChat;
+  charactersState.list[selectedChar].chats[selectedChat] = currentChat;
   return {
-    currentChat: characterStore.characters[selectedChar].chats[selectedChat],
+    currentChat: charactersState.list[selectedChar].chats[selectedChat],
     resendChat: !!triggerResult?.sendAIprompt,
   };
 }

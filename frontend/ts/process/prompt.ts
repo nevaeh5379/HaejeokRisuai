@@ -3,8 +3,12 @@ import { presetTemplate } from "../storage/presets/presetDefaults";
 
 import { alertError, alertNormal } from "../alert";
 import type { OobaChatCompletionRequestParams } from "@risuai/protocol/domain/ooba.ts";
-import { settingsStore } from "../stores/domain/settingsStore.svelte";
-import { presetStore } from "../stores/domain/presetStore.svelte";
+
+import {
+  activePreset,
+  presetMeta,
+  savePresetToStorage,
+} from "../storage/sql/presetStorage.svelte";
 
 import type {
   PromptItem,
@@ -376,7 +380,7 @@ export async function promptConvertion(
   if (type === "STCHAT") {
     preset.aiModel = "openrouter";
     preset.subModel = "openrouter";
-    await presetStore.savePreset(preset, presetStore.summaries.length);
+    await savePresetToStorage(preset, presetMeta.summaries.length);
 
     alertNormal(
       "Preset converted successfully. You can find it in bot setting presets",
@@ -459,7 +463,7 @@ export async function promptConvertion(
 
   preset.name ||= "Converted from JSON";
 
-  await presetStore.savePreset(preset, presetStore.summaries.length);
+  await savePresetToStorage(preset, presetMeta.summaries.length);
 
   alertNormal(
     "Preset converted successfully. You can find it in bot setting presets",

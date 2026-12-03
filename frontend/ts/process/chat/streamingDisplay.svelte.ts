@@ -3,8 +3,8 @@ import type {
   StreamingDisplayOptimizationMode,
 } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
-import { characterStore } from "../../stores/domain/characterStore.svelte";
-import { settingsStore } from "../../stores/domain/settingsStore.svelte";
+import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { trimUntilPunctuation } from "../../util";
 import { processScriptFull } from "../scripts";
 import { recordChatGenerationText } from "./generationStats";
@@ -32,7 +32,7 @@ export async function processStreamingRerollValues(
   const processedValues = [currentProcessedValue];
   for (const value of values.slice(1)) {
     let result = value;
-    if (settingsStore.state.removeIncompleteResponse) {
+    if (appSettings.removeIncompleteResponse) {
       result = trimUntilPunctuation(result);
     }
 
@@ -60,7 +60,7 @@ interface StreamDisplayState {
 }
 
 function targetMessage(options: StreamDisplayOptions) {
-  return characterStore.characters[options.selectedChar].chats[
+  return charactersState.list[options.selectedChar].chats[
     options.selectedChat
   ].message[options.msgIndex];
 }
@@ -87,7 +87,7 @@ async function writeDisplayResult(
     targetMessage(options).data = processed.data;
     state.emoChanged = processed.emoChanged;
   }
-  characterStore.characters[options.selectedChar].reloadKeys += 1;
+  charactersState.list[options.selectedChar].reloadKeys += 1;
 }
 
 interface FlushRuntime {
@@ -169,7 +169,7 @@ function createFlushController(
 
 function normalizeChunk(value: Record<string, string>) {
   let result = value[Object.keys(value)[0]] || "";
-  if (settingsStore.state.removeIncompleteResponse) {
+  if (appSettings.removeIncompleteResponse) {
     result = trimUntilPunctuation(result);
   }
 
@@ -275,10 +275,10 @@ async function finishStreamingDisplay(
 
 function resetStreamingState(options: StreamDisplayOptions) {
   const chat =
-    characterStore.characters[options.selectedChar].chats[options.selectedChat];
+    charactersState.list[options.selectedChar].chats[options.selectedChat];
   chat.isStreaming = false;
   chat.activeStreamingDisplayOptimizationMode = undefined;
-  characterStore.characters[options.selectedChar].reloadKeys += 1;
+  charactersState.list[options.selectedChar].reloadKeys += 1;
   void options.reader.cancel().catch(() => {});
 }
 

@@ -1,6 +1,6 @@
 <script lang="ts">
     import { language } from "src/lang";
-    import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
+    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 
     
 </script>
@@ -19,7 +19,7 @@
             </tr>
         </thead>
         <tbody>
-            {#each settingsStore.state.hotkeys as hotkey}
+            {#each appSettings.hotkeys as hotkey}
                 <tr>
                     <td>{language.hotkeyDesc[hotkey.action]}</td>
                     <td>

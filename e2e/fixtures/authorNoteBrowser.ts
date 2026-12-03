@@ -3,26 +3,19 @@ import {
   hashAuthorNote,
 } from "@risuai/protocol/src/authorNotes.ts";
 import { applyAuthorNotes } from "@risuai/protocol/src/authorNoteSql.ts";
-import { readNote, resolveNote } from "../../src/ts/authorNote";
-import { globalAuthorNoteStore } from "../../src/ts/stores/domain/globalAuthorNoteStore";
+import { readNote, resolveNote } from "../../frontend/ts/authorNote";
+import { setSqlStorageForTesting } from "../../frontend/ts/storage/sql/sqlStorageFactory";
 import type { ChatState as Chat } from "@risuai/protocol/domain/database.ts";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 
 export async function probeAuthorNoteBrowser() {
   let failure: Error = new AuthorNoteError("missing", "deleted");
-  await globalAuthorNoteStore.init({
+  setSqlStorageForTesting({
     authorNote: {
-      get: async () => ({
-        id: "deleted",
-        name: "Deleted",
-        updatedAt: 0,
-      }),
       read: async () => {
         throw failure;
       },
     },
-
-    // Required by ISqlStorage; the metadata cache is keyed by storage revision.
     getRevision: () => 0,
   } as unknown as ISqlStorage);
   const chat = {
@@ -50,7 +43,7 @@ export async function probeAuthorNoteBrowser() {
   } catch (error) {
     sharedErrorClass = error instanceof AuthorNoteError;
   }
-  await globalAuthorNoteStore.dispose();
+  setSqlStorageForTesting(null);
   return {
     missing,
     fallback: resolveNote(missing, "template default"),

@@ -1,6 +1,7 @@
 <script lang="ts">
     import { onMount } from 'svelte';
-    import { characterStore, settingsStore } from 'src/ts/stores/domain';
+    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { charactersState, getSelectedCharacterId } from "src/ts/storage/sql/characterStorage.svelte";
     import { language } from 'src/lang';
     import { getCharImage } from 'src/ts/characterImage';
     import { getPreparedNativeThumbnailSrc, preloadThumbnails, preloadThumbnailsDecoded } from 'src/ts/globalApi.svelte';
@@ -101,12 +102,12 @@
     let eagerRecentSessionThumbnails = $derived(
         shouldEagerLoadRecentSessionThumbnails(
             isCapacitor,
-            settingsStore.state.preloadRecentSessionThumbnails,
+            appSettings.preloadRecentSessionThumbnails,
         ),
     );
 
     function buildLocalSessionSnapshot(): SessionItem[] {
-        const characters = characterStore.characters ?? [];
+        const characters = charactersState.list ?? [];
         const sessions: SessionItem[] = [];
         for (let charIdx = 0; charIdx < characters.length; charIdx++) {
             const char = characters[charIdx];
@@ -159,19 +160,19 @@
         // in-memory interaction timestamps so the delayed touch commit cannot
         // leave the just-opened session outside the bounded SQL result.
         const activeTarget = resolveRecentChatActiveTarget(
-            characterStore.characters ?? [],
-            characterStore.selectedId,
+            charactersState.list ?? [],
+            getSelectedCharacterId(),
         );
         const activeChatId = activeTarget?.chatId;
         try {
             const rows = await storage.chat.listRecent(50, activeChatId);
             if (token !== refreshToken) return;
             const indexById = new Map(
-                (characterStore.characters ?? []).map((character, index) => [character.chaId, index]),
+                (charactersState.list ?? []).map((character, index) => [character.chaId, index]),
             );
             allSessions = rows.flatMap((row) => {
                 const charIndex = indexById.get(row.characterId);
-                const char = charIndex !== undefined ? characterStore.characters[charIndex] : undefined;
+                const char = charIndex !== undefined ? charactersState.list[charIndex] : undefined;
                 const folderName = row.folderId
                     ? char?.chatFolders?.find((folder) => folder.id === row.folderId)?.name
                     : undefined;
@@ -228,7 +229,7 @@
         void $selectedCharID;
         void $ReloadGUIPointer;
         if (!$sideBarStore) return;
-        const delayMs = Math.max(0, Number(settingsStore.state.animationSpeed ?? 0.2) * 1000 + 32);
+        const delayMs = Math.max(0, Number(appSettings.animationSpeed ?? 0.2) * 1000 + 32);
         const timer = window.setTimeout(() => void refreshSessions(), delayMs);
         return () => window.clearTimeout(timer);
     });
@@ -281,16 +282,16 @@
         let index = item.charIndex;
         if (
             index < 0 ||
-            index >= characterStore.characters.length ||
-            characterStore.characters[index]?.chaId !== item.characterId
+            index >= charactersState.list.length ||
+            charactersState.list[index]?.chaId !== item.characterId
         ) {
             // The SQL feed is not bound to character-store indices; re-resolve
             // the character by its stable id before navigating.
-            index = (characterStore.characters ?? []).findIndex(
+            index = (charactersState.list ?? []).findIndex(
                 (character) => character.chaId === item.characterId,
             );
         }
-        if (index < 0 || !characterStore.characters[index]) return;
+        if (index < 0 || !charactersState.list[index]) return;
 
         await changeChar(index, {
             reseter,
@@ -386,7 +387,7 @@
                                 ? () => recentThumbnail(session.characterImage!)
                                 : '/none.webp'}
                             size="40"
-                            rounded={settingsStore.state.roundIcons}
+                            rounded={appSettings.roundIcons}
                             name={session.characterName}
                             chaId={session.characterId}
                             eager={eagerRecentSessionThumbnails}

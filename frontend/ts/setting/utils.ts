@@ -1,6 +1,9 @@
 import type { SettingItem, SettingContext, SettingKey } from "./types";
-import { settingsStore } from "../stores/domain/settingsStore.svelte";
-import { presetStore } from "../stores/domain/presetStore.svelte";
+import { appSettings, setSetting } from "src/ts/storage/sql/settingsStorage.svelte";
+import {
+  activePreset,
+  setActivePresetSetting,
+} from "../storage/sql/presetStorage.svelte";
 import { isPresetStoreSettingKey } from "../storage/sql/sqlDeferredSettings";
 import { language } from "src/lang";
 import { accessibilitySettingsItems } from "./accessibilitySettingsData";
@@ -24,13 +27,13 @@ export const UNINITIALIZED = Symbol("uninitialized");
 
 function getSetting(key: SettingKey) {
   return isPresetStoreSettingKey(key)
-    ? presetStore.state[key]
-    : settingsStore.state[key];
+    ? activePreset[key]
+    : appSettings[key];
 }
 
 function setSetting(key: SettingKey, value: any): void {
-  if (isPresetStoreSettingKey(key)) presetStore.set(key, value);
-  else settingsStore.set(key, value);
+  if (isPresetStoreSettingKey(key)) setActivePresetSetting(key, value);
+  else setSetting(key, value);
 }
 
 export function getLabel(item: SettingItem): string {

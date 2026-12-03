@@ -1,9 +1,9 @@
-import { presetStore } from "src/ts/stores/domain/presetStore.svelte";
+import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
 import { v4 } from "uuid";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import type { ChatModelResponse } from "@risuai/chat-core/types.ts";
 import type { ChatTokenizer } from "../../tokenizer";
-import { settingsStore } from "../../stores/domain/settingsStore.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import {
   registerDurableGenerationContext,
   unregisterDurableGenerationContext,
@@ -18,9 +18,9 @@ export function createLocalChatGenerationRuntime(
   return {
     tokenizeChatsDetailed: (chats) => tokenizer.tokenizeChatsDetailed(chats),
     getGenerationSettings: () => ({
-      maxResponseTokens: presetStore.state.maxResponse,
-      imageResponse: presetStore.state.outputImageModal,
-      rememberToolUsage: settingsStore.state.rememberToolUsage,
+      maxResponseTokens: activePreset.maxResponse,
+      imageResponse: activePreset.outputImageModal,
+      rememberToolUsage: appSettings.rememberToolUsage,
     }),
     createGenerationId: v4,
     getGenerationModel: getGenerationModelString,

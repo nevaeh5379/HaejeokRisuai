@@ -14,9 +14,7 @@
     import Button from 'src/lib/UI/GUI/Button.svelte'
     import { language } from 'src/lang'
     import { alertNormal } from 'src/ts/alert'
-    import { settingsStore } from 'src/ts/stores/domain/settingsStore.svelte'
-
-    interface Props {
+    import { clearPluginCustomStorage, flushPendingSettingWrites, getPluginCustomStorageKeys, hasPluginCustomStorageKey, loadPluginCustomStorageKey, removePluginCustomStorageKey, setPluginCustomStorageKey } from "src/ts/storage/sql/settingsStorage.svelte";interface Props {
         close?: () => void
     }
 
@@ -70,7 +68,7 @@
     }
 
     function refreshKeys() {
-        keys = settingsStore.getPluginCustomStorageKeys().slice().sort((a, b) => a.localeCompare(b))
+        keys = getPluginCustomStorageKeys().slice().sort((a, b) => a.localeCompare(b))
         if (selectedKey && !keys.includes(selectedKey)) {
             selectedKey = ''
             keyDraft = ''
@@ -85,7 +83,7 @@
         busy = true
         error = ''
         try {
-            const value = await settingsStore.loadPluginCustomStorageKey(key)
+            const value = await loadPluginCustomStorageKey(key)
             selectedKey = key
             keyDraft = key
             loadedValue = value
@@ -101,13 +99,13 @@
     async function createKey() {
         const key = newKey.trim()
         if (!key) return
-        if (settingsStore.hasPluginCustomStorageKey(key)) {
+        if (hasPluginCustomStorageKey(key)) {
             error = language.pluginStorageExplorerDuplicateKey
             return
         }
         error = ''
-        settingsStore.setPluginCustomStorageKey(key, {})
-        await settingsStore.flush()
+        setPluginCustomStorageKey(key, {})
+        await flushPendingSettingWrites()
         newKey = ''
         refreshKeys()
         await selectKey(key)
@@ -119,8 +117,8 @@
         error = ''
         try {
             const parsed = JSON.parse(editor)
-            settingsStore.setPluginCustomStorageKey(selectedKey, parsed)
-            await settingsStore.flush()
+            setPluginCustomStorageKey(selectedKey, parsed)
+            await flushPendingSettingWrites()
             loadedValue = parsed
             editor = serialize(parsed)
             dirty = false
@@ -136,7 +134,7 @@
     async function renameKey() {
         const nextKey = keyDraft.trim()
         if (!selectedKey || !nextKey || nextKey === selectedKey) return
-        if (settingsStore.hasPluginCustomStorageKey(nextKey)) {
+        if (hasPluginCustomStorageKey(nextKey)) {
             error = language.pluginStorageExplorerDuplicateKey
             return
         }
@@ -144,9 +142,9 @@
         error = ''
         try {
             const parsed = JSON.parse(editor)
-            settingsStore.setPluginCustomStorageKey(nextKey, parsed)
-            settingsStore.removePluginCustomStorageKey(selectedKey)
-            await settingsStore.flush()
+            setPluginCustomStorageKey(nextKey, parsed)
+            removePluginCustomStorageKey(selectedKey)
+            await flushPendingSettingWrites()
             selectedKey = nextKey
             keyDraft = nextKey
             loadedValue = parsed
@@ -163,16 +161,16 @@
     async function deleteSelected() {
         if (!selectedKey) return
         if (!window.confirm(language.pluginStorageExplorerDeleteConfirm.replace('{key}', selectedKey))) return
-        settingsStore.removePluginCustomStorageKey(selectedKey)
-        await settingsStore.flush()
+        removePluginCustomStorageKey(selectedKey)
+        await flushPendingSettingWrites()
         refreshKeys()
     }
 
     async function clearAll() {
         if (keys.length === 0) return
         if (!window.confirm(language.pluginStorageExplorerClearConfirm)) return
-        settingsStore.clearPluginCustomStorage()
-        await settingsStore.flush()
+        clearPluginCustomStorage()
+        await flushPendingSettingWrites()
         refreshKeys()
     }
 

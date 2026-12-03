@@ -1,6 +1,6 @@
 import { get } from "svelte/store";
 import { selectedCharID } from "./stores.svelte";
-import { characterStore } from "./stores/domain/characterStore.svelte";
+import { charactersState, ensureCharacterDetailsLoaded } from "src/ts/storage/sql/characterStorage.svelte";
 
 export interface ChatTab {
   id: string;
@@ -49,7 +49,7 @@ function createTabId(): string {
 
 export function findChatTarget(chatId: string): ChatTarget | null {
   if (!chatId) return null;
-  for (const character of characterStore.characters) {
+  for (const character of charactersState.list) {
     const chat = character.chats?.find((item) => item.id === chatId);
     if (!chat || !character.chaId) continue;
     return {
@@ -199,7 +199,7 @@ export class ChatTabsStore {
       return tab;
     }
 
-    const character = characterStore.characters[get(selectedCharID)];
+    const character = charactersState.list[get(selectedCharID)];
     const chat = character?.chats?.[character.chatPage ?? 0];
     if (!character?.chaId || !chat?.id) return null;
     const tab = this.createTab(character.chaId, chat.id, groupId);
@@ -608,22 +608,22 @@ export async function navigateToChatTab(tabId: string): Promise<boolean> {
   // Validate the target BEFORE activating the tab. Activating first would
   // leave a stale tab (deleted character/chat) as the active one, which
   // deadlocks the chat screen on its "loading chat data" gate.
-  const characterIndex = characterStore.characters.findIndex(
+  const characterIndex = charactersState.list.findIndex(
     (character) => character.chaId === tab.characterId,
   );
   if (characterIndex < 0) {
     chatTabsStore.pruneCharacter(tab.characterId);
     return false;
   }
-  let character = characterStore.characters[characterIndex];
+  let character = charactersState.list[characterIndex];
   if (character?.detailsLoaded === false && character.chaId) {
     try {
-      await characterStore.ensureCharacterDetails(character.chaId);
+      await ensureCharacterDetailsLoaded(character.chaId);
     } catch (error) {
       console.error("[ChatTabs] Failed to hydrate character details:", error);
       return false;
     }
-    character = characterStore.characters[characterIndex];
+    character = charactersState.list[characterIndex];
   }
   const chatIndex =
     character?.chats?.findIndex((chat) => chat.id === tab.chatId) ?? -1;
@@ -649,7 +649,7 @@ export async function navigateToChatTab(tabId: string): Promise<boolean> {
     // Re-verify after changeChar: realtime sync may have removed the chat
     // while the character was hydrating.
     const freshChatIndex =
-      characterStore.characters[characterIndex]?.chats?.findIndex(
+      charactersState.list[characterIndex]?.chats?.findIndex(
         (chat) => chat.id === tab.chatId,
       ) ?? -1;
     if (freshChatIndex < 0) {
@@ -657,7 +657,7 @@ export async function navigateToChatTab(tabId: string): Promise<boolean> {
 
       return false;
     }
-    if (characterStore.characters[characterIndex].chatPage !== freshChatIndex) {
+    if (charactersState.list[characterIndex].chatPage !== freshChatIndex) {
       const { changeChatTo } = await import("./globalApi.svelte");
       changeChatTo(freshChatIndex);
     }

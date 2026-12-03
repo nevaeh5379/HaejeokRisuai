@@ -42,8 +42,8 @@ import {
   setColdStorageItem,
   type ColdStorageBackupPayload,
 } from "../process/coldstorage.svelte";
-import { settingsStore } from "../stores/domain/settingsStore.svelte";
-import { flushDurableStores } from "../stores/domain/flushDurableStores";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { flushAllPendingSqlWrites } from "../storage/sql/settingsStorage.svelte";
 import { NodeStorage } from "../storage/files/nodeStorage";
 import {
   getSqlBranchStorage,
@@ -141,7 +141,7 @@ const {
 });
 
 function getLocalBackupPerformance(): LocalBackupPerformanceSettings {
-  return normalizeLocalBackupPerformance(settingsStore.state);
+  return normalizeLocalBackupPerformance(appSettings);
 }
 
 interface NativeBackupPlugin {
@@ -513,7 +513,7 @@ async function loadFullSqlBackupSnapshot(
 export async function createBackupDatabaseSnapshot(
   onProgress?: (msg: string) => void,
 ): Promise<Database> {
-  await flushDurableStores();
+  await flushAllPendingSqlWrites();
 
   const db = await loadFullSqlBackupSnapshot(onProgress);
 
@@ -679,7 +679,7 @@ async function writeLocalBackupAssets(
 
   if (
     forageStorage.isAccount &&
-    settingsStore.state.skipSavingAssetsOnWebSync
+    appSettings.skipSavingAssetsOnWebSync
   ) {
     return { missingAssets, assetMap };
   }
@@ -901,7 +901,7 @@ async function saveLocalBackupWithOptions(options: LocalBackupExportOptions) {
 async function saveStreamingLocalBackupWithOptions(
   options: LocalBackupExportOptions,
 ) {
-  await flushDurableStores();
+  await flushAllPendingSqlWrites();
   const storage = await getSqlStorage();
   if (!storage.isEnabled()) {
     const initialized = await storage.init();
@@ -1020,7 +1020,7 @@ export async function SaveLocalBackup(mode: LocalBackupMode = "native") {
     await runExclusiveLocalBackupOperation("save", async () => {
       if (usesRemoteBackupApi(forageStorage.realStorage)) {
         logger.info("save.route {route}", { route: "node" });
-        await flushDurableStores();
+        await flushAllPendingSqlWrites();
         await saveNodeLocalBackupStream(mode);
         return;
       }
@@ -1064,7 +1064,7 @@ export async function SavePartialLocalBackup() {
     await runExclusiveLocalBackupOperation("partial-save", async () => {
       if (usesRemoteBackupApi(forageStorage.realStorage)) {
         logger.info("partial-save.route {route}", { route: "node" });
-        await flushDurableStores();
+        await flushAllPendingSqlWrites();
         await saveNodeLocalBackupStream("partial");
         return;
       }
@@ -1453,7 +1453,7 @@ async function runLocalBackupRestore<T>(
   operation: () => Promise<T>,
 ): Promise<T> {
   return await runExclusiveLocalBackupOperation("restore", async () => {
-    await flushDurableStores();
+    await flushAllPendingSqlWrites();
     return await operation();
   });
 }

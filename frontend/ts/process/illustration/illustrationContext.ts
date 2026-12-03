@@ -13,7 +13,7 @@ import type {
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import { getPersonaPrompt } from "../../util";
 import { risuChatParser } from "../scripts";
-import { settingsStore } from "../../stores/domain/settingsStore.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { safeStructuredClone } from "../../polyfill";
 
 /**
@@ -69,7 +69,7 @@ export async function currentIllustrationContext(
   if (settings.includeLorebook) {
     const scanDepth = Math.max(
       settings.recentMessages,
-      char.loreSettings?.scanDepth ?? settingsStore.state.loreBookDepth,
+      char.loreSettings?.scanDepth ?? appSettings.loreBookDepth,
     );
     const history = await readIllustrationHistory(
       {
@@ -89,7 +89,7 @@ export async function currentIllustrationContext(
       chat: { ...chat, message: [...history, scene] } as Chat,
       moduleIds: chat.modules,
       chatVariables: safeStructuredClone(
-        settingsStore.state.globalChatVariables ?? {},
+        appSettings.globalChatVariables ?? {},
       ),
       readOnly: true,
     });

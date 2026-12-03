@@ -20,7 +20,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
   import { translateHTML } from "src/ts/translator/translator";
   import { alertConfirm } from "src/ts/alert";
   import { selectedCharID } from "src/ts/stores.svelte";
-  import { characterStore } from "src/ts/stores/domain";
+  import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
   import type {
     SummaryItemState,
     ExpandedMessageState,
@@ -141,8 +141,8 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
   }
 
   function isOrphan(): boolean {
-    const char = characterStore.characters[$selectedCharID];
-    const chat = char.chats[characterStore.characters[$selectedCharID].chatPage];
+    const char = charactersState.list[$selectedCharID];
+    const chat = char.chats[charactersState.list[$selectedCharID].chatPage];
 
     for (const chatMemo of summary.chatMemos) {
       if (chatMemo == null) {
@@ -191,8 +191,8 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
   async function getMessageFromChatMemo(
     chatMemo: string | null
   ): Promise<Message | null> {
-    const char = characterStore.characters[$selectedCharID];
-    const chat = char.chats[characterStore.characters[$selectedCharID].chatPage];
+    const char = charactersState.list[$selectedCharID];
+    const chat = char.chats[charactersState.list[$selectedCharID].chatPage];
     const shouldProcess = getCurrentHypaV3Preset().settings.processRegexScript;
 
     let msg = null;

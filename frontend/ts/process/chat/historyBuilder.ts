@@ -1,4 +1,4 @@
-import { presetStore } from "src/ts/stores/domain/presetStore.svelte";
+import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
 import type {
   ChatState as Chat,
   groupChat,
@@ -6,7 +6,7 @@ import type {
 } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import { replaceTargetChat, type ChatExecutionTarget } from "src/ts/chatTarget";
-import { settingsStore } from "../../stores/domain/settingsStore.svelte";
+
 import { ChatTokenizer } from "../../tokenizer";
 import { getUserName } from "../../util";
 import { getModelInfo, LLMFlags } from "../../model/modellist";
@@ -15,7 +15,7 @@ import { v4 } from "uuid";
 import { exampleMessage } from "../exampleMessages";
 import { processScript, processScriptFull, risuChatParser } from "../scripts";
 import { runTrigger } from "../triggers";
-import { characterStore } from "../../stores/domain/characterStore.svelte";
+
 import { getInlayAsset } from "../files/inlays";
 import { runImageEmbedding } from "../transformers";
 import { getModuleAssets } from "../modules";
@@ -82,7 +82,7 @@ async function addFirstMessage(
   const promptSettings = generationOverride(
     generation,
     "promptSettings",
-    presetStore.state.promptSettings,
+    activePreset.promptSettings,
   );
   if (usingPromptTemplate && promptSettings.sendName) {
     chat.content = `${currentChar.name}: ${chat.content}`;
@@ -113,7 +113,7 @@ function extractInlayReferences(content: string, role: Message["role"]) {
 
 async function resolveInlays(content: string, inlays: string[]) {
   const multimodals: MultiModal[] = [];
-  const modelInfo = getModelInfo(presetStore.state.aiModel);
+  const modelInfo = getModelInfo(activePreset.aiModel);
   for (const inlay of inlays) {
     const name = inlay
       .replace("{{inlayed::", "")
@@ -197,28 +197,28 @@ function resolveMessageRole(
   const promptSettings = generationOverride(
     generation,
     "promptSettings",
-    presetStore.state.promptSettings,
+    activePreset.promptSettings,
   );
   const shouldWrapName =
     (nowChatroom.type === "group" &&
       findCharacter(message.saying).chaId !== currentChar.chaId) ||
     (nowChatroom.type === "group" &&
-      presetStore.state.groupOtherBotRole === "assistant") ||
+      activePreset.groupOtherBotRole === "assistant") ||
     (usingPromptTemplate && promptSettings.sendName);
 
   if (!shouldWrapName) return { role, content };
 
   const format =
-    presetStore.state.groupTemplate ||
+    activePreset.groupTemplate ||
     `<{{char}}\'s Message>\n{{slot}}\n</{{char}}\'s Message>`;
   content = risuChatParser(format, {
     chara: findCharacter(message.saying).name,
     chatTarget,
   }).replace("{{slot}}", content);
   role = ["user", "assistant", "system"].includes(
-    presetStore.state.groupOtherBotRole,
+    activePreset.groupOtherBotRole,
   )
-    ? (presetStore.state.groupOtherBotRole as typeof role)
+    ? (activePreset.groupOtherBotRole as typeof role)
     : "assistant";
   return { role, content };
 }
@@ -234,7 +234,7 @@ function extractThoughts(
     generationOverride(
       generation,
       "promptSettings",
-      presetStore.state.promptSettings,
+      activePreset.promptSettings,
     )?.maxThoughtTagDepth ?? -1;
   content = content.replace(
     /<Thoughts>(.+)<\/Thoughts>/gms,
@@ -356,10 +356,10 @@ async function initializeHistory(options: BuildChatHistoryOptions) {
   const promptSettings = generationOverride(
     options.generation,
     "promptSettings",
-    presetStore.state.promptSettings,
+    activePreset.promptSettings,
   );
   if (
-    !presetStore.state.aiModel.startsWith("novelai") &&
+    !activePreset.aiModel.startsWith("novelai") &&
     !promptSettings?.trimStartNewChat
   ) {
     chats.push({

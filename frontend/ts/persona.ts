@@ -6,20 +6,31 @@ import { AppendableBuffer, downloadFile, readImage } from "./globalApi.svelte";
 import { language } from "src/lang";
 import { reencodeImage } from "./process/files/inlays";
 import { PngChunk } from "./pngChunk";
-import { v4 } from "uuid";
-import { personaStore } from "./stores/domain/personaStore.svelte";
+import { getSqlStorage } from "./storage/sql/sqlStorageFactory";
+import { refreshActivePersona } from "./storage/sql/activePersona.svelte";
 
 export async function selectUserImg() {
   const selected = await selectSingleFile(["png"]);
   if (!selected) return;
 
-  await personaStore.ensureLoaded();
-  const persona = personaStore.requireActive(selectUserImg.name);
-  persona.icon = await saveImage(selected.data);
+  const storage = await getSqlStorage();
+  const active = await storage.persona.active.get();
+  if (!active) return;
+  const icon = await saveImage(selected.data);
+  await active.update({ icon });
 }
 
-export function changeUserPersona(id: number) {
-  personaStore.select(id, changeUserPersona.name);
+export async function changeUserPersona(idOrIndex: string | number) {
+  const storage = await getSqlStorage();
+  if (typeof idOrIndex === "string") {
+    await storage.persona.active.set(idOrIndex);
+  } else {
+    const list = await storage.persona.list({ offset: idOrIndex, limit: 1 });
+    if (list[0]) {
+      await storage.persona.active.set(list[0].id);
+    }
+  }
+  await refreshActivePersona(storage);
 }
 
 interface PersonaCard {
@@ -29,8 +40,13 @@ interface PersonaCard {
 }
 
 export async function exportUserPersona() {
-  await personaStore.ensureLoaded();
-  const persona = personaStore.requireActive(exportUserPersona.name);
+  const storage = await getSqlStorage();
+  const active = await storage.persona.active.get();
+  const persona = active ? await active.get() : null;
+  if (!persona) {
+    alertError("No active persona found");
+    return;
+  }
 
   if (!persona.name || !persona.personaPrompt) {
     alertError("username or persona prompt is empty");
@@ -108,13 +124,12 @@ export async function importUserPersona() {
       Buffer.from(decoded, "base64").toString("utf-8"),
     );
     if (data.name && data.personaPrompt) {
-      await personaStore.ensureLoaded();
-      personaStore.add({
-        name: data.name,
+      const storage = await getSqlStorage();
+      const created = await storage.persona.create(data.name);
+      await created.update({
         icon: await saveImage(await reencodeImage(v.data)),
         personaPrompt: data.personaPrompt,
         note: data.note,
-        id: v4(),
       });
       alertNormal(language.successImport);
     } else alertError(language.errors.noData);

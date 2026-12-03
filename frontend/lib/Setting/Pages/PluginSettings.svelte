@@ -1,13 +1,14 @@
 <script lang="ts">
 
-  import { presetStore } from "src/ts/stores/domain/presetStore.svelte";
+  import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
 import { PlusIcon, TrashIcon, LinkIcon, CodeXmlIcon, PowerIcon, PowerOffIcon } from "@lucide/svelte";
     import { language } from "src/lang";
     import { alertConfirm, alertMd, alertSelect } from "src/ts/alert";
     import { TriangleAlert } from '@lucide/svelte';
 
     import { hotReloading } from "src/ts/stores.svelte";
-    import { pluginStore } from "src/ts/stores/domain/pluginStore.svelte";
+    import type { PluginMetadata } from "@risuai/protocol/domain/pluginTypes.ts";
+    import { storageVersion } from "src/ts/storage/sql/storageEvents.svelte";
     import { checkPluginUpdate, createBlankPlugin, importPlugin, loadPlugins, togglePluginEnabled, updatePlugin } from "src/ts/plugins/plugins.svelte";
     import TextInput from "src/lib/UI/GUI/TextInput.svelte";
     import NumberInput from "src/lib/UI/GUI/NumberInput.svelte";
@@ -16,19 +17,20 @@ import { PlusIcon, TrashIcon, LinkIcon, CodeXmlIcon, PowerIcon, PowerOffIcon } f
     import CheckInput from "src/lib/UI/GUI/CheckInput.svelte";
     import TextAreaInput from "src/lib/UI/GUI/TextAreaInput.svelte";
     import { hotReloadPluginFiles } from "src/ts/plugins/apiV3/developMode";
-    import { onMount } from "svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { downloadFile } from "src/ts/files/downloadFile";
 
-    let showParams = $state([])
-    let isLoading = $state(!pluginStore.loaded)
+    let showParams = $state<number[]>([])
+    let plugins = $state<PluginMetadata[]>([])
+    let isLoading = $state(true)
     let loadFailed = $state(false)
 
     async function loadPluginSettings() {
         isLoading = true
         loadFailed = false
         try {
-            await pluginStore.init(await getSqlStorage())
+            const storage = await getSqlStorage()
+            plugins = await storage.plugin.loadAll()
         } catch {
             loadFailed = true
         } finally {
@@ -36,8 +38,14 @@ import { PlusIcon, TrashIcon, LinkIcon, CodeXmlIcon, PowerIcon, PowerOffIcon } f
         }
     }
 
-    onMount(() => {
-        if (isLoading) void loadPluginSettings()
+    async function savePluginArg(plugin: PluginMetadata) {
+        const storage = await getSqlStorage()
+        await storage.plugin.upsert($state.snapshot(plugin))
+    }
+
+    $effect(() => {
+        void storageVersion.plugin
+        void loadPluginSettings()
     })
 </script>
 
@@ -56,10 +64,10 @@ import { PlusIcon, TrashIcon, LinkIcon, CodeXmlIcon, PowerIcon, PowerOffIcon } f
     </div>
 {:else}
 <div class="border-solid border-darkborderc p-2 flex flex-col border-1">
-    {#if !pluginStore.plugins || pluginStore.plugins?.length === 0}
+    {#if !plugins || plugins.length === 0}
         <span class="text-textcolor2">{language.noPlugins}</span>
     {/if}
-    {#each pluginStore.plugins as plugin, i}
+    {#each plugins as plugin, i (plugin.id)}
         {#if i!==0}
         <div
             class="border-darkborderc mt-2 mb-2 w-full border-solid border-b-1 seperator"
@@ -131,7 +139,7 @@ import { PlusIcon, TrashIcon, LinkIcon, CodeXmlIcon, PowerIcon, PowerOffIcon } f
             <button
                 class="textcolor2 hover:gray-200 cursor-pointer"
                 onclick={async (e) => {
-                    await togglePluginEnabled(i)
+                    await togglePluginEnabled(plugin.id)
                     e.preventDefault()
                 }}
             >
@@ -151,10 +159,11 @@ import { PlusIcon, TrashIcon, LinkIcon, CodeXmlIcon, PowerIcon, PowerOffIcon } f
                             (plugin.displayName ?? plugin.name),
                     );
                     if (v) {
-                        if (presetStore.state.currentPluginProvider === plugin.name) {
-                            presetStore.state.currentPluginProvider = "";
+                        if (activePreset.currentPluginProvider === plugin.name) {
+                            activePreset.currentPluginProvider = "";
                         }
-                        await pluginStore.remove(plugin.id);
+                        const storage = await getSqlStorage();
+                        await storage.plugin.delete(plugin.id);
                         await loadPlugins()
                     }
                 }}
@@ -194,8 +203,9 @@ import { PlusIcon, TrashIcon, LinkIcon, CodeXmlIcon, PowerIcon, PowerOffIcon } f
                             <SelectInput
                                 className="mt-2 mb-4"
                                 bind:value={
-                                    pluginStore.plugins[i].realArg[arg] as string
+                                    plugins[i].realArg[arg] as string
                                 }
+                                onchange={() => void savePluginArg(plugins[i])}
                             >
                                 {#each plugin.arguments[arg] as a}
                                     <OptionInput value={a}>a</OptionInput>
@@ -206,17 +216,19 @@ import { PlusIcon, TrashIcon, LinkIcon, CodeXmlIcon, PowerIcon, PowerOffIcon } f
                             {#if plugin?.argMeta?.[arg]?.textarea}
                                 <TextAreaInput
                                     bind:value={
-                                        pluginStore.plugins[i].realArg[arg] as string
+                                        plugins[i].realArg[arg] as string
                                     }
+                                    onInput={() => void savePluginArg(plugins[i])}
                                     placeholder={plugin?.argMeta?.[arg]?.placeholder}
                                 />
                             {:else if plugin?.argMeta?.[arg]?.radio}
                                 {#each plugin?.argMeta?.[arg]?.radio?.split(",") as radioOption}
                                     <CheckInput
-                                        check={pluginStore.plugins[i].realArg[arg] === (radioOption.split('|').at(-1))}
+                                        check={plugins[i].realArg[arg] === (radioOption.split('|').at(-1))}
                                         onChange={(e) => {
                                             if(e){
-                                                pluginStore.plugins[i].realArg[arg] = (radioOption.split('|').at(-1))
+                                                plugins[i].realArg[arg] = (radioOption.split('|').at(-1))
+                                                void savePluginArg(plugins[i])
                                             }
                                         }}
                                         margin={false}
@@ -226,17 +238,19 @@ import { PlusIcon, TrashIcon, LinkIcon, CodeXmlIcon, PowerIcon, PowerOffIcon } f
                             {:else}
                                 <TextInput
                                     bind:value={
-                                        pluginStore.plugins[i].realArg[arg] as string
+                                        plugins[i].realArg[arg] as string
                                     }
+                                    oninput={() => void savePluginArg(plugins[i])}
                                     placeholder={plugin?.argMeta?.[arg]?.placeholder}
                                 />
                             {/if}
                         {:else if plugin.arguments[arg] === "int"}
                             {#if plugin?.argMeta?.[arg]?.checkbox}
                                 <CheckInput
-                                    check={pluginStore.plugins[i].realArg[arg] === '1'}
+                                    check={plugins[i].realArg[arg] === '1'}
                                     onChange={(e) => {
-                                        pluginStore.plugins[i].realArg[arg] = e ? '1' : '0'
+                                        plugins[i].realArg[arg] = e ? '1' : '0'
+                                        void savePluginArg(plugins[i])
                                     }}
                                     margin={false}
                                     name={
@@ -246,10 +260,11 @@ import { PlusIcon, TrashIcon, LinkIcon, CodeXmlIcon, PowerIcon, PowerOffIcon } f
                             {:else if plugin?.argMeta?.[arg]?.radio}
                                 {#each plugin?.argMeta?.[arg]?.radio?.split(",") as radioOption}
                                     <CheckInput
-                                        check={pluginStore.plugins[i].realArg[arg] === parseInt(radioOption.split('|').at(-1))}
+                                        check={plugins[i].realArg[arg] === parseInt(radioOption.split('|').at(-1))}
                                         onChange={(e) => {
                                             if(e){
-                                                pluginStore.plugins[i].realArg[arg] = parseInt(radioOption.split('|').at(-1))
+                                                plugins[i].realArg[arg] = parseInt(radioOption.split('|').at(-1))
+                                                void savePluginArg(plugins[i])
                                             }
                                         }}
                                         margin={false}
@@ -259,8 +274,9 @@ import { PlusIcon, TrashIcon, LinkIcon, CodeXmlIcon, PowerIcon, PowerOffIcon } f
                             {:else}
                                 <NumberInput
                                     bind:value={
-                                        pluginStore.plugins[i].realArg[arg] as number
+                                        plugins[i].realArg[arg] as number
                                     }
+                                    onChange={() => void savePluginArg(plugins[i])}
                                     placeholder={plugin?.argMeta?.[arg]?.placeholder}
                                 />
                             {/if}

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { settingsStore } from 'src/ts/stores/domain';
+  import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
   import { getHordeModels } from "src/ts/horde/getModels";
   import { language } from "src/lang";
   import CheckInput from "../GUI/CheckInput.svelte";
@@ -55,8 +55,8 @@
     let models: LLMModel[] = [...list];
     
     // Append custom models
-    if (settingsStore.state.customModels?.length > 0) {
-      for (const cm of settingsStore.state.customModels) {
+    if (appSettings.customModels?.length > 0) {
+      for (const cm of appSettings.customModels) {
         models.push({
           id: cm.id,
           name: cm.name || "Custom Model",
@@ -270,7 +270,7 @@
                 <option value={group.providerName}>{group.providerName} ({group.models.length})</option>
               {/if}
             {/each}
-            <option value="custom">{language.customModels || "Custom Models"}{settingsStore.state.customModels?.length ? ` (${settingsStore.state.customModels.length})` : ''}</option>
+            <option value="custom">{language.customModels || "Custom Models"}{appSettings.customModels?.length ? ` (${appSettings.customModels.length})` : ''}</option>
             <option value="Horde">Horde</option>
           </select>
           <div class="pointer-events-none absolute right-2 text-textcolor2">

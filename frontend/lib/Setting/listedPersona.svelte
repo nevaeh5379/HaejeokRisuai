@@ -1,17 +1,28 @@
 <script lang="ts">
     import { XIcon } from "@lucide/svelte";
     import { language } from "../../lang";
-    
-    import { personaStore } from 'src/ts/stores/domain/personaStore.svelte';
+    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+    import { storageVersion } from "src/ts/storage/sql/storageEvents.svelte";
+    import { activePersonaState } from "src/ts/storage/sql/activePersona.svelte";
     import { changeUserPersona } from "src/ts/persona";
-
 
     interface Props {
         close?: any;
     }
 
     let { close = () => {} }: Props = $props();
+    let personas = $state<Array<{ id: string; position: number; name: string; note?: string }>>([]);
 
+    $effect(() => {
+        void storageVersion.persona;
+        void getSqlStorage().then(async (storage) => {
+            personas = await storage.persona.list(
+                { offset: 0, limit: 1000 },
+                "name",
+                "note",
+            );
+        });
+    });
 </script>
 
 <div class="absolute w-full h-full z-40 bg-black/50 flex justify-center items-center">
@@ -24,11 +35,11 @@
                 </button>
             </div>
         </div>
-        {#each personaStore.list as persona, i}
-            <button onclick={() => {
-                changeUserPersona(i)
+        {#each personas as persona (persona.id)}
+            <button onclick={async () => {
+                await changeUserPersona(persona.id)
                 close()
-            }} class="flex items-center text-textcolor border-t-1 border-solid border-0 border-darkborderc p-2 cursor-pointer" class:bg-selected={i === personaStore.activeIndex}>
+            }} class="flex items-center text-textcolor border-t-1 border-solid border-0 border-darkborderc p-2 cursor-pointer" class:bg-selected={persona.id === activePersonaState.active?.id}>
                 <span class="overflow-x-auto whitespace-nowrap w-full text-left">
                     <span class="font-medium">{persona.name}</span>
                     {#if persona.note}

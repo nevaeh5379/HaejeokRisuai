@@ -1,4 +1,4 @@
-import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import type { OpenAIChat } from "@risuai/chat-core/types.ts";
 import type {
   ChatState as Chat,
@@ -36,7 +36,7 @@ export async function supaMemory(
   memory?: string;
   lastId?: string;
 }> {
-  const db = settingsStore.state;
+  const db = appSettings;
 
   if (arg.asHyper) {
     const nodeResult = await tryRunNodeHypaMemory<{

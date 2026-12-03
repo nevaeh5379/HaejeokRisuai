@@ -1,7 +1,7 @@
 <script lang="ts">
   import WelcomeBackground from "./WelcomeBackground.svelte";
 
-  import { presetStore } from "src/ts/stores/domain/presetStore.svelte";
+  import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
 import { onMount } from 'svelte';
   import { fade, fly, scale } from 'svelte/transition';
   import {
@@ -35,7 +35,8 @@ import { onMount } from 'svelte';
   import { applyPresetToCurrentState } from '../../ts/storage/presets/presetService';
   import { installStartupData } from 'src/ts/storage/database/databaseLifecycle';
   import { loadInitialData } from 'src/ts/bootstrap/loadInitialData';
-  import { settingsStore, personaStore } from 'src/ts/stores/domain';
+  import { appSettings, setSetting } from "src/ts/storage/sql/settingsStorage.svelte";
+  import { activePersonaState, refreshActivePersona } from 'src/ts/storage/sql/activePersona.svelte';
   import { prebuiltPresets } from 'src/ts/process/templates/templates';
   import { updateTextThemeAndCSS } from 'src/ts/gui/colorscheme';
   import { getSqlRuntime } from 'src/ts/storage/sql/sqlRuntime';
@@ -62,7 +63,7 @@ import { onMount } from 'svelte';
   let showModelBrowser = $state<boolean>(false);
 
   // Reactive Language Tracking
-  let langCodeState = $state(settingsStore.state.language || 'ko');
+  let langCodeState = $state(appSettings.language || 'ko');
   let langTick = $state(0);
   let langMenuOpen = $state(false);
 
@@ -73,13 +74,13 @@ import { onMount } from 'svelte';
   });
 
   // Form State
-  let username = $state(personaStore.activePersona?.name ?? 'User');
+  let username = $state(activePersonaState.active?.name ?? 'User');
   let selectedProvider = $state('claude');
   let modelName = $state('claude-sonnet-4-6');
   let customURL = $state('');
   let apiKey = $state('');
-  let maxContext = $state<number>(presetStore.state.maxContext || 16000);
-  let maxResponse = $state<number>(presetStore.state.maxResponse || 1000);
+  let maxContext = $state<number>(activePreset.maxContext || 16000);
+  let maxResponse = $state<number>(activePreset.maxResponse || 1000);
   let chatLang = $state(0); // 0: English, 1: Auto translate, 2: Direct
 
   // Common context preset tokens for quick chips
@@ -252,7 +253,7 @@ import { onMount } from 'svelte';
   });
 
   async function handleLanguageSelect(langCode: string) {
-    settingsStore.state.language = langCode;
+    appSettings.language = langCode;
     langCodeState = langCode;
     langMenuOpen = false;
     await changeLanguage(langCode);
@@ -263,15 +264,15 @@ import { onMount } from 'svelte';
   onMount(() => {
     const browserLang = navigator.language.split('-')[0];
     const usableLangs = ['de', 'en', 'ko', 'cn', 'vi', 'zh-Hant', 'es'];
-    const targetLang = settingsStore.state.language || (usableLangs.includes(browserLang) ? browserLang : 'ko');
-    settingsStore.state.language = targetLang;
+    const targetLang = appSettings.language || (usableLangs.includes(browserLang) ? browserLang : 'ko');
+    appSettings.language = targetLang;
     langCodeState = targetLang;
     void changeLanguage(targetLang).then(() => {
       langTick++;
     });
 
-    void personaStore.ensureLoaded().then(() => {
-      const activeName = personaStore.activePersona?.name;
+    void refreshActivePersona().then((active) => {
+      const activeName = active?.name;
       if (activeName && username === 'User') username = activeName;
     }).catch(() => {});
 
@@ -351,7 +352,7 @@ import { onMount } from 'svelte';
 
   async function finishAndEnterApp() {
     applyPresetToCurrentState(prebuiltPresets.OAI2);
-    settingsStore.state.textTheme = 'highcontrast';
+    appSettings.textTheme = 'highcontrast';
     updateTextThemeAndCSS();
 
     const trimmedUsername = username.trim();
@@ -361,74 +362,81 @@ import { onMount } from 'svelte';
     const contextTokens = Number(maxContext);
     const responseTokens = Number(maxResponse);
 
-    await personaStore.ensureLoaded();
     if (trimmedUsername) {
-      personaStore.requireActive(finishAndEnterApp.name).name = trimmedUsername;
+      const sql = await getSqlStorage();
+      const active = await sql.persona.active.get();
+      if (active) {
+        await active.update({ name: trimmedUsername });
+      } else {
+        const created = await sql.persona.create(trimmedUsername);
+        await sql.persona.active.set(created.id);
+      }
+      await refreshActivePersona(sql);
     }
 
-    presetStore.state.maxContext = Number.isFinite(contextTokens)
+    activePreset.maxContext = Number.isFinite(contextTokens)
       ? Math.min(2_000_000, Math.max(1_000, contextTokens))
       : 16_000;
-    presetStore.state.maxResponse = Number.isFinite(responseTokens)
+    activePreset.maxResponse = Number.isFinite(responseTokens)
       ? Math.min(8_192, Math.max(100, responseTokens))
       : 1_000;
 
     if (selectedProvider === 'claude') {
       const targetModel = trimmedModel || 'claude-sonnet-4-6';
-      presetStore.state.aiModel = targetModel;
-      presetStore.state.subModel = targetModel;
-      if (trimmedApiKey) settingsStore.state.claudeAPIKey = trimmedApiKey;
-      settingsStore.state.claudeCachingExperimental = true;
+      activePreset.aiModel = targetModel;
+      activePreset.subModel = targetModel;
+      if (trimmedApiKey) appSettings.claudeAPIKey = trimmedApiKey;
+      appSettings.claudeCachingExperimental = true;
     } else if (selectedProvider === 'openai') {
       const apiModel = trimmedModel || 'gpt-4o';
       const targetModel = apiModel === 'gpt-4o' ? 'gpt4o' : apiModel === 'gpt-4o-mini' ? 'gpt4om' : apiModel;
-      presetStore.state.aiModel = targetModel;
-      presetStore.state.subModel = targetModel;
-      if (trimmedApiKey) settingsStore.state.openAIKey = trimmedApiKey;
+      activePreset.aiModel = targetModel;
+      activePreset.subModel = targetModel;
+      if (trimmedApiKey) appSettings.openAIKey = trimmedApiKey;
     } else if (selectedProvider === 'gemini') {
       const targetModel = trimmedModel || 'gemini-2.5-flash';
-      presetStore.state.aiModel = targetModel;
-      presetStore.state.subModel = targetModel;
-      if (trimmedApiKey) settingsStore.state.google.accessToken = trimmedApiKey;
+      activePreset.aiModel = targetModel;
+      activePreset.subModel = targetModel;
+      if (trimmedApiKey) appSettings.google.accessToken = trimmedApiKey;
     } else if (selectedProvider === 'openrouter') {
       const targetModel = trimmedModel || 'anthropic/claude-sonnet-4.6';
-      presetStore.state.aiModel = 'openrouter';
-      presetStore.state.subModel = 'openrouter';
-      presetStore.state.openrouterRequestModel = targetModel;
-      presetStore.state.openrouterSubRequestModel = targetModel;
-      if (trimmedApiKey) settingsStore.state.openrouterKey = trimmedApiKey;
+      activePreset.aiModel = 'openrouter';
+      activePreset.subModel = 'openrouter';
+      activePreset.openrouterRequestModel = targetModel;
+      activePreset.openrouterSubRequestModel = targetModel;
+      if (trimmedApiKey) appSettings.openrouterKey = trimmedApiKey;
     } else if (selectedProvider === 'reverse_proxy') {
-      presetStore.state.aiModel = 'reverse_proxy';
-      presetStore.state.subModel = 'reverse_proxy';
-      if (trimmedUrl) presetStore.state.forceReplaceUrl = trimmedUrl;
+      activePreset.aiModel = 'reverse_proxy';
+      activePreset.subModel = 'reverse_proxy';
+      if (trimmedUrl) activePreset.forceReplaceUrl = trimmedUrl;
       if (trimmedModel) {
-        presetStore.state.customProxyRequestModel = trimmedModel;
-        presetStore.state.customProxySubRequestModel = trimmedModel;
+        activePreset.customProxyRequestModel = trimmedModel;
+        activePreset.customProxySubRequestModel = trimmedModel;
       }
-      if (trimmedApiKey) presetStore.state.proxyKey = trimmedApiKey;
+      if (trimmedApiKey) activePreset.proxyKey = trimmedApiKey;
     } else if (selectedProvider === 'ollama') {
-      presetStore.state.aiModel = 'ollama-hosted';
-      presetStore.state.subModel = 'ollama-hosted';
+      activePreset.aiModel = 'ollama-hosted';
+      activePreset.subModel = 'ollama-hosted';
       if (trimmedModel) {
-        settingsStore.state.ollamaModel = trimmedModel;
-        settingsStore.state.ollamaSubModel = trimmedModel;
+        appSettings.ollamaModel = trimmedModel;
+        appSettings.ollamaSubModel = trimmedModel;
       }
-      if (trimmedUrl) settingsStore.state.ollamaURL = trimmedUrl;
-      settingsStore.state.ollamaModelSource = 'local';
+      if (trimmedUrl) appSettings.ollamaURL = trimmedUrl;
+      appSettings.ollamaModelSource = 'local';
     } else if (selectedProvider === 'horde') {
-      presetStore.state.aiModel = 'horde:::auto';
-      presetStore.state.subModel = 'horde:::auto';
-      if (trimmedApiKey) settingsStore.state.hordeConfig.apiKey = trimmedApiKey;
+      activePreset.aiModel = 'horde:::auto';
+      activePreset.subModel = 'horde:::auto';
+      if (trimmedApiKey) appSettings.hordeConfig.apiKey = trimmedApiKey;
     }
 
     if (chatLang !== 0) {
-      const curLang = settingsStore.state.language;
-      settingsStore.state.translator = curLang === 'zh-Hant' ? 'zh-TW' : (curLang === 'cn' ? 'zh' : curLang);
+      const curLang = appSettings.language;
+      appSettings.translator = curLang === 'zh-Hant' ? 'zh-TW' : (curLang === 'cn' ? 'zh' : curLang);
     }
     if (chatLang === 1) {
-      settingsStore.state.autoTranslate = true;
-      settingsStore.state.translatorType = 'google';
-      settingsStore.state.useAutoTranslateInput = true;
+      appSettings.autoTranslate = true;
+      appSettings.translatorType = 'google';
+      appSettings.useAutoTranslateInput = true;
     }
 
     // Persist the storage profile chosen (or defaulted) during onboarding so
@@ -437,7 +445,7 @@ import { onMount } from 'svelte';
       saveStorageProfile({ version: 1, mode: 'local' });
     }
 
-    await settingsStore.set('didFirstSetup', true);
+    await setSetting('didFirstSetup', true);
   }
 </script>
 
@@ -1141,7 +1149,7 @@ import { onMount } from 'svelte';
               class="hover:text-green-500 text-textcolor transition-colors cursor-pointer shrink-0 p-1 flex items-center justify-center"
               aria-label="Close"
             >
-              <CircleXIcon size={settingsStore.state.settingsCloseButtonSize || 24} />
+              <CircleXIcon size={appSettings.settingsCloseButtonSize || 24} />
             </button>
           </div>
 
@@ -1207,7 +1215,7 @@ import { onMount } from 'svelte';
             class="hover:text-green-500 text-textcolor transition-colors cursor-pointer shrink-0 p-1 flex items-center justify-center"
             aria-label="Close"
           >
-            <CircleXIcon size={settingsStore.state.settingsCloseButtonSize || 24} />
+            <CircleXIcon size={appSettings.settingsCloseButtonSize || 24} />
           </button>
         </div>
 

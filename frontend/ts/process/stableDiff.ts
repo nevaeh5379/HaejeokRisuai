@@ -1,4 +1,4 @@
-import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { get } from "svelte/store";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 
@@ -23,7 +23,7 @@ export async function stableDiff(
   prompt: string,
   chatTarget?: ChatExecutionTarget,
 ) {
-  const db = settingsStore.state;
+  const db = appSettings;
 
   if (db.sdProvider === "") {
     alertError("Stable diffusion is not set in settings.");

@@ -20,8 +20,8 @@ import {
   selectedCharID,
   startupPhase,
 } from "../stores.svelte";
-import { settingsStore } from "../stores/domain/settingsStore.svelte";
-import { presetStore } from "../stores/domain/presetStore.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { presetMeta } from "../storage/sql/presetStorage.svelte";
 import { prepareAndroidCharacterThumbnails } from "./androidThumbnails";
 import { applyStartupAppearance } from "./appAppearance";
 import { cleanChunks } from "./assetCleanup";
@@ -222,7 +222,7 @@ export async function loadData() {
       await installStartupData(startup, storage);
       if (isTauriLinux) {
         await setLinuxWindowDecorationPreference(
-          settingsStore.state.linuxWindowDecoration ?? "ssd",
+          appSettings.linuxWindowDecoration ?? "ssd",
         ).catch((error) => {
           console.warn(
             "[Linux Wayland] Failed to sync the native decoration preference:",
@@ -237,7 +237,7 @@ export async function loadData() {
       // Non-English dictionaries are separate chunks. Resolve the one
       // selected by this database before mounting the application so
       // every component sees the final language on its first render.
-      await changeLanguage(settingsStore.state.language);
+      await changeLanguage(appSettings.language);
       performance.mark("core-ready");
 
       // ── Node server: update SQL config state ──────────────────────
@@ -254,7 +254,7 @@ export async function loadData() {
       await prepareAndroidCharacterThumbnails();
 
       applyStartupAppearance();
-      if (settingsStore.state.botSettingAtStart) botMakerMode.set(true);
+      if (appSettings.botSettingAtStart) botMakerMode.set(true);
 
       // Reset the initial selection before the shell becomes interactive.
       // Doing this later can overwrite a character the user selected while
@@ -273,7 +273,7 @@ export async function loadData() {
 
       // ── Step 6: Service worker (web only) ─────────────────────────
       const serviceWorkerReady = startServiceWorker();
-      if (settingsStore.state.didFirstSetup) {
+      if (appSettings.didFirstSetup) {
         const urlParams = new URLSearchParams(location.search);
         if (urlParams.has("realm") || urlParams.has("charahub")) {
           const { characterURLImport } = await import("../characterCards");
@@ -337,7 +337,7 @@ export async function loadData() {
       }
       await androidDiagnosticCheckpoint("startup:ready");
       revealShell();
-      if (presetStore.activeStatus === "ready") {
+      if (presetMeta.status === "ready") {
         startupPhase.set("chat-ready");
         performance.mark("chat-ready");
       }

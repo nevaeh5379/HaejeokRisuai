@@ -7,7 +7,7 @@
     import { LoadLocalBackup, SaveLocalBackup, SavePartialLocalBackup } from "src/ts/drive/backuplocal";
     import Button from "src/lib/UI/GUI/Button.svelte";
     import NumberInput from "src/lib/UI/GUI/NumberInput.svelte";
-    import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
+    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
     import {
         DEFAULT_LOCAL_BACKUP_PERFORMANCE,
         LOCAL_BACKUP_PERFORMANCE_LIMITS,
@@ -44,10 +44,10 @@
     });
 
     function resetLocalBackupPerformance() {
-        settingsStore.state.localBackupDatabasePageRecords = DEFAULT_LOCAL_BACKUP_PERFORMANCE.databasePageRecords;
-        settingsStore.state.localBackupFragmentRecords = DEFAULT_LOCAL_BACKUP_PERFORMANCE.fragmentRecords;
-        settingsStore.state.localBackupWriterBufferKiB = DEFAULT_LOCAL_BACKUP_PERFORMANCE.writerBufferKiB;
-        settingsStore.state.localBackupProgressUpdateMs = DEFAULT_LOCAL_BACKUP_PERFORMANCE.progressUpdateMs;
+        appSettings.localBackupDatabasePageRecords = DEFAULT_LOCAL_BACKUP_PERFORMANCE.databasePageRecords;
+        appSettings.localBackupFragmentRecords = DEFAULT_LOCAL_BACKUP_PERFORMANCE.fragmentRecords;
+        appSettings.localBackupWriterBufferKiB = DEFAULT_LOCAL_BACKUP_PERFORMANCE.writerBufferKiB;
+        appSettings.localBackupProgressUpdateMs = DEFAULT_LOCAL_BACKUP_PERFORMANCE.progressUpdateMs;
     }
 
     async function runInlayMigration() {
@@ -162,7 +162,7 @@
                 </div>
                 <NumberInput
                     id="local-backup-page-records"
-                    bind:value={settingsStore.state.localBackupDatabasePageRecords}
+                    bind:value={appSettings.localBackupDatabasePageRecords}
                     min={LOCAL_BACKUP_PERFORMANCE_LIMITS.databasePageRecords.min}
                     max={LOCAL_BACKUP_PERFORMANCE_LIMITS.databasePageRecords.max}
                     fullwidth={true}
@@ -176,7 +176,7 @@
                 </div>
                 <NumberInput
                     id="local-backup-fragment-records"
-                    bind:value={settingsStore.state.localBackupFragmentRecords}
+                    bind:value={appSettings.localBackupFragmentRecords}
                     min={LOCAL_BACKUP_PERFORMANCE_LIMITS.fragmentRecords.min}
                     max={LOCAL_BACKUP_PERFORMANCE_LIMITS.fragmentRecords.max}
                     fullwidth={true}
@@ -190,7 +190,7 @@
                 </div>
                 <NumberInput
                     id="local-backup-writer-buffer"
-                    bind:value={settingsStore.state.localBackupWriterBufferKiB}
+                    bind:value={appSettings.localBackupWriterBufferKiB}
                     min={LOCAL_BACKUP_PERFORMANCE_LIMITS.writerBufferKiB.min}
                     max={LOCAL_BACKUP_PERFORMANCE_LIMITS.writerBufferKiB.max}
                     fullwidth={true}
@@ -204,7 +204,7 @@
                 </div>
                 <NumberInput
                     id="local-backup-progress-interval"
-                    bind:value={settingsStore.state.localBackupProgressUpdateMs}
+                    bind:value={appSettings.localBackupProgressUpdateMs}
                     min={LOCAL_BACKUP_PERFORMANCE_LIMITS.progressUpdateMs.min}
                     max={LOCAL_BACKUP_PERFORMANCE_LIMITS.progressUpdateMs.max}
                     fullwidth={true}

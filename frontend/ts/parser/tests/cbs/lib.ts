@@ -1,7 +1,7 @@
-import { presetStore } from "src/ts/stores/domain/presetStore.svelte";
+import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
 import fc from "fast-check";
-import { characterStore } from "src/ts/stores/domain/characterStore.svelte";
-import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
+import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 
 export const cbs = (op: string, ...args: string[]): string =>
   `{{${op}${args.length > 0 ? "::" : ""}${args.join("::")}}}`;
@@ -11,14 +11,14 @@ export const cbs = (op: string, ...args: string[]): string =>
  * as well as each character's all scriptstates and their default values.
  */
 export const resetChatVariables = (): void => {
-  for (const char of characterStore.characters) {
+  for (const char of charactersState.list) {
     for (const chat of char.chats ?? []) chat.scriptstate = {};
 
     char.defaultVariables = "";
   }
 
-  settingsStore.state.globalChatVariables = {};
-  presetStore.state.templateDefaultVariables = "";
+  appSettings.globalChatVariables = {};
+  activePreset.templateDefaultVariables = "";
 };
 
 export const trimVarPrefix = (key: unknown): string => {

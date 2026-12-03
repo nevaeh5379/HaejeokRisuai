@@ -1,7 +1,7 @@
-import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 
 export function updateAnimationSpeed() {
-  const db = settingsStore.state;
+  const db = appSettings;
   document.documentElement.style.setProperty(
     "--risu-animation-speed",
     db.animationSpeed + "s",

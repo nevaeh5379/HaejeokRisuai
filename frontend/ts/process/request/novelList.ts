@@ -1,5 +1,5 @@
-import { presetStore } from "src/ts/stores/domain/presetStore.svelte";
-import { settingsStore } from "src/ts/stores/domain/settingsStore.svelte";
+import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { globalFetch } from "../../globalApi.svelte";
 import { LLMFormat } from "../../model/modellist";
 
@@ -20,7 +20,7 @@ export async function requestNovelList(
   arg: RequestDataArgumentExtended,
 ): Promise<requestDataResponse> {
   const formated = arg.formated;
-  const db = settingsStore.state;
+  const db = appSettings;
   const maxTokens = arg.maxTokens;
   const temperature = arg.temperature;
   const biasString = arg.biasString;
@@ -41,7 +41,7 @@ export async function requestNovelList(
     ),
     maxTokens,
     temperature,
-    sampler: presetStore.state.ainconfig,
+    sampler: activePreset.ainconfig,
     modelId: aiModel,
     biasString,
   });
