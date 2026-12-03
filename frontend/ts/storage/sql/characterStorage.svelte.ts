@@ -24,6 +24,11 @@ import { safeStructuredClone } from "../../polyfill";
 /** Currently selected character index (-1 when none is selected). */
 export const selectedCharID = writable(-1);
 
+let selectedCharacterIndex = $state(-1);
+selectedCharID.subscribe((value) => {
+  selectedCharacterIndex = typeof value === "number" ? value : -1;
+});
+
 /**
  * Reactive list of character summaries (with lazy-loaded details only for
  * active characters). All persistence goes directly through {@link ISqlStorage}.
@@ -108,7 +113,6 @@ const DETAIL_LOAD_KEYS: [keyof CharacterFields, ...(keyof CharacterFields)[]] = 
   "modules",
   "coldstorage",
   "depth_prompt",
-  "group_only_greetings",
   "illustration",
 ];
 
@@ -202,7 +206,7 @@ export function installCharacterSummaries(
  * Returns the currently selected character, if any.
  */
 export function getCurrentCharacter(): (character | groupChat) | undefined {
-  const idx = get(selectedCharID);
+  const idx = selectedCharacterIndex;
   return idx >= 0 ? charactersState.list[idx] : undefined;
 }
 
@@ -216,22 +220,28 @@ export function getCurrentChat(): Chat | undefined {
 }
 
 /**
- * Returns the selected character's `chaId` or `null` if none is selected.
+ * Returns the currently selected character index (`-1` when none is selected).
  */
-export function getSelectedCharacterId(): string | null {
-  return getCurrentCharacter()?.chaId ?? null;
+export function getSelectedCharacterId(): number {
+  return selectedCharacterIndex;
 }
 
 /**
- * Selects a character by its stable `chaId`.
+ * Selects a character by its array index or stable `chaId`.
+ *
+ * @param target - Character index, `chaId`, or `null` to deselect.
  */
-export function selectCharacterById(chaId: string | null): void {
-  if (!chaId) {
-    selectedCharID.set(-1);
-    return;
+export function selectCharacterById(target: number | string | null): void {
+  let nextIdx = -1;
+  if (typeof target === "number") {
+    nextIdx = target;
+  } else if (typeof target === "string" && target.length > 0) {
+    nextIdx = charactersState.list.findIndex((c) => c?.chaId === target);
   }
-  const idx = charactersState.list.findIndex((c) => c?.chaId === chaId);
-  selectedCharID.set(idx);
+  selectedCharacterIndex = nextIdx;
+  if (get(selectedCharID) !== nextIdx) {
+    selectedCharID.set(nextIdx);
+  }
 }
 
 /**
@@ -319,7 +329,20 @@ async function persistCharacterNow(chaId: string): Promise<void> {
       // Character may not exist in SQL yet (newly created locally).
       const created = await sql.character.create(char.name || "New Character");
       if (created.id !== chaId) {
+        const oldId = char.chaId;
         char.chaId = created.id;
+        if (Array.isArray(appSettings.characterOrder)) {
+          appSettings.characterOrder = appSettings.characterOrder.map((entry) => {
+            if (entry === oldId) return created.id;
+            if (entry && typeof entry === "object" && Array.isArray(entry.data)) {
+              return {
+                ...entry,
+                data: entry.data.map((id) => (id === oldId ? created.id : id)),
+              };
+            }
+            return entry;
+          });
+        }
       }
       await sql.character.update(char.chaId, buildCharacterPatch(char));
     }),
@@ -461,13 +484,16 @@ export function addCharacter(char: character | groupChat): number {
  * @param timestamp - Interaction timestamp in milliseconds.
  */
 export function touchCharacterInteraction(
-  chaId: string,
+  chaIdOrIndex: string | number,
   timestamp = Date.now(),
 ): void {
-  const char = getCharacterById(chaId);
-  if (char) {
+  const char =
+    typeof chaIdOrIndex === "number"
+      ? charactersState.list[chaIdOrIndex]
+      : getCharacterById(chaIdOrIndex);
+  if (char?.chaId) {
     char.lastInteraction = timestamp;
-    scheduleCharacterSave(chaId);
+    scheduleCharacterSave(char.chaId);
   }
 }
 
@@ -734,14 +760,19 @@ export function cancelInactiveCharacterDetailRelease(): void {
  * @param getProtectedCharacterIds - Character IDs that must remain hydrated.
  */
 export function releaseInactiveCharacterDetails(
-  getProtectedCharacterIds: () => Iterable<string>,
+  getProtectedIds: () => Iterable<string>,
 ): void {
   const gen = ++inactiveDetailReleaseGen;
   const run = () => {
     if (gen !== inactiveDetailReleaseGen) return;
-    const protectedIds = new Set(getProtectedCharacterIds());
+    const protectedIds = new Set(getProtectedIds());
+    const activeCharId = getCurrentCharacter()?.chaId;
+    if (activeCharId) protectedIds.add(activeCharId);
     for (const char of charactersState.list) {
       if (!char?.chaId || protectedIds.has(char.chaId)) continue;
+      if (char.chats?.some((chat) => chat?.id && protectedIds.has(chat.id))) {
+        continue;
+      }
       if ((char as { detailsLoaded?: boolean }).detailsLoaded !== true) continue;
       char.chats = [];
       (char as { detailsLoaded?: boolean }).detailsLoaded = false;

@@ -3360,6 +3360,7 @@ export function changeChatTo(IdOrIndex: string | number) {
 
   if (typeof IdOrIndex === "string") {
     const currentCharacter = getCurrentCharacter();
+    if (!currentCharacter?.chats) return;
     index = currentCharacter.chats.findIndex((v) => {
       return v.id === IdOrIndex;
     });
