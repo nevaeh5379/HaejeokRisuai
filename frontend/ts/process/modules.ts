@@ -45,7 +45,7 @@ import {
 } from "../interchangeability";
 import { exportCharacterCard, importCharacterProcess } from "../characterCards";
 import {
-  getModuleById,
+  getModuleById as getStoredModuleById,
   installModule,
   moduleState,
 } from "../storage/sql/moduleStorage.svelte";
@@ -389,7 +389,7 @@ export async function importModule() {
 }
 
 function getModuleById(id: string) {
-  const module = getModuleById(id);
+  const module = getStoredModuleById(id);
   if (module) return module;
 
   if (id === "$embedded") {

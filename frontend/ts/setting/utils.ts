@@ -1,5 +1,8 @@
 import type { SettingItem, SettingContext, SettingKey } from "./types";
-import { appSettings, setSetting } from "src/ts/storage/sql/settingsStorage.svelte";
+import {
+  appSettings,
+  setSetting as setAppSetting,
+} from "src/ts/storage/sql/settingsStorage.svelte";
 import {
   activePreset,
   setActivePresetSetting,
@@ -33,7 +36,7 @@ function getSetting(key: SettingKey) {
 
 function setSetting(key: SettingKey, value: any): void {
   if (isPresetStoreSettingKey(key)) setActivePresetSetting(key, value);
-  else setSetting(key, value);
+  else void setAppSetting(key, value);
 }
 
 export function getLabel(item: SettingItem): string {
