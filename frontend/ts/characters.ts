@@ -198,9 +198,14 @@ export function dumpCharImage(charIndex: number) {
   charactersState.list[charIndex] = char;
 }
 
+//TODO add log debug.
 export function changeCharImage(charIndex: number, changeIndex: number) {
   const char = charactersState.list[charIndex] as character;
   if (!char) return;
+
+  if (!char.ccAssets) {
+    throw new Error(`${char.name} (${char.chaId}): no ccAssets.`)
+  }
   const image = char.ccAssets[changeIndex].uri;
   char.ccAssets.splice(changeIndex, 1);
   dumpCharImage(charIndex);
@@ -238,63 +243,66 @@ export function rmCharEmotion(charId: number, emotionId: number) {
   }
 }
 
-type ChatExportCharacter = {
-  char: character | groupChat;
-  index: number;
-};
 
-async function hydrateCharacterForChatExport(
-  characterId: string,
-): Promise<ChatExportCharacter> {
-  let index = charactersState.list.findIndex(
-    (candidate) => candidate?.chaId === characterId,
-  );
-  if (index < 0) {
-    throw new Error("Character changed while preparing the chat export");
-  }
+// This function is commented out as it can be replaced by a snapshot-related function.
+//
+// type ChatExportCharacter = {
+//   char: character | groupChat;
+//   index: number;
+// };
 
-  let char = charactersState.list[index];
-  if (char.coldstorage) {
-    const coldStorageKey = char.coldstorage;
-    const coldData = await getColdStorageItem(coldStorageKey);
-    if (coldData?.character?.chaId !== characterId) {
-      throw new Error(language.errors.coldStorageRestoreFailed);
-    }
-
-    index = charactersState.list.findIndex(
-      (candidate) => candidate?.chaId === characterId,
-    );
-    if (index < 0) {
-      throw new Error("Character changed while preparing the chat export");
-    }
-
-    char = charactersState.list[index];
-    if (char.coldstorage !== coldStorageKey) {
-      throw new Error("Character changed while preparing the chat export");
-    }
-
-    charactersState.list[index] = coldData.character;
-    char = coldData.character;
-  }
-
-  if (char.detailsLoaded === false) {
-    await ensureCharacterDetailsLoaded(characterId);
-    index = charactersState.list.findIndex(
-      (candidate) => candidate?.chaId === characterId,
-    );
-    const hydratedChar =
-      index >= 0 ? charactersState.list[index] : undefined;
-    if (!hydratedChar || hydratedChar.detailsLoaded === false) {
-      throw new Error(
-        `Failed to hydrate character before chat export: ${characterId}`,
-      );
-    }
-
-    char = hydratedChar;
-  }
-
-  return { char, index };
-}
+// async function hydrateCharacterForChatExport(
+//   characterId: string,
+// ): Promise<ChatExportCharacter> {
+//   let index = charactersState.list.findIndex(
+//     (candidate) => candidate?.chaId === characterId,
+//   );
+//   if (index < 0) {
+//     throw new Error("Character changed while preparing the chat export");
+//   }
+//
+//   let char = charactersState.list[index];
+//   if (char.coldstorage) {
+//     const coldStorageKey = char.coldstorage;
+//     const coldData = await getColdStorageItem(coldStorageKey);
+//     if (coldData?.character?.chaId !== characterId) {
+//       throw new Error(language.errors.coldStorageRestoreFailed);
+//     }
+//
+//     index = charactersState.list.findIndex(
+//       (candidate) => candidate?.chaId === characterId,
+//     );
+//     if (index < 0) {
+//       throw new Error("Character changed while preparing the chat export");
+//     }
+//
+//     char = charactersState.list[index];
+//     if (char.coldstorage !== coldStorageKey) {
+//       throw new Error("Character changed while preparing the chat export");
+//     }
+//
+//     charactersState.list[index] = coldData.character;
+//     char = coldData.character;
+//   }
+//
+//   if (char.detailsLoaded === false) {
+//     await ensureCharacterDetailsLoaded(characterId);
+//     index = charactersState.list.findIndex(
+//       (candidate) => candidate?.chaId === characterId,
+//     );
+//     const hydratedChar =
+//       index >= 0 ? charactersState.list[index] : undefined;
+//     if (!hydratedChar || hydratedChar.detailsLoaded === false) {
+//       throw new Error(
+//         `Failed to hydrate character before chat export: ${characterId}`,
+//       );
+//     }
+//
+//     char = hydratedChar;
+//   }
+//
+//   return { char, index };
+// }
 
 function resolveExportChatIndex(
   char: character | groupChat,
@@ -344,16 +352,16 @@ export async function exportChat(page: number) {
     const doTranslate =
       mode === "2" || mode === "3"
         ? (await alertSelect([
-            language.translateContent,
-            language.doNotTranslate,
-          ])) === "0"
+          language.translateContent,
+          language.doNotTranslate,
+        ])) === "0"
         : false;
     const anonymous =
       mode === "2" || mode === "3"
         ? (await alertSelect([
-            language.includePersonaName,
-            language.hidePersonaName,
-          ])) === "1"
+          language.includePersonaName,
+          language.hidePersonaName,
+        ])) === "1"
         : false;
     const selectedID = get(selectedCharID);
     const initialChar = charactersState.list[selectedID];
@@ -498,25 +506,25 @@ export async function exportChat(page: number) {
                             <div class="chat">
                                 <h2>${char.name}</h2>
                                 <div>${await htmlChatParse(
-                                  chat.fmIndex === -1
-                                    ? char.firstMessage
-                                    : char.alternateGreetings?.[
-                                        chat.fmIndex ?? 0
-                                      ],
-                                )}</div>
+        chat.fmIndex === -1
+          ? char.firstMessage
+          : char.alternateGreetings?.[
+          chat.fmIndex ?? 0
+          ],
+      )}</div>
                             </div>
                             ${chatContentHTML}
                         </div>
                         <div class="idat">${JSON.stringify(chat)
-                          .replace(/</g, "&lt;")
-                          .replace(/>/g, "&gt;")}</div>
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")}</div>
                     </body>
             `;
 
       if (
         !(await downloadFile(
           `${char.name}_${date}_chat`.replace(/[<>:"/\\|?*\.\,]/g, "") +
-            ".html",
+          ".html",
           doc,
         ))
       ) {
@@ -918,7 +926,7 @@ export async function exportAllChats() {
     if (
       !(await downloadFile(
         `${char.name}_all_chats_${date}`.replace(/[<>:"/\\|?*.,]/g, "") +
-          ".json",
+        ".json",
         stringl,
       ))
     ) {
@@ -1294,7 +1302,7 @@ export async function addCharacter(
   } = {},
 ) {
   MobileGUIStack.set(100);
-  const reseter = arg.reseter ?? (() => {});
+  const reseter = arg.reseter ?? (() => { });
   const r = await alertAddCharacter();
   if (r === "importFromRealm") {
     selectedCharID.set(-1);
@@ -1331,7 +1339,7 @@ export async function changeChar(
     chatId?: string;
   } = {},
 ) {
-  const reseter = arg.reseter ?? (() => {});
+  const reseter = arg.reseter ?? (() => { });
   // Do not let the previous character's idle eviction/GC work compete with
   // SQL hydration and first paint for the character we are opening now.
   cancelInactiveChatMessageRelease();
@@ -1431,7 +1439,7 @@ export async function duplicateChat(
   const sourceChatId = initialSourceChat.id;
   const expectedMessageTotal =
     initialSourceChat.messagesFullyLoaded === false &&
-    typeof initialSourceChat.messageTotal === "number"
+      typeof initialSourceChat.messageTotal === "number"
       ? initialSourceChat.messageTotal
       : null;
 
