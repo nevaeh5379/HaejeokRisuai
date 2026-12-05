@@ -5,9 +5,9 @@ import {
 } from "../mcplib";
 import { getCharacter } from "./utils";
 import type { MCPToolCallContext } from "../mcp";
-import type { groupChat } from "@risuai/protocol/domain/database.ts";
+import type { groupChat, Message } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
-import { resolveChatTarget } from "../../../chatTarget";
+import { getSqlStorage } from "../../../storage/sql/sqlStorageFactory";
 
 export class ChatHandler extends MCPToolHandler {
   getTools(): MCPTool[] {
@@ -59,6 +59,15 @@ export class ChatHandler extends MCPToolHandler {
     return null;
   }
 
+  /**
+   * Retrieves paginated chat history (newest first) for a character directly from SQL storage.
+   *
+   * @param id - Character ID or name.
+   * @param count - Number of messages to return (clamped to 1..100).
+   * @param offset - Number of newest messages to skip (clamped to >= 0).
+   * @param context - Optional MCP call context containing the active chat target.
+   * @returns Serialized chat history entries as RPC tool call content.
+   */
   async getChatHistory(
     id: string,
     count: number = 20,
@@ -88,32 +97,45 @@ export class ChatHandler extends MCPToolHandler {
     if (count < 1) count = 1;
     if (offset < 0) offset = 0;
 
-    const contextTarget =
-      context?.currentChar?.chaId === char.chaId && context.chatTarget
-        ? resolveChatTarget(context.chatTarget)
-        : null;
-    const chatIndex =
-      contextTarget?.character.chaId === char.chaId
-        ? contextTarget.chatIndex
-        : char.chatPage;
-    const targetChat =
-      contextTarget?.character.chaId === char.chaId
-        ? contextTarget.chat
-        : char.chats[chatIndex];
-    if (!targetChat) {
+    const storage = await getSqlStorage();
+    const chatPage = Math.max(0, char.chatPage ?? 0);
+    let chatId =
+      context?.chatTarget?.characterId === char.chaId
+        ? context.chatTarget.chatId
+        : undefined;
+
+    if (!chatId) {
+      const [chat] = await storage.chat.list(char.chaId, {
+        offset: chatPage,
+        limit: 1,
+      });
+      chatId = chat?.id;
+    }
+
+    if (!chatId) {
       return [
         {
           type: "text",
-          text: `Error: Chat ${chatIndex} not found for character ${char.name}.`,
+          text: `Error: Chat ${chatPage} not found for character ${char.name}.`,
         },
       ];
     }
 
-    // To get "newest first", we must reverse the array.
-    const reversedMessages = [...targetChat.message].reverse();
+    let messages: Message[] = [];
+    if (offset === 0) {
+      const page = await storage.message.page(chatId, undefined, count);
+      messages = page.messages;
+    } else {
+      const meta = await storage.message.page(chatId, undefined, 1);
+      const before = meta.total - offset;
+      if (before > 0) {
+        const page = await storage.message.page(chatId, before, count);
+        messages = page.messages;
+      }
+    }
 
-    // Now that the array is sorted from newest to oldest, we can slice it
-    const history = reversedMessages.slice(offset, offset + count);
+    // storage.message.page returns chronological order; reverse for newest-first output.
+    const history = [...messages].reverse();
 
     const ordered = history.map((entry) => ({
       type: "text",
