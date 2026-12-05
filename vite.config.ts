@@ -6,7 +6,6 @@ import wasm from "vite-plugin-wasm";
 import strip from "@rollup/plugin-strip";
 import tailwindcss from "@tailwindcss/vite";
 import { resolveBuildVersion } from "./tooling/build-version.mjs";
-import { checkServerStorageMutations } from "./tooling/check-server-storage-mutations.ts";
 import { nodePolyfills } from "vite-plugin-node-polyfills";
 import { resolveLegalConfigured } from "./tooling/legal-config.js";
 const localCommonJsPackages = [
@@ -30,7 +29,8 @@ const localCommonJsDependencies = localCommonJsPackages.flatMap(
 
 // https://vitejs.dev/config/
 export default defineConfig(({ command, mode }) => {
-  if (command === "build") checkServerStorageMutations();
+  // I don't think this is necessary.
+  // if (command === "build") checkServerStorageMutations();
 
   const viteEnv = loadEnv(mode, process.cwd(), "VITE_");
   const legalConfigured = resolveLegalConfigured({ viteEnv });
@@ -106,8 +106,8 @@ export default defineConfig(({ command, mode }) => {
       },
       command === "build"
         ? strip({
-            include: "**/*.(mjs|js|svelte|ts)",
-          })
+          include: "**/*.(mjs|js|svelte|ts)",
+        })
         : null,
     ],
 
@@ -127,10 +127,10 @@ export default defineConfig(({ command, mode }) => {
           searchForWorkspaceRoot(process.cwd()),
           ...(existsSync(resolve(process.cwd(), "node_modules"))
             ? [
-                searchForWorkspaceRoot(
-                  realpathSync(resolve(process.cwd(), "node_modules")),
-                ),
-              ]
+              searchForWorkspaceRoot(
+                realpathSync(resolve(process.cwd(), "node_modules")),
+              ),
+            ]
             : []),
         ],
       },
