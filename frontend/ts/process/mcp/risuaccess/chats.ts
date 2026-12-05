@@ -3,10 +3,8 @@ import {
   MCPToolHandler,
   type RPCToolCallContent,
 } from "../mcplib";
-import { getCharacter } from "./utils";
 import type { MCPToolCallContext } from "../mcp";
-import type { groupChat, Message } from "@risuai/protocol/domain/database.ts";
-import type { character } from "@risuai/protocol/domain/legacy/character.ts";
+import type { Message } from "@risuai/protocol/domain/database.ts";
 import { getSqlStorage } from "../../../storage/sql/sqlStorageFactory";
 
 export class ChatHandler extends MCPToolHandler {
@@ -74,8 +72,11 @@ export class ChatHandler extends MCPToolHandler {
     offset: number = 0,
     context?: MCPToolCallContext,
   ): Promise<RPCToolCallContent[]> {
-    const char: character | groupChat = getCharacter(id);
-    if (!char) {
+    const storage = await getSqlStorage();
+    const lookupKey =
+      id || context?.chatTarget?.characterId || context?.currentChar?.chaId || "";
+
+    if (!lookupKey) {
       return [
         {
           type: "text",
@@ -84,29 +85,56 @@ export class ChatHandler extends MCPToolHandler {
       ];
     }
 
-    if (char.type === "group") {
-      return [
-        {
-          type: "text",
-          text: `Error: The id pointed to a group chat, not a character.`,
-        },
-      ];
+    let characterId: string | undefined;
+    let characterName: string | undefined;
+
+    try {
+      const char = await storage.character.read(lookupKey, "name", "type");
+      if ((char.type as string) === "group") {
+        return [
+          {
+            type: "text",
+            text: `Error: The id pointed to a group chat, not a character.`,
+          },
+        ];
+      }
+      characterId = lookupKey;
+      characterName = char.name;
+    } catch {
+      const matches = await storage.character.searchByName(lookupKey, 10);
+      const exactMatch = matches.find((entry) => entry.name === lookupKey);
+      if (!exactMatch) {
+        return [
+          {
+            type: "text",
+            text: `Error: Character with ID ${id} not found.`,
+          },
+        ];
+      }
+      if (exactMatch.kind === "group") {
+        return [
+          {
+            type: "text",
+            text: `Error: The id pointed to a group chat, not a character.`,
+          },
+        ];
+      }
+      characterId = exactMatch.id;
+      characterName = exactMatch.name;
     }
 
     if (count > 100) count = 100;
     if (count < 1) count = 1;
     if (offset < 0) offset = 0;
 
-    const storage = await getSqlStorage();
-    const chatPage = Math.max(0, char.chatPage ?? 0);
     let chatId =
-      context?.chatTarget?.characterId === char.chaId
+      context?.chatTarget?.characterId === characterId
         ? context.chatTarget.chatId
         : undefined;
 
     if (!chatId) {
-      const [chat] = await storage.chat.list(char.chaId, {
-        offset: chatPage,
+      const [chat] = await storage.chat.list(characterId, {
+        offset: 0,
         limit: 1,
       });
       chatId = chat?.id;
@@ -116,7 +144,7 @@ export class ChatHandler extends MCPToolHandler {
       return [
         {
           type: "text",
-          text: `Error: Chat ${chatPage} not found for character ${char.name}.`,
+          text: `Error: No chat found for character ${characterName}.`,
         },
       ];
     }
@@ -139,7 +167,7 @@ export class ChatHandler extends MCPToolHandler {
 
     const ordered = history.map((entry) => ({
       type: "text",
-      text: `${entry.role === "char" ? char.name : "User"}: ${entry.data}`,
+      text: `${entry.role === "char" ? characterName : "User"}: ${entry.data}`,
     }));
 
     return [
