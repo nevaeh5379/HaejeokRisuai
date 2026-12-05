@@ -1,4 +1,5 @@
 # optimization
+
 The optimization standard is to ensure normal operation on older Android phones with approximately 4GB of RAM or less. Careful attention must be paid to loading local backups and saving backups.
 
 Memory should contain no unnecessary data if possible. Only essential data should be kept.
@@ -13,9 +14,9 @@ The following platforms must be considered:
 In particular, lazy loading must be prioritized. This is because lazy loading is a double-edged sword: it is a major cause of bugs, yet it is essential for optimization.
 
 # Guidelines for JavaScript and TypeScript
+
 Existing JavaScript files (such as those with .mjs or .cjs extensions) are targets for refactoring into TypeScript.
 Please write code in TypeScript rather than JavaScript.
-
 
 # Plugin API Compatibility
 
@@ -36,3 +37,10 @@ The current directory structure is entirely flat; this is unintentional and does
 # Comments
 
 When writing function comments, you must follow the TSDoc standard.
+
+# Regarding the Architecture
+
+Please analyze the ISqlStorage structure before starting your work. In most cases, it can be replaced by functions within ISqlStorage.
+
+The detailedLoaded variable no longer exists.
+
