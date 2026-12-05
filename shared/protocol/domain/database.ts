@@ -1,4 +1,4 @@
-import type { ChatFields } from "./chat.ts";
+import type { Chat, ChatFields } from "./chat.ts";
 import type { character } from "./legacy/character.ts";
 import type { PresetSettings } from "./presetSchema.ts";
 import type { PluginMetadata } from "./pluginTypes.ts";
@@ -640,7 +640,7 @@ export interface groupChat {
   image?: string;
   detailsLoaded?: boolean;
   firstMessage: string;
-  chats: ChatState[];
+  chats: Chat[];
   chatFolders: ChatFolder[];
   chatPage: number;
   name: string;
@@ -918,24 +918,24 @@ export interface BtwSession {
 
 /** Materialized application state during migration to stateless Chat handles.
  * This includes fork-specific and UI fields and is not an upstream compatibility contract. */
-export interface ChatState extends Omit<
-  ChatFields,
-  "id" | "characterId" | "position"
-> {
-  id?: string;
-  message: Message[];
-  /** @deprecated Session-level branching, retained for migration only. */
-  branch?: ChatBranchInfo;
-  /** @deprecated Runtime branches live in persistent SQL graph tables. */
-  branchState?: ChatBranchState;
-  messagesLoaded?: boolean;
-  /** Absolute position of the first hydrated message. */
-  messageOffset?: number;
-  messageTotal?: number;
-  messagesFullyLoaded?: boolean;
-  preventMessageCompaction?: boolean;
-  detailsLoaded?: boolean;
-}
+// export interface ChatState extends Omit<
+//   ChatFields,
+//   "id" | "characterId" | "position"
+// > {
+//   id?: string;
+//   message: Message[];
+//   /** @deprecated Session-level branching, retained for migration only. */
+//   branch?: ChatBranchInfo;
+//   /** @deprecated Runtime branches live in persistent SQL graph tables. */
+//   branchState?: ChatBranchState;
+//   messagesLoaded?: boolean;
+//   /** Absolute position of the first hydrated message. */
+//   messageOffset?: number;
+//   messageTotal?: number;
+//   messagesFullyLoaded?: boolean;
+//   preventMessageCompaction?: boolean;
+//   detailsLoaded?: boolean;
+// }
 
 export interface ChatFolder {
   id: string;
