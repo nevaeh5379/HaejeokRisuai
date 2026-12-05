@@ -29,13 +29,7 @@ selectedCharID.subscribe((value) => {
   selectedCharacterIndex = typeof value === "number" ? value : -1;
 });
 
-/**
- * Reactive list of character summaries (with lazy-loaded details only for
- * active characters). All persistence goes directly through {@link ISqlStorage}.
- */
-export const charactersState = $state<{ list: (character | groupChat)[] }>({
-  list: [],
-});
+
 
 const DETAIL_LOAD_KEYS: [keyof CharacterFields, ...(keyof CharacterFields)[]] = [
   "type",
