@@ -17,9 +17,7 @@ import {
   alertConfirm,
   alertError,
   alertNormal,
-  alertSelect,
   alertStore,
-  alertWait,
 } from "./alert";
 import { language } from "../lang";
 import {
@@ -39,7 +37,7 @@ import {
   selectedCharID,
   ReloadGUIPointer,
 } from "./stores.svelte";
-import { cancelInactiveCharacterDetailRelease, charactersState, ensureCharacterDetailsLoaded, getCharacterByIndex, releaseInactiveCharacterDetails, scheduleCharacterOrderSave, scheduleCharacterSave, scheduleChatSave, setCharacterByIndex, syncChatManifestToStorage, touchCharacterInteraction } from "src/ts/storage/sql/characterStorage.svelte";
+import { cancelInactiveCharacterDetailRelease, CHAT_READ_KEYS, charactersState, ensureCharacterDetailsLoaded, getCharacterByIndex, releaseInactiveCharacterDetails, scheduleCharacterOrderSave, scheduleCharacterSave, scheduleChatSave, setCharacterByIndex, syncChatManifestToStorage, touchCharacterInteraction } from "src/ts/storage/sql/characterStorage.svelte";
 import {
   AppendableBuffer,
   changeChatTo,
@@ -50,8 +48,6 @@ import {
   getFileSrc,
 } from "./globalApi.svelte";
 import { updateInlayScreen } from "./process/inlayScreen";
-import { parseMarkdownSafe } from "./parser/parser.svelte";
-import { translateHTML } from "./translator/translator";
 import { importCharacter } from "./characterCards";
 import { PngChunk } from "./pngChunk";
 import { getColdStorageItem, preLoadChat } from "./process/coldstorage.svelte";
@@ -71,12 +67,8 @@ import {
   preloadCharacterImage,
 } from "./characterImage";
 import { getProtectedChatIds } from "./memory/chatWorkingSet";
-import { getSqlBranchStorage } from "./storage/sql/sqlStorageFactory";
-import { buildChatJsonExportPayload } from "./chatExport";
-import {
-  loadPortableBranchGraphForExport,
-  preparePortableChatForBranchRestore,
-} from "@risuai/backup-core/portableBranches";
+import { getSqlBranchStorage, getSqlStorage } from "./storage/sql/sqlStorageFactory";
+import { preparePortableChatForBranchRestore } from "@risuai/backup-core/portableBranches";
 import { restorePortableChatBranchGraph } from "./storage/sql/portableBranchRestore";
 
 export { createBlankChar } from "./characterDefaults";
@@ -240,368 +232,6 @@ export function rmCharEmotion(charId: number, emotionId: number) {
   if (dbChar && dbChar.type !== "group") {
     dbChar.emotionImages.splice(emotionId, 1);
     charactersState.list[charId] = dbChar;
-  }
-}
-
-
-// This function is commented out as it can be replaced by a snapshot-related function.
-//
-// type ChatExportCharacter = {
-//   char: character | groupChat;
-//   index: number;
-// };
-
-// async function hydrateCharacterForChatExport(
-//   characterId: string,
-// ): Promise<ChatExportCharacter> {
-//   let index = charactersState.list.findIndex(
-//     (candidate) => candidate?.chaId === characterId,
-//   );
-//   if (index < 0) {
-//     throw new Error("Character changed while preparing the chat export");
-//   }
-//
-//   let char = charactersState.list[index];
-//   if (char.coldstorage) {
-//     const coldStorageKey = char.coldstorage;
-//     const coldData = await getColdStorageItem(coldStorageKey);
-//     if (coldData?.character?.chaId !== characterId) {
-//       throw new Error(language.errors.coldStorageRestoreFailed);
-//     }
-//
-//     index = charactersState.list.findIndex(
-//       (candidate) => candidate?.chaId === characterId,
-//     );
-//     if (index < 0) {
-//       throw new Error("Character changed while preparing the chat export");
-//     }
-//
-//     char = charactersState.list[index];
-//     if (char.coldstorage !== coldStorageKey) {
-//       throw new Error("Character changed while preparing the chat export");
-//     }
-//
-//     charactersState.list[index] = coldData.character;
-//     char = coldData.character;
-//   }
-//
-//   if (char.detailsLoaded === false) {
-//     await ensureCharacterDetailsLoaded(characterId);
-//     index = charactersState.list.findIndex(
-//       (candidate) => candidate?.chaId === characterId,
-//     );
-//     const hydratedChar =
-//       index >= 0 ? charactersState.list[index] : undefined;
-//     if (!hydratedChar || hydratedChar.detailsLoaded === false) {
-//       throw new Error(
-//         `Failed to hydrate character before chat export: ${characterId}`,
-//       );
-//     }
-//
-//     char = hydratedChar;
-//   }
-//
-//   return { char, index };
-// }
-
-function resolveExportChatIndex(
-  char: character | groupChat,
-  chatId: string | undefined,
-  fallbackIndex: number,
-): number {
-  if (chatId) {
-    return char.chats?.findIndex((candidate) => candidate?.id === chatId) ?? -1;
-  }
-
-  return char.chats?.[fallbackIndex] ? fallbackIndex : -1;
-}
-
-function assertChatReadyForExport(
-  chat: Chat | undefined,
-  expectedMessageTotal: number | null,
-): asserts chat is Chat {
-  if (
-    !chat ||
-    chat.messagesLoaded === false ||
-    chat.messagesFullyLoaded === false ||
-    chat.detailsLoaded === false ||
-    (expectedMessageTotal !== null &&
-      (chat.message?.length ?? 0) < expectedMessageTotal)
-  ) {
-    throw new Error("Could not fully load this chat before exporting it");
-  }
-}
-
-export async function exportChat(page: number) {
-  try {
-    const mode = await alertSelect([
-      "Export as JSON",
-      "Export as TXT",
-      "Export as HTML File",
-      "Export as HTML Embed",
-    ]);
-    let jsonExportMode: "compatible" | "native" = "compatible";
-    if (mode === "0") {
-      const selectedJsonMode = await alertSelect([
-        language.exportChatJsonCompatible,
-        language.exportChatJsonHaejeok,
-      ]);
-      if (selectedJsonMode !== "0" && selectedJsonMode !== "1") return;
-      jsonExportMode = selectedJsonMode === "1" ? "native" : "compatible";
-    }
-    const doTranslate =
-      mode === "2" || mode === "3"
-        ? (await alertSelect([
-          language.translateContent,
-          language.doNotTranslate,
-        ])) === "0"
-        : false;
-    const anonymous =
-      mode === "2" || mode === "3"
-        ? (await alertSelect([
-          language.includePersonaName,
-          language.hidePersonaName,
-        ])) === "1"
-        : false;
-    const selectedID = get(selectedCharID);
-    const initialChar = charactersState.list[selectedID];
-    if (!initialChar?.chaId) return;
-    const characterId = initialChar.chaId;
-    const initialChat = initialChar.chats?.[page];
-    const chatId = initialChat?.id;
-    const expectedMessageTotal =
-      typeof initialChat?.messageTotal === "number"
-        ? initialChat.messageTotal
-        : null;
-
-    let { char, index: characterIndex } =
-      await hydrateCharacterForChatExport(characterId);
-    let chatIndex = resolveExportChatIndex(char, chatId, page);
-    if (chatIndex < 0) {
-      throw new Error("Chat changed while preparing the export");
-    }
-
-    await preLoadChat(characterIndex, chatIndex, { full: true });
-    ({ char, index: characterIndex } =
-      await hydrateCharacterForChatExport(characterId));
-    chatIndex = resolveExportChatIndex(char, chatId, page);
-    const chat = chatIndex >= 0 ? char.chats[chatIndex] : undefined;
-    assertChatReadyForExport(chat, expectedMessageTotal);
-    const date = new Date().toJSON();
-    const htmlChatParse = async (v: string) => {
-      v = parseMarkdownSafe(v);
-
-      if (doTranslate) v = await translateHTML(v, false, "", -1);
-
-      if (anonymous) {
-        //case insensitive match, replace all
-        const excapedName = char.name.replace(
-          /[-\/\\^$*+\?\.()|[\]{}]/g,
-          "\\$&",
-        );
-
-        v = v.replace(new RegExp(`${excapedName}`, "gi"), "×××");
-      }
-
-      return v;
-    };
-
-    if (mode === "0") {
-      let folders = [];
-      if (chat.folderId) {
-        folders = char.chatFolders?.filter((f) => f.id === chat.folderId);
-      }
-
-      let branchGraph;
-      if (jsonExportMode === "native") {
-        if (!chat.id) throw new Error("Chat ID is required for branch export");
-        const branchStorage = await getSqlBranchStorage();
-        branchGraph = await loadPortableBranchGraphForExport(
-          chat.id,
-          (id) => branchStorage.branch.graph(id),
-          (id, branchId) =>
-            branchStorage.branch.messages(id, branchId, { mode: "full" }),
-        );
-      }
-      const payload = buildChatJsonExportPayload(
-        await materializeChatNote(chat),
-        jsonExportMode,
-        folders,
-        branchGraph,
-      );
-      const stringl = JSON.stringify(payload);
-
-      const formatSuffix =
-        jsonExportMode === "native" ? "haejeok" : "compatible";
-      if (
-        !(await downloadFile(
-          `${char.name}_${date}_chat_${formatSuffix}`.replace(
-            /[<>:"/\\|?*\.\,]/g,
-            "",
-          ) + ".json",
-          stringl,
-        ))
-      ) {
-        return;
-      }
-    } else if (mode === "2") {
-      let chatContentHTML = "";
-
-      let i = 0;
-      for (const v of chat.message) {
-        alertWait(`Translating... ${i++}/${chat.message.length}`);
-        const name = v.saying
-          ? findCharacterbyId(v.saying).name
-          : v.role === "char"
-            ? char.name
-            : anonymous
-              ? "×××"
-              : getUserName();
-        chatContentHTML += `<div class="chat">
-                    <h2>${name}</h2>
-                    <div>${await htmlChatParse(v.data)}</div>
-                </div>`;
-      }
-
-      const doc = `
-                <!DOCTYPE html>
-                <html>
-                    <head>
-                        <title>${char.name} Chat</title>
-                        <style>
-                            body{
-                                font-family: Arial, sans-serif;
-                                display: flex;
-                                justify-content: center;
-                            }
-                            .container{
-                                max-width: 800px;
-                                padding: 1rem;
-                                border-radius: 10px;
-                                display: flex;
-                                flex-direction: column;
-                                gap: 1rem;
-                            }
-                            .chat{
-                                background: #f0f0f0;
-                                padding: 1rem;
-                                border-radius: 10px;
-                                display: flex;
-                                flex-direction: column;
-                            }
-                            .idat{
-                                display: none;
-                            }
-                            h2{
-                                margin: 0;
-                            }
-                            .chat div{
-                                margin-top: 0.5rem;
-                                break-word: break-all;
-                            }
-                        </style>
-                    </head>
-                    <body>
-                        <div class="container">
-                            <div class="chat">
-                                <h2>${char.name}</h2>
-                                <div>${await htmlChatParse(
-        chat.fmIndex === -1
-          ? char.firstMessage
-          : char.alternateGreetings?.[
-          chat.fmIndex ?? 0
-          ],
-      )}</div>
-                            </div>
-                            ${chatContentHTML}
-                        </div>
-                        <div class="idat">${JSON.stringify(chat)
-          .replace(/</g, "&lt;")
-          .replace(/>/g, "&gt;")}</div>
-                    </body>
-            `;
-
-      if (
-        !(await downloadFile(
-          `${char.name}_${date}_chat`.replace(/[<>:"/\\|?*\.\,]/g, "") +
-          ".html",
-          doc,
-        ))
-      ) {
-        return;
-      }
-    } else if (mode === "3") {
-      //create a html table
-      let chatContentHTML = "";
-
-      let i = 0;
-      for (const v of chat.message) {
-        alertWait(`Translating... ${i++}/${chat.message.length}`);
-        const name = v.saying
-          ? findCharacterbyId(v.saying).name
-          : v.role === "char"
-            ? char.name
-            : anonymous
-              ? "×××"
-              : getUserName();
-        chatContentHTML += `<tr>
-                    <td>${name}</td>
-                    <td>${await htmlChatParse(v.data)}</td>
-                </tr>`;
-      }
-
-      const template = `
-                <table>
-                    <tr>
-                        <th>Character</th>
-                        <th>Message</th>
-                    </tr>
-                    <tr>
-                        <td>${char.name}</td>
-                        <td>${await htmlChatParse(char.firstMessage)}</td>
-                    </tr>
-                    ${chatContentHTML}
-                </table>
-                <p>Chat from Risuai</p>
-            `;
-
-      //copy to clipboard
-
-      const item = new ClipboardItem({
-        "text/html": new Blob([template], { type: "text/html" }),
-        "text/plain": new Blob([template], { type: "text/plain" }),
-      });
-      await navigator.clipboard.write([item]);
-
-      alertNormal(language.clipboardSuccess);
-      return;
-    } else {
-      let stringl = chat.message
-        .map((v) => {
-          if (v.saying) {
-            return `--${findCharacterbyId(v.saying).name}\n${v.data}`;
-          } else {
-            return `--${v.role === "char" ? char.name : getUserName()}\n${v.data}`;
-          }
-        })
-        .join("\n\n");
-
-      if (char.type !== "group") {
-        stringl = `--${char.name}\n${char.firstMessage}\n\n` + stringl;
-      }
-
-      if (
-        !(await downloadFile(
-          `${char.name}_${date}_chat`.replace(/[<>:"/\\|?*\.\,]/g, "") + ".txt",
-          stringl,
-        ))
-      ) {
-        return;
-      }
-    }
-    alertNormal(language.successExport);
-  } catch (error) {
-    alertError(error);
   }
 }
 
@@ -858,70 +488,47 @@ export async function importChat() {
   }
 }
 
+/**
+ * Exports every chat of the selected character as a `risuAllChats` v2 JSON
+ * file. Chat records are read straight from SQL storage, so no reactive-state
+ * hydration pass is required beforehand.
+ */
 export async function exportAllChats() {
   try {
     const selectedID = get(selectedCharID);
-    const initialChar = charactersState.list[selectedID];
-    if (!initialChar?.chaId) return;
-    const characterId = initialChar.chaId;
-    let { char } = await hydrateCharacterForChatExport(characterId);
-    const chatTargets = (char.chats ?? []).map((chat, index) => ({
-      id: chat?.id,
-      fallbackIndex: index,
-      expectedMessageTotal:
-        typeof chat?.messageTotal === "number" ? chat.messageTotal : null,
-    }));
+    const char = charactersState.list[selectedID];
+    if (!char?.chaId) return;
 
-    for (const target of chatTargets) {
-      const resolved = await hydrateCharacterForChatExport(characterId);
-      const chatIndex = resolveExportChatIndex(
-        resolved.char,
-        target.id,
-        target.fallbackIndex,
-      );
-      if (chatIndex < 0) {
-        throw new Error("Chats changed while preparing the export");
-      }
-
-      await preLoadChat(resolved.index, chatIndex, { full: true });
-
-      const loaded = await hydrateCharacterForChatExport(characterId);
-      const loadedChatIndex = resolveExportChatIndex(
-        loaded.char,
-        target.id,
-        target.fallbackIndex,
-      );
-      const loadedChat =
-        loadedChatIndex >= 0 ? loaded.char.chats[loadedChatIndex] : undefined;
-      assertChatReadyForExport(loadedChat, target.expectedMessageTotal);
+    const sql = await getSqlStorage();
+    const refs: Array<{ id: string; position: number }> = [];
+    const pageSize = 500;
+    for (;;) {
+      const batch = await sql.chat.list(char.chaId, {
+        offset: refs.length,
+        limit: pageSize,
+      });
+      refs.push(...batch);
+      if (batch.length < pageSize) break;
     }
 
-    ({ char } = await hydrateCharacterForChatExport(characterId));
-    if (char.chats.length !== chatTargets.length) {
-      throw new Error("Chats changed while preparing the export");
+    const allChats: Chat[] = [];
+    for (const ref of refs) {
+      const fields = await sql.chat.read(ref.id, ...CHAT_READ_KEYS);
+      const messages = await sql.message.list(ref.id, { mode: "full" });
+      allChats.push(
+        await materializeChatNote({
+          ...fields,
+          message: messages,
+        } as unknown as Chat),
+      );
     }
 
-    for (const target of chatTargets) {
-      const finalChatIndex = resolveExportChatIndex(
-        char,
-        target.id,
-        target.fallbackIndex,
-      );
-      const finalChat =
-        finalChatIndex >= 0 ? char.chats[finalChatIndex] : undefined;
-      assertChatReadyForExport(finalChat, target.expectedMessageTotal);
-    }
     const date = new Date().toISOString().replace(/[:.]/g, "-");
-    const allChats = [];
-    for (const chat of char.chats) {
-      allChats.push(await materializeChatNote(chat));
-    }
-    const allFolders = char.chatFolders;
     const stringl = JSON.stringify({
       type: "risuAllChats",
       ver: 2,
       data: allChats,
-      folders: allFolders,
+      folders: char.chatFolders,
     });
     if (
       !(await downloadFile(
@@ -930,11 +537,11 @@ export async function exportAllChats() {
         stringl,
       ))
     ) {
-      return;
+      throw new Error("Chat export could not be written to disk");
     }
     alertNormal(language.successExport);
   } catch (error) {
-    alertError(error);
+    alertError(error instanceof Error ? error : String(error));
   }
 }
 

@@ -136,8 +136,10 @@ import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
     async function handleExportChat() {
         chatQuickMenuOpen = false;
         if (!currentChar) return;
-        const { exportChat } = await import('src/ts/characters');
-        await exportChat(currentChar.chatPage ?? 0);
+        const chatId = currentChar.chats?.[currentChar.chatPage ?? 0]?.id;
+        if (!chatId) return;
+        const { exportChatInteractive } = await import('src/ts/haejeok/utils/chat/export');
+        await exportChatInteractive(chatId);
     }
 
     async function handleImportRealmByUrl() {

@@ -6,7 +6,7 @@
     import { persistNewChatMessages } from 'src/ts/storage/sql/messagePersistence';
     import { ReloadGUIPointer, selectedCharID } from "../../ts/stores.svelte";
     import { DownloadIcon, SquarePenIcon, HardDriveUploadIcon, PlusIcon, TrashIcon, XIcon } from "@lucide/svelte";
-    import { exportChat, importChat } from "../../ts/characters";
+    import { importChat } from "../../ts/characters";
     import { findCharacterbyId } from "../../ts/util";
     import TextInput from "../UI/GUI/TextInput.svelte";
     import { changeChatTo } from "src/ts/globalApi.svelte";
@@ -42,7 +42,9 @@
                 <div class="grow flex justify-end">
                     <div class="text-textcolor2 hover:text-green-500 mr-2 cursor-pointer" role="button" tabindex="0" onclick={async (e) => {
                         e.stopPropagation()
-                        exportChat(i)
+                        if (!chat.id) return
+                        const { exportChatInteractive } = await import("src/ts/haejeok/utils/chat/export")
+                        await exportChatInteractive(chat.id)
                     }} onkeydown={() => {
 
                     }}>

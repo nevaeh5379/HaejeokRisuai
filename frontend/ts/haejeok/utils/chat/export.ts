@@ -1,0 +1,543 @@
+import { materializeChatNote } from "src/ts/authorNote";
+import { alert } from "src/ts/alert";
+import { downloadFile } from "src/ts/globalApi.svelte";
+import { language } from "src/lang";
+import { parseMarkdownSafe } from "src/ts/parser/parser.svelte";
+import { findCharacterbyId, getUserName } from "src/ts/util";
+import {
+  CHAT_READ_KEYS,
+  getCharacterById,
+} from "src/ts/storage/sql/characterStorage.svelte";
+import {
+  getSqlBranchStorage,
+  getSqlStorage,
+} from "src/ts/storage/sql/sqlStorageFactory";
+import { translateHTML } from "src/ts/translator/translator";
+import { loadPortableBranchGraphForExport } from "@risuai/backup-core/portableBranches";
+import type {
+  ChatFolder,
+  ChatState,
+  Message,
+} from "@risuai/protocol/domain/database.ts";
+import type { SqlChatBranchGraphData } from "@risuai/storage-core/sqlStorage";
+
+/** Export payload formats offered by the interactive flow. */
+export type ChatExportFormat =
+  /** Compatibility JSON (risuChat v2), current timeline only. */
+  | "json-compatible"
+  /** HaejeokRisuAI JSON (haejeokChat v1) including the branch graph. */
+  | "json-haejeok"
+  /** Plain text dump. */
+  | "txt"
+  /** Standalone HTML document. */
+  | "html"
+  /** HTML table copied to the clipboard. */
+  | "html-embed";
+
+/** Optional knobs for {@link exportChat}. */
+export interface ChatExportOptions {
+  /** Translate message content while rendering HTML formats. */
+  translate?: boolean;
+  /** Replace the character name with a placeholder while rendering HTML formats. */
+  anonymous?: boolean;
+  /** Reports per-message progress for render passes that may run long. */
+  onProgress?: (done: number, total: number) => void;
+}
+
+/** JSON wire format for the single-chat export. */
+type ChatJsonExportMode = "compatible" | "native";
+
+/** Character fields needed to render an export. */
+interface ExportCharacterFields {
+  type?: string;
+  name: string;
+  firstMessage: string;
+  alternateGreetings?: string[];
+}
+
+/** All records an export needs, loaded from SQL storage. */
+interface ExportChatSource {
+  chat: ChatState;
+  characterId: string;
+  character: ExportCharacterFields;
+  folders: ChatFolder[];
+}
+
+/**
+ * Assembles an export-ready chat record from persisted SQL rows.
+ *
+ * The persisted row set covers every data field of {@link ChatState}; the
+ * runtime-only hydration fields (messageTotal, messagesLoaded, ...) are
+ * intentionally absent from exports.
+ *
+ * @param fields - Persisted chat row fields keyed by column name.
+ * @param messages - Full message list for the chat.
+ * @returns A chat record shaped for export payloads.
+ */
+function assembleExportChat<T extends object>(
+  fields: T,
+  messages: Message[],
+): ChatState {
+  return { ...fields, message: messages } as unknown as ChatState;
+}
+
+/**
+ * Loads every record an export needs, straight from SQL storage.
+ *
+ * @param chatId - Target chat identifier.
+ * @returns The chat record, owning character fields, and folder list.
+ */
+async function loadExportSource(chatId: string): Promise<ExportChatSource> {
+  const sql = await getSqlStorage();
+  const fields = await sql.chat.read(chatId, ...CHAT_READ_KEYS);
+  const characterId = fields.characterId;
+  if (!characterId) {
+    throw new Error(`Chat ${chatId} is not linked to a character`);
+  }
+  const messages = await sql.message.list(chatId, { mode: "full" });
+  const character = await sql.character.read(
+    characterId,
+    "type",
+    "name",
+    "firstMessage",
+    "alternateGreetings",
+  );
+  const folders = getCharacterById(characterId)?.chatFolders ?? [];
+  return {
+    chat: assembleExportChat(fields, messages),
+    characterId,
+    character,
+    folders,
+  };
+}
+
+/** Strips characters that are invalid in file names across platforms. */
+function sanitizeExportFileName(name: string): string {
+  return name.replace(/[<>:"/\\|?*\.\,]/g, "");
+}
+
+/**
+ * Strips runtime-only branch state so the payload stays portable.
+ *
+ * @param chat - Materialized chat record.
+ * @returns The chat without branch bookkeeping fields.
+ */
+function cleanChatForExport(chat: ChatState): ChatState {
+  const {
+    branch: _branch,
+    branchState: _branchState,
+    activeBranchId: _activeBranchId,
+    ...exported
+  } = chat;
+  return exported as ChatState;
+}
+
+/**
+ * Builds the JSON payload for a single-chat export.
+ *
+ * @param chat - Materialized chat record.
+ * @param mode - Wire format to emit.
+ * @param folders - Folder records referenced by the chat.
+ * @param graph - Branch graph; required for the native format.
+ * @returns Serializable export payload.
+ */
+function buildChatJsonExportPayload(
+  chat: ChatState,
+  mode: ChatJsonExportMode,
+  folders: unknown[],
+  graph?: SqlChatBranchGraphData,
+) {
+  const exportedChat = cleanChatForExport(chat);
+  if (mode === "native") {
+    if (!graph) {
+      throw new Error(
+        "Persistent branch graph is required for native chat export",
+      );
+    }
+
+    return {
+      type: "haejeokChat" as const,
+      ver: 1 as const,
+      data: {
+        chat: exportedChat,
+        branchGraph: graph,
+      },
+      folders,
+    };
+  }
+  return {
+    type: "risuChat" as const,
+    ver: 2 as const,
+    data: exportedChat,
+    folders,
+  };
+}
+
+/**
+ * Exports one chat as compatibility or Haejeok JSON.
+ *
+ * @param chatId - Target chat identifier; also the branch graph root.
+ * @param source - Loaded export source records.
+ * @param mode - Wire format to emit.
+ * @param date - ISO timestamp used in the file name.
+ */
+async function exportChatJson(
+  chatId: string,
+  source: ExportChatSource,
+  mode: ChatJsonExportMode,
+  date: string,
+): Promise<void> {
+  const { chat, character, folders: allFolders } = source;
+  const folders = chat.folderId
+    ? allFolders.filter((folder) => folder.id === chat.folderId)
+    : [];
+
+  let branchGraph: SqlChatBranchGraphData | undefined;
+  if (mode === "native") {
+    const branchStorage = await getSqlBranchStorage();
+    branchGraph = await loadPortableBranchGraphForExport(
+      chatId,
+      (id: string) => branchStorage.branch.graph(id),
+      (id: string, branchId: string) =>
+        branchStorage.branch.messages(id, branchId, { mode: "full" }),
+    );
+  }
+
+  const payload = buildChatJsonExportPayload(
+    await materializeChatNote(chat),
+    mode,
+    folders,
+    branchGraph,
+  );
+  const suffix = mode === "native" ? "haejeok" : "compatible";
+  const fileName =
+    sanitizeExportFileName(`${character.name}_${date}_chat_${suffix}`) +
+    ".json";
+  if (!(await downloadFile(fileName, JSON.stringify(payload)))) {
+    throw new Error("Chat JSON export could not be written to disk");
+  }
+}
+
+/**
+ * Exports one chat as a plain text dump.
+ *
+ * @param source - Loaded export source records.
+ * @param date - ISO timestamp used in the file name.
+ */
+async function exportChatTxt(
+  source: ExportChatSource,
+  date: string,
+): Promise<void> {
+  const { chat, character } = source;
+  let text = chat.message
+    .map((v) => {
+      if (v.saying) {
+        return `--${findCharacterbyId(v.saying).name}\n${v.data}`;
+      }
+      return `--${v.role === "char" ? character.name : getUserName()}\n${v.data}`;
+    })
+    .join("\n\n");
+
+  if (character.type !== "group") {
+    text = `--${character.name}\n${character.firstMessage}\n\n` + text;
+  }
+
+  const fileName =
+    sanitizeExportFileName(`${character.name}_${date}_chat`) + ".txt";
+  if (!(await downloadFile(fileName, text))) {
+    throw new Error("Chat TXT export could not be written to disk");
+  }
+}
+
+/**
+ * Builds the per-message HTML pipeline: markdown parsing, optional
+ * translation, and optional character-name anonymization.
+ *
+ * @param source - Loaded export source records.
+ * @param options - Rendering knobs.
+ * @returns An async parser for one message body.
+ */
+function createHtmlMessageParser(
+  source: ExportChatSource,
+  options: ChatExportOptions,
+) {
+  const { character } = source;
+  const escapedName = character.name.replace(
+    /[-\/\\^$*+?.()|[\]{}]/g,
+    "\\$&",
+  );
+  return async (value: string): Promise<string> => {
+    let parsed = parseMarkdownSafe(value);
+
+    if (options.translate) parsed = await translateHTML(parsed, false, "", -1);
+
+    if (options.anonymous) {
+      parsed = parsed.replace(new RegExp(`${escapedName}`, "gi"), "×××");
+    }
+
+    return parsed;
+  };
+}
+
+/**
+ * Resolves the display name for one rendered message.
+ *
+ * @param v - Message being rendered.
+ * @param characterName - Owning character name.
+ * @param anonymous - Whether persona names are hidden.
+ * @returns The speaker name for the HTML output.
+ */
+function resolveMessageSpeaker(
+  v: Message,
+  characterName: string,
+  anonymous: boolean,
+): string {
+  if (v.saying) return findCharacterbyId(v.saying).name;
+  if (v.role === "char") return characterName;
+  return anonymous ? "×××" : getUserName();
+}
+
+/**
+ * Exports one chat as a standalone HTML document.
+ *
+ * @param source - Loaded export source records.
+ * @param options - Rendering knobs and progress hook.
+ * @param date - ISO timestamp used in the file name.
+ */
+async function exportChatHtmlFile(
+  source: ExportChatSource,
+  options: ChatExportOptions,
+  date: string,
+): Promise<void> {
+  const { chat, character } = source;
+  const parse = createHtmlMessageParser(source, options);
+
+  let chatContentHTML = "";
+
+  let i = 0;
+  for (const v of chat.message) {
+    options.onProgress?.(i++, chat.message.length);
+    const name = resolveMessageSpeaker(v, character.name, !!options.anonymous);
+    chatContentHTML += `<div class="chat">
+                <h2>${name}</h2>
+                <div>${await parse(v.data)}</div>
+            </div>`;
+  }
+
+  const doc = `
+                <!DOCTYPE html>
+                <html>
+                    <head>
+                        <title>${character.name} Chat</title>
+                        <style>
+                            body{
+                                font-family: Arial, sans-serif;
+                                display: flex;
+                                justify-content: center;
+                            }
+                            .container{
+                                max-width: 800px;
+                                padding: 1rem;
+                                border-radius: 10px;
+                                display: flex;
+                                flex-direction: column;
+                                gap: 1rem;
+                            }
+                            .chat{
+                                background: #f0f0f0;
+                                padding: 1rem;
+                                border-radius: 10px;
+                                display: flex;
+                                flex-direction: column;
+                            }
+                            .idat{
+                                display: none;
+                            }
+                            h2{
+                                margin: 0;
+                            }
+                            .chat div{
+                                margin-top: 0.5rem;
+                                break-word: break-all;
+                            }
+                        </style>
+                    </head>
+                    <body>
+                        <div class="container">
+                            <div class="chat">
+                                <h2>${character.name}</h2>
+                                <div>${await parse(
+    chat.fmIndex === -1
+      ? character.firstMessage
+      : (character.alternateGreetings?.[chat.fmIndex ?? 0] ?? ""),
+  )}</div>
+                            </div>
+                            ${chatContentHTML}
+                        </div>
+                        <div class="idat">${JSON.stringify(chat)
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")}</div>
+                    </body>
+            `;
+
+  const fileName =
+    sanitizeExportFileName(`${character.name}_${date}_chat`) + ".html";
+  if (!(await downloadFile(fileName, doc))) {
+    throw new Error("Chat HTML export could not be written to disk");
+  }
+}
+
+/**
+ * Exports one chat as an HTML table copied to the clipboard.
+ *
+ * @param source - Loaded export source records.
+ * @param options - Rendering knobs and progress hook.
+ */
+async function exportChatHtmlEmbed(
+  source: ExportChatSource,
+  options: ChatExportOptions,
+): Promise<void> {
+  const { chat, character } = source;
+  const parse = createHtmlMessageParser(source, options);
+
+  let chatContentHTML = "";
+
+  let i = 0;
+  for (const v of chat.message) {
+    options.onProgress?.(i++, chat.message.length);
+    const name = resolveMessageSpeaker(v, character.name, !!options.anonymous);
+    chatContentHTML += `<tr>
+                <td>${name}</td>
+                <td>${await parse(v.data)}</td>
+            </tr>`;
+  }
+
+  const template = `
+                <table>
+                    <tr>
+                        <th>Character</th>
+                        <th>Message</th>
+                    </tr>
+                    <tr>
+                        <td>${character.name}</td>
+                        <td>${await parse(character.firstMessage)}</td>
+                    </tr>
+                    ${chatContentHTML}
+                </table>
+                <p>Chat from Risuai</p>
+            `;
+
+  const item = new ClipboardItem({
+    "text/html": new Blob([template], { type: "text/html" }),
+    "text/plain": new Blob([template], { type: "text/plain" }),
+  });
+  await navigator.clipboard.write([item]);
+}
+
+/**
+ * Presents the format chooser and the JSON sub-chooser.
+ *
+ * @returns The selected format, or `null` when the user cancels.
+ */
+async function selectExportFormat(): Promise<ChatExportFormat> {
+  const mode = await alert.select([
+    "Export as JSON",
+    "Export as TXT",
+    "Export as HTML File",
+    "Export as HTML Embed",
+  ]);
+  if (mode === "0") {
+    const jsonMode = await alert.select([
+      language.exportChatJsonCompatible,
+      language.exportChatJsonHaejeok,
+    ]);
+    if (jsonMode === "0") return "json-compatible";
+    if (jsonMode === "1") return "json-haejeok";
+    throw new Error(`INvalid jsonMode value: ${jsonMode}`);
+  }
+  if (mode === "1") return "txt";
+  if (mode === "2") return "html";
+  if (mode === "3") return "html-embed";
+
+  throw new Error(`Invalid format value: ${mode}`)
+}
+
+/**
+ * Runs the interactive export flow: asks the user for the format (and the
+ * HTML rendering options), then delegates to {@link exportChat}. Owns all
+ * user-facing alerts for the export action.
+ *
+ * @param chatId - Identifier of the chat to export.
+ */
+export async function exportChatInteractive(chatId: string): Promise<void> {
+  try {
+    const format: ChatExportFormat = await selectExportFormat();
+
+
+    const isHtml = format === "html" || format === "html-embed";
+    const translate: boolean = isHtml
+      ? (await alert.select([
+        language.translateContent,
+        language.doNotTranslate,
+      ])) === "0"
+      : false;
+    const anonymous: boolean = isHtml
+      ? (await alert.select([
+        language.includePersonaName,
+        language.hidePersonaName,
+      ])) === "1"
+      : false;
+
+    await exportChat(chatId, format, {
+      translate,
+      anonymous,
+      onProgress: (done, total) => {
+        alert.wait(`Translating... ${done}/${total}`);
+      },
+    });
+    alert.normal(
+      format === "html-embed" ? language.clipboardSuccess : language.successExport,
+    );
+  } catch (error) {
+    alert.error(error instanceof Error ? error : String(error));
+  }
+}
+
+/**
+ * Exports one chat in the requested format.
+ *
+ * Read-only: every record is loaded from SQL storage and delivered through
+ * a download or the clipboard, so no reactive-state hydration is required
+ * beforehand. Throws on any failure; {@link exportChatInteractive} owns the
+ * user-facing alerts.
+ *
+ * @param chatId - Identifier of the chat to export.
+ * @param format - Payload format to produce.
+ * @param options - Rendering knobs (HTML formats) and progress hook.
+ */
+export async function exportChat(
+  chatId: string,
+  format: ChatExportFormat,
+  options: ChatExportOptions = {},
+): Promise<void> {
+  const source = await loadExportSource(chatId);
+  const date = new Date().toJSON();
+
+  switch (format) {
+    case "json-compatible":
+      await exportChatJson(chatId, source, "compatible", date);
+      break;
+    case "json-haejeok":
+      await exportChatJson(chatId, source, "native", date);
+      break;
+    case "txt":
+      await exportChatTxt(source, date);
+      break;
+    case "html":
+      await exportChatHtmlFile(source, options, date);
+      break;
+    case "html-embed":
+      await exportChatHtmlEmbed(source, options);
+      break;
+  }
+}

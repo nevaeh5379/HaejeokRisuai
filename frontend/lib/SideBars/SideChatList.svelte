@@ -404,10 +404,11 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
     }
   };
 
-  const handleExportChat = async (e: MouseEvent, chatIdx: number) => {
+  const handleExportChat = async (e: MouseEvent, chat: Chat) => {
     e.stopPropagation();
-    const { exportChat } = await import("src/ts/characters");
-    await exportChat(chatIdx);
+    if (!chat.id) return;
+    const { exportChatInteractive } = await import("src/ts/haejeok/utils/chat/export");
+    await exportChatInteractive(chat.id);
   };
 
   const handleDeleteChat = async (
@@ -479,7 +480,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
     <div class="rs-sidechat-actions grow flex justify-end">
       {@render actionButton(() => handleChatMenu(chat, chatIdx), MenuIcon)}
       {@render actionButton(toggleEditMode, PencilIcon)}
-      {@render actionButton((e) => handleExportChat(e, chatIdx), DownloadIcon)}
+      {@render actionButton((e) => handleExportChat(e, chat), DownloadIcon)}
       {@render actionButton(
         (e) => handleDeleteChat(e, chat, chatIdx),
         TrashIcon,

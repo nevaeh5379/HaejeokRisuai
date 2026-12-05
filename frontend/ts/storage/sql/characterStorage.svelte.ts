@@ -116,7 +116,8 @@ const DETAIL_LOAD_KEYS: [keyof CharacterFields, ...(keyof CharacterFields)[]] = 
   "illustration",
 ];
 
-const CHAT_READ_KEYS: [keyof ChatFields, ...(keyof ChatFields)[]] = [
+/** Canonical persisted chat field set, shared by hydration and export reads. */
+export const CHAT_READ_KEYS: [keyof ChatFields, ...(keyof ChatFields)[]] = [
   "id",
   "characterId",
   "position",

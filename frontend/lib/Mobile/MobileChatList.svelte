@@ -31,7 +31,7 @@ import { charactersState, scheduleCharacterSave } from "src/ts/storage/sql/chara
     import { language } from "src/lang";
     import { changeChatTo } from "src/ts/globalApi.svelte";
     import { pruneChatTargets } from "src/ts/chatTabs.svelte";
-    import { exportChat, importChat, exportAllChats, duplicateChat } from "src/ts/characters";
+    import { importChat, exportAllChats, duplicateChat } from "src/ts/characters";
     import { getCharImage } from "src/ts/characters";
 
     let chara = $derived(charactersState.list[$selectedCharID]);
@@ -154,7 +154,10 @@ import { charactersState, scheduleCharacterSave } from "src/ts/storage/sql/chara
 
     async function handleExportSingleChat(chatIndex: number) {
         activeActionChat = null;
-        await exportChat(chatIndex);
+        const chatId = chats[chatIndex]?.id;
+        if (!chatId) return;
+        const { exportChatInteractive } = await import("src/ts/haejeok/utils/chat/export");
+        await exportChatInteractive(chatId);
     }
 
     async function handleDeleteChat(chatIndex: number, chatName: string) {
