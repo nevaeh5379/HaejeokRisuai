@@ -29,10 +29,7 @@ import {
   peerSync,
 } from "../../sync/multiuser";
 import type { ChatErrorContext } from "./error.svelte";
-import {
-  requireChatTargetFromIndexes,
-  type ChatExecutionTarget,
-} from "../../chatTarget";
+import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
 
 export interface GroupGenerationRequest {
   chatProcessIndex: number;
@@ -278,10 +275,12 @@ async function buildReadySession(
   const tokenizer = createTokenizer(
     options.chatAdditonalTokens ?? calculatedChatTokens,
   );
-  const chatTarget = requireChatTargetFromIndexes(
-    selection.selectedChar,
-    selection.selectedChat,
-  );
+  const chatTarget: ChatExecutionTarget = {
+    characterId: charactersState.list[selection.selectedChar].chaId,
+    chatId:
+      charactersState.list[selection.selectedChar].chats[selection.selectedChat]
+        .id!,
+  };
   const currentChat = selection.nowChatroom.chats[selection.selectedChat];
   const chatTargetWithNote = await runCurrentChatVariables(
     currentChat,

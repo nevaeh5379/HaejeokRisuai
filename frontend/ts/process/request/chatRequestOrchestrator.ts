@@ -6,7 +6,7 @@ import { pluginV2 } from "../../plugins/plugins.svelte";
 import { safeStructuredClone } from "../../polyfill";
 
 import { sleep } from "../../util";
-import { getCurrentCharacter, getCurrentChat } from "src/ts/storage/sql/characterStorage.svelte";
+import { getCharacterById, getCurrentCharacter, getCurrentChat } from "src/ts/storage/sql/characterStorage.svelte";
 import { getTools } from "../mcp/mcp";
 import { runTrigger } from "../triggers";
 import { requestChatDataMain } from "./request";
@@ -15,7 +15,6 @@ import type {
   requestDataResponse,
 } from "./requestContracts";
 import type { ModelModeExtended } from "./shared";
-import { resolveChatTarget } from "../../chatTarget";
 import { getModules } from "../modules";
 import { resolveModuleRequestRules } from "../moduleRequestRules";
 import { captureModuleRequest } from "../moduleRequestCapture";
@@ -31,7 +30,9 @@ export async function requestChatData(
   );
   const requestCharacter = arg.currentChar ?? getCurrentCharacter();
   const requestChat = arg.triggerTarget
-    ? resolveChatTarget(arg.triggerTarget)?.chat
+    ? getCharacterById(arg.triggerTarget.characterId)?.chats?.find(
+        (c) => c.id === arg.triggerTarget!.chatId,
+      )
     : requestCharacter?.chats?.[requestCharacter.chatPage];
   const useModuleRules =
     db.enableModuleSubModel &&
@@ -89,7 +90,9 @@ export async function requestChatData(
         try {
           const currentChar = requestCharacter;
           const triggerChat = arg.triggerTarget
-            ? resolveChatTarget(arg.triggerTarget)?.chat
+            ? getCharacterById(arg.triggerTarget.characterId)?.chats?.find(
+                (c) => c.id === arg.triggerTarget!.chatId,
+              )
             : getCurrentChat();
           if (currentChar?.type !== "group" && triggerChat) {
             const perf = performance.now();

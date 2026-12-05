@@ -1,5 +1,5 @@
 import type { OpenAIChat } from "@risuai/chat-core/types.ts";
-import type { ChatExecutionTarget } from "src/ts/chatTarget";
+import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import { risuChatParser } from "./scripts";
 

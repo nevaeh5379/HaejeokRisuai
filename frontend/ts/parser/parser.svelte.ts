@@ -12,7 +12,7 @@ import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
 
 import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { charactersState, getCurrentCharacter, getSelectedCharacterId } from "src/ts/storage/sql/characterStorage.svelte";
-import type { ChatExecutionTarget } from "../chatTarget";
+import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
 import {
   aiWatermarkingLawApplies,
   getFileSrc,

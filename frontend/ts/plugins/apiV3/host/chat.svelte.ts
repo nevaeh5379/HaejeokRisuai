@@ -13,7 +13,6 @@ import {
   type CbsConditions,
 } from "src/ts/parser/parser.svelte";
 import { isChatGenerationActive } from "src/ts/process/chat/runtimeState";
-import { requireChatTargetFromIndexes } from "src/ts/chatTarget";
 import { processScriptFull } from "src/ts/process/scripts";
 import { getModelInfo } from "src/ts/model/modellist";
 import { getModuleLorebooks } from "src/ts/process/modules";
@@ -37,10 +36,10 @@ export const pluginChat = {
     const chat = char.chats?.[char.chatPage];
     if (!chat) throw new Error("No active chat found");
 
-    const chatTarget = requireChatTargetFromIndexes(
-      get(selectedCharID),
-      char.chatPage,
-    );
+    const chatTarget = {
+      characterId: char.chaId,
+      chatId: chat.id!,
+    };
     const chatID = options?.messageIndex ?? -1;
     if (
       !Number.isInteger(chatID) ||

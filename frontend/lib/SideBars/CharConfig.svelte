@@ -294,7 +294,7 @@ import { charactersState, getCurrentCharacter } from "src/ts/storage/sql/charact
                 </div>
                 <div class="flex-1 min-h-0 flex flex-col mb-1">
                     {#key `${charactersState.list[$selectedCharID].chaId}/${charactersState.list[$selectedCharID].chats[charactersState.list[$selectedCharID].chatPage].id}`}
-                        <AuthorNoteEditor target={{ characterId: charactersState.list[$selectedCharID].chaId, chatId: charactersState.list[$selectedCharID].chats[charactersState.list[$selectedCharID].chatPage].id! }} />
+                        <AuthorNoteEditor chatId={charactersState.list[$selectedCharID].chats[charactersState.list[$selectedCharID].chatPage].id!} />
                     {/key}
                 </div>
             {/if}
@@ -352,7 +352,7 @@ import { charactersState, getCurrentCharacter } from "src/ts/storage/sql/charact
 
         <span class="text-textcolor">{language.authorNote} <Help key="chatNote"/></span>
         {#key `${charactersState.list[$selectedCharID].chaId}/${charactersState.list[$selectedCharID].chats[charactersState.list[$selectedCharID].chatPage].id}`}
-                        <AuthorNoteEditor target={{ characterId: charactersState.list[$selectedCharID].chaId, chatId: charactersState.list[$selectedCharID].chats[charactersState.list[$selectedCharID].chatPage].id! }} />
+                        <AuthorNoteEditor chatId={charactersState.list[$selectedCharID].chats[charactersState.list[$selectedCharID].chatPage].id!} />
                     {/key}
                   {#if !charactersState.list[$selectedCharID].chats[charactersState.list[$selectedCharID].chatPage].globalAuthorNoteId}
         <span class="text-textcolor2 mb-6 text-sm">{tokens.localNote ?? '…'} {language.tokens}</span>

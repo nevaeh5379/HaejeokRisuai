@@ -1,6 +1,5 @@
 <script lang="ts">
     import { charactersState, scheduleChatSave } from "src/ts/storage/sql/characterStorage.svelte";
-    import { resolveChatTarget } from "src/ts/chatTarget";
     import { CheckIcon, CompassIcon, XIcon } from "@lucide/svelte";
     import { tick, untrack } from "svelte";
     import { language } from "src/lang";
@@ -32,10 +31,11 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 
     let { preview = false, onclose }: Props = $props();
 
-    const resolved = $derived(!preview && onboardingModalStore.target ? resolveChatTarget(onboardingModalStore.target) : null)
-    const char = $derived((resolved?.character ?? (preview ? charactersState.list[$selectedCharID] : undefined)) as character)
-    const chat = $derived(resolved?.chat)
-    const target = $derived(resolved?.target)
+    const target = $derived(!preview ? onboardingModalStore.target ?? undefined : undefined)
+    const char = $derived((target
+        ? charactersState.list.find((c) => c.chaId === target.characterId)
+        : preview ? charactersState.list[$selectedCharID] : undefined) as character)
+    const chat = $derived(target ? char?.chats?.find((c) => c.id === target.chatId) : undefined)
     const onboarding = $derived(preview ? char?.onboarding : getActiveOnboarding(char))
     const questions = $derived(onboarding?.questions?.filter((q) => q.varName) ?? [])
 

@@ -6,7 +6,7 @@ import type {
 } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 
-import type { ChatExecutionTarget } from "src/ts/chatTarget";
+import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
 import { tokenize, type ChatTokenizer } from "../../tokenizer";
 import { requestChatData } from "../request/chatRequestOrchestrator";
 import { HypaProcesser } from "./hypamemory";

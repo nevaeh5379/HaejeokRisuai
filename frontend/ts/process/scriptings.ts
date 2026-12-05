@@ -5,7 +5,7 @@ import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 import { alertToast } from "../alert";
 import { language } from "../../lang";
 import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
-import { resolveChatTarget, type ChatExecutionTarget } from "src/ts/chatTarget";
+import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
 import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { asBuffer } from "src/ts/util";
 import {
@@ -28,7 +28,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 
 import { get } from "svelte/store";
 import { ReloadChatPointer, ReloadGUIPointer } from "../stores.svelte";
-import { charactersState, getCurrentCharacter, getCurrentChat, scheduleCharacterSave, scheduleChatSave } from "src/ts/storage/sql/characterStorage.svelte";
+import { charactersState, getCharacterById, getCurrentCharacter, getCurrentChat, scheduleCharacterSave, scheduleChatSave } from "src/ts/storage/sql/characterStorage.svelte";
 import {
   alertSelect,
   alertError,
@@ -210,7 +210,7 @@ export async function runScripted(
         return scriptingChar;
       }
       const target = ScriptingEngineState.chatTarget;
-      if (target) return resolveChatTarget(target)?.character;
+      if (target) return getCharacterById(target.characterId);
       return getCurrentCharacter();
     };
     const getStoredScriptingCharacter = () => {
@@ -933,7 +933,11 @@ export async function runScripted(
           if (source.mode === "local") {
             chat.note = content;
             const stored = ScriptingEngineState.chatTarget
-              ? resolveChatTarget(ScriptingEngineState.chatTarget)?.chat
+              ? getCharacterById(
+                  ScriptingEngineState.chatTarget.characterId,
+                )?.chats?.find(
+                  (c) => c.id === ScriptingEngineState.chatTarget!.chatId,
+                )
               : null;
             if (stored) {
               stored.note = content;
@@ -1822,10 +1826,14 @@ export async function runLuaEditTrigger<T extends string | OpenAIChat[]>(
 
   try {
     let data = content;
-    const resolvedTarget = chatTarget ? resolveChatTarget(chatTarget) : null;
-    const targetChat = resolvedTarget?.chat;
+    const targetCharacter = chatTarget
+      ? getCharacterById(chatTarget.characterId)
+      : undefined;
+    const targetChat = chatTarget
+      ? targetCharacter?.chats?.find((c) => c.id === chatTarget.chatId)
+      : undefined;
     const moduleCharacter =
-      char.type === "simple" ? resolvedTarget?.character : char;
+      char.type === "simple" ? targetCharacter : char;
     const moduleTriggers = getModuleTriggers(
       moduleCharacter,
       undefined,
@@ -1893,10 +1901,14 @@ export async function runLuaInteractionTrigger(
 
   let runResult;
   try {
-    const resolvedTarget = chatTarget ? resolveChatTarget(chatTarget) : null;
-    const targetChat = resolvedTarget?.chat;
+    const targetCharacter = chatTarget
+      ? getCharacterById(chatTarget.characterId)
+      : undefined;
+    const targetChat = chatTarget
+      ? targetCharacter?.chats?.find((c) => c.id === chatTarget.chatId)
+      : undefined;
     const moduleCharacter =
-      char.type === "simple" ? resolvedTarget?.character : char;
+      char.type === "simple" ? targetCharacter : char;
     const moduleTriggers = getModuleTriggers(
       moduleCharacter,
       undefined,

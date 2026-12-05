@@ -1,7 +1,7 @@
 import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
 import type { MessagePresetInfo } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
-import type { ChatExecutionTarget } from "src/ts/chatTarget";
+import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
 import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { safeStructuredClone } from "../../polyfill";
 import { prebuiltAssetCommand } from "../../util";

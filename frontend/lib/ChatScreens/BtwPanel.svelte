@@ -12,7 +12,6 @@
 import type { BtwSession } from "@risuai/protocol/domain/database.ts";
   import { getCharImage } from "../../ts/characterImage";
   import { createSimpleCharacter } from "../../ts/stores.svelte";
-  import { chatTargetFromIndexes } from "../../ts/chatTarget";
   import {
     getUserIcon,
     getUserIconProtrait,
@@ -48,9 +47,12 @@ import type { BtwSession } from "@risuai/protocol/domain/database.ts";
     charactersState.list[characterIndex]?.chats?.[chatIndex],
   );
   let room = $derived(charactersState.list[characterIndex]);
-  let chatTarget = $derived(
-    chatTargetFromIndexes(characterIndex, chatIndex) ?? undefined,
-  );
+  let chatTarget = $derived.by(() => {
+    const chatId = room?.chats?.[chatIndex]?.id;
+    return room?.chaId && chatId
+      ? { characterId: room.chaId, chatId }
+      : undefined;
+  });
   let simpleCharacter = $derived(room ? createSimpleCharacter(room) : null);
   let userName = $derived(getUserName(chatTarget));
   let userIcon = $derived(

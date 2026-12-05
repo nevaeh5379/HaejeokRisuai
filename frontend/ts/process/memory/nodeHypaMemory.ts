@@ -1,6 +1,6 @@
 import type { OpenAIChat } from "@risuai/chat-core/types.ts";
 import { risuChatParser } from "../../parser/parser.svelte";
-import type { ChatExecutionTarget } from "src/ts/chatTarget";
+import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import { forageStorage } from "../../globalApi.svelte";
 import { isNodeServer } from "../../platform";

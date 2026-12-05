@@ -18,7 +18,7 @@ import {
 import { buildChatHistory } from "./historyBuilder";
 import { applyChatMemory } from "./memory";
 import type { ChatStageTimings, OpenAIChat } from "@risuai/chat-core/types.ts";
-import type { ChatExecutionTarget } from "src/ts/chatTarget";
+import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
 import {
   generationOverride,
   type ChatGenerationOverrides,

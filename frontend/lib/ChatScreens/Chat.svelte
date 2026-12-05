@@ -1,7 +1,7 @@
 <script lang="ts">
     import { ArrowLeft, ArrowLeftRightIcon, ArrowRight, BookmarkIcon, BotIcon, CopyIcon, DownloadIcon, FileText, PowerOff, GitBranch, HamburgerIcon, LanguagesIcon, MenuIcon, PencilIcon, RefreshCcwIcon, SplitIcon, TrashIcon, UserIcon, Volume2Icon, Scissors } from "@lucide/svelte"
     import { aiLawApplies, changeChatTo, foldChatToMessage, getFileSrc } from "src/ts/globalApi.svelte"
-    import { chatTargetFromIndexes, requireChatTargetFromIndexes, type ChatExecutionTarget } from "src/ts/chatTarget"
+    import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts"
     import { ColorSchemeTypeStore } from "src/ts/gui/colorscheme"
     import { longpress } from "src/ts/gui/longtouch"
     import { getModelInfo } from "src/ts/model/modellist"
@@ -99,9 +99,12 @@ import type { Message, MessageGenerationInfo, StreamingDisplayOptimizationMode }
         chatTarget,
     }: Props = $props();
 
-    let rawChatTarget = $derived(
-        chatTarget ?? chatTargetFromIndexes(targetCharacterIndex, targetChatIndex) ?? undefined
-    )
+    let rawChatTarget = $derived.by(() => {
+        if (chatTarget) return chatTarget
+        const char = charactersState.list[targetCharacterIndex]
+        const chatId = char?.chats?.[targetChatIndex]?.id
+        return char?.chaId && chatId ? { characterId: char.chaId, chatId } : undefined
+    })
     let chatTargetKey = $derived(JSON.stringify(rawChatTarget ?? null))
     let effectiveChatTarget: ChatExecutionTarget | undefined = $derived(JSON.parse(chatTargetKey) ?? undefined)
 
@@ -458,7 +461,10 @@ import type { Message, MessageGenerationInfo, StreamingDisplayOptimizationMode }
         const triggerName = origin.getAttribute('risu-trigger')
         const triggerId = origin.getAttribute('risu-id')
         const btnEvent = origin.getAttribute('risu-btn')
-        const executionTarget = requireChatTargetFromIndexes(characterIndex, targetChatIndex)
+        const executionTarget = {
+            characterId: charactersState.list[characterIndex].chaId,
+            chatId: charactersState.list[characterIndex].chats[targetChatIndex].id!,
+        }
 
         const triggerResult = triggerName
             ? await import('src/ts/process/triggers').then(({ runTrigger }) =>
@@ -520,7 +526,10 @@ import type { Message, MessageGenerationInfo, StreamingDisplayOptimizationMode }
         }
 
         const { runLuaInteractionTrigger } = await import('src/ts/process/scriptings')
-        const triggerResult = await runLuaInteractionTrigger('form', currentChar, formEvent, { data }, requireChatTargetFromIndexes(targetCharacterIndex, targetChatIndex))
+        const triggerResult = await runLuaInteractionTrigger('form', currentChar, formEvent, { data }, {
+            characterId: currentChar.chaId,
+            chatId: currentChar.chats[targetChatIndex].id!,
+        })
 
         if(triggerResult?.chat) {
             currentChar.chats[targetChatIndex] = triggerResult.chat

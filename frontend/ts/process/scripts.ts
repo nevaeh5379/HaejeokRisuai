@@ -1,6 +1,6 @@
 import { readNote } from "../authorNote";
 import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
-import { charactersState, getCurrentCharacter, getCurrentChat } from "src/ts/storage/sql/characterStorage.svelte";
+import { charactersState, getCharacterById, getCurrentCharacter, getCurrentChat } from "src/ts/storage/sql/characterStorage.svelte";
 import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { get } from "svelte/store";
 import {
@@ -13,7 +13,7 @@ import type {
   groupChat,
 } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
-import { resolveChatTarget, type ChatExecutionTarget } from "../chatTarget";
+import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
 
 import { downloadFile } from "../globalApi.svelte";
 import { alertError, alertNormal } from "../alert";
@@ -177,7 +177,9 @@ export async function processScriptFull(
   chatTarget?: ChatExecutionTarget,
 ) {
   const noteChat = chatTarget
-    ? resolveChatTarget(chatTarget)?.chat
+    ? getCharacterById(chatTarget.characterId)?.chats?.find(
+        (c) => c.id === chatTarget.chatId,
+      )
     : charactersState.list[get(selectedCharID)]?.chats?.[
         charactersState.list[get(selectedCharID)]?.chatPage
       ];
@@ -201,7 +203,16 @@ export async function processScriptFull(
     chatTarget,
   );
 
-  const resolvedTarget = chatTarget ? resolveChatTarget(chatTarget) : null;
+  const targetCharacter = chatTarget
+    ? getCharacterById(chatTarget.characterId)
+    : undefined;
+  const targetChat = chatTarget
+    ? targetCharacter?.chats?.find((c) => c.id === chatTarget.chatId)
+    : undefined;
+  const resolvedTarget =
+    targetCharacter && targetChat
+      ? { character: targetCharacter, chat: targetChat }
+      : null;
 
   if (mode === "editdisplay") {
     const displayCharacter =
@@ -332,15 +343,15 @@ export async function processScriptFull(
               pscript.actions.includes("inject")) &&
             chatID !== -1
           ) {
-            const resolvedTarget = chatTarget
-              ? resolveChatTarget(chatTarget)
-              : null;
-            const selectedIndex =
-              resolvedTarget?.characterIndex ?? get(selectedCharID);
-            const selchar = charactersState.list[selectedIndex];
-            const targetChatIndex =
-              resolvedTarget?.chatIndex ?? selchar.chatPage;
-            selchar.chats[targetChatIndex].message[chatID].data = data;
+            const selchar =
+              (chatTarget
+                ? getCharacterById(chatTarget.characterId)
+                : undefined) ?? charactersState.list[get(selectedCharID)];
+            const targetChatObj =
+              (chatTarget
+                ? selchar?.chats?.find((c) => c.id === chatTarget.chatId)
+                : undefined) ?? selchar.chats[selchar.chatPage];
+            targetChatObj.message[chatID].data = data;
             data = data.replace(reg, "");
           } else if (
             outScript.startsWith("@@move_top") ||
@@ -395,14 +406,14 @@ export async function processScriptFull(
           chatID !== -1
         ) {
           const v = outScript.split(" ", 2)[1];
-          const resolvedTarget = chatTarget
-            ? resolveChatTarget(chatTarget)
-            : null;
-          const selectedIndex =
-            resolvedTarget?.characterIndex ?? get(selectedCharID);
-          const selchar = charactersState.list[selectedIndex];
+          const selchar =
+            (chatTarget
+              ? getCharacterById(chatTarget.characterId)
+              : undefined) ?? charactersState.list[get(selectedCharID)];
           const chat =
-            selchar.chats[resolvedTarget?.chatIndex ?? selchar.chatPage];
+            (chatTarget
+              ? selchar?.chats?.find((c) => c.id === chatTarget.chatId)
+              : undefined) ?? selchar.chats[selchar.chatPage];
           let lastChat =
             chat.fmIndex === -1
               ? selchar.firstMessage

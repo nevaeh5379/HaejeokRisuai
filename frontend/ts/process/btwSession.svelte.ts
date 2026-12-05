@@ -26,7 +26,6 @@ import { findCharacterbyId, parseToggleSyntax } from "../util";
 import { ChatTokenizer } from "../tokenizer";
 import { buildGenerationPrompt } from "./chat/promptPipeline";
 import type { ChatGenerationOverrides } from "./chat/generationContext";
-import { requireChatTargetFromIndexes } from "../chatTarget";
 import {
   createChatGenerationPlan,
   executeChatModelRequest,
@@ -288,10 +287,10 @@ async function createSession(
     }
 
     const key = `toggle_${toggle.key}`;
-    const value = getGlobalChatVar(
-      key,
-      requireChatTargetFromIndexes(characterIndex, chatIndex),
-    );
+    const value = getGlobalChatVar(key, {
+      characterId: room.chaId,
+      chatId: chat.id!,
+    });
     toggleValues[key] = value === "null" ? "" : value;
   }
   const now = Date.now();
@@ -454,7 +453,8 @@ export async function sendBtwMessage(
         throw new Error(error);
       },
       chatTarget: {
-        ...requireChatTargetFromIndexes(characterIndex, chatIndex),
+        characterId: room.chaId,
+        chatId: chat.id!,
         globalVariables: generation.chatVariables,
       },
       generation,
@@ -482,7 +482,10 @@ export async function sendBtwMessage(
       {
         plan,
         biases: prompt.biases,
-        triggerTarget: requireChatTargetFromIndexes(characterIndex, chatIndex),
+        triggerTarget: {
+          characterId: room.chaId,
+          chatId: chat.id!,
+        },
         currentChar,
         isGroupChat: room.type === "group",
         escape: room.type === "character" && room.escapeOutput,

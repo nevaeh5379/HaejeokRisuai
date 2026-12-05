@@ -7,7 +7,6 @@ import { risuChatParser } from "../parser/parser.svelte";
 import { sendChat } from "./index.svelte";
 import { loadLoreBookV3Prompt } from "./lorebook.svelte";
 import { runTrigger } from "./triggers";
-import { chatTargetFromIndexes } from "../chatTarget";
 
 export interface CommandTargetCoordinates {
   characterIndex: number;
@@ -53,7 +52,9 @@ async function processCommand(
   const currentChat = currentChar.chats[chatIndex];
   if (!currentChat) return false;
   const chatTarget =
-    chatTargetFromIndexes(characterIndex, chatIndex) ?? undefined;
+    currentChar?.chaId && currentChat?.id
+      ? { characterId: currentChar.chaId, chatId: currentChat.id }
+      : undefined;
   let { commandName, arg, namedArg } = commandParser(command, pipe);
 
   if (!arg) arg = pipe;

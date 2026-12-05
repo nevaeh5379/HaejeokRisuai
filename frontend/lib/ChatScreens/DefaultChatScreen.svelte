@@ -25,7 +25,6 @@ import { charactersState, ensureChatMessagesLoaded, loadOlderChatMessages } from
     import AssetInput from './AssetInput.svelte';
     import { aiLawApplies, chatFoldedState, chatFoldedStateMessageIndex, downloadFile } from 'src/ts/globalApi.svelte';
     import { resolveRerollTarget } from 'src/ts/chatReroll';
-    import { requireChatTargetFromIndexes } from 'src/ts/chatTarget';
     import { v4 } from 'uuid';
     import { getInlayAsset } from 'src/ts/process/files/inlays';
     import { ConnectionOpenStore } from 'src/ts/sync/multiuserState';
@@ -52,7 +51,10 @@ import { charactersState, ensureChatMessagesLoaded, loadOlderChatMessages } from
     } from 'src/ts/firstMessageSelection';
 
     async function openOnboarding() {
-        const target = requireChatTargetFromIndexes(selectedCharacterIndex, selectedChatIndex)
+        const selectedChar = charactersState.list[selectedCharacterIndex]
+        const selectedChat = selectedChar?.chats?.[selectedChatIndex]
+        if (!selectedChar?.chaId || !selectedChat?.id) return
+        const target = { characterId: selectedChar.chaId, chatId: selectedChat.id }
         await preLoadChat(selectedCharacterIndex, selectedChatIndex)
         onboardingModalStore.target = target
         onboardingModalStore.open = true
@@ -503,7 +505,10 @@ import { charactersState, ensureChatMessagesLoaded, loadOlderChatMessages } from
         else{
             const char = charactersState.list[selectedChar]
             if(char.type === 'character'){
-                const executionTarget = requireChatTargetFromIndexes(selectedChar, currentChatPage)
+                const executionTarget = {
+                    characterId: char.chaId,
+                    chatId: char.chats[currentChatPage].id!,
+                }
                 const { runTrigger } = await import('src/ts/process/triggers')
                 let triggerResult = await runTrigger(char,'input', {
                     chat: char.chats[currentChatPage],

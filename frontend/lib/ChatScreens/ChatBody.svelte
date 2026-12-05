@@ -6,7 +6,7 @@ import isEqual from "lodash/isEqual"
     import { addMetadataToElement, getDistance, ParseMarkdown, postTranslationParse, trimMarkdown, type CbsConditions, type simpleCharacterArgument } from "../../ts/parser/parser.svelte"
     import { getLLMCache, translateHTML } from "../../ts/translator/translator"
     import { resolveCurrentChatAsset } from "src/ts/chatAssetResolver";
-    import type { ChatExecutionTarget } from "src/ts/chatTarget";
+    import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
     import { getFileSrc, isLiveObjectUrl, onBlobUrlsRevoked, untrackObjectUrl } from "src/ts/globalApi.svelte";
     import { isTauriAssetUrl } from "src/ts/mediaSrc";
     import { mount, unmount, tick, onDestroy } from "svelte";

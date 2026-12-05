@@ -1,14 +1,19 @@
 import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
 import { parseKeyValue } from "../util";
 import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import {
-  resolveChatTarget,
-  resolveSelectedChatTarget,
-  type ChatExecutionTarget,
-} from "../chatTarget";
+import { getCharacterById, getCurrentCharacter } from "src/ts/storage/sql/characterStorage.svelte";
+import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
 
 function resolveVariableTarget(target?: ChatExecutionTarget) {
-  return target ? resolveChatTarget(target) : resolveSelectedChatTarget();
+  const character = target
+    ? getCharacterById(target.characterId)
+    : getCurrentCharacter();
+  if (!character) return null;
+  const chat = target
+    ? character.chats?.find((c) => c.id === target.chatId)
+    : character.chats?.[character.chatPage ?? 0];
+  if (!chat) return null;
+  return { character, chat };
 }
 
 export function getChatVar(key: string, target?: ChatExecutionTarget): string {

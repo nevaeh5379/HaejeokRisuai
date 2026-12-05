@@ -15,7 +15,6 @@ import type {
   OpenAIChat,
 } from "@risuai/chat-core/types.ts";
 import { createLocalChatGenerationRuntime } from "./localRuntime";
-import { requireChatTargetFromIndexes } from "../../chatTarget";
 import { tryCreateNodeChatGenerationPlan } from "./nodePlanner";
 import { processChatResponse } from "./response.svelte";
 import { finalizeChatGeneration } from "./generationFinalizer.svelte";
@@ -212,10 +211,10 @@ export class LocalChatExecutor implements ChatExecutor {
         {
           plan,
           biases: prompt.biases,
-          triggerTarget: requireChatTargetFromIndexes(
-            selectedChar,
-            selectedChat,
-          ),
+          triggerTarget: {
+            characterId: nowChatroom.chaId,
+            chatId: currentChat.id!,
+          },
           currentChar,
           isGroupChat: nowChatroom.type === "group",
           continueGeneration: arg.continue,

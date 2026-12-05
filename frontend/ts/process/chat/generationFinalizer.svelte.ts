@@ -19,7 +19,6 @@ import { peerSync } from "../../sync/multiuser";
 import { processPostGenerationEffects } from "./postGeneration.svelte";
 import { tryCreateNodeAutoContinuationDecision } from "./nodePlanner";
 import { notifyChatResponse } from "../../chatNotifications";
-import { requireChatTargetFromIndexes } from "../../chatTarget";
 import type {
   IllustrationContext,
   IllustrationTarget,
@@ -62,7 +61,10 @@ async function appendIgpResult(
   currentChar: character,
   abortSignal: AbortSignal,
 ) {
-  const chatTarget = requireChatTargetFromIndexes(selectedChar, selectedChat);
+  const chatTarget = {
+    characterId: charactersState.list[selectedChar].chaId,
+    chatId: charactersState.list[selectedChar].chats[selectedChat].id!,
+  };
   const igp = risuChatParser(appSettings.igpPrompt ?? "", {
     chara: currentChar,
     chatTarget,

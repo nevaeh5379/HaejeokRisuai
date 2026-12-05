@@ -17,7 +17,7 @@ import { isTauri } from "src/ts/platform";
 import { sleep } from "src/ts/util";
 import { registeredCustomPluginMCPs } from "./pluginmcp";
 import { Mutex } from "../../mutex";
-import type { ChatExecutionTarget } from "../../chatTarget";
+import type { ChatExecutionTarget } from "../request/requestContracts";
 
 export type MCPToolWithURL = MCPTool & {
   mcpURL: string;

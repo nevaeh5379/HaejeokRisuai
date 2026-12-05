@@ -13,7 +13,6 @@ import { hypaMemoryV2 } from "../memory/hypav2";
 import { hypaMemoryV3 } from "../memory/hypav3";
 import { supaMemory } from "../memory/supaMemory";
 import type { OpenAIChat } from "@risuai/chat-core/types.ts";
-import { requireChatTargetFromIndexes } from "../../chatTarget";
 
 interface MemoryState {
   chats: OpenAIChat[];
@@ -130,10 +129,10 @@ async function applyHypaV2Memory(
     options.tokenizer,
     {
       currentChar: options.currentChar,
-      chatTarget: requireChatTargetFromIndexes(
-        options.selectedChar,
-        options.selectedChat,
-      ),
+      chatTarget: {
+        characterId: charactersState.list[options.selectedChar].chaId,
+        chatId: charactersState.list[options.selectedChar].chats[options.selectedChat].id!,
+      },
     },
   );
   if (result.error) {
@@ -166,10 +165,10 @@ async function applyHypaV3Memory(
     options.tokenizer,
     {
       currentChar: options.currentChar,
-      chatTarget: requireChatTargetFromIndexes(
-        options.selectedChar,
-        options.selectedChat,
-      ),
+      chatTarget: {
+        characterId: charactersState.list[options.selectedChar].chaId,
+        chatId: charactersState.list[options.selectedChar].chats[options.selectedChat].id!,
+      },
     },
   );
   if (result.error) {
@@ -206,10 +205,10 @@ async function applySupaMemory(
     options.tokenizer,
     {
       asHyper: appSettings.hypaMemory,
-      chatTarget: requireChatTargetFromIndexes(
-        options.selectedChar,
-        options.selectedChat,
-      ),
+      chatTarget: {
+        characterId: charactersState.list[options.selectedChar].chaId,
+        chatId: charactersState.list[options.selectedChar].chats[options.selectedChat].id!,
+      },
       currentChar: options.currentChar,
     },
   );

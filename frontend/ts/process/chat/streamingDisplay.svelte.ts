@@ -8,7 +8,6 @@ import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { trimUntilPunctuation } from "../../util";
 import { processScriptFull } from "../scripts";
 import { recordChatGenerationText } from "./generationStats";
-import { requireChatTargetFromIndexes } from "../../chatTarget";
 
 export interface StreamDisplayOptions {
   reader: ReadableStreamDefaultReader<{ [key: string]: string }>;
@@ -42,7 +41,10 @@ export async function processStreamingRerollValues(
       "editoutput",
       options.msgIndex,
       {},
-      requireChatTargetFromIndexes(options.selectedChar, options.selectedChat),
+      {
+        characterId: charactersState.list[options.selectedChar].chaId,
+        chatId: charactersState.list[options.selectedChar].chats[options.selectedChat].id!,
+      },
     );
     processedValues.push(processed.data);
   }
@@ -82,7 +84,10 @@ async function writeDisplayResult(
       "editoutput",
       options.msgIndex,
       {},
-      requireChatTargetFromIndexes(options.selectedChar, options.selectedChat),
+      {
+        characterId: charactersState.list[options.selectedChar].chaId,
+        chatId: charactersState.list[options.selectedChar].chats[options.selectedChat].id!,
+      },
     );
     targetMessage(options).data = processed.data;
     state.emoChanged = processed.emoChanged;
@@ -246,7 +251,10 @@ async function applyFinalPostProcessing(
     "editoutput",
     options.msgIndex,
     {},
-    requireChatTargetFromIndexes(options.selectedChar, options.selectedChat),
+    {
+      characterId: charactersState.list[options.selectedChar].chaId,
+      chatId: charactersState.list[options.selectedChar].chats[options.selectedChat].id!,
+    },
   );
   targetMessage(options).data = processed.data;
   state.emoChanged = processed.emoChanged;

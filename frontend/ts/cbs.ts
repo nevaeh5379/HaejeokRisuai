@@ -14,7 +14,7 @@ import type { LLMModel } from "./model/modellist";
 import { LLMFlags, LLMFormat } from "./model/types";
 import { get } from "svelte/store";
 import { CurrentTriggerIdStore } from "./stores.svelte";
-import type { ChatExecutionTarget } from "./chatTarget";
+import type { ChatExecutionTarget } from "./process/request/requestContracts";
 import { safeStructuredClone } from "./polyfill";
 
 export const defaultCBSRegisterArg: CBSRegisterArg = {

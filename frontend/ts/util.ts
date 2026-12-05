@@ -1,17 +1,13 @@
 import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
 import { endsWithCompletionPunctuation } from "@risuai/chat-core/finalization.ts";
 import { get, writable, type Writable } from "svelte/store";
-import {
-  resolveChatTarget,
-  resolveSelectedChatTarget,
-  type ChatExecutionTarget,
-} from "src/ts/chatTarget";
+import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
 import type { Message } from "@risuai/protocol/domain/database.ts";
 import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
 
 import { selectedCharID } from "./stores.svelte";
 import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+import { charactersState, getCharacterById, getCurrentChat } from "src/ts/storage/sql/characterStorage.svelte";
 import {
   activePersonaState,
   getCachedPersonaById,
@@ -131,9 +127,11 @@ export const replacePlaceholders = (
 
 export function checkPersonaBinded(target?: ChatExecutionTarget) {
   try {
-    const chat = (
-      target ? resolveChatTarget(target) : resolveSelectedChatTarget()
-    )?.chat;
+    const chat = target
+      ? getCharacterById(target.characterId)?.chats?.find(
+          (c) => c.id === target.chatId,
+        )
+      : getCurrentChat();
     if (!chat?.bindedPersona) return null;
 
     return getCachedPersonaById(chat.bindedPersona);

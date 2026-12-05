@@ -1,6 +1,6 @@
 import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
 import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+import { charactersState, getCharacterById } from "src/ts/storage/sql/characterStorage.svelte";
 import { get } from "svelte/store";
 import { parseChatML } from "../parser/chatML";
 import type {
@@ -26,7 +26,7 @@ import {
   type simpleCharacterArgument,
 } from "../parser/parser.svelte";
 import { selectedCharID } from "../stores.svelte";
-import { resolveChatTarget, type ChatExecutionTarget } from "../chatTarget";
+import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
 import { getModuleRegexScripts } from "../process/modules";
 import { getNodetextToSentence, sleep } from "../util";
 import { processScriptFull } from "../process/scripts";
@@ -309,13 +309,14 @@ export async function translateHTML(
 ): Promise<string> {
   if (!html) return html;
 
-  const resolvedTarget = chatTarget ? resolveChatTarget(chatTarget) : null;
+  const targetCharacter = chatTarget
+    ? getCharacterById(chatTarget.characterId)
+    : undefined;
   let alwaysExistChar: character | groupChat | simpleCharacterArgument;
   if (charArg !== "") {
     if (typeof charArg === "string") {
       const charId = get(selectedCharID);
-      alwaysExistChar =
-        resolvedTarget?.character ?? charactersState.list[charId];
+      alwaysExistChar = targetCharacter ?? charactersState.list[charId];
     } else alwaysExistChar = charArg;
   } else {
     alwaysExistChar = {
@@ -733,15 +734,19 @@ export function applyEdittransRegex(
   if (charArg === "") return text;
 
   const db = appSettings;
-  const resolvedTarget = chatTarget ? resolveChatTarget(chatTarget) : null;
+  const targetCharacter = chatTarget
+    ? getCharacterById(chatTarget.characterId)
+    : undefined;
+  const targetChat = chatTarget
+    ? targetCharacter?.chats?.find((c) => c.id === chatTarget.chatId)
+    : undefined;
   const moduleCharacter =
-    resolvedTarget?.character ??
+    targetCharacter ??
     (alwaysExistChar.type === "simple" ? undefined : alwaysExistChar);
   let scripts: customscript[] = [];
   scripts = (activePreset.regex ?? [])
     .concat(
-      getModuleRegexScripts(moduleCharacter, undefined, resolvedTarget?.chat) ??
-        [],
+      getModuleRegexScripts(moduleCharacter, undefined, targetChat) ?? [],
     )
     .concat(alwaysExistChar?.customscript ?? []);
 

@@ -20,7 +20,7 @@ import {
 } from "../stores.svelte";
 import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { activePersonaState } from "../storage/sql/activePersona.svelte";
-import { charactersState, scheduleCharacterSave, scheduleChatSave } from "src/ts/storage/sql/characterStorage.svelte";
+import { charactersState, getCharacterById, getCurrentCharacter, scheduleCharacterSave, scheduleChatSave } from "src/ts/storage/sql/characterStorage.svelte";
 import { processMultiCommand } from "./command";
 import { parseKeyValue, sleep } from "../util";
 import { alertError, alertInput, alertNormal, alertSelect } from "../alert";
@@ -31,11 +31,7 @@ import { generateAIImage } from "./stableDiff";
 import { writeInlayImage } from "./files/inlays";
 import { runScripted } from "./scriptings";
 import { calcString } from "./infunctions";
-import {
-  getSelectedChatTarget,
-  resolveChatTarget,
-  type ChatExecutionTarget,
-} from "../chatTarget";
+import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
 
 import type {
   additonalSysPrompt,
@@ -145,15 +141,25 @@ export async function runTrigger(
     promptend: "",
   };
   const db = appSettings;
+  const selectedChar = getCurrentCharacter();
+  const selectedChat = selectedChar?.chats?.[selectedChar.chatPage ?? 0];
   const target: ChatExecutionTarget | undefined =
     arg.target ??
     (char.chaId && arg.chat.id
       ? { characterId: char.chaId, chatId: arg.chat.id }
-      : (getSelectedChatTarget() ?? undefined));
-  const resolvedTarget = target ? resolveChatTarget(target) : null;
-  const moduleRoom = resolvedTarget?.character ?? char;
+      : selectedChar?.chaId && selectedChat?.id
+        ? { characterId: selectedChar.chaId, chatId: selectedChat.id }
+        : undefined);
+  const targetCharacter = target
+    ? getCharacterById(target.characterId)
+    : undefined;
+  const moduleRoom = targetCharacter ?? char;
   const getTargetChat = () =>
-    target ? resolveChatTarget(target)?.chat : undefined;
+    target
+      ? getCharacterById(target.characterId)?.chats?.find(
+          (c) => c.id === target.chatId,
+        )
+      : undefined;
   const triggers = (char.triggerscript || [])
     .map((v) => {
       if (typeof v === "string") {

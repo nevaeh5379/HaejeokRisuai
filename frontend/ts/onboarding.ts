@@ -1,4 +1,4 @@
-import type { ChatExecutionTarget } from "./chatTarget";
+import type { ChatExecutionTarget } from "./process/request/requestContracts";
 import { v4 } from "uuid";
 import type {
   CharacterOnboarding,

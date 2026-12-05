@@ -2,7 +2,7 @@ import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { get } from "svelte/store";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 
-import type { ChatExecutionTarget } from "src/ts/chatTarget";
+import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
 import { requestChatData } from "./request/chatRequestOrchestrator";
 import { alertError } from "../alert";
 import { CharEmotion } from "../stores.svelte";

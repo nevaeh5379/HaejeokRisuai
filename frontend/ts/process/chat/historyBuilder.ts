@@ -5,7 +5,8 @@ import type {
   Message,
 } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
-import { replaceTargetChat, type ChatExecutionTarget } from "src/ts/chatTarget";
+import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
+import { charactersState, scheduleChatSave } from "src/ts/storage/sql/characterStorage.svelte";
 
 import { ChatTokenizer } from "../../tokenizer";
 import { getUserName } from "../../util";
@@ -416,7 +417,15 @@ async function runStartTrigger(
   }
 
   currentChat = triggerResult.chat;
-  replaceTargetChat(options.chatTarget, currentChat);
+  const targetChar = charactersState.list.find(
+    (candidate) => candidate.chaId === options.chatTarget.characterId,
+  );
+  const targetChatIdx =
+    targetChar?.chats?.findIndex((c) => c.id === options.chatTarget.chatId) ?? -1;
+  if (targetChar && targetChatIdx >= 0) {
+    targetChar.chats[targetChatIdx] = currentChat;
+    if (currentChat.id) scheduleChatSave(currentChat.id);
+  }
   active = getActiveMessages(currentChat);
   currentTokens += triggerResult.tokens;
   return {

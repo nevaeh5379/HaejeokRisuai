@@ -18,7 +18,6 @@ import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
     import { onDestroy } from 'svelte';
     import { ParseMarkdown } from "src/ts/parser/parser.svelte";
     import {defaultAutoSuggestPrompt} from "@risuai/protocol/domain/defaultPrompts.ts";
-    import { requireChatTargetFromIndexes } from "../../ts/chatTarget";
 
     interface Props {
         send: () => any;
@@ -73,10 +72,10 @@ import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
         if(!currentChat){
             return
         }
-        const requestTarget = requireChatTargetFromIndexes(
-            requestCharId,
-            requestChatPage,
-        )
+        const requestTarget = {
+            characterId: currentChar.chaId,
+            chatId: currentChat.id!,
+        }
         let messages:Message[] = []
 
         messages = [...messages, ...currentChat.message];

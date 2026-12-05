@@ -8,10 +8,7 @@ import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
 import { pluginV2 } from "../../plugins/plugins.svelte";
 import { risuChatParser } from "../scripts";
 import { runTrigger } from "../triggers";
-import {
-  requireChatTargetFromIndexes,
-  type ChatExecutionTarget,
-} from "../../chatTarget";
+import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
 
 export function findMessageIndexByChatId(chat: Chat, chatId?: string) {
   if (!chatId) return -1;
@@ -64,7 +61,10 @@ export async function applyOutputTrigger(
   selectedChar: number,
   selectedChat: number,
 ) {
-  const chatTarget = requireChatTargetFromIndexes(selectedChar, selectedChat);
+  const chatTarget: ChatExecutionTarget = {
+    characterId: charactersState.list[selectedChar].chaId,
+    chatId: charactersState.list[selectedChar].chats[selectedChat].id!,
+  };
   charactersState.list[selectedChar].chats[selectedChat] =
     runCurrentChatVariables(
       charactersState.list[selectedChar].chats[selectedChat],

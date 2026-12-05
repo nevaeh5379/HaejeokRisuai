@@ -7,12 +7,8 @@ import type {
   loreBook,
 } from "@risuai/protocol/domain/database.ts";
 import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
-import {
-  requireChatTarget,
-  requireSelectedChatTarget,
-  type ChatExecutionTarget,
-} from "../chatTarget";
+import { charactersState, getCharacterById, getCurrentCharacter } from "src/ts/storage/sql/characterStorage.svelte";
+import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
 import { countTokenTexts } from "../tokenizer";
 import { risuChatParser } from "../parser/parser.svelte";
 import {
@@ -105,14 +101,32 @@ export async function loadLoreBookV3Prompt(
     readOnly?: boolean;
   },
 ) {
-  const resolved = target
-    ? requireChatTarget(target)
-    : requireSelectedChatTarget();
-  const char = resolved.character;
-  const sourceChat = generation?.chat ?? resolved.chat;
-  const chatVarTarget = {
-    ...resolved.target,
-    globalVariables: generation?.chatVariables,
+  const char = target
+    ? getCharacterById(target.characterId)
+    : getCurrentCharacter();
+  if (!char) {
+    throw new Error(
+      target
+        ? `Chat target not found: ${target.characterId}/${target.chatId}`
+        : "No chat is selected",
+    );
+  }
+  const resolvedChat = target
+    ? char.chats?.find((c) => c.id === target.chatId)
+    : char.chats?.[char.chatPage ?? 0];
+  if (!resolvedChat?.id) {
+    throw new Error(
+      target
+        ? `Chat target not found: ${target.characterId}/${target.chatId}`
+        : "No chat is selected",
+    );
+  }
+  const sourceChat = generation?.chat ?? resolvedChat;
+  const chatVarTarget: ChatExecutionTarget = {
+    characterId: char.chaId,
+    chatId: resolvedChat.id,
+    authorNoteContent: target?.authorNoteContent,
+    globalVariables: generation?.chatVariables ?? target?.globalVariables,
   };
   const userName = getUserName(chatVarTarget);
   const characterLore = char.globalLore ?? [];

@@ -18,7 +18,6 @@ import {
   findMessageIndexByChatId,
   runChatOutputListeners,
 } from "./responseShared.svelte";
-import { requireChatTargetFromIndexes } from "../../chatTarget";
 
 type NonStreamingRequest = Exclude<
   ChatModelResponse,
@@ -65,7 +64,10 @@ async function processResponseContent(
     "editoutput",
     msgIndex,
     {},
-    requireChatTargetFromIndexes(options.selectedChar, options.selectedChat),
+    {
+      characterId: charactersState.list[options.selectedChar].chaId,
+      chatId: charactersState.list[options.selectedChar].chats[options.selectedChat].id!,
+    },
   );
   if (appSettings.removeIncompleteResponse) {
     processed.data = trimUntilPunctuation(processed.data);

@@ -9,7 +9,6 @@ import { requestChatData } from "../request/chatRequestOrchestrator";
 import { HypaProcesser } from "../memory/hypamemory";
 import { stableDiff } from "../stableDiff";
 import type { ChatModelResponse, OpenAIChat } from "@risuai/chat-core/types.ts";
-import { requireChatTargetFromIndexes } from "../../chatTarget";
 
 type EmotionAsset = [string, string];
 type EmotionHistoryEntry = [string, string, number];
@@ -278,7 +277,10 @@ async function processImageGeneration(options: PostGenerationEffectsOptions) {
   await stableDiff(
     options.currentChar,
     buildImageGenerationTranscript(options.selectedChar, options.selectedChat),
-    requireChatTargetFromIndexes(options.selectedChar, options.selectedChat),
+    {
+      characterId: charactersState.list[options.selectedChar].chaId,
+      chatId: charactersState.list[options.selectedChar].chats[options.selectedChat].id!,
+    },
   );
 }
 

@@ -1,6 +1,5 @@
 import type { LLMModel } from "../../model/modellist";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
-import type { ChatExecutionTarget } from "../../chatTarget";
 import type {
   ChatModelResponse,
   ChatStreamChunk,
@@ -8,6 +7,15 @@ import type {
 } from "@risuai/chat-core/types.ts";
 import type { MCPTool } from "../mcp/mcplib";
 import type { ModelModeExtended } from "./shared";
+
+export interface ChatExecutionTarget {
+  characterId: string;
+  chatId: string;
+  /** Request-local author note input; never persisted on a chat. */
+  authorNoteContent?: string;
+  /** Request-local variable overlay used by isolated generations such as /btw. */
+  globalVariables?: Record<string, string>;
+}
 
 export type ToolCall = {
   name: string;
