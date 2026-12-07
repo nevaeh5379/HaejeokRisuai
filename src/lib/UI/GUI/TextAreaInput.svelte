@@ -1,42 +1,15 @@
 <div 
-bind:this={textareaInput}
-    class={"rs-textareainput border border-darkborderc relative n-scroll focus-within:border-borderc rounded-md shadow-xs text-textcolor bg-transparent focus-within:ring-borderc focus-within:ring-2 focus-within:outline-hidden transition-colors duration-200 z-20 focus-within:z-40" + ((className) ? (' ' + className) : '')} 
-    class:text-sm={size === 'sm' || (size === 'default' && $textAreaTextSize === 1)}
-    class:text-md={size === 'md' || (size === 'default' && $textAreaTextSize === 2)}
-    class:text-lg={size === 'lg' || (size === 'default' && $textAreaTextSize === 3)}
-    class:text-xl={size === 'xl'}
-    class:text-xs={size === 'xs' || (size === 'default' && $textAreaTextSize === 0)}
-    class:w-full={fullwidth}
-    class:h-20={height === '20' || (height === 'default' && $textAreaSize === -5)}
-    class:h-24={height === '24' || (height === 'default' && $textAreaSize === -4)}
-    class:h-28={height === '28' || (height === 'default' && $textAreaSize === -3)}
-    class:h-32={height === '32' || (height === 'default' && $textAreaSize === -2)}
-    class:h-36={height === '36' || (height === 'default' && $textAreaSize === -1)}
-    class:h-40={height === 'default' && $textAreaSize === 0}
-    class:h-44={height === 'default' && $textAreaSize === 1}
-    class:h-48={height === 'default' && $textAreaSize === 2}
-    class:h-52={height === 'default' && $textAreaSize === 3}
-    class:h-56={height === 'default' && $textAreaSize === 4}
-    class:h-60={height === 'default' && $textAreaSize === 5}
-    class:h-full={height === 'full'}
-    class:min-h-20={height === '20' || (height === 'default' && $textAreaSize === -5)}
-    class:min-h-24={height === '24' || (height === 'default' && $textAreaSize === -4)}
-    class:min-h-28={height === '28' || (height === 'default' && $textAreaSize === -3)}
-    class:min-h-32={height === '32' || (height === 'default' && $textAreaSize === -2)}
-    class:min-h-36={height === '36' || (height === 'default' && $textAreaSize === -1)}
-    class:min-h-40={height === 'default' && $textAreaSize === 0}
-    class:min-h-48={height === 'default' && $textAreaSize === 1}
-    class:min-h-56={height === 'default' && $textAreaSize === 2}
-    class:min-h-64={height === 'default' && $textAreaSize === 3}
-    class:min-h-72={height === 'default' && $textAreaSize === 4}
-    class:min-h-80={height === 'default' && $textAreaSize === 5}
-    class:mb-4={margin === 'bottom'}
-    class:mb-2={margin === 'both'}
-    class:mt-4={margin === 'top'}
-    class:mt-2={margin === 'both'}
-    class:shrink-0={settingsStore.state.resizeTextarea}
-    class:overflow-visible={settingsStore.state.resizeTextarea}
+    bind:this={textareaInput}
     bind:this={highlightDom}
+    class={[
+        "rs-textareainput border border-darkborderc relative n-scroll focus-within:border-borderc rounded-md shadow-xs text-textcolor bg-transparent focus-within:ring-borderc focus-within:ring-2 focus-within:outline-hidden transition-colors duration-200 z-20 focus-within:z-40",
+        sizeClass,
+        fullwidth ? "w-full" : "",
+        heightClass,
+        marginClass,
+        settingsStore.state.resizeTextarea ? "shrink-0 overflow-visible" : "",
+        className
+    ].filter(Boolean).join(" ")}
     onfocusout={() => {
         hideAutoComplete()
     }}
@@ -189,6 +162,50 @@ bind:this={textareaInput}
         onchange = () => {},
         popupLanguage = 'markdown'
     }: Props = $props();
+
+    let sizeClass = $derived.by(() => {
+        if (size === 'xs' || (size === 'default' && $textAreaTextSize === 0)) return 'text-xs'
+        if (size === 'sm' || (size === 'default' && $textAreaTextSize === 1)) return 'text-sm'
+        if (size === 'md' || (size === 'default' && $textAreaTextSize === 2)) return 'text-md'
+        if (size === 'lg' || (size === 'default' && $textAreaTextSize === 3)) return 'text-lg'
+        if (size === 'xl') return 'text-xl'
+        return ''
+    })
+
+    let heightClass = $derived.by(() => {
+        switch (height) {
+            case '20': return 'h-20 min-h-20'
+            case '24': return 'h-24 min-h-24'
+            case '28': return 'h-28 min-h-28'
+            case '32': return 'h-32 min-h-32'
+            case '36': return 'h-36 min-h-36'
+            case 'full': return 'h-full'
+            case 'auto': return ''
+            case 'default':
+            default:
+                switch ($textAreaSize) {
+                    case -5: return 'h-20 min-h-20'
+                    case -4: return 'h-24 min-h-24'
+                    case -3: return 'h-28 min-h-28'
+                    case -2: return 'h-32 min-h-32'
+                    case -1: return 'h-36 min-h-36'
+                    case 1: return 'h-44 min-h-48'
+                    case 2: return 'h-48 min-h-56'
+                    case 3: return 'h-52 min-h-64'
+                    case 4: return 'h-56 min-h-72'
+                    case 5: return 'h-60 min-h-80'
+                    case 0:
+                    default: return 'h-40 min-h-40'
+                }
+        }
+    })
+
+    let marginClass = $derived.by(() => {
+        if (margin === 'bottom') return 'mb-4'
+        if (margin === 'top') return 'mt-4'
+        if (margin === 'both') return 'mb-2 mt-2'
+        return ''
+    })
     let selectingAutoComplete = $state(0)
     // TODO: Review if highlight prop can change dynamically - if so, this needs to be reactive
     // svelte-ignore state_referenced_locally

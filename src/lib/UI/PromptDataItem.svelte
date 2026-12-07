@@ -44,8 +44,12 @@ import type { PromptItem, PromptItemChat, PromptRole } from "src/ts/process/prom
         displayIndex = -1
     }: Props = $props();
 
-    let promptEditorMinHeight = $derived(
-        $textAreaSize >= 5 ? 'min-h-80' : $textAreaSize === 4 ? 'min-h-72' : 'min-h-64'
+    let promptEditorSizeClass = $derived(
+        $textAreaSize >= 5
+            ? 'h-80 min-h-80 @2xl:h-auto'
+            : $textAreaSize === 4
+              ? 'h-72 min-h-72 @2xl:h-auto'
+              : 'h-64 min-h-64 @2xl:h-auto'
     )
 
     const chatPromptChange = () => {
@@ -307,22 +311,22 @@ import type { PromptItem, PromptItemChat, PromptRole } from "src/ts/process/prom
             <div class="flex flex-col w-full @2xl:w-auto @2xl:flex-1 min-w-0 order-2 @2xl:order-1">
                 {#if promptItem.type === 'plain' || promptItem.type === 'jailbreak' || promptItem.type === 'cot'}
                     <span class="text-xs text-textcolor2 mb-1">{language.prompt}</span>
-                    <TextAreaInput highlight bind:value={promptItem.text} fullwidth height="auto" className="w-full @2xl:grow {promptEditorMinHeight}" />
+                    <TextAreaInput highlight bind:value={promptItem.text} fullwidth height="auto" className="w-full @2xl:grow {promptEditorSizeClass}" />
                 {/if}
                 {#if promptItem.type === 'chatML'}
                     <span class="text-xs text-textcolor2 mb-1">{language.prompt}</span>
-                    <TextAreaInput highlight bind:value={promptItem.text} fullwidth height="auto" className="w-full @2xl:grow {promptEditorMinHeight}" />
+                    <TextAreaInput highlight bind:value={promptItem.text} fullwidth height="auto" className="w-full @2xl:grow {promptEditorSizeClass}" />
                 {/if}
                 {#if promptItem.type === 'authornote'}
                     <div class="flex flex-col gap-3 w-full @2xl:grow">
                         <div class="flex flex-col w-full @2xl:grow">
                             <span class="text-xs text-textcolor2 mb-1">{language.defaultPrompt}</span>
-                            <TextAreaInput highlight bind:value={promptItem.defaultText} fullwidth height="auto" className="w-full @2xl:grow {$textAreaSize >= 4 ? 'min-h-56' : 'min-h-44'}" />
+                            <TextAreaInput highlight bind:value={promptItem.defaultText} fullwidth height="auto" className="w-full @2xl:grow {$textAreaSize >= 4 ? 'h-56 min-h-56 @2xl:h-auto' : 'h-44 min-h-44 @2xl:h-auto'}" />
                         </div>
                         {#if promptItem.innerFormat}
                             <div class="flex flex-col w-full @2xl:grow">
                                 <span class="text-xs text-textcolor2 mb-1">{language.innerFormat}</span>
-                                <TextAreaInput highlight bind:value={promptItem.innerFormat} fullwidth height="auto" className="w-full @2xl:grow {$textAreaSize >= 4 ? 'min-h-44' : 'min-h-36'}" />
+                                <TextAreaInput highlight bind:value={promptItem.innerFormat} fullwidth height="auto" className="w-full @2xl:grow {$textAreaSize >= 4 ? 'h-44 min-h-44 @2xl:h-auto' : 'h-36 min-h-36 @2xl:h-auto'}" />
                             </div>
                         {/if}
                     </div>
@@ -345,7 +349,7 @@ import type { PromptItem, PromptItemChat, PromptRole } from "src/ts/process/prom
                         </div>
                     {:else}
                         <span class="text-xs text-textcolor2 mb-1">{language.innerFormat}</span>
-                        <TextAreaInput highlight bind:value={promptItem.innerFormat} fullwidth height="auto" className="w-full @2xl:grow {promptEditorMinHeight}" />
+                        <TextAreaInput highlight bind:value={promptItem.innerFormat} fullwidth height="auto" className="w-full @2xl:grow {promptEditorSizeClass}" />
                     {/if}
                 {/if}
                 {#if promptItem.type === 'lorebook' || promptItem.type === 'postEverything'}
