@@ -12,6 +12,7 @@ import type { PromptItem, PromptItemChat, PromptRole } from "src/ts/process/prom
     import TextInput from "./GUI/TextInput.svelte";
     import { settingsStore } from 'src/ts/stores/domain';
     import { RISU_PROMPT_DRAG_TYPE } from "src/ts/dragTypes";
+    import { textAreaSize } from "src/ts/gui/guisize";
 
     interface Props {
         promptItem: PromptItem;
@@ -42,6 +43,10 @@ import type { PromptItem, PromptItemChat, PromptRole } from "src/ts/process/prom
         currentIndex = -1,
         displayIndex = -1
     }: Props = $props();
+
+    let promptEditorMinHeight = $derived(
+        $textAreaSize >= 5 ? 'min-h-80' : $textAreaSize === 4 ? 'min-h-72' : 'min-h-64'
+    )
 
     const chatPromptChange = () => {
         const currentprompt = promptItem as PromptItemChat
@@ -193,12 +198,9 @@ import type { PromptItem, PromptItemChat, PromptRole } from "src/ts/process/prom
 {/if}
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
-    class="flex flex-col border border-selected rounded-md bg-darkbg transition-all duration-200"
+    class="@container flex flex-col border border-selected rounded-md bg-darkbg transition-all duration-200 {isOpened ? 'p-3 sm:p-4' : 'py-1.5 px-2'}"
     class:opacity-50={isDragging}
     class:scale-95={isDragging}
-    class:p-4={isOpened}
-    class:py-1.5={!isOpened}
-    class:px-2={!isOpened}
 
     ondragover={(e) => {
         if(!isPromptDrag(e)){
@@ -272,7 +274,7 @@ import type { PromptItem, PromptItemChat, PromptRole } from "src/ts/process/prom
                 openedItemIndices = newIndices
             }}
         >
-            <span class="font-medium truncate shrink-0">{getName(promptItem)}</span>
+            <span class="font-medium truncate {isOpened || !(getTypeBadge(promptItem) || getPreviewText(promptItem)) ? 'min-w-0' : 'shrink-0 max-w-[65%] sm:max-w-none'}">{getName(promptItem)}</span>
             {#if !isOpened}
                 {#if getTypeBadge(promptItem)}
                     <span class="text-[10px] px-1.5 py-0.5 rounded bg-selected text-textcolor2 font-medium shrink-0">{getTypeBadge(promptItem)}</span>
@@ -299,35 +301,35 @@ import type { PromptItem, PromptItemChat, PromptRole } from "src/ts/process/prom
         </div>
     </div>
     {#if isOpened}
-        <!-- Responsive 2-column layout: desktop = side-by-side, mobile = stacked -->
-        <div class="flex flex-col md:flex-row md:gap-4 mt-3">
+        <!-- Responsive 2-column layout based on card width: wide card = side-by-side, compact/mobile/tablet = stacked -->
+        <div class="flex flex-col @2xl:flex-row @2xl:items-stretch gap-3 @2xl:gap-4 mt-3">
             <!-- LEFT: Main content area (textarea / detail settings) - takes priority space -->
-            <div class="flex flex-col flex-1 min-w-0 order-2 md:order-1 self-stretch">
+            <div class="flex flex-col w-full @2xl:w-auto @2xl:flex-1 min-w-0 order-2 @2xl:order-1">
                 {#if promptItem.type === 'plain' || promptItem.type === 'jailbreak' || promptItem.type === 'cot'}
                     <span class="text-xs text-textcolor2 mb-1">{language.prompt}</span>
-                    <TextAreaInput highlight bind:value={promptItem.text} fullwidth height="full" className="flex-1 min-h-52" />
+                    <TextAreaInput highlight bind:value={promptItem.text} fullwidth height="auto" className="w-full @2xl:grow {promptEditorMinHeight}" />
                 {/if}
                 {#if promptItem.type === 'chatML'}
                     <span class="text-xs text-textcolor2 mb-1">{language.prompt}</span>
-                    <TextAreaInput highlight bind:value={promptItem.text} fullwidth height="full" className="flex-1 min-h-52" />
+                    <TextAreaInput highlight bind:value={promptItem.text} fullwidth height="auto" className="w-full @2xl:grow {promptEditorMinHeight}" />
                 {/if}
                 {#if promptItem.type === 'authornote'}
-                    <div class="flex flex-col gap-3 flex-1 self-stretch">
-                        <div class="flex flex-col flex-1">
+                    <div class="flex flex-col gap-3 w-full @2xl:grow">
+                        <div class="flex flex-col w-full @2xl:grow">
                             <span class="text-xs text-textcolor2 mb-1">{language.defaultPrompt}</span>
-                            <TextAreaInput highlight bind:value={promptItem.defaultText} fullwidth height="full" className="flex-1 min-h-36" />
+                            <TextAreaInput highlight bind:value={promptItem.defaultText} fullwidth height="auto" className="w-full @2xl:grow {$textAreaSize >= 4 ? 'min-h-56' : 'min-h-44'}" />
                         </div>
                         {#if promptItem.innerFormat}
-                            <div class="flex flex-col flex-1">
+                            <div class="flex flex-col w-full @2xl:grow">
                                 <span class="text-xs text-textcolor2 mb-1">{language.innerFormat}</span>
-                                <TextAreaInput highlight bind:value={promptItem.innerFormat} fullwidth height="full" className="flex-1 min-h-28" />
+                                <TextAreaInput highlight bind:value={promptItem.innerFormat} fullwidth height="auto" className="w-full @2xl:grow {$textAreaSize >= 4 ? 'min-h-44' : 'min-h-36'}" />
                             </div>
                         {/if}
                     </div>
                 {/if}
                 {#if promptItem.type === 'persona' || promptItem.type === 'description' || promptItem.type === 'memory'}
                     {#if !promptItem.innerFormat}
-                        <div class="flex flex-col items-center justify-center p-6 border border-dashed border-darkborderc/80 rounded-lg bg-darkbg/40 text-center gap-1.5 min-h-36 flex-1">
+                        <div class="flex flex-col items-center justify-center p-6 border border-dashed border-darkborderc/80 rounded-lg bg-darkbg/40 text-center gap-1.5 min-h-36 @2xl:grow">
                             <span class="text-sm text-textcolor font-medium">{getName(promptItem)}</span>
                             <span class="text-xs text-textcolor2">기본 포맷 <code>{`{{slot}}`}</code>이(가) 사용됩니다.</span>
                             <button
@@ -343,11 +345,11 @@ import type { PromptItem, PromptItemChat, PromptRole } from "src/ts/process/prom
                         </div>
                     {:else}
                         <span class="text-xs text-textcolor2 mb-1">{language.innerFormat}</span>
-                        <TextAreaInput highlight bind:value={promptItem.innerFormat} fullwidth height="full" className="flex-1 min-h-52" />
+                        <TextAreaInput highlight bind:value={promptItem.innerFormat} fullwidth height="auto" className="w-full @2xl:grow {promptEditorMinHeight}" />
                     {/if}
                 {/if}
                 {#if promptItem.type === 'lorebook' || promptItem.type === 'postEverything'}
-                    <div class="flex flex-col items-center justify-center p-6 border border-dashed border-darkborderc/80 rounded-lg bg-darkbg/40 text-center gap-1 min-h-36">
+                    <div class="flex flex-col items-center justify-center p-6 border border-dashed border-darkborderc/80 rounded-lg bg-darkbg/40 text-center gap-1 min-h-36 @2xl:grow">
                         <span class="text-sm text-textcolor font-medium">{getName(promptItem)}</span>
                         <span class="text-xs text-textcolor2">
                             {#if promptItem.type === 'lorebook'}
@@ -361,12 +363,12 @@ import type { PromptItem, PromptItemChat, PromptRole } from "src/ts/process/prom
                 {#if promptItem.type === 'chat'}
                     <div class="flex flex-col gap-2 p-3.5 border border-darkborderc rounded-md bg-darkbg/30">
                         {#if promptItem.rangeStart !== -1000}
-                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                <div class="flex flex-col gap-1">
+                            <div class="grid grid-cols-1 @xs:grid-cols-2 gap-3">
+                                <div class="flex flex-col gap-1 min-w-0">
                                     <span class="text-xs text-textcolor2">{language.rangeStart}</span>
                                     <NumberInput bind:value={promptItem.rangeStart} />
                                 </div>
-                                <div class="flex flex-col gap-1">
+                                <div class="flex flex-col gap-1 min-w-0">
                                     <span class="text-xs text-textcolor2">{language.rangeEnd}</span>
                                     {#if promptItem.rangeEnd === 'end'}
                                         <NumberInput value={0} marginBottom disabled/>
@@ -402,17 +404,17 @@ import type { PromptItem, PromptItemChat, PromptRole } from "src/ts/process/prom
             </div>
 
             <!-- RIGHT: Metadata sidebar - compact controls -->
-            <!-- Mobile: 2-col grid to save vertical space / Desktop: single-col sidebar -->
-            <div class="grid grid-cols-2 gap-x-3 gap-y-1.5 order-1 md:order-2 md:flex md:flex-col md:gap-2.5 md:w-60 md:shrink-0 mb-3 md:mb-0">
+            <!-- Compact/mobile/tablet: 2-col grid to save vertical space / Wide card: single-col sidebar -->
+            <div class="grid grid-cols-1 @xs:grid-cols-2 gap-x-3 gap-y-2 order-1 @2xl:order-2 @2xl:flex @2xl:flex-col @2xl:gap-2.5 @2xl:w-56 @2xl:shrink-0">
                 <!-- Name -->
-                <div class="flex flex-col gap-0.5">
+                <div class="flex flex-col gap-0.5 min-w-0">
                     <span class="text-xs text-textcolor2">{language.name}</span>
-                    <TextInput bind:value={promptItem.name} />
+                    <TextInput bind:value={promptItem.name} fullwidth className="min-w-0" />
                 </div>
                 <!-- Type -->
-                <div class="flex flex-col gap-0.5">
+                <div class="flex flex-col gap-0.5 min-w-0">
                     <span class="text-xs text-textcolor2">{language.type}</span>
-                    <SelectInput bind:value={promptItem.type} onchange={() => {
+                    <SelectInput className="w-full min-w-0" bind:value={promptItem.type} onchange={() => {
                         if(promptItem.type === 'plain' || promptItem.type === 'jailbreak' || promptItem.type === 'cot'){
                             promptItem.text = ""
                             promptItem.role = "system"
@@ -447,17 +449,17 @@ import type { PromptItem, PromptItemChat, PromptRole } from "src/ts/process/prom
                 </div>
                 <!-- Special Type (plain/jailbreak/cot only) -->
                 {#if promptItem.type === 'plain' || promptItem.type === 'jailbreak' || promptItem.type === 'cot'}
-                    <div class="flex flex-col gap-0.5">
+                    <div class="flex flex-col gap-0.5 min-w-0">
                         <span class="text-xs text-textcolor2">{language.specialType}</span>
-                        <SelectInput bind:value={promptItem.type2}>
+                        <SelectInput className="w-full min-w-0" bind:value={promptItem.type2}>
                             <OptionInput value="normal">{language.noSpecialType}</OptionInput>
                             <OptionInput value="main">{language.mainPrompt}</OptionInput>
                             <OptionInput value="globalNote">{language.globalNote}</OptionInput>
                         </SelectInput>
                     </div>
-                    <div class="flex flex-col gap-0.5">
+                    <div class="flex flex-col gap-0.5 min-w-0">
                         <span class="text-xs text-textcolor2">{language.role}</span>
-                        <SelectInput bind:value={promptItem.role}>
+                        <SelectInput className="w-full min-w-0" bind:value={promptItem.role}>
                             <OptionInput value="user">{language.user}</OptionInput>
                             <OptionInput value="bot">{language.character}</OptionInput>
                             <OptionInput value="system">{language.systemPrompt}</OptionInput>
@@ -466,9 +468,9 @@ import type { PromptItem, PromptItemChat, PromptRole } from "src/ts/process/prom
                 {/if}
                 <!-- Role for block types (persona/description/authornote/memory) -->
                 {#if hasPromptBlockRole(promptItem)}
-                    <div class="flex flex-col gap-0.5">
+                    <div class="flex flex-col gap-0.5 min-w-0">
                         <span class="text-xs text-textcolor2">{language.role}</span>
-                        <SelectInput value={promptItem.role2 ?? 'system'} onchange={(event) => {
+                        <SelectInput className="w-full min-w-0" value={promptItem.role2 ?? 'system'} onchange={(event) => {
                             if(hasPromptBlockRole(promptItem)){
                                 promptItem.role2 = event.currentTarget.value as PromptRole
                             }
@@ -481,7 +483,7 @@ import type { PromptItem, PromptItemChat, PromptRole } from "src/ts/process/prom
                 {/if}
                 <!-- Custom inner format toggle for block types & authornote -->
                 {#if promptItem.type === 'persona' || promptItem.type === 'description' || promptItem.type === 'authornote' || promptItem.type === 'memory'}
-                    <div class="col-span-2 md:col-span-1 pt-1">
+                    <div class="@xs:col-span-2 @2xl:col-span-1 pt-1">
                         <CheckInput
                             name={language.customInnerFormat}
                             check={!!promptItem.innerFormat}
@@ -495,9 +497,9 @@ import type { PromptItem, PromptItemChat, PromptRole } from "src/ts/process/prom
                 {/if}
                 <!-- Cache role -->
                 {#if promptItem.type === 'cache'}
-                    <div class="flex flex-col gap-0.5">
+                    <div class="flex flex-col gap-0.5 min-w-0">
                         <span class="text-xs text-textcolor2">{language.role}</span>
-                        <SelectInput bind:value={promptItem.role}>
+                        <SelectInput className="w-full min-w-0" bind:value={promptItem.role}>
                             <OptionInput value="all">{language.all}</OptionInput>
                             <OptionInput value="user">{language.user}</OptionInput>
                             <OptionInput value="assistant">{language.character}</OptionInput>

@@ -43,7 +43,7 @@ bind:this={textareaInput}
 >
     {#if !highlight || $disableHighlight}
         <textarea
-            class="w-full h-full bg-transparent focus-within:outline-hidden resize-none absolute top-0 left-0 z-50 overflow-y-auto"
+            class="w-full h-full bg-transparent focus-within:outline-hidden resize-none absolute inset-0 z-50 overflow-y-auto"
             class:px-4={padding}
             class:py-2={padding}
             {autocomplete}
@@ -112,7 +112,7 @@ bind:this={textareaInput}
 ></textarea>
 {:else}
     <div
-        class="w-full h-full bg-transparent focus-within:outline-hidden resize-none absolute top-0 left-0 z-50 overflow-y-auto px-4 py-2 wrap-break-word whitespace-pre-wrap"
+        class="w-full h-full bg-transparent focus-within:outline-hidden resize-none absolute inset-0 z-50 overflow-y-auto px-4 py-2 wrap-break-word whitespace-pre-wrap"
         contenteditable="true"
         bind:textContent={value}
         onkeydown={(e) => {
@@ -164,7 +164,7 @@ bind:this={textareaInput}
         margin?: "none"|"top"|"bottom"|"both";
         onInput?: any;
         fullwidth?: boolean;
-        height?: '20'|'24'|'28'|'32'|'36'|'full'|'default';
+        height?: '20'|'24'|'28'|'32'|'36'|'full'|'default'|'auto';
         className?: string;
         optimaizedInput?: boolean;
         highlight?: boolean;
