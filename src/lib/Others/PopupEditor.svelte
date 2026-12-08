@@ -69,7 +69,7 @@ import { onMount } from 'svelte';
                             class="risu-select bg-bgcolor border-none rounded px-2 py-1 text-sm"
                         >
                             <option value="markdown">Markdown</option>
-                            <option value="cbs" disabled>CBS</option>
+                            <option value="cbs">CBS</option>
                         </select>
                     {/if}
                     <button
@@ -118,7 +118,11 @@ import { onMount } from 'svelte';
                     {/if}
                 </div>
             {:else if MonacoComponent}
-                <MonacoComponent bind:value={popUpEditorStore.value} language={languageMode} theme="vs-dark" />
+                <MonacoComponent
+                    bind:value={popUpEditorStore.value}
+                    language={languageMode}
+                    theme={languageMode === 'cbs' ? 'cbs-dark' : 'vs-dark'}
+                />
             {:else}
                 <div class="flex items-center justify-center h-full text-gray-500">{language.loading}</div>
             {/if}

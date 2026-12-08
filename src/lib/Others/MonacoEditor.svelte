@@ -107,6 +107,23 @@
             }
         }
     });
+
+    $effect(() => {
+        const nextLanguage = language;
+        if (editor) {
+            const model = editor.getModel();
+            if (model && model.getLanguageId() !== nextLanguage) {
+                monaco.editor.setModelLanguage(model, nextLanguage);
+            }
+        }
+    });
+
+    $effect(() => {
+        const nextTheme = theme;
+        if (editor) {
+            monaco.editor.setTheme(nextTheme);
+        }
+    });
 </script>
 
 <div bind:this={container} class="w-full h-full"></div>
