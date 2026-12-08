@@ -38,6 +38,8 @@
     registerCBSMonaco()
     registerLuaMonaco()
 
+    let suggestDocsInitialized = false;
+
     interface Props {
         value: string;
         language?: string;
@@ -75,11 +77,31 @@
             padding: { top: 8, bottom: 8 },
             renderLineHighlight: 'gutter',
             overviewRulerBorder: false,
+            suggest: {
+                showInlineDetails: true,
+                showStatusBar: true,
+            },
+            parameterHints: {
+                enabled: true,
+            },
             scrollbar: {
                 verticalScrollbarSize: 6,
                 horizontalScrollbarSize: 6,
             },
         });
+
+        if (!suggestDocsInitialized) {
+            suggestDocsInitialized = true;
+            try {
+                const suggestController = editor.getContribution('editor.contrib.suggestController') as any;
+                const suggestWidget = suggestController?.widget?.value;
+                if (suggestWidget && typeof suggestWidget._setDetailsVisible === 'function' && !suggestWidget._isDetailsVisible?.()) {
+                    suggestWidget._setDetailsVisible(true);
+                }
+            } catch {
+                // Ignore if Monaco internal suggest widget API changes
+            }
+        }
 
         editor.onDidChangeModelContent(() => {
             const newValue = editor.getValue();

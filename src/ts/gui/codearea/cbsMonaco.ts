@@ -9,6 +9,7 @@ interface CBSMacroMeta {
   name: string;
   aliases: string[];
   description: string;
+  usage: string;
   isBlock: boolean;
   isDeprecated: boolean;
   deprecatedMessage?: string;
@@ -271,6 +272,37 @@ function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+function extractUsage(name: string, description: string): string {
+  const match = description.match(/Usage::\s*([^\r\n]+)/i);
+  if (match) {
+    return match[1].trim();
+  }
+  return `{{${name}}}`;
+}
+
+function formatMacroDocumentation(meta: CBSMacroMeta): monaco.IMarkdownString {
+  const parts: string[] = [];
+  if (meta.usage) {
+    parts.push(`**Usage:** \`${meta.usage}\``);
+  }
+  const cleanDescription = meta.description
+    .replace(/\n*Usage::\s*[^\r\n]+/i, "")
+    .trim();
+  if (cleanDescription) {
+    parts.push(cleanDescription);
+  }
+  if (meta.aliases.length > 0) {
+    parts.push(`*Aliases:* ${meta.aliases.map((a) => `\`${a}\``).join(", ")}`);
+  }
+  if (meta.isDeprecated && meta.deprecatedMessage) {
+    parts.push(`*Deprecated:* ${meta.deprecatedMessage}`);
+  }
+  return {
+    value: parts.join("\n\n"),
+    isTrusted: false,
+  };
+}
+
 function getMacroRegistry(): CBSMacroRegistry {
   if (cachedRegistry) {
     return cachedRegistry;
@@ -303,6 +335,7 @@ function getMacroRegistry(): CBSMacroRegistry {
         name: arg.name,
         aliases: arg.alias,
         description: arg.description,
+        usage: extractUsage(arg.name, arg.description),
         isBlock,
         isDeprecated,
         deprecatedMessage: arg.deprecated?.message,
@@ -1012,12 +1045,8 @@ export function registerCBSMonaco() {
             tags: meta.isDeprecated
               ? [monaco.languages.CompletionItemTag.Deprecated]
               : undefined,
-            detail: meta.aliases.length
-              ? `Aliases: ${meta.aliases.join(", ")}`
-              : meta.isDeprecated
-                ? "CBS macro (deprecated)"
-                : "CBS macro",
-            documentation: meta.description,
+            detail: meta.usage,
+            documentation: formatMacroDocumentation(meta),
             range,
           });
         }
@@ -1067,16 +1096,6 @@ export function registerCBSMonaco() {
         return null;
       }
 
-      const contents: monaco.IMarkdownString[] = [
-        { value: `**\`{{${meta.name}}}\`**` },
-      ];
-      if (meta.isDeprecated && meta.deprecatedMessage) {
-        contents.push({ value: `*Deprecated*: ${meta.deprecatedMessage}` });
-      }
-      if (meta.description) {
-        contents.push({ value: meta.description });
-      }
-
       return {
         range: new monaco.Range(
           position.lineNumber,
@@ -1084,7 +1103,97 @@ export function registerCBSMonaco() {
           position.lineNumber,
           word.endColumn,
         ),
-        contents,
+        contents: [
+          { value: `**\`{{${meta.name}}}\`**` },
+          formatMacroDocumentation(meta),
+        ],
+      };
+    },
+  });
+
+  monaco.languages.registerSignatureHelpProvider(CBS_LANGUAGE_ID, {
+    signatureHelpTriggerCharacters: [":", " "],
+    signatureHelpRetriggerCharacters: [":"],
+    provideSignatureHelp(model, position) {
+      const linePrefix = model
+        .getLineContent(position.lineNumber)
+        .slice(0, position.column - 1);
+
+      // Find the innermost unclosed {{ before cursor on this line
+      let depth = 0;
+      let openIdx = -1;
+      for (let i = linePrefix.length - 2; i >= 0; i--) {
+        if (linePrefix[i] === "}" && linePrefix[i + 1] === "}") {
+          depth++;
+          i--;
+        } else if (linePrefix[i] === "{" && linePrefix[i + 1] === "{") {
+          if (depth === 0) {
+            openIdx = i;
+            break;
+          }
+          depth--;
+          i--;
+        }
+      }
+
+      if (openIdx === -1) {
+        return null;
+      }
+
+      const inside = linePrefix.slice(openIdx + 2);
+      const nameMatch = inside.match(/^\s*([#/:]?[a-zA-Z0-9_-]+)(::|\s)/);
+      if (!nameMatch) {
+        return null;
+      }
+
+      const meta = registry.byName.get(nameMatch[1].toLowerCase());
+      if (!meta) {
+        return null;
+      }
+
+      // Count top-level "::" separators inside the current macro call to highlight active parameter
+      let paramIndex = 0;
+      let nested = 0;
+      const argsPart = inside.slice(nameMatch[0].length);
+      for (let i = 0; i < argsPart.length - 1; i++) {
+        if (argsPart[i] === "{" && argsPart[i + 1] === "{") {
+          nested++;
+          i++;
+        } else if (argsPart[i] === "}" && argsPart[i + 1] === "}") {
+          if (nested > 0) nested--;
+          i++;
+        } else if (nested === 0 && argsPart[i] === ":" && argsPart[i + 1] === ":") {
+          paramIndex++;
+          i++;
+        }
+      }
+
+      const firstUsage = meta.usage.split(/\s+or\s+/i)[0].trim();
+      const usagePartsMatch = firstUsage.match(/^\{\{([^}]+)\}\}/);
+      const parameters: monaco.languages.ParameterInformation[] = [];
+      if (usagePartsMatch) {
+        const segments = usagePartsMatch[1].split("::").slice(1);
+        for (const seg of segments) {
+          parameters.push({ label: seg.trim() });
+        }
+      }
+
+      return {
+        value: {
+          signatures: [
+            {
+              label: meta.usage,
+              documentation: formatMacroDocumentation(meta),
+              parameters,
+            },
+          ],
+          activeSignature: 0,
+          activeParameter:
+            parameters.length > 0
+              ? Math.min(paramIndex, parameters.length - 1)
+              : 0,
+        },
+        dispose() {},
       };
     },
   });
