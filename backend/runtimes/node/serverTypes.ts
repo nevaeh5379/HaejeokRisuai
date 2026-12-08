@@ -1,6 +1,4 @@
-import type { ServerSqlStorageAdapter } from "./storage/serverSqlAdapter.ts";
-import type { LocalBackupImportRecordStore } from "./sync/localBackupImportRecords.ts";
-import type { PluginStorageRouteDependencies } from "./api/database/plugins/routes.ts";
+import type { ISqlStorage } from "../../../shared/storage/src/sqlStorage.ts";
 import type { Request as ExpressRequest } from "express";
 import type { IncomingHttpHeaders, IncomingMessage } from "node:http";
 import type { WebSocket } from "ws";
@@ -135,9 +133,12 @@ export interface ServerSqlStorageVendorFields {
   port?: number;
 }
 
-// The SQL drivers share the Postgres API plus the base class contracts used
-// by restore and plugin routes; the base class is still a CommonJS module.
-export type ServerSqlStorage = ServerSqlStorageAdapter &
-  ReturnType<ConstructorParameters<typeof LocalBackupImportRecordStore>[0]> &
-  ReturnType<PluginStorageRouteDependencies["getStorage"]> &
-  ServerSqlStorageVendorFields;
+/**
+ * Storage handle the node server passes around.
+ *
+ * Everything storage-related is the shared `ISqlStorage` contract; the vendor
+ * fields only describe how to identify and close the configured target.
+ * 노드 서버가 전달하는 저장소 핸들입니다. 저장소 관련 동작은 모두 공용
+ * `ISqlStorage` 계약이며, 벤더 필드는 구성된 대상의 식별과 종료 방법만 설명합니다.
+ */
+export type ServerSqlStorage = ISqlStorage & ServerSqlStorageVendorFields;

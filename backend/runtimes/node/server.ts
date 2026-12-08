@@ -103,8 +103,10 @@ import {
   createRealtimeEventHub,
   normalizeClientId,
 } from "./http/realtimeEvents.ts";
-import { createDatabaseMutations } from "./sync/databaseMutations.ts";
 import { LocalBackupImportRecordStore } from "./sync/localBackupImportRecords.ts";
+import { createBulkRestoreMutations } from "./sync/bulkRestoreMutations.ts";
+import { withObservedStorage } from "./storage/observedStorage.ts";
+import { SqlCommit } from "../../../shared/protocol/src/sqlCommit.ts";
 import {
   createAssetCatalogBatch,
   readAssetCatalogBatchSize,
@@ -113,7 +115,6 @@ import { openDirectRestoreAsset } from "./storage/localBackupAssetRestore.ts";
 import type { LocalBackupImportJobProgress } from "../../../shared/backup/src/api.ts";
 import { Packet } from "./http/packet.ts";
 import { registerBackupRoutes } from "./api/db/backup/routes.ts";
-import { registerPluginStorageRoutes } from "./api/database/plugins/routes.ts";
 import { createNodeChatExecutor } from "./executors/chatExecutor.ts";
 import { createNodeProviderExecutor } from "./executors/providerExecutor.ts";
 import { createHypaMemoryExecutor } from "./executors/hypaMemoryExecutor.ts";
@@ -443,7 +444,7 @@ app.use(publicContentLimiter, async (req: Request, res, next) => {
   }
 });
 app.use((req: Request, res, next) => {
-  if (isLargePostgresJsonRequest(req)) {
+  if (isLargeStorageJsonRequest(req)) {
     next();
     return;
   }
@@ -651,18 +652,26 @@ let {
     postgresConfig: postgresServerConfig,
   },
 );
-const databaseMutations = createDatabaseMutations({
-  getStorage: () => postgresStorage,
-  finalizeStorageSyncReplacement,
-  applyStorageSyncSqlRecords,
-  getVendor: () => dbVendor,
-  realtimeEventHub,
+/**
+ * Storage served over `/api/v1`: the driver itself plus the realtime and backup
+ * observers. Every mutation path in the app goes through this instance.
+ * `/api/v1`로 서빙하는 저장소입니다. 드라이버 자체에 실시간·백업 관찰자를 붙인
+ * 형태이며, 앱의 모든 뮤테이션 경로가 이 인스턴스를 지납니다.
+ */
+postgresStorage = withObservedStorage(postgresStorage, {
+  broadcast: (event) => realtimeEventHub.broadcast("database-change", event),
+  mirror: (commit) => {
+    void awaitBackgroundMirror(() => mirrorCommitToBackup(commit));
+  },
 });
+const databaseMutations = createBulkRestoreMutations((event) =>
+  realtimeEventHub.broadcast("database-change", event),
+);
 // vendor 확정 후 환경 변수 관리 여부 갱신
 storageManagedByEnvironment = isStorageManagedByEnvironment(dbVendor);
 
 let primaryStorageRuntime: PrimaryStorageRuntime = {
-  status: postgresStorage.enabled ? "starting" : "unconfigured",
+  status: postgresStorage.isEnabled() ? "starting" : "unconfigured",
   vendor: dbVendor,
   error: null,
   attemptStartedAt: null,
@@ -739,7 +748,7 @@ async function initializePrimaryStorage(
 
   if (storage === postgresStorage) setPrimaryStorageRuntime("starting");
   const rawPromise = Promise.resolve().then(async () => {
-    await storage.initialize();
+    await storage.init();
     // A timed-out initialization may finish after the HTTP server starts.
     // Keep application APIs gated until restore staging is reconciled.
     if (storage === postgresStorage && assetStorageInitialized) {
@@ -970,241 +979,134 @@ async function awaitBackgroundMirror(task: () => Promise<unknown>) {
   }
 }
 
-// 메인 sync payload를 백업에 미러 (baseRevision은 백업 현재 revision으로 교체)
-async function mirrorSyncPayloadToBackup(payload: LegacyObject) {
+/**
+ * Replays one commit on the passive backup replica.
+ *
+ * The primary write already succeeded, so the replica gets the same commit with
+ * only `baseRevision` replaced by the replica's current revision.
+ * 커밋 하나를 패시브 백업 레플리카에 재생합니다. 프라이머리 쓰기는 이미 성공했으므로,
+ * `baseRevision`만 레플리카의 현재 리비전으로 바꿔 같은 커밋을 적용합니다.
+ *
+ * @param commit - Commit accepted by the primary storage. 프라이머리 저장소가 받아들인 커밋입니다.
+ */
+async function mirrorCommitToBackup(commit: SqlCommit): Promise<void> {
+  if (!backupStorage) return;
   const state = await backupStorage.getState();
-  await backupStorage.sync({
-    ...payload,
-    baseRevision: state.revision ?? 0,
-  });
+  await backupStorage.commit({ ...commit, baseRevision: state.revision ?? 0 });
 }
 
-async function mirrorFullBackupToBackup(onProgress?: (event?: any) => void) {
+/**
+ * Copies the whole primary database into the backup replica.
+ *
+ * A full snapshot is the only complete mirror: domain-level writes do not carry
+ * a replayable commit, so they reach the replica through this path.
+ * 프라이머리 데이터베이스 전체를 백업 레플리카로 복사합니다. 도메인 단위 쓰기는
+ * 재생 가능한 커밋을 갖지 않으므로, 이 경로가 유일하게 완전한 미러입니다.
+ *
+ * @param onProgress - Optional progress reporter. 선택적 진행률 보고 함수입니다.
+ * @returns Result summary, or a skip marker when the primary is empty.
+ *   결과 요약이거나, 프라이머리가 비어 있을 때의 건너뜀 표시입니다.
+ */
+async function mirrorFullBackupToBackup(
+  onProgress?: (event?: LegacyObject) => void,
+) {
+  if (!backupStorage) return { skipped: "backup_not_configured" };
+
   onProgress?.({
     stage: "reading",
     message: "Reading data from main database...",
     percentage: 10,
   });
-  const loaded = await postgresStorage.exportDatabaseSnapshot();
+  const loaded = await postgresStorage.exportSnapshot();
   if (!loaded?.database) return { skipped: "primary_not_initialized" };
-
-  const payload: LegacyObject = buildFullBackupPayload(loaded.database);
-  const presetSummaries = (await postgresStorage.listBotPresets()).presets;
-  payload.presets = {
-    upserts: (
-      await Promise.all(
-        presetSummaries.map((summary: { id: string }) =>
-          postgresStorage.loadBotPreset(summary.id),
-        ),
-      )
-    )
-      .filter(Boolean)
-      .map((result, position) => ({
-        id: result.preset.id,
-        position,
-        data: result.preset,
-      })),
-    deletes: [],
-    order: presetSummaries.map((summary: { id: string }) => summary.id),
-    activeId:
-      (await postgresStorage.preset.active.get())?.id || presetSummaries[0]?.id,
-  };
-  const settingsCount =
-    payload.root?.upserts?.length ?? payload.rootUpserts?.length ?? 0;
-  const charactersCount = payload.characters?.length || 0;
-  const chatsCount = payload.chats?.length || 0;
-  const messagesCount = payload.messages?.length || 0;
-  const totalItems =
-    settingsCount + charactersCount + chatsCount + messagesCount;
 
   onProgress?.({
     stage: "preparing",
     message: "Preparing backup data...",
     percentage: 30,
-    settingsCount,
-    charactersCount,
-    chatsCount,
-    messagesCount,
-    total: totalItems,
+  });
+  await backupStorage.replace(loaded.database, (stage, percentage) => {
+    onProgress?.({
+      stage,
+      message: stage,
+      percentage: percentage === undefined ? undefined : 40 + percentage * 55,
+    });
   });
 
-  const state = await backupStorage.getState();
-
-  const handleStorageProgress = (subProgress: LegacyObject) => {
-    if (!subProgress) return;
-    let mappedPercentage = 40;
-    const subStage = subProgress.stage;
-    let subMessage = subProgress.message;
-    if (subStage === "settings") {
-      mappedPercentage = 45;
-      subMessage = subMessage || `Syncing settings (${settingsCount})`;
-    } else if (subStage === "characters") {
-      mappedPercentage = 60;
-      subMessage = subMessage || `Syncing characters (${charactersCount})`;
-    } else if (subStage === "chats") {
-      mappedPercentage = 75;
-      subMessage = subMessage || `Syncing chats (${chatsCount})`;
-    } else if (subStage === "messages") {
-      mappedPercentage = 90;
-      subMessage = subMessage || `Syncing messages (${messagesCount})`;
-    } else if (subStage === "finalizing") {
-      mappedPercentage = 98;
-      subMessage = subMessage || "Finalizing backup database...";
-    }
-    onProgress?.({
-      stage: subStage || "syncing",
-      message: subMessage,
-      percentage: mappedPercentage,
-      settingsCount,
-      charactersCount,
-      chatsCount,
-      messagesCount,
-      total: totalItems,
-    });
-  };
-
-  const syncResult = await backupStorage.sync(
-    { ...payload, baseRevision: state.revision ?? 0 },
-    { onProgress: handleStorageProgress },
-  );
-
-  const finalResult = {
+  const result = {
     success: true,
-    ...(syncResult || {}),
-    settingsCount,
-    charactersCount,
-    chatsCount,
-    messagesCount,
+    revision: loaded.revision,
+    settingsCount: 0,
+    charactersCount: 0,
+    chatsCount: 0,
+    messagesCount: 0,
   };
-
   onProgress?.({
     stage: "done",
     message: "Backup complete",
     percentage: 100,
-    ...finalResult,
+    ...result,
   });
-
-  return finalResult;
+  return result;
 }
 
 async function runBackupSnapshot() {
   return await mirrorFullBackupToBackup();
 }
 
-async function restoreBackupToMainDatabase(onProgress?: (event?: any) => void) {
+/**
+ * Restores the backup replica into the main database.
+ *
+ * @param onProgress - Optional progress reporter. 선택적 진행률 보고 함수입니다.
+ * @returns Result summary for the backup route. 백업 라우트에 반환할 결과 요약입니다.
+ */
+async function restoreBackupToMainDatabase(
+  onProgress?: (event?: LegacyObject) => void,
+) {
+  if (!backupStorage) throw new Error("Backup database is not configured");
+
   onProgress?.({
     stage: "reading",
     message: "Reading data from backup database...",
     percentage: 10,
   });
-  const loaded = await backupStorage.exportDatabaseSnapshot();
+  const loaded = await backupStorage.exportSnapshot();
   if (!loaded?.database) {
     throw new Error("Backup database has no valid data to restore");
   }
-
-  const payload: LegacyObject = buildFullBackupPayload(loaded.database);
-  const presetSummaries = (await backupStorage.listBotPresets()).presets;
-  payload.presets = {
-    upserts: (
-      await Promise.all(
-        presetSummaries.map((summary: { id: string }) =>
-          backupStorage.loadBotPreset(summary.id),
-        ),
-      )
-    )
-      .filter(Boolean)
-      .map((result, position) => ({
-        id: result.preset.id,
-        position,
-        data: result.preset,
-      })),
-    deletes: [],
-    order: presetSummaries.map((summary: { id: string }) => summary.id),
-    activeId:
-      (await postgresStorage.preset.active.get())?.id || presetSummaries[0]?.id,
-  };
-  const settingsCount =
-    payload.root?.upserts?.length ?? payload.rootUpserts?.length ?? 0;
-  const charactersCount = payload.characters?.length || 0;
-  const chatsCount = payload.chats?.length || 0;
-  const messagesCount = payload.messages?.length || 0;
-  const totalItems =
-    settingsCount + charactersCount + chatsCount + messagesCount;
 
   onProgress?.({
     stage: "preparing",
     message: "Preparing data for main database restore...",
     percentage: 30,
-    settingsCount,
-    charactersCount,
-    chatsCount,
-    messagesCount,
-    total: totalItems,
+  });
+  await postgresStorage.replace(loaded.database, (stage, percentage) => {
+    onProgress?.({
+      stage,
+      message: stage,
+      percentage: percentage === undefined ? undefined : 40 + percentage * 55,
+    });
   });
 
-  const state = await postgresStorage.getState();
-
-  const handleStorageProgress = (subProgress: LegacyObject) => {
-    if (!subProgress) return;
-    let mappedPercentage = 40;
-    const subStage = subProgress.stage;
-    let subMessage = subProgress.message;
-    if (subStage === "settings") {
-      mappedPercentage = 45;
-      subMessage = subMessage || `Restoring settings (${settingsCount})`;
-    } else if (subStage === "characters") {
-      mappedPercentage = 60;
-      subMessage = subMessage || `Restoring characters (${charactersCount})`;
-    } else if (subStage === "chats") {
-      mappedPercentage = 75;
-      subMessage = subMessage || `Restoring chats (${chatsCount})`;
-    } else if (subStage === "messages") {
-      mappedPercentage = 90;
-      subMessage = subMessage || `Restoring messages (${messagesCount})`;
-    } else if (subStage === "finalizing") {
-      mappedPercentage = 98;
-      subMessage = subMessage || "Finalizing main database restore...";
-    }
-    onProgress?.({
-      stage: subStage || "syncing",
-      message: subMessage,
-      percentage: mappedPercentage,
-      settingsCount,
-      charactersCount,
-      chatsCount,
-      messagesCount,
-      total: totalItems,
-    });
-  };
-
-  const syncResult = await databaseMutations.restoreBackup(
-    { ...payload, baseRevision: state.revision ?? 0 },
-    { onProgress: handleStorageProgress },
-    null,
-  );
-
-  const finalResult = {
+  const result = {
     success: true,
-    ...(syncResult || {}),
-    settingsCount,
-    charactersCount,
-    chatsCount,
-    messagesCount,
+    revision: postgresStorage.getRevision(),
+    settingsCount: 0,
+    charactersCount: 0,
+    chatsCount: 0,
+    messagesCount: 0,
   };
-
   onProgress?.({
     stage: "done",
     message: "Restore complete",
     percentage: 100,
-    ...finalResult,
+    ...result,
   });
-
-  return finalResult;
+  return result;
 }
 
-// 백업 DB 스키마 초기화(없으면 생성) 후 인스턴스 활성화
 async function activateBackupStorage(storage: ServerSqlStorage) {
-  await storage.initialize();
+  await storage.init();
   backupStorage = storage;
   backupRuntime.initialized = true;
   backupRuntime.lastFullSyncError = null;
@@ -1410,10 +1312,10 @@ async function resolveCatalogedAssetKeys(
   try {
     const initialized =
       !forceResync &&
-      (await postgresStorage.isAssetCatalogInitialized(sourceId));
+      (await postgresStorage.assetCatalog.state(sourceId));
     if (initialized) {
       return {
-        keys: await postgresStorage.listAssetCatalog(prefix),
+        keys: await postgresStorage.assetCatalog.keys(prefix),
         source: "catalog",
       };
     }
@@ -1421,7 +1323,7 @@ async function resolveCatalogedAssetKeys(
     // Uninitialized (or forced): mirror the entire bucket so an
     // "initialized" catalog always means a complete listing.
     const fresh = await storage.getAssetDetails();
-    await postgresStorage.replaceAssetCatalog(
+    await postgresStorage.assetCatalog.replaceAll(
       "",
       fresh.assets.map((asset: AssetEntry) => ({
         key: asset.key,
@@ -1457,7 +1359,7 @@ async function resyncAssetCatalogFull() {
   }
 
   const fresh = await storage.getAssetDetails();
-  const count = await postgresStorage.replaceAssetCatalog(
+  const count = await postgresStorage.assetCatalog.replaceAll(
     "",
     fresh.assets.map((asset: AssetEntry) => ({
       key: asset.key,
@@ -1477,10 +1379,10 @@ async function getCatalogedAssetDetails() {
   if (!sourceId) return null;
   const config =
     assetStorageManager.s3Config || assetStorageManager.config || {};
-  const initialized = await postgresStorage.isAssetCatalogInitialized(sourceId);
+  const initialized = await postgresStorage.assetCatalog.state(sourceId);
   let assets: AssetEntry[] = [];
   if (initialized) {
-    const rows = await postgresStorage.listAssetCatalogEntries("");
+    const rows = await postgresStorage.assetCatalog.entries("");
     assets = rows.map((row: AssetEntry) => ({
       key: row.key,
       size: row.size ?? 0,
@@ -1531,7 +1433,7 @@ async function upsertAssetCatalogEntries(
     return;
   }
   try {
-    await postgresStorage.upsertAssetCatalog(assetEntries);
+    await postgresStorage.assetCatalog.upsert(assetEntries);
   } catch (error) {
     console.warn(
       "[asset-catalog] Failed to record uploaded assets:",
@@ -1557,7 +1459,7 @@ async function removeAssetCatalogKeys(keys: unknown[]) {
     return;
   }
   try {
-    await postgresStorage.removeAssetCatalog(assetKeys);
+    await postgresStorage.assetCatalog.remove(assetKeys);
   } catch (error) {
     console.warn(
       "[asset-catalog] Failed to remove keys:",
@@ -1605,15 +1507,18 @@ const PROXY_STREAM_MAX_PENDING_BYTES = Math.max(
 const PROXY_STREAM_MAX_BODY_BASE64_BYTES = 8 * 1024 * 1024;
 const proxyStreamJobs = new Map<string, ProxyStreamJob>();
 
-function isLargePostgresJsonRequest(req: Request) {
-  return (
-    (req.method === "POST" && req.path === "/api/database-v2/commit") ||
-    (req.method === "PUT" &&
-      req.path.startsWith("/api/database-v2/cold-storage/")) ||
-    (req.method === "DELETE" && req.path === "/api/database-v2/cold-storage") ||
-    (req.method === "POST" &&
-      req.path === "/api/database-v2/cold-storage/prune")
-  );
+/**
+ * Whether the request may carry a storage mutation payload large enough to need
+ * the dedicated body limit and the serialized parser queue.
+ *
+ * Every storage write now travels through the single storage RPC endpoint, so
+ * the check is one path rather than a list of legacy endpoints.
+ * 저장소 뮤테이션 페이로드가 전용 본문 한도와 직렬화된 파서 큐를 필요로 할 만큼
+ * 큰지 판단합니다. 모든 저장소 쓰기가 단일 RPC 엔드포인트로 모였으므로, 검사는
+ * 레거시 엔드포인트 목록이 아니라 경로 하나입니다.
+ */
+function isLargeStorageJsonRequest(req: Request): boolean {
+  return req.method === "POST" && req.path === "/api/v1/storage/rpc";
 }
 
 let largeJsonRequestTail = Promise.resolve();
@@ -1749,13 +1654,13 @@ async function persistPostgresServerConfig(config: {
 async function getPostgresConfigResponse() {
   let revision = null;
   let initialized = false;
-  if (postgresStorage.enabled && isPrimaryStorageReady()) {
+  if (postgresStorage.isEnabled() && isPrimaryStorageReady()) {
     const state = await postgresStorage.getState();
     revision = state.revision;
     initialized = state.initialized;
   }
   return {
-    enabled: postgresStorage.enabled,
+    enabled: postgresStorage.isEnabled(),
     configured: Boolean(postgresServerConfig.connectionString),
     managedByEnvironment: storageManagedByEnvironment,
     vendor: dbVendor,
@@ -4139,7 +4044,7 @@ async function listServerBackupAssetKeys(storage: AssetStorage) {
 async function listServerBackupColdStorageKeys() {
   const summaries =
     typeof postgresStorage.listColdStorage === "function"
-      ? await postgresStorage.listColdStorage()
+      ? await postgresStorage.coldStorage.keys({ offset: 0, limit: 0 })
       : [];
   return summaries.map((summary: { key: string }) => summary.key);
 }
@@ -4147,7 +4052,7 @@ async function listServerBackupColdStorageKeys() {
 async function loadServerBackupColdStorageItems() {
   const items = [];
   for (const key of await listServerBackupColdStorageKeys()) {
-    const loaded = await postgresStorage.loadColdStorage(key);
+    const loaded = await postgresStorage.coldStorage.get(key);
     if (!loaded) continue;
     items.push({ key, value: loaded.data });
   }
@@ -4164,10 +4069,10 @@ async function assertServerBackupRevision(expectedRevision: number) {
 }
 
 async function buildPortableServerDatabase() {
-  if (!postgresStorage.enabled) {
+  if (!postgresStorage.isEnabled()) {
     throw new Error("SQL storage is not configured");
   }
-  const loaded = await postgresStorage.exportDatabaseSnapshot();
+  const loaded = await postgresStorage.exportSnapshot();
   if (!loaded?.database) throw new Error("Database is not initialized");
   const database = await attachPortableDatabaseBranchGraphs(
     loaded.database,
@@ -4231,7 +4136,7 @@ async function streamPortableServerDatabase(
     fragmentRecords?: number;
   } = {},
 ) {
-  if (!postgresStorage.enabled) {
+  if (!postgresStorage.isEnabled()) {
     throw new Error("SQL storage is not configured");
   }
   const initialState = await postgresStorage.getState();
@@ -4498,7 +4403,7 @@ async function streamServerLocalBackup(
       },
       listColdStorageKeys: listServerBackupColdStorageKeys,
       async loadColdStorage(key: string) {
-        const loaded = await postgresStorage.loadColdStorage(key);
+        const loaded = await postgresStorage.coldStorage.get(key);
         return loaded
           ? { exists: true, value: loaded.data }
           : { exists: false };
@@ -5490,7 +5395,7 @@ async function replacePrimaryStorageConfiguration(
   }
 
   // database.bin 가져오기는 사용자가 명시적으로 요청한 경우에만 수행한다.
-  if (migrate && postgresStorage.enabled) {
+  if (migrate && postgresStorage.isEnabled()) {
     try {
       await postgresStorage.migrateLegacyColdStorage(savePath);
     } catch (error) {
@@ -5650,9 +5555,9 @@ function getDbConfigResponse() {
   }
   return {
     vendor: dbVendor,
-    enabled: postgresStorage.enabled,
+    enabled: postgresStorage.isEnabled(),
     configured:
-      isVendorConfigComplete(dbVendor, params) || postgresStorage.enabled,
+      isVendorConfigComplete(dbVendor, params) || postgresStorage.isEnabled(),
     managedByEnvironment: storageManagedByEnvironment,
     revision: null as number | null,
     initialized: false,
@@ -5671,7 +5576,7 @@ app.get(
     try {
       let revision = null;
       let initialized = false;
-      if (postgresStorage.enabled) {
+      if (postgresStorage.isEnabled()) {
         try {
           const state = await postgresStorage.getState();
           revision = state.revision;
@@ -5730,7 +5635,7 @@ app.post(
   async (req: Request, res) => {
     if (!(await checkAuth(req, res))) return;
 
-    if (!postgresStorage.enabled) {
+    if (!postgresStorage.isEnabled()) {
       res.status(409).send({
         error: "SQL storage is not configured",
         code: "storage_unconfigured",
@@ -5814,111 +5719,6 @@ app.post(
     }
   },
 );
-
-app.use("/api/database-v2", (req: Request, res, next) => {
-  if (isPrimaryStorageReady()) {
-    next();
-    return;
-  }
-  res.status(503).send({
-    error:
-      "SQL storage is unavailable; restore the configured database connection before using application data.",
-    code: "storage_unavailable",
-    runtime: getPrimaryStorageRuntimeResponse(),
-  });
-});
-
-app.post(
-  "/api/database-v2/migrate-legacy",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-
-    if (!postgresStorage.enabled) {
-      res.status(404).send({
-        error: "SQL storage is not configured",
-        code: "storage_disabled",
-      });
-      return;
-    }
-    try {
-      const coldResult =
-        await postgresStorage.migrateLegacyColdStorage(savePath);
-      res.send({
-        success: true,
-        migrated: coldResult.migrated,
-        skipped: coldResult.skipped,
-      });
-    } catch (error) {
-      next(error);
-    }
-  },
-);
-
-registerBackupRoutes(app, {
-  limiter: authenticatedRouteLimiter,
-  checkAuth,
-  isSecureConfigRequest: isSecurePostgresConfigRequest,
-  getPrimaryStorage: () => postgresStorage,
-  getBackupStorage: () => backupStorage,
-  setBackupStorage: (storage) => {
-    backupStorage = storage;
-  },
-  getBackupConfig: () => backupConfig,
-  setBackupConfig: (config) => {
-    backupConfig = config;
-  },
-  runtime: backupRuntime,
-  savePath,
-  maskPostgresConnectionString,
-  supportedVendors: SUPPORTED_VENDORS,
-  testConnection,
-  normalizeVendorParams,
-  isVendorConfigComplete,
-  applyBackupConfig,
-  activateBackupStorage,
-  syncBackupSnapshotTimer,
-  enqueueBackupWrite,
-  mirrorFullBackupToBackup,
-  restoreBackupToMainDatabase,
-  deactivateBackupStorage,
-  removeBackupConfig,
-  StoragePayloadError,
-});
-
-nodeChatExecutor.registerRoutes(app, {
-  auth: checkAuth,
-  limiter: authenticatedRouteLimiter,
-});
-const illustrationImages = illusImages.createIllustrationImages(
-  () => assetStorageManager.getStorage(),
-  upsertAssetCatalogEntries,
-  removeAssetCatalogKeys,
-);
-const illustrationExecutor = illusExecutor.createNodeIllustrationExecutor({
-  onProgress: (target) => {
-    realtimeEventHub.broadcast("illustration-progress", target);
-  },
-  getStorage: () => postgresStorage,
-  commit: (payload) => databaseMutations.commit(payload, undefined),
-  imageRuntime: illustrationImages.runtime,
-  storeImage: illustrationImages.storeImage,
-  removeImage: illustrationImages.removeImage,
-});
-illustrationExecutor.registerRoutes(app, {
-  auth: checkAuth,
-  limiter: authenticatedRouteLimiter,
-  jsonParser: express.json({ limit: "16mb" }),
-});
-nodeProviderExecutor.registerRoutes(app, {
-  auth: checkAuth,
-  limiter: authenticatedRouteLimiter,
-});
-hypaMemoryExecutor.registerRoutes(app, {
-  auth: checkAuth,
-  limiter: authenticatedRouteLimiter,
-  getScope: getAuthenticatedIndexScope,
-});
 
 app.post(
   "/api/tokenize-count",
@@ -6109,1729 +5909,6 @@ app.delete(
 );
 
 app.get(
-  "/api/database-v2/startup",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-    if (!postgresStorage.enabled) {
-      res
-        .status(404)
-        .send({ error: "SQL storage is not configured", code: "sql_disabled" });
-      return;
-    }
-    try {
-      const state = await postgresStorage.getState();
-      const requestEtag = normalizeAuthHeader(req.headers["if-none-match"]);
-      const etag = `"risu-startup-${state.revision}"`;
-      res.setHeader("ETag", etag);
-      res.setHeader("Cache-Control", "private, no-cache");
-      if (
-        state.initialized &&
-        requestEtag
-          .split(",")
-          .map((value: string) => value.trim())
-          .includes(etag)
-      ) {
-        res.status(304).end();
-        return;
-      }
-      await sendCompressedJson(
-        req,
-        res,
-        await postgresStorage.loadStartupData(),
-      );
-    } catch (error) {
-      next(error);
-    }
-  },
-);
-
-app.get(
-  "/api/database-v2/export",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-    if (!postgresStorage.enabled) {
-      res
-        .status(404)
-        .send({ error: "SQL storage is not configured", code: "sql_disabled" });
-      return;
-    }
-    try {
-      const stored = await postgresStorage.exportDatabaseSnapshot();
-      await sendCompressedJson(req, res, {
-        revision: stored.revision,
-        database: stored.database,
-      });
-    } catch (error) {
-      next(error);
-    }
-  },
-);
-
-registerPluginStorageRoutes({
-  app,
-  authenticatedRouteLimiter: (req, res, next) => {
-    authenticatedRouteLimiter(req as Request, res as Response, next);
-  },
-  checkAuth,
-  databaseMutations,
-  getStorage: () => postgresStorage,
-  isPayloadError: (error: Error): boolean =>
-    error instanceof PostgresPayloadError ||
-    error instanceof StoragePayloadError,
-  isRevisionConflictError: (
-    error: Error,
-  ): error is Error & { revision: number } =>
-    error instanceof PostgresRevisionConflictError ||
-    error instanceof StorageRevisionConflictError,
-  postgresJsonParser: (req, res, next) =>
-    postgresJsonParser(req as Request, res as Response, next),
-  requireNodeAuth,
-  sendCompressedJson,
-});
-
-app.get(
-  "/api/database-v2/personas",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-    if (!postgresStorage.enabled) {
-      res.status(404).send({
-        error: "PostgreSQL storage is not configured",
-        code: "postgres_disabled",
-      });
-      return;
-    }
-    try {
-      const result = await postgresStorage.loadPersonas();
-      const etag = `"risu-personas-${result.hash}"`;
-      res.setHeader("ETag", etag);
-      res.setHeader("Cache-Control", "private, no-cache");
-      const requestEtag = normalizeAuthHeader(req.headers["if-none-match"]);
-      if (
-        requestEtag
-          .split(",")
-          .map((v: string) => v.trim())
-          .includes(etag)
-      ) {
-        res.status(304).end();
-        return;
-      }
-      await sendCompressedJson(req, res, {
-        personas: result.personas,
-        hash: result.hash,
-      });
-    } catch (error) {
-      next(error);
-    }
-  },
-);
-
-app.get(
-  "/api/database-v2/presets",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-    if (!postgresStorage.enabled) {
-      res.status(404).send({
-        error: "PostgreSQL storage is not configured",
-        code: "postgres_disabled",
-      });
-      return;
-    }
-    try {
-      const result = await postgresStorage.listBotPresets();
-      const etag = `"risu-presets-${result.hash}"`;
-      res.setHeader("ETag", etag);
-      res.setHeader("Cache-Control", "private, no-cache");
-      res.setHeader(
-        "Server-Timing",
-        `sql;dur=${result.queryMs.toFixed(1)}, serialize;desc="streamed"`,
-      );
-      const requestEtag = normalizeAuthHeader(req.headers["if-none-match"]);
-      if (
-        requestEtag
-          .split(",")
-          .map((v: string) => v.trim())
-          .includes(etag)
-      ) {
-        res.status(304).end();
-        return;
-      }
-      await sendCompressedJson(req, res, {
-        presets: result.presets,
-        hash: result.hash,
-      });
-    } catch (error) {
-      next(error);
-    }
-  },
-);
-
-app.get(
-  "/api/database-v2/presets/:id",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-    if (!postgresStorage.enabled) {
-      res.status(404).send({
-        error: "SQL storage is not configured",
-        code: "postgres_disabled",
-      });
-      return;
-    }
-    if (
-      !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
-        req.params.id,
-      )
-    ) {
-      res
-        .status(400)
-        .send({ error: "Invalid preset ID", code: "invalid_preset_id" });
-      return;
-    }
-    try {
-      const result = await postgresStorage.loadBotPreset(req.params.id);
-      if (!result) {
-        res
-          .status(404)
-          .send({ error: "Preset not found", code: "preset_not_found" });
-        return;
-      }
-      const etag = `"risu-preset-${req.params.id}-${result.hash}"`;
-      res.setHeader("ETag", etag);
-      res.setHeader("Cache-Control", "private, no-cache");
-      res.setHeader(
-        "Server-Timing",
-        `sql;dur=${result.queryMs.toFixed(1)}, serialize;desc="streamed"`,
-      );
-      const requestEtag = normalizeAuthHeader(req.headers["if-none-match"]);
-      if (
-        requestEtag
-          .split(",")
-          .map((v: string) => v.trim())
-          .includes(etag)
-      ) {
-        res.status(304).end();
-        return;
-      }
-      await sendCompressedJson(req, res, {
-        preset: result.preset,
-        hash: result.hash,
-      });
-    } catch (error) {
-      next(error);
-    }
-  },
-);
-
-app.get(
-  "/api/database-v2/lorebooks",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-    if (!postgresStorage.enabled) {
-      res.status(404).send({
-        error: "PostgreSQL storage is not configured",
-        code: "postgres_disabled",
-      });
-      return;
-    }
-    try {
-      const result = await postgresStorage.loadLorebooks();
-      const etag = `"risu-lorebooks-${result.hash}"`;
-      res.setHeader("ETag", etag);
-      res.setHeader("Cache-Control", "private, no-cache");
-      const requestEtag = normalizeAuthHeader(req.headers["if-none-match"]);
-      if (
-        requestEtag
-          .split(",")
-          .map((v: string) => v.trim())
-          .includes(etag)
-      ) {
-        res.status(304).end();
-        return;
-      }
-      await sendCompressedJson(req, res, {
-        loreBook: result.loreBook,
-        hash: result.hash,
-      });
-    } catch (error) {
-      next(error);
-    }
-  },
-);
-
-for (const [path, load] of [
-  ["", () => postgresStorage.listGlobalAuthorNotes()],
-  ["/script-write", () => postgresStorage.getGlobalAuthorNoteScriptWrite()],
-  [
-    "/:id/content",
-    (req: Request) => postgresStorage.readGlobalAuthorNote(req.params.id),
-  ],
-  [
-    "/:id",
-    (req: Request) => postgresStorage.getGlobalAuthorNote(req.params.id),
-  ],
-] as const) {
-  app.get(
-    `/api/database-v2/author-notes${path}`,
-    authenticatedRouteLimiter,
-    async (req: Request, res, next) => {
-      if (!(await checkAuth(req, res))) return;
-      if (!postgresStorage.enabled) {
-        res.status(404).send({ error: "SQL storage is not configured" });
-        return;
-      }
-      try {
-        res.setHeader("Cache-Control", "no-store");
-        res.send({
-          value: await (load as (req?: any) => Promise<unknown>)(req),
-        });
-      } catch (error) {
-        next(error);
-      }
-    },
-  );
-}
-
-app.get(
-  "/api/database-v2/modules",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-    if (!postgresStorage.enabled) {
-      res.status(404).send({
-        error: "PostgreSQL storage is not configured",
-        code: "postgres_disabled",
-      });
-      return;
-    }
-    try {
-      const result = await postgresStorage.loadModules();
-      const etag = `"risu-modules-${result.hash}"`;
-      res.setHeader("ETag", etag);
-      res.setHeader("Cache-Control", "private, no-cache");
-      const requestEtag = normalizeAuthHeader(req.headers["if-none-match"]);
-      if (
-        requestEtag
-          .split(",")
-          .map((v: string) => v.trim())
-          .includes(etag)
-      ) {
-        res.status(304).end();
-        return;
-      }
-      await sendCompressedJson(req, res, {
-        modules: result.modules,
-        hash: result.hash,
-      });
-    } catch (error) {
-      next(error);
-    }
-  },
-);
-
-app.get(
-  "/api/database-v2/prompts",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-    if (!postgresStorage.enabled) {
-      res.status(404).send({
-        error: "PostgreSQL storage is not configured",
-        code: "postgres_disabled",
-      });
-      return;
-    }
-    try {
-      const result = await postgresStorage.loadPrompts();
-      const etag = `"risu-prompts-${result.hash}"`;
-      res.setHeader("ETag", etag);
-      res.setHeader("Cache-Control", "private, no-cache");
-      const requestEtag = normalizeAuthHeader(req.headers["if-none-match"]);
-      if (
-        requestEtag
-          .split(",")
-          .map((v: string) => v.trim())
-          .includes(etag)
-      ) {
-        res.status(304).end();
-        return;
-      }
-      await sendCompressedJson(req, res, {
-        prompts: result.prompts,
-        hash: result.hash,
-      });
-    } catch (error) {
-      next(error);
-    }
-  },
-);
-
-app.get(
-  "/api/database-v2/scripts",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-    if (!postgresStorage.enabled) {
-      res.status(404).send({
-        error: "PostgreSQL storage is not configured",
-        code: "postgres_disabled",
-      });
-      return;
-    }
-    try {
-      const result = await postgresStorage.loadScripts();
-      const etag = `"risu-scripts-${result.hash}"`;
-      res.setHeader("ETag", etag);
-      res.setHeader("Cache-Control", "private, no-cache");
-      const requestEtag = normalizeAuthHeader(req.headers["if-none-match"]);
-      if (
-        requestEtag
-          .split(",")
-          .map((v: string) => v.trim())
-          .includes(etag)
-      ) {
-        res.status(304).end();
-        return;
-      }
-      await sendCompressedJson(req, res, {
-        globalscript: result.globalscript,
-        hash: result.hash,
-      });
-    } catch (error) {
-      next(error);
-    }
-  },
-);
-
-app.get(
-  "/api/database-v2/settings",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-    if (!postgresStorage.enabled) {
-      res
-        .status(404)
-        .send({ error: "SQL storage is not configured", code: "sql_disabled" });
-      return;
-    }
-    try {
-      res.send({ keys: await postgresStorage.listSettingKeys() });
-    } catch (error) {
-      next(error);
-    }
-  },
-);
-
-app.get(
-  "/api/database-v2/settings/:key",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-    if (!postgresStorage.enabled) {
-      res.status(404).send({
-        error: "PostgreSQL storage is not configured",
-        code: "postgres_disabled",
-      });
-      return;
-    }
-    try {
-      const result = await postgresStorage.loadSettingKey(req.params.key);
-      if (!result.exists) {
-        res
-          .status(404)
-          .send({ error: `Setting key not found: ${req.params.key}` });
-        return;
-      }
-      const etag = `"risu-setting-${encodeURIComponent(result.key)}-${result.hash}"`;
-      res.setHeader("ETag", etag);
-      res.setHeader("Cache-Control", "private, no-cache");
-      const requestEtag = normalizeAuthHeader(req.headers["if-none-match"]);
-      if (
-        requestEtag
-          .split(",")
-          .map((v: string) => v.trim())
-          .includes(etag)
-      ) {
-        res.status(304).end();
-        return;
-      }
-      await sendCompressedJson(req, res, {
-        key: result.key,
-        value: result.value,
-        hash: result.hash,
-      });
-    } catch (error) {
-      next(error);
-    }
-  },
-);
-
-app.get(
-  "/api/database-v2/characters/:characterId",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-
-    if (!postgresStorage.enabled) {
-      res.status(404).send({
-        error: "PostgreSQL storage is not configured",
-        code: "postgres_disabled",
-      });
-      return;
-    }
-
-    try {
-      const character = await postgresStorage.loadCharacter(
-        req.params.characterId,
-      );
-      if (!character) {
-        res
-          .status(404)
-          .send({ error: "Character not found", code: "character_not_found" });
-        return;
-      }
-      await sendCompressedJson(req, res, { character });
-    } catch (error) {
-      if (error instanceof PostgresPayloadError) {
-        res
-          .status(400)
-          .send({ error: error.message, code: "invalid_character_id" });
-        return;
-      }
-      next(error);
-    }
-  },
-);
-
-app.get(
-  "/api/database-v2/characters/:characterId/asset-fields",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-
-    if (!postgresStorage.enabled) {
-      res.status(404).send({
-        error: "PostgreSQL storage is not configured",
-        code: "postgres_disabled",
-      });
-      return;
-    }
-
-    try {
-      const assets = await postgresStorage.loadCharacterAssetFields(
-        req.params.characterId,
-      );
-      if (!assets) {
-        res
-          .status(404)
-          .send({ error: "Character not found", code: "character_not_found" });
-        return;
-      }
-      await sendCompressedJson(req, res, assets);
-    } catch (error) {
-      if (error instanceof PostgresPayloadError) {
-        res
-          .status(400)
-          .send({ error: error.message, code: "invalid_character_id" });
-        return;
-      }
-      next(error);
-    }
-  },
-);
-
-app.get(
-  "/api/database-v2/chats/:chatId",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-
-    if (!postgresStorage.enabled) {
-      res.status(404).send({
-        error: "PostgreSQL storage is not configured",
-        code: "postgres_disabled",
-      });
-      return;
-    }
-
-    try {
-      const chat = await postgresStorage.loadChat(req.params.chatId, {
-        messageLimit: normalizePageInteger(req.query.messageLimit, undefined),
-      });
-      if (!chat) {
-        res
-          .status(404)
-          .send({ error: "Chat not found", code: "chat_not_found" });
-        return;
-      }
-      await sendCompressedJson(req, res, { chat });
-    } catch (error) {
-      if (error instanceof PostgresPayloadError) {
-        res.status(400).send({ error: error.message, code: "invalid_chat_id" });
-        return;
-      }
-      next(error);
-    }
-  },
-);
-
-app.get(
-  "/api/database-v2/chats/:chatId/messages",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-
-    if (!postgresStorage.enabled) {
-      res.status(404).send({
-        error: "PostgreSQL storage is not configured",
-        code: "postgres_disabled",
-      });
-      return;
-    }
-
-    try {
-      if (req.query.limit !== undefined || req.query.before !== undefined) {
-        const page = await postgresStorage.loadChatMessagePage(
-          req.params.chatId,
-          normalizePageInteger(req.query.before, undefined),
-          normalizePageInteger(
-            req.query.limit === undefined ? undefined : Number(req.query.limit),
-            50,
-          ),
-        );
-        await sendCompressedJson(req, res, page);
-        return;
-      }
-      const messages = await postgresStorage.loadChatMessages(
-        req.params.chatId,
-        {
-          mode: req.query.mode === "generation" ? "generation" : "full",
-        },
-      );
-      await sendCompressedJson(req, res, { messages });
-    } catch (error) {
-      if (error instanceof PostgresPayloadError) {
-        res.status(400).send({ error: error.message, code: "invalid_chat_id" });
-        return;
-      }
-      next(error);
-    }
-  },
-);
-
-app.get(
-  "/api/database-v2/chats/:chatId/branches",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-    if (!postgresStorage.enabled) {
-      res
-        .status(404)
-        .send({ error: "SQL storage is not configured", code: "sql_disabled" });
-      return;
-    }
-    try {
-      await sendCompressedJson(req, res, {
-        branches: await postgresStorage.listChatBranches(req.params.chatId),
-      });
-    } catch (error) {
-      if (
-        error instanceof PostgresPayloadError ||
-        error instanceof StoragePayloadError
-      ) {
-        res
-          .status(400)
-          .send({ error: error.message, code: "invalid_chat_branch_request" });
-        return;
-      }
-      next(error);
-    }
-  },
-);
-
-app.get(
-  "/api/database-v2/chats/:chatId/branches/graph/page",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-    if (!postgresStorage.enabled) {
-      res
-        .status(404)
-        .send({ error: "SQL storage is not configured", code: "sql_disabled" });
-      return;
-    }
-    try {
-      const offset = normalizePageInteger(
-        req.query.offset === undefined ? undefined : Number(req.query.offset),
-        0,
-      );
-      const limit = Math.max(
-        1,
-        normalizePageInteger(
-          req.query.limit === undefined ? undefined : Number(req.query.limit),
-          256,
-          1000,
-        ),
-      );
-      await sendCompressedJson(req, res, {
-        page: await postgresStorage.loadChatBranchGraphPage(
-          req.params.chatId,
-          offset,
-          limit,
-        ),
-      });
-    } catch (error) {
-      if (
-        error instanceof PostgresPayloadError ||
-        error instanceof StoragePayloadError
-      ) {
-        res
-          .status(400)
-          .send({ error: error.message, code: "invalid_chat_branch_request" });
-        return;
-      }
-      next(error);
-    }
-  },
-);
-
-app.get(
-  "/api/database-v2/chats/:chatId/branches/graph",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-    if (!postgresStorage.enabled) {
-      res
-        .status(404)
-        .send({ error: "SQL storage is not configured", code: "sql_disabled" });
-      return;
-    }
-    try {
-      await sendCompressedJson(req, res, {
-        graph: await postgresStorage.loadChatBranchGraph(req.params.chatId),
-      });
-    } catch (error) {
-      if (
-        error instanceof PostgresPayloadError ||
-        error instanceof StoragePayloadError
-      ) {
-        res
-          .status(400)
-          .send({ error: error.message, code: "invalid_chat_branch_request" });
-        return;
-      }
-      next(error);
-    }
-  },
-);
-
-app.get(
-  "/api/database-v2/chats/:chatId/branches/:branchId/messages",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-    if (!postgresStorage.enabled) {
-      res
-        .status(404)
-        .send({ error: "SQL storage is not configured", code: "sql_disabled" });
-      return;
-    }
-    try {
-      const messages = await postgresStorage.loadBranchMessages(
-        req.params.chatId,
-        req.params.branchId,
-        {
-          messageLimit: normalizePageInteger(
-            req.query.limit === undefined ? undefined : Number(req.query.limit),
-            undefined,
-          ),
-          mode:
-            req.query.mode === "generation" || req.query.mode === "graph"
-              ? req.query.mode
-              : "full",
-        },
-      );
-      await sendCompressedJson(req, res, { messages });
-    } catch (error) {
-      if (
-        error instanceof PostgresPayloadError ||
-        error instanceof StoragePayloadError
-      ) {
-        res
-          .status(400)
-          .send({ error: error.message, code: "invalid_chat_branch_request" });
-        return;
-      }
-      next(error);
-    }
-  },
-);
-
-app.post(
-  "/api/database-v2/chats/:chatId/branches",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-    if (!postgresStorage.enabled) {
-      res
-        .status(404)
-        .send({ error: "SQL storage is not configured", code: "sql_disabled" });
-      return;
-    }
-    try {
-      const branch = await databaseMutations.createChatBranch(
-        {
-          ...(req.body || {}),
-          chatId: req.params.chatId,
-        },
-        req.headers["x-risu-client-id"],
-      );
-      res.send({ branch });
-    } catch (error) {
-      if (
-        error instanceof PostgresPayloadError ||
-        error instanceof StoragePayloadError
-      ) {
-        res
-          .status(400)
-          .send({ error: error.message, code: "invalid_chat_branch_request" });
-        return;
-      }
-      next(error);
-    }
-  },
-);
-
-app.post(
-  "/api/database-v2/chats/:chatId/branches/:branchId/activate",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-    if (!postgresStorage.enabled) {
-      res
-        .status(404)
-        .send({ error: "SQL storage is not configured", code: "sql_disabled" });
-      return;
-    }
-    try {
-      await databaseMutations.activateChatBranch(
-        req.params.chatId,
-        req.params.branchId,
-        req.headers["x-risu-client-id"],
-      );
-      res.send({ success: true });
-    } catch (error) {
-      if (
-        error instanceof PostgresPayloadError ||
-        error instanceof StoragePayloadError
-      ) {
-        res
-          .status(400)
-          .send({ error: error.message, code: "invalid_chat_branch_request" });
-        return;
-      }
-      next(error);
-    }
-  },
-);
-
-app.get(
-  "/api/database-v2/recent-chats",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-
-    if (!postgresStorage.enabled) {
-      res.status(404).send({
-        error: "SQL storage is not configured",
-        code: "sql_disabled",
-      });
-      return;
-    }
-    try {
-      await sendCompressedJson(req, res, {
-        chats: await postgresStorage.listRecentChats(
-          req.query.limit === undefined ? undefined : Number(req.query.limit),
-          typeof req.query.activeChatId === "string" && req.query.activeChatId
-            ? req.query.activeChatId
-            : null,
-        ),
-      });
-    } catch (error) {
-      next(error);
-    }
-  },
-);
-
-app.get(
-  "/api/database-v2/revisions",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-
-    if (!postgresStorage.enabled) {
-      res.status(404).send({
-        error: "PostgreSQL storage is not configured",
-        code: "postgres_disabled",
-      });
-      return;
-    }
-    try {
-      res.send({
-        revisions: await postgresStorage.listRevisions(req.query.limit),
-      });
-    } catch (error) {
-      next(error);
-    }
-  },
-);
-
-app.get(
-  "/api/database-v2/revisions/diff",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-
-    if (!postgresStorage.enabled) {
-      res.status(404).send({
-        error: "SQL storage is not configured",
-        code: "postgres_disabled",
-      });
-      return;
-    }
-    try {
-      if (typeof postgresStorage.getRevisionDiff !== "function") {
-        res.status(501).send({
-          error: "Revision diff is not supported by current storage engine",
-        });
-        return;
-      }
-      const diff = await postgresStorage.getRevisionDiff(
-        req.query.base,
-        req.query.target,
-      );
-      res.send({ diff });
-    } catch (error) {
-      if (error instanceof PostgresPayloadError) {
-        res
-          .status(400)
-          .send({ error: error.message, code: "invalid_revision_diff" });
-        return;
-      }
-      next(error);
-    }
-  },
-);
-
-app.get(
-  "/api/database-v2/revisions/:id/details",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-
-    if (!postgresStorage.enabled) {
-      res.status(404).send({
-        error: "SQL storage is not configured",
-        code: "postgres_disabled",
-      });
-      return;
-    }
-    try {
-      if (typeof postgresStorage.getRevisionDetails !== "function") {
-        res.status(501).send({
-          error: "Revision details are not supported by current storage engine",
-        });
-        return;
-      }
-      const details = await postgresStorage.getRevisionDetails(req.params.id);
-      if (!details) {
-        res
-          .status(404)
-          .send({ error: "Revision not found", code: "revision_not_found" });
-        return;
-      }
-      res.send({ details });
-    } catch (error) {
-      if (error instanceof PostgresPayloadError) {
-        res
-          .status(400)
-          .send({ error: error.message, code: "invalid_revision_details" });
-        return;
-      }
-      next(error);
-    }
-  },
-);
-
-app.post(
-  "/api/database-v2/revisions/preview-restore",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-
-    if (!postgresStorage.enabled) {
-      res.status(404).send({
-        error: "SQL storage is not configured",
-        code: "postgres_disabled",
-      });
-      return;
-    }
-    try {
-      if (typeof postgresStorage.previewRestore !== "function") {
-        res.status(501).send({
-          error: "Restore preview is not supported by current storage engine",
-        });
-        return;
-      }
-      const preview = await postgresStorage.previewRestore(
-        req.body?.revisionId,
-      );
-      res.send({ preview });
-    } catch (error) {
-      if (error instanceof PostgresPayloadError) {
-        res
-          .status(400)
-          .send({ error: error.message, code: "invalid_preview_restore" });
-        return;
-      }
-      next(error);
-    }
-  },
-);
-
-app.post(
-  "/api/database-v2/revisions/restore",
-  authenticatedRouteLimiter,
-  requireNodeAuth,
-  async (req: Request, res, next) => {
-    if (!postgresStorage.enabled) {
-      res.status(404).send({
-        error: "PostgreSQL storage is not configured",
-        code: "postgres_disabled",
-      });
-      return;
-    }
-    try {
-      const result = await databaseMutations.restoreRevision(
-        req.body?.revisionId,
-        req.headers["x-risu-client-id"],
-      );
-      // 메인 DB 상태가 통째로 바뀌므로 백업에는 전체 재동기를 트리거.
-      if (backupStorage?.enabled && backupConfig.mirroring?.enabled) {
-        await awaitBackgroundMirror(() =>
-          mirrorFullBackupToBackup().then((r: LegacyObject) => {
-            backupRuntime.lastMirrorAt = new Date().toISOString();
-            backupRuntime.lastMirrorError = null;
-            return r;
-          }),
-        );
-      }
-
-      res.send({ success: true, ...result });
-    } catch (error) {
-      if (error instanceof PostgresPayloadError) {
-        res
-          .status(400)
-          .send({ error: error.message, code: "invalid_revision_restore" });
-        return;
-      }
-      next(error);
-    }
-  },
-);
-
-app.post(
-  "/api/database-v2/commit",
-  authenticatedRouteLimiter,
-  requireNodeAuth,
-  serializeLargeJsonRequests,
-  postgresJsonParser,
-  async (req: Request, res, next) => {
-    if (!postgresStorage.enabled) {
-      res.status(404).send({
-        error: "PostgreSQL storage is not configured",
-        code: "postgres_disabled",
-      });
-      return;
-    }
-
-    try {
-      const result = await databaseMutations.commit(
-        req.body,
-        req.headers["x-risu-client-id"],
-      );
-      // Keep at most one large parsed mutation alive: wait for the serial
-      // mirror, while preserving primary-write success if the backup fails.
-      if (backupStorage?.enabled && backupConfig.mirroring?.enabled) {
-        await awaitBackgroundMirror(() =>
-          mirrorSyncPayloadToBackup(req.body).then(() => {
-            backupRuntime.lastMirrorAt = new Date().toISOString();
-            backupRuntime.lastMirrorError = null;
-          }),
-        );
-      }
-
-      res.send({ success: true, ...result });
-    } catch (error) {
-      if (error instanceof AuthorNoteError) {
-        res
-          .status(
-            error.code === "conflict"
-              ? 409
-              : error.code === "missing"
-                ? 404
-                : 403,
-          )
-          .send({
-            error: error.message,
-            code: `author_note_${error.code}`,
-            noteId: error.noteId,
-          });
-        return;
-      }
-
-      if (
-        error instanceof PostgresRevisionConflictError ||
-        error instanceof StorageRevisionConflictError
-      ) {
-        res.status(409).send({
-          error: error.message,
-          code: "revision_conflict",
-          revision: error.revision,
-        });
-        return;
-      }
-      if (
-        error instanceof PostgresPayloadError ||
-        error instanceof StoragePayloadError
-      ) {
-        res.status(400).send({
-          error: error.message,
-          code: "invalid_sync_payload",
-        });
-        return;
-      }
-      next(error);
-    }
-  },
-);
-
-// ── Direct SQL Mutation Endpoints (Domain Architecture) ──
-
-app.put(
-  "/api/db/settings/:key",
-  authenticatedRouteLimiter,
-  requireNodeAuth,
-  postgresJsonParser,
-  async (req: Request, res, next) => {
-    if (!postgresStorage.enabled) {
-      res.status(404).send({
-        error: "PostgreSQL storage is not configured",
-        code: "postgres_disabled",
-      });
-      return;
-    }
-    try {
-      const result = await databaseMutations.updateSetting(
-        req.params.key,
-        req.body.value,
-        req.headers["x-risu-client-id"],
-      );
-      res.send(result);
-    } catch (error) {
-      next(error);
-    }
-  },
-);
-
-app.delete(
-  "/api/db/settings/:key",
-  authenticatedRouteLimiter,
-  requireNodeAuth,
-  async (req: Request, res, next) => {
-    if (!postgresStorage.enabled) {
-      res.status(404).send({
-        error: "PostgreSQL storage is not configured",
-        code: "postgres_disabled",
-      });
-      return;
-    }
-    try {
-      const result = await databaseMutations.deleteSetting(
-        req.params.key,
-        req.headers["x-risu-client-id"],
-      );
-      res.send(result);
-    } catch (error) {
-      next(error);
-    }
-  },
-);
-
-app.post(
-  "/api/db/bot-presets",
-  authenticatedRouteLimiter,
-  requireNodeAuth,
-  postgresJsonParser,
-  async (req: Request, res, next) => {
-    if (!postgresStorage.enabled) {
-      res.status(404).send({
-        error: "PostgreSQL storage is not configured",
-        code: "postgres_disabled",
-      });
-      return;
-    }
-    try {
-      const result = await databaseMutations.saveBotPreset(
-        req.body.preset,
-        req.body.position,
-        req.headers["x-risu-client-id"],
-      );
-      res.send(result);
-    } catch (error) {
-      next(error);
-    }
-  },
-);
-
-app.post(
-  "/api/db/modules",
-  authenticatedRouteLimiter,
-  requireNodeAuth,
-  postgresJsonParser,
-  async (req: Request, res, next) => {
-    if (!postgresStorage.enabled) {
-      res.status(404).send({
-        error: "PostgreSQL storage is not configured",
-        code: "postgres_disabled",
-      });
-      return;
-    }
-    try {
-      const result = await databaseMutations.saveModule(
-        req.body.module,
-        req.headers["x-risu-client-id"],
-      );
-      res.send(result);
-    } catch (error) {
-      next(error);
-    }
-  },
-);
-
-app.delete(
-  "/api/db/modules/:id",
-  authenticatedRouteLimiter,
-  requireNodeAuth,
-  async (req: Request, res, next) => {
-    if (!postgresStorage.enabled) {
-      res.status(404).send({
-        error: "PostgreSQL storage is not configured",
-        code: "postgres_disabled",
-      });
-      return;
-    }
-    try {
-      const result = await databaseMutations.deleteModule(
-        req.params.id,
-        req.headers["x-risu-client-id"],
-      );
-      res.send(result);
-    } catch (error) {
-      next(error);
-    }
-  },
-);
-
-app.post(
-  "/api/db/chats/:chatId/messages",
-  authenticatedRouteLimiter,
-  requireNodeAuth,
-  postgresJsonParser,
-  async (req: Request, res, next) => {
-    if (!postgresStorage.enabled) {
-      res.status(404).send({
-        error: "PostgreSQL storage is not configured",
-        code: "postgres_disabled",
-      });
-      return;
-    }
-    try {
-      const result = await databaseMutations.saveMessage(
-        req.params.chatId,
-        req.body.message,
-        req.headers["x-risu-client-id"],
-      );
-      res.send(result);
-    } catch (error) {
-      next(error);
-    }
-  },
-);
-
-app.delete(
-  "/api/db/chats/:chatId/messages/:messageId",
-  authenticatedRouteLimiter,
-  requireNodeAuth,
-  async (req: Request, res, next) => {
-    if (!postgresStorage.enabled) {
-      res.status(404).send({
-        error: "PostgreSQL storage is not configured",
-        code: "postgres_disabled",
-      });
-      return;
-    }
-    try {
-      const result = await databaseMutations.deleteMessage(
-        req.params.chatId,
-        req.params.messageId,
-        req.headers["x-risu-client-id"],
-      );
-      res.send(result);
-    } catch (error) {
-      next(error);
-    }
-  },
-);
-
-app.get(
-  "/api/database-v2/cold-storage",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-
-    if (!postgresStorage.enabled) {
-      res.status(404).send({
-        error: "PostgreSQL storage is not configured",
-        code: "postgres_disabled",
-      });
-      return;
-    }
-
-    try {
-      const items = await postgresStorage.listColdStorage();
-      await sendCompressedJson(req, res, { items });
-    } catch (error) {
-      next(error);
-    }
-  },
-);
-
-app.get(
-  "/api/database-v2/cold-storage/:key",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-
-    if (!postgresStorage.enabled) {
-      res.status(404).send({
-        error: "PostgreSQL storage is not configured",
-        code: "postgres_disabled",
-      });
-      return;
-    }
-
-    try {
-      const item = await postgresStorage.loadColdStorage(req.params.key);
-      if (!item) {
-        res.status(404).send({
-          error: "Cold storage item not found",
-          code: "cold_storage_not_found",
-        });
-        return;
-      }
-      const etag = `"risu-cold-${item.key}-${item.revision}"`;
-      res.setHeader("ETag", etag);
-      res.setHeader("Cache-Control", "private, no-cache");
-      const requestEtag = normalizeAuthHeader(req.headers["if-none-match"]);
-      if (
-        requestEtag
-          .split(",")
-          .map((value: string) => value.trim())
-          .includes(etag)
-      ) {
-        res.status(304).end();
-        return;
-      }
-      await sendCompressedJson(req, res, {
-        key: item.key,
-        kind: item.kind,
-        updatedAt: item.updated_at,
-        data: item.data,
-      });
-    } catch (error) {
-      if (error instanceof PostgresPayloadError) {
-        res
-          .status(400)
-          .send({ error: error.message, code: "invalid_cold_storage_key" });
-        return;
-      }
-      next(error);
-    }
-  },
-);
-
-app.put(
-  "/api/database-v2/cold-storage/:key",
-  authenticatedRouteLimiter,
-  requireNodeAuth,
-  serializeLargeJsonRequests,
-  postgresJsonParser,
-  async (req: Request, res, next) => {
-    if (!postgresStorage.enabled) {
-      res.status(404).send({
-        error: "PostgreSQL storage is not configured",
-        code: "postgres_disabled",
-      });
-      return;
-    }
-
-    try {
-      const item = await postgresStorage.upsertColdStorage(
-        req.params.key,
-        req.body?.data,
-      );
-      if (backupStorage?.enabled && backupConfig.mirroring?.enabled) {
-        await awaitBackgroundMirror(() =>
-          backupStorage
-            .upsertColdStorage(req.params.key, req.body?.data)
-            .then((r: LegacyObject) => {
-              backupRuntime.lastMirrorAt = new Date().toISOString();
-              backupRuntime.lastMirrorError = null;
-              return r;
-            }),
-        );
-      }
-
-      res.send({
-        success: true,
-        key: item.key,
-        kind: item.kind,
-        updatedAt: item.updated_at,
-      });
-    } catch (error) {
-      if (error instanceof PostgresPayloadError) {
-        res.status(400).send({
-          error: error.message,
-          code: "invalid_cold_storage_payload",
-        });
-        return;
-      }
-      next(error);
-    }
-  },
-);
-
-app.delete(
-  "/api/database-v2/cold-storage",
-  authenticatedRouteLimiter,
-  serializeLargeJsonRequests,
-  postgresJsonParser,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-
-    if (!postgresStorage.enabled) {
-      res.status(404).send({
-        error: "PostgreSQL storage is not configured",
-        code: "postgres_disabled",
-      });
-      return;
-    }
-
-    try {
-      const result = await postgresStorage.deleteColdStorage(req.body?.keys);
-      if (backupStorage?.enabled && backupConfig.mirroring?.enabled) {
-        await awaitBackgroundMirror(() =>
-          backupStorage
-            .deleteColdStorage(req.body?.keys)
-            .then((r: LegacyObject) => {
-              backupRuntime.lastMirrorAt = new Date().toISOString();
-              backupRuntime.lastMirrorError = null;
-              return r;
-            }),
-        );
-      }
-
-      res.send({ success: true, ...result });
-    } catch (error) {
-      if (error instanceof PostgresPayloadError) {
-        res
-          .status(400)
-          .send({ error: error.message, code: "invalid_cold_storage_keys" });
-        return;
-      }
-      next(error);
-    }
-  },
-);
-
-app.post(
-  "/api/database-v2/cold-storage/prune",
-  authenticatedRouteLimiter,
-  serializeLargeJsonRequests,
-  postgresJsonParser,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-
-    if (!postgresStorage.enabled) {
-      res.status(404).send({
-        error: "PostgreSQL storage is not configured",
-        code: "postgres_disabled",
-      });
-      return;
-    }
-
-    try {
-      const result = await postgresStorage.pruneColdStorage(
-        req.body?.retainedKeys,
-      );
-      if (backupStorage?.enabled && backupConfig.mirroring?.enabled) {
-        await awaitBackgroundMirror(() =>
-          backupStorage
-            .pruneColdStorage(req.body?.retainedKeys)
-            .then((r: LegacyObject) => {
-              backupRuntime.lastMirrorAt = new Date().toISOString();
-              backupRuntime.lastMirrorError = null;
-              return r;
-            }),
-        );
-      }
-
-      res.send({ success: true, ...result });
-    } catch (error) {
-      if (error instanceof PostgresPayloadError) {
-        res
-          .status(400)
-          .send({ error: error.message, code: "invalid_cold_storage_keys" });
-        return;
-      }
-      next(error);
-    }
-  },
-);
-
-app.get(
-  "/api/database-v2/search",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-
-    if (!postgresStorage.enabled) {
-      res.status(404).send({
-        error: "SQL storage is not configured",
-        code: "postgres_disabled",
-      });
-      return;
-    }
-    if (typeof postgresStorage.searchMessages !== "function") {
-      res.send({ results: [] });
-      return;
-    }
-
-    try {
-      const results = await postgresStorage.searchMessages(
-        req.query.q,
-        normalizeAuthHeader(req.query.scope) || "all",
-        req.query.limit === undefined ? undefined : Number(req.query.limit),
-      );
-      await sendCompressedJson(req, res, { results });
-    } catch (error) {
-      if (error instanceof PostgresPayloadError) {
-        res
-          .status(400)
-          .send({ error: error.message, code: "invalid_search_query" });
-        return;
-      }
-      next(error);
-    }
-  },
-);
-
-app.get(
-  "/api/database-v2/token-usage",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-
-    if (!postgresStorage.enabled) {
-      res.status(404).send({
-        error: "SQL storage is not configured",
-        code: "postgres_disabled",
-      });
-      return;
-    }
-    if (typeof postgresStorage.getTokenUsage !== "function") {
-      res.send({ usage: [] });
-      return;
-    }
-
-    try {
-      await sendCompressedJson(req, res, {
-        usage: await postgresStorage.getTokenUsage(),
-      });
-    } catch (error) {
-      next(error);
-    }
-  },
-);
-
-app.get(
-  "/api/database-v2/bot-stats",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-
-    if (!postgresStorage.enabled) {
-      res.status(404).send({
-        error: "SQL storage is not configured",
-        code: "postgres_disabled",
-      });
-      return;
-    }
-    if (typeof postgresStorage.getBotChatStats !== "function") {
-      res.send({ stats: [] });
-      return;
-    }
-
-    try {
-      await sendCompressedJson(req, res, {
-        stats: await postgresStorage.getBotChatStats(),
-      });
-    } catch (error) {
-      next(error);
-    }
-  },
-);
-
-app.get(
-  "/api/database-v2/characters/search",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-
-    if (!postgresStorage.enabled) {
-      res.status(404).send({
-        error: "SQL storage is not configured",
-        code: "postgres_disabled",
-      });
-      return;
-    }
-    const tag = req.query.tag;
-    const name = req.query.name;
-    if (tag && typeof postgresStorage.searchCharactersByTag !== "function") {
-      res.send({ results: [] });
-      return;
-    }
-    if (!tag && typeof postgresStorage.searchCharactersByName !== "function") {
-      res.send({ results: [] });
-      return;
-    }
-
-    try {
-      const results = tag
-        ? await postgresStorage.searchCharactersByTag(
-            tag,
-            req.query.limit === undefined ? undefined : Number(req.query.limit),
-          )
-        : await postgresStorage.searchCharactersByName(
-            name,
-            req.query.limit === undefined ? undefined : Number(req.query.limit),
-          );
-      await sendCompressedJson(req, res, { results });
-    } catch (error) {
-      if (error instanceof PostgresPayloadError) {
-        res
-          .status(400)
-          .send({ error: error.message, code: "invalid_character_search" });
-        return;
-      }
-      next(error);
-    }
-  },
-);
-
-app.get(
-  "/api/database-v2/tables",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-
-    if (!postgresStorage.enabled) {
-      res.status(404).send({
-        error: "SQL storage is not configured",
-        code: "postgres_disabled",
-      });
-      return;
-    }
-    if (typeof postgresStorage.listDbExplorerTables !== "function") {
-      res.send({ tables: [] });
-      return;
-    }
-
-    try {
-      await sendCompressedJson(req, res, {
-        tables: await postgresStorage.listDbExplorerTables(),
-      });
-    } catch (error) {
-      next(error);
-    }
-  },
-);
-
-app.get(
-  "/api/database-v2/tables/:table/rows",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-
-    if (!postgresStorage.enabled) {
-      res.status(404).send({
-        error: "SQL storage is not configured",
-        code: "postgres_disabled",
-      });
-      return;
-    }
-    if (typeof postgresStorage.getDbExplorerTableRows !== "function") {
-      res.send({
-        data: { columns: [], rows: [], total: 0, offset: 0, limit: 50 },
-      });
-      return;
-    }
-
-    try {
-      const data = await postgresStorage.getDbExplorerTableRows(
-        req.params.table,
-        req.query.offset === undefined ? undefined : Number(req.query.offset),
-        req.query.limit === undefined ? undefined : Number(req.query.limit),
-        req.query.sort === undefined
-          ? undefined
-          : normalizeAuthHeader(req.query.sort),
-        req.query.dir === undefined
-          ? undefined
-          : normalizeAuthHeader(req.query.dir),
-        req.query.search === undefined
-          ? undefined
-          : normalizeAuthHeader(req.query.search),
-        typeof req.query.columns === "string" && req.query.columns.length > 0
-          ? req.query.columns.split(",")
-          : null,
-      );
-      await sendCompressedJson(req, res, { data });
-    } catch (error) {
-      if (error instanceof PostgresPayloadError) {
-        res.status(400).send({ error: error.message, code: "invalid_table" });
-        return;
-      }
-      next(error);
-    }
-  },
-);
-
-app.get(
   "/api/s3-config",
   authenticatedRouteLimiter,
   async (req: Request, res, next) => {
@@ -7947,55 +6024,6 @@ app.get(
   },
 );
 
-app.get(
-  "/api/storage-summary",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-
-    try {
-      // Never list S3 just to render the explorer summary. S3 statistics are
-      // populated exclusively from the SQL catalog below.
-      const summary = await assetStorageManager.getSummary({
-        skipS3Stats: true,
-      });
-      const storage = assetStorageManager.getStorage();
-      const activeStats = await storage.getStats();
-      if (storage.type === "fs") {
-        summary.localFs = { ...summary.localFs, ...activeStats };
-      } else if (storage.type === "azuresql" && summary.azuresql) {
-        summary.azuresql = { ...summary.azuresql, ...activeStats };
-      }
-
-      if (summary.s3 && canUseAssetCatalog()) {
-        try {
-          const sourceId = getAssetCatalogSourceId();
-          if (
-            sourceId &&
-            (await postgresStorage.isAssetCatalogInitialized(sourceId))
-          ) {
-            const stats = await postgresStorage.getAssetCatalogStats();
-            summary.s3 = {
-              ...summary.s3,
-              totalObjects: stats.totalObjects,
-              totalSizeBytes: stats.totalSizeBytes,
-              listSource: "catalog",
-            };
-          }
-        } catch (error) {
-          console.warn(
-            "[asset-catalog] SQL catalog stats unavailable; keeping S3 stats:",
-            error?.message || error,
-          );
-        }
-      }
-
-      res.send(summary);
-    } catch (error) {
-      next(error);
-    }
-  },
-);
 
 app.get(
   "/api/s3-asset-details",
@@ -8673,9 +6701,9 @@ const FRIENDLY_ERROR_MESSAGES: Record<string, string> = {
 app.use(
   (error: ServerError, req: Request, res: Response, next: NextFunction) => {
     if (error?.type === "entity.too.large" || error?.status === 413) {
-      const isPostgresPayload = isLargePostgresJsonRequest(req);
+      const isStoragePayload = isLargeStorageJsonRequest(req);
       res.status(413).send({
-        error: isPostgresPayload
+        error: isStoragePayload
           ? `PostgreSQL JSON payload exceeds the configured ${postgresJsonBodyLimit} limit`
           : "Request payload exceeds the configured 100mb limit",
         code: "payload_too_large",

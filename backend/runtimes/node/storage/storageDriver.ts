@@ -21,7 +21,6 @@ import {
 } from "./storageConfig.ts";
 import { readStorageStartupSettings } from "../http/startupDiagnostics.ts";
 import { loadPostgres, loadOracle, loadMssql } from "../util/runtimeModules.ts";
-import { createServerSqlStorageAdapter } from "./serverSqlAdapter.ts";
 export * from "./storageConfig.ts";
 // vendor별 저장소 인스턴스를 명시적 파라미터로 직접 생성 (primary/backup 공용)
 async function instantiateVendorStorage(
@@ -45,10 +44,7 @@ async function instantiateVendorStorage(
   }
   const { PostgresStorage } = await import("../../../../drivers/postgres/storage.ts");
   const connectionString = params.connectionString || "";
-  return createServerSqlStorageAdapter(
-    new PostgresStorage(connectionString, poolMax),
-    { connectionString, poolMax },
-  );
+  return new PostgresStorage(connectionString, poolMax);
 }
 
 // 백업 설정 적용: config 파일에 backup 섹션 기록 후 신규 백업 storage 인스턴스 반환.
@@ -239,10 +235,7 @@ async function createStorageDriver(options: any = {}): Promise<any> {
   const { PostgresStorage } = await import("../../../../drivers/postgres/storage.ts");
   const connectionString = options.connectionString || "";
   const poolMax = options.poolMax ?? 10;
-  return createServerSqlStorageAdapter(
-    new PostgresStorage(connectionString, poolMax),
-    { connectionString, poolMax },
-  );
+  return new PostgresStorage(connectionString, poolMax);
 }
 
 // 서버 부팅 시 저장소 인스턴스 생성 (server.cjs에서 호출)
@@ -404,10 +397,7 @@ async function createServerStorage(
 
   return {
     vendor: "postgres",
-    storage: createServerSqlStorageAdapter(
-      new PostgresStorage(connectionString, poolMax),
-      { connectionString, poolMax },
-    ),
+    storage: new PostgresStorage(connectionString, poolMax),
   };
 }
 
