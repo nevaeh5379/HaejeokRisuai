@@ -67,6 +67,8 @@
             minimap: { enabled: false },
             wordWrap: 'on',
             lineNumbers: 'on',
+            folding: true,
+            showFoldingControls: 'always',
             scrollBeyondLastLine: false,
             fontSize: 14,
             fontFamily: "'JetBrains Mono', 'Fira Code', 'Cascadia Code', monospace",

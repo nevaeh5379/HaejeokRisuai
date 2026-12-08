@@ -114,6 +114,156 @@ const HTML_EMPTY_TAGS = [
   "param",
 ];
 
+const BLOCK_OPEN_REGEX =
+  /^\s*(#(?:when|if|if_pure|each|escape|puredisplay|pure|pure_display|func)|:each)(?=[\s:}]|$)/i;
+const BLOCK_ELSE_REGEX = /^\s*(:else)(?=[\s:}]|$)/i;
+const BLOCK_CLOSE_REGEX = /^\s*\/([a-zA-Z0-9_-]*)\s*\}\}/i;
+
+interface OffsetSpan {
+  start: number;
+  end: number;
+}
+
+export interface CBSBlockPair {
+  kind: string;
+  open: OffsetSpan;
+  elses: OffsetSpan[];
+  close: OffsetSpan;
+}
+
+export interface ParsedCBSBlocks {
+  blocks: CBSBlockPair[];
+  comments: OffsetSpan[];
+}
+
+function normalizeBlockKind(raw: string): string {
+  const lower = raw.toLowerCase();
+  if (lower === ":each") {
+    return "each";
+  }
+  return lower.startsWith("#") ? lower.slice(1) : lower;
+}
+
+function findMatchingCloseBraces(text: string, openBraceIndex: number): number {
+  let depth = 0;
+  let i = openBraceIndex;
+  while (i < text.length - 1) {
+    const ch = text[i];
+    const next = text[i + 1];
+    if (ch === "{" && next === "{") {
+      depth++;
+      i += 2;
+      continue;
+    }
+    if (ch === "}" && next === "}") {
+      depth--;
+      i += 2;
+      if (depth === 0) {
+        return i;
+      }
+      continue;
+    }
+    i++;
+  }
+  return -1;
+}
+
+export function parseCBSBlocks(text: string): ParsedCBSBlocks {
+  const blocks: CBSBlockPair[] = [];
+  const comments: OffsetSpan[] = [];
+  const stack: Array<{
+    kind: string;
+    open: OffsetSpan;
+    elses: OffsetSpan[];
+  }> = [];
+
+  let i = 0;
+  while (i < text.length - 1) {
+    if (text[i] !== "{" || text[i + 1] !== "{") {
+      i++;
+      continue;
+    }
+
+    // CBS comment: {{// ... }}
+    if (text[i + 2] === "/" && text[i + 3] === "/") {
+      const closeEnd = findMatchingCloseBraces(text, i);
+      const end = closeEnd === -1 ? text.length : closeEnd;
+      comments.push({ start: i, end });
+      i = end;
+      continue;
+    }
+
+    const head = text.slice(i + 2, i + 48);
+
+    // Block open: {{#when...}}, {{#if...}}, {{#each...}}, ...
+    const openMatch = head.match(BLOCK_OPEN_REGEX);
+    if (openMatch) {
+      const closeEnd = findMatchingCloseBraces(text, i);
+      if (closeEnd === -1) {
+        i += 2;
+        continue;
+      }
+      stack.push({
+        kind: normalizeBlockKind(openMatch[1]),
+        open: { start: i, end: closeEnd },
+        elses: [],
+      });
+      i = closeEnd;
+      continue;
+    }
+
+    // Else branch: {{:else}}
+    const elseMatch = head.match(BLOCK_ELSE_REGEX);
+    if (elseMatch) {
+      const closeEnd = findMatchingCloseBraces(text, i);
+      if (closeEnd !== -1 && stack.length > 0) {
+        stack[stack.length - 1].elses.push({ start: i, end: closeEnd });
+        i = closeEnd;
+        continue;
+      }
+    }
+
+    // Block close: {{/}}, {{/when}}, {{/if}}, ...
+    const closeMatch = head.match(BLOCK_CLOSE_REGEX);
+    if (closeMatch) {
+      const closeEnd = i + 2 + closeMatch[0].length;
+      const closeKind = closeMatch[1].toLowerCase();
+
+      if (stack.length > 0) {
+        let matchIdx = -1;
+        if (closeKind === "") {
+          matchIdx = stack.length - 1;
+        } else {
+          for (let s = stack.length - 1; s >= 0; s--) {
+            if (stack[s].kind === closeKind) {
+              matchIdx = s;
+              break;
+            }
+          }
+        }
+
+        if (matchIdx !== -1) {
+          const opened = stack[matchIdx];
+          stack.length = matchIdx;
+          blocks.push({
+            kind: opened.kind,
+            open: opened.open,
+            elses: opened.elses,
+            close: { start: i, end: closeEnd },
+          });
+        }
+      }
+
+      i = closeEnd;
+      continue;
+    }
+
+    i += 2;
+  }
+
+  return { blocks, comments };
+}
+
 let registered = false;
 let cachedRegistry: CBSMacroRegistry | null = null;
 
@@ -766,13 +916,6 @@ export function registerCBSMonaco() {
       { open: "'", close: "'" },
       { open: "`", close: "`" },
     ],
-    folding: {
-      markers: {
-        start:
-          /\{\{#(?:when|if|if_pure|each|pure|puredisplay|pure_display|escape|func)\b/i,
-        end: /\{\{\/(?:when|if|if_pure|each|pure|puredisplay|pure_display|escape|func)?\}\}/i,
-      },
-    },
     wordPattern: /[#/:@a-zA-Z0-9_-]+/,
   });
 
@@ -943,6 +1086,141 @@ export function registerCBSMonaco() {
         ),
         contents,
       };
+    },
+  });
+
+  monaco.languages.registerFoldingRangeProvider(CBS_LANGUAGE_ID, {
+    provideFoldingRanges(model) {
+      const text = model.getValue();
+      const { blocks, comments } = parseCBSBlocks(text);
+      const ranges: monaco.languages.FoldingRange[] = [];
+
+      for (const block of blocks) {
+        const openLine = model.getPositionAt(block.open.start).lineNumber;
+        const closeLine = model.getPositionAt(block.close.start).lineNumber;
+
+        if (block.elses.length > 0) {
+          let sectionStart = openLine;
+          for (const elseSpan of block.elses) {
+            const elseLine = model.getPositionAt(elseSpan.start).lineNumber;
+            if (elseLine > sectionStart + 1) {
+              ranges.push({
+                start: sectionStart,
+                end: elseLine - 1,
+                kind: monaco.languages.FoldingRangeKind.Region,
+              });
+            }
+            sectionStart = elseLine;
+          }
+          if (closeLine > sectionStart + 1) {
+            ranges.push({
+              start: sectionStart,
+              end: closeLine - 1,
+              kind: monaco.languages.FoldingRangeKind.Region,
+            });
+          }
+        } else if (closeLine > openLine + 1) {
+          ranges.push({
+            start: openLine,
+            end: closeLine - 1,
+            kind: monaco.languages.FoldingRangeKind.Region,
+          });
+        }
+      }
+
+      for (const comment of comments) {
+        const startLine = model.getPositionAt(comment.start).lineNumber;
+        const endLine = model.getPositionAt(comment.end).lineNumber;
+        if (endLine > startLine) {
+          ranges.push({
+            start: startLine,
+            end: endLine,
+            kind: monaco.languages.FoldingRangeKind.Comment,
+          });
+        }
+      }
+
+      // Also fold Markdown fenced code blocks (``` / ~~~)
+      const lineCount = model.getLineCount();
+      let fenceStart = -1;
+      let fenceChar = "";
+      for (let line = 1; line <= lineCount; line++) {
+        const content = model.getLineContent(line);
+        const fenceMatch = content.match(/^\s*(`{3,}|~{3,})/);
+        if (!fenceMatch) {
+          continue;
+        }
+        const markerChar = fenceMatch[1][0];
+        if (fenceStart === -1) {
+          fenceStart = line;
+          fenceChar = markerChar;
+        } else if (markerChar === fenceChar) {
+          if (line > fenceStart) {
+            ranges.push({
+              start: fenceStart,
+              end: line,
+              kind: monaco.languages.FoldingRangeKind.Region,
+            });
+          }
+          fenceStart = -1;
+          fenceChar = "";
+        }
+      }
+
+      return ranges;
+    },
+  });
+
+  monaco.languages.registerDocumentHighlightProvider(CBS_LANGUAGE_ID, {
+    provideDocumentHighlights(model, position) {
+      const offset = model.getOffsetAt(position);
+      const { blocks } = parseCBSBlocks(model.getValue());
+
+      const inSpan = (span: OffsetSpan) =>
+        offset >= span.start && offset <= span.end;
+
+      let matched: CBSBlockPair | null = null;
+      for (const block of blocks) {
+        if (
+          inSpan(block.open) ||
+          inSpan(block.close) ||
+          block.elses.some(inSpan)
+        ) {
+          if (
+            !matched ||
+            block.close.end - block.open.start <
+              matched.close.end - matched.open.start
+          ) {
+            matched = block;
+          }
+        }
+      }
+
+      if (!matched) {
+        return null;
+      }
+
+      const toHighlight = (
+        span: OffsetSpan,
+      ): monaco.languages.DocumentHighlight => {
+        const startPos = model.getPositionAt(span.start);
+        const endPos = model.getPositionAt(span.end);
+        return {
+          range: new monaco.Range(
+            startPos.lineNumber,
+            startPos.column,
+            endPos.lineNumber,
+            endPos.column,
+          ),
+          kind: monaco.languages.DocumentHighlightKind.Read,
+        };
+      };
+
+      return [
+        toHighlight(matched.open),
+        ...matched.elses.map(toHighlight),
+        toHighlight(matched.close),
+      ];
     },
   });
 }
