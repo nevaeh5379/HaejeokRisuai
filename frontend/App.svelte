@@ -2,7 +2,7 @@
     import AuthorNoteDraftRecovery from "./lib/Others/AuthorNoteDraftRecovery.svelte";
     import { DynamicGUI, settingsOpen, sideBarStore, ShowRealmFrameStore, openPresetList, openPersonaList, MobileGUI, MobileGUIStack, MobileSideBar, SettingsMenuIndex, CustomGUISettingMenuStore, loadedStore, alertStore, LoadingStatusState, bookmarkListOpen, popupStore, easyPanelStore, popUpEditorStore, loadoutModalStore, onboardingModalStore, irisStore, customSideBarConfigDialogStore, assetManagerModalStore, messageSearchOpen, sqlConfiguredStore, pluginAlertModalStore, selectedCharID, PlaygroundStore, mobileSettingsReturnChar } from './ts/stores.svelte';
     import { appSettings, flushAllPendingSqlWrites, hasPendingSettingWrites } from './ts/storage/sql/settingsStorage.svelte';
-    import { hasPendingCharacterWrites } from './ts/storage/sql/characterStorage.svelte';
+    import { hasPendingCharacterWrites } from './ts/storage/sql/activeCharacter.svelte';
     import { installModule } from './ts/storage/sql/moduleStorage.svelte';
     import { showRealmInfoStore } from './ts/realmStore';
     import { isCapacitor, isCapacitorAndroid, isNodeServer, isTauri, isTauriLinux, isTauriMacOS, isTauriWindows } from './ts/platform';

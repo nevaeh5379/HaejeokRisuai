@@ -6,7 +6,10 @@ import type {
   StreamingDisplayOptimizationMode,
 } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
-import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+import {
+  activeCharacterState,
+  updateActiveChat,
+} from "src/ts/storage/sql/activeCharacter.svelte";
 import type { ChatModelResponse } from "@risuai/chat-core/types.ts";
 import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { addRerolls } from "../prereroll";
@@ -37,14 +40,12 @@ interface StreamingOptions {
   reformatContent: (data: string) => string;
 }
 
-function getMessages(options: StreamingOptions) {
-  return charactersState.list[options.selectedChar].chats[
-    options.selectedChat
-  ].message;
+function getMessages() {
+  return activeCharacterState.messages;
 }
 
 function prepareStreamingTarget(options: StreamingOptions) {
-  const messages = getMessages(options);
+  const messages = getMessages();
   let msgIndex = messages.length;
   let prefix = "";
   if (options.continueGeneration) {
@@ -66,14 +67,16 @@ function prepareStreamingTarget(options: StreamingOptions) {
 }
 
 function markStreamingActive(
-  options: StreamingOptions,
+  _options: StreamingOptions,
   performanceMode: StreamingDisplayOptimizationMode,
 ) {
-  const chat =
-    charactersState.list[options.selectedChar].chats[options.selectedChat];
-  chat.isStreaming = true;
-  chat.activeStreamingDisplayOptimizationMode = performanceMode;
-  charactersState.list[options.selectedChar].reloadKeys += 1;
+  void updateActiveChat({
+    isStreaming: true,
+    activeStreamingDisplayOptimizationMode: performanceMode,
+  });
+  if (activeCharacterState.character) {
+    activeCharacterState.character.reloadKeys += 1;
+  }
 }
 
 async function applyStreamingInlay(
@@ -81,25 +84,23 @@ async function applyStreamingInlay(
   currentChat: Chat,
   outputMessageId?: string,
 ) {
-  const messageIndex = findMessageIndexByChatId(currentChat, outputMessageId);
-  const outputMessage = currentChat.message[messageIndex];
+  const messages = activeCharacterState.messages;
+  const messageIndex = outputMessageId
+    ? messages.findIndex((m) => m.chatId === outputMessageId)
+    : -1;
+  const outputMessage = messages[messageIndex];
   if (!outputMessage) return currentChat;
 
   const inlay = runInlayScreen(options.currentChar, outputMessage.data);
   outputMessage.data = inlay.text;
-  charactersState.list[options.selectedChar].chats[options.selectedChat] =
-    currentChat;
   if (!inlay.promise) return currentChat;
 
   const resolved = await inlay.promise;
-  currentChat =
-    charactersState.list[options.selectedChar].chats[options.selectedChat];
-  const asyncIndex = findMessageIndexByChatId(currentChat, outputMessageId);
+  const asyncIndex = outputMessageId
+    ? messages.findIndex((m) => m.chatId === outputMessageId)
+    : -1;
   if (asyncIndex !== -1) {
-    currentChat.message[asyncIndex].data = resolved;
-    charactersState.list[options.selectedChar].chats[
-      options.selectedChat
-    ] = currentChat;
+    messages[asyncIndex].data = resolved;
   }
   return currentChat;
 }
@@ -115,8 +116,10 @@ async function finalizeStreamingOutput(
     options.selectedChat,
   );
   await applyStreamingInlay(options, triggered.currentChat, outputMessageId);
-  const currentChat =
-    charactersState.list[options.selectedChar].chats[options.selectedChat];
+  const currentChat = {
+    ...activeCharacterState.activeChat,
+    message: activeCharacterState.messages,
+  } as Chat;
   await runChatOutputListeners(
     options.currentChar,
     currentChat,

@@ -21,7 +21,7 @@
   } from "../../ts/sidebar/order";
 
   import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+import { getCharacterListItemByIndex } from "src/ts/storage/sql/activeCharacter.svelte";
   import BarIcon from "./BarIcon.svelte";
   import SidebarIndicator from "./SidebarIndicator.svelte";
   import {
@@ -131,7 +131,7 @@ import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
     reseter();
     pendingCharID.set(index);
     void preloadChatSidebarPanel();
-    void preloadCharacterImage(charactersState.list?.[index]?.image);
+    void preloadCharacterImage(getCharacterListItemByIndex(index)?.image);
     const { changeChar } = await import("../../ts/characters");
     if (get(pendingCharID) !== index) {
       return;
@@ -310,14 +310,16 @@ import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
       if (typeof id === "string") {
         const index = idObject[id] ?? -1;
         if (index !== -1) {
-          const cha = charactersState.list[index];
-          newCharImages.push({
-            img: cha.image ?? "",
-            index: index,
-            id: id,
-            type: "normal",
-            name: cha.name,
-          });
+          const cha = getCharacterListItemByIndex(index);
+          if (cha) {
+            newCharImages.push({
+              img: cha.image ?? "",
+              index: index,
+              id: id,
+              type: "normal",
+              name: cha.name,
+            });
+          }
         }
       } else {
         const folder = id;
@@ -325,7 +327,8 @@ import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
         for (const id of folder.data) {
           const index = idObject[id] ?? -1;
           if (index !== -1) {
-            const cha = charactersState.list[index];
+            const cha = getCharacterListItemByIndex(index);
+            if (!cha) continue;
             folderCharImages.push({
               img: cha.image ?? "",
               index: index,
@@ -363,7 +366,7 @@ import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
     const selectedId = $selectedCharID;
     if (selectedId === -1) return;
 
-    const characterId = charactersState.list[selectedId]?.chaId;
+    const characterId = getCharacterListItemByIndex(selectedId)?.chaId;
     if (!characterId) return;
 
     let targetFolderId: string | null = null;
@@ -371,7 +374,7 @@ import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
     for (const item of charImages) {
       if (item.type === "folder") {
         const foundChar = item.folder.find(
-          (c) => charactersState.list[c.index]?.chaId === characterId,
+          (c) => getCharacterListItemByIndex(c.index)?.chaId === characterId,
         );
         if (foundChar) {
           targetFolderId = item.id;
@@ -753,7 +756,7 @@ import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
                 size="56"
                 rounded={IconRounded}
                 name={char.name}
-                chaId={charactersState.list[char.index]?.chaId}
+                chaId={getCharacterListItemByIndex(char.index)?.chaId}
               />
             {:else if char.type === "folder"}
               {#key char.color}
@@ -979,7 +982,7 @@ import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
                       size="56"
                       rounded={IconRounded}
                       name={char2.name}
-                      chaId={charactersState.list[char2.index]?.chaId}
+                      chaId={getCharacterListItemByIndex(char2.index)?.chaId}
                     />
                   </div>
                 </div>
@@ -1202,7 +1205,7 @@ import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
       <LazyComponent loader={btwPanelLoader} />
     {:else if $selectedCharID < 0 || $settingsOpen}
       <LazyComponent loader={recentSessionsLoader} props={{ reseter }} />
-    {:else if charactersState.list[$selectedCharID]?.chaId === "§playground"}
+    {:else if getCharacterListItemByIndex($selectedCharID)?.chaId === "§playground"}
       <LazyComponent loader={loadSideChatList} />
     {:else if $ConnectionOpenStore}
       <div class="flex flex-col">

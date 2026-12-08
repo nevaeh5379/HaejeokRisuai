@@ -1,9 +1,8 @@
 <script lang="ts">
     import { changeChar, getCharImage, removeChar } from "../../ts/characters";
-    import type { groupChat } from "@risuai/protocol/domain/database.ts";
-import type { character } from "@risuai/protocol/domain/legacy/character.ts";
-    import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
-    import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+    import { characterListState, refreshCharacterList } from "src/ts/storage/sql/activeCharacter.svelte";
+    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+    import type { SqlCharacterListItem } from "@risuai/storage-core/sqlStorage";
     import { findCharacterIndexbyId } from "../../ts/util";
     import BarIcon from "../SideBars/BarIcon.svelte";
     import { ArrowLeft, User, Users, SquareMousePointer, TrashIcon, Undo2Icon } from "@lucide/svelte";
@@ -12,8 +11,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
     import Button from "../UI/GUI/Button.svelte";
     import { language } from "src/lang";
     import { parseMultilangString } from "src/ts/util";
-    import { checkCharOrder, forageStorage } from "src/ts/globalApi.svelte";
-    import { NodeStorage } from "src/ts/storage/files/nodeStorage";
+    import { checkCharOrder } from "src/ts/globalApi.svelte";
     import type { NodePostgresCharacterSearchResult } from "src/ts/storage/sql/postgres/nodeSqlStorage";
     import MobileCharacters from "../Mobile/MobileCharacters.svelte";
     interface Props {
@@ -27,39 +25,52 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
     let tagSearching = $state(false)
     let selected = $state(3)
 
-    function getNodeStorage(): NodeStorage | null {
-        if (!(forageStorage.realStorage instanceof NodeStorage)) {
-            return null;
-        }
-        return forageStorage.realStorage;
-    }
-
     async function runTagSearch() {
         const tag = tagSearch.trim();
         if (!tag) {
             tagResults = [];
             return;
         }
-        const storage = getNodeStorage();
-        if (storage && storage.sql.isEnabled()) {
-            tagSearching = true;
-            try {
-                tagResults = await storage.sql.character.searchByTag(tag, 100);
-            } catch {
-                tagResults = [];
-            } finally {
-                tagSearching = false;
-            }
-            return;
+        tagSearching = true;
+        try {
+            const sql = await getSqlStorage();
+            tagResults = await sql.character.searchByTag(tag, 100);
+        } catch {
+            tagResults = [];
+        } finally {
+            tagSearching = false;
         }
-        // In-memory fallback
-        const lower = tag.toLowerCase();
-        tagResults = charactersState.list
-            .filter((c) => !c.trashTime && ((c as any).tags ?? []).some((t: string) => t.toLowerCase().includes(lower)))
-            .map((c) => ({ id: c.chaId, name: c.name, image: c.image ?? null, kind: c.type === 'group' ? 'group' : 'character' }));
     }
 
-    function formatChars(search:string, chars: (character|groupChat)[] = charactersState.list, trash = false){
+    /** Batch-hydrated creator notes so catalog cards can show descriptions. */
+    let charDescriptions = $state<Record<string, string>>({});
+    $effect(() => {
+        const ids = characterListState.items.map((item) => item.chaId);
+        if (ids.length === 0) {
+            charDescriptions = {};
+            return;
+        }
+        let cancelled = false;
+        (async () => {
+            try {
+                const sql = await getSqlStorage();
+                const docs = await sql.character.readMany?.(ids, ["creatorNotes"]);
+                if (cancelled || !docs) return;
+                const next: Record<string, string> = {};
+                for (const doc of docs) {
+                    if (doc.creatorNotes) next[doc.chaId] = doc.creatorNotes;
+                }
+                charDescriptions = next;
+            } catch {
+                // Best effort: descriptions fall back to the placeholder.
+            }
+        })();
+        return () => {
+            cancelled = true;
+        };
+    });
+
+    function formatChars(search:string, chars: SqlCharacterListItem[] = characterListState.items, trash = false){
         let charas:{
             image:string
             index:number
@@ -79,11 +90,11 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
             }
             if(c.name.replace(/ /g,"").toLocaleLowerCase().includes(search.toLocaleLowerCase().replace(/ /g,""))){
                 charas.push({
-                    image: c.image,
+                    image: c.image ?? "",
                     index: i,
                     type: c.type,
                     name: c.name,
-                    desc: c.creatorNotes ?? 'No description',
+                    desc: charDescriptions[c.chaId] ?? 'No description',
                     chaId: c.chaId
                 })
             }
@@ -196,17 +207,19 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
             {/each}
         {:else if selected === 2}
             <span class="text-textcolor2 text-sm mb-2">{language.trashDesc}</span>
-            {#each formatChars(search, charactersState.list, true) as char}
+            {#each formatChars(search, characterListState.items, true) as char}
                 <div class="flex p-2 border border-darkborderc rounded-md mb-2">
                     <BarIcon onClick={() => {changeChar(char.index)}} additionalStyle={getCharImage(char.image, 'css', { thumbnail: true })}></BarIcon>
                     <div class="flex-1 flex flex-col ml-2">
                         <h4 class="text-textcolor font-bold text-lg mb-1">{char.name || "Unnamed"}</h4>
                         <span class="text-textcolor2">{parseMultilangString(char.desc)['en'] || parseMultilangString(char.desc)['xx'] || 'No description'}</span>
                         <div class="flex gap-2 justify-end">
-                            <button class="hover:text-textcolor text-textcolor2" onclick={() => {
+                            <button class="hover:text-textcolor text-textcolor2" onclick={async () => {
                                 const restoreIdx = findCharacterIndexbyId(char.chaId)
                                 if (restoreIdx !== -1) {
-                                    charactersState.list[restoreIdx].trashTime = undefined
+                                    const sql = await getSqlStorage();
+                                    await sql.character.update(char.chaId, { trashTime: null });
+                                    await refreshCharacterList();
                                     checkCharOrder()
                                 }
                             }}>

@@ -19,8 +19,7 @@ import { summarize, getCurrentHypaV3Preset } from "src/ts/process/memory/hypav3"
 import type { Message } from "@risuai/protocol/domain/database.ts";
   import { translateHTML } from "src/ts/translator/translator";
   import { alertConfirm } from "src/ts/alert";
-  import { selectedCharID } from "src/ts/stores.svelte";
-  import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+  import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte";
   import type {
     SummaryItemState,
     ExpandedMessageState,
@@ -141,15 +140,12 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
   }
 
   function isOrphan(): boolean {
-    const char = charactersState.list[$selectedCharID];
-    const chat = char.chats[charactersState.list[$selectedCharID].chatPage];
-
     for (const chatMemo of summary.chatMemos) {
       if (chatMemo == null) {
         // Check first message exists
         if (!getFirstMessage()) return true;
       } else {
-        if (chat.message.findIndex((m) => m.chatId === chatMemo) === -1)
+        if (activeCharacterState.messages.findIndex((m) => m.chatId === chatMemo) === -1)
           return true;
       }
     }
@@ -191,8 +187,6 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
   async function getMessageFromChatMemo(
     chatMemo: string | null
   ): Promise<Message | null> {
-    const char = charactersState.list[$selectedCharID];
-    const chat = char.chats[charactersState.list[$selectedCharID].chatPage];
     const shouldProcess = getCurrentHypaV3Preset().settings.processRegexScript;
 
     let msg = null;
@@ -204,9 +198,9 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
       if (!firstMessage) return null;
       msg = { role: "char", data: firstMessage };
     } else {
-      msgIndex = chat.message.findIndex((m) => m.chatId === chatMemo);
+      msgIndex = activeCharacterState.messages.findIndex((m) => m.chatId === chatMemo);
       if (msgIndex === -1) return null;
-      msg = chat.message[msgIndex];
+      msg = activeCharacterState.messages[msgIndex];
     }
 
     return shouldProcess ? await processRegexScript(msg, msgIndex) : msg;

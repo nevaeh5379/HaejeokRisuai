@@ -5,7 +5,9 @@ import type {
   MessagePresetInfo,
 } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
-import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+import {
+  activeCharacterState,
+} from "src/ts/storage/sql/activeCharacter.svelte";
 import type { ChatModelResponse } from "@risuai/chat-core/types.ts";
 import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { processScriptFull } from "../scripts";
@@ -46,10 +48,8 @@ function getResponses(req: NonStreamingRequest): readonly ResponseTuple[] {
   return [];
 }
 
-function getMessages(options: NonStreamingOptions) {
-  return charactersState.list[options.selectedChar].chats[
-    options.selectedChat
-  ].message;
+function getMessages() {
+  return activeCharacterState.messages;
 }
 
 async function processResponseContent(
@@ -65,8 +65,8 @@ async function processResponseContent(
     msgIndex,
     {},
     {
-      characterId: charactersState.list[options.selectedChar].chaId,
-      chatId: charactersState.list[options.selectedChar].chats[options.selectedChat].id!,
+      characterId: activeCharacterState.id!,
+      chatId: activeCharacterState.activeChatId!,
     },
   );
   if (appSettings.removeIncompleteResponse) {
@@ -103,7 +103,7 @@ async function storeFirstResponse(
   result: string,
   inlayPromise?: Promise<string>,
 ) {
-  const messages = getMessages(options);
+  const messages = getMessages();
   if (options.continueGeneration) {
     const index = messages.length - 1;
     messages[index] = createGeneratedMessage(options, "char", result);
@@ -122,7 +122,7 @@ async function processSingleResponse(
   response: ResponseTuple,
   index: number,
 ) {
-  const messages = getMessages(options);
+  const messages = getMessages();
   const isContinuation = index === 0 && !!options.continueGeneration;
   const msgIndex = isContinuation ? messages.length - 1 : messages.length;
   const previousContent = isContinuation ? messages[msgIndex].data : "";
@@ -176,7 +176,9 @@ async function consumeNonStreamingResponses(
       if (!options.continueGeneration) rerolls.push(result);
     } else rerolls.push(result);
 
-    charactersState.list[options.selectedChar].reloadKeys += 1;
+    if (activeCharacterState.character) {
+      activeCharacterState.character.reloadKeys += 1;
+    }
     if (appSettings.ttsAutoSpeech) {
       await sayTTS(options.currentChar, result);
     }

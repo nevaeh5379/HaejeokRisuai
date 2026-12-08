@@ -3,8 +3,8 @@
     import DOMPurify from 'dompurify';
     import { XIcon, SearchIcon } from "@lucide/svelte";
     import { language } from "src/lang";
-    import { messageSearchOpen, selectedCharID, ScrollToMessageStore } from "src/ts/stores.svelte";
-    import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+    import { messageSearchOpen, ScrollToMessageStore } from "src/ts/stores.svelte";
+    import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte";
     import { forageStorage } from "src/ts/globalApi.svelte";
     import { NodeStorage } from "src/ts/storage/files/nodeStorage";
     import type { NodePostgresMessageSearchResult } from "src/ts/storage/sql/postgres/nodeSqlStorage";
@@ -68,25 +68,38 @@
         close();
         await changeChar(charIndex, {});
 
-        const char = charactersState.list[charIndex];
-        if (!char) {
+        // Active results carry the chat id directly; cold-archive results
+        // normally do too, but fall back to matching the cold-storage
+        // pointer message when it is missing.
+        let chatId = result.chatId;
+        if (!chatId && result.archiveId) {
+            const storage = getNodeStorage();
+            if (storage?.sql.isEnabled()) {
+                const chats = await storage.sql.chat.list(characterId);
+                for (const row of chats) {
+                    const msgs = await storage.sql.message.list(row.id, {
+                        mode: "full",
+                    });
+                    if (msgs[0]?.data === coldStorageHeader + result.archiveId) {
+                        chatId = row.id;
+                        break;
+                    }
+                }
+            }
+        }
+        if (!chatId) {
             return;
         }
 
-        let chatIndex = -1;
-        if (result.storageState === 'active' && result.chatId) {
-            chatIndex = char.chats.findIndex((c) => c.id === result.chatId);
-        } else if (result.archiveId) {
-            const header = coldStorageHeader + result.archiveId;
-            chatIndex = char.chats.findIndex((c) => c.message?.[0]?.data === header);
-        }
-
-        if (chatIndex === -1) {
+        const targetChatIndex = activeCharacterState.chats.findIndex(
+            (c) => c.id === chatId,
+        );
+        if (targetChatIndex < 0) {
             return;
         }
 
-        changeChatTo(chatIndex);
-        await preLoadChat(charIndex, chatIndex, { full: true });
+        changeChatTo(targetChatIndex);
+        await preLoadChat({ full: true });
         ScrollToMessageStore.value = result.position;
     }
 

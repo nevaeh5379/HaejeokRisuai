@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { charactersState, getCurrentCharacter } from "src/ts/storage/sql/characterStorage.svelte";
+    import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte";
 import isEqual from "lodash/isEqual"
     import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";import { sleep } from "src/ts/util"
     import { alertError } from "../../ts/alert"
@@ -196,7 +196,8 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
         const imgs = bodyRoot.querySelectorAll('img:not([src^="data:"]):not([src^="http:"]):not([src^="https:"]):not([src^="blob:"]):not([src^="file:"]):not([src^="tauri:"]):not([noimage])') as NodeListOf<HTMLImageElement>
         
         if (imgs.length > 0) {
-            const currentCharacter = getCurrentCharacter()
+            const currentCharacter = activeCharacterState.character
+            if (!currentCharacter) return
             const styl = currentCharacter.prebuiltAssetStyle
 
             imgs.forEach(async (img) => {
@@ -335,10 +336,13 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
     })
 
     let illustrationWidth = $derived.by(() => {
-        const targetCharacter = charactersState.list.find((c) => c.chaId === chatTarget?.characterId);
+        const targetCharacter = chatTarget?.characterId === activeCharacterState.id
+            ? activeCharacterState.character
+            : undefined;
+        const targetIsGroup = (targetCharacter as { type?: string } | undefined)?.type === "group";
         return resolveIllustrationSettings(
             appSettings.illustration,
-            targetCharacter?.type === "group" ? undefined : targetCharacter?.illustration,
+            targetIsGroup ? undefined : targetCharacter?.illustration,
         ).displayWidth;
     })
 

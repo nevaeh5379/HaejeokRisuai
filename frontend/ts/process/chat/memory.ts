@@ -3,7 +3,10 @@ import type {
   groupChat,
 } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
-import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+import {
+  activeCharacterState,
+  updateActiveChat,
+} from "src/ts/storage/sql/activeCharacter.svelte";
 import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { language } from "../../../lang";
 import { ChatTokenizer } from "../../tokenizer";
@@ -70,10 +73,8 @@ export interface ApplyChatMemoryOptions {
   skipMemory?: boolean;
 }
 
-function storedChat(options: ApplyChatMemoryOptions) {
-  return charactersState.list[options.selectedChar].chats[
-    options.selectedChat
-  ];
+function storedChat(_options: ApplyChatMemoryOptions) {
+  return activeCharacterState.activeChat!;
 }
 
 async function applyWithoutMemory(
@@ -96,6 +97,7 @@ async function applyWithoutMemory(
   state.chats = trimmed.chats;
   state.currentTokens = trimmed.currentTokens;
   state.currentChat.lastMemory = state.chats[0].memo;
+  void updateActiveChat({ lastMemory: state.currentChat.lastMemory });
   return { ok: true as const, state };
 }
 
@@ -130,8 +132,8 @@ async function applyHypaV2Memory(
     {
       currentChar: options.currentChar,
       chatTarget: {
-        characterId: charactersState.list[options.selectedChar].chaId,
-        chatId: charactersState.list[options.selectedChar].chats[options.selectedChat].id!,
+        characterId: activeCharacterState.id!,
+        chatId: activeCharacterState.activeChatId!,
       },
     },
   );
@@ -141,7 +143,7 @@ async function applyHypaV2Memory(
   }
 
   state.currentChat.hypaV2Data = result.memory ?? state.currentChat.hypaV2Data;
-  storedChat(options).hypaV2Data = state.currentChat.hypaV2Data;
+  void updateActiveChat({ hypaV2Data: state.currentChat.hypaV2Data });
   return {
     ok: true as const,
     state: {
@@ -166,22 +168,22 @@ async function applyHypaV3Memory(
     {
       currentChar: options.currentChar,
       chatTarget: {
-        characterId: charactersState.list[options.selectedChar].chaId,
-        chatId: charactersState.list[options.selectedChar].chats[options.selectedChat].id!,
+        characterId: activeCharacterState.id!,
+        chatId: activeCharacterState.activeChatId!,
       },
     },
   );
   if (result.error) {
     if (result.memory) {
       state.currentChat.hypaV3Data = result.memory;
-      storedChat(options).hypaV3Data = state.currentChat.hypaV3Data;
+      void updateActiveChat({ hypaV3Data: state.currentChat.hypaV3Data });
     }
     options.throwError(result.error);
     return { ok: false as const };
   }
 
   state.currentChat.hypaV3Data = result.memory ?? state.currentChat.hypaV3Data;
-  storedChat(options).hypaV3Data = state.currentChat.hypaV3Data;
+  void updateActiveChat({ hypaV3Data: state.currentChat.hypaV3Data });
   return {
     ok: true as const,
     state: {
@@ -206,8 +208,8 @@ async function applySupaMemory(
     {
       asHyper: appSettings.hypaMemory,
       chatTarget: {
-        characterId: charactersState.list[options.selectedChar].chaId,
-        chatId: charactersState.list[options.selectedChar].chats[options.selectedChat].id!,
+        characterId: activeCharacterState.id!,
+        chatId: activeCharacterState.activeChatId!,
       },
       currentChar: options.currentChar,
     },
@@ -219,8 +221,11 @@ async function applySupaMemory(
 
   state.currentChat.supaMemoryData =
     result.memory ?? state.currentChat.supaMemoryData;
-  storedChat(options).supaMemoryData = state.currentChat.supaMemoryData;
   state.currentChat.lastMemory = result.lastId ?? state.currentChat.lastMemory;
+  void updateActiveChat({
+    supaMemoryData: state.currentChat.supaMemoryData,
+    lastMemory: state.currentChat.lastMemory,
+  });
   return {
     ok: true as const,
     state: {

@@ -1,12 +1,11 @@
 <script lang="ts">
-import type { groupChat, Message, StreamingDisplayOptimizationMode } from "@risuai/protocol/domain/database.ts";
-import type { character } from "@risuai/protocol/domain/legacy/character.ts";
+import type { Message, StreamingDisplayOptimizationMode } from "@risuai/protocol/domain/database.ts";
     import { mount, onDestroy, unmount } from 'svelte';
     import Chat from './Chat.svelte';
     import { getCharImage } from 'src/ts/characters';
     import { createSimpleCharacter, selectedCharID, ReloadChatPointer, ReloadGUIPointer } from 'src/ts/stores.svelte';
     import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte";
     import { chatFoldedStateMessageIndex } from 'src/ts/globalApi.svelte';
     import { get } from 'svelte/store';
     import { getAbsoluteChatMessageIndex } from 'src/ts/chatLoadPages';
@@ -15,14 +14,11 @@ import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
     
     const getCurrentChatRoomId = () => {
         if (targetCharacterIndex < 0 || targetChatIndex < 0) return null;
-        const char = charactersState.list[targetCharacterIndex];
-        if (!char) return null;
-        return char.chats?.[targetChatIndex]?.id ?? null;
+        return activeCharacterState.activeChatId;
     };
 
     let {
         messages,
-        currentCharacter,
         onReroll = () => {},
         unReroll = () => {},
         currentUsername,
@@ -33,10 +29,9 @@ import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
         hideButtons = false,
         renderFromBeginning = false,
         targetCharacterIndex = get(selectedCharID),
-        targetChatIndex = charactersState.list[targetCharacterIndex]?.chatPage ?? 0,
+        targetChatIndex = activeCharacterState.activeChatIndex,
     }:{
         messages: Message[]
-        currentCharacter: character|groupChat
         onReroll?: (messageIndex?: number) => void | Promise<void>
         unReroll?: (messageIndex?: number) => void | Promise<void>
         currentUsername: string
@@ -118,16 +113,16 @@ import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
 
         let nextKey: string | null = null;
         const currentKeys = new Set<string>();
-        const charImage = getCharImage(currentCharacter.image, 'css', { thumbnail: true })
+        const charImage = getCharImage(activeCharacterState.character?.image, 'css', { thumbnail: true })
         const userImage = getCharImage(userIcon, 'css', { thumbnail: true })
-        const simpleChar = createSimpleCharacter(currentCharacter);
+        const simpleChar = createSimpleCharacter(activeCharacterState.character);
         let loadStart = messages.length - 1
         let loadEnd = messages.length - (loadPages ?? messages.length)
         if(renderFromBeginning){
             loadStart = Math.min(messages.length - 1, Math.max(0, (loadPages ?? messages.length) - 1))
             loadEnd = 0
         }
-        const currentChat = currentCharacter?.chats?.[targetChatIndex]
+        const currentChat = activeCharacterState.activeChat
         const configuredPerformanceMode = appSettings.streamingDisplayOptimizationMode ?? 'off';
         const performanceMode = currentChat?.isStreaming
             ? currentChat.activeStreamingDisplayOptimizationMode ?? configuredPerformanceMode
@@ -146,10 +141,10 @@ import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
         for(let i=loadStart ; i >= loadEnd; i--){
             if(i < 0) break;
             const message = messages[i];
-            const scriptIdx = getAbsoluteChatMessageIndex(i, currentChat?.messageOffset);
+            const scriptIdx = getAbsoluteChatMessageIndex(i, activeCharacterState.messageOffset);
             const key = messageRenderKey(message, i);
             currentKeys.add(key);
-            const messageLargePortrait = message.role === 'user' ? (userIconPortrait ?? false) : ((currentCharacter as character).largePortrait ?? false);
+            const messageLargePortrait = message.role === 'user' ? (userIconPortrait ?? false) : (activeCharacterState.character?.largePortrait ?? false);
             const reloadPointer = reloadPointerMap[scriptIdx] ?? 0;
             const activeStreamingMessage = i === activeStreamingIndex && message.role === 'char';
             const rerollIcon = message.role === 'char' || message.role === 'user';
@@ -159,7 +154,7 @@ import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
                 idx: i,
                 scriptIdx,
                 role: message.role,
-                name: message.role === 'user' ? currentUsername : (message.name || currentCharacter.name),
+                name: message.role === 'user' ? currentUsername : (message.name || activeCharacterState.character?.name || ""),
                 largePortrait: messageLargePortrait,
                 disabled: message.disabled,
                 reloadPointer,
@@ -212,8 +207,6 @@ import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
                         streamingOptimizationMode: performanceMode,
                         rawStreamingText: message.data,
                         hideButtons: hideButtons,
-                        targetCharacterIndex,
-                        targetChatIndex,
                     },
                 })
                 entry = { signature, instance, element, messageState };

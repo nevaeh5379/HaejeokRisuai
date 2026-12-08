@@ -2,11 +2,22 @@
   import { onDestroy, onMount, tick } from "svelte";
   import { language } from "src/lang";
   import { illustrationViewer } from "src/ts/gui/illustrationViewer";
-  import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+  import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte";
   import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
   import { describeIllustrationError, illustrationImageTags, isIllustrationBusy, type IllustrationAction, type IllustrationTarget, type IllustrationErrorDetails } from "@risuai/protocol/src/illustration.ts";
   let { target, width = 100, hideImages = false }: { target: IllustrationTarget; width?: number; hideImages?: boolean } = $props();
-  let item = $derived(charactersState.list.find((c) => c.chaId === target.characterId)?.chats?.find((c) => c.id === target.chatId)?.message?.find((m) => m.chatId === target.messageId)?.illustrations?.find((i) => i.id === target.illustrationId));
+  let item = $derived.by(() => {
+    if (
+      target.characterId !== activeCharacterState.id ||
+      target.chatId !== activeCharacterState.activeChatId
+    ) {
+      return undefined;
+    }
+    return activeCharacterState.messages
+      .find((m) => m.chatId === target.messageId)?.illustrations?.find(
+        (i) => i.id === target.illustrationId,
+      );
+  });
   let working = $state(false);
   let error = $state("");
   let imageError = $state("");

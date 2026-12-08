@@ -28,10 +28,13 @@
         FolderPlusIcon,
         HomeIcon
     } from "@lucide/svelte";
-    import { selectedCharID, assetManagerModalStore } from "src/ts/stores.svelte";
+    import { assetManagerModalStore } from "src/ts/stores.svelte";
     import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
-import type { character } from "@risuai/protocol/domain/legacy/character.ts";
+import {
+    activeCharacterState,
+    updateActiveCharacter,
+    updateActiveChat,
+} from "src/ts/storage/sql/activeCharacter.svelte";
     import { language } from "src/lang";
     import { getFileSrc } from "src/ts/globalApi.svelte";
     import { selectMultipleFile } from "src/ts/util";
@@ -94,9 +97,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
     let copiedTagKey: string | null = $state(null);
     let isDraggingFiles = $state(false);
 
-    let currentChar = $derived(
-        charactersState.list[$selectedCharID] as character | undefined
-    );
+    let currentChar = $derived(activeCharacterState.character);
 
     let rawAssets = $derived(currentChar?.additionalAssets ?? []);
     let assetFolders = $derived((currentChar?.additionalAssetFolders ?? []) as AssetFolder[]);
@@ -571,7 +572,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
         if (!currentChar || !folderId) return;
         const assignments = { ...(currentChar.additionalAssetFolderAssignments ?? {}) };
         for (const asset of updated.slice(previousLength)) assignments[asset[0]] = folderId;
-        currentChar.additionalAssetFolderAssignments = assignments;
+        void updateActiveCharacter({ additionalAssetFolderAssignments: assignments });
     }
 
     async function handleAddFiles() {
@@ -581,7 +582,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 
         const previousLength = currentChar.additionalAssets?.length ?? 0;
         const updated = await processAssetUploads(files, currentChar.additionalAssets ?? []);
-        currentChar.additionalAssets = updated;
+        void updateActiveCharacter({ additionalAssets: updated });
         assignNewAssetsToFolder(previousLength, updated, currentFolderId);
     }
 
@@ -597,7 +598,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
         const previousLength = currentChar.additionalAssets?.length ?? 0;
         const fileArray = Array.from(files);
         const updated = await processAssetUploads(fileArray, currentChar.additionalAssets ?? []);
-        currentChar.additionalAssets = updated;
+        void updateActiveCharacter({ additionalAssets: updated });
         assignNewAssetsToFolder(previousLength, updated, currentFolderId);
     }
 
@@ -630,10 +631,12 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
             (folder) => (folder.parentId ?? null) === currentFolderId && folder.name === name
         );
         if (duplicate) return;
-        currentChar.additionalAssetFolders = [
-            ...(currentChar.additionalAssetFolders ?? []),
-            { id: uuidv4(), name, ...(currentFolderId ? { parentId: currentFolderId } : {}) }
-        ];
+        void updateActiveCharacter({
+            additionalAssetFolders: [
+                ...(currentChar.additionalAssetFolders ?? []),
+                { id: uuidv4(), name, ...(currentFolderId ? { parentId: currentFolderId } : {}) }
+            ],
+        });
     }
 
     async function renameFolder(folder: AssetFolder) {
@@ -646,9 +649,11 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
                 candidate.name === name
         );
         if (duplicate) return;
-        currentChar.additionalAssetFolders = assetFolders.map((candidate) =>
-            candidate.id === folder.id ? { ...candidate, name } : candidate
-        );
+        void updateActiveCharacter({
+            additionalAssetFolders: assetFolders.map((candidate) =>
+                candidate.id === folder.id ? { ...candidate, name } : candidate
+            ),
+        });
     }
 
     async function deleteFolder(folder: AssetFolder) {
@@ -664,8 +669,10 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
             if (folder.parentId) assignments[assetName] = folder.parentId;
             else delete assignments[assetName];
         }
-        currentChar.additionalAssetFolderAssignments = assignments;
-        currentChar.additionalAssetFolders = assetFolders.filter((candidate) => !removedIds.has(candidate.id));
+        void updateActiveCharacter({
+            additionalAssetFolderAssignments: assignments,
+            additionalAssetFolders: assetFolders.filter((candidate) => !removedIds.has(candidate.id)),
+        });
         if (currentFolderId && removedIds.has(currentFolderId)) navigateToFolder(folder.parentId ?? null);
     }
 
@@ -678,7 +685,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
             if (folderId) assignments[asset[0]] = folderId;
             else delete assignments[asset[0]];
         }
-        currentChar.additionalAssetFolderAssignments = assignments;
+        void updateActiveCharacter({ additionalAssetFolderAssignments: assignments });
         selectedIndices = new Set();
         selectionAnchor = null;
     }
@@ -743,7 +750,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
             Array.from(dataTransfer.files),
             currentChar.additionalAssets ?? []
         );
-        currentChar.additionalAssets = updated;
+        void updateActiveCharacter({ additionalAssets: updated });
         assignNewAssetsToFolder(previousLength, updated, folderId);
     }
 
@@ -759,17 +766,11 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 
     function togglePromptExclude(assetId: string) {
         if (!currentChar) return;
-        currentChar.prebuiltAssetExclude ??= [];
-        if (currentChar.prebuiltAssetExclude.includes(assetId)) {
-            currentChar.prebuiltAssetExclude = currentChar.prebuiltAssetExclude.filter(
-                (id) => id !== assetId
-            );
-        } else {
-            currentChar.prebuiltAssetExclude = [
-                ...currentChar.prebuiltAssetExclude,
-                assetId
-            ];
-        }
+        const exclude = currentChar.prebuiltAssetExclude ?? [];
+        const next = exclude.includes(assetId)
+            ? exclude.filter((id) => id !== assetId)
+            : [...exclude, assetId];
+        void updateActiveCharacter({ prebuiltAssetExclude: next });
     }
 
     async function handleDeleteSingle(originalIndex: number) {
@@ -780,17 +781,17 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
         if (!confirmed) return;
 
         if (currentChar?.type !== "character" || !currentChar.additionalAssets) return;
-        if (currentChar.chats?.[currentChar.chatPage]) {
-            currentChar.chats[currentChar.chatPage].fmIndex = -1;
+        if (activeCharacterState.activeChatId) {
+            void updateActiveChat({ fmIndex: -1 });
         }
 
         const updated = [...currentChar.additionalAssets];
         updated.splice(originalIndex, 1);
-        currentChar.additionalAssets = updated;
+        void updateActiveCharacter({ additionalAssets: updated });
         if (assetName && currentChar.additionalAssetFolderAssignments?.[assetName]) {
             const assignments = { ...currentChar.additionalAssetFolderAssignments };
             delete assignments[assetName];
-            currentChar.additionalAssetFolderAssignments = assignments;
+            void updateActiveCharacter({ additionalAssetFolderAssignments: assignments });
         }
 
         if (inspectingIndex === originalIndex) {
@@ -869,21 +870,21 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
         );
         if (!confirmed) return;
 
-        if (currentChar.chats?.[currentChar.chatPage]) {
-            currentChar.chats[currentChar.chatPage].fmIndex = -1;
+        if (activeCharacterState.activeChatId) {
+            void updateActiveChat({ fmIndex: -1 });
         }
 
         const deletedNames = Array.from(selectedIndices)
-            .map((index) => currentChar.additionalAssets?.[index]?.[0])
+            .map((index) => currentChar?.additionalAssets?.[index]?.[0])
             .filter(Boolean) as string[];
-        const updated = currentChar.additionalAssets.filter(
+        const updated = (currentChar?.additionalAssets ?? []).filter(
             (_, idx) => !selectedIndices.has(idx)
         );
-        currentChar.additionalAssets = updated;
+        void updateActiveCharacter({ additionalAssets: updated });
         if (deletedNames.length > 0) {
-            const assignments = { ...(currentChar.additionalAssetFolderAssignments ?? {}) };
+            const assignments = { ...(currentChar?.additionalAssetFolderAssignments ?? {}) };
             for (const name of deletedNames) delete assignments[name];
-            currentChar.additionalAssetFolderAssignments = assignments;
+            void updateActiveCharacter({ additionalAssetFolderAssignments: assignments });
         }
         selectedIndices = new Set();
         selectionAnchor = null;
@@ -892,24 +893,18 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 
     function handleBatchExcludeToggle() {
         if (!currentChar || selectedIndices.size === 0 || !currentChar.additionalAssets) return;
-        currentChar.prebuiltAssetExclude ??= [];
+        const exclude = currentChar.prebuiltAssetExclude ?? [];
 
         const selectedAssetIds = Array.from(selectedIndices)
             .map((idx) => currentChar?.additionalAssets?.[idx]?.[1])
             .filter(Boolean) as string[];
 
-        const allExcluded = selectedAssetIds.every((id) =>
-            currentChar?.prebuiltAssetExclude?.includes(id)
-        );
+        const allExcluded = selectedAssetIds.every((id) => exclude.includes(id));
 
-        if (allExcluded) {
-            currentChar.prebuiltAssetExclude = currentChar.prebuiltAssetExclude.filter(
-                (id) => !selectedAssetIds.includes(id)
-            );
-        } else {
-            const next = new Set([...currentChar.prebuiltAssetExclude, ...selectedAssetIds]);
-            currentChar.prebuiltAssetExclude = Array.from(next);
-        }
+        const next = allExcluded
+            ? exclude.filter((id) => !selectedAssetIds.includes(id))
+            : Array.from(new Set([...exclude, ...selectedAssetIds]));
+        void updateActiveCharacter({ prebuiltAssetExclude: next });
     }
 
     async function handleBatchCopyTags() {
@@ -945,16 +940,18 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
         );
         if (!confirmed) return;
 
-        currentChar.additionalAssetFolderAssignments = remapAssetFolderAssignments(
-            currentChar.additionalAssetFolderAssignments,
-            batchRenamePreview.items
-                .filter((item) => item.changed)
-                .map((item) => ({ oldName: item.oldName, newName: item.newName }))
-        );
-        currentChar.additionalAssets = applyBatchRenamePreview(
-            currentChar.additionalAssets,
-            batchRenamePreview
-        );
+        void updateActiveCharacter({
+            additionalAssetFolderAssignments: remapAssetFolderAssignments(
+                currentChar.additionalAssetFolderAssignments,
+                batchRenamePreview.items
+                    .filter((item) => item.changed)
+                    .map((item) => ({ oldName: item.oldName, newName: item.newName }))
+            ),
+            additionalAssets: applyBatchRenamePreview(
+                currentChar.additionalAssets,
+                batchRenamePreview
+            ),
+        });
         batchRenameOpen = false;
     }
 
@@ -967,11 +964,18 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
         );
         if (collision) return;
         const oldName = currentChar.additionalAssets[originalIndex][0];
-        currentChar.additionalAssetFolderAssignments = remapAssetFolderAssignments(
-            currentChar.additionalAssetFolderAssignments,
-            [{ oldName, newName: trimmed }]
+        const renamedAssets = currentChar.additionalAssets.map((asset, index) =>
+            index === originalIndex
+                ? ([trimmed, asset[1], asset[2]] as [string, string, string])
+                : asset
         );
-        currentChar.additionalAssets[originalIndex][0] = trimmed;
+        void updateActiveCharacter({
+            additionalAssetFolderAssignments: remapAssetFolderAssignments(
+                currentChar.additionalAssetFolderAssignments,
+                [{ oldName, newName: trimmed }]
+            ),
+            additionalAssets: renamedAssets,
+        });
     }
 
     function handleRenameSave() {
@@ -990,12 +994,20 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
             return;
         }
 
-        const oldName = currentChar.additionalAssets[inspectingAsset.originalIndex][0];
-        currentChar.additionalAssetFolderAssignments = remapAssetFolderAssignments(
-            currentChar.additionalAssetFolderAssignments,
-            [{ oldName, newName: trimmed }]
+        const renameIndex = inspectingAsset.originalIndex;
+        const oldName = currentChar.additionalAssets[renameIndex][0];
+        const renamedAssets = currentChar.additionalAssets.map((asset, index) =>
+            index === renameIndex
+                ? ([trimmed, asset[1], asset[2]] as [string, string, string])
+                : asset
         );
-        currentChar.additionalAssets[inspectingAsset.originalIndex][0] = trimmed;
+        void updateActiveCharacter({
+            additionalAssetFolderAssignments: remapAssetFolderAssignments(
+                currentChar.additionalAssetFolderAssignments,
+                [{ oldName, newName: trimmed }]
+            ),
+            additionalAssets: renamedAssets,
+        });
         renameError = "";
         isEditingName = false;
     }
@@ -1716,10 +1728,10 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
                                         <div class="flex items-center gap-2">
                                             <input
                                                 type="text"
-                                                value={currentChar.additionalAssets[originalIndex][0]}
+                                                value={currentChar.additionalAssets?.[originalIndex]?.[0] ?? ""}
                                                 onchange={(e) => {
                                                     handleInlineRename(originalIndex, e.currentTarget.value);
-                                                    e.currentTarget.value = currentChar.additionalAssets[originalIndex][0];
+                                                    e.currentTarget.value = currentChar.additionalAssets?.[originalIndex]?.[0] ?? "";
                                                 }}
                                                 class="bg-transparent text-textcolor font-medium hover:bg-bgcolor focus:bg-bgcolor rounded px-1.5 py-0.5 border border-transparent focus:border-selected text-xs transition-colors max-w-sm truncate"
                                             />

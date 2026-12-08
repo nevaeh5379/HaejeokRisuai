@@ -19,10 +19,9 @@
         ChevronRightIcon,
         EyeIcon
     } from "@lucide/svelte";
-    import { selectedCharID, assetManagerModalStore } from "src/ts/stores.svelte";
+    import { assetManagerModalStore } from "src/ts/stores.svelte";
     import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
-import type { character } from "@risuai/protocol/domain/legacy/character.ts";
+import { activeCharacterState, updateActiveChat, updateActiveCharacter } from "src/ts/storage/sql/activeCharacter.svelte";
     import { language } from "src/lang";
     import { getFileSrc } from "src/ts/globalApi.svelte";
     import { selectMultipleFile } from "src/ts/util";
@@ -50,9 +49,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
     let currentPage = $state(0);
     const PAGE_SIZE = 24;
 
-    let currentChar = $derived(
-        charactersState.list[$selectedCharID] as character | undefined
-    );
+    let currentChar = $derived(activeCharacterState.character);
 
     let rawAssets = $derived(currentChar?.additionalAssets ?? []);
 
@@ -123,8 +120,8 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
         const files = await selectMultipleFile(SUPPORTED_ASSET_EXTENSIONS);
         if (!files || files.length === 0) return;
 
-        const updated = await processAssetUploads(files, currentChar.additionalAssets ?? []);
-        currentChar.additionalAssets = updated;
+        const updated = await processAssetUploads(files, currentChar?.additionalAssets ?? []);
+        void updateActiveCharacter({ additionalAssets: updated });
     }
 
     async function handleCopyTag(e: MouseEvent, name: string, ext: string, idx: number) {
@@ -142,33 +139,33 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
     function handleDelete(e: MouseEvent, originalIndex: number) {
         e.stopPropagation();
         if (currentChar?.type !== "character" || !currentChar.additionalAssets) return;
-        if (currentChar.chats?.[currentChar.chatPage]) {
-            currentChar.chats[currentChar.chatPage].fmIndex = -1;
+        if (activeCharacterState.activeChatId) {
+            void updateActiveChat({ fmIndex: -1 });
         }
         const assetName = currentChar.additionalAssets[originalIndex]?.[0];
         const updated = [...currentChar.additionalAssets];
         updated.splice(originalIndex, 1);
-        currentChar.additionalAssets = updated;
+        const patch: Record<string, unknown> = { additionalAssets: updated };
         if (assetName && currentChar.additionalAssetFolderAssignments?.[assetName]) {
             const assignments = { ...currentChar.additionalAssetFolderAssignments };
             delete assignments[assetName];
-            currentChar.additionalAssetFolderAssignments = assignments;
+            patch.additionalAssetFolderAssignments = assignments;
         }
+        void updateActiveCharacter(patch as never);
     }
 
     function togglePromptExclude(e: MouseEvent, assetId: string) {
         e.stopPropagation();
         if (!currentChar) return;
-        currentChar.prebuiltAssetExclude ??= [];
-        if (currentChar.prebuiltAssetExclude.includes(assetId)) {
-            currentChar.prebuiltAssetExclude = currentChar.prebuiltAssetExclude.filter(
-                (id) => id !== assetId
-            );
+        const current = currentChar.prebuiltAssetExclude ?? [];
+        if (current.includes(assetId)) {
+            void updateActiveCharacter({
+                prebuiltAssetExclude: current.filter((id) => id !== assetId),
+            });
         } else {
-            currentChar.prebuiltAssetExclude = [
-                ...currentChar.prebuiltAssetExclude,
-                assetId
-            ];
+            void updateActiveCharacter({
+                prebuiltAssetExclude: [...current, assetId],
+            });
         }
     }
 
@@ -188,8 +185,8 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
         if (!files || files.length === 0) return;
 
         const fileArray = Array.from(files);
-        const updated = await processAssetUploads(fileArray, currentChar.additionalAssets ?? []);
-        currentChar.additionalAssets = updated;
+        const updated = await processAssetUploads(fileArray, currentChar?.additionalAssets ?? []);
+        void updateActiveCharacter({ additionalAssets: updated });
     }
 </script>
 
@@ -481,6 +478,10 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
                                 <input
                                     type="text"
                                     bind:value={currentChar.additionalAssets[originalIndex][0]}
+                                    onchange={() => {
+                                        const assets = currentChar.additionalAssets.map((a) => [...a]);
+                                        void updateActiveCharacter({ additionalAssets: assets });
+                                    }}
                                     class="w-full bg-transparent text-xs text-textcolor font-medium truncate focus:bg-bgcolor focus:outline-none rounded px-1 -mx-1 py-0.5 border border-transparent focus:border-selected"
                                     placeholder="..."
                                 />
@@ -569,12 +570,13 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
                 <CheckInput
                     bind:check={currentChar.prebuiltAssetCommand}
                     name={language.insertAssetPrompt}
+                    onChange={() => void updateActiveCharacter({ prebuiltAssetCommand: currentChar.prebuiltAssetCommand })}
                 />
             </div>
         {/if}
         <div class="flex flex-col gap-1">
             <span class="text-xs text-textcolor2">{language.assetStyle}</span>
-            <SelectInput className="mb-1" bind:value={currentChar.prebuiltAssetStyle}>
+            <SelectInput className="mb-1" bind:value={currentChar.prebuiltAssetStyle} onchange={() => void updateActiveCharacter({ prebuiltAssetStyle: currentChar.prebuiltAssetStyle })}>
                 <OptionInput value="">{language.static}</OptionInput>
                 <OptionInput value="dynamic">{language.dynamic}</OptionInput>
             </SelectInput>

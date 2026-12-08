@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { getCurrentCharacter } from "src/ts/storage/sql/characterStorage.svelte";
+    import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte";
 import {
         XIcon,
         StarIcon,
@@ -45,7 +45,7 @@ import {
     }
 
     function getCharacterLoadouts(): Loadout[] {
-        const chaId = getCurrentCharacter()?.chaId;
+        const chaId = activeCharacterState.id;
         if (!chaId) return [];
         return getSortedLoadouts()
             .filter((l) => l.characterIds?.includes(chaId))

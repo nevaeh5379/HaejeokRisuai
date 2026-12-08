@@ -1,4 +1,4 @@
-import { getCharacterByIndex, getSelectedCharacterId } from "src/ts/storage/sql/characterStorage.svelte";
+import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte";
 import { exportCharacterCard } from "./characterCards";
 import { VirtualWriter } from "./globalApi.svelte";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
@@ -19,9 +19,7 @@ export async function shareRealmCardData(): Promise<{
   name: ArrayBuffer;
   data: ArrayBuffer;
 }> {
-  const char = (getCharacterByIndex(getSelectedCharacterId(), {
-    snapshot: true,
-  }) ?? {}) as character;
+  const char = (activeCharacterState.character ?? {}) as character;
   const trimedName = char.name?.replace(/[^a-zA-Z0-9]/g, "") || "character";
   const writer = new VirtualWriter();
   const namebuf = SHARED_TEXT_ENCODER.encode(trimedName + ".png");

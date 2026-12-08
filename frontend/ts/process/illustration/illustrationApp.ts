@@ -32,7 +32,10 @@ import {
   readIllustrationHistory,
   readIllustrationMessage,
 } from "@risuai/protocol/src/illustrationStorage.ts";
-import { charactersState, getCharacterById } from "src/ts/storage/sql/characterStorage.svelte";
+import {
+  activeCharacterState,
+} from "src/ts/storage/sql/activeCharacter.svelte";
+import { loadChatDataForTarget } from "../coldstorage.svelte";
 import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
 import { commitChatMessages } from "../../storage/sql/messagePersistence";
@@ -46,7 +49,7 @@ import { encode } from "../../tokenizer";
 import { requestChatDataMain } from "../request/request";
 import { prepareBrowserProviderContext } from "../request/providerContextAdapter";
 import { LLMFormat } from "../../model/modellist";
-import type { Message } from "@risuai/protocol/domain/database.ts";
+import type { Message, ChatState as Chat } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import { v4 } from "uuid";
 import { getLogger } from "@logtape/logtape";
@@ -60,22 +63,41 @@ const actions = new Set<string>();
 const serverSubmissions = new IllustrationQueue();
 
 /**
- * Resolves a stable chat target from the currently resident character store.
+ * Resolves a stable chat target from the resident active state or, when the
+ * target is not resident, straight from {@link ISqlStorage}.
  *
- * 한국어: 안정적인 대상 ID로 현재 캐릭터 저장소에 적재된 채팅을 찾는 함수.
- * @deprecated 중복
- * @returns A one-to-one character/chat pair, or null for groups or missing targets. / 1:1 캐릭터·채팅 쌍 또는 그룹·삭제된 대상일 때 null.
+ * @param target - Character/chat identifiers of the illustration target.
+ * @returns A one-to-one character/chat pair, or null for groups or missing targets.
  */
-function resolveTarget(
+async function resolveTarget(
   target: Pick<IllustrationTarget, "characterId" | "chatId">,
-) {
-  const char = charactersState.list.find(
-    (c) => c.chaId === target.characterId,
+): Promise<{ char: character; chat: Chat } | null> {
+  if (
+    target.characterId === activeCharacterState.id &&
+    target.chatId === activeCharacterState.activeChatId
+  ) {
+    const char = activeCharacterState.character;
+    const chat = activeCharacterState.activeChat;
+    if (!char || char.type === "group" || !chat) return null;
+    return {
+      char: char as unknown as character,
+      chat: {
+        ...chat,
+        message: activeCharacterState.messages,
+      } as Chat,
+    };
+  }
+  const data = await loadChatDataForTarget(
+    target.characterId,
+    target.chatId,
   );
-  const chat = char?.chats?.find((c) => c.id === target.chatId);
-  return char && char.type !== "group" && chat
-    ? { char: char as character, chat }
-    : null;
+  if (!data?.characterFields || !data.chatFields) return null;
+  const char = data.characterFields as unknown as character;
+  if (char.type === "group") return null;
+  return {
+    char,
+    chat: { ...data.chatFields, message: data.messages } as Chat,
+  };
 }
 
 /**
@@ -85,11 +107,11 @@ function resolveTarget(
  *
  * @throws When the resident chat no longer exists. / 적재된 대상 채팅이 사라진 경우.
  */
-function getSettings(target: IllustrationTarget) {
+async function getSettings(target: IllustrationTarget) {
   if (!appSettings.useChatIllustrations) {
     throw new Error("Chat illustrations are disabled");
   }
-  const resolved = resolveTarget(target);
+  const resolved = await resolveTarget(target);
   if (!resolved) throw new Error("The illustration chat was removed");
   return resolveIllustrationSettings(
     appSettings.illustration,
@@ -117,7 +139,7 @@ async function update(
 ) {
   const storage = await getSqlStorage();
   const result = await mutateSqlMessage(storage, async () => {
-    const resolved = resolveTarget(target);
+    const resolved = await resolveTarget(target);
     if (!resolved) return null;
     const stored = await readIllustrationMessage(
       {
@@ -143,7 +165,7 @@ async function update(
     change(record);
     item.progress = (item.progress ?? 0) + 1;
     // A user may have edited or deleted the resident message while SQL was loading.
-    const latest = resolveTarget(target);
+    const latest = await resolveTarget(target);
     const latestMessage = latest?.chat.message.find(
       (m) => m.chatId === target.messageId,
     );
@@ -175,7 +197,7 @@ async function update(
     };
   });
   if (result) {
-    const resident = resolveTarget(target)?.chat.message.find(
+    const resident = (await resolveTarget(target))?.chat.message.find(
       (m) => m.chatId === target.messageId,
     );
     if (
@@ -210,11 +232,11 @@ async function tagArguments(
     { loadChat: storage.chat.load, loadChatMessagePage: storage.message.page },
     target,
   );
-  const resolved = resolveTarget(target);
+  const resolved = await resolveTarget(target);
   if (!located || !resolved) {
     throw new Error("The illustration message was removed");
   }
-  const settings = getSettings(target);
+  const settings = await getSettings(target);
   const history = await readIllustrationHistory(
     { loadChat: storage.chat.load, loadChatMessagePage: storage.message.page },
     target.chatId,
@@ -287,8 +309,10 @@ export function usesAppIllustrationExecutor(): boolean {
 }
 
 const runner = createIllustrationRunner({
-  generationCount: async (target) => getSettings(target).generationCount,
-  tagRequestMode: async (target) => getSettings(target).tagRequestMode,
+  generationCount: async (target) =>
+    (await getSettings(target)).generationCount,
+  tagRequestMode: async (target) =>
+    (await getSettings(target)).tagRequestMode,
   update,
   /**
    * Calls the submodel and flattens supported nonstreaming tag responses.
@@ -318,7 +342,7 @@ const runner = createIllustrationRunner({
    * 한국어: 장면 태그에 대상의 현재 삽화 전용 기본·네거티브 프롬프트를 적용하는 함수.
    */
   prompts: async (tags, target) => {
-    const settings = getSettings(target);
+    const settings = await getSettings(target);
     return {
       prompt: [settings.basePrompt, tags].filter(Boolean).join(", "),
       negativePrompt: settings.negativePrompt,
@@ -334,7 +358,7 @@ const runner = createIllustrationRunner({
       await import("@risuai/protocol/src/imageGeneration.ts");
     const { browserImageRuntime, getImageGenerationSettings } =
       await import("../imageGenerationBrowser");
-    const char = resolveTarget(target)?.char;
+    const char = (await resolveTarget(target))?.char;
     if (!char) throw new Error("The illustration character was removed");
     const image = await executeImageGeneration(
       getImageGenerationSettings(),
@@ -470,7 +494,7 @@ async function submit(
         if (
           needsIllustrationTags(
             record.item,
-            getSettings(target).generationCount,
+            (await getSettings(target)).generationCount,
             action,
           )
         ) {
@@ -555,23 +579,21 @@ export async function enqueueAnswerIllustrations(
   if (scheduling.has(answerKey)) return;
   scheduling.add(answerKey);
   try {
-    const targetChar = getCharacterById(target.characterId);
-    if (!targetChar) {
+    const residentChar =
+      target.characterId === activeCharacterState.id
+        ? activeCharacterState.character
+        : null;
+    if (residentChar?.type === "group") {
+      logger.warn(`targetChar type is group: ${target.characterId}`);
+      return;
+    }
+    let resolved = await resolveTarget(target);
+    if (!resolved) {
       throw new Error(
         `Illustration character not found: ${target.characterId}`,
       );
     }
-
-    if (targetChar.type === "group") {
-      logger.warn(`targetChar type is group: ${targetChar.chaId}`);
-      return;
-    }
-    let targetChat = targetChar.chats?.find(
-      (chat) => chat.id === target.chatId,
-    );
-    if (!targetChat) {
-      throw new Error(`Illustration chat not found: ${target.chatId}`);
-    }
+    let targetChat = resolved.chat;
 
     let targetMessage = targetChat.message.find(
       (message) => message.chatId === target.messageId,
@@ -597,12 +619,13 @@ export async function enqueueAnswerIllustrations(
     ).chat.load(target.chatId, {
       messageLimit: 1,
     });
-    targetChat = resolveTarget(target)?.chat;
+    targetChat = (await resolveTarget(target))?.chat;
     targetMessage = targetChat?.message.find(
       (message) => message.chatId === target.messageId,
     );
     if (
       !storedChat ||
+      !targetChat ||
       !targetMessage ||
       targetMessage.data !== answerData ||
       targetChat.activeBranchId !== branchId
@@ -655,7 +678,7 @@ export async function illustrationAction(
   if (actions.has(key) || submissions.has(key) || runner.has(target)) return;
   actions.add(key);
   try {
-    let resolved = resolveTarget(target);
+    let resolved = await resolveTarget(target);
     let message = resolved?.chat.message.find(
       (m) => m.chatId === target.messageId,
     );
@@ -671,7 +694,7 @@ export async function illustrationAction(
       const status = await queryServerIllustration(target);
       if (!status || isIllustrationBusy(status.illustration.status)) return;
       // Re-resolve after the query: realtime hydration may have replaced these objects.
-      resolved = resolveTarget(target);
+      resolved = await resolveTarget(target);
       message = resolved?.chat.message.find(
         (m) => m.chatId === target.messageId,
       );
@@ -684,7 +707,7 @@ export async function illustrationAction(
       prepareIllustrationRegeneration(
         item,
         selectedImageId,
-        getSettings(target).generationCount,
+        (await getSettings(target)).generationCount,
       );
     }
     item.version++;
@@ -735,7 +758,7 @@ export async function queryServerIllustration(
         `/api/illustrations/jobs?${query}`,
       );
       // Re-resolve after the request: SSE hydration may have replaced the message.
-      const resolved = resolveTarget(target);
+      const resolved = await resolveTarget(target);
       const resident = resolved?.chat.message.find(
         (m) => m.chatId === target.messageId,
       );
@@ -764,10 +787,10 @@ const progressRefreshes = new Map<
   { dirty: boolean; task: Promise<void> }
 >();
 
-export function refreshServerIllustration(
+export async function refreshServerIllustration(
   target: IllustrationTarget,
 ): Promise<void> {
-  const resolved = resolveTarget(target);
+  const resolved = await resolveTarget(target);
   const item = resolved?.chat.message
     .find((m) => m.chatId === target.messageId)
     ?.illustrations?.find((i) => i.id === target.illustrationId);
@@ -801,7 +824,7 @@ export function refreshServerIllustration(
  * 한국어: 서버 작업은 조회하고 중단된 앱 작업은 interrupted로 표시해 사용자 재시도를 기다리는 방식.
  */
 export async function recoverIllustration(target: IllustrationTarget) {
-  const resolved = resolveTarget(target);
+  const resolved = await resolveTarget(target);
   const message = resolved?.chat.message.find(
     (m) => m.chatId === target.messageId,
   );

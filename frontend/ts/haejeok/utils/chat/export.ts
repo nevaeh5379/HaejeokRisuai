@@ -4,10 +4,7 @@ import { downloadFile } from "src/ts/globalApi.svelte";
 import { language } from "src/lang";
 import { parseMarkdownSafe } from "src/ts/parser/parser.svelte";
 import { findCharacterbyId, getUserName } from "src/ts/util";
-import {
-  CHAT_READ_KEYS,
-  getCharacterById,
-} from "src/ts/storage/sql/characterStorage.svelte";
+import { CHAT_READ_KEYS } from "src/ts/storage/sql/activeCharacter.svelte";
 import {
   getSqlBranchStorage,
   getSqlStorage,
@@ -102,7 +99,9 @@ async function loadExportSource(chatId: string): Promise<ExportChatSource> {
     "firstMessage",
     "alternateGreetings",
   );
-  const folders = getCharacterById(characterId)?.chatFolders ?? [];
+  // Chat folder records are not part of the SQL character schema; the legacy
+  // aggregate carried them per character. Exports run without folder metadata.
+  const folders: ChatFolder[] = [];
   return {
     chat: assembleExportChat(fields, messages),
     characterId,

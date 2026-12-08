@@ -7,8 +7,7 @@
     CheckIcon,
   } from "@lucide/svelte";
   import { language } from "src/lang";
-  import { selectedCharID } from "src/ts/stores.svelte";
-  import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+  import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte";
   import type { Category, CategoryManagerState, SearchState, FilterState } from "./types";
   import { createCategoryId } from "./utils";
 
@@ -26,11 +25,7 @@
     onCategoryFilter,
   }: Props = $props();
 
-  const hypaV3Data = $derived(
-    charactersState.list[$selectedCharID].chats[
-      charactersState.list[$selectedCharID].chatPage
-    ].hypaV3Data
-  );
+  const hypaV3Data = $derived(activeCharacterState.activeChat?.hypaV3Data);
 
   let categories = $derived((() => {
     const savedCategories = hypaV3Data.categories || [];

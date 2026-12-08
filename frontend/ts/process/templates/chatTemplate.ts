@@ -1,5 +1,5 @@
 import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
-import { getCurrentCharacter } from "src/ts/storage/sql/characterStorage.svelte";
+import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte";
 import { Template } from "@huggingface/jinja";
 import type { OpenAIChat } from "@risuai/chat-core/types.ts";
 import type { groupChat } from "@risuai/protocol/domain/database.ts";
@@ -54,7 +54,9 @@ export const applyChatTemplate = (
     chatTarget?: ChatExecutionTarget;
   } = {},
 ) => {
-  const currentChar = arg.currentChar ?? getCurrentCharacter();
+  const currentChar =
+    arg.currentChar ??
+    (activeCharacterState.character as unknown as character | undefined);
   const type = arg.type ?? activePreset.instructChatTemplate;
   if (!type) throw new Error("Template type is not set");
 

@@ -5,7 +5,12 @@ import { alertError, alertNormal } from "./alert";
 import { getCharImage } from "./characterImage";
 import { openChatTargetInTab } from "./chatTabs.svelte";
 import { isTauri, isTauriWindows } from "./platform";
-import { charactersState, ensureCharacterDetailsLoaded } from "src/ts/storage/sql/characterStorage.svelte";
+import {
+  activeCharacterState,
+  characterListState,
+  getCharacterListItemByIndex,
+} from "src/ts/storage/sql/activeCharacter.svelte";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import {
   MobileGUIStack,
   PlaygroundStore,
@@ -124,9 +129,34 @@ export async function createWindowsChatShortcut(
 ): Promise<boolean> {
   if (!isTauriWindows) return false;
 
-  const character = charactersState.list[characterIndex];
-  const chat = character?.chats?.[chatIndex];
-  if (!character?.chaId || !chat?.id) {
+  const character = getCharacterListItemByIndex(characterIndex);
+  if (!character) {
+    alertError("Chat shortcut target is not ready.");
+    return false;
+  }
+
+  let chatId: string | null = null;
+  let chatName = "Chat";
+  if (
+    character.chaId === activeCharacterState.id &&
+    chatIndex === activeCharacterState.activeChatIndex
+  ) {
+    chatId = activeCharacterState.activeChatId;
+    chatName = activeCharacterState.activeChat?.name || "Chat";
+  } else {
+    try {
+      const sql = await getSqlStorage();
+      const chats = await sql.chat.list(character.chaId, {
+        offset: chatIndex,
+        limit: 1,
+      });
+      chatId = chats[0]?.id ?? null;
+      chatName = chats[0]?.name || "Chat";
+    } catch {
+      chatId = null;
+    }
+  }
+  if (!chatId) {
     alertError("Chat shortcut target is not ready.");
     return false;
   }
@@ -135,9 +165,9 @@ export async function createWindowsChatShortcut(
     const icoBytes = await buildCharacterIcoBytes(character.image);
     await invoke<string>("create_windows_chat_shortcut", {
       characterId: character.chaId,
-      chatId: chat.id,
+      chatId,
       botName: character.name || "Character",
-      chatName: chat.name || "Chat",
+      chatName,
       iconIcoBytes: icoBytes ? Array.from(icoBytes) : null,
     });
     alertNormal(language.desktopShortcutCreated);
@@ -153,28 +183,10 @@ export async function openChatFromShortcutTarget(
 ): Promise<boolean> {
   if (!target?.characterId || !target?.chatId) return false;
 
-  const characterIndex = charactersState.list.findIndex(
+  const item = characterListState.items.find(
     (c) => c?.chaId === target.characterId,
   );
-  if (characterIndex < 0) return false;
-
-  let character = charactersState.list[characterIndex];
-  if (character?.detailsLoaded === false && character.chaId) {
-    try {
-      await ensureCharacterDetailsLoaded(character.chaId);
-    } catch (error) {
-      console.error(
-        "[WindowsShortcut] Failed to hydrate character details:",
-        error,
-      );
-      return false;
-    }
-    character = charactersState.list[characterIndex];
-  }
-
-  const chatIndex =
-    character?.chats?.findIndex((chat) => chat?.id === target.chatId) ?? -1;
-  if (chatIndex < 0) return false;
+  if (!item) return false;
 
   settingsOpen.set(false);
   PlaygroundStore.set(0);

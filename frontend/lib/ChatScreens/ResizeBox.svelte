@@ -3,7 +3,6 @@
     import { onMount } from 'svelte';
     import TransitionImage from './TransitionImage.svelte';
     import { getEmotion } from '../../ts/util';
-    import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
 
     let box = $state();
     let isResizing = false;
@@ -11,8 +10,6 @@
     let initialHeight;
     let initialX;
     let initialY;
-
-    const emotionDb = { characters: charactersState.list };
 
     function handleStart(event) {
         isResizing = true;
@@ -86,7 +83,7 @@
 
 <div class="box bg-darkbg/70" bind:this="{box}" style="width: {$ViewBoxsize.width}px; height: {$ViewBoxsize.height}px;">
     <!-- Your content here -->
-    <TransitionImage classType='risu' src={getEmotion(emotionDb, $CharEmotion, 'plain')}/>
+    <TransitionImage classType='risu' src={getEmotion($CharEmotion, 'plain')}/>
     <div role="button" tabindex="0"
       class="resize-handle"
       onmousedown={handleStart}

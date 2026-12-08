@@ -2,11 +2,11 @@ import type { ChatExecutionTarget } from "./process/request/requestContracts";
 import { v4 } from "uuid";
 import type {
   CharacterOnboarding,
-  ChatState as Chat,
   groupChat,
   OnboardingQuestion,
 } from "@risuai/protocol/domain/database.ts";
-import type { character } from "@risuai/protocol/domain/legacy/character.ts";
+import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
+import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
 import { getChatVar, setChatVar } from "./parser/chatVar.svelte";
 
 export const onboardingVarNameAttr = "risu-change-var-name";
@@ -37,7 +37,7 @@ export function createOnboardingQuestion(): OnboardingQuestion {
 
 /** The character's onboarding, or null when it is disabled or has nothing to show. */
 export function getActiveOnboarding(
-  char: character | groupChat | undefined,
+  char: CharacterFields | groupChat | undefined | null,
 ): CharacterOnboarding | null {
   if (!char || char.type === "group") return null;
 
@@ -52,12 +52,11 @@ export function getActiveOnboarding(
 }
 
 export function isOnboardingPending(
-  char: character | groupChat | undefined,
-  chat: Chat | undefined,
+  char: CharacterFields | groupChat | undefined,
+  chat: ChatFields | null | undefined,
 ): boolean {
   return (
     !!chat &&
-    chat.detailsLoaded !== false &&
     !chat.onboardingDone &&
     getActiveOnboarding(char) !== null
   );
@@ -118,17 +117,14 @@ export function isQuestionAnswered(
   return !!value && value.trim() !== "";
 }
 
-/** Writes the answers to the current chat's variables and marks its onboarding as done. */
+/** Writes the answers to the current chat's variables; mark onboarding done via updateActiveChat. */
 export function applyOnboardingAnswers(
-  chat: Chat,
   answers: Record<string, string>,
   target?: ChatExecutionTarget,
 ) {
   for (const [varName, value] of Object.entries(answers)) {
     if (varName) setChatVar(varName, value, target);
   }
-
-  chat.onboardingDone = true;
 }
 
 /** Coerces onboarding data from an imported card into a well-formed shape, or undefined. */

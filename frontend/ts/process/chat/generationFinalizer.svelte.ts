@@ -1,7 +1,7 @@
 import type { MessageGenerationInfo } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte";
 import { commitChatMessages } from "../../storage/sql/messagePersistence";
 import { tokenize } from "../../tokenizer";
 import { parseChatML } from "../../parser/chatML";
@@ -56,14 +56,12 @@ async function shouldAutoContinue(result: string, usedContinueTokens: number) {
 }
 
 async function appendIgpResult(
-  selectedChar: number,
-  selectedChat: number,
   currentChar: character,
   abortSignal: AbortSignal,
 ) {
   const chatTarget = {
-    characterId: charactersState.list[selectedChar].chaId,
-    chatId: charactersState.list[selectedChar].chats[selectedChat].id!,
+    characterId: activeCharacterState.id!,
+    chatId: activeCharacterState.activeChatId!,
   };
   const igp = risuChatParser(appSettings.igpPrompt ?? "", {
     chara: currentChar,
@@ -81,29 +79,25 @@ async function appendIgpResult(
     "emotion",
     abortSignal,
   );
-  const messages =
-    charactersState.list[selectedChar].chats[selectedChat].message;
+  const messages = activeCharacterState.messages;
   messages[messages.length - 1].data += response;
 }
 
 function attachGenerationInfoToLastMessage(
-  selectedChar: number,
-  selectedChat: number,
   generationInfo: MessageGenerationInfo,
 ) {
-  const messages =
-    charactersState.list[selectedChar].chats[selectedChat].message;
+  const messages = activeCharacterState.messages;
   const lastMessage = messages.at(-1);
   if (lastMessage?.generationInfo) lastMessage.generationInfo = generationInfo;
 }
 
-function commitRecentMessages(selectedChar: number, selectedChat: number) {
-  const chat = charactersState.list[selectedChar]?.chats?.[selectedChat];
-  if (!chat?.id) return;
+function commitRecentMessages() {
+  const chatId = activeCharacterState.activeChatId;
+  if (!chatId) return;
 
-  const messages = (chat.message ?? []).slice(-2);
+  const messages = activeCharacterState.messages.slice(-2);
   if (messages.length === 0) return;
-  void commitChatMessages(chat.id, messages).catch((error) => {
+  void commitChatMessages(chatId, messages).catch((error) => {
     console.error("[requestProcess] Failed to commit chat messages:", error);
   });
 }
@@ -144,16 +138,12 @@ async function handleResend(options: FinalizeChatGenerationOptions) {
   options.stageTimings.stage4Duration =
     Date.now() - options.stageTimings.stage4Start;
   updateGenerationStageTimings(options.generationInfo, options.stageTimings);
-  attachGenerationInfoToLastMessage(
-    options.selectedChar,
-    options.selectedChat,
-    options.generationInfo,
-  );
+  attachGenerationInfoToLastMessage(options.generationInfo);
   return options.resendGeneration();
 }
 
 async function runFinalEffects(options: FinalizeChatGenerationOptions) {
-  const notificationChat = options.currentChar.chats?.[options.selectedChat];
+  const notificationChat = activeCharacterState.activeChat;
   await notifyChatResponse({
     chatId: notificationChat?.id,
     characterId: options.currentChar.chaId,
@@ -183,7 +173,7 @@ function completeGeneration(options: FinalizeChatGenerationOptions) {
   options.stageTimings.stage4Duration =
     Date.now() - options.stageTimings.stage4Start;
   updateGenerationStageTimings(options.generationInfo, options.stageTimings);
-  commitRecentMessages(options.selectedChar, options.selectedChat);
+  commitRecentMessages();
 }
 
 /**
@@ -210,12 +200,7 @@ export async function finalizeChatGeneration(
     return options.continueGeneration(continuation.resultTokens);
   }
 
-  await appendIgpResult(
-    options.selectedChar,
-    options.selectedChat,
-    options.currentChar,
-    options.abortSignal,
-  );
+  await appendIgpResult(options.currentChar, options.abortSignal);
   const resendResult = await handleResend(options);
   if (resendResult !== null) return resendResult;
 

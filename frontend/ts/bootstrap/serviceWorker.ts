@@ -23,13 +23,13 @@ function installServiceWorkerMessageHandler(): void {
     const data = event.data;
     if (data?.type !== "OPEN_CHAT" || typeof data.chatId !== "string") return;
     void import("../chatTabs.svelte")
-      .then(({ findChatTarget, openChatTargetInTab }) => {
+      .then(async ({ findChatTarget, openChatTargetInTab }) => {
         const target =
           typeof data.characterId === "string"
             ? { characterId: data.characterId, chatId: data.chatId }
-            : findChatTarget(data.chatId);
+            : await findChatTarget(data.chatId);
         if (target) {
-          return openChatTargetInTab(target.characterId, target.chatId);
+          await openChatTargetInTab(target.characterId, target.chatId);
         }
       })
       .catch(() => {});

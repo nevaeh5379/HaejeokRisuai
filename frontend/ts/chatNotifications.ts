@@ -11,7 +11,10 @@ import {
   findChatTarget,
   openChatTargetInTab,
 } from "./chatTabs.svelte";
-import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+import {
+  activeCharacterState,
+} from "src/ts/storage/sql/activeCharacter.svelte";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { refreshAndroidNativeSurfaces } from "./android/androidNativeSurfaces";
 
@@ -45,20 +48,30 @@ function compactText(value: string, maxLength: number): string {
   return `${normalized.slice(0, Math.max(0, maxLength - 1))}…`;
 }
 
-function findLatestResponse(chatId?: string): string {
-  if (!chatId) return "";
-  for (const character of charactersState.list) {
-    const chat = character.chats?.find((item) => item.id === chatId);
-    if (!chat) continue;
-    for (let index = (chat.message?.length ?? 0) - 1; index >= 0; index--) {
-      const message = chat.message[index];
-      if (message?.role === "char") {
-        return typeof message.data === "string" ? message.data : "";
-      }
+function latestResponseFromMessages(
+  messages: readonly { role?: string; data?: unknown }[] | undefined,
+): string {
+  for (let index = (messages?.length ?? 0) - 1; index >= 0; index--) {
+    const message = messages?.[index];
+    if (message?.role === "char") {
+      return typeof message.data === "string" ? message.data : "";
     }
-    return "";
   }
   return "";
+}
+
+async function findLatestResponse(chatId?: string): Promise<string> {
+  if (!chatId) return "";
+  if (chatId === activeCharacterState.activeChatId) {
+    return latestResponseFromMessages(activeCharacterState.messages);
+  }
+  try {
+    const sql = await getSqlStorage();
+    const messages = await sql.message.list(chatId);
+    return latestResponseFromMessages(messages);
+  } catch {
+    return "";
+  }
 }
 
 let permissionRequestedThisSession = false;
@@ -98,7 +111,9 @@ export async function ensureChatNotificationPermission(): Promise<void> {
 export async function notifyChatResponse(
   options: ChatResponseNotificationOptions,
 ): Promise<void> {
-  const target = options.chatId ? findChatTarget(options.chatId) : null;
+  const target = options.chatId
+    ? await findChatTarget(options.chatId)
+    : null;
   const characterId = options.characterId || target?.characterId;
   const chatId = options.chatId || target?.chatId;
 
@@ -133,7 +148,7 @@ export async function notifyChatResponse(
   const characterName =
     options.characterName || target?.characterName || "RisuAI";
   const chatName = options.chatName || target?.chatName || "Chat";
-  const result = options.result || findLatestResponse(chatId);
+  const result = options.result || (await findLatestResponse(chatId));
   const body = compactText(result, 320) || "Response ready";
   const title = `${characterName} · ${chatName}`;
 

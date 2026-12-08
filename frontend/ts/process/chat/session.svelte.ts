@@ -1,5 +1,4 @@
 import { readNote } from "../../authorNote";
-import { get } from "svelte/store";
 import type {
   groupChat,
   ChatState as Chat,
@@ -8,9 +7,17 @@ import type {
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import { changeToPreset } from "../../storage/presets/presetService";
 import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import { charactersState, touchCharacterInteraction } from "src/ts/storage/sql/characterStorage.svelte";
+import {
+  activeCharacterState,
+  getSelectedCharacterId,
+  selectCharacterById,
+  selectChatById,
+} from "src/ts/storage/sql/activeCharacter.svelte";
+import {
+  getSqlStorage,
+  hasSqlStorage,
+} from "src/ts/storage/sql/sqlStorageFactory";
 import { activePreset, presetMeta } from "../../storage/sql/presetStorage.svelte";
-import { selectedCharID } from "../../stores.svelte";
 import { alertToast } from "../../alert";
 import { language } from "../../../lang";
 import { ChatTokenizer } from "../../tokenizer";
@@ -161,7 +168,7 @@ function getGroupOrder(
   room: groupChat,
   findCharacter: (id: string) => character,
 ) {
-  const lastMessage = room.chats[room.chatPage].message.at(-1);
+  const lastMessage = activeCharacterState.messages.at(-1);
   return selectGroupGenerationOrder({
     candidates: room.characters.map((id, index) => ({
       id,
@@ -183,26 +190,42 @@ async function initializeGeneration(options: PrepareChatSessionOptions) {
 
 async function loadSelectedChat(options: PrepareChatSessionOptions) {
   appSettings.statics.messages += 1;
-  const selectedChar = options.targetCharacterId
-    ? charactersState.list.findIndex(
-        (character) => character?.chaId === options.targetCharacterId,
-      )
-    : get(selectedCharID);
-  options.errorContext.selectedChar = selectedChar;
-  const nowChatroom = charactersState.list[selectedChar];
+  if (
+    options.targetCharacterId &&
+    options.targetCharacterId !== activeCharacterState.id
+  ) {
+    await selectCharacterById(options.targetCharacterId);
+  }
+  if (
+    options.targetChatId &&
+    options.targetChatId !== activeCharacterState.activeChatId
+  ) {
+    await selectChatById(options.targetChatId);
+  }
+  const nowChatroom = activeCharacterState.character;
   if (!nowChatroom) return null;
 
-  touchCharacterInteraction(selectedChar);
-  const selectedChat = options.targetChatId
-    ? nowChatroom.chats.findIndex((chat) => chat?.id === options.targetChatId)
-    : nowChatroom.chatPage;
-  if (selectedChat < 0 || !nowChatroom.chats[selectedChat]) return null;
+  const selectedChar = getSelectedCharacterId();
+  options.errorContext.selectedChar = selectedChar;
+  if (hasSqlStorage()) {
+    const timestamp = Date.now();
+    nowChatroom.lastInteraction = timestamp;
+    void getSqlStorage().then((sql) =>
+      sql.character
+        .update(nowChatroom.chaId, { lastInteraction: timestamp })
+        .catch((error) =>
+          console.error("[session] Failed to touch interaction:", error),
+        ),
+    );
+  }
+  const selectedChat = activeCharacterState.activeChatIndex;
+  if (!activeCharacterState.activeChat) return null;
   options.errorContext.selectedChat = selectedChat;
-  await preLoadChat(selectedChar, selectedChat, {
+  await preLoadChat({
     full: true,
     generation: pluginV2.chatOutput.size === 0,
   });
-  for (const message of nowChatroom.chats[selectedChat].message) {
+  for (const message of activeCharacterState.messages) {
     message.chatId ??= v4();
   }
 
@@ -276,12 +299,13 @@ async function buildReadySession(
     options.chatAdditonalTokens ?? calculatedChatTokens,
   );
   const chatTarget: ChatExecutionTarget = {
-    characterId: charactersState.list[selection.selectedChar].chaId,
-    chatId:
-      charactersState.list[selection.selectedChar].chats[selection.selectedChat]
-        .id!,
+    characterId: activeCharacterState.id!,
+    chatId: activeCharacterState.activeChatId!,
   };
-  const currentChat = selection.nowChatroom.chats[selection.selectedChat];
+  const currentChat = {
+    ...activeCharacterState.activeChat,
+    message: activeCharacterState.messages,
+  } as Chat;
   const chatTargetWithNote = await runCurrentChatVariables(
     currentChat,
     currentChar,

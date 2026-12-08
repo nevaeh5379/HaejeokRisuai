@@ -351,11 +351,12 @@ export class SqliteStorage implements ISqlStorage {
       await conversationUtils.assertCharacterExists(this.executor, id);
       return this.character.ref(id);
     },
-    create: async (name: string): Promise<Character> => {
+    create: async (name: string, chaId?: string): Promise<Character> => {
       const id = await conversationUtils.createCharacter(
         this.executor,
         name,
         this.setCurrentRevision,
+        chaId,
       );
       return this.character.ref(id);
     },

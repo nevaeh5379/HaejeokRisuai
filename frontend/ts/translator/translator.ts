@@ -614,8 +614,7 @@ async function translateLLM(
   });
 
   // const db = appSettings;
-  const charIndex = get(selectedCharID);
-  const currentChar = charactersState.list[charIndex];
+  const currentChar = activeCharacterState.character;
   let translatorNote = "";
   console.log(arg.translatorNote);
   if (arg.translatorNote) translatorNote = arg.translatorNote;

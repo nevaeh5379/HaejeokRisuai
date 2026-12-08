@@ -13,16 +13,15 @@
     SlidersHorizontal
   } from "@lucide/svelte";
   import { language } from "src/lang";
-  import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
   import {
     CharConfigSubMenu,
     MobileGUIStack,
     MobileSideBar,
     selectedCharID
   } from "src/ts/stores.svelte";
+  import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte";
 
-  let currentChar = $derived(charactersState.list[$selectedCharID]);
-  let isGroup = $derived(currentChar?.type === 'group');
+  let isGroup = $derived(activeCharacterState.character?.type === 'group');
 </script>
 
 <!-- ================= 1. HOME SCREEN BOTTOM NAVIGATION (3 TABS) ================= -->

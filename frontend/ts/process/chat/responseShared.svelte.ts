@@ -4,7 +4,11 @@ import {
 } from "../../plugins/legacyObjects";
 import type { ChatState as Chat } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
-import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+import {
+  activeCharacterState,
+  updateActiveChat,
+} from "src/ts/storage/sql/activeCharacter.svelte";
+import type { ChatUpdate } from "@risuai/protocol/domain/chat.ts";
 import { pluginV2 } from "../../plugins/plugins.svelte";
 import { risuChatParser } from "../scripts";
 import { runTrigger } from "../triggers";
@@ -58,28 +62,37 @@ function runCurrentChatVariables(
 
 export async function applyOutputTrigger(
   currentChar: character,
-  selectedChar: number,
-  selectedChat: number,
+  _selectedChar: number,
+  _selectedChat: number,
 ) {
   const chatTarget: ChatExecutionTarget = {
-    characterId: charactersState.list[selectedChar].chaId,
-    chatId: charactersState.list[selectedChar].chats[selectedChat].id!,
+    characterId: activeCharacterState.id!,
+    chatId: activeCharacterState.activeChatId!,
   };
-  charactersState.list[selectedChar].chats[selectedChat] =
-    runCurrentChatVariables(
-      charactersState.list[selectedChar].chats[selectedChat],
-      currentChar,
-      chatTarget,
-    );
-  let currentChat = charactersState.list[selectedChar].chats[selectedChat];
+  let currentChat = {
+    ...activeCharacterState.activeChat,
+    message: activeCharacterState.messages,
+  } as Chat;
+  runCurrentChatVariables(currentChat, currentChar, chatTarget);
   const triggerResult = await runTrigger(currentChar, "output", {
     chat: currentChat,
     target: chatTarget,
   });
-  if (triggerResult?.chat) currentChat = triggerResult.chat;
-  charactersState.list[selectedChar].chats[selectedChat] = currentChat;
+  if (triggerResult?.chat) {
+    const replaced = triggerResult.chat;
+    if (
+      Array.isArray(replaced.message) &&
+      replaced.message !== activeCharacterState.messages
+    ) {
+      activeCharacterState.messages = replaced.message;
+    }
+    const { message: _message, ...chatPatch } = replaced as Chat &
+      Record<string, unknown>;
+    void updateActiveChat(chatPatch as ChatUpdate);
+    currentChat = replaced;
+  }
   return {
-    currentChat: charactersState.list[selectedChar].chats[selectedChat],
+    currentChat,
     resendChat: !!triggerResult?.sendAIprompt,
   };
 }

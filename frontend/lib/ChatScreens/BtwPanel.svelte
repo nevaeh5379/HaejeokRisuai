@@ -23,6 +23,7 @@ import type { BtwSession } from "@risuai/protocol/domain/database.ts";
     createBtwSession,
     deleteBtwSession,
     renameBtwSession,
+    resolveBtwTarget,
     selectBtwSession,
     sendBtwMessage,
     syncBtwToggleValues,
@@ -30,7 +31,8 @@ import type { BtwSession } from "@risuai/protocol/domain/database.ts";
     type BtwToggleDefinition,
   } from "src/ts/process/btwSession.svelte";
   import { btwRuntime } from "src/ts/process/btwRuntime.svelte";
-  import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+  import { selectedCharID } from "src/ts/stores.svelte";
+  import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte";
   import { presetMeta } from "src/ts/storage/sql/presetStorage.svelte";
   import { moduleState } from "src/ts/storage/sql/moduleStorage.svelte";
   import ChatMessage from "./Chat.svelte";
@@ -43,17 +45,19 @@ import type { BtwSession } from "@risuai/protocol/domain/database.ts";
 
   let characterIndex = $derived(btwRuntime.characterIndex);
   let chatIndex = $derived(btwRuntime.chatIndex);
-  let chat = $derived(
-    charactersState.list[characterIndex]?.chats?.[chatIndex],
-  );
-  let room = $derived(charactersState.list[characterIndex]);
+  let btwTarget = $derived.by(() => {
+    if (characterIndex !== $selectedCharID) return null;
+    return resolveBtwTarget(characterIndex, chatIndex);
+  });
+  let chat = $derived(btwTarget?.chat ?? null);
+  let room = $derived(btwTarget?.room ?? null);
   let chatTarget = $derived.by(() => {
-    const chatId = room?.chats?.[chatIndex]?.id;
+    const chatId = chat?.id;
     return room?.chaId && chatId
       ? { characterId: room.chaId, chatId }
       : undefined;
   });
-  let simpleCharacter = $derived(room ? createSimpleCharacter(room) : null);
+  let simpleCharacter = $derived(activeCharacterState.character ? createSimpleCharacter(activeCharacterState.character) : null);
   let userName = $derived(getUserName(chatTarget));
   let userIcon = $derived(
     getCharImage(getUserIcon(chatTarget), "css", { thumbnail: true }),

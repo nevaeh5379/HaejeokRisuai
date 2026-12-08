@@ -1,8 +1,9 @@
 <script lang="ts">
-import type { groupChat, folder } from "@risuai/protocol/domain/database.ts";
-import type { character } from "@risuai/protocol/domain/legacy/character.ts";
+import type { folder } from "@risuai/protocol/domain/database.ts";
+import type { SqlCharacterListItem } from "@risuai/storage-core/sqlStorage";
     import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import { charactersState, scheduleCharacterOrderSave, scheduleCharacterSave } from "src/ts/storage/sql/characterStorage.svelte";
+import { characterListState, refreshCharacterList } from "src/ts/storage/sql/activeCharacter.svelte";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import BarIcon from "../SideBars/BarIcon.svelte";
     import { createNewCharacter, createNewGroup, changeChar, getCharImage, removeChar, duplicateCharacter } from "src/ts/characters";
     import { exportChar, importCharacter } from "src/ts/characterCards";
@@ -95,7 +96,7 @@ import { charactersState, scheduleCharacterOrderSave, scheduleCharacterSave } fr
     // Extract all unique tags across non-deleted characters
     let availableTags = $derived.by(() => {
         const tagSet = new Set<string>();
-        for (const c of charactersState.list) {
+        for (const c of characterListState.items) {
             if (c.trashTime) continue;
             const tags = (c as any).tags ?? (c as any).category ?? [];
             if (Array.isArray(tags)) {
@@ -121,14 +122,14 @@ import { charactersState, scheduleCharacterOrderSave, scheduleCharacterSave } fr
 
     // Count of deleted characters in trash
     let trashCount = $derived.by(() => {
-        return charactersState.list.filter(c => Boolean(c.trashTime)).length;
+        return characterListState.items.filter(c => Boolean(c.trashTime)).length;
     });
 
     // Main sorted & filtered characters list
     let filteredChars = $derived.by(() => {
-        const chars = charactersState.list;
+        const chars = characterListState.items;
         const result: Array<{
-            c: character | groupChat;
+            c: SqlCharacterListItem;
             i: number;
             name: string;
             image: string;
@@ -178,7 +179,7 @@ import { charactersState, scheduleCharacterOrderSave, scheduleCharacterSave } fr
                 i,
                 name: charName,
                 image: c.image,
-                chats: c.chats ? c.chats.length : 0,
+                chats: 0,
                 interaction: c.lastInteraction || 0,
                 agoText: makeAgoText(c.lastInteraction || 0),
                 tags: charTags,
@@ -259,12 +260,12 @@ import { charactersState, scheduleCharacterOrderSave, scheduleCharacterSave } fr
     }
 
     async function handleRestoreChar(charIndex: number) {
-        const char = charactersState.list[charIndex];
+        const char = characterListState.items[charIndex];
         if (char) {
-            char.trashTime = undefined;
+            const sql = await getSqlStorage();
+            await sql.character.update(char.chaId, { trashTime: null });
+            await refreshCharacterList();
             checkCharOrder();
-            scheduleCharacterSave(char.chaId);
-            scheduleCharacterOrderSave();
             alertNormal("Character restored");
         }
     }
@@ -275,9 +276,12 @@ import { charactersState, scheduleCharacterOrderSave, scheduleCharacterSave } fr
 
     async function handleEmptyTrash() {
         if (await alertConfirm("Permanently delete all characters in trash?")) {
-            charactersState.list = charactersState.list.filter(c => !c.trashTime);
+            const trashed = characterListState.items.filter((c) => Boolean(c.trashTime));
+            for (const item of trashed) {
+                await removeChar(item.chaId, item.name, 'permanentForce');
+            }
             checkCharOrder();
-            scheduleCharacterOrderSave();
+            await refreshCharacterList();
             showTrash = false;
         }
     }
@@ -325,7 +329,7 @@ import { charactersState, scheduleCharacterOrderSave, scheduleCharacterSave } fr
                 >
                     <UserIcon size={14} />
                     <span>All</span>
-                    <span class="text-[10px] opacity-80">({charactersState.list.filter(c => !c.trashTime).length})</span>
+                    <span class="text-[10px] opacity-80">({characterListState.items.filter(c => !c.trashTime).length})</span>
                 </button>
 
                 {#if trashCount > 0}

@@ -3,9 +3,9 @@
     import { shareRealmCardData } from "src/ts/realm";
     import { downloadPreset } from "../../../ts/storage/presets/presetService";
     
-import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+import { activeCharacterState, updateActiveCharacter } from "src/ts/storage/sql/activeCharacter.svelte";
     import { moduleState } from 'src/ts/storage/sql/moduleStorage.svelte';
-    import { selectedCharID, ShowRealmFrameStore } from "src/ts/stores.svelte";
+    import { ShowRealmFrameStore } from "src/ts/stores.svelte";
     import { sleep } from "src/ts/util";
     import { onDestroy, onMount } from "svelte";
 
@@ -31,9 +31,9 @@ import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
             if($ShowRealmFrameStore.startsWith('preset') || $ShowRealmFrameStore.startsWith('module')){
                 //TODO, add preset edit
             }
-            else if(charactersState.list[$selectedCharID].type === 'character'){
+            else if(activeCharacterState.character?.type === 'character'){
                 loadingStage = 0
-                charactersState.list[$selectedCharID].realmId = e.data.id
+                void updateActiveCharacter({ realmId: e.data.id })
             }
             close()
         }
@@ -107,8 +107,8 @@ import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
         if($ShowRealmFrameStore.startsWith('preset') || $ShowRealmFrameStore.startsWith('module')){
             //TODO, add preset edit
         }
-        else if(charactersState.list[$selectedCharID].type === 'character' && charactersState.list[$selectedCharID].realmId){
-            url.searchParams.set('edit', charactersState.list[$selectedCharID].realmId)
+        else if(activeCharacterState.character?.type === 'character' && activeCharacterState.character?.realmId){
+            url.searchParams.set('edit', activeCharacterState.character.realmId)
             url.searchParams.set('edit-type', 'normal')
         }
         url.hash = 'noLayout'

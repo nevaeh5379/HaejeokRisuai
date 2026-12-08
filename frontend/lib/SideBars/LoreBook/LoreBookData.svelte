@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { getCurrentCharacter, getCurrentChat } from "src/ts/storage/sql/characterStorage.svelte";
+    import { activeCharacterState, updateActiveChat } from "src/ts/storage/sql/activeCharacter.svelte";
 import { XIcon, LinkIcon, SunIcon, BookCopyIcon, FolderIcon, FolderOpen, PlusIcon } from "@lucide/svelte";
     import { v4 } from "uuid";
     import { language } from "../../../lang";
@@ -52,7 +52,7 @@ import type { loreBook } from "@risuai/protocol/domain/database.ts";
     let tokens = $state(0)
 
     function isLocallyActivated(book: loreBook){
-        return book.id ? getCurrentChat()?.localLore.some(e => e.id === book.id) : false
+        return book.id ? activeCharacterState.activeChat?.localLore?.some(e => e.id === book.id) : false
     }
     function activateLocally(book: loreBook){
         if(!book.id){
@@ -70,14 +70,14 @@ import type { loreBook } from "@risuai/protocol/domain/database.ts";
             selective: false,
             id: book.id,
         }
-        getCurrentChat().localLore.push(childLore)
+        void updateActiveChat({ localLore: [...(activeCharacterState.activeChat?.localLore ?? []), childLore] })
     }
     function deactivateLocally(book: loreBook){
         if(!book.id) return
-        const chat = getCurrentChat()
+        const chat = activeCharacterState.activeChat
         const childLore = chat?.localLore?.find(e => e.id === book.id)
-        if(childLore){
-            chat.localLore = chat.localLore.filter(e => e.id !== book.id)
+        if(childLore && chat?.localLore){
+            void updateActiveChat({ localLore: chat.localLore.filter(e => e.id !== book.id) })
         }
     }
     function toggleLocalActive(check: boolean, book: loreBook){
@@ -89,7 +89,7 @@ import type { loreBook } from "@risuai/protocol/domain/database.ts";
     }
     function getParentLoreName(book: loreBook){
         if(book.mode === 'child'){
-            const value = getCurrentCharacter()?.globalLore.find(e => e.id === book.id)
+            const value = activeCharacterState.character?.globalLore?.find(e => e.id === book.id)
             if(value){
                 return value.comment.length === 0 ? value.key.length === 0 ? "Unnamed Lore" : value.key : value.comment
             }
@@ -266,7 +266,7 @@ import type { loreBook } from "@risuai/protocol/domain/database.ts";
             <div class="flex items-center mt-4">
                 <Check bind:check={value.alwaysActive} name={language.alwaysActive}/>
             </div>
-            {#if !value.alwaysActive && getCurrentCharacter()?.globalLore?.includes(value) && appSettings.localActivationInGlobalLorebook}
+            {#if !value.alwaysActive && activeCharacterState.character?.globalLore?.includes(value) && appSettings.localActivationInGlobalLorebook}
                 <div class="flex items-center mt-2">
                     <Check check={isLocallyActivated(value)} onChange={(check: boolean) => toggleLocalActive(check, value)} name={language.alwaysActiveInChat}/>
                 </div>

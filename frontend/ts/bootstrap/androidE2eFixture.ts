@@ -2,8 +2,10 @@ import { createBlankChar } from "../characterDefaults";
 import { updateColorScheme } from "../gui/colorscheme";
 import { applyUITheme } from "../gui/uiTheme";
 import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
-import { addCharacter, charactersState } from "src/ts/storage/sql/characterStorage.svelte";
-import { persistNewChatMessages } from "../storage/sql/messagePersistence";
+import { createCharacterFromLegacy } from "../plugins/legacyStorageBridge";
+import {
+  characterListState,
+} from "src/ts/storage/sql/activeCharacter.svelte";
 import {
   getModuleById,
   installModule,
@@ -18,8 +20,7 @@ const tosAcceptanceKey = "haejeok_tos_2026_08_23";
 const moduleId = "android-e2e-module-actions";
 const promptModuleId = "android-e2e-prompt-rendering";
 const promptModuleNamespace = "android-e2e-prompt-rendering-namespace";
-const characterId = "android-e2e-module-rendering-character";
-const chatId = "android-e2e-module-rendering-chat";
+const fixtureCharacterName = "Android E2E Module Rendering Character";
 
 const fixtureModule: RisuModule = {
   id: moduleId,
@@ -77,11 +78,11 @@ export async function prepareAndroidE2eFixture(): Promise<"ready" | "reload"> {
   applyUITheme("android");
   updateColorScheme();
 
-  const characterIndex = charactersState.list.findIndex(
-    (character) => character.chaId === characterId,
+  const existingCharacter = characterListState.items.find(
+    (character) => character.name === fixtureCharacterName,
   );
   if (
-    characterIndex >= 0 &&
+    existingCharacter &&
     getModuleById(moduleId) &&
     getModuleById(promptModuleId)
   ) {
@@ -113,14 +114,12 @@ export async function prepareAndroidE2eFixture(): Promise<"ready" | "reload"> {
 
   setActivePresetSetting("moduleIntergration", promptModuleNamespace);
 
-  if (characterIndex < 0) {
+  if (!existingCharacter) {
     const character = createBlankChar();
-    character.chaId = characterId;
-    character.name = "Android E2E Module Rendering Character";
+    character.name = fixtureCharacterName;
     delete character.globalLore;
     delete character.customscript;
     delete character.triggerscript;
-    character.chats[0].id = chatId;
     character.chats[0].modules = [];
     character.chats[0].message = [
       {
@@ -129,12 +128,8 @@ export async function prepareAndroidE2eFixture(): Promise<"ready" | "reload"> {
         chatId: "android-e2e-module-message",
       },
     ];
-    addCharacter(character);
-    await persistNewChatMessages(
-      characterId,
-      chatId,
-      character.chats[0].message,
-    );
+    // Persists the character together with its chat and messages in one pass.
+    await createCharacterFromLegacy(character);
   }
 
   await flushPendingSettingWrites();

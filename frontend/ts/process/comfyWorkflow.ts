@@ -1,5 +1,5 @@
-export type { ObjectInfo } from "../../../packages/comfyui-workflow";
-import type { ObjectInfo } from "../../../packages/comfyui-workflow";
+export type { ObjectInfo } from "../../../shared/comfyui-workflow";
+import type { ObjectInfo } from "../../../shared/comfyui-workflow";
 
 export type ApiWorkflow = Record<
   string,
@@ -61,6 +61,6 @@ export async function convertComfyWorkflow(
   const api = readApiWorkflow(value);
   if (api) return api;
   const { workflowToPrompt } =
-    await import("../../../packages/comfyui-workflow");
+    await import("../../../shared/comfyui-workflow");
   return keepNodeTitle(await workflowToPrompt(value, info));
 }

@@ -1,8 +1,10 @@
 import { getCharImage } from "../characterImage";
-import { resolveRecentChatActiveTarget } from "../recentChatActivity";
 import type { RecentChat } from "@risuai/storage-core/sqlStorage";
 import { getSqlRuntime } from "../storage/sql/sqlRuntime";
-import { charactersState, getSelectedCharacterId } from "src/ts/storage/sql/characterStorage.svelte";
+import {
+  activeCharacterState,
+} from "src/ts/storage/sql/activeCharacter.svelte";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import {
   updateAndroidRecentChatWidget,
@@ -100,43 +102,18 @@ async function loadWidgetArtwork(
   }
 }
 
-function localRecentChats(limit: number): RecentChat[] {
-  const rows: RecentChat[] = [];
-  const activeTarget = resolveRecentChatActiveTarget(
-    charactersState.list,
-    getSelectedCharacterId(),
-  );
-  for (const character of charactersState.list) {
-    if (!character?.chaId || character.trashTime) continue;
-    for (let index = 0; index < (character.chats?.length ?? 0); index++) {
-      const chat = character.chats[index];
-      if (!chat?.id) continue;
-      const lastMessage = chat.message?.length
-        ? chat.message[chat.message.length - 1]
-        : undefined;
-      const ownLastDate = chat.lastDate ?? lastMessage?.time ?? null;
-      const lastDate =
-        chat.id === activeTarget?.chatId
-          ? Math.max(ownLastDate ?? 0, activeTarget.timestamp)
-          : ownLastDate;
-      rows.push({
-        characterId: character.chaId,
-        characterName: character.name || "RisuAI",
-        characterImage: character.image ?? null,
-        characterType: character.type === "group" ? "group" : "character",
-        chatId: chat.id,
-        chatPosition: index,
-        chatName: chat.name || `Chat ${index + 1}`,
-        folderId: chat.folderId ?? null,
-        lastDate,
-        lastMessage:
-          typeof lastMessage?.data === "string" ? lastMessage.data : "",
-      });
-    }
+async function localRecentChats(limit: number): Promise<RecentChat[]> {
+  try {
+    const sql = await getSqlStorage();
+    if (!sql.chat.listRecent) return [];
+    return await sql.chat.listRecent(
+      limit,
+      activeCharacterState.activeChatId ?? undefined,
+    );
+  } catch (error) {
+    console.warn("[NativeIntegration] Local recent chat query failed:", error);
+    return [];
   }
-  return rows
-    .sort((left, right) => (right.lastDate ?? 0) - (left.lastDate ?? 0))
-    .slice(0, limit);
 }
 
 export async function loadAndroidRecentChats(
@@ -145,12 +122,9 @@ export async function loadAndroidRecentChats(
   const storage = getSqlRuntime().storage;
   if (!storage?.chat.listRecent) return localRecentChats(limit);
   try {
-    const activeTarget = resolveRecentChatActiveTarget(
-      charactersState.list,
-      getSelectedCharacterId(),
-    );
-    const recent = await storage.chat.listRecent(limit, activeTarget?.chatId);
-    return recent.length > 0 ? recent : localRecentChats(limit);
+    const activeChatId = activeCharacterState.activeChatId ?? undefined;
+    const recent = await storage.chat.listRecent(limit, activeChatId);
+    return recent.length > 0 ? recent : await localRecentChats(limit);
   } catch (error) {
     console.warn("[NativeIntegration] Recent chat query failed:", error);
     return localRecentChats(limit);

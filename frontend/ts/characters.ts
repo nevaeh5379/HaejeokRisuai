@@ -7,7 +7,8 @@ import {
   alertError,
   alertNormal,
 } from "./alert";
-import { checkCharOrder, downloadFile, saveImage } from "./globalApi.svelte";
+import { checkCharOrder, downloadFile } from "./globalApi.svelte";
+import { saveImage } from "./storage/files/assetPersistence";
 import {
   MobileGUIStack,
   OpenRealmStore,

@@ -1,11 +1,9 @@
 import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
 import { endsWithCompletionPunctuation } from "@risuai/chat-core/finalization.ts";
-import { get, writable, type Writable } from "svelte/store";
+import { writable, type Writable } from "svelte/store";
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
 import type { Message } from "@risuai/protocol/domain/database.ts";
-import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
 
-import { selectedCharID } from "./stores.svelte";
 import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import {
   activeCharacterState,
@@ -316,13 +314,16 @@ export function defaultEmotion(em: [string, string][]) {
 }
 
 export async function getEmotion(
-  db: Database,
   chaEmotion: { [key: string]: [string, string, number][] },
   type: "contain" | "plain" | "css",
 ) {
   const { getCharImage } = await import("./characterImage");
-  const selectedChar = get(selectedCharID);
-  const currentDat = db.characters[selectedChar];
+  const currentDat = activeCharacterState.character as unknown as {
+    chaId: string;
+    type: string;
+    characters: string[];
+    viewScreen: string;
+  } | null;
   if (!currentDat) return [];
 
   let charIdList: string[] = [];

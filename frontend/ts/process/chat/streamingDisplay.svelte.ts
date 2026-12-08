@@ -3,7 +3,10 @@ import type {
   StreamingDisplayOptimizationMode,
 } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
-import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+import {
+  activeCharacterState,
+  updateActiveChat,
+} from "src/ts/storage/sql/activeCharacter.svelte";
 import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { trimUntilPunctuation } from "../../util";
 import { processScriptFull } from "../scripts";
@@ -42,8 +45,8 @@ export async function processStreamingRerollValues(
       options.msgIndex,
       {},
       {
-        characterId: charactersState.list[options.selectedChar].chaId,
-        chatId: charactersState.list[options.selectedChar].chats[options.selectedChat].id!,
+        characterId: activeCharacterState.id!,
+        chatId: activeCharacterState.activeChatId!,
       },
     );
     processedValues.push(processed.data);
@@ -62,9 +65,7 @@ interface StreamDisplayState {
 }
 
 function targetMessage(options: StreamDisplayOptions) {
-  return charactersState.list[options.selectedChar].chats[
-    options.selectedChat
-  ].message[options.msgIndex];
+  return activeCharacterState.messages[options.msgIndex];
 }
 
 async function writeDisplayResult(
@@ -85,14 +86,16 @@ async function writeDisplayResult(
       options.msgIndex,
       {},
       {
-        characterId: charactersState.list[options.selectedChar].chaId,
-        chatId: charactersState.list[options.selectedChar].chats[options.selectedChat].id!,
+        characterId: activeCharacterState.id!,
+        chatId: activeCharacterState.activeChatId!,
       },
     );
     targetMessage(options).data = processed.data;
     state.emoChanged = processed.emoChanged;
   }
-  charactersState.list[options.selectedChar].reloadKeys += 1;
+  if (activeCharacterState.character) {
+    activeCharacterState.character.reloadKeys = (activeCharacterState.character.reloadKeys ?? 0) + 1;
+  }
 }
 
 interface FlushRuntime {
@@ -252,8 +255,8 @@ async function applyFinalPostProcessing(
     options.msgIndex,
     {},
     {
-      characterId: charactersState.list[options.selectedChar].chaId,
-      chatId: charactersState.list[options.selectedChar].chats[options.selectedChat].id!,
+      characterId: activeCharacterState.id!,
+      chatId: activeCharacterState.activeChatId!,
     },
   );
   targetMessage(options).data = processed.data;
@@ -282,11 +285,13 @@ async function finishStreamingDisplay(
 }
 
 function resetStreamingState(options: StreamDisplayOptions) {
-  const chat =
-    charactersState.list[options.selectedChar].chats[options.selectedChat];
-  chat.isStreaming = false;
-  chat.activeStreamingDisplayOptimizationMode = undefined;
-  charactersState.list[options.selectedChar].reloadKeys += 1;
+  void updateActiveChat({
+    isStreaming: false,
+    activeStreamingDisplayOptimizationMode: undefined,
+  });
+  if (activeCharacterState.character) {
+    activeCharacterState.character.reloadKeys = (activeCharacterState.character.reloadKeys ?? 0) + 1;
+  }
   void options.reader.cancel().catch(() => {});
 }
 

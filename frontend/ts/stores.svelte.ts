@@ -167,7 +167,7 @@ CustomCSSStore.subscribe((css) => {
 });
 
 export function createSimpleCharacter(
-  char: Character | GroupChat,
+  char: Character | GroupChat | null,
 ): SimpleCharacter | null {
   if (!char || char.type === "group") return null;
 

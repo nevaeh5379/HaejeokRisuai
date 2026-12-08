@@ -1,6 +1,5 @@
 import { materializeChatNote } from "./authorNote";
 import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import { createDatabaseSnapshot } from "src/ts/storage/database/databaseSnapshot";
 import { showRealmInfoStore } from "./realmStore";
 import {
   alertCardExport,
@@ -56,7 +55,14 @@ import {
   selectedCharID,
   settingsOpen,
 } from "./stores.svelte";
-import { charactersState, ensureCharacterDetailsLoaded } from "src/ts/storage/sql/characterStorage.svelte";
+import {
+  characterListState,
+  getCharacterListItemByIndex,
+} from "src/ts/storage/sql/activeCharacter.svelte";
+import {
+  createCharacterFromLegacy,
+  loadCharacterSnapshot,
+} from "./plugins/legacyStorageBridge";
 import { installModule } from "./storage/sql/moduleStorage.svelte";
 import { hasher } from "./hash";
 import { type CharacterCardV3, type LorebookEntry } from "@risuai/ccardlib";
@@ -112,7 +118,7 @@ export async function importCharacterProcess<T extends boolean = false>(f: {
         : new Uint8Array(await f.data.arrayBuffer());
     const da = JSON.parse(Buffer.from(data).toString("utf-8"));
     if (await importCharacterCardSpec(da)) {
-      return (charactersState.list.length - 1) as any;
+      return (characterListState.items.length - 1) as any;
     }
 
     if (
@@ -120,7 +126,7 @@ export async function importCharacterProcess<T extends boolean = false>(f: {
       (da.char_persona || da.description) &&
       (da.char_greeting || da.first_mes)
     ) {
-      charactersState.list.push(convertOffSpecCards(da));
+      await createCharacterFromLegacy(convertOffSpecCards(da));
       alertNormal(language.importedCharacter);
       return;
     } else {
@@ -175,7 +181,7 @@ export async function importCharacterProcess<T extends boolean = false>(f: {
     );
     if (f.returnCharacter) return v as any;
 
-    return charactersState.list.length - 1;
+    return characterListState.items.length - 1;
   }
 
   if (!f.name.endsWith("png")) {
@@ -317,7 +323,7 @@ export async function importCharacterProcess<T extends boolean = false>(f: {
             if (
               await importCharacterCardSpec(charaData, img, "normal", assets)
             ) {
-              return charactersState.list.length - 1;
+              return characterListState.items.length - 1;
             } else throw new Error("Error while importing");
           } catch (error) {
             alertError(language.errors.wrongPassword);
@@ -331,7 +337,7 @@ export async function importCharacterProcess<T extends boolean = false>(f: {
             Buffer.from(decrypted).toString("utf-8"),
           );
           if (await importCharacterCardSpec(charaData, img, "normal", assets)) {
-            return charactersState.list.length - 1;
+            return characterListState.items.length - 1;
           }
         } catch (error) {
           alertError(language.errors.noData);
@@ -357,13 +363,13 @@ export async function importCharacterProcess<T extends boolean = false>(f: {
       Buffer.from(readedChara, "base64").toString("utf-8"),
     );
     const imgp = await saveAsset(img);
-    charactersState.list.push(convertOffSpecCards(charaData, imgp));
+    await createCharacterFromLegacy(convertOffSpecCards(charaData, imgp));
     alertNormal(language.importedCharacter);
-    return charactersState.list.length - 1;
+    return characterListState.items.length - 1;
   }
   await importCharacterCardSpec(parsed, img, "normal", assets);
 
-  return charactersState.list.length - 1;
+  return characterListState.items.length - 1;
 }
 
 async function fetchRealmInfo(realmPath: string): Promise<hubType> {
@@ -735,15 +741,14 @@ function convertOffSpecCards(
 async function hydrateCharacterForExport(
   char: character | groupChat,
 ): Promise<character | groupChat> {
-  if (char.detailsLoaded !== false) return char;
+  if ((char as { detailsLoaded?: boolean }).detailsLoaded !== false) return char;
 
   if (!char.chaId) {
     throw new Error("Cannot export shallow character without an id");
   }
 
-  await ensureCharacterDetailsLoaded(char.chaId);
-  const loaded = charactersState.list.find((c) => c?.chaId === char.chaId);
-  if (!loaded || loaded.detailsLoaded === false) {
+  const loaded = await loadCharacterSnapshot(char.chaId);
+  if (!loaded) {
     throw new Error(`Failed to hydrate character before export: ${char.chaId}`);
   }
 
@@ -751,11 +756,11 @@ async function hydrateCharacterForExport(
 }
 
 export async function exportChar(charaID: number): Promise<string> {
-  const targetChar = charactersState.list[charaID];
-  if (targetChar) await hydrateCharacterForExport(targetChar);
+  const item = getCharacterListItemByIndex(charaID);
+  if (!item) return "";
 
-  const db = createDatabaseSnapshot();
-  const char = safeStructuredClone(db.characters[charaID]);
+  const char = await loadCharacterSnapshot(item.chaId);
+  if (!char) return "";
 
   if (char.type === "group") return "";
 
@@ -1149,8 +1154,8 @@ async function importCharacterCardSpec<T extends boolean = false>(
 
   if (returnValue) return char as any;
 
-  charactersState.list.push(char);
   await characterFormatUpdate(char);
+  await createCharacterFromLegacy(char);
   alertNormal(language.importedCharacter);
   return true as any;
 }
@@ -1601,7 +1606,7 @@ export async function exportCharacterCard(
     showSuccessAlert?: boolean;
   } = {},
 ) {
-  if (char.detailsLoaded === false) {
+  if ((char as { detailsLoaded?: boolean }).detailsLoaded === false) {
     const loaded = await hydrateCharacterForExport(char);
     if (loaded !== char) Object.assign(char, safeStructuredClone(loaded));
   }
@@ -2236,11 +2241,11 @@ export async function downloadRisuHub(
       checkCharOrder();
       db = appSettings;
       if (
-        charactersState.list[charactersState.list.length - 1] &&
+        characterListState.items.length > 0 &&
         (db.goCharacterOnImport || arg.forceRedirect)
       ) {
-        const index = charactersState.list.length - 1;
-        changeChar(index);
+        const index = characterListState.items.length - 1;
+        void changeChar(index);
       }
       return;
     }
@@ -2255,11 +2260,11 @@ export async function downloadRisuHub(
     checkCharOrder();
     const db = appSettings;
     if (
-      charactersState.list[charactersState.list.length - 1] &&
+      characterListState.items.length > 0 &&
       (db.goCharacterOnImport || arg.forceRedirect)
     ) {
-      const index = charactersState.list.length - 1;
-      changeChar(index);
+      const index = characterListState.items.length - 1;
+      void changeChar(index);
       alertStore.set({
         type: "none",
         msg: "",

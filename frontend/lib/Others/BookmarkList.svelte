@@ -4,20 +4,22 @@
     import Chat from "../ChatScreens/Chat.svelte";
     import { getCharImage } from "src/ts/characters";
     import { findCharacterbyId, getUserName, getUserIcon } from "src/ts/util";
-    import { createSimpleCharacter, bookmarkListOpen, selectedCharID, ScrollToMessageStore } from "src/ts/stores.svelte";
-    import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+    import { createSimpleCharacter, bookmarkListOpen, ScrollToMessageStore } from "src/ts/stores.svelte";
+    import {
+      activeCharacterState,
+      updateActiveChat,
+    } from "src/ts/storage/sql/activeCharacter.svelte";
     import { language } from "src/lang";
     import { alertInput } from "src/ts/alert";
 
     const close = () => $bookmarkListOpen = false;
-    let chara = $derived(charactersState.list[$selectedCharID]);
+    let chara = $derived(activeCharacterState.character);
     const simpleChar = $derived(createSimpleCharacter(chara));
 
     const messageMap = $derived.by(() => {
         if (!chara) return new Map();
 
-        const chat = chara.chats[chara.chatPage];
-        const allMessages = chat.message;
+        const allMessages = activeCharacterState.messages;
         const map = new Map();
         
         allMessages.forEach((m, index) => {
@@ -30,8 +32,7 @@
     const bookmarkedMessages = $derived.by(() => {
         if (!chara) return [];
 
-        const chat = chara.chats[chara.chatPage];
-        const entries = chat.bookmarks ?? [];
+        const entries = activeCharacterState.activeChat?.bookmarks ?? [];
         const map = messageMap; 
 
         const messages = entries
@@ -92,24 +93,26 @@
     }
 
     async function editName(chatId: string) {
-        const chat = chara.chats[chara.chatPage];
-        const bookmark = (chat.bookmarks ?? []).find(v => v.messageId === chatId);
-        if (!bookmark) return;
+        const bookmarks = activeCharacterState.activeChat?.bookmarks ?? [];
+        const index = bookmarks.findIndex(v => v.messageId === chatId);
+        if (index < 0) return;
+        const bookmark = bookmarks[index];
 
         const newName = await alertInput(language.bookmarkAskNameOrCancel, [], bookmark.name || '');
         if (newName && newName.trim() !== '') {
-            bookmark.name = newName;
+            const next = [...bookmarks];
+            next[index] = { ...bookmark, name: newName };
+            void updateActiveChat({ bookmarks: next });
         }
     }
 
     function removeBookmark(chatId: string) {
-        const chat = chara.chats[chara.chatPage];
-        const bookmarks = chat.bookmarks;
+        const bookmarks = activeCharacterState.activeChat?.bookmarks;
         if (!bookmarks) return;
 
-        const index = bookmarks.findIndex(v => v.messageId === chatId);
-        if (index > -1) {
-            bookmarks.splice(index, 1);
+        const next = bookmarks.filter(v => v.messageId !== chatId);
+        if (next.length !== bookmarks.length) {
+            void updateActiveChat({ bookmarks: next });
         }
     }
 
@@ -183,7 +186,7 @@
 
                         {#if expandAll || expandedBookmarks.has(msg.chatId)}
                             <div class="p-1 border-t border-darkborderc">
-                                {#if chara.type === 'group'}
+                                {#if chara?.type === 'group'}
                                     <Chat
                                         idx={msg.originalIndex}
                                         message={msg.data}
@@ -200,12 +203,12 @@
                                     <Chat
                                         idx={msg.originalIndex}
                                         message={msg.data}
-                                        name={msg.role === 'user' ? getUserName() : chara.name}
-                                        img={msg.role === 'user' ? getCharImage(getUserIcon(), 'css', { thumbnail: true }) : getCharImage(chara.image, 'css', { thumbnail: true })}
+                                        name={msg.role === 'user' ? getUserName() : chara?.name}
+                                        img={msg.role === 'user' ? getCharImage(getUserIcon(), 'css', { thumbnail: true }) : getCharImage(chara?.image, 'css', { thumbnail: true })}
                                         role={msg.role}
                                         messageGenerationInfo={msg.generationInfo}
                                         rerollIcon={false}
-                                        largePortrait={chara.largePortrait}
+                                        largePortrait={chara?.largePortrait}
                                         character={simpleChar}
                                         isLastMemory={false}
                                     />

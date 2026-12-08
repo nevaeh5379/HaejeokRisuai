@@ -151,6 +151,10 @@ export interface SqlCharacterListItem {
   name: string;
   image: string | null;
   type: "character" | "group";
+  /** Soft-delete timestamp; absent or null when the character is not trashed. */
+  trashTime?: number | null;
+  /** Last interaction timestamp; used for recency sorting. */
+  lastInteraction?: number | null;
 }
 
 export interface RecentChat {
@@ -352,7 +356,7 @@ export interface ISqlStorage {
     ref(id: string): Character;
     /** Loads the canonical handle for the id; rejects if the ID is not a character. */
     load(id: string): Promise<Character>;
-    create(name: string): Promise<Character>;
+    create(name: string, chaId?: string): Promise<Character>;
     /** Reads exactly the requested fields in one SQL statement (or zero on cache hit). */
     read<K extends keyof CharacterFields>(
       id: string,

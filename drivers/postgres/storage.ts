@@ -1346,7 +1346,7 @@ export class PostgresStorage implements ISqlStorage {
 
       const rows = await this.db
         .selectFrom("character.characters as c")
-        .select(["c.id", "c.position", "c.name", "c.image", "c.kind"])
+        .select(["c.id", "c.position", "c.name", "c.image", "c.kind", "c.trash_time", "c.last_interaction_time"])
         .select((eb) => this.attributeProjection(eb, ["name", "image"]))
         .orderBy("c.position", "asc")
         .orderBy("c.id", "asc")
@@ -1362,6 +1362,8 @@ export class PostgresStorage implements ISqlStorage {
           name,
           image,
           type: row.kind,
+          trashTime: row.trash_time ?? null,
+          lastInteraction: row.last_interaction_time ?? null,
         };
       });
     },
@@ -1460,11 +1462,11 @@ export class PostgresStorage implements ISqlStorage {
       }
       return this.character.ref(id);
     },
-    create: async (name: string): Promise<Character> => {
+    create: async (name: string, chaId?: string): Promise<Character> => {
       const query = this.db
         .selectFrom(
           sql<{ id: string; storage_revision: string }>`
-        system.character_apply_create(${JSON.stringify(encodeJsonValue(name))}::jsonb)
+        system.character_apply_create(${JSON.stringify(encodeJsonValue(name))}::jsonb, ${JSON.stringify(encodeJsonValue(chaId ?? ""))}::jsonb)
       `.as("result"),
         )
         .selectAll()

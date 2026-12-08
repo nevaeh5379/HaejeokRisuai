@@ -18,7 +18,10 @@ import {
   getRemoteSavePayloadName,
 } from "../storage/backup/remoteSaveCleanup";
 import { getSqlRuntime } from "../storage/sql/sqlRuntime";
-import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+import {
+  characterListState,
+} from "src/ts/storage/sql/activeCharacter.svelte";
+import type { character, groupChat } from "@risuai/protocol/domain/legacy/character.ts";
 import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 
 /**
@@ -171,9 +174,14 @@ export async function cleanChunks(): Promise<void> {
 
   if (db.coldstorage) return;
 
+  // Character documents live exclusively in SQL storage. Without an active
+  // SQL runtime there is no authoritative character list, so a destructive
+  // sweep cannot identify protected assets and is skipped entirely.
+  if (characterListState.items.length === 0) return;
+
   const uncleanable = new Set(
     await getUncleanables(db, "basename", {
-      chars: charactersState.list,
+      chars: characterListState.items as unknown as (character | groupChat)[],
     }),
   );
 
@@ -183,6 +191,6 @@ export async function cleanChunks(): Promise<void> {
   await sweepUncleanableAssets(fs, "assets", uncleanable);
   await cleanupRemoteSaves(
     fs,
-    new Set(charactersState.list.map((v) => v.chaId)),
+    new Set(characterListState.items.map((v) => v.chaId)),
   );
 }

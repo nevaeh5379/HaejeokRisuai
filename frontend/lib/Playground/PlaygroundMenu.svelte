@@ -1,15 +1,16 @@
 <script lang="ts">
     import { ArrowLeft } from "@lucide/svelte";
     import { language } from "src/lang";
-    import { PlaygroundStore, SizeStore, selectedCharID } from "src/ts/stores.svelte";
+    import { PlaygroundStore, SizeStore } from "src/ts/stores.svelte";
     import PlaygroundEmbedding from "./PlaygroundEmbedding.svelte";
     import PlaygroundTokenizer from "./PlaygroundTokenizer.svelte";
     import PlaygroundJinja from "./PlaygroundJinja.svelte";
     import PlaygroundSyntax from "./PlaygroundSyntax.svelte";
     import { findCharacterIndexbyId } from "src/ts/util";
     import { characterFormatUpdate, createBlankChar } from "src/ts/characters";
-import type { character } from "@risuai/protocol/domain/legacy/character.ts";
-    import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+    import { refreshCharacterList, selectCharacterById } from "src/ts/storage/sql/activeCharacter.svelte";
+    import { saveCharacterSnapshot } from "src/ts/plugins/legacyStorageBridge";
     import PlaygroundImageGen from "./PlaygroundImageGen.svelte";
     import PlaygroundParser from "./PlaygroundParser.svelte";
     import ToolConversion from "./ToolConversion.svelte";
@@ -23,30 +24,34 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 
     let easterEggTouch = $state(0)
 
-    const playgroundChat = () => {
-        const charIndex = findCharacterIndexbyId('§playground')
+    const PLAYGROUND_CHA_ID = '§playground'
+
+    const playgroundChat = async () => {
         PlaygroundStore.set(2)
+        const sql = await getSqlStorage()
 
+        let charIndex = findCharacterIndexbyId(PLAYGROUND_CHA_ID)
         if (charIndex !== -1) {
-
-            const char = charactersState.list[charIndex] as character
-            char.utilityBot = true
-            char.name = 'assistant'
-            char.firstMessage = '{{none}}'
-            charactersState.list[charIndex] = char
-            characterFormatUpdate(charIndex)
-
-            selectedCharID.set(charIndex)
-            return
+            await sql.character.update(PLAYGROUND_CHA_ID, {
+                utilityBot: true,
+                name: 'assistant',
+                firstMessage: '{{none}}',
+            })
+        } else {
+            const character = createBlankChar()
+            character.chaId = PLAYGROUND_CHA_ID
+            character.utilityBot = true
+            character.name = 'assistant'
+            character.firstMessage = '{{none}}'
+            await sql.character.create('assistant', PLAYGROUND_CHA_ID)
+            await saveCharacterSnapshot(PLAYGROUND_CHA_ID, { ...character, chats: [] }, sql)
+            await refreshCharacterList()
+            charIndex = findCharacterIndexbyId(PLAYGROUND_CHA_ID)
+            if (charIndex === -1) return
         }
 
-        const character = createBlankChar()
-        character.chaId = '§playground'
-
-        charactersState.list.push(character)
-
-        playgroundChat()
-
+        await characterFormatUpdate(charIndex)
+        await selectCharacterById(PLAYGROUND_CHA_ID)
     }
 </script>
 

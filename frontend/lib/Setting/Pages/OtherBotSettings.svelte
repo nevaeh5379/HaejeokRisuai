@@ -7,9 +7,10 @@ import Check from "src/lib/UI/GUI/CheckInput.svelte";
     import { language } from "src/lang";
     import Help from "src/lib/Others/Help.svelte";
     import { selectSingleFile } from "src/ts/util";
-    import { selectedCharID } from 'src/ts/stores.svelte';
     import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-    import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+    import {
+      activeCharacterState,
+    } from "src/ts/storage/sql/activeCharacter.svelte";
     import { saveAsset, downloadFile, globalFetch } from "src/ts/globalApi.svelte";
     import { isTauri } from "src/ts/platform"
     import NumberInput from "src/lib/UI/GUI/NumberInput.svelte";
@@ -77,7 +78,8 @@ import Check from "src/lib/UI/GUI/CheckInput.svelte";
 
     async function getMaxMemoryRatio(): Promise<number> {
         const promptTemplateToken = await tokenizePreset(activePreset.promptTemplate);
-        const char = charactersState.list[$selectedCharID];
+        const char = activeCharacterState.character;
+        if (!char) return 0;
         const charToken = await getCharToken(char);
         const maxLoreToken = char.loreSettings?.tokenBudget ?? appSettings.loreBookToken;
         const maxResponse = activePreset.maxResponse;

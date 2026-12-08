@@ -2,7 +2,7 @@
     import { Cog, PinIcon } from '@lucide/svelte'
     import { loadoutModalStore, openPersonaList, openPresetList, selectedCharID, settingsOpen, SettingsMenuIndex, MobileGUI, MobileSideBar, openMobileSettingsPage } from 'src/ts/stores.svelte';
     import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+import { activeCharacterState, updateActiveChat } from "src/ts/storage/sql/activeCharacter.svelte";
     import { activePreset, presetMeta } from 'src/ts/storage/sql/presetStorage.svelte';
     import { activePersonaState } from 'src/ts/storage/sql/activePersona.svelte';
     import Button from '../UI/GUI/Button.svelte';
@@ -20,7 +20,7 @@ import type { CustomSideBarItem } from "@risuai/protocol/domain/database.ts";
 
     let bindedPersona = $derived.by(() => {
 
-        charactersState.list[$selectedCharID].chatPage
+        activeCharacterState.activeChatIndex
         return checkPersonaBinded()
     })
 
@@ -76,15 +76,9 @@ import type { CustomSideBarItem } from "@risuai/protocol/domain/database.ts";
                     "text-textcolor": bindedPersona
                 }} onclick={(e) => {
                     e.stopPropagation()
-                    const chatIndex = charactersState.list[$selectedCharID].chatPage
                     const currentPersona = activePersonaState.active
                     if(!currentPersona) return
-                    if(checkPersonaBinded()) {
-                        charactersState.list[$selectedCharID].chats[chatIndex].bindedPersona = ''
-                    }
-                    else{
-                        charactersState.list[$selectedCharID].chats[chatIndex].bindedPersona = currentPersona.id
-                    }
+                    void updateActiveChat({ bindedPersona: checkPersonaBinded() ? '' : currentPersona.id })
                 }}>
                     <PinIcon size={20} />
                 </button>

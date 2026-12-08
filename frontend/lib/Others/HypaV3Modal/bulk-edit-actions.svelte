@@ -1,7 +1,6 @@
 <script lang="ts">
   import { StarIcon } from "@lucide/svelte";
-  import { selectedCharID } from "src/ts/stores.svelte";
-  import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+  import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte";
   import type { BulkEditState, Category } from "./types";
   import { language } from "src/lang";
 
@@ -33,11 +32,7 @@
     onParseAndSelectSummaries,
   }: Props = $props();
 
-  const hypaV3Data = $derived(
-    charactersState.list[$selectedCharID].chats[
-      charactersState.list[$selectedCharID].chatPage
-    ].hypaV3Data
-  );
+  const hypaV3Data = $derived(activeCharacterState.activeChat?.hypaV3Data);
 
   function applyCategoryToSelected() {
     onApplyCategory();

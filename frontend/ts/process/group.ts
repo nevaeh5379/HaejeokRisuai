@@ -1,15 +1,19 @@
 import { findCharacterbyId } from "../util";
 import { alertConfirm, alertError, alertSelectChar } from "../alert";
 import { language } from "src/lang";
-import { get } from "svelte/store";
 
-import { selectedCharID } from "../stores.svelte";
-import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+import {
+  activeCharacterState,
+  updateActiveCharacter,
+} from "src/ts/storage/sql/activeCharacter.svelte";
+import { saveChatMessage } from "src/ts/storage/sql/messagePersistence";
+import type { groupChat } from "@risuai/protocol/domain/database.ts";
 import { orderGroupSpeakers } from "@risuai/chat-core/group.ts";
 
 export async function addGroupChar() {
-  const selectedId = get(selectedCharID);
-  const group = charactersState.list[selectedId];
+  const group = activeCharacterState.character as unknown as
+    | (groupChat & { characters: string[] })
+    | null;
   if (group && group.type === "group") {
     const res = await alertSelectChar();
     if (res) {
@@ -17,28 +21,43 @@ export async function addGroupChar() {
         alertError(language.errors.alreadyCharInGroup);
       } else {
         if (await alertConfirm(language.askLoadFirstMsg)) {
-          group.chats[group.chatPage].message.push({
-            role: "char",
+          const message = {
+            role: "char" as const,
             data: findCharacterbyId(res).firstMessage,
             saying: res,
-          });
+            time: Date.now(),
+          };
+          activeCharacterState.messages.push(message);
+          const chatId = activeCharacterState.activeChatId;
+          if (chatId) void saveChatMessage(chatId, message);
         }
 
         group.characters.push(res);
         group.characterTalks.push((1 / 6) * 4);
         group.characterActive.push(true);
+        void updateActiveCharacter({
+          characters: group.characters,
+          characterTalks: group.characterTalks,
+          characterActive: group.characterActive,
+        } as never);
       }
     }
   }
 }
 
 export function rmCharFromGroup(index: number) {
-  const selectedId = get(selectedCharID);
-  const group = charactersState.list[selectedId];
+  const group = activeCharacterState.character as unknown as
+    | (groupChat & { characters: string[] })
+    | null;
   if (group && group.type === "group") {
     group.characters.splice(index, 1);
     group.characterTalks.splice(index, 1);
     group.characterActive.splice(index, 1);
+    void updateActiveCharacter({
+      characters: group.characters,
+      characterTalks: group.characterTalks,
+      characterActive: group.characterActive,
+    } as never);
   }
 }
 

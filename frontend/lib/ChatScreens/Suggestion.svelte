@@ -7,7 +7,7 @@ import { requestChatData } from "src/ts/process/request/chatRequestOrchestrator"
 import type { Message, groupChat } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
     import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+import { activeCharacterState, updateActiveChat } from "src/ts/storage/sql/activeCharacter.svelte";
     import { selectedCharID } from "../../ts/stores.svelte";
     import { isTauri } from 'src/ts/platform';
     import { translate } from "src/ts/translator/translator";
@@ -25,7 +25,7 @@ import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
     }
 
     let { send, messageInput }: Props = $props();
-    let suggestMessages:string[] = $state(charactersState.list[$selectedCharID]?.chats[charactersState.list[$selectedCharID].chatPage]?.suggestMessages)
+    let suggestMessages:string[] = $state(activeCharacterState.activeChat?.suggestMessages ?? [])
     let suggestMessagesTranslated:string[] = $state()
     let toggleTranslate:boolean = $state(appSettings.autoTranslate)
     let progress:boolean = $state();
@@ -42,8 +42,7 @@ import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
     }
 
     const isCurrentChatGenerating = () => {
-        const currentChar = charactersState.list[$selectedCharID]
-        const currentChat = currentChar?.chats?.[currentChar.chatPage]
+        const currentChat = activeCharacterState.activeChat
         return Boolean(currentChat?.id && $activeGenerationChatIds.has(currentChat.id))
     }
 
@@ -52,8 +51,7 @@ import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
             if(progressChatPage > 0 && progressChatPage != chatPage){
                 cancelSuggestionRequest()
             }
-            let currentChar = charactersState.list[$selectedCharID];
-            suggestMessages = currentChar?.chats[currentChar.chatPage].suggestMessages
+            suggestMessages = activeCharacterState.activeChat?.suggestMessages ?? []
         }
     }
 
@@ -63,22 +61,22 @@ import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
         }
 
         const requestCharId = $selectedCharID
-        const currentChar:character|groupChat = charactersState.list[requestCharId];
+        const currentChar = activeCharacterState.character as unknown as character | groupChat | undefined
         if(!currentChar){
             return
         }
-        const requestChatPage = currentChar.chatPage
-        const currentChat = currentChar.chats[requestChatPage]
+        const requestChatPage = activeCharacterState.activeChatIndex
+        const currentChat = activeCharacterState.activeChat
         if(!currentChat){
             return
         }
         const requestTarget = {
-            characterId: currentChar.chaId,
+            characterId: activeCharacterState.id!,
             chatId: currentChat.id!,
         }
         let messages:Message[] = []
 
-        messages = [...messages, ...currentChat.message];
+        messages = [...messages, ...activeCharacterState.messages];
         let lastMessages:Message[] = messages.slice(Math.max(messages.length - 10, 0));
         if(lastMessages.length === 0)
             return
@@ -120,11 +118,11 @@ import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
             currentChar : currentChar as character,
             triggerTarget: requestTarget,
         }, 'submodel', requestController?.signal ?? null).then(rq2=>{
-            const stillCurrentRequest = suggestionRequestId === requestId && $selectedCharID === requestCharId && charactersState.list[requestCharId]?.chatPage === requestChatPage
-            const currentTargetChat = charactersState.list[requestCharId]?.chats[requestChatPage]
+            const stillCurrentRequest = suggestionRequestId === requestId && $selectedCharID === requestCharId && activeCharacterState.activeChatIndex === requestChatPage
+            const currentTargetChat = stillCurrentRequest ? activeCharacterState.activeChat : null
             if(rq2.type !== 'fail' && rq2.type !== 'streaming' && rq2.type !== 'multiline' && progress && stillCurrentRequest && currentTargetChat){
                 var suggestMessagesNew = rq2.result.split('\n').filter(msg => msg.startsWith('-')).map(msg => msg.replace('-','').trim())
-                currentTargetChat.suggestMessages = suggestMessagesNew
+                void updateActiveChat({ suggestMessages: suggestMessagesNew })
                 suggestMessages = suggestMessagesNew
             }
         }).catch(error => {
@@ -140,8 +138,7 @@ import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
     }
 
     const unsub = activeGenerationChatIds.subscribe(async (activeChatIds) => {
-        const currentChar = charactersState.list[$selectedCharID]
-        const currentChat = currentChar?.chats?.[currentChar.chatPage]
+        const currentChat = activeCharacterState.activeChat
         if(currentChat?.id && activeChatIds.has(currentChat.id)) {
             cancelSuggestionRequest()
             suggestMessages = []
@@ -169,7 +166,7 @@ import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
     $effect.pre(() => {
         $selectedCharID
         //FIXME add selectedChatPage for optimize render
-        chatPage = charactersState.list[$selectedCharID].chatPage
+        chatPage = activeCharacterState.activeChatIndex
         updateSuggestions()
     });
     $effect.pre(() => {translateSuggest(toggleTranslate, suggestMessages)});

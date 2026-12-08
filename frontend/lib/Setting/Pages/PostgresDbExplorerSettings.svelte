@@ -10,7 +10,7 @@
     import Button from 'src/lib/UI/GUI/Button.svelte'
     import { forageStorage } from 'src/ts/globalApi.svelte'
     import { NodeStorage } from 'src/ts/storage/files/nodeStorage'
-    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";import { moduleState } from 'src/ts/storage/sql/moduleStorage.svelte'
+    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";import { moduleState } from 'src/ts/storage/sql/moduleStorage.svelte'
     import { getMimeType } from 'src/ts/media'
     import DbExplorerTabNav from './DbExplorer/DbExplorerTabNav.svelte'
     import DbTableExplorerTab from './DbExplorer/tabs/DbTableExplorerTab.svelte'
@@ -53,66 +53,10 @@
         if (remoteBotStats && remoteBotStats.length > 0) {
             return remoteBotStats
         }
-        const chars = charactersState.list || []
-        return chars.map((char: any) => {
-            const isGroup = char.type === 'group'
-            const chats = Array.isArray(char.chats) ? char.chats : []
-            let totalMessages = 0
-            let userMessages = 0
-            let botMessages = 0
-            let longestSessionMessages = 0
-            let lastActiveDate: number | null = char.lastInteractionTime ?? null
-            let totalBotLen = 0
-            let totalUserLen = 0
-
-            for (const chat of chats) {
-                if (chat?.lastDate && (!lastActiveDate || chat.lastDate > lastActiveDate)) {
-                    lastActiveDate = chat.lastDate
-                }
-                const msgs = Array.isArray(chat.message) ? chat.message : []
-                const msgCount = chat.messageTotal ?? msgs.length
-                totalMessages += msgCount
-                if (msgCount > longestSessionMessages) {
-                    longestSessionMessages = msgCount
-                }
-                for (const m of msgs) {
-                    if (m?.time && (!lastActiveDate || m.time > lastActiveDate)) {
-                        lastActiveDate = m.time
-                    }
-                    const textLen = typeof m?.data === 'string' ? m.data.length : 0
-                    if (m?.role === 'user' || m?.saying === 'user') {
-                        userMessages++
-                        totalUserLen += textLen
-                    } else {
-                        botMessages++
-                        totalBotLen += textLen
-                    }
-                }
-            }
-
-            if (totalMessages > 0 && userMessages === 0 && botMessages === 0) {
-                userMessages = Math.floor(totalMessages / 2)
-                botMessages = totalMessages - userMessages
-            }
-
-            const totalSessions = chats.length
-            return {
-                id: char.chaId || char.name,
-                name: char.name || (isGroup ? 'Group' : 'Character'),
-                avatarKey: char.image,
-                image: char.image,
-                isGroup,
-                totalSessions,
-                totalMessages,
-                userMessages,
-                botMessages,
-                longestSessionMessages,
-                lastActiveDate,
-                avgBotMessageLen: botMessages > 0 ? Math.round(totalBotLen / botMessages) : 0,
-                avgUserMessageLen: userMessages > 0 ? Math.round(totalUserLen / userMessages) : 0,
-                avgMessagesPerSession: totalSessions > 0 ? Number((totalMessages / totalSessions).toFixed(1)) : 0,
-            }
-        })
+        // Character and chat documents live exclusively in SQL storage.
+        // Without the node stats backend there is no in-memory corpus to
+        // scan, so report no rows instead of hydrating every character.
+        return []
     })
 
     const overallStats = $derived.by<DbOverallStats>(() => {

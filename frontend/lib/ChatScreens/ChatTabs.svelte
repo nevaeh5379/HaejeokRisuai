@@ -14,7 +14,7 @@
     import { PlusIcon, XIcon } from '@lucide/svelte';
     import { onDestroy } from 'svelte';
     import { MobileGUI, sideBarClosing, sideBarStore, selectedCharID } from 'src/ts/stores.svelte';
-    import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+    import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte";
     import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
     import { activeGenerationChatIds } from 'src/ts/process/chat/runtimeState';
     import { isTauri, isTauriMacOS, isTauriWindows } from 'src/ts/platform';
@@ -70,10 +70,6 @@
     );
     let reserveMacOSTrafficLights = $derived(
         currentWorkspaceWindowId !== 'main' && isFirstWorkspaceGroup,
-    );
-    let selectedCharacter = $derived(charactersState.list[$selectedCharID]);
-    let selectedChat = $derived(
-        selectedCharacter?.chats?.[selectedCharacter.chatPage ?? 0],
     );
     let contextMenu = $state<{ tabId: string; x: number; y: number } | null>(null);
     let drag: {
@@ -220,8 +216,8 @@
 
     $effect(() => {
         if (chatTabsStore.focusedGroupId !== groupId) return;
-        const characterId = selectedCharacter?.chaId;
-        const chatId = selectedChat?.id;
+        const characterId = activeCharacterState.id;
+        const chatId = activeCharacterState.activeChat?.id;
         if (characterId && chatId) {
             chatTabsStore.syncActiveTarget(characterId, chatId, groupId);
         }
@@ -236,11 +232,18 @@
     });
 
     function getTabLabel(tab: ChatTab) {
-        const character = charactersState.list.find((item) => item.chaId === tab.characterId);
-        const chat = character?.chats?.find((item) => item.id === tab.chatId);
+        if (
+            tab.characterId === activeCharacterState.id &&
+            tab.chatId === activeCharacterState.activeChatId
+        ) {
+            return {
+                characterName: activeCharacterState.character?.name || tab.characterName || 'RisuAI',
+                chatName: activeCharacterState.activeChat?.name || tab.chatName || 'Chat',
+            };
+        }
         return {
-            characterName: character?.name || 'RisuAI',
-            chatName: chat?.name || 'Chat',
+            characterName: tab.characterName || 'RisuAI',
+            chatName: tab.chatName || 'Chat',
         };
     }
 

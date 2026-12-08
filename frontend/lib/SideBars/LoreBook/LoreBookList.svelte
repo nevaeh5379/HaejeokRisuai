@@ -1,9 +1,8 @@
 <script lang="ts">
 import type { loreBook } from "@risuai/protocol/domain/database.ts";
     import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+import { activeCharacterState, updateActiveCharacter, updateActiveChat } from "src/ts/storage/sql/activeCharacter.svelte";
     import LoreBookData from "./LoreBookData.svelte";
-    import { selectedCharID } from "src/ts/stores.svelte";
     import Sortable from 'sortablejs/modular/sortable.core.esm.js';
     import { onDestroy, onMount, tick } from "svelte";
     import { sleep, sortableOptions } from "src/ts/util";
@@ -25,6 +24,37 @@ import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
     let ele: HTMLDivElement = $state()
     let sorted = $state(0)
     let idgroup = 'a' + v4() //make should it starts with alphabetic character
+
+    // Resident lorebook arrays for the active character / active chat.
+    let globalLore = $derived(activeCharacterState.character?.globalLore ?? []);
+    let localLore = $derived(activeCharacterState.activeChat?.localLore ?? []);
+
+    // Two-way bound lorebook edits mutate the state mirror in place; persist
+    // them with a debounce so rapid edits coalesce into a single SQL write.
+    let lastGlobalLoreJson = JSON.stringify(globalLore);
+    $effect(() => {
+        const json = JSON.stringify(globalLore);
+        if (json === lastGlobalLoreJson) return;
+        lastGlobalLoreJson = json;
+        const timer = setTimeout(() => {
+            const current = activeCharacterState.character?.globalLore ?? [];
+            lastGlobalLoreJson = JSON.stringify(current);
+            void updateActiveCharacter({ globalLore: structuredClone(current) });
+        }, 400);
+        return () => clearTimeout(timer);
+    });
+    let lastLocalLoreJson = JSON.stringify(localLore);
+    $effect(() => {
+        const json = JSON.stringify(localLore);
+        if (json === lastLocalLoreJson) return;
+        lastLocalLoreJson = json;
+        const timer = setTimeout(() => {
+            const current = activeCharacterState.activeChat?.localLore ?? [];
+            lastLocalLoreJson = JSON.stringify(current);
+            void updateActiveChat({ localLore: structuredClone(current) });
+        }, 400);
+        return () => clearTimeout(timer);
+    });
     
     // DOM stabilization waiting function
     const waitForDOMReady = async () => {
@@ -49,7 +79,7 @@ import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
                 (!showFolder && !item.folder) || (showFolder === item.folder)
             ).length;
         } else if (submenu === 1) {
-            expectedElements = charactersState.list[$selectedCharID].chats[charactersState.list[$selectedCharID].chatPage].localLore.filter(item => 
+            expectedElements = localLore.filter(item => 
                 (!showFolder && !item.folder) || (showFolder === item.folder)
             ).length;
         } else if (globalMode) {
@@ -57,7 +87,7 @@ import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
                 (!showFolder && !item.folder) || (showFolder === item.folder)
             ).length;
         } else {
-            expectedElements = charactersState.list[$selectedCharID].globalLore.filter(item => 
+            expectedElements = globalLore.filter(item => 
                 (!showFolder && !item.folder) || (showFolder === item.folder)
             ).length;
         }
@@ -177,13 +207,13 @@ import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
                     currentArray = externalLoreBooks;
                 } else if (submenu === 1) {
                     // Use local chat lorebook
-                    currentArray = charactersState.list[$selectedCharID].chats[charactersState.list[$selectedCharID].chatPage].localLore;
+                    currentArray = localLore;
                 } else if (globalMode) {
                     // Use global lorebook
                     currentArray = appSettings.loreBook[appSettings.loreBookPage].data;
                 } else {
                     // Use character global lorebook (default)
-                    currentArray = charactersState.list[$selectedCharID].globalLore;
+                    currentArray = globalLore;
                 }
 
                 const sourceIdx = oldIndex; // Store SortableJS provided index
@@ -282,11 +312,11 @@ import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
                     // Arrays passed as props must be modified internally to reflect in parent
                     externalLoreBooks.splice(0, externalLoreBooks.length, ...newArray);
                 } else if (submenu === 1) {
-                    charactersState.list[$selectedCharID].chats[charactersState.list[$selectedCharID].chatPage].localLore = newArray;
+                    void updateActiveChat({ localLore: newArray });
                 } else if (globalMode) {
                     appSettings.loreBook[appSettings.loreBookPage].data = newArray;
                 } else {
-                    charactersState.list[$selectedCharID].globalLore = newArray;
+                    void updateActiveCharacter({ globalLore: newArray });
                 }
                 
                 // ===== Stage 5: Force UI synchronization and SortableJS reinitialization =====
@@ -412,14 +442,14 @@ import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
                 {/each}
             {/if}
         {:else if submenu === 0}
-            {@const visibleItems = charactersState.list[$selectedCharID].globalLore.filter(book => (!showFolder && !book.folder) || (showFolder === book.folder))}
+            {@const visibleItems = globalLore.filter(book => (!showFolder && !book.folder) || (showFolder === book.folder))}
             {@const lastVisibleItem = visibleItems[visibleItems.length - 1]}
-            {#if charactersState.list[$selectedCharID].globalLore.length === 0}
+            {#if globalLore.length === 0}
                 <span class="text-textcolor2">No Lorebook</span>
             {:else}
-                {#each charactersState.list[$selectedCharID].globalLore as book, i}
+                {#each globalLore as book, i}
                     {#if (!showFolder && !book.folder) || (showFolder === book.folder)}
-                        <LoreBookData idgroup={idgroup} bind:value={charactersState.list[$selectedCharID].globalLore[i]} idx={i} 
+                        <LoreBookData idgroup={idgroup} bind:value={globalLore[i]} idx={i} 
                         isOpen={openedRefs.has(book)}
                         openFolders={openFolders()}
                         isLastInContainer={book === lastVisibleItem}
@@ -431,7 +461,7 @@ import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
                                 onClose(false, book)
                             }
                             
-                            let lore  = charactersState.list[$selectedCharID].globalLore
+                            let lore = [...globalLore]
                             
                             // When deleting a folder, also delete all items that belong to that folder
                             if (book.mode === 'folder') {
@@ -451,11 +481,11 @@ import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
                                 lore.splice(i, 1)
                             }
                             
-                            charactersState.list[$selectedCharID].globalLore = lore
+                            void updateActiveCharacter({ globalLore: lore })
                         }} 
                         onOpen={(isDetail = true) => onOpen(isDetail, book)}
                         onClose={(isDetail = true) => onClose(isDetail, book)}
-                        lorePlus={lorePlus} bind:externalLoreBooks={charactersState.list[$selectedCharID].globalLore}/>
+                        lorePlus={lorePlus} bind:externalLoreBooks={globalLore}/>
                     {:else}
                         <!-- Hidden marker for filtered items (for SortableJS) -->
                         <div data-risu-idx={i} data-risu-idgroup={idgroup} style="display: none;"></div>
@@ -463,14 +493,14 @@ import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
                 {/each}
             {/if}
         {:else if submenu === 1}
-            {@const visibleItems = charactersState.list[$selectedCharID].chats[charactersState.list[$selectedCharID].chatPage].localLore.filter(book => (!showFolder && !book.folder) || (showFolder === book.folder))}
+            {@const visibleItems = localLore.filter(book => (!showFolder && !book.folder) || (showFolder === book.folder))}
             {@const lastVisibleItem = visibleItems[visibleItems.length - 1]}
-            {#if charactersState.list[$selectedCharID].chats[charactersState.list[$selectedCharID].chatPage].localLore.length === 0}
+            {#if localLore.length === 0}
                 <span class="text-textcolor2">No Lorebook</span>
             {:else}
-                {#each charactersState.list[$selectedCharID].chats[charactersState.list[$selectedCharID].chatPage].localLore as book, i}
+                {#each localLore as book, i}
                     {#if (!showFolder && !book.folder) || (showFolder === book.folder)}
-                        <LoreBookData idgroup={idgroup} bind:value={charactersState.list[$selectedCharID].chats[charactersState.list[$selectedCharID].chatPage].localLore[i]} idx={i} 
+                        <LoreBookData idgroup={idgroup} bind:value={localLore[i]} idx={i} 
                         isOpen={openedRefs.has(book)}
                         openFolders={openFolders()}
                         isLastInContainer={book === lastVisibleItem}
@@ -482,7 +512,7 @@ import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
                                 onClose(false, book)
                             }
                             
-                            let lore  = charactersState.list[$selectedCharID].chats[charactersState.list[$selectedCharID].chatPage].localLore
+                            let lore = [...localLore]
                             
                             // When deleting a folder, also delete all items that belong to that folder
                             if (book.mode === 'folder') {
@@ -502,11 +532,11 @@ import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
                                 lore.splice(i, 1)
                             }
                             
-                            charactersState.list[$selectedCharID].chats[charactersState.list[$selectedCharID].chatPage].localLore = lore
+                            void updateActiveChat({ localLore: lore })
                         }} 
                         onOpen={(isDetail = true) => onOpen(isDetail, book)}
                         onClose={(isDetail = true) => onClose(isDetail, book)}
-                        lorePlus={lorePlus} bind:externalLoreBooks={charactersState.list[$selectedCharID].chats[charactersState.list[$selectedCharID].chatPage].localLore}/>
+                        lorePlus={lorePlus} bind:externalLoreBooks={localLore}/>
                     {:else}
                         <!-- Hidden marker for filtered items (for SortableJS) -->
                         <div data-risu-idx={i} data-risu-idgroup={idgroup} style="display: none;"></div>

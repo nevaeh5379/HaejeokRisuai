@@ -7,7 +7,7 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
     
     import { ReloadGUIPointer, selectedCharID, SettingsMenuIndex, settingsOpen, MobileGUI, MobileSideBar, openMobileSettingsPage } from "src/ts/stores.svelte";
     import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-    import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+    import { activeCharacterState, updateActiveCharacter, updateActiveChat } from "src/ts/storage/sql/activeCharacter.svelte";
     import { getModuleRootItems, moduleState, type ModuleRootItem } from "src/ts/storage/sql/moduleStorage.svelte";
     import { getModelInfo } from "src/ts/model/modellist";
 
@@ -20,8 +20,8 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
     let moduleSearch = $state('')
     let modules = $derived(moduleState.list)
     let enabledModules = $derived(moduleState.enabledModules)
-    let currentCharacter = $derived(charactersState.list?.[$selectedCharID])
-    let currentChat = $derived(currentCharacter?.chats?.[currentCharacter.chatPage])
+    let currentCharacter = $derived(activeCharacterState.character)
+    let currentChat = $derived(activeCharacterState.activeChat)
     let rootItems = $derived(getModuleRootItems())
     let openFolders = $state<Set<string>>(new Set())
     let initializedFolderExpansion = false
@@ -185,29 +185,24 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
                 } onclick={async (e) => {
                     e.stopPropagation()
                     if (!currentChat) return
-                    currentChat.modules ??= []
-                    if(currentChat.modules.includes(rmodule.id)){
-                        currentChat.modules.splice(currentChat.modules.indexOf(rmodule.id), 1)
-                    }
-                    else{
-                        currentChat.modules.push(rmodule.id)
-                    }
-                    currentChat.modules = currentChat.modules
+                    const modules = currentChat.modules ?? []
+                    void updateActiveChat({
+                        modules: modules.includes(rmodule.id)
+                            ? modules.filter((id) => id !== rmodule.id)
+                            : [...modules, rmodule.id],
+                    })
                     $ReloadGUIPointer += 1
                 }}
                 oncontextmenu={(e) => {
                     e.preventDefault()
                     e.stopPropagation()
                     if (!currentCharacter) return
-                    if(!currentCharacter.modules){
-                        currentCharacter.modules = []
-                    }
-                    if(currentCharacter.modules.includes(rmodule.id)){
-                        currentCharacter.modules.splice(currentCharacter.modules.indexOf(rmodule.id), 1)
-                    }
-                    else{
-                        currentCharacter.modules.push(rmodule.id)
-                    }
+                    const modules = currentCharacter.modules ?? []
+                    void updateActiveCharacter({
+                        modules: modules.includes(rmodule.id)
+                            ? modules.filter((id) => id !== rmodule.id)
+                            : [...modules, rmodule.id],
+                    })
                     $ReloadGUIPointer += 1
                 }}>
                     <CircleCheckIcon size={18}/>

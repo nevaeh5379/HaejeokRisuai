@@ -2,9 +2,10 @@
     import { alertConfirm, alertError } from "../../ts/alert";
     import { language } from "../../lang";
     
-    import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+    import { activeCharacterState, refreshActiveCharacter } from "src/ts/storage/sql/activeCharacter.svelte";
+    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { persistNewChatMessages } from 'src/ts/storage/sql/messagePersistence';
-    import { ReloadGUIPointer, selectedCharID } from "../../ts/stores.svelte";
+    import { ReloadGUIPointer } from "../../ts/stores.svelte";
     import { DownloadIcon, SquarePenIcon, HardDriveUploadIcon, PlusIcon, TrashIcon, XIcon } from "@lucide/svelte";
     import { importChat } from "../../ts/characters";
     import { findCharacterbyId } from "../../ts/util";
@@ -15,6 +16,34 @@
     let editMode = $state(false)
     /** @type {{close?: any}} */
     let { close = () => {} } = $props();
+
+    // Chat name edits bind to the resident summaries; persist changed names
+    // with a debounce so typing coalesces into one SQL write per chat.
+    let lastNamesJson = ""
+    $effect(() => {
+        const chats = activeCharacterState.chats
+        const json = JSON.stringify(chats.map((c) => [c.id, c.name]))
+        if (json === lastNamesJson) return
+        const prevJson = lastNamesJson
+        lastNamesJson = json
+        if (!prevJson) return
+        const timer = setTimeout(async () => {
+            try {
+                const sql = await getSqlStorage()
+                const entries = JSON.parse(json)
+                const prev = JSON.parse(prevJson)
+                for (const [id, name] of entries) {
+                    const oldEntry = prev.find((p) => p[0] === id)
+                    if (oldEntry && oldEntry[1] === name) continue
+                    if (id === activeCharacterState.activeChatId && activeCharacterState.activeChat) {
+                        activeCharacterState.activeChat.name = name
+                    }
+                    await sql.chat.update(id, { name })
+                }
+            } catch {}
+        }, 500)
+        return () => clearTimeout(timer)
+    })
 </script>
 
 <div class="fixed top-0 left-0 w-full h-full z-40 bg-black/50 flex justify-center items-center">
@@ -27,15 +56,15 @@
                 </button>
             </div>
         </div>
-        {#each charactersState.list[$selectedCharID].chats as chat, i}
+        {#each activeCharacterState.chats as chat, i}
             <button onclick={() => {
                 if(!editMode){
                     changeChatTo(i)
                     close()
                 }
-            }} class="flex items-center text-textcolor border-t-1 border-solid border-0 border-darkborderc p-2 cursor-pointer" class:bg-selected={i === charactersState.list[$selectedCharID].chatPage}>
+            }} class="flex items-center text-textcolor border-t-1 border-solid border-0 border-darkborderc p-2 cursor-pointer" class:bg-selected={i === activeCharacterState.activeChatIndex}>
                 {#if editMode}
-                    <TextInput bind:value={charactersState.list[$selectedCharID].chats[i].name} padding={false}/>
+                    <TextInput bind:value={activeCharacterState.chats[i].name} padding={false}/>
                 {:else}
                     <span>{chat.name}</span>
                 {/if}
@@ -52,16 +81,18 @@
                     </div>
                     <div class="text-textcolor2 hover:text-green-500 cursor-pointer" role="button" tabindex="0" onclick={async (e) => {
                         e.stopPropagation()
-                        if(charactersState.list[$selectedCharID].chats.length === 1){
+                        if(activeCharacterState.chats.length === 1){
                             alertError(language.errors.onlyOneChat)
                             return
                         }
                         const d = await alertConfirm(`${language.removeConfirm}${chat.name}`)
                         if(d){
                             changeChatTo(0)
-                            let chats = charactersState.list[$selectedCharID].chats
-                            chats.splice(i, 1)
-                            charactersState.list[$selectedCharID].chats = chats
+                            try {
+                                const sql = await getSqlStorage()
+                                await sql.chat.delete(chat.id)
+                            } catch {}
+                            await refreshActiveCharacter()
                         }
                     }} onkeydown={() => {
                         
@@ -73,30 +104,32 @@
         {/each}
         <div class="flex mt-2 items-center">
             <button class="text-textcolor2 hover:text-green-500 cursor-pointer mr-1" onclick={async () => {
-                const cha = charactersState.list[$selectedCharID]
-                const len = cha.chats.length
-                const newChat = {
-                    id: v4(),
-                    message: [],
-                    note: '',
-                    name: `New Chat ${len + 1}`,
-                    localLore: [],
-                    fmIndex: -1,
-                }
-                if(cha.type === 'group'){
-                    cha.characters.forEach((c) => {
-                        newChat.message.push({
+                const cha = activeCharacterState.character
+                if (!cha) return
+                const len = activeCharacterState.chats.length
+                const chaId = cha.chaId ?? activeCharacterState.id
+                if (!chaId) return
+                const sql = await getSqlStorage()
+                const newChatId = await sql.chat.create(chaId, `New Chat ${len + 1}`, 0)
+
+                const initialMessages = []
+                if (cha.type === 'group') {
+                    const members = cha.characters ?? []
+                    for (const c of members) {
+                        const member = findCharacterbyId(c)
+                        if (!member) continue
+                        initialMessages.push({
                             chatId: v4(),
                             saying: c,
                             role: 'char',
-                            data: findCharacterbyId(c).firstMessage
+                            data: member.firstMessage,
                         })
-                    })
+                    }
                 }
-                cha.chats.unshift(newChat)
-                if (newChat.id) {
-                    await persistNewChatMessages(cha.chaId, newChat.id, newChat.message)
+                if (initialMessages.length > 0) {
+                    await persistNewChatMessages(chaId, newChatId, initialMessages)
                 }
+                await refreshActiveCharacter()
                 changeChatTo(0)
                 close()
             }}>

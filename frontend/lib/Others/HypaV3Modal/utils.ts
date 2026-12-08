@@ -1,9 +1,7 @@
-import { get } from "svelte/store";
 import { processScriptFull, risuChatParser } from "src/ts/process/scripts";
 import type { Message } from "@risuai/protocol/domain/database.ts";
 import { alertConfirm } from "src/ts/alert";
-import { selectedCharID } from "src/ts/stores.svelte";
-import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte";
 import { language } from "src/lang";
 
 export async function alertConfirmTwice(
@@ -84,9 +82,9 @@ export function handleDualAction(
 }
 
 export function getFirstMessage(): string | null {
-  const char = charactersState.list[get(selectedCharID)];
-  const chat =
-    char.chats[charactersState.list[get(selectedCharID)].chatPage];
+  const char = activeCharacterState.character;
+  const chat = activeCharacterState.activeChat;
+  if (!char || !chat) return null;
 
   return chat.fmIndex === -1
     ? char.firstMessage
@@ -99,10 +97,10 @@ export async function processRegexScript(
   msg: Message,
   msgIndex: number = -1,
 ): Promise<Message> {
-  const char = charactersState.list[get(selectedCharID)];
+  const char = activeCharacterState.character;
   const newData: string = (
     await processScriptFull(
-      char,
+      char!,
       risuChatParser(msg.data, { chara: char, role: msg.role }),
       "editprocess",
       msgIndex,

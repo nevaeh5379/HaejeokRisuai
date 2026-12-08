@@ -1,4 +1,14 @@
-import { charactersState, getCurrentChat, setCurrentChat } from "src/ts/storage/sql/characterStorage.svelte";
+import {
+  activeCharacterState,
+  clearActiveCharacter,
+  refreshActiveChat,
+  selectCharacterById,
+} from "src/ts/storage/sql/activeCharacter.svelte";
+import {
+  createCharacterFromLegacy,
+  loadCharacterSnapshot,
+  saveChatSnapshot,
+} from "../plugins/legacyStorageBridge";
 import { v4 } from "uuid";
 import {
   alertError,
@@ -8,11 +18,11 @@ import {
   alertWait,
 } from "../alert";
 import { get } from "svelte/store";
-import type { ChatState as Chat } from "@risuai/protocol/domain/database.ts";
+import type { Chat as LegacyChat } from "@risuai/protocol/domain/legacy/chat.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import { saveImage } from "../storage/files/assetPersistence";
 import { selectedCharID } from "../stores.svelte";
-import { findCharacterIndexbyId, sleep } from "../util";
+import { sleep } from "../util";
 import type { DataConnection, Peer } from "peerjs";
 import { readImage } from "../globalApi.svelte";
 import { doingChat } from "../process/chat/runtimeState";
@@ -47,11 +57,11 @@ interface ReciveAsset {
 interface RequestSync {
   type: "request-chat-sync";
   id: string;
-  data: Chat;
+  data: LegacyChat;
 }
 interface ReciveSync {
   type: "receive-chat";
-  data: Chat;
+  data: LegacyChat;
 }
 interface RequestChatSafe {
   type: "request-chat-safe";
@@ -79,6 +89,17 @@ type ReciveData =
 let conn: DataConnection;
 let peer: Peer;
 const connections: DataConnection[] = [];
+
+/**
+ * Builds the legacy chat payload (fields plus hydrated messages) for the
+ * active chat, used for P2P multiuser sync.
+ */
+function buildActiveChatPayload(): LegacyChat {
+  return {
+    ...(activeCharacterState.activeChat ?? {}),
+    message: activeCharacterState.messages,
+  } as LegacyChat;
+}
 export let connectionOpen = false;
 const requestChatSafeQueue = new Map<
   string,
@@ -105,13 +126,17 @@ export async function createMultiuserRoom() {
     console.log("new connection", conn);
 
     async function requestChar(excludeAssets: string[] | null = null) {
-      const selectedCharId = get(selectedCharID);
-      const char = safeStructuredClone(
-        charactersState.list[selectedCharId],
-      );
-      if (char.type === "group") return;
+      const chaId = activeCharacterState.id;
+      if (!chaId) return;
+      const full = await loadCharacterSnapshot(chaId);
+      if (!full || full.type === "group") return;
 
-      char.chats = [char.chats[char.chatPage]];
+      const activeChatId = activeCharacterState.activeChatId;
+      const chatIndex =
+        full.chats?.findIndex((item) => item.id === activeChatId) ?? -1;
+      if (chatIndex < 0) return;
+      const char: character = { ...full, chats: [full.chats[chatIndex]] };
+
       conn.send({
         type: "receive-char",
         data: char,
@@ -146,38 +171,49 @@ export async function createMultiuserRoom() {
       }
     }
 
-    conn.on("data", function (data: ReciveData) {
-      if (data.type === "request-char") requestChar();
+    conn.on("data", async function (data: ReciveData) {
+      if (data.type === "request-char") void requestChar();
 
       if (data.type === "receive-char") {
-        const selectedCharId = get(selectedCharID);
-        const char = charactersState.list[selectedCharId];
         const recivedChar = data.data;
-        if (char.type === "group") return;
-
-        char.chats[char.chatPage] = recivedChar.chats[0];
+        if (activeCharacterState.character?.type === "group") return;
+        const incoming = recivedChar.chats?.[0];
+        const chaId = activeCharacterState.id;
+        const chatId = activeCharacterState.activeChatId;
+        if (!incoming || !chaId || !chatId) return;
+        try {
+          await saveChatSnapshot(chaId, chatId, { ...incoming, id: chatId });
+          await refreshActiveChat(chatId);
+        } catch (error) {
+          console.warn("[Multiuser] Failed to apply received chat", error);
+        }
       }
       if (data.type === "request-chat-sync") {
-        const selectedCharId = get(selectedCharID);
-        const char = charactersState.list[selectedCharId];
-        char.chats[char.chatPage] = data.data;
-        charactersState.list[selectedCharId] = char;
-        latestSyncChat = data.data;
+        const incoming = data.data;
+        latestSyncChat = incoming;
+        const chaId = activeCharacterState.id;
+        const chatId = activeCharacterState.activeChatId;
+        if (incoming && chaId && chatId) {
+          try {
+            await saveChatSnapshot(chaId, chatId, { ...incoming, id: chatId });
+            await refreshActiveChat(chatId);
+          } catch (error) {
+            console.warn("[Multiuser] Failed to apply chat sync", error);
+          }
+        }
 
         for (const connection of connections) {
           if (connection.connectionId === conn.connectionId) continue;
 
           const rs: ReciveSync = {
             type: "receive-chat",
-            data: data.data,
+            data: incoming,
           };
           connection.send(rs);
         }
       }
       if (data.type === "request-chat") {
-        const selectedCharId = get(selectedCharID);
-        const char = charactersState.list[selectedCharId];
-        const chat = char.chats[char.chatPage];
+        const chat = buildActiveChatPayload();
         const rs: ReciveSync = {
           type: "receive-chat",
           data: chat,
@@ -265,7 +301,7 @@ export async function createMultiuserRoom() {
 
 let waitingMultiuserId = "";
 let waitingMultiuserSafe = false;
-let latestSyncChat: Chat | null = null;
+let latestSyncChat: LegacyChat | null = null;
 
 export async function joinMultiuserRoom() {
   //join a room with webrtc
@@ -290,20 +326,22 @@ export async function joinMultiuserRoom() {
       });
     });
 
-    conn.on("data", function (data: ReciveData) {
+    conn.on("data", async function (data: ReciveData) {
       switch (data.type) {
         case "receive-char": {
-          //create temp character
+          // Persist the host's snapshot as a local preview character and
+          // activate it so the active-character pipeline can open it.
           const cha = data.data;
-          cha.chaId = "§temp";
           cha.chatPage = 0;
-          const ind = findCharacterIndexbyId("§temp");
-          const selectedcharIndex = get(selectedCharID);
-          if (ind === -1) charactersState.list.push(cha);
-          else charactersState.list[ind] = cha;
-
-          const tempInd = findCharacterIndexbyId("§temp");
-          if (selectedcharIndex !== tempInd) selectedCharID.set(tempInd);
+          try {
+            const chaId = await createCharacterFromLegacy(cha);
+            await selectCharacterById(chaId);
+          } catch (error) {
+            console.warn(
+              "[Multiuser] Failed to import host character",
+              error,
+            );
+          }
 
           break;
         }
@@ -312,11 +350,24 @@ export async function joinMultiuserRoom() {
           break;
         }
         case "receive-chat": {
-          const selectedCharId = get(selectedCharID);
-          const char = charactersState.list[selectedCharId];
-          char.chats[char.chatPage] = data.data;
-          charactersState.list[selectedCharId] = char;
-          latestSyncChat = data.data;
+          const incoming = data.data;
+          latestSyncChat = incoming;
+          const chaId = activeCharacterState.id;
+          const chatId = activeCharacterState.activeChatId;
+          if (chaId && chatId && incoming) {
+            try {
+              await saveChatSnapshot(chaId, chatId, {
+                ...incoming,
+                id: chatId,
+              });
+              await refreshActiveChat(chatId);
+            } catch (error) {
+              console.warn(
+                "[Multiuser] Failed to apply received chat",
+                error,
+              );
+            }
+          }
           break;
         }
         case "request-chat-safe": {
@@ -341,6 +392,7 @@ export async function joinMultiuserRoom() {
       alertError("Connection closed");
       connectionOpen = false;
       ConnectionOpenStore.set(false);
+      clearActiveCharacter();
       selectedCharID.set(-1);
     });
 
@@ -361,9 +413,10 @@ export async function joinMultiuserRoom() {
 
 export async function peerSync() {
   if (!connectionOpen) return;
+  if (!activeCharacterState.id || !activeCharacterState.activeChatId) return;
 
   await sleep(1);
-  const chat = getCurrentChat();
+  const chat = buildActiveChatPayload();
   latestSyncChat = chat;
   if (!conn)
   // host user
@@ -415,8 +468,19 @@ export async function peerSafeCheck() {
   }
 }
 
-export function peerRevertChat() {
+export async function peerRevertChat() {
   if (!connectionOpen || !latestSyncChat) return;
 
-  setCurrentChat(latestSyncChat);
+  const chaId = activeCharacterState.id;
+  const chatId = activeCharacterState.activeChatId;
+  if (!chaId || !chatId) return;
+  try {
+    await saveChatSnapshot(chaId, chatId, {
+      ...latestSyncChat,
+      id: chatId,
+    });
+    await refreshActiveChat(chatId);
+  } catch (error) {
+    console.warn("[Multiuser] Failed to revert chat", error);
+  }
 }

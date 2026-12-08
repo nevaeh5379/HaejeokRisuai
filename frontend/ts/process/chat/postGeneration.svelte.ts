@@ -1,6 +1,6 @@
 import { get } from "svelte/store";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
-import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte";
 import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { CharEmotion } from "../../stores.svelte";
 import { tokenizeNum } from "../../tokenizer";
@@ -191,12 +191,8 @@ async function processModelEmotion(
   );
 }
 
-function buildImageGenerationTranscript(
-  selectedChar: number,
-  selectedChat: number,
-) {
-  const messages =
-    charactersState.list[selectedChar].chats[selectedChat].message;
+function buildImageGenerationTranscript() {
+  const messages = activeCharacterState.messages;
   let transcript = "";
   for (let i = messages.length - 1; i >= 0; i--) {
     if (messages[i].role === "char") {
@@ -276,10 +272,10 @@ async function processImageGeneration(options: PostGenerationEffectsOptions) {
 
   await stableDiff(
     options.currentChar,
-    buildImageGenerationTranscript(options.selectedChar, options.selectedChat),
+    buildImageGenerationTranscript(),
     {
-      characterId: charactersState.list[options.selectedChar].chaId,
-      chatId: charactersState.list[options.selectedChar].chats[options.selectedChat].id!,
+      characterId: activeCharacterState.id!,
+      chatId: activeCharacterState.activeChatId!,
     },
   );
 }

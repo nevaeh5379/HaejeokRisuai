@@ -7,9 +7,9 @@
     import { tick, untrack } from 'svelte';
     import { get } from 'svelte/store';
     import Chat from "./Chat.svelte";
-import type { ChatState as ChatSession, Message } from "@risuai/protocol/domain/database.ts";
+import type { Message } from "@risuai/protocol/domain/database.ts";
     import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import { charactersState, ensureChatMessagesLoaded, loadOlderChatMessages } from "src/ts/storage/sql/characterStorage.svelte";
+import { activeCharacterState, loadOlderActiveMessages, updateActiveCharacter, updateActiveChat } from "src/ts/storage/sql/activeCharacter.svelte";
     import { activePreset, presetMeta, refreshPresetsFromStorage } from 'src/ts/storage/sql/presetStorage.svelte';
     import { saveChatMessage } from 'src/ts/storage/sql/messagePersistence';
     import { activePersonaState, getCachedPersonaById } from 'src/ts/storage/sql/activePersona.svelte';
@@ -51,11 +51,11 @@ import { charactersState, ensureChatMessagesLoaded, loadOlderChatMessages } from
     } from 'src/ts/firstMessageSelection';
 
     async function openOnboarding() {
-        const selectedChar = charactersState.list[selectedCharacterIndex]
-        const selectedChat = selectedChar?.chats?.[selectedChatIndex]
-        if (!selectedChar?.chaId || !selectedChat?.id) return
-        const target = { characterId: selectedChar.chaId, chatId: selectedChat.id }
-        await preLoadChat(selectedCharacterIndex, selectedChatIndex)
+        const chaId = activeCharacterState.id
+        const chatId = activeCharacterState.activeChatId
+        if (!chaId || !chatId) return
+        const target = { characterId: chaId, chatId }
+        await preLoadChat()
         onboardingModalStore.target = target
         onboardingModalStore.open = true
     }
@@ -92,6 +92,7 @@ import { charactersState, ensureChatMessagesLoaded, loadOlderChatMessages } from
     let loadPages = $state(getInitialChatLoadPages(appSettings))
     let loadPagesCharacterId = -1
     let loadPagesChatPage = -1
+    let loadPagesChatId: string | null = null
     let autoMode = $state(false)
     let doingChatInputTranslate = false
     let toggleStickers:boolean = $state(false)
@@ -167,22 +168,11 @@ import { charactersState, ensureChatMessagesLoaded, loadOlderChatMessages } from
     }: Props = $props();
     let paneGroupId = $derived(groupId ?? chatTabsStore.focusedGroupId)
     let paneTab = $derived(chatTabsStore.activeTabForGroup(paneGroupId))
-    let selectedCharacterIndex = $derived.by(() => {
-        if(paneTab?.characterId){
-            return charactersState.list.findIndex((character) => character.chaId === paneTab.characterId)
-        }
-        return get(selectedCharID)
-    })
-    let currentCharacter = $derived(charactersState.list[selectedCharacterIndex])
-    let selectedChatIndex = $derived.by(() => {
-        if(!currentCharacter) return -1
-        if(paneTab?.chatId){
-            return currentCharacter.chats?.findIndex((chat) => chat.id === paneTab.chatId) ?? -1
-        }
-        return currentCharacter.chatPage ?? 0
-    })
-    let currentChatSession = $derived(currentCharacter?.chats[selectedChatIndex])
-    let currentChat = $derived(currentChatSession?.message ?? [])
+    let selectedCharacterIndex = $derived(get(selectedCharID))
+    let currentCharacter = $derived(activeCharacterState.character)
+    let selectedChatIndex = $derived(activeCharacterState.activeChatIndex)
+    let currentChatSession = $derived(activeCharacterState.activeChat)
+    let currentChat = $derived(activeCharacterState.messages)
     let currentChatGenerating = $derived(
         Boolean(currentChatSession?.id && $activeGenerationChatIds.has(currentChatSession.id))
     )
@@ -277,23 +267,22 @@ import { charactersState, ensureChatMessagesLoaded, loadOlderChatMessages } from
         const characterId = selectedCharacterIndex
         const chatPage = selectedChatIndex
         if(characterId !== loadPagesCharacterId || chatPage !== loadPagesChatPage){
-            if(readingFromBeginning && loadPagesCharacterId >= 0 && loadPagesChatPage >= 0){
-                const previousChat = charactersState.list[loadPagesCharacterId]?.chats?.[loadPagesChatPage]
-                if(previousChat?.id) compactChatMessages(previousChat.id)
+            if(readingFromBeginning && loadPagesChatId){
+                compactChatMessages(loadPagesChatId)
             }
             loadPagesCharacterId = characterId
             loadPagesChatPage = chatPage
+            loadPagesChatId = activeCharacterState.activeChatId
             loadPages = getInitialChatLoadPages(appSettings)
             readingFromBeginning = false
         }
     })
 
     async function scrollToBottom() {
-        const chat = currentCharacter?.chats?.[selectedChatIndex]
         const shouldCompactHistory = readingFromBeginning
         readingFromBeginning = false
-        if(shouldCompactHistory && chat?.id){
-            compactChatMessages(chat.id)
+        if(shouldCompactHistory && activeCharacterState.activeChatId){
+            compactChatMessages(activeCharacterState.activeChatId)
         }
         await tick()
         chatsInstance?.scrollToLatestMessage();
@@ -301,8 +290,8 @@ import { charactersState, ensureChatMessagesLoaded, loadOlderChatMessages } from
 
     async function scrollToBeginning() {
         if(isScrollingToMessage) return
-        const chat = currentCharacter?.chats?.[selectedChatIndex]
-        if(!chat) return
+        const chatId = activeCharacterState.activeChatId
+        if(!chatId) return
 
         isScrollingToMessage = true
         openMenu = false
@@ -310,10 +299,10 @@ import { charactersState, ensureChatMessagesLoaded, loadOlderChatMessages } from
         loadPages = getInitialChatLoadPages(appSettings)
         showNewMessageButton = false
         try {
-            const needsFullHistory = chat.id && ((chat.messageOffset ?? 0) > 0 || chat.messagesFullyLoaded === false)
+            const needsFullHistory = activeCharacterState.messageOffset > 0 || activeCharacterState.messagesFullyLoaded === false
             if(needsFullHistory){
-                await ensureChatMessagesLoaded(chat.id!, { full: true })
-                if((chat.messageOffset ?? 0) > 0 || chat.messagesFullyLoaded === false){
+                await preLoadChat({ full: true })
+                if(activeCharacterState.messageOffset > 0 || activeCharacterState.messagesFullyLoaded === false){
                     readingFromBeginning = false
                     await tick()
                     alertError(language.chatHistoryLoadFailed)
@@ -352,16 +341,15 @@ import { charactersState, ensureChatMessagesLoaded, loadOlderChatMessages } from
 
     async function loadOlderMessages() {
         if (loadingOlderMessages) return
-        const chat = currentCharacter?.chats?.[selectedChatIndex]
-        if (!chat?.id || !chat.messageOffset) return
+        const chatId = activeCharacterState.activeChatId
+        if (!chatId || !activeCharacterState.messageOffset) return
 
         loadingOlderMessages = true
         try {
-            const added = await loadOlderChatMessages(
-                chat.id,
+            const added = await loadOlderActiveMessages(
                 Math.max(getAdditionalChatLoadPages(appSettings), 24),
             )
-            if (added > 0) loadPages += getAdditionalChatLoadPages(appSettings)
+            if (added) loadPages += getAdditionalChatLoadPages(appSettings)
         } finally {
             loadingOlderMessages = false
         }
@@ -450,7 +438,6 @@ import { charactersState, ensureChatMessagesLoaded, loadOlderChatMessages } from
     }
 
     async function sendMain(continueResponse:boolean) {
-        let selectedChar = selectedCharacterIndex
         if(currentChatGenerating){
             return
         }
@@ -459,18 +446,18 @@ import { charactersState, ensureChatMessagesLoaded, loadOlderChatMessages } from
             await tick()
             chatsInstance?.scrollToLatestMessage()
         }
-        const currentChatPage = selectedChatIndex
-        await preLoadChat(selectedChar, currentChatPage, { full: true })
-        const activeChat = charactersState.list[selectedChar].chats[currentChatPage]
+        await preLoadChat({ full: true })
+        const activeChat = activeCharacterState.activeChat
+        if(!activeChat?.id) return
         const activePersonaName = activePersonaState.active?.name ?? 'User'
-        let cha = activeChat.message
+        let messages = activeCharacterState.messages
         let appendedUserMessage: Message | undefined
 
         if(messageInput.startsWith('/')){
             const { processMultiCommand } = await import('src/ts/process/command')
             const commandProcessed = await processMultiCommand(messageInput, {
-                characterIndex: selectedChar,
-                chatIndex: currentChatPage,
+                characterIndex: selectedCharacterIndex,
+                chatIndex: selectedChatIndex,
             })
             if(commandProcessed !== false){
                 messageInput = ''
@@ -489,56 +476,57 @@ import { charactersState, ensureChatMessagesLoaded, loadOlderChatMessages } from
         void triggerAndroidHaptic('confirm')
 
         if(messageInput === ''){
-            if(charactersState.list[selectedChar].type !== 'group'){
-                if(cha.length === 0 || cha[cha.length - 1].role !== 'user'){
+            if((activeCharacterState.character as { type?: string } | null)?.type !== 'group'){
+                if(messages.length === 0 || messages[messages.length - 1].role !== 'user'){
                     if(appSettings.useSayNothing){
                         appendedUserMessage = {
                             role: 'user',
                             data: '*says nothing*',
-                            name: $ConnectionOpenStore ? activePersonaName : null
+                            name: $ConnectionOpenStore ? activePersonaName : undefined
                         }
-                        cha.push(appendedUserMessage)
+                        messages.push(appendedUserMessage)
                     }
                 }
             }
         }
         else{
-            const char = charactersState.list[selectedChar]
-            if(char.type === 'character'){
+            const char = activeCharacterState.character
+            if(char?.type === 'character'){
                 const executionTarget = {
                     characterId: char.chaId,
-                    chatId: char.chats[currentChatPage].id!,
+                    chatId: activeCharacterState.activeChatId!,
                 }
                 const { runTrigger } = await import('src/ts/process/triggers')
-                let triggerResult = await runTrigger(char,'input', {
-                    chat: char.chats[currentChatPage],
+                const triggerResult = await runTrigger(char,'input', {
+                    chat: { ...activeChat, message: messages },
                     target: executionTarget
                 })
                 if(triggerResult){
-                    cha = triggerResult.chat.message
+                    messages = triggerResult.chat.message
+                    activeCharacterState.messages = messages
+                    void updateActiveChat(triggerResult.chat)
                 }
 
                 appendedUserMessage = {
                     role: 'user',
                     data: await processScript(char,messageInput,'editinput', {}, executionTarget),
                     time: Date.now(),
-                    name: $ConnectionOpenStore ? activePersonaName : null
+                    name: $ConnectionOpenStore ? activePersonaName : undefined
                 }
-                cha.push(appendedUserMessage)
+                messages.push(appendedUserMessage)
             }
             else{
                 appendedUserMessage = {
                     role: 'user',
                     data: messageInput,
                     time: Date.now(),
-                    name: $ConnectionOpenStore ? activePersonaName : null
+                    name: $ConnectionOpenStore ? activePersonaName : undefined
                 }
-                cha.push(appendedUserMessage)
+                messages.push(appendedUserMessage)
             }
         }
         messageInput = ''
         messageInputTranslate = ''
-        charactersState.list[selectedChar].chats[currentChatPage].message = cha
         if(activeChat.id && appendedUserMessage){
             // Persist before generation because request setup, cancellation, or
             // provider errors can return before the normal completion commit.
@@ -546,61 +534,59 @@ import { charactersState, ensureChatMessagesLoaded, loadOlderChatMessages } from
         }
         await sleep(10)
         updateInputSizeAll()
-        await sendChatMain(continueResponse, selectedChar, currentChatPage)
+        await sendChatMain(continueResponse)
 
     }
 
-    async function persistBranchSwitch(activeChat: ChatSession, branchId: string) {
-        if(!activeChat.id) return false
+    async function persistBranchSwitch(chatId: string, branchId: string, msgs: Message[]) {
         const storage = await getSqlBranchStorage()
-        await storage.branch.activate(activeChat.id, branchId)
-        const loaded = await storage.chat.load(activeChat.id, {
-            messageLimit: Math.max(12, activeChat.message.length),
+        await storage.branch.activate(chatId, branchId)
+        const loaded = await storage.chat.load(chatId, {
+            messageLimit: Math.max(12, msgs.length),
         })
         if(!loaded) return false
-        activeChat.message.splice(0, activeChat.message.length, ...loaded.message)
-        activeChat.activeBranchId = branchId
-        activeChat.messageOffset = loaded.messageOffset
-        activeChat.messageTotal = loaded.messageTotal
-        activeChat.messagesFullyLoaded = loaded.messagesFullyLoaded
-        activeChat.messagesLoaded = true
+        msgs.splice(0, msgs.length, ...loaded.message)
+        void updateActiveChat({ activeBranchId: branchId })
+        activeCharacterState.messageOffset = loaded.messageOffset
+        activeCharacterState.messageTotal = loaded.messageTotal
+        activeCharacterState.messagesFullyLoaded = loaded.messagesFullyLoaded
         return true
     }
 
     async function createRerollBranch(
-        activeChat: ChatSession,
+        chatId: string,
         branchMessageIndex: number,
         parentBranchId: string,
+        msgs: Message[],
     ) {
-        activeChat.id ??= v4()
         const storage = await getSqlBranchStorage()
-        const forkMessage = activeChat.message[branchMessageIndex]
+        const forkMessage = msgs[branchMessageIndex]
         if(!forkMessage?.chatId) throw new Error('Cannot reroll a message without a persistent message id')
         const branch = await storage.branch.create({
             id: v4(),
-            chatId: activeChat.id,
+            chatId,
             parentBranchId,
             forkMessageId: forkMessage.chatId,
             reason: 'reroll',
             createdAt: Date.now(),
         })
-        activeChat.activeBranchId = branch.id
-        activeChat.message.splice(branchMessageIndex + 1)
-        const absoluteLength = (activeChat.messageOffset ?? 0) + activeChat.message.length
-        activeChat.messageTotal = absoluteLength
-        activeChat.messagesFullyLoaded = (activeChat.messageOffset ?? 0) === 0
+        void updateActiveChat({ activeBranchId: branch.id })
+        msgs.splice(branchMessageIndex + 1)
+        activeCharacterState.messageTotal = activeCharacterState.messageOffset + msgs.length
+        activeCharacterState.messagesFullyLoaded = activeCharacterState.messageOffset === 0
         return branch
     }
 
     async function resolveRerollAlternatives(
-        activeChat: ChatSession,
+        chatId: string | undefined,
         branchMessageIndex: number,
+        msgs: Message[],
     ) {
-        if(!activeChat.id) return null
+        if(!chatId) return null
         const storage = await getSqlBranchStorage()
-        const branches = await storage.branch.list(activeChat.id)
-        const forkMessageId = activeChat.message[branchMessageIndex]?.chatId
-        const activeId = activeChat.activeBranchId
+        const branches = await storage.branch.list(chatId)
+        const forkMessageId = msgs[branchMessageIndex]?.chatId
+        const activeId = activeCharacterState.activeChat?.activeBranchId
             ?? branches.find((branch) => branch.reason === 'root')?.id
         const active = branches.find((branch) => branch.id === activeId)
         if(!activeId || !active) return null
@@ -626,23 +612,20 @@ import { charactersState, ensureChatMessagesLoaded, loadOlderChatMessages } from
     }
 
     async function reroll(targetMessageIndex?: number) {
-        const selectedChar = selectedCharacterIndex
-        const currentChatPage = selectedChatIndex
         if(currentChatGenerating) return
 
-        const activeChat = charactersState.list[selectedChar]?.chats?.[currentChatPage]
-        if(!activeChat || activeChat.message.length === 0) return
-        activeChat.id ??= v4()
+        const activeChat = activeCharacterState.activeChat
+        if(!activeChat || activeCharacterState.messages.length === 0) return
 
-        const msgs = activeChat.message
+        const msgs = activeCharacterState.messages
         const target = resolveRerollTarget(msgs, targetMessageIndex)
         if(!target) return
         const { branchMessageIndex, responseMessageIndex } = target
 
-        const alternatives = await resolveRerollAlternatives(activeChat, branchMessageIndex)
+        const alternatives = await resolveRerollAlternatives(activeChat.id, branchMessageIndex, msgs)
         if(!alternatives) return
         if(alternatives.currentIndex < alternatives.branchIds.length - 1){
-            await persistBranchSwitch(activeChat, alternatives.branchIds[alternatives.currentIndex + 1])
+            await persistBranchSwitch(activeChat.id, alternatives.branchIds[alternatives.currentIndex + 1], msgs)
             return
         }
 
@@ -654,71 +637,67 @@ import { charactersState, ensureChatMessagesLoaded, loadOlderChatMessages } from
             const { Prereroll } = await import('src/ts/process/prereroll')
             const preroll = Prereroll(genId)
             if(preroll && sourceResponse){
-                await createRerollBranch(activeChat, branchMessageIndex, alternatives.parentBranchId)
+                await createRerollBranch(activeChat.id, branchMessageIndex, alternatives.parentBranchId, msgs)
                 const rerolledMessage = {
                     ...sourceResponse,
                     data: preroll,
                     chatId: v4(),
                 }
-                activeChat.message.push(rerolledMessage)
+                msgs.push(rerolledMessage)
+                activeCharacterState.messageTotal = activeCharacterState.messageOffset + msgs.length
                 await saveChatMessage(activeChat.id, rerolledMessage)
                 return
             }
         }
 
         openMenu = false
-        await createRerollBranch(activeChat, branchMessageIndex, alternatives.parentBranchId)
-        await sendChatMain(false, selectedChar, currentChatPage)
+        await createRerollBranch(activeChat.id, branchMessageIndex, alternatives.parentBranchId, msgs)
+        await sendChatMain(false)
     }
 
     async function unReroll(targetMessageIndex?: number) {
-        const selectedChar = selectedCharacterIndex
-        const currentChatPage = selectedChatIndex
         if(currentChatGenerating) return
 
-        const activeChat = charactersState.list[selectedChar]?.chats?.[currentChatPage]
+        const activeChat = activeCharacterState.activeChat
         if(!activeChat) return
-        const target = resolveRerollTarget(activeChat.message, targetMessageIndex)
+        const msgs = activeCharacterState.messages
+        const target = resolveRerollTarget(msgs, targetMessageIndex)
         if(!target) return
 
-        const alternatives = await resolveRerollAlternatives(activeChat, target.branchMessageIndex)
+        const alternatives = await resolveRerollAlternatives(activeChat.id, target.branchMessageIndex, msgs)
         if(!alternatives || alternatives.currentIndex <= 0) return
-        await persistBranchSwitch(activeChat, alternatives.branchIds[alternatives.currentIndex - 1])
+        await persistBranchSwitch(activeChat.id, alternatives.branchIds[alternatives.currentIndex - 1], msgs)
     }
 
     const abortControllers = new Map<string, AbortController>()
 
     async function sendChatMain(
         continued:boolean = false,
-        targetCharacterIndex:number = selectedCharacterIndex,
-        targetChatIndex:number = selectedChatIndex,
     ) {
-        const targetCharacter = charactersState.list[targetCharacterIndex]
-        const targetChat = targetCharacter?.chats?.[targetChatIndex]
-        if(!targetCharacter?.chaId || !targetChat?.id) return true
-        targetChat.preventMessageCompaction = true
+        const chaId = activeCharacterState.id
+        const chatId = activeCharacterState.activeChatId
+        if(!chaId || !chatId) return true
         messageInput = ''
         const controller = new AbortController()
-        abortControllers.set(targetChat.id, controller)
+        abortControllers.set(chatId, controller)
         let completed = false
         try {
             const { sendChat } = await import('../../ts/process/index.svelte')
             completed = await sendChat(-1, {
                 signal:controller.signal,
                 continue:continued,
-                targetCharacterId:targetCharacter.chaId,
-                targetChatId:targetChat.id,
+                targetCharacterId:chaId,
+                targetChatId:chatId,
             })
         } catch (error) {
             console.error(error)
             alertError(error)
         } finally {
-            if(abortControllers.get(targetChat.id) === controller){
-                abortControllers.delete(targetChat.id)
+            if(abortControllers.get(chatId) === controller){
+                abortControllers.delete(chatId)
             }
-            targetChat.preventMessageCompaction = false
         }
-        compactChatMessages(targetChat.id)
+        compactChatMessages(chatId)
         return !completed || controller.signal.aborted
     }
 
@@ -750,7 +729,7 @@ import { charactersState, ensureChatMessagesLoaded, loadOlderChatMessages } from
     }
 
     let { userIconPortrait, currentUsername, userIcon } = $derived.by(() => {
-        const bindedPersona = charactersState.list?.[selectedCharacterIndex]?.chats?.[selectedChatIndex]?.bindedPersona
+        const bindedPersona = activeCharacterState.activeChat?.bindedPersona
         const persona = bindedPersona
             ? getCachedPersonaById(bindedPersona) ?? activePersonaState.active
             : activePersonaState.active
@@ -1035,10 +1014,9 @@ import { charactersState, ensureChatMessagesLoaded, loadOlderChatMessages } from
                 ? Math.abs(chatTarget.scrollTop) < 100
                 : scrolledFromTop < 100
             if(reachedPaginationEdge){
-                const chat = charactersState.list[selectedCharacterIndex].chats[selectedChatIndex]
-                if(chat.message.length > loadPages){
+                if(currentChat.length > loadPages){
                     const anchorIndex = readingFromBeginning
-                        ? Math.min(chat.message.length - 1, Math.max(0, loadPages - 1))
+                        ? Math.min(currentChat.length - 1, Math.max(0, loadPages - 1))
                         : -1
                     const anchorElement = anchorIndex >= 0
                         ? chatTarget.querySelector(`[data-chat-index="${anchorIndex}"]`) as HTMLElement | null
@@ -1052,7 +1030,7 @@ import { charactersState, ensureChatMessagesLoaded, loadOlderChatMessages } from
                         const newAnchorTop = anchorElement.getBoundingClientRect().top
                         chatTarget.scrollTop += newAnchorTop - anchorTop
                     }
-                } else if (!readingFromBeginning && (chat.messageOffset ?? 0) > 0) {
+                } else if (!readingFromBeginning && activeCharacterState.messageOffset > 0) {
                     await loadOlderMessages()
                 }
             }
@@ -1082,7 +1060,7 @@ import { charactersState, ensureChatMessagesLoaded, loadOlderChatMessages } from
                     ></div>
                 {/if}
                 <div class="flex items-stretch w-full rs-chat-input-row">
-                    {#if appSettings.useChatSticker && currentCharacter.type !== 'group'}
+                    {#if appSettings.useChatSticker && (currentCharacter as { type?: string }).type !== 'group'}
                         <div onclick={()=>{toggleStickers = !toggleStickers}}
                              class={"ml-4 bg-textcolor2 flex justify-center items-center  w-12 h-12 rounded-md hover:bg-blue-500 transition-colors rs-chat-sticker-btn "+(toggleStickers ? 'text-green-500':'text-textcolor')}>
                             <Laugh/>
@@ -1189,7 +1167,7 @@ import { charactersState, ensureChatMessagesLoaded, loadOlderChatMessages } from
                             <Send />
                         </button>
                     {/if}
-                    {#if charactersState.list[selectedCharacterIndex]?.chaId !== '§playground'}
+                    {#if activeCharacterState.id !== '§playground'}
                         <button
                                 onclick={(e) => {
                                 openMenu = !openMenu
@@ -1202,9 +1180,9 @@ import { charactersState, ensureChatMessagesLoaded, loadOlderChatMessages } from
                         </button>
                     {:else}
                         <div onclick={(e) => {
-                            const currentChat = charactersState.list[selectedCharacterIndex]?.chats?.[selectedChatIndex]
-                            if (currentChat?.id) {
-                                void saveChatMessage(currentChat.id, {
+                            const chatId = activeCharacterState.activeChatId
+                            if (chatId) {
+                                void saveChatMessage(chatId, {
                                     role: 'char',
                                     data: '',
                                     chatId: v4()
@@ -1236,7 +1214,7 @@ import { charactersState, ensureChatMessagesLoaded, loadOlderChatMessages } from
                     </div>
                 {/await}
             {/if}
-            {#if appSettings.useAutoTranslateInput && charactersState.list[selectedCharacterIndex]?.chaId !== '§playground'}
+            {#if appSettings.useAutoTranslateInput && activeCharacterState.id !== '§playground'}
                 <div class="flex items-center mt-2 mb-2">
                     <label for='messageInputTranslate' class="text-textcolor ml-4">
                         <LanguagesIcon />
@@ -1348,8 +1326,8 @@ import { charactersState, ensureChatMessagesLoaded, loadOlderChatMessages } from
                 </div>
             {/if}
 
-            {#if charactersState.list[selectedCharacterIndex].chats[selectedChatIndex].message?.[0]?.data?.startsWith(coldStorageHeader) || charactersState.list[selectedCharacterIndex].chats[selectedChatIndex].messagesLoaded === false || charactersState.list[selectedCharacterIndex].chats[selectedChatIndex].detailsLoaded === false }
-                {#await preLoadChat(selectedCharacterIndex, selectedChatIndex)}
+            {#if currentChat[0]?.data?.startsWith(coldStorageHeader) || activeCharacterState.messagesFullyLoaded === false || activeCharacterState.loading }
+                {#await preLoadChat()}
                     <div class="w-full flex justify-center text-textcolor2 italic mb-12">
                         {language.loadingChatData}
                     </div>
@@ -1376,7 +1354,6 @@ import { charactersState, ensureChatMessagesLoaded, loadOlderChatMessages } from
                 renderFromBeginning={readingFromBeginning}
                 onReroll={reroll}
                 unReroll={unReroll}
-                currentCharacter={currentCharacter}
                 currentUsername={currentUsername}
                 userIcon={userIcon}
                 userIconPortrait={userIconPortrait}
@@ -1385,61 +1362,54 @@ import { charactersState, ensureChatMessagesLoaded, loadOlderChatMessages } from
                 targetChatIndex={selectedChatIndex}
             />
 
-            {#if (readingFromBeginning || charactersState.list[selectedCharacterIndex].chats[selectedChatIndex].message.length <= loadPages) &&
-                (charactersState.list[selectedCharacterIndex].chats[selectedChatIndex].messageOffset ?? 0) === 0}
-                {#if charactersState.list[selectedCharacterIndex].type !== 'group' }
+            {#if (readingFromBeginning || currentChat.length <= loadPages) &&
+                activeCharacterState.messageOffset === 0}
+                {#if (currentCharacter as { type?: string } | undefined)?.type !== 'group' }
                     <Chat
-                        character={createSimpleCharacter(charactersState.list[selectedCharacterIndex])}
-                        name={charactersState.list[selectedCharacterIndex].name}
+                        character={createSimpleCharacter(currentCharacter)}
+                        name={currentCharacter?.name ?? ""}
                         message={getSelectedFirstMessage(
-                            charactersState.list[selectedCharacterIndex].firstMessage,
-                            charactersState.list[selectedCharacterIndex].alternateGreetings,
-                            charactersState.list[selectedCharacterIndex].chats[selectedChatIndex].fmIndex,
+                            currentCharacter?.firstMessage ?? "",
+                            currentCharacter?.alternateGreetings ?? [],
+                            currentChatSession?.fmIndex,
                         )}
                         role='char'
-                        img={getCharImage(charactersState.list[selectedCharacterIndex].image, 'css', lowSpecMode ? { thumbnail: true } : undefined)}
+                        img={getCharImage(currentCharacter?.image, 'css', lowSpecMode ? { thumbnail: true } : undefined)}
                         idx={-1}
-                        altGreeting={charactersState.list[selectedCharacterIndex].alternateGreetings.length > 0}
-                        largePortrait={charactersState.list[selectedCharacterIndex].largePortrait}
+                        altGreeting={(currentCharacter?.alternateGreetings?.length ?? 0) > 0}
+                        largePortrait={currentCharacter?.largePortrait}
                         firstMessage={true}
                         onReroll={() => {
-                            const cha = charactersState.list[selectedCharacterIndex]
-                            const chat = charactersState.list[selectedCharacterIndex].chats[selectedChatIndex]
-                            if(cha.type !== 'group'){
-                                chat.fmIndex = getNextFirstMessageIndex(chat.fmIndex, cha.alternateGreetings.length)
+                            const cha = currentCharacter
+                            const chat = currentChatSession
+                            if(cha && chat && (cha as { type?: string }).type !== 'group'){
+                                void updateActiveChat({ fmIndex: getNextFirstMessageIndex(chat.fmIndex, cha.alternateGreetings.length) })
                             }
-                            charactersState.list[selectedCharacterIndex].chats[selectedChatIndex] = chat
                         }}
                         unReroll={() => {
-                            const cha = charactersState.list[selectedCharacterIndex]
-                            const chat = charactersState.list[selectedCharacterIndex].chats[selectedChatIndex]
-                            if(cha.type !== 'group'){
-                                chat.fmIndex = getPreviousFirstMessageIndex(chat.fmIndex, cha.alternateGreetings.length)
+                            const cha = currentCharacter
+                            const chat = currentChatSession
+                            if(cha && chat && (cha as { type?: string }).type !== 'group'){
+                                void updateActiveChat({ fmIndex: getPreviousFirstMessageIndex(chat.fmIndex, cha.alternateGreetings.length) })
                             }
-                            charactersState.list[selectedCharacterIndex].chats[selectedChatIndex] = chat
                         }}
                         isLastMemory={false}
                         currentPage={normalizeFirstMessageIndex(
-                            charactersState.list[selectedCharacterIndex].chats[selectedChatIndex].fmIndex,
-                            charactersState.list[selectedCharacterIndex].alternateGreetings.length,
+                            currentChatSession?.fmIndex,
+                            currentCharacter?.alternateGreetings?.length ?? 0,
                         ) + 2}
-                        totalPages={charactersState.list[selectedCharacterIndex].alternateGreetings.length + 1}
-                        targetCharacterIndex={selectedCharacterIndex}
-                        targetChatIndex={selectedChatIndex}
-
+                        totalPages={(currentCharacter?.alternateGreetings?.length ?? 0) + 1}
                     />
-                    {#if (aiLawApplies() && charactersState.list[selectedCharacterIndex].chats[selectedChatIndex].message.length === 0)}
+                    {#if (aiLawApplies() && currentChat.length === 0)}
                         <div class="ml-auto mr-auto mt-4 text-textcolor2 italic max-w-2/3 wrap-break-word text-center">
                             {language.aiGenerationWarning}
                         </div>
                     {/if}
-                    {#if !charactersState.list[selectedCharacterIndex].removedQuotes && charactersState.list[selectedCharacterIndex].creatorNotes.length >= 2}
-                        <CreatorQuote quote={charactersState.list[selectedCharacterIndex].creatorNotes} onRemove={() => {
-                            const cha = charactersState.list[selectedCharacterIndex]
-                            if(cha.type !== 'group'){
-                                cha.removedQuotes = true
+                    {#if !currentCharacter?.removedQuotes && (currentCharacter?.creatorNotes?.length ?? 0) >= 2}
+                        <CreatorQuote quote={currentCharacter?.creatorNotes ?? ""} onRemove={() => {
+                            if(currentCharacter && (currentCharacter as { type?: string }).type !== 'group'){
+                                void updateActiveCharacter({ removedQuotes: true })
                             }
-                            charactersState.list[selectedCharacterIndex] = cha
                         }} />
                     {/if}
                 {/if}
@@ -1467,7 +1437,7 @@ import { charactersState, ensureChatMessagesLoaded, loadOlderChatMessages } from
                         <span class="ml-2">{language.goToLatest}</span>
                     </div>
 
-                    {#if charactersState.list[selectedCharacterIndex].type === 'group'}
+                    {#if (currentCharacter as { type?: string } | undefined)?.type === 'group'}
                         <div class="flex items-center cursor-pointer hover:text-green-500 transition-colors" onclick={runAutoMode}>
                             <DicesIcon />
                             <span class="ml-2">{language.autoMode}</span>
@@ -1476,7 +1446,7 @@ import { charactersState, ensureChatMessagesLoaded, loadOlderChatMessages } from
 
 
                     <!-- svelte-ignore block_empty -->
-                    {#if charactersState.list[selectedCharacterIndex].ttsMode === 'webspeech' || charactersState.list[selectedCharacterIndex].ttsMode === 'elevenlab'}
+                    {#if currentCharacter?.ttsMode === 'webspeech' || currentCharacter?.ttsMode === 'elevenlab'}
                         <div class="flex items-center cursor-pointer hover:text-green-500 transition-colors" onclick={() => {
                             void import('src/ts/process/tts').then(({ stopTTS }) => stopTTS())
                         }}>
@@ -1486,9 +1456,9 @@ import { charactersState, ensureChatMessagesLoaded, loadOlderChatMessages } from
                     {/if}
 
                     <div class="flex items-center cursor-pointer hover:text-green-500 transition-colors"
-                        class:text-textcolor2={(charactersState.list[selectedCharacterIndex].chats[selectedChatIndex].message.length < 2) || (charactersState.list[selectedCharacterIndex].chats[selectedChatIndex].message[charactersState.list[selectedCharacterIndex].chats[selectedChatIndex].message.length - 1].role !== 'char')}
+                        class:text-textcolor2={(currentChat.length < 2) || (currentChat[currentChat.length - 1]?.role !== 'char')}
                         onclick={() => {
-                            if((charactersState.list[selectedCharacterIndex].chats[selectedChatIndex].message.length < 2) || (charactersState.list[selectedCharacterIndex].chats[selectedChatIndex].message[charactersState.list[selectedCharacterIndex].chats[selectedChatIndex].message.length - 1].role !== 'char')){
+                            if((currentChat.length < 2) || (currentChat[currentChat.length - 1]?.role !== 'char')){
                                 return
                             }
                             sendContinue();
@@ -1533,10 +1503,14 @@ import { charactersState, ensureChatMessagesLoaded, loadOlderChatMessages } from
                         {#if (appSettings.supaModelType !== 'none' && appSettings.hypav2) || appSettings.hypaV3}
                             <div class="flex items-center cursor-pointer hover:text-green-500 transition-colors" onclick={() => {
                                 if (appSettings.hypav2) {
-                                    charactersState.list[selectedCharacterIndex].chats[selectedChatIndex].hypaV2Data ??= {
-                                        lastMainChunkID: 0,
-                                        mainChunks: [],
-                                        chunks: [],
+                                    if (!currentChatSession?.hypaV2Data) {
+                                        void updateActiveChat({
+                                            hypaV2Data: {
+                                                lastMainChunkID: 0,
+                                                mainChunks: [],
+                                                chunks: [],
+                                            },
+                                        })
                                     }
                                     showHypaV2Alert();
                                 } else if (appSettings.hypaV3) {
@@ -1617,7 +1591,9 @@ import { charactersState, ensureChatMessagesLoaded, loadOlderChatMessages } from
 
 
                     <div class="flex items-center cursor-pointer hover:text-green-500 transition-colors" onclick={() => {
-                        charactersState.list[selectedCharacterIndex].chats[selectedChatIndex].modules ??= []
+                        if (!currentChatSession?.modules) {
+                            void updateActiveChat({ modules: [] })
+                        }
                         openModuleList = true
                         openMenu = false
                     }}>

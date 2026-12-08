@@ -11,7 +11,17 @@ import { installStartupData } from "../storage/database/databaseLifecycle";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 import { NodeSqlStorage } from "../storage/sql/postgres/nodeSqlStorage";
 import { getNodeServerProxyAuth } from "../storage/files/nodeStorage";
-import { charactersState, ensureCharacterDetailsLoaded, flushPendingCharacterWrites, getCurrentCharacter, getCurrentChat, hasPendingCharacterWrites, refreshChatFromStorage, refreshRemoteCharactersFromStorage } from "src/ts/storage/sql/characterStorage.svelte";
+import {
+  activeCharacterState,
+  characterListState,
+  clearActiveCharacter,
+  flushPendingCharacterWrites,
+  hasPendingCharacterWrites,
+  refreshActiveChat,
+  refreshActiveCharacter,
+  refreshCharacterList,
+  selectCharacterById,
+} from "src/ts/storage/sql/activeCharacter.svelte";
 import {
   appSettings,
   applyRemotePluginCustomStorageClear,
@@ -84,12 +94,18 @@ const PRESET_ROOT_KEYS = new Set<string>(PRESET_STORE_SETTING_KEYS);
 PRESET_ROOT_KEYS.add("activeBotPresetId");
 const EXCLUDED_SETTINGS_KEYS = new Set<string>(SETTINGS_STORE_EXCLUDED_KEYS);
 
-function pruneInvalidChatTabs(): void {
+async function pruneInvalidChatTabs(): Promise<void> {
   const validTargets = new Set<string>();
-  for (const character of charactersState.list) {
-    if (!character.chaId) continue;
-    for (const chat of character.chats ?? []) {
-      if (chat?.id) validTargets.add(`${character.chaId}\0${chat.id}`);
+  const sql = await getSqlStorage();
+  for (const item of characterListState.items) {
+    if (!item.chaId) continue;
+    try {
+      const chats = await sql.chat.list(item.chaId, { offset: 0, limit: 1000 });
+      for (const chat of chats) {
+        if (chat.id) validTargets.add(`${item.chaId}\0${chat.id}`);
+      }
+    } catch {
+      // Character may have been deleted concurrently; skip its chats.
     }
   }
   chatTabsStore.pruneInvalidTargets((characterId, chatId) =>
@@ -98,7 +114,7 @@ function pruneInvalidChatTabs(): void {
 }
 
 async function applyFullResync(storage: NodeSqlStorage): Promise<void> {
-  const selectedCharacterId = getCurrentCharacter()?.chaId;
+  const selectedCharacterId = activeCharacterState.id;
   const startup = await loadInitialData(storage);
   if (!startup.initialized) {
     throw new Error("Cannot resync from an empty remote database");
@@ -109,7 +125,7 @@ async function applyFullResync(storage: NodeSqlStorage): Promise<void> {
   );
 
   await installStartupData(startup, storage);
-  pruneInvalidChatTabs();
+  await pruneInvalidChatTabs();
   await initPresetDomain(storage);
   await changeLanguage(appSettings.language);
   await initRuntimeSettings(storage);
@@ -121,13 +137,15 @@ async function applyFullResync(storage: NodeSqlStorage): Promise<void> {
 
   const { selectedCharID } = await import("../stores.svelte");
   const selectedIndex = selectedCharacterId
-    ? charactersState.list.findIndex(
+    ? characterListState.items.findIndex(
         (character) => character.chaId === selectedCharacterId,
       )
     : -1;
-  selectedCharID.set(selectedIndex);
   if (selectedIndex >= 0 && selectedCharacterId) {
-    await ensureCharacterDetailsLoaded(selectedCharacterId);
+    await selectCharacterById(selectedCharacterId);
+  } else {
+    selectedCharID.set(-1);
+    clearActiveCharacter();
   }
 }
 
@@ -289,11 +307,18 @@ async function applyDatabaseChange(
   const characterIndexChanged =
     change.charactersChanged ?? characterIds.length > 0;
   if (characterIndexChanged) {
-    await refreshRemoteCharactersFromStorage(characterIds);
+    await refreshCharacterList();
+    if (
+      activeCharacterState.id &&
+      (characterIds.length === 0 ||
+        characterIds.includes(activeCharacterState.id))
+    ) {
+      await refreshActiveCharacter(activeCharacterState.id);
+    }
     // Remote deletions can remove characters/chats that local chat tabs are
     // still referencing; prune those tabs so activating one can never
     // deadlock the chat screen on its loading gate.
-    pruneInvalidChatTabs();
+    await pruneInvalidChatTabs();
   }
 
   await flushPendingCharacterWrites();
@@ -308,7 +333,11 @@ async function applyDatabaseChange(
     await Promise.all(
       refreshableChatIds
         .slice(offset, offset + 2)
-        .map((chatId) => refreshChatFromStorage(chatId)),
+        .map((chatId) =>
+          chatId === activeCharacterState.activeChatId
+            ? refreshActiveChat(chatId)
+            : Promise.resolve(null),
+        ),
     );
   }
 }
@@ -365,7 +394,7 @@ function applyGenerationState(event: RealtimeGenerationState): void {
     event.state === "failed" &&
     event.error &&
     !appSettings.inlayErrorResponse &&
-    getCurrentChat()?.id === event.chatId
+    activeCharacterState.activeChatId === event.chatId
   ) {
     alertError(event.error);
   }

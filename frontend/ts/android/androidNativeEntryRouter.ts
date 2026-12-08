@@ -2,7 +2,7 @@ import { get } from "svelte/store";
 import type { AndroidNativeEntry } from "./androidNativeIntegration";
 import { queueAndroidComposerPrefill } from "./androidNativeEntryState";
 import { loadedStore, MobileSideBar, settingsOpen } from "../stores.svelte";
-import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+import { characterListState } from "src/ts/storage/sql/activeCharacter.svelte";
 import { changeChar } from "../characters";
 import { findChatTarget } from "../chatTabs.svelte";
 
@@ -18,16 +18,16 @@ async function waitForAppData(): Promise<void> {
   });
 }
 
-function resolveTarget(entry: AndroidNativeEntry): {
+async function resolveTarget(entry: AndroidNativeEntry): Promise<{
   characterId?: string;
   chatId?: string;
-} {
+}> {
   if (entry.characterId) {
     return { characterId: entry.characterId, chatId: entry.chatId };
   }
 
   if (!entry.chatId) return {};
-  const target = findChatTarget(entry.chatId);
+  const target = await findChatTarget(entry.chatId);
   return target
     ? { characterId: target.characterId, chatId: target.chatId }
     : { chatId: entry.chatId };
@@ -37,7 +37,7 @@ async function openTarget(
   chatId?: string,
 ): Promise<boolean> {
   if (!characterId) return false;
-  const characterIndex = charactersState.list.findIndex(
+  const characterIndex = characterListState.items.findIndex(
     (character) => character.chaId === characterId,
   );
   if (characterIndex < 0) return false;
@@ -66,7 +66,7 @@ export async function routeAndroidNativeEntry(
   entry: AndroidNativeEntry,
 ): Promise<void> {
   await waitForAppData();
-  const target = resolveTarget(entry);
+  const target = await resolveTarget(entry);
 
   if (entry.type === "open-chat") {
     await openTarget(target.characterId, target.chatId);

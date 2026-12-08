@@ -1680,3 +1680,25 @@ BEGIN
     PERFORM set_config('risu.revision_id', coalesce(v_previous, ''), TRUE);
     RETURN QUERY SELECT v_id, v_storage;
 END $$;
+
+CREATE OR REPLACE FUNCTION system.character_apply_create(p_name JSONB, p_id JSONB)
+RETURNS TABLE(id TEXT, storage_revision BIGINT) LANGUAGE plpgsql AS $$
+DECLARE v_id TEXT; v_storage BIGINT;
+    v_previous TEXT := current_setting('risu.revision_id', TRUE);
+BEGIN
+    v_id := CASE
+        WHEN p_id IS NOT NULL AND jsonb_typeof(p_id) = 'string' AND p_id #>> '{}' <> ''
+        THEN p_id #>> '{}'
+        ELSE pg_catalog.gen_random_uuid()::TEXT
+    END;
+    v_storage := system.character_begin_revision('character:create');
+    INSERT INTO character.characters (id, position, kind, name)
+    SELECT v_id, coalesce(max(c.position), -1) + 1, 'character',
+        CASE WHEN jsonb_typeof(p_name) = 'string' THEN p_name #>> '{}' ELSE '' END
+    FROM character.characters AS c;
+    IF jsonb_typeof(p_name) <> 'string' THEN
+        INSERT INTO character.attributes (character_id, key, value) VALUES (v_id, 'name', p_name);
+    END IF;
+    PERFORM set_config('risu.revision_id', coalesce(v_previous, ''), TRUE);
+    RETURN QUERY SELECT v_id, v_storage;
+END $$;

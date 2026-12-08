@@ -1,9 +1,12 @@
-import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+import {
+  activeCharacterState,
+  characterListState,
+} from "src/ts/storage/sql/activeCharacter.svelte";
+import { loadCharacterSnapshot } from "../plugins/legacyStorageBridge";
 import { get } from "svelte/store";
 import { selectedCharID } from "src/ts/stores.svelte";
 import type { groupChat, Message } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
-import { preLoadChat } from "src/ts/process/coldstorage.svelte";
 import { ParseMarkdown } from "src/ts/parser/parser.svelte";
 import { getFileSrc } from "src/ts/globalApi.svelte";
 import { findCharacterbyId, getUserName, getUserIcon } from "src/ts/util";
@@ -87,14 +90,20 @@ export async function collectLogData(
   const cancelled = options.isCancelled;
 
   const selId = options.characterIndex ?? get(selectedCharID);
-  const char = charactersState.list[selId];
-  if (!char) throw new Error("No character selected");
+  const item = characterListState.items[selId];
+  if (!item) throw new Error("No character selected");
 
-  const chatPage = options.chatIndex ?? char.chatPage ?? 0;
-  // Ensure every message is hydrated before exporting
-  await preLoadChat(selId, chatPage, { full: true });
+  // Hydrate a detached snapshot; exporting must never switch the active
+  // selection. The snapshot carries every chat with full messages.
+  const char = await loadCharacterSnapshot(item.chaId);
+  if (!char) throw new Error("No character selected");
   if (cancelled?.value) throw new Error("cancelled");
 
+  const chatPage =
+    options.chatIndex ??
+    (item.chaId === activeCharacterState.id
+      ? activeCharacterState.activeChatIndex
+      : 0);
   const chat = char.chats?.[chatPage];
   if (!chat) throw new Error("No chat available");
 

@@ -1,6 +1,16 @@
-import { charactersState, getCurrentCharacter, getCurrentChat, setCurrentChat } from "src/ts/storage/sql/characterStorage.svelte";
-import { get } from "svelte/store";
-import { selectedCharID } from "../stores.svelte";
+import {
+  activeCharacterState,
+  characterListState,
+  getSelectedCharacterId,
+  selectCharacterById,
+  selectChatByIndex,
+  updateActiveChat,
+} from "src/ts/storage/sql/activeCharacter.svelte";
+import {
+  deleteChatMessages,
+  saveChatMessage,
+} from "../storage/sql/messagePersistence";
+import type { ChatState as Chat } from "@risuai/protocol/domain/database.ts";
 import { alertInput, alertMd, alertNormal, alertSelect } from "../alert";
 import { sayTTS } from "./tts";
 import { risuChatParser } from "../parser/parser.svelte";
@@ -45,11 +55,21 @@ async function processCommand(
   pipe: string,
   target?: CommandTargetCoordinates,
 ): Promise<false | string> {
-  const characterIndex = target?.characterIndex ?? get(selectedCharID);
-  const currentChar = charactersState.list[characterIndex];
+  if (
+    target &&
+    target.characterIndex !== getSelectedCharacterId() &&
+    characterListState.items[target.characterIndex]
+  ) {
+    await selectCharacterById(
+      characterListState.items[target.characterIndex].chaId,
+    );
+  }
+  const currentChar = activeCharacterState.character;
   if (!currentChar) return false;
-  const chatIndex = target?.chatIndex ?? currentChar.chatPage;
-  const currentChat = currentChar.chats[chatIndex];
+  if (target && target.chatIndex !== activeCharacterState.activeChatIndex) {
+    await selectChatByIndex(target.chatIndex);
+  }
+  const currentChat = activeCharacterState.activeChat;
   if (!currentChat) return false;
   const chatTarget =
     currentChar?.chaId && currentChat?.id
@@ -75,7 +95,11 @@ async function processCommand(
   switch (commandName) {
     case "btw": {
       const { openBtwPanel } = await import("./btwSession.svelte");
-      await openBtwPanel(characterIndex, chatIndex, arg);
+      await openBtwPanel(
+        getSelectedCharacterId(),
+        activeCharacterState.activeChatIndex,
+        arg,
+      );
       return pipe;
     }
     //STScript compatibility commands
@@ -120,7 +144,7 @@ async function processCommand(
       return pipe;
     }
     case "send": {
-      currentChat.message.push({
+      await saveChatMessage(currentChat.id, {
         role: "user",
         data: arg,
       });
@@ -128,7 +152,7 @@ async function processCommand(
     }
     case "sendas": {
       //name not implemented
-      currentChat.message.push({
+      await saveChatMessage(currentChat.id, {
         role: "char",
         data: arg,
       });
@@ -137,33 +161,54 @@ async function processCommand(
     case "comment": {
       //works differently, but its close enough
       const addition = `<Comment>\n${arg}\n</Comment>`;
-      currentChat.message[currentChat.message.length - 1].data += addition;
+      const messages = activeCharacterState.messages;
+      const last = messages[messages.length - 1];
+      if (last) {
+        last.data += addition;
+        await saveChatMessage(currentChat.id, last);
+      }
       return pipe;
     }
     case "cut": {
+      const messages = activeCharacterState.messages;
       if (arg.includes("-")) {
         const [start, end] = arg.split("-");
-        currentChat.message = currentChat.message.slice(
-          parseInt(start),
-          parseInt(end),
+        const kept = messages.slice(parseInt(start), parseInt(end));
+        const keptIds = new Set(
+          kept.map((m) => m.chatId).filter((id): id is string => Boolean(id)),
+        );
+        await deleteChatMessages(
+          currentChat.id,
+          messages
+            .map((m) => m.chatId)
+            .filter(
+              (id): id is string => id !== undefined && keptIds.has(id),
+            ),
         );
       } else if (!isNaN(parseInt(arg))) {
         const index = parseInt(arg);
-        currentChat.message = currentChat.message.splice(index, 1);
+        const target = messages[index];
+        if (target?.chatId) {
+          await deleteChatMessages(currentChat.id, [target.chatId]);
+        }
       } else {
         //For risu, doesn'ts work for STScript
         const id = arg;
-        currentChat.message = currentChat.message.filter(
-          (e) => e.chatId !== id,
-        );
+        await deleteChatMessages(currentChat.id, [id]);
       }
       return pipe;
     }
     case "del": {
       const size = parseInt(arg);
       if (!isNaN(size)) {
-        currentChat.message = currentChat.message.slice(
-          currentChat.message.length - size,
+        const messages = activeCharacterState.messages;
+        const keepFrom = Math.max(0, messages.length - size);
+        await deleteChatMessages(
+          currentChat.id,
+          messages
+            .slice(0, keepFrom)
+            .map((m) => m.chatId)
+            .filter((id): id is string => Boolean(id)),
         );
       }
 
@@ -184,9 +229,16 @@ async function processCommand(
         splited.shift();
       }
       for (const e of splited) {
-        if (clearMode) currentChat.message = [];
+        if (clearMode) {
+          await deleteChatMessages(
+            currentChat.id,
+            activeCharacterState.messages
+              .map((m) => m.chatId)
+              .filter((id): id is string => Boolean(id)),
+          );
+        }
 
-        currentChat.message.push({
+        await saveChatMessage(currentChat.id, {
           role: "user",
           data: e,
         });
@@ -196,36 +248,31 @@ async function processCommand(
     }
     case "setvar": {
       console.log(namedArg, arg);
-      const selectedChar = get(selectedCharID);
-      const char = charactersState.list[selectedChar];
-      const chat = char.chats[char.chatPage];
+      const chat = activeCharacterState.activeChat;
+      if (!chat) return "";
       chat.scriptstate = chat.scriptstate ?? {};
       chat.scriptstate["$" + namedArg["key"]] = arg;
       console.log(chat.scriptstate);
 
-      char.chats[char.chatPage] = chat;
-      charactersState.list[selectedChar] = char;
+      void updateActiveChat({ scriptstate: chat.scriptstate });
       return "";
     }
     case "addvar": {
-      const selectedChar = get(selectedCharID);
-      const char = charactersState.list[selectedChar];
-      const chat = char.chats[char.chatPage];
+      const chat = activeCharacterState.activeChat;
+      if (!chat) return "";
       chat.scriptstate = chat.scriptstate ?? {};
       chat.scriptstate["$" + namedArg["key"]] = (
         Number(chat.scriptstate["$" + namedArg["key"]]) + Number(arg)
       ).toString();
 
-      char.chats[char.chatPage] = chat;
-      charactersState.list[selectedChar] = char;
+      void updateActiveChat({ scriptstate: chat.scriptstate });
       return "";
     }
     case "getvar": {
-      const selectedChar = get(selectedCharID);
-      const char = charactersState.list[selectedChar];
-      const chat = char.chats[char.chatPage];
+      const chat = activeCharacterState.activeChat;
+      if (!chat) return "";
       chat.scriptstate = chat.scriptstate ?? {};
-      pipe = chat.scriptstate["$" + namedArg["key"]].toString() ?? "null";
+      pipe = chat.scriptstate["$" + namedArg["key"]]?.toString() ?? "null";
       return pipe;
     }
     case "test_lorebook": {
@@ -235,17 +282,33 @@ async function processCommand(
       return JSON.stringify(p);
     }
     case "trigger": {
-      const currentChar = getCurrentCharacter();
-      if (!currentChar || currentChar.type === "group") return;
+      const triggerChar = activeCharacterState.character;
+      if (!triggerChar || (triggerChar as { type?: string }).type === "group") return pipe;
 
-      const triggerResult = await runTrigger(currentChar, "manual", {
-        chat: getCurrentChat(),
+      const triggerResult = await runTrigger(triggerChar, "manual", {
+        chat: activeCharacterState.activeChat
+          ? ({
+              ...activeCharacterState.activeChat,
+              message: activeCharacterState.messages,
+            } as Chat)
+          : undefined,
         manualName: arg,
       });
 
-      if (triggerResult) setCurrentChat(triggerResult.chat);
+      if (triggerResult?.chat) {
+        const replaced = triggerResult.chat;
+        if (
+          Array.isArray(replaced.message) &&
+          replaced.message !== activeCharacterState.messages
+        ) {
+          activeCharacterState.messages = replaced.message;
+        }
+        const { message: _message, ...chatPatch } = replaced as Chat &
+          Record<string, unknown>;
+        void updateActiveChat(chatPatch);
+      }
 
-      return;
+      return pipe;
     }
     case "?": {
       alertMd(`

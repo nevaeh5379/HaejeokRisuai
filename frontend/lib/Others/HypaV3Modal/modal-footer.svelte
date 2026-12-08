@@ -2,8 +2,7 @@
 import { getCurrentHypaV3Preset } from "src/ts/process/memory/hypav3";
   import type { SerializableHypaV3Data } from "@risuai/protocol/domain/hypaV3Data.ts";
 import type { Message } from "@risuai/protocol/domain/database.ts";
-  import { selectedCharID } from "src/ts/stores.svelte";
-  import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+  import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte";
   import { language } from "src/lang";
   import { getFirstMessage, processRegexScript } from "./utils";
 
@@ -14,19 +13,17 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
   let { hypaV3Data }: Props = $props();
 
   async function getNextSummarizationTarget(): Promise<Message | null> {
-    const char = charactersState.list[$selectedCharID];
-    const chat = char.chats[charactersState.list[$selectedCharID].chatPage];
     const shouldProcess = getCurrentHypaV3Preset().settings.processRegexScript;
 
     // Summaries exist
     if (hypaV3Data.summaries.length > 0) {
       const lastSummary = hypaV3Data.summaries.at(-1);
-      const lastMessageIndex = chat.message.findIndex(
+      const lastMessageIndex = activeCharacterState.messages.findIndex(
         (m) => m.chatId === lastSummary.chatMemos.at(-1)
       );
 
       if (lastMessageIndex !== -1) {
-        const next = chat.message[lastMessageIndex + 1] ?? null;
+        const next = activeCharacterState.messages[lastMessageIndex + 1] ?? null;
 
         return next && shouldProcess
           ? await processRegexScript(next, lastMessageIndex + 1)
@@ -39,7 +36,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
     const firstMessage = getFirstMessage();
 
     if (!firstMessage) {
-      const next = chat.message[0] ?? null;
+      const next = activeCharacterState.messages[0] ?? null;
 
       return next && shouldProcess ? await processRegexScript(next, 0) : next;
     }

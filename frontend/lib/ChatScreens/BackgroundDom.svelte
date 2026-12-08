@@ -1,12 +1,10 @@
 <script lang="ts">
     import { ParseMarkdown, risuChatParser } from "src/ts/parser/parser.svelte";
-import type { groupChat } from "@risuai/protocol/domain/database.ts";
-import type { character } from "@risuai/protocol/domain/legacy/character.ts";
-    import { charactersState, getSelectedCharacterId } from "src/ts/storage/sql/characterStorage.svelte";
+    import { activeCharacterState, getSelectedCharacterId } from "src/ts/storage/sql/activeCharacter.svelte";
     import { moduleBackgroundEmbedding, ReloadGUIPointer } from "src/ts/stores.svelte";
 
-    let backgroundHTML = $derived(charactersState.list?.[getSelectedCharacterId()]?.backgroundHTML)
-    let currentChar:character|groupChat = $derived(charactersState.list?.[getSelectedCharacterId()])
+    let backgroundHTML = $derived(activeCharacterState.character?.backgroundHTML)
+    let currentChar = $derived(activeCharacterState.character)
 
 </script>
 

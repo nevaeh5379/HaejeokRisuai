@@ -1,12 +1,11 @@
 <script lang="ts">
-    import { charactersState, scheduleChatSave } from "src/ts/storage/sql/characterStorage.svelte";
+    import { activeCharacterState, updateActiveChat } from "src/ts/storage/sql/activeCharacter.svelte";
     import { CheckIcon, CompassIcon, XIcon } from "@lucide/svelte";
     import { tick, untrack } from "svelte";
     import { language } from "src/lang";
-    import { onboardingModalStore, selectedCharID } from "src/ts/stores.svelte";
+    import { onboardingModalStore } from "src/ts/stores.svelte";
     import { ColorSchemeTypeStore } from "src/ts/gui/colorscheme";
 import type { OnboardingQuestion } from "@risuai/protocol/domain/database.ts";
-import type { character } from "@risuai/protocol/domain/legacy/character.ts";
     import {
         applyOnboardingAnswers,
         getActiveOnboarding,
@@ -32,10 +31,8 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
     let { preview = false, onclose }: Props = $props();
 
     const target = $derived(!preview ? onboardingModalStore.target ?? undefined : undefined)
-    const char = $derived((target
-        ? charactersState.list.find((c) => c.chaId === target.characterId)
-        : preview ? charactersState.list[$selectedCharID] : undefined) as character)
-    const chat = $derived(target ? char?.chats?.find((c) => c.id === target.chatId) : undefined)
+    const char = $derived(target || preview ? activeCharacterState.character : undefined)
+    const chat = $derived(target ? activeCharacterState.activeChat : undefined)
     const onboarding = $derived(preview ? char?.onboarding : getActiveOnboarding(char))
     const questions = $derived(onboarding?.questions?.filter((q) => q.varName) ?? [])
 
@@ -174,8 +171,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
     function skip(){
         if(!preview){
             if(chat){
-                chat.onboardingDone = true
-                scheduleChatSave(chat.id)
+                void updateActiveChat({ onboardingDone: true })
             }
         }
         close()
@@ -188,8 +184,8 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
         }
         if(!preview){
             if(chat){
-                applyOnboardingAnswers(chat, $state.snapshot(answers), target)
-                scheduleChatSave(chat.id)
+                applyOnboardingAnswers($state.snapshot(answers), target)
+                void updateActiveChat({ onboardingDone: true })
             }
         }
         close()

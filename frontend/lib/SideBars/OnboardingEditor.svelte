@@ -1,7 +1,6 @@
 <script lang="ts">
     import { ArrowDown, ArrowUp, EyeIcon, PlusIcon, TrashIcon, XIcon } from "@lucide/svelte";
     import { language } from "src/lang";
-    import { selectedCharID } from "src/ts/stores.svelte";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
     import { createOnboarding, createOnboardingQuestion } from "src/ts/onboarding";
     import Help from "../Others/Help.svelte";
@@ -15,9 +14,37 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
     import SegmentedControl from "../UI/GUI/SegmentedControl.svelte";
     import Button from "../UI/GUI/Button.svelte";
 
-    import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
-    const char = $derived(charactersState.list[$selectedCharID] as character)
-    let showPreview = $state(false)
+    import {
+      activeCharacterState,
+      updateActiveCharacter,
+    } from "src/ts/storage/sql/activeCharacter.svelte";
+    const char = $derived(activeCharacterState.character as character);
+    let showPreview = $state(false);
+
+    // The editor mutates the nested onboarding object in place (two-way binds).
+    // Mirror those edits into SQL storage with a debounced whole-object write,
+    // replacing the legacy deferred character save.
+    let lastOnboardingSnapshot = "";
+    let onboardingPersistTimer: ReturnType<typeof setTimeout> | null = null;
+    $effect(() => {
+      const onboarding = activeCharacterState.character?.onboarding;
+      if (!onboarding) return;
+      // JSON.stringify deep-reads every field through the reactive proxy so
+      // any edit re-runs this effect.
+      const snapshot = JSON.stringify(onboarding);
+      if (snapshot === lastOnboardingSnapshot) return;
+      lastOnboardingSnapshot = snapshot;
+      if (onboardingPersistTimer) clearTimeout(onboardingPersistTimer);
+      onboardingPersistTimer = setTimeout(() => {
+        onboardingPersistTimer = null;
+        const current = activeCharacterState.character?.onboarding;
+        if (current) {
+          void updateActiveCharacter({
+            onboarding: structuredClone(current),
+          });
+        }
+      }, 400);
+    });
 
     const modeOptions = [
         { value: 'form', label: language.onboardingModeForm },

@@ -1,4 +1,4 @@
-import { getCurrentCharacter } from "src/ts/storage/sql/characterStorage.svelte";
+import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte";
 import { changeUserPersona } from "./persona";
 import { changeToPreset } from "./storage/presets/presetService";
 
@@ -17,7 +17,7 @@ import {
 import type { Loadout } from "../../shared/protocol/domain/loadout.ts";
 
 export function makeLoadout(options: { name: string }): Loadout {
-  const character = getCurrentCharacter();
+  const character = activeCharacterState.character;
   const id = crypto.randomUUID();
   const preset = getActivePresetSummaryRecord();
   const icons = [];
@@ -50,7 +50,7 @@ export function applyLoadout(
   ],
 ) {
   loadout.lastUsed = Date.now();
-  const char = getCurrentCharacter();
+  const char = activeCharacterState.character;
   if (char) loadout.characterIds.push(char.chaId);
 
   if (apply.includes("persona") && loadout.personaId) {

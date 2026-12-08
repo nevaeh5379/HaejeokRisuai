@@ -3,14 +3,20 @@ import type {
   BtwSession,
   BtwSessionConfig,
   botPreset,
-  ChatState as Chat,
   groupChat,
   Message,
   MessagePresetInfo,
 } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
+import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
+
+type Chat = ChatFields & { message: Message[] };
 import { safeStructuredClone } from "../polyfill";
-import { charactersState, scheduleChatSave } from "src/ts/storage/sql/characterStorage.svelte";
+import {
+  activeCharacterState,
+  getSelectedCharacterId,
+  updateActiveChat,
+} from "src/ts/storage/sql/activeCharacter.svelte";
 import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import {
   activePreset,
@@ -58,13 +64,52 @@ function createStageTimings(): ChatStageTimings {
   };
 }
 
+/**
+ * Resolves BTW coordinates against the resident active character/chat.
+ *
+ * @param characterIndex - Character list index the BTW flow was opened with.
+ * @param chatIndex - Active chat index the BTW flow was opened with.
+ * @returns The resident room and a live chat view, or `null` when the
+ * coordinates no longer match the active selection.
+ */
+export function resolveBtwTarget(
+  characterIndex: number,
+  chatIndex: number,
+): { room: character | groupChat; chat: Chat } | null {
+  if (
+    characterIndex !== getSelectedCharacterId() ||
+    chatIndex !== activeCharacterState.activeChatIndex
+  ) {
+    return null;
+  }
+  const room = activeCharacterState.character as unknown as
+    | character
+    | groupChat
+    | null;
+  const chatFields = activeCharacterState.activeChat;
+  if (!room || !chatFields) return null;
+  return {
+    room,
+    chat: {
+      ...chatFields,
+      message: activeCharacterState.messages,
+    } as Chat,
+  };
+}
+
 function activeChat(characterIndex: number, chatIndex: number) {
-  return charactersState.list[characterIndex]?.chats?.[chatIndex] ?? null;
+  return resolveBtwTarget(characterIndex, chatIndex)?.chat ?? null;
 }
 
 function markBtwDirty(chat: Chat, session?: BtwSession) {
   if (session) session.updatedAt = Date.now();
-  if (chat.id) scheduleChatSave(chat.id);
+  const active = activeCharacterState.activeChat;
+  if (chat.id && active?.id === chat.id) {
+    void updateActiveChat({
+      btwSessions: chat.btwSessions,
+      activeBtwSessionId: chat.activeBtwSessionId,
+    });
+  }
 }
 
 async function loadPromptPreset(id?: string): Promise<botPreset | undefined> {
@@ -116,10 +161,7 @@ function promptOverridesFromPreset(
 function findCharacter(id: string): character | undefined {
   const direct = findCharacterbyId(id);
   if (direct?.type === "character") return direct;
-  return charactersState.list.find(
-    (entry): entry is character =>
-      entry?.type === "character" && entry.chaId === id,
-  );
+  return undefined;
 }
 
 function resolveBtwSpeaker(
@@ -226,7 +268,11 @@ export async function getBtwToggleDefinitions(
   characterIndex: number,
   session: BtwSession,
 ): Promise<BtwToggleDefinition[]> {
-  const room = charactersState.list[characterIndex];
+  if (characterIndex !== getSelectedCharacterId()) return [];
+  const room = activeCharacterState.character as unknown as
+    | character
+    | groupChat
+    | null;
   if (!room) return [];
   const preset = await loadPromptPreset(session.config.promptPresetId);
   return parseToggleSyntax(
@@ -268,10 +314,10 @@ async function createSession(
   chatIndex: number,
   name?: string,
 ): Promise<BtwSession> {
-  await preLoadChat(characterIndex, chatIndex, { full: true });
-  const room = charactersState.list[characterIndex];
-  const chat = room?.chats?.[chatIndex];
-  if (!room || !chat) throw new Error("BTW target chat not found");
+  await preLoadChat({ full: true });
+  const target = resolveBtwTarget(characterIndex, chatIndex);
+  if (!target) throw new Error("BTW target chat not found");
+  const { room, chat } = target;
   const moduleIds = getModules(room).map((module) => module.id);
   const preset = await loadPromptPreset(presetMeta.activeId);
   const toggleDefinitions = parseToggleSyntax(
@@ -390,11 +436,12 @@ export async function sendBtwMessage(
 ) {
   const trimmed = text.trim();
   if (!trimmed || btwRuntime.generating[sessionId]) return;
-  await preLoadChat(characterIndex, chatIndex, { full: true });
-  const room = charactersState.list[characterIndex];
-  const parent = room?.chats?.[chatIndex];
-  const session = parent?.btwSessions?.find((item) => item.id === sessionId);
-  if (!room || !parent || !session) throw new Error("BTW session not found");
+  await preLoadChat({ full: true });
+  const target = resolveBtwTarget(characterIndex, chatIndex);
+  if (!target) throw new Error("BTW session not found");
+  const { room, chat: parent } = target;
+  const session = parent.btwSessions?.find((item) => item.id === sessionId);
+  if (!session) throw new Error("BTW session not found");
 
   const userMessage: Message = {
     role: "user",
@@ -543,7 +590,7 @@ export async function openBtwPanel(
   chatIndex: number,
   question = "",
 ) {
-  await preLoadChat(characterIndex, chatIndex, { full: true });
+  await preLoadChat({ full: true });
   const chat = activeChat(characterIndex, chatIndex);
   if (!chat) throw new Error("BTW target chat not found");
   showBtwSidebar(characterIndex, chatIndex);
@@ -558,6 +605,7 @@ export async function openBtwPanel(
     session ??= chat.btwSessions?.at(-1);
     session ??= await createSession(characterIndex, chatIndex);
     chat.activeBtwSessionId = session.id;
+    markBtwDirty(chat);
   }
   if (question.trim()) {
     void sendBtwMessage(characterIndex, chatIndex, session.id, question);

@@ -6,7 +6,11 @@ import type {
 } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
-import { charactersState, scheduleChatSave } from "src/ts/storage/sql/characterStorage.svelte";
+import {
+  activeCharacterState,
+  updateActiveChat,
+} from "src/ts/storage/sql/activeCharacter.svelte";
+import type { ChatUpdate } from "@risuai/protocol/domain/chat.ts";
 
 import { ChatTokenizer } from "../../tokenizer";
 import { getUserName } from "../../util";
@@ -417,14 +421,19 @@ async function runStartTrigger(
   }
 
   currentChat = triggerResult.chat;
-  const targetChar = charactersState.list.find(
-    (candidate) => candidate.chaId === options.chatTarget.characterId,
-  );
-  const targetChatIdx =
-    targetChar?.chats?.findIndex((c) => c.id === options.chatTarget.chatId) ?? -1;
-  if (targetChar && targetChatIdx >= 0) {
-    targetChar.chats[targetChatIdx] = currentChat;
-    if (currentChat.id) scheduleChatSave(currentChat.id);
+  if (
+    currentChat.id &&
+    currentChat.id === activeCharacterState.activeChatId
+  ) {
+    if (
+      Array.isArray(currentChat.message) &&
+      currentChat.message !== activeCharacterState.messages
+    ) {
+      activeCharacterState.messages = currentChat.message;
+    }
+    const { message: _message, ...chatPatch } = currentChat as Chat &
+      Record<string, unknown>;
+    void updateActiveChat(chatPatch as ChatUpdate);
   }
   active = getActiveMessages(currentChat);
   currentTokens += triggerResult.tokens;

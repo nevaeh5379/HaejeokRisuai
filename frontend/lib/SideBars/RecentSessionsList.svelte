@@ -1,7 +1,7 @@
 <script lang="ts">
     import { onMount } from 'svelte';
     import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import { charactersState, getSelectedCharacterId } from "src/ts/storage/sql/characterStorage.svelte";
+import { activeCharacterState, characterListState, getSelectedCharacterId } from "src/ts/storage/sql/activeCharacter.svelte";
     import { language } from 'src/lang';
     import { getCharImage } from 'src/ts/characterImage';
     import { getPreparedNativeThumbnailSrc, preloadThumbnails, preloadThumbnailsDecoded } from 'src/ts/globalApi.svelte';
@@ -106,61 +106,30 @@ import { charactersState, getSelectedCharacterId } from "src/ts/storage/sql/char
         ),
     );
 
-    function buildLocalSessionSnapshot(): SessionItem[] {
-        const characters = charactersState.list ?? [];
-        const sessions: SessionItem[] = [];
-        for (let charIdx = 0; charIdx < characters.length; charIdx++) {
-            const char = characters[charIdx];
-            if (!char || char.trashTime) continue;
-            for (let chatIdx = 0; chatIdx < (char.chats?.length ?? 0); chatIdx++) {
-                const chat = char.chats[chatIdx];
-                if (!chat) continue;
-                    const lastMsg = chat.message?.[chat.message.length - 1];
-                    const chatTime = chat.lastDate || lastMsg?.time || 0;
-                    // Only the active chat inherits the character-level
-                    // interaction time; other chats keep their own timestamps.
-                    const timestamp =
-                        chatIdx === (char.chatPage ?? 0)
-                            ? Math.max(chatTime, char.lastInteraction ?? 0)
-                            : chatTime;
-                const folderName = chat.folderId
-                    ? char.chatFolders?.find((folder) => folder.id === chat.folderId)?.name
-                    : undefined;
-                sessions.push({
-                    charIndex: charIdx,
-                    chatIndex: chatIdx,
-                    chatId: chat.id,
-                    characterName: char.name ?? 'Unknown',
-                    characterImage: char.image,
-                    characterId: char.chaId,
-                    isGroup: char.type === 'group',
-                    chatName: chat.name || `${language.Chat} ${chatIdx + 1}`,
-                    folderName,
-                    lastMessageSnippet: cleanSnippet(lastMsg?.data ?? ''),
-                    timestamp,
-                    agoText: makeAgoText(timestamp),
-                });
-            }
-        }
-        return sessions.sort((a, b) => b.timestamp - a.timestamp).slice(0, 50);
-    }
-
     async function refreshSessions() {
         const token = ++refreshToken;
         const storage = getSqlRuntime().storage;
         if (!storage?.chat.listRecent) {
-            allSessions = buildLocalSessionSnapshot();
+            allSessions = [];
             return;
         }
         // Let the backend pin only the chat that was actually opened so it
         // survives LIMIT. The UI then overlays newer in-memory activity while
         // the lightweight character touch is still waiting to be persisted.
-        // RecentSessionsList is normally remounted only after Home has already
-        // cleared selectedCharID. Recover the last active chat from the
-        // in-memory interaction timestamps so the delayed touch commit cannot
-        // leave the just-opened session outside the bounded SQL result.
+        // Only the active character exposes resident chat summaries; every
+        // other list item contributes its interaction timestamp alone.
         const activeTarget = resolveRecentChatActiveTarget(
-            charactersState.list ?? [],
+            characterListState.items.map((item) => ({
+                chaId: item.chaId,
+                trashTime: item.trashTime,
+                lastInteraction: item.lastInteraction,
+                chatPage: item.chaId === activeCharacterState.id
+                    ? activeCharacterState.activeChatIndex
+                    : -1,
+                chats: item.chaId === activeCharacterState.id
+                    ? activeCharacterState.chats
+                    : [],
+            })),
             getSelectedCharacterId(),
         );
         const activeChatId = activeTarget?.chatId;
@@ -168,18 +137,21 @@ import { charactersState, getSelectedCharacterId } from "src/ts/storage/sql/char
             const rows = await storage.chat.listRecent(50, activeChatId);
             if (token !== refreshToken) return;
             const indexById = new Map(
-                (charactersState.list ?? []).map((character, index) => [character.chaId, index]),
+                characterListState.items.map((character, index) => [character.chaId, index]),
             );
             allSessions = rows.flatMap((row) => {
                 const charIndex = indexById.get(row.characterId);
-                const char = charIndex !== undefined ? charactersState.list[charIndex] : undefined;
-                const folderName = row.folderId
-                    ? char?.chatFolders?.find((folder) => folder.id === row.folderId)?.name
+                const listItem = charIndex !== undefined
+                    ? characterListState.items[charIndex]
                     : undefined;
-                const localChat = char?.chats?.find((chat) => chat.id === row.chatId);
-                const localLastMessage = localChat?.messagesLoaded === false
+                const isActiveCharacter = row.characterId === activeCharacterState.id;
+                const localChat = isActiveCharacter
+                    ? activeCharacterState.chats.find((chat) => chat.id === row.chatId)
+                    : undefined;
+                const isRowActiveChat = row.chatId === activeCharacterState.activeChatId;
+                const localLastMessage = isRowActiveChat && !activeCharacterState.messagesFullyLoaded
                     ? undefined
-                    : localChat?.message?.at(-1);
+                    : (isRowActiveChat ? activeCharacterState.messages.at(-1) : undefined);
                 const ownTimestamp = Math.max(
                     row.lastDate ?? 0,
                     localChat?.lastDate ?? 0,
@@ -197,12 +169,11 @@ import { charactersState, getSelectedCharacterId } from "src/ts/storage/sql/char
                     charIndex: charIndex ?? -1,
                     chatIndex: row.chatPosition,
                     chatId: row.chatId,
-                    characterName: row.characterName || char?.name || 'Unknown',
-                    characterImage: row.characterImage ?? char?.image,
+                    characterName: row.characterName || listItem?.name || 'Unknown',
+                    characterImage: row.characterImage ?? listItem?.image,
                     characterId: row.characterId,
                     isGroup: row.characterType === 'group',
                     chatName: row.chatName || `${language.Chat} ${row.chatPosition + 1}`,
-                    folderName,
                     lastMessageSnippet,
                     timestamp,
                     agoText: makeAgoText(timestamp),
@@ -210,8 +181,7 @@ import { charactersState, getSelectedCharacterId } from "src/ts/storage/sql/char
             });
             allSessions.sort((a, b) => b.timestamp - a.timestamp);
         } catch (error) {
-            console.warn('[RecentSessions] SQL feed failed; using loaded chats', error);
-            if (token === refreshToken) allSessions = buildLocalSessionSnapshot();
+            console.warn('[RecentSessions] SQL feed failed; keeping the previous feed', error);
         }
     }
 
@@ -282,16 +252,16 @@ import { charactersState, getSelectedCharacterId } from "src/ts/storage/sql/char
         let index = item.charIndex;
         if (
             index < 0 ||
-            index >= charactersState.list.length ||
-            charactersState.list[index]?.chaId !== item.characterId
+            index >= characterListState.items.length ||
+            characterListState.items[index]?.chaId !== item.characterId
         ) {
-            // The SQL feed is not bound to character-store indices; re-resolve
+            // The SQL feed is not bound to character-list indices; re-resolve
             // the character by its stable id before navigating.
-            index = (charactersState.list ?? []).findIndex(
+            index = characterListState.items.findIndex(
                 (character) => character.chaId === item.characterId,
             );
         }
-        if (index < 0 || !charactersState.list[index]) return;
+        if (index < 0) return;
 
         await changeChar(index, {
             reseter,

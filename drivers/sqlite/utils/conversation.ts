@@ -73,8 +73,10 @@ export async function listCharacters(
     name: string;
     image: string | null;
     kind: "character" | "group";
+    trash_time: number | null;
+    last_interaction_time: number | null;
   }>(
-    `SELECT id, position, name, image, kind FROM characters
+    `SELECT id, position, name, image, kind, trash_time, last_interaction_time FROM characters
      ORDER BY position ASC, id ASC LIMIT ? OFFSET ?`,
     [limit, offset],
   );
@@ -84,6 +86,8 @@ export async function listCharacters(
     name: r.name,
     image: r.image ?? null,
     type: r.kind,
+    trashTime: r.trash_time ?? null,
+    lastInteraction: r.last_interaction_time ?? null,
   }));
 }
 
@@ -190,8 +194,9 @@ export async function createCharacter(
   db: ISqliteExecutor,
   name: string,
   onRevision?: (rev: number) => void,
+  chaId?: string,
 ): Promise<string> {
-  const id = crypto.randomUUID();
+  const id = chaId ?? crypto.randomUUID();
   const payload: Record<string, unknown> = {
     chaId: id,
     type: "character",

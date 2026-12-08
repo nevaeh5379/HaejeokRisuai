@@ -1,7 +1,7 @@
 <script lang="ts">
     import { OpenRealmStore } from "src/ts/stores.svelte";
     import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+import { characterListState, getCharacterListItemByIndex } from "src/ts/storage/sql/activeCharacter.svelte";
     import { ArrowLeft, StarIcon, SortAscIcon, SearchIcon } from "@lucide/svelte";
     import { getVersionString } from "src/ts/globalApi.svelte";
     import { language } from "src/lang";
@@ -58,7 +58,7 @@ import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
 
     let contextMenu = $state<{ x: number; y: number; index: number } | null>(null)
 
-    let allCharacters = $derived(charactersState.list ?? [])
+    let allCharacters = $derived(characterListState.items)
     let favorites = $derived(appSettings.characterFavorites ?? [])
     let hidden = $derived(appSettings.characterHidden ?? [])
 
@@ -291,14 +291,14 @@ import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
     function getImageUrl(charOrId: any): string | null | undefined {
         const char = typeof charOrId === 'object' && charOrId !== null
             ? charOrId
-            : charactersState.list?.find((c: any) => c.chaId === charOrId)
+            : characterListState.items.find((c) => c.chaId === charOrId)
         if (!char?.image || appSettings.hideAllImages) return null
         if (imageUrlCache.has(char.chaId)) return imageUrlCache.get(char.chaId)
         return fullImageBlobCache.get(getCharImageBatchCacheKey(char.image, cardImageOptions)) ?? undefined
     }
 
     function toggleFavorite(index: number) {
-        const char = charactersState.list?.[index]
+        const char = getCharacterListItemByIndex(index)
         if (!char) return
         const chaId = char.chaId
         const favs = appSettings.characterFavorites ?? []
@@ -311,7 +311,7 @@ import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
     }
 
     function toggleHidden(index: number) {
-        const char = charactersState.list?.[index]
+        const char = getCharacterListItemByIndex(index)
         if (!char) return
         const chaId = char.chaId
         const hid = appSettings.characterHidden ?? []
@@ -511,8 +511,8 @@ import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
 </div>
 
 {#if contextMenu}
-  {#if charactersState.list?.[contextMenu.index]}
-    {@const char = charactersState.list[contextMenu.index]}
+  {#if characterListState.items[contextMenu.index]}
+    {@const char = characterListState.items[contextMenu.index]}
     <div
       class="fixed z-50 min-w-[180px] rounded-lg border border-borderc/20 bg-darkbg shadow-xl py-1 text-sm select-none"
       style="left: {Math.min(contextMenu.x, window.innerWidth - 200)}px; top: {Math.min(contextMenu.y, window.innerHeight - 160)}px;"

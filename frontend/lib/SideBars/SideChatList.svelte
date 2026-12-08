@@ -1,7 +1,5 @@
 <script lang="ts">
-  import { tick } from "svelte";
   import { v4 } from "uuid";
-  import type Sortable from "sortablejs/modular/sortable.core.esm.js";
   import {
     DownloadIcon,
     PencilIcon,
@@ -9,19 +7,25 @@
     MenuIcon,
     TrashIcon,
     SplitIcon,
-    FolderPlusIcon,
     BookmarkCheckIcon,
     PlusIcon,
   } from "@lucide/svelte";
 
-import type { ChatState as Chat, ChatFolder, groupChat } from "@risuai/protocol/domain/database.ts";
-import type { character } from "@risuai/protocol/domain/legacy/character.ts";
+import type { groupChat } from "@risuai/protocol/domain/database.ts";
   import {
     ReloadGUIPointer,
     selectedCharID,
     bookmarkListOpen,
   } from "src/ts/stores.svelte";
-  import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+  import {
+    activeCharacterState,
+    refreshActiveCharacter,
+    selectChatByIndex,
+    updateActiveCharacter,
+    updateActiveChat,
+    type ActiveChatSummary,
+  } from "src/ts/storage/sql/activeCharacter.svelte";
+  import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
   import { persistNewChatMessages } from "src/ts/storage/sql/messagePersistence";
   import { activePersonaState } from "src/ts/storage/sql/activePersona.svelte";
 
@@ -34,48 +38,33 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
     alertConfirm,
     alertError,
     alertNormal,
-    alertSelect,
     alertStore,
   } from "src/ts/alert";
   import { language } from "src/lang";
   import Toggles from "./Toggles.svelte";
   import { releaseInactiveChatMessages } from "src/ts/storage/sql/chatMemoryControl";
   import { getProtectedChatIds } from "src/ts/memory/chatWorkingSet";
-  import { chatTabsStore, pruneChatTargets } from "src/ts/chatTabs.svelte";
+  import { pruneChatTargets } from "src/ts/chatTabs.svelte";
   import { duplicateChat } from "src/ts/characters";
 
-  interface Props {
-    chara: character | groupChat;
-  }
-
-  let { chara = $bindable() }: Props = $props();
   let editMode = $state(false);
 
-  let chatsStb: Sortable[] = [];
-  let folderStb: Sortable | null = null;
+    /** Group-only fields are not typed CharacterFields keys; cast on read. */
+    let groupChar = $derived(
+        activeCharacterState.character as unknown as
+            | (groupChat & { orderByOrder?: boolean })
+            | undefined,
+    )
 
-  let folderEles: HTMLDivElement = $state();
   let listEle: HTMLDivElement = $state();
   let parentContainerEl: HTMLDivElement = $state();
   let bottomContainerEl: HTMLDivElement = $state();
   let separatorEl: HTMLDivElement | undefined = $state();
-  let sorted = $state(0);
-  let sortableLoadId = 0;
   let isResizing = $state(false);
 
   const MIN_CHAT_LIST_HEIGHT = 80;
   const MIN_BOTTOM_HEIGHT = 80;
   const STORAGE_KEY = "risu_sidechat_bottom_height";
-  const FOLDER_COLORS = [
-    "red",
-    "green",
-    "blue",
-    "yellow",
-    "indigo",
-    "purple",
-    "pink",
-    "default",
-  ] as const;
 
   let bottomHeight = $state(
     typeof localStorage !== "undefined"
@@ -181,142 +170,42 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
     target.addEventListener("pointercancel", onPointerUp);
   }
 
-  const sortableOptions = {
-    delay: 300,
-    delayOnTouchOnly: true,
-    filter: ".no-sort",
-    onMove: (event: { related: HTMLElement }) => {
-      return !event.related.classList.contains("no-sort");
-    },
-  } as const;
-
-  const destroySortable = () => {
-    if (folderStb) {
-      try {
-        folderStb.destroy();
-      } catch {}
-      folderStb = null;
-    }
-    for (const sortable of chatsStb) {
-      try {
-        sortable.destroy();
-      } catch {}
-    }
-    chatsStb = [];
-  };
-
   const changeChatTo = (index: number) => {
-    if (index < 0 || index >= chara.chats.length) return;
-    chara.chatPage = index;
+    if (index < 0 || index >= activeCharacterState.chats.length) return;
+    void selectChatByIndex(index);
     ReloadGUIPointer.set(Math.random());
     releaseInactiveChatMessages(() =>
-      getProtectedChatIds([chara.chats[index]?.id]),
+      getProtectedChatIds([activeCharacterState.chats[index]?.id]),
     );
   };
 
-  const syncSortedChats = (
-    folders: Iterable<Element>,
-    assignFolderId: boolean,
-  ) => {
-    const currentChat = chara.chats[chara.chatPage];
-    const newChats: Chat[] = [];
-
-    for (const folder of folders) {
-      const folderIdx = parseInt(
-        folder.getAttribute("data-risu-chat-folder-idx"),
-      );
-      const folderId = chara.chatFolders[folderIdx]?.id;
-      folder
-        .querySelectorAll("[data-risu-chat-idx]")
-        .forEach((chatInFolder) => {
-          const chatIdx = parseInt(
-            chatInFolder.getAttribute("data-risu-chat-idx"),
-          );
-          const newChat = chara.chats[chatIdx];
-          if (assignFolderId) {
-            newChat.folderId = folderId;
-          }
-          newChats.push(newChat);
-        });
-    }
-
-    listEle.querySelectorAll("[data-risu-chat-idx]").forEach((chatEle) => {
-      const idx = parseInt(chatEle.getAttribute("data-risu-chat-idx"));
-      const newChat = chara.chats[idx];
-      if (!newChats.includes(newChat)) {
-        if (assignFolderId && newChat.folderId != null) {
-          newChat.folderId = null;
-        }
-        newChats.push(newChat);
-      }
-    });
-
-    changeChatTo(newChats.indexOf(currentChat));
-    chara.chats = newChats;
-  };
-
-  const createStb = async () => {
-    const loadId = ++sortableLoadId;
-    destroySortable();
-    if (!editMode) return;
-
-    await tick();
-    const { default: Sortable } =
-      await import("sortablejs/modular/sortable.core.esm.js");
-    if (!editMode || loadId !== sortableLoadId || !listEle || !folderEles)
-      return;
-
-    for (let chat of listEle.querySelectorAll(".risu-chat")) {
-      chatsStb.push(
-        new Sortable(chat, {
-          group: "chats",
-          onEnd: async () => {
-            syncSortedChats(
-              listEle.querySelectorAll("[data-risu-chat-folder-idx]"),
-              true,
-            );
+    // Chat name edits bind to the resident summaries; persist changed names
+    // with a debounce so typing coalesces into one SQL write per chat.
+    let lastChatNamesJson = "";
+    $effect(() => {
+        const chats = activeCharacterState.chats
+        const json = JSON.stringify(chats.map((c) => [c.id, c.name]))
+        if (json === lastChatNamesJson) return
+        const prevJson = lastChatNamesJson
+        lastChatNamesJson = json
+        if (!prevJson) return
+        const timer = setTimeout(async () => {
             try {
-              this.destroy();
-            } catch (e) {}
-            sorted += 1;
-          },
-          ...sortableOptions,
-        }),
-      );
-    }
-    folderStb = Sortable.create(folderEles, {
-      group: "folders",
-      onEnd: async (event) => {
-        const folders: HTMLElement[] = Array.from<HTMLElement>(
-          event.to.children,
-        );
-        const newFolders: ChatFolder[] = folders.map((folder) => {
-          const folderIdx = parseInt(
-            folder.getAttribute("data-risu-chat-folder-idx"),
-          );
-          return chara.chatFolders[folderIdx];
-        });
-
-        syncSortedChats(folders, false);
-        chara.chatFolders = newFolders;
-        try {
-          folderStb.destroy();
-        } catch (e) {}
-        sorted += 1;
-      },
-      ...sortableOptions,
-    });
-  };
-
-  $effect(() => {
-    editMode;
-    sorted;
-    void createStb();
-    return () => {
-      sortableLoadId += 1;
-      destroySortable();
-    };
-  });
+                const sql = await getSqlStorage()
+                const entries = JSON.parse(json) as Array<[string, string]>
+                const prev = JSON.parse(prevJson) as Array<[string, string]>
+                for (const [id, name] of entries) {
+                    const oldEntry = prev.find((p) => p[0] === id)
+                    if (oldEntry && oldEntry[1] === name) continue
+                    if (id === activeCharacterState.activeChatId && activeCharacterState.activeChat) {
+                        activeCharacterState.activeChat.name = name
+                    }
+                    await sql.chat.update(id, { name })
+                }
+            } catch {}
+        }, 500)
+        return () => clearTimeout(timer)
+    })
 
   const handleKeyActivate = (e: KeyboardEvent) => {
     if (e.key === "Enter") {
@@ -328,36 +217,10 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
     editMode = !editMode;
   };
 
-  const handleFolderMenu = async (e: MouseEvent, folder: ChatFolder) => {
-    e.stopPropagation();
-    const sel = parseInt(
-      await alertSelect([language.changeFolderColor, language.cancel]),
-    );
-    if (sel === 0) {
-      const colorSel = parseInt(await alertSelect([...FOLDER_COLORS]));
-      folder.color = FOLDER_COLORS[colorSel];
-    }
-  };
-
-  const handleDeleteFolder = async (
-    e: MouseEvent,
-    folder: ChatFolder,
-    folderIdx: number,
+  const handleChatMenu = async (
+    chat: ActiveChatSummary,
+    chatIdx: number,
   ) => {
-    e.stopPropagation();
-    const d = await alertConfirm(`${language.removeConfirm}${folder.name}`);
-    if (d) {
-      $ReloadGUIPointer += 1;
-      const folders = chara.chatFolders;
-      folders.splice(folderIdx, 1);
-      chara.chats.forEach((chat) => {
-        if (chat.folderId == folder.id) chat.folderId = null;
-      });
-      chara.chatFolders = folders;
-    }
-  };
-
-  const handleChatMenu = async (chat: Chat, chatIdx: number) => {
     const option = await alertChatOptions();
     switch (option) {
       case 0: {
@@ -365,12 +228,23 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
         break;
       }
       case 1: {
-        if (chat.bindedPersona) {
+        if (!chat.id) break;
+        const sql = await getSqlStorage();
+        const isCurrent = chat.id === activeCharacterState.activeChatId;
+        const currentBind = isCurrent
+          ? (activeCharacterState.activeChat?.bindedPersona ?? "")
+          : ((await sql.chat.read(chat.id, "bindedPersona"))
+              .bindedPersona ?? "");
+        if (currentBind) {
           const confirm = await alertConfirm(
             language.doYouWantToUnbindCurrentPersona,
           );
           if (confirm) return;
-          chat.bindedPersona = "";
+          if (isCurrent) {
+            void updateActiveChat({ bindedPersona: "" });
+          } else {
+            await sql.chat.update(chat.id, { bindedPersona: "" });
+          }
           alertNormal(language.personaUnbindedSuccess);
         } else {
           const confirm = await alertConfirm(
@@ -383,7 +257,13 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
             return;
           }
 
-          chat.bindedPersona = currentPersona.id;
+          if (isCurrent) {
+            void updateActiveChat({ bindedPersona: currentPersona.id });
+          } else {
+            await sql.chat.update(chat.id, {
+              bindedPersona: currentPersona.id,
+            });
+          }
           alertNormal(language.personaBindedSuccess);
         }
         break;
@@ -404,36 +284,30 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
     }
   };
 
-  const handleExportChat = async (e: MouseEvent, chat: Chat) => {
+  const handleExportChat = async (e: MouseEvent, chat: ActiveChatSummary) => {
     e.stopPropagation();
     if (!chat.id) return;
     const { exportChatInteractive } = await import("src/ts/haejeok/utils/chat/export");
     await exportChatInteractive(chat.id);
   };
 
-  const handleDeleteChat = async (
-    e: MouseEvent,
-    chat: Chat,
-    chatIdx: number,
-  ) => {
+  const handleDeleteChat = async (e: MouseEvent, chat: ActiveChatSummary) => {
     e.stopPropagation();
-    if (chara.chats.length === 1) {
+    if (activeCharacterState.chats.length === 1) {
       alertError(language.errors.onlyOneChat);
       return;
     }
     const d = await alertConfirm(`${language.removeConfirm}${chat.name}`);
-    if (d) {
-      changeChatTo(0);
-      $ReloadGUIPointer += 1;
-      let chats = chara.chats;
-      chats.splice(chatIdx, 1);
-      chara.chats = chats;
+    if (d && chat.id) {
+      const sql = await getSqlStorage();
+      await sql.chat.delete(chat.id);
       // Keep chat tabs consistent with the store: a tab that
       // still referenced the deleted chat would deadlock the
       // chat screen on its loading gate once activated.
-      if (chat.id) {
-        pruneChatTargets(chat.id);
-      }
+      pruneChatTargets(chat.id);
+      await refreshActiveCharacter();
+      changeChatTo(0);
+      $ReloadGUIPointer += 1;
     }
   };
 </script>
@@ -452,7 +326,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
   </div>
 {/snippet}
 
-{#snippet chatItem(chat: Chat, chatIdx: number, inFolder = false)}
+{#snippet chatItem(chat: ActiveChatSummary, chatIdx: number)}
   <button
     data-risu-chat-idx={chatIdx}
     onclick={() => {
@@ -461,14 +335,12 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
         $ReloadGUIPointer += 1;
       }
     }}
-    class="{inFolder
-      ? 'risu-chats '
-      : ''}rs-sidechat-item flex items-center text-textcolor border-solid border-0 border-darkborderc p-2 cursor-pointer rounded-md [content-visibility:auto] [contain-intrinsic-size:40px]"
-    class:bg-selected={chatIdx === chara.chatPage}
+    class="rs-sidechat-item flex items-center text-textcolor border-solid border-0 border-darkborderc p-2 cursor-pointer rounded-md [content-visibility:auto] [contain-intrinsic-size:40px]"
+    class:bg-selected={chatIdx === activeCharacterState.activeChatIndex}
   >
     {#if editMode}
       <TextInput
-        bind:value={chara.chats[chatIdx].name}
+        bind:value={activeCharacterState.chats[chatIdx].name}
         className="grow min-w-0"
         padding={false}
       />
@@ -482,7 +354,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
       {@render actionButton(toggleEditMode, PencilIcon)}
       {@render actionButton((e) => handleExportChat(e, chat), DownloadIcon)}
       {@render actionButton(
-        (e) => handleDeleteChat(e, chat, chatIdx),
+        (e) => handleDeleteChat(e, chat),
         TrashIcon,
         false,
       )}
@@ -497,35 +369,29 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
   <Button
     className="rs-sidechat-new-btn relative shrink-0 flex items-center justify-center gap-1.5"
     onclick={async () => {
-      const cha = chara;
-      const len = chara.chats.length;
-      const newChat = {
-        message: [],
-        note: "",
-        name: `New Chat ${len + 1}`,
-        localLore: [],
-        fmIndex: -1,
-        id: v4(),
-      };
-      if (cha.type === "group") {
-        const { findCharacterbyId } = await import("src/ts/util");
-        cha.characters.forEach((c) => {
-          newChat.message.push({
-            chatId: v4(),
-            saying: c,
-            role: "char",
-            data: findCharacterbyId(c).firstMessage,
-          });
-        });
-      }
-      chara.chats.unshift(newChat);
-      if (newChat.id) {
-        await persistNewChatMessages(
-          chara.chaId,
-          newChat.id,
-          newChat.message,
+      const chaId = activeCharacterState.id;
+      if (!chaId) return;
+      const sql = await getSqlStorage();
+      const len = activeCharacterState.chats.length;
+      const chat = await sql.chat.create(chaId, `New Chat ${len + 1}`, 0);
+      if (groupChar?.characters) {
+        const memberIds = groupChar.characters;
+        const docs =
+          (await sql.character.readMany?.(memberIds, ["firstMessage"])) ?? [];
+        const firstMessages = new Map(
+          docs.map((d) => [d.chaId, d.firstMessage ?? ""]),
         );
+        const initialMessages = memberIds.map((c) => ({
+          chatId: v4(),
+          saying: c,
+          role: "char" as const,
+          data: firstMessages.get(c) ?? "",
+        }));
+        if (chat.id) {
+          await persistNewChatMessages(chaId, chat.id, initialMessages);
+        }
       }
+      await refreshActiveCharacter();
       changeChatTo(0);
       $ReloadGUIPointer += 1;
     }}
@@ -534,91 +400,16 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
     <span>{language.newChat}</span>
   </Button>
 
-  {#key sorted}
-    <div
-      class="flex flex-col mt-2 overflow-y-auto flex-1 min-h-[80px]"
-      bind:this={listEle}
-    >
-      <!-- folder div -->
-      <div class="flex flex-col" bind:this={folderEles}>
-        <!-- chat folder -->
-        {#each chara.chatFolders as folder, i}
-          {@const folderChats = chara.chats
-            .map((chat, idx) => ({ chat, idx }))
-            .filter(({ chat }) => chat.folderId == folder.id)}
-          <div
-            data-risu-chat-folder-idx={i}
-            class="rs-sidechat-folder flex flex-col mb-2 border-solid border-1 border-darkborderc cursor-pointer rounded-md"
-          >
-            <!-- folder header -->
-            <button
-              onclick={() => {
-                if (!editMode) {
-                  chara.chatFolders[i].folded = !folder.folded;
-                  $ReloadGUIPointer += 1;
-                }
-              }}
-              class="rs-sidechat-folder-header flex items-center text-textcolor border-solid border-0 border-darkborderc p-2 cursor-pointer rounded-md"
-              class:bg-red-900={folder.color === "red"}
-              class:bg-yellow-900={folder.color === "yellow"}
-              class:bg-green-900={folder.color === "green"}
-              class:bg-blue-900={folder.color === "blue"}
-              class:bg-indigo-900={folder.color === "indigo"}
-              class:bg-purple-900={folder.color === "purple"}
-              class:bg-pink-900={folder.color === "pink"}
-            >
-              {#if editMode}
-                <TextInput
-                  bind:value={chara.chatFolders[i].name}
-                  className="grow min-w-0"
-                  padding={false}
-                />
-              {:else}
-                <span>{folder.name}</span>
-              {/if}
-              <div class="grow flex justify-end">
-                {@render actionButton(
-                  (e) => handleFolderMenu(e, folder),
-                  MenuIcon,
-                )}
-                {@render actionButton(toggleEditMode, PencilIcon)}
-                {@render actionButton(
-                  (e) => handleDeleteFolder(e, folder, i),
-                  TrashIcon,
-                  false,
-                )}
-              </div>
-            </button>
-            <!-- chats in folder -->
-            <div
-              class="risu-chat flex flex-col w-full text-textcolor border-solid border-0 border-darkborderc p-2 cursor-pointer rounded-md {folder.folded
-                ? 'hidden'
-                : ''}"
-            >
-              {#if folderChats.length === 0}
-                <span class="no-sort flex justify-center text-textcolor2"
-                  >Empty</span
-                >
-                <div></div>
-              {:else}
-                {#each folderChats as { chat, idx } (chat.id || chat)}
-                  {@render chatItem(chat, idx, true)}
-                {/each}
-              {/if}
-            </div>
-          </div>
-        {/each}
-      </div>
-      <!-- chat without folder div -->
-      <div class="risu-chat flex flex-col">
-        {#each chara.chats as chat, i (chat.id || chat)}
-          {#if chat.folderId == null}
-            {@render chatItem(chat, i, false)}
-          {/if}
-        {/each}
-      </div>
+  <div
+    class="flex flex-col mt-2 overflow-y-auto flex-1 min-h-[80px]"
+    bind:this={listEle}
+  >
+    <div class="risu-chat flex flex-col">
+      {#each activeCharacterState.chats as chat, i (chat.id)}
+        {@render chatItem(chat, i)}
+      {/each}
     </div>
-  {/key}
+  </div>
 
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <div
@@ -677,34 +468,12 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
         class="text-textcolor2 hover:text-green-500 mr-1 cursor-pointer"
         title={language.branchGraphTitle}
         onclick={async () => {
-          const focusedTab = chatTabsStore.activeTab;
-          let characterIndex = $selectedCharID;
-          let chatIndex = chara.chatPage;
-          if (focusedTab) {
-            const focusedCharacterIndex = charactersState.list.findIndex(
-              (character) => character.chaId === focusedTab.characterId,
-            );
-            const focusedChatIndex =
-              charactersState.list[
-                focusedCharacterIndex
-              ]?.chats?.findIndex((chat) => chat.id === focusedTab.chatId) ??
-              -1;
-            if (focusedCharacterIndex >= 0 && focusedChatIndex >= 0) {
-              characterIndex = focusedCharacterIndex;
-              chatIndex = focusedChatIndex;
-            }
-          }
-          const activeChat =
-            charactersState.list[characterIndex]?.chats?.[chatIndex];
-          if (!activeChat) return;
-          activeChat.id ??= v4();
-          const targetChatId = activeChat.id;
+          const targetChatId = activeCharacterState.activeChatId;
+          if (!targetChatId) return;
           const { preLoadChat } =
             await import("src/ts/process/coldstorage.svelte");
-          await preLoadChat(characterIndex, chatIndex, { full: true });
-          const loadedChat =
-            charactersState.list[characterIndex]?.chats?.[chatIndex];
-          if (loadedChat?.id !== targetChatId) return;
+          await preLoadChat({ full: true });
+          if (activeCharacterState.activeChatId !== targetChatId) return;
           alertStore.set({
             type: "branches",
             msg: targetChatId,
@@ -721,34 +490,18 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
       >
         <BookmarkCheckIcon size={18} />
       </button>
-      <button
-        class="ml-auto text-textcolor2 hover:text-green-500 mr-1 cursor-pointer"
-        onclick={() => {
-          if (!chara.chatFolders) chara.chatFolders = [];
-
-          const folders = chara.chatFolders;
-          const length = chara.chatFolders.length;
-          folders.unshift({
-            id: v4(),
-            name: `New Folder ${length + 1}`,
-            folded: false,
-          });
-          chara.chatFolders = folders;
-          $ReloadGUIPointer += 1;
-        }}
-      >
-        <FolderPlusIcon size={18} />
-      </button>
     </div>
 
     <div class="flex-1 min-h-0 overflow-y-auto flex flex-col gap-2 pr-0.5">
-      {#if charactersState.list[$selectedCharID]?.chaId !== "§playground"}
-        <Toggles bind:chara noContainer />
+      {#if activeCharacterState.id !== "§playground"}
+        <Toggles noContainer />
       {/if}
-      {#if chara.type === "group"}
+      {#if activeCharacterState.character?.type === "group"}
         <div class="flex mt-2 items-center">
           <CheckInput
-            bind:check={chara.orderByOrder}
+            check={groupChar?.orderByOrder ?? false}
+            onChange={(v: boolean) =>
+              void updateActiveCharacter({ orderByOrder: v } as never)}
             name={language.orderByOrder}
           />
         </div>

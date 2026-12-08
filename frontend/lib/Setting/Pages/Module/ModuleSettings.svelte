@@ -4,7 +4,7 @@
   import { language } from "src/lang";
 
     import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-    import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+    import { createCharacterFromLegacy } from "src/ts/plugins/legacyStorageBridge";
     import {
         addModuleFolder,
         getModuleById,
@@ -675,7 +675,7 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
                     const module = getModuleById(rmodule.id)
                     if (!module) return
                     const char = convertModuleToCharacter(module)
-                    charactersState.list.push(char)
+                    await createCharacterFromLegacy(char)
                     alertNormal(language.successfullyConverted)
                     checkCharOrder()
                 }}>

@@ -1,10 +1,7 @@
 import { forageStorage } from "src/ts/globalApi.svelte";
 import { NodeStorage } from "src/ts/storage/files/nodeStorage";
 import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import {
-  charactersState,
-  ensureCharacterDetailsLoaded,
-} from "src/ts/storage/sql/characterStorage.svelte";
+import { characterListState } from "src/ts/storage/sql/activeCharacter.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { moduleState } from "src/ts/storage/sql/moduleStorage.svelte";
 import { language } from "src/lang";
@@ -133,13 +130,34 @@ export async function runStorageAnalysis(
   assetDetails: NodeStorageAssetDetails | null,
 ): Promise<AnalysisResult> {
   const storage = await getSqlStorage();
-  const characters = charactersState.list || [];
+  const characters = characterListState.items || [];
 
-  await Promise.allSettled(
-    characters
-      .filter((c: any) => c && c.detailsLoaded === false && c.chaId)
-      .map((c: any) => ensureCharacterDetailsLoaded(c.chaId)),
-  );
+  // Detail fields are loaded in one batched statement instead of being kept
+  // resident in memory.
+  const detailById = new Map<string, Record<string, unknown>>();
+  if (storage.character.readMany && characters.length > 0) {
+    try {
+      const details = await storage.character.readMany(
+        characters.map((c) => c.chaId).filter(Boolean),
+        [
+          "emotionImages",
+          "additionalAssets",
+          "ccAssets",
+          "gptSoVitsConfig",
+          "vits",
+        ],
+      );
+      for (const detail of details) {
+        detailById.set(detail.chaId, detail as Record<string, unknown>);
+      }
+    } catch {
+      // Detail loading is best-effort; analysis continues with list metadata.
+    }
+  }
+  const hydratedCharacters = characters.map((c) => ({
+    ...c,
+    ...(detailById.get(c.chaId) ?? {}),
+  }));
 
   const referencedKeys = new Set<string>();
   const assetUsageMap: AssetUsageMap = new Map();
@@ -182,7 +200,7 @@ export async function runStorageAnalysis(
     return { matchedKey, size: item?.size ?? 0, exists: !!item };
   }
 
-  for (const char of characters) {
+  for (const char of hydratedCharacters) {
     if (!char) continue;
     const botAssets: BotAssetItem[] = [];
     const seenKeys = new Set<string>();

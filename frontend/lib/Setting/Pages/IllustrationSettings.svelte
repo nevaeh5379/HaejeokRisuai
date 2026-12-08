@@ -1,7 +1,10 @@
 <script lang="ts">
   import { language } from "src/lang";
   import { appSettings, setSetting } from "src/ts/storage/sql/settingsStorage.svelte";
-import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+import {
+  activeCharacterState,
+  updateActiveCharacter,
+} from "src/ts/storage/sql/activeCharacter.svelte";
 import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
   import { DEFAULT_ILLUSTRATION_SETTINGS, resolveIllustrationSettings, type IllustrationSettings } from "@risuai/protocol/src/illustration.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
@@ -11,7 +14,11 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
   import Help from "src/lib/Others/Help.svelte";
 
   let { characterId }: { characterId?: string } = $props();
-  let char = $derived(charactersState.list.find((c) => c.chaId === characterId) as character | undefined);
+  let char = $derived(
+    characterId && activeCharacterState.character?.chaId === characterId
+      ? (activeCharacterState.character as character | undefined)
+      : undefined,
+  );
   let own = $derived(characterId ? char?.illustration ?? {} : appSettings.illustration ?? DEFAULT_ILLUSTRATION_SETTINGS);
   let effective = $derived(resolveIllustrationSettings(appSettings.illustration, char?.illustration));
   let browserSubmodel = $derived.by(() => {
@@ -32,8 +39,9 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
    */
   function set<K extends keyof IllustrationSettings>(key: K, value: IllustrationSettings[K] | undefined) {
     if (characterId && char) {
-      char.illustration = { ...char.illustration, [key]: value };
-      if (value === undefined) delete char.illustration[key];
+      const next = { ...(char.illustration ?? {}), [key]: value };
+      if (value === undefined) delete next[key];
+      void updateActiveCharacter({ illustration: next });
     } else {
       setSetting("illustration", { ...DEFAULT_ILLUSTRATION_SETTINGS, ...appSettings.illustration, [key]: value });
     }

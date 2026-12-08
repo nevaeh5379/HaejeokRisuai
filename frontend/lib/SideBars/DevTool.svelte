@@ -1,7 +1,6 @@
 <script lang="ts">
 
   import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
-import { selectedCharID } from "src/ts/stores.svelte";
     import TextInput from "../UI/GUI/TextInput.svelte";
     import NumberInput from "../UI/GUI/NumberInput.svelte";
     import Button from "../UI/GUI/Button.svelte";
@@ -12,7 +11,8 @@ import { selectedCharID } from "src/ts/stores.svelte";
     import { tokenizePreset } from "src/ts/process/prompt";
 
     
-import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+import { activeCharacterState, refreshActiveChat, saveActiveMessage, updateActiveChat } from "src/ts/storage/sql/activeCharacter.svelte";
+import { v4 } from "uuid";
     import TextAreaInput from "../UI/GUI/TextAreaInput.svelte";
     import { HardDriveUploadIcon, PlusIcon, TrashIcon } from "@lucide/svelte";
     import { selectSingleFile } from "src/ts/util";
@@ -106,19 +106,37 @@ import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
     }
 
     let autopilot = $state([])
+
+    // Script variables of the active chat; edits bind to the state mirror and
+    // are persisted with a debounce so rapid edits coalesce into one write.
+    let scriptstate = $derived(activeCharacterState.activeChat?.scriptstate)
+    let lastScriptStateJson = JSON.stringify(scriptstate ?? null)
+    $effect(() => {
+        const json = JSON.stringify(scriptstate ?? null)
+        if (json === lastScriptStateJson) return
+        lastScriptStateJson = json
+        const timer = setTimeout(() => {
+            const current = activeCharacterState.activeChat?.scriptstate ?? null
+            lastScriptStateJson = JSON.stringify(current)
+            void updateActiveChat({
+                scriptstate: current ? structuredClone(current) : undefined,
+            })
+        }, 400)
+        return () => clearTimeout(timer)
+    })
 </script>
 
 <Accordion styled name={"Variables"}>
     <div class="rounded-md border border-darkborderc grid grid-cols-2 gap-2 p-2">
-        {#if charactersState.list[$selectedCharID].chats[charactersState.list[$selectedCharID].chatPage].scriptstate &&  Object.keys(charactersState.list[$selectedCharID].chats[charactersState.list[$selectedCharID].chatPage].scriptstate).length > 0}
-            {#each Object.keys(charactersState.list[$selectedCharID].chats[charactersState.list[$selectedCharID].chatPage].scriptstate) as key}
+        {#if scriptstate && Object.keys(scriptstate).length > 0}
+            {#each Object.keys(scriptstate) as key}
                 <span>{key}</span>
-                {#if typeof charactersState.list[$selectedCharID].chats[charactersState.list[$selectedCharID].chatPage].scriptstate[key] === "object"}
+                {#if typeof scriptstate[key] === "object"}
                     <div class="p-2 text-center">Object</div>
-                {:else if typeof charactersState.list[$selectedCharID].chats[charactersState.list[$selectedCharID].chatPage].scriptstate[key] === "string"}
-                    <TextInput bind:value={charactersState.list[$selectedCharID].chats[charactersState.list[$selectedCharID].chatPage].scriptstate[key] as string} />
-                {:else if typeof charactersState.list[$selectedCharID].chats[charactersState.list[$selectedCharID].chatPage].scriptstate[key] === "number"}
-                    <NumberInput bind:value={charactersState.list[$selectedCharID].chats[charactersState.list[$selectedCharID].chatPage].scriptstate[key] as number} />
+                {:else if typeof scriptstate[key] === "string"}
+                    <TextInput bind:value={scriptstate[key] as string} />
+                {:else if typeof scriptstate[key] === "number"}
+                    <NumberInput bind:value={scriptstate[key] as number} />
                 {/if}
             {/each}
         {:else}
@@ -129,7 +147,7 @@ import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
 
 <Accordion styled name={"Tokens"}>
     <div class="rounded-md border border-darkborderc grid grid-cols-2 gap-2 p-2">
-        {#await getCharToken(charactersState.list[$selectedCharID])}
+        {#await getCharToken(activeCharacterState.character)}
             <span>Character Persistant</span>
             <div class="p-2 text-center">Loading...</div>
             <span>Character Dynamic</span>
@@ -140,7 +158,7 @@ import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
             <span>Character Dynamic</span>
             <div class="p-2 text-center">{token.dynamic} Tokens</div>
         {/await}
-        {#await getChatToken(charactersState.list[$selectedCharID].chats[charactersState.list[$selectedCharID].chatPage])}
+        {#await getChatToken({ message: activeCharacterState.messages })}
             <span>Current Chat</span>
             <div class="p-2 text-center">Loading...</div>
         {:then token}
@@ -215,22 +233,22 @@ import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
             return
         }
         for(let i=0;i<autopilot.length;i++){
-            let currentChar = charactersState.list[$selectedCharID]
-            let currentChat = currentChar.chats[currentChar.chatPage]
-            currentChat.message.push({
-                role: 'user',
-                data: autopilot[i]
-            })
-            currentChar.chats[currentChar.chatPage] = currentChat
-            charactersState.list[$selectedCharID] = currentChar
+            if (!activeCharacterState.activeChatId) return
+            const message = {
+                role: 'user' as const,
+                data: autopilot[i],
+                chatId: v4(),
+                time: Date.now(),
+            }
+            const position = activeCharacterState.messageOffset + activeCharacterState.messages.length
+            activeCharacterState.messages.push(message)
+            activeCharacterState.messageTotal += 1
+            await saveActiveMessage(message, position)
             if($doingChat){
                 return
             }
-            currentChar.chats[currentChar.chatPage] = currentChat
-            charactersState.list[$selectedCharID] = currentChar
             await sendChat(i);
-            currentChar = charactersState.list[$selectedCharID]
-            currentChat = currentChar.chats[currentChar.chatPage]
+            await refreshActiveChat()
         }
     }}>Run</Button>
 </Accordion>

@@ -1,12 +1,11 @@
 <script lang="ts">
     import { FileMusicIcon, PlusIcon } from "@lucide/svelte";
-import type { groupChat } from "@risuai/protocol/domain/database.ts";
-import type { character } from "@risuai/protocol/domain/legacy/character.ts";
+    import { updateActiveCharacter } from "src/ts/storage/sql/activeCharacter.svelte";
     import { getFileSrc, saveAsset } from "src/ts/globalApi.svelte";
     import { selectMultipleFile } from "src/ts/util";
     import { getMimeType } from "src/ts/media";
     interface Props {
-        currentCharacter: character|groupChat;
+        currentCharacter: { type?: string; additionalAssets?: [string, string, string][] };
         onSelect: (additionalAsset:[string,string,string])=>void;
     }
 
@@ -48,6 +47,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
                 const extension = name.split('.').pop() || 'png'
                 const imgp = await saveAsset(img,'',extension)
                 currentCharacter.additionalAssets.push([name,imgp,extension])
+                void updateActiveCharacter({ additionalAssets: currentCharacter.additionalAssets })
             }
         }
     }}>

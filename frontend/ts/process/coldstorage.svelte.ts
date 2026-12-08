@@ -8,7 +8,12 @@ import {
 } from "@tauri-apps/plugin-fs";
 import { forageStorage } from "../globalApi.svelte";
 import { isTauri, isNodeServer } from "src/ts/platform";
-import { charactersState, ensureChatMessagesLoaded, scheduleChatSave } from "src/ts/storage/sql/characterStorage.svelte";
+import {
+  activeCharacterState,
+  updateActiveChat,
+} from "src/ts/storage/sql/activeCharacter.svelte";
+import { getSqlStorage, hasSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+import type { Message } from "@risuai/protocol/domain/database.ts";
 import { NodeStorage } from "../storage/files/nodeStorage";
 import {
   compress as fflateCompress,
@@ -303,7 +308,7 @@ async function removeColdStorageItems(keys: string[]) {
 }
 
 export async function listColdDataKeys(
-  db: Pick<Database, "characters"> = { characters: charactersState.list },
+  db: Pick<Database, "characters"> = { characters: [] },
 ): Promise<string[]> {
   return listColdDataKeysFromDb(db);
 }
@@ -316,7 +321,7 @@ export type ColdStorageBackupPayload = {
 };
 
 export async function collectColdStorageBackupPayloads(
-  db: Pick<Database, "characters"> = { characters: charactersState.list },
+  db: Pick<Database, "characters"> = { characters: [] },
   onProgress?: (current: number, total: number, key?: string) => void,
 ): Promise<{
   payloads: ColdStorageBackupPayload[];
@@ -387,61 +392,158 @@ export async function confirmIncompleteColdStorageOperation(
   return await alertConfirm(message);
 }
 
+/**
+ * Restores cold-storage-backed messages when the first message of a chat is
+ * only a cold-storage pointer.
+ *
+ * @param messages - Resident message window of the target chat.
+ * @param chatId - Chat identifier owning the messages.
+ * @returns The restored message list and any chat field patch to persist
+ * (`null` patch when no restore was needed).
+ */
+export async function restoreColdStorageMessagesIfNeeded(
+  messages: Message[],
+  _chatId: string,
+): Promise<{
+  messages: Message[];
+  chatPatch: Record<string, unknown> | null;
+}> {
+  const first = messages[0];
+  if (!first?.data?.startsWith(coldStorageHeader)) {
+    return { messages, chatPatch: null };
+  }
+
+  const coldDataKey = first.data.slice(coldStorageHeader.length);
+  const coldData = await getColdStorageItem(coldDataKey);
+  let restored: Message[];
+  const chatPatch: Record<string, unknown> = { lastDate: Date.now() };
+  if (coldData && Array.isArray(coldData)) {
+    restored = coldData;
+  } else if (coldData?.message) {
+    restored = coldData.message;
+    chatPatch.hypaV2Data = coldData.hypaV2Data;
+    chatPatch.hypaV3Data = coldData.hypaV3Data;
+    chatPatch.scriptstate = coldData.scriptstate;
+    chatPatch.localLore = coldData.localLore;
+  } else {
+    // Cold storage data is missing or corrupted.
+    // Replace with an error message so the user knows what happened
+    // instead of silently showing a broken pointer.
+    console.error(`Cold storage data not found for key: ${coldDataKey}`);
+    restored = [
+      {
+        time: Date.now(),
+        data: `[Cold storage data could not be loaded. Key: ${coldDataKey}]`,
+        role: "char",
+      },
+    ];
+  }
+  return { messages: restored, chatPatch };
+}
+
+/**
+ * Ensures the active chat's resident message window is hydrated, restoring
+ * cold-storage-backed chats when needed.
+ *
+ * @param options - `full` loads the complete message history (generation);
+ * otherwise a bounded recent window is loaded.
+ */
 export async function preLoadChat(
-  characterIndex: number,
-  chatIndex: number,
   options: { full?: boolean; generation?: boolean } = {},
 ) {
-  const chat = charactersState.list?.[characterIndex]?.chats?.[chatIndex];
+  const chatId = activeCharacterState.activeChatId;
+  if (!chatId) return;
 
-  if (!chat) return;
-
-  if (
-    (chat.messagesLoaded === false ||
-      chat.detailsLoaded === false ||
-      (options.full && chat.messagesFullyLoaded === false)) &&
-    chat.id
-  ) {
+  const needsLoad =
+    activeCharacterState.messages.length === 0 ||
+    (options.full && !activeCharacterState.messagesFullyLoaded);
+  if (needsLoad) {
     try {
-      await ensureChatMessagesLoaded(chat.id, options);
-      return;
+      if (options.full && hasSqlStorage()) {
+        const sql = await getSqlStorage();
+        const all = await sql.message.list(chatId, { mode: "full" });
+        activeCharacterState.messages = all;
+        activeCharacterState.messageOffset = 0;
+        activeCharacterState.messageTotal = all.length;
+        activeCharacterState.messagesFullyLoaded = true;
+      } else {
+        const { refreshActiveChat } = await import(
+          "src/ts/storage/sql/activeCharacter.svelte"
+        );
+        await refreshActiveChat(chatId);
+      }
     } catch (error) {
-      console.error(`SQL loadChat failed for chat ${chat.id}:`, error);
+      console.error(`SQL loadChat failed for chat ${chatId}:`, error);
     }
   }
 
-  if (chat.message?.[0]?.data?.startsWith(coldStorageHeader)) {
-    //bring back from cold storage
-    const coldDataKey = chat.message[0].data.slice(coldStorageHeader.length);
-    const coldData = await getColdStorageItem(coldDataKey);
-    if (coldData && Array.isArray(coldData)) {
-      chat.message = coldData;
-      chat.lastDate = Date.now();
-    } else if (coldData?.message) {
-      chat.message = coldData.message;
-      chat.hypaV2Data = coldData.hypaV2Data;
-      chat.hypaV3Data = coldData.hypaV3Data;
-      chat.scriptstate = coldData.scriptstate;
-      chat.localLore = coldData.localLore;
-      chat.lastDate = Date.now();
-    } else {
-      // Cold storage data is missing or corrupted.
-      // Replace with an error message so the user knows what happened
-      // instead of silently showing a broken pointer.
-      console.error(`Cold storage data not found for key: ${coldDataKey}`);
-      chat.message = [
-        {
-          time: Date.now(),
-          data: `[Cold storage data could not be loaded. Key: ${coldDataKey}]`,
-          role: "char",
-        },
-      ];
-      chat.lastDate = Date.now();
-    }
-    if (chat.id)
-    // Restored before the chat becomes active-tracked; mark explicitly
-    {
-      scheduleChatSave(chat.id);
+  const { messages: restoredMessages, chatPatch } =
+    await restoreColdStorageMessagesIfNeeded(
+      activeCharacterState.messages,
+      chatId,
+    );
+  if (chatPatch) {
+    try {
+      await updateActiveChat(chatPatch);
+    } catch (error) {
+      console.error(
+        `Failed to persist cold storage restore for ${chatId}:`,
+        error,
+      );
     }
   }
+  if (restoredMessages !== activeCharacterState.messages) {
+    activeCharacterState.messages = restoredMessages;
+    activeCharacterState.messageTotal = restoredMessages.length;
+    activeCharacterState.messageOffset = 0;
+    activeCharacterState.messagesFullyLoaded = true;
+  }
+}
+
+/**
+ * Loads a non-active chat's fields and full message history straight from
+ * {@link ISqlStorage}, restoring cold-storage-backed chats when needed.
+ *
+ * @param characterId - Owning character identifier.
+ * @param chatId - Target chat identifier.
+ * @returns The chat fields and messages, or `null` when the chat is missing.
+ */
+export async function loadChatDataForTarget(
+  characterId: string,
+  chatId: string,
+): Promise<{
+  characterFields: Record<string, unknown> | null;
+  chatFields: Record<string, unknown> | null;
+  messages: Message[];
+} | null> {
+  if (!hasSqlStorage()) return null;
+  const sql = await getSqlStorage();
+  const {
+    CHARACTER_READ_KEYS,
+    CHAT_READ_KEYS,
+  } = await import("src/ts/storage/sql/activeCharacter.svelte");
+  const [characterFields, chatFields, messages] = await Promise.all([
+    sql.character.read(characterId, ...CHARACTER_READ_KEYS).catch(() => null),
+    sql.chat.read(chatId, ...CHAT_READ_KEYS).catch(() => null),
+    sql.message.list(chatId, { mode: "full" }).catch(() => [] as Message[]),
+  ]);
+  if (!chatFields) return null;
+
+  const { messages: restoredMessages, chatPatch } =
+    await restoreColdStorageMessagesIfNeeded(messages, chatId);
+  if (chatPatch) {
+    try {
+      await sql.chat.update(chatId, chatPatch);
+    } catch (error) {
+      console.error(
+        `Failed to persist cold storage restore for ${chatId}:`,
+        error,
+      );
+    }
+  }
+  return {
+    characterFields: characterFields as Record<string, unknown> | null,
+    chatFields: chatFields as Record<string, unknown> | null,
+    messages: restoredMessages,
+  };
 }

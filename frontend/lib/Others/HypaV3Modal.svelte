@@ -4,8 +4,8 @@
 import { summarize } from "src/ts/process/memory/hypav3";
   import type { SerializableSummary } from "@risuai/protocol/domain/hypaV3Data.ts";
   import { alertNormalWait } from "src/ts/alert";
-  import { selectedCharID, hypaV3ModalOpen } from "src/ts/stores.svelte";
-  import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+  import { hypaV3ModalOpen } from "src/ts/stores.svelte";
+  import { activeCharacterState, updateActiveChat } from "src/ts/storage/sql/activeCharacter.svelte";
   import { language } from "src/lang";
   import { translateHTML } from "src/ts/translator/translator";
   import { alertConfirmTwice } from "./HypaV3Modal/utils";
@@ -37,11 +37,24 @@ import { summarize } from "src/ts/process/memory/hypav3";
   } from "./HypaV3Modal/utils";
     import type { OpenAIChat } from "@risuai/chat-core/types.ts";
 
-  const hypaV3Data = $derived(
-    charactersState.list[$selectedCharID].chats[
-      charactersState.list[$selectedCharID].chatPage
-    ].hypaV3Data
-  );
+  const hypaV3Data = $derived(activeCharacterState.activeChat?.hypaV3Data);
+
+  // In-place hypaV3Data edits from child panels mutate the state mirror;
+  // persist them with a debounce so rapid edits coalesce into one write.
+  let lastHypaV3Json = JSON.stringify(hypaV3Data ?? null);
+  $effect(() => {
+    const json = JSON.stringify(hypaV3Data ?? null);
+    if (json === lastHypaV3Json) return;
+    lastHypaV3Json = json;
+    const timer = setTimeout(() => {
+      const current = activeCharacterState.activeChat?.hypaV3Data ?? null;
+      lastHypaV3Json = JSON.stringify(current);
+      void updateActiveChat({
+        hypaV3Data: current ? structuredClone(current) : undefined,
+      });
+    }, 400);
+    return () => clearTimeout(timer);
+  });
 
   let categories = $derived((() => {
     const savedCategories = hypaV3Data.categories || [];
@@ -98,13 +111,15 @@ import { summarize } from "src/ts/process/memory/hypav3";
     filterSelected;
 
     untrack(() => {
-      charactersState.list[$selectedCharID].chats[
-        charactersState.list[$selectedCharID].chatPage
-      ].hypaV3Data ??= {
-        summaries: [],
-        categories: [{ id: "", name: language.hypaV3Modal.unclassified }],
-        lastSelectedSummaries: [],
-      };
+      if (!activeCharacterState.activeChat?.hypaV3Data) {
+        void updateActiveChat({
+          hypaV3Data: {
+            summaries: [],
+            categories: [{ id: "", name: language.hypaV3Modal.unclassified }],
+            lastSelectedSummaries: [],
+          },
+        });
+      }
 
       expandedMessageState = null;
       searchState = null;
@@ -357,11 +372,11 @@ import { summarize } from "src/ts/process/memory/hypav3";
         language.hypaV3Modal.resetConfirmSecondMessage
       )
     ) {
-      charactersState.list[$selectedCharID].chats[
-        charactersState.list[$selectedCharID].chatPage
-      ].hypaV3Data = {
-        summaries: [],
-      };
+      void updateActiveChat({
+        hypaV3Data: {
+          summaries: [],
+        },
+      });
     }
   }
 
@@ -583,19 +598,17 @@ import { summarize } from "src/ts/process/memory/hypav3";
   }
 
   function isHypaV2ConversionPossible(): boolean {
-    const char = charactersState.list[$selectedCharID];
-    const chat = char.chats[charactersState.list[$selectedCharID].chatPage];
+    const chat = activeCharacterState.activeChat;
 
-    return chat.hypaV3Data?.summaries?.length === 0 && chat.hypaV2Data != null;
+    return chat?.hypaV3Data?.summaries?.length === 0 && chat?.hypaV2Data != null;
   }
 
   function convertHypaV2ToV3(): { success: boolean; error?: string } {
     try {
-      const char = charactersState.list[$selectedCharID];
-      const chat = char.chats[charactersState.list[$selectedCharID].chatPage];
-      const hypaV2Data = chat.hypaV2Data;
+      const chat = activeCharacterState.activeChat;
+      const hypaV2Data = chat?.hypaV2Data;
 
-      if (chat.hypaV3Data?.summaries?.length > 0) {
+      if (chat?.hypaV3Data?.summaries?.length > 0) {
         return {
           success: false,
           error: "HypaV3 data already exists.",
@@ -642,7 +655,7 @@ import { summarize } from "src/ts/process/memory/hypav3";
         })),
       };
 
-      chat.hypaV3Data = newHypaV3Data;
+      void updateActiveChat({ hypaV3Data: newHypaV3Data });
 
       return {
         success: true,

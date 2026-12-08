@@ -1,4 +1,4 @@
-import { get, writable } from "svelte/store";
+import { writable } from "svelte/store";
 import {
   beginChatGeneration,
   chatProcessStage,
@@ -6,9 +6,12 @@ import {
   endChatGeneration,
 } from "./chat/runtimeState";
 export { chatProcessStage, doingChat } from "./chat/runtimeState";
-import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+import {
+  activeCharacterState,
+  selectCharacterById,
+  selectChatById,
+} from "src/ts/storage/sql/activeCharacter.svelte";
 import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import { selectedCharID } from "../stores.svelte";
 import { createLocalChatExecutor } from "./chat/localExecutor";
 import { runWithPresetChainGenerationGate } from "./presetChainGenerationGate";
 import type { ChatSendOptions } from "@risuai/chat-core/executor.ts";
@@ -54,19 +57,16 @@ export async function sendChat(
   arg: ChatSendOptions = {},
 ): Promise<boolean> {
   const keepAlive = !arg.preview && !arg.previewPrompt;
-  const selectedIndex = get(selectedCharID);
-  const fallbackCharacter = charactersState.list[selectedIndex];
-  const targetCharacterId = arg.targetCharacterId ?? fallbackCharacter?.chaId;
-  const targetCharacter = targetCharacterId
-    ? charactersState.list.find(
-        (character) => character?.chaId === targetCharacterId,
-      )
-    : fallbackCharacter;
-  const fallbackChat = targetCharacter?.chats?.[targetCharacter.chatPage ?? 0];
-  const targetChatId = arg.targetChatId ?? fallbackChat?.id;
-  const targetChat = targetChatId
-    ? targetCharacter?.chats?.find((chat) => chat?.id === targetChatId)
-    : fallbackChat;
+  const targetCharacterId =
+    arg.targetCharacterId ?? activeCharacterState.id ?? undefined;
+  if (targetCharacterId && targetCharacterId !== activeCharacterState.id) {
+    await selectCharacterById(targetCharacterId);
+  }
+  const targetChatId =
+    arg.targetChatId ?? activeCharacterState.activeChatId ?? undefined;
+  if (targetChatId && targetChatId !== activeCharacterState.activeChatId) {
+    await selectChatById(targetChatId);
+  }
   const locked =
     keepAlive && targetChatId ? beginChatGeneration(targetChatId) : false;
   if (keepAlive && targetChatId && !locked) return false;
@@ -83,8 +83,6 @@ export async function sendChat(
   }
 
   const signal = controller?.signal ?? arg.signal;
-  const previousCompactionGuard = targetChat?.preventMessageCompaction;
-  if (keepAlive && targetChat) targetChat.preventMessageCompaction = true;
   let lifecycleId: string | null = null;
   const serializeForPresetChain =
     chatProcessIndex === -1 && Boolean(appSettings.presetChain?.trim());
@@ -122,10 +120,6 @@ export async function sendChat(
     arg.signal?.removeEventListener("abort", forwardAbort);
     if (controller && targetChatId) {
       localGenerationController.unregister(targetChatId, controller);
-    }
-
-    if (keepAlive && targetChat) {
-      targetChat.preventMessageCompaction = previousCompactionGuard;
     }
 
     if (locked && targetChatId) endChatGeneration(targetChatId);

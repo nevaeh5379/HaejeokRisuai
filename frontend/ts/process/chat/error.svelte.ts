@@ -1,12 +1,11 @@
-import { get } from "svelte/store";
 import type {
   Message,
   MessageGenerationInfo,
+  ChatState as Chat,
 } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
-import { selectedCharID } from "../../stores.svelte";
+import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte";
 import { alertError } from "../../alert";
 import { saveChatMessage } from "../../storage/sql/messagePersistence";
 import { reportNodeGenerationFailure } from "../nodeGenerationLifecycle";
@@ -19,23 +18,18 @@ export interface ChatErrorContext {
   generationInfo?: MessageGenerationInfo;
 }
 
-function resolveErrorChat(context: ChatErrorContext) {
-  if (context.targetChatId) {
-    for (const character of charactersState.list ?? []) {
-      const target = character?.chats?.find(
-        (chat) => chat?.id === context.targetChatId,
-      );
-      if (target) return target;
-    }
+function resolveErrorChat(context: ChatErrorContext): Chat | null {
+  if (
+    context.targetChatId &&
+    context.targetChatId !== activeCharacterState.activeChatId
+  ) {
+    return null;
   }
-
-  const selectedChar =
-    context.selectedChar >= 0 ? context.selectedChar : get(selectedCharID);
-  const charRoom = charactersState.list?.[selectedChar];
-  if (!charRoom) return null;
-  const selectedChat =
-    context.selectedChat >= 0 ? context.selectedChat : charRoom.chatPage;
-  return charRoom.chats?.[selectedChat] ?? null;
+  if (!activeCharacterState.activeChat) return null;
+  return {
+    ...activeCharacterState.activeChat,
+    message: activeCharacterState.messages,
+  } as Chat;
 }
 
 function resolveErrorMessages(context: ChatErrorContext) {

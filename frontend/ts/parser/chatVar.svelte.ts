@@ -1,19 +1,29 @@
 import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
 import { parseKeyValue } from "../util";
 import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import { getCharacterById, getCurrentCharacter } from "src/ts/storage/sql/characterStorage.svelte";
+import {
+  activeCharacterState,
+  updateActiveChat,
+} from "src/ts/storage/sql/activeCharacter.svelte";
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
+import type { ChatState as Chat } from "@risuai/protocol/domain/database.ts";
 
 function resolveVariableTarget(target?: ChatExecutionTarget) {
-  const character = target
-    ? getCharacterById(target.characterId)
-    : getCurrentCharacter();
-  if (!character) return null;
-  const chat = target
-    ? character.chats?.find((c) => c.id === target.chatId)
-    : character.chats?.[character.chatPage ?? 0];
-  if (!chat) return null;
-  return { character, chat };
+  const targetActive =
+    !target ||
+    (target.characterId === activeCharacterState.id &&
+      target.chatId === activeCharacterState.activeChatId);
+  if (!targetActive) return null;
+  const character = activeCharacterState.character;
+  const chatFields = activeCharacterState.activeChat;
+  if (!character || !chatFields) return null;
+  return {
+    character,
+    chat: {
+      ...chatFields,
+      message: activeCharacterState.messages,
+    } as Chat,
+  };
 }
 
 export function getChatVar(key: string, target?: ChatExecutionTarget): string {
@@ -45,12 +55,14 @@ export function setChatVar(
   if (!resolved) return false;
 
   const { chat } = resolved;
-  chat.scriptstate ??= {};
+  const scriptstate = { ...(chat.scriptstate ?? {}) };
 
   const stateKey = "$" + key;
-  if (chat.scriptstate[stateKey] === value) return false;
+  if (scriptstate[stateKey] === value) return false;
 
-  chat.scriptstate[stateKey] = value;
+  scriptstate[stateKey] = value;
+  chat.scriptstate = scriptstate;
+  void updateActiveChat({ scriptstate });
   return true;
 }
 
@@ -73,10 +85,12 @@ export function setGLChatVar(
   const chat = getCurrentChatForVars(target);
   if (!chat) return false;
 
-  chat.GLGlobalVariables ??= {};
-  if (chat.GLGlobalVariables[key] === value) return false;
+  const globals = { ...(chat.GLGlobalVariables ?? {}) };
+  if (globals[key] === value) return false;
 
-  chat.GLGlobalVariables[key] = value;
+  globals[key] = value;
+  chat.GLGlobalVariables = globals;
+  void updateActiveChat({ GLGlobalVariables: globals });
   return true;
 }
 
@@ -103,7 +117,10 @@ export function setGlobalChatVar(
   }
 
   if (chat?.GLGlobalVariables && key in chat.GLGlobalVariables) {
-    delete chat.GLGlobalVariables[key];
+    const globals = { ...chat.GLGlobalVariables };
+    delete globals[key];
+    chat.GLGlobalVariables = globals;
+    void updateActiveChat({ GLGlobalVariables: globals });
   }
 
   appSettings.globalChatVariables ??= {};
@@ -129,6 +146,9 @@ export function removeLocallyHandledGlobalChatVar(
     return false;
   }
 
-  delete chat.GLGlobalVariables[key];
+  const globals = { ...chat.GLGlobalVariables };
+  delete globals[key];
+  chat.GLGlobalVariables = globals;
+  void updateActiveChat({ GLGlobalVariables: globals });
   return true;
 }

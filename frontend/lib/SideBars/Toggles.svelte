@@ -2,14 +2,11 @@
 
   import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
 import { getModuleToggles } from "src/ts/process/modules";
-    import { selectedCharID } from "src/ts/stores.svelte";
     import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import { charactersState, getCurrentChat } from "src/ts/storage/sql/characterStorage.svelte";
+import { activeCharacterState, updateActiveChat, updateActiveCharacter } from "src/ts/storage/sql/activeCharacter.svelte";
     import { parseToggleSyntax, type sidebarToggle, type sidebarToggleGroup } from "src/ts/util";
     import { language } from "src/lang";
 import type { PromptItem } from "@risuai/protocol/domain/promptTypes.ts";
-import type { groupChat } from "@risuai/protocol/domain/database.ts";
-import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 
     import Accordion from '../UI/Accordion.svelte'
     import CheckInput from "../UI/GUI/CheckInput.svelte";
@@ -21,11 +18,10 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
     import { getGlobalChatVar, isLocallyHandledGlobalChatVar, removeLocallyHandledGlobalChatVar, setGlobalChatVar } from "src/ts/parser/chatVar.svelte";
 
     interface Props {
-        chara?: character|groupChat
         noContainer?: boolean
     }
 
-    let { chara = $bindable(), noContainer }: Props = $props();
+    let { noContainer }: Props = $props();
 
     const jailbreakToggleToken = '{{jbtoggled}}'
     const usesJailbreakToggle = (value?: string) =>
@@ -58,13 +54,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
         return templateUsesJailbreakToggle(template)
     })
 
-    let charToggle = $state((charactersState.list?.[$selectedCharID] as character)?.customModuleToggle)
-    $effect(() => {
-        const charToggleTemp = (charactersState.list?.[$selectedCharID] as character)?.customModuleToggle
-        if(charToggleTemp !== charToggle) {
-            charToggle = charToggleTemp
-        }
-    })
+    let charToggle = $derived(activeCharacterState.character?.customModuleToggle)
 
     let groupedToggles = $derived.by(() => {
         const ungrouped = parseToggleSyntax(
@@ -186,9 +176,9 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
         {/if}
 
         {@render toggles(groupedToggles, true)}
-        {#if chara && (appSettings.supaModelType !== 'none' || appSettings.hanuraiEnable || appSettings.hypaV3)}
+        {#if activeCharacterState.character && (appSettings.supaModelType !== 'none' || appSettings.hanuraiEnable || appSettings.hypaV3)}
             <div class="flex mt-2 items-center w-full">
-                <CheckInput bind:check={chara.supaMemory} reverse name={appSettings.hypaV3 ? language.ToggleHypaMemory : appSettings.hanuraiEnable ? language.hanuraiMemory : appSettings.hypaMemory ? language.ToggleHypaMemory : language.ToggleSuperMemory}/>
+                <CheckInput check={activeCharacterState.character?.supaMemory ?? false} onChange={() => void updateActiveCharacter({ supaMemory: !(activeCharacterState.character?.supaMemory ?? false) })} reverse name={appSettings.hypaV3 ? language.ToggleHypaMemory : appSettings.hanuraiEnable ? language.hanuraiMemory : appSettings.hypaMemory ? language.ToggleHypaMemory : language.ToggleSuperMemory}/>
             </div>
         {/if}
     </div>
@@ -201,18 +191,15 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
         </div>
     {/if}
     {@render toggles(groupedToggles)}
-    {#if chara && (appSettings.supaModelType !== 'none' || appSettings.hanuraiEnable || appSettings.hypaV3)}
+    {#if activeCharacterState.character && (appSettings.supaModelType !== 'none' || appSettings.hanuraiEnable || appSettings.hypaV3)}
         <div class="flex mt-2 items-center">
-            <CheckInput bind:check={chara.supaMemory} name={appSettings.hypaV3 ? language.ToggleHypaMemory : appSettings.hanuraiEnable ? language.hanuraiMemory : appSettings.hypaMemory ? language.ToggleHypaMemory : language.ToggleSuperMemory}/>
+            <CheckInput check={activeCharacterState.character?.supaMemory ?? false} onChange={() => void updateActiveCharacter({ supaMemory: !(activeCharacterState.character?.supaMemory ?? false) })} name={appSettings.hypaV3 ? language.ToggleHypaMemory : appSettings.hanuraiEnable ? language.hanuraiMemory : appSettings.hypaMemory ? language.ToggleHypaMemory : language.ToggleSuperMemory}/>
         </div>
     {/if}
-    {#if chara}
+    {#if activeCharacterState.character}
         <div class="flex mt-2 items-center w-full">
-            <CheckInput check={getCurrentChat()?.useLocallySetGlobalVariables ?? false} name={language.localToggles} onChange={() => {
-                const chat = getCurrentChat()
-                if(chat){
-                    chat.useLocallySetGlobalVariables = !chat.useLocallySetGlobalVariables
-                }
+            <CheckInput check={activeCharacterState.activeChat?.useLocallySetGlobalVariables ?? false} name={language.localToggles} onChange={() => {
+                void updateActiveChat({ useLocallySetGlobalVariables: !(activeCharacterState.activeChat?.useLocallySetGlobalVariables ?? false) })
             }} />
         </div>
     {/if}

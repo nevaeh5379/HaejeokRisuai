@@ -17,7 +17,12 @@
     } from "@lucide/svelte";
     import { language } from "src/lang";
     
-import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+import {
+    activeCharacterState,
+    refreshActiveCharacter,
+} from "src/ts/storage/sql/activeCharacter.svelte";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+import { deleteChatMessages } from "src/ts/storage/sql/messagePersistence";
     import { activePreset, presetMeta } from 'src/ts/storage/sql/presetStorage.svelte';
     import { activePersonaState } from 'src/ts/storage/sql/activePersona.svelte';
     import {
@@ -44,12 +49,10 @@ import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
     import { alertConfirm, alertNormal, alertInput } from "src/ts/alert";
     import { downloadRisuHub } from "src/ts/characterCards";
     import ModuleChatMenu from '../Setting/Pages/Module/ModuleChatMenu.svelte';
-    import { v4 } from "uuid";
 
     let chatQuickMenuOpen = $state(false);
     let openModuleMenu = $state(false);
 
-    let currentChar = $derived(charactersState.list[$selectedCharID]);
     let activePersonaIcon = $derived(activePersonaState.active?.icon ?? '');
     let activePersonaName = $derived(activePersonaState.active?.name ?? 'User');
 
@@ -97,46 +100,51 @@ import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
 
     async function handleNewChat() {
         chatQuickMenuOpen = false;
-        if (!currentChar) return;
-        currentChar.chats.unshift({
-            message: [],
-            note: "",
-            name: `Chat ${currentChar.chats.length + 1}`,
-            localLore: [],
-            id: v4()
-        });
-        changeChatTo(0);
-        $ReloadGUIPointer += 1;
-        alertNormal("New chat started");
+        const chaId = activeCharacterState.id;
+        if (!chaId) return;
+        try {
+            const sql = await getSqlStorage();
+            const created = await sql.chat.create(
+                chaId,
+                `Chat ${activeCharacterState.chats.length + 1}`,
+            );
+            await sql.chat.move(created.id, 0);
+            await refreshActiveCharacter(chaId);
+            changeChatTo(created.id);
+            alertNormal("New chat started");
+        } catch (error) {
+            console.error("[MobileHeader] Failed to create chat:", error);
+        }
     }
 
     async function handleBranchGraph() {
         chatQuickMenuOpen = false;
-        if (!currentChar) return;
-        const activeChat = currentChar.chats?.[currentChar.chatPage ?? 0];
-        if (!activeChat) return;
-        activeChat.id ??= v4();
+        const chatId = activeCharacterState.activeChatId;
+        if (!chatId) return;
         alertStore.set({
             type: "branches",
-            msg: activeChat.id
+            msg: chatId
         });
     }
 
     async function handleResetChat() {
         chatQuickMenuOpen = false;
-        if (!currentChar) return;
-        const chat = currentChar.chats?.[currentChar.chatPage ?? 0];
-        if (!chat) return;
+        const chatId = activeCharacterState.activeChatId;
+        if (!chatId) return;
         if (await alertConfirm("Clear all messages in current chat?")) {
-            chat.message = [];
+            await deleteChatMessages(
+                chatId,
+                activeCharacterState.messages
+                    .map((m) => m.chatId)
+                    .filter((id): id is string => Boolean(id)),
+            );
             $ReloadGUIPointer += 1;
         }
     }
 
     async function handleExportChat() {
         chatQuickMenuOpen = false;
-        if (!currentChar) return;
-        const chatId = currentChar.chats?.[currentChar.chatPage ?? 0]?.id;
+        const chatId = activeCharacterState.activeChatId;
         if (!chatId) return;
         const { exportChatInteractive } = await import('src/ts/haejeok/utils/chat/export');
         await exportChatInteractive(chatId);
@@ -182,8 +190,8 @@ import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
             </button>
             <div class="flex flex-col min-w-0">
                 <span class="font-bold text-base text-textcolor truncate">{sidebarTitle}</span>
-                {#if currentChar}
-                    <span class="text-[11px] text-textcolor2 truncate">{currentChar.name}</span>
+                {#if activeCharacterState.character}
+                    <span class="text-[11px] text-textcolor2 truncate">{activeCharacterState.character?.name}</span>
                 {/if}
             </div>
         </div>
@@ -221,8 +229,8 @@ import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
 
             <!-- Character Avatar Thumbnail -->
             <div class="relative w-8 h-8 rounded-full overflow-hidden bg-bgcolor border border-darkborderc shrink-0 flex items-center justify-center">
-                {#if currentChar?.image}
-                    {#await getCharImage(currentChar.image, 'css', { thumbnail: true })}
+                {#if activeCharacterState.character?.image}
+                    {#await getCharImage(activeCharacterState.character?.image, 'css', { thumbnail: true })}
                         <div class="w-full h-full bg-darkbg animate-pulse"></div>
                     {:then im}
                         <div class="w-full h-full bg-cover bg-center" style={im}></div>
