@@ -22,7 +22,7 @@
         DbOverallStats,
         ModelStatsSortType
     } from '../types'
-    import type { NodePostgresTokenUsage } from 'src/ts/storage/sql/postgres/nodeSqlStorage'
+    import type { NodePostgresTokenUsage } from 'src/ts/storage/sql/nodeStorageTypes'
 
     interface Props {
         botStats: BotChatStats[]

@@ -14,7 +14,7 @@
         type DbVendor,
         type NodeSqlStorageRuntime,
         type SqlVendorFormValues,
-    } from 'src/ts/storage/sql/postgres/nodeSqlStorage'
+    } from 'src/ts/storage/sql/nodeStorageTypes'
     import { sqlConfiguredStore } from 'src/ts/stores.svelte'
 
     type Step = 'welcome' | 'vendor' | 'connection'

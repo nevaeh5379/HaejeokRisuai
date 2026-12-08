@@ -7,7 +7,7 @@
     import { alertConfirm, alertError, alertNormal } from 'src/ts/alert'
     import { forageStorage } from 'src/ts/globalApi.svelte'
     import { NodeStorage } from 'src/ts/storage/files/nodeStorage'
-    import type { NodePostgresRevision, NodePostgresServerConfig, NodePostgresTokenUsage } from 'src/ts/storage/sql/postgres/nodeSqlStorage'
+    import type { NodePostgresRevision, NodePostgresServerConfig, NodePostgresTokenUsage } from 'src/ts/storage/sql/nodeStorageTypes'
     import { encodeRisuSaveLegacy } from 'src/ts/storage/backup/risuSave'
 
     let config = $state<NodePostgresServerConfig|null>(null)

@@ -21,7 +21,7 @@
         readImageFromTarget,
         runStorageAnalysis
     } from './StorageExplorer/utils'
-    import type { NodeBackupConfig } from 'src/ts/storage/sql/postgres/nodeSqlStorage'
+    import type { NodeBackupConfig } from 'src/ts/storage/sql/nodeStorageTypes'
     import type {
         AssetStorageType,
         AssetUsageMap,

@@ -12,7 +12,7 @@
     import { language } from "src/lang";
     import { parseMultilangString } from "src/ts/util";
     import { checkCharOrder } from "src/ts/globalApi.svelte";
-    import type { NodePostgresCharacterSearchResult } from "src/ts/storage/sql/postgres/nodeSqlStorage";
+    import type { NodePostgresCharacterSearchResult } from "src/ts/storage/sql/nodeStorageTypes";
     import MobileCharacters from "../Mobile/MobileCharacters.svelte";
     interface Props {
         endGrid?: any;

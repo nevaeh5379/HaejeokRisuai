@@ -1,12 +1,12 @@
 import { language } from "src/lang";
 import { alertError, alertInput, waitAlert } from "../../alert";
-import { NodeSqlStorage } from "../sql/postgres/nodeSqlStorage";
+import {
+  createNodeSqlStorage,
+  type NodeSqlStorage,
+} from "../sql/nodeSqlAdmin";
 import { NodeS3Storage } from "@risuai/storage-remote/nodeS3Storage";
 import { RemoteAssetClient } from "@risuai/storage-remote/remoteAssetClient";
-import {
-  RemoteAuthIdentity,
-  type RemoteAuthKeyPair,
-} from "@risuai/storage-remote/remoteAuthIdentity";
+import { RemoteAuthIdentity } from "@risuai/storage-remote/remoteAuthIdentity";
 import { RemoteAuthController } from "@risuai/storage-remote/remoteAuthController";
 import { RemoteStorageSyncClient } from "@risuai/storage-remote/remoteStorageSyncClient";
 import { RemoteSyncAssetReader } from "@risuai/storage-remote/remoteSyncAssetReader";
@@ -37,6 +37,11 @@ import {
   type NodeStorageSyncSummary,
   type StorageSyncDirection,
 } from "@risuai/storage-remote/nodeApiClient";
+import {
+  createHttpFetchTransport,
+  type FetchTransport,
+} from "../../../api/transport";
+import { getNodeClientSessionId } from "../../network/nodeClientSession";
 import type { AssetStorageTarget } from "../../../../shared/protocol/storageConfig.ts";
 import type {
   NodeChatContinuationDecision,
@@ -56,24 +61,14 @@ import type {
   LoreMatchBatchResponse,
   LoreResolveRequest,
   LoreResolveResponse,
-  TokenizeCountRequest,
-  TokenizeCountResponse,
   TokenizerEncoding,
   VectorIndexDescriptor,
   VectorIndexEntry,
-  VectorIndexSearchRequest,
-  VectorIndexSearchResponse,
   VectorIndexSearchResult,
-  VectorIndexStatusRequest,
   VectorIndexStatusResponse,
-  VectorIndexUpsertRequest,
   VectorSearchMetric,
 } from "../../../../shared/protocol/compute.ts";
 
-export {
-  NodeSqlPayloadTooLargeError,
-  NodeSqlRevisionConflictError,
-} from "../sql/postgres/nodeSqlStorage";
 export {
   type AssetStorageTarget,
   type NodeS3ServerConfig,
@@ -134,12 +129,26 @@ export class NodeStorage {
         },
       },
     );
-    this.sql = new NodeSqlStorage(getAuth, apiClient);
+    // The node server requires the current auth token on every request, so the
+    // transport resolves it per call instead of capturing one at construction.
+    // 노드 서버는 모든 요청에 현재 인증 토큰을 요구하므로, 전송 계층이 생성 시점의
+    // 토큰을 붙잡지 않고 호출마다 해석합니다.
+    const storageTransport: FetchTransport = async (input, init) =>
+      await createHttpFetchTransport("", await this.getCachedAuth())(
+        input,
+        init,
+      );
+    this.sql = createNodeSqlStorage(
+      storageTransport,
+      apiClient,
+      getAuth,
+      getNodeClientSessionId(),
+    );
     this.s3 = new NodeS3Storage(getAuth, apiClient);
     this.backup = new RemoteLocalBackupClient(
       apiClient,
       getAuth,
-      this.sql.getClientId(),
+      getNodeClientSessionId(),
     );
     this.assetClient = new RemoteAssetClient(apiClient, () =>
       this.getCachedAuth(),

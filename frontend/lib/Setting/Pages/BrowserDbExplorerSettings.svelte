@@ -7,7 +7,7 @@
     import type {
         NodePostgresTableData,
         NodePostgresTableInfo
-    } from 'src/ts/storage/sql/postgres/nodeSqlStorage'
+    } from 'src/ts/storage/sql/nodeStorageTypes'
     import DbTableExplorerTab from './DbExplorer/tabs/DbTableExplorerTab.svelte'
 
     interface Props {

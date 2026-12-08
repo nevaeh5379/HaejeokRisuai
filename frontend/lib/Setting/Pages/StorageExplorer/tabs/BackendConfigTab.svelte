@@ -37,7 +37,7 @@
         type NodeBackupConfig,
         type NodeBackupProgressEvent,
         type SqlVendorFormValues
-    } from 'src/ts/storage/sql/postgres/nodeSqlStorage'
+    } from 'src/ts/storage/sql/nodeStorageTypes'
     import type { AssetStorageType, NodeS3ServerConfig, NodeStorageSummary } from '../types'
 
     interface Props {

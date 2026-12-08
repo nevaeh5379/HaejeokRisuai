@@ -13,7 +13,7 @@ import type {
   NodePostgresTableInfo,
   NodePostgresTableSummary,
   NodePostgresTokenUsage,
-} from "src/ts/storage/sql/postgres/nodeSqlStorage";
+} from "src/ts/storage/sql/nodeStorageTypes";
 
 export type {
   NodePostgresAuditLogItem,

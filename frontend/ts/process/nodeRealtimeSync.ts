@@ -9,7 +9,7 @@ import { initRuntimeSettings } from "../bootstrap/runtimeSettings";
 import { isCapacitor, isNodeServer, isTauri } from "../platform";
 import { installStartupData } from "../storage/database/databaseLifecycle";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
-import { NodeSqlStorage } from "../storage/sql/postgres/nodeSqlStorage";
+import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import { getNodeServerProxyAuth } from "../storage/files/nodeStorage";
 import {
   activeCharacterState,
@@ -113,7 +113,7 @@ async function pruneInvalidChatTabs(): Promise<void> {
   );
 }
 
-async function applyFullResync(storage: NodeSqlStorage): Promise<void> {
+async function applyFullResync(storage: ISqlStorage): Promise<void> {
   const selectedCharacterId = activeCharacterState.id;
   const startup = await loadInitialData(storage);
   if (!startup.initialized) {
@@ -169,7 +169,7 @@ function uniqueStrings(
 }
 
 async function loadSettingValues(
-  storage: NodeSqlStorage,
+  storage: ISqlStorage,
   keys: readonly string[],
 ): Promise<Map<string, unknown>> {
   const values = new Map<string, unknown>();
@@ -190,7 +190,7 @@ async function loadSettingValues(
 }
 
 async function applyDatabaseChange(
-  storage: NodeSqlStorage,
+  storage: ISqlStorage,
   change: DatabaseChangeEvent,
 ): Promise<void> {
   if (change.replaceAll) {
@@ -429,7 +429,7 @@ export async function cancelNodeChatGeneration(
 }
 
 async function dispatchEvent(
-  storage: NodeSqlStorage,
+  storage: ISqlStorage,
   eventName: string,
   rawData: string,
   allowNodeFeatures: boolean,
@@ -462,11 +462,7 @@ async function dispatchEvent(
   }
   if (frame.event === "database-change") {
     const change: RealtimeDatabaseChangeEvent = frame.data;
-    if (change.revision !== undefined) {
-      storage.applyRemoteRevision(change.revision);
-    }
-
-    if (change.sourceClientId !== storage.getClientId()) {
+    if (change.sourceClientId !== getNodeClientSessionId()) {
       databaseChangeQueue?.enqueue(change);
     }
 
@@ -505,7 +501,7 @@ async function dispatchEvent(
 
 async function consumeEventStream(
   response: Response,
-  storage: NodeSqlStorage,
+  storage: ISqlStorage,
   allowNodeFeatures: boolean,
 ): Promise<void> {
   if (!response.body) throw new Error("Realtime event stream has no body");
@@ -551,7 +547,7 @@ async function consumeEventStream(
 }
 
 function scheduleReconnect(
-  storage: NodeSqlStorage,
+  storage: ISqlStorage,
   apiClient: NodeApiClient,
   allowNodeFeatures: boolean,
 ): void {
@@ -563,7 +559,7 @@ function scheduleReconnect(
 }
 
 async function connect(
-  storage: NodeSqlStorage,
+  storage: ISqlStorage,
   apiClient: NodeApiClient,
   allowNodeFeatures: boolean,
 ): Promise<void> {
@@ -577,7 +573,7 @@ async function connect(
       await consumeNodeRealtimeWebSocket({
         apiClient,
         auth,
-        clientId: storage.getClientId(),
+        clientId: getNodeClientSessionId(),
         lastEventId,
         signal: controller.signal,
         onFrame: async (frame) => {
@@ -596,7 +592,7 @@ async function connect(
     }
     const headers: Record<string, string> = {
       "risu-auth": auth,
-      "x-risu-client-id": storage.getClientId(),
+      "x-risu-client-id": getNodeClientSessionId(),
     };
     if (lastEventId != null) headers["last-event-id"] = String(lastEventId);
     const response = await apiClient.request("/api/realtime/events", {
@@ -625,7 +621,7 @@ async function connect(
 export async function initNodeRealtimeSync(): Promise<void> {
   if (started) return;
   const storage = await getSqlStorage();
-  if (!(storage instanceof NodeSqlStorage)) return;
+  if (storage.backendKind !== "node") return;
   const runtime = getActiveStorageRuntime();
   if (!runtime.nodeApiClient) return;
   const apiClient = runtime.nodeApiClient;

@@ -9,7 +9,7 @@
     import type {
         NodePostgresColumnInfo,
         NodePostgresTableData
-    } from 'src/ts/storage/sql/postgres/nodeSqlStorage'
+    } from 'src/ts/storage/sql/nodeStorageTypes'
 
     interface Props {
         tableData: NodePostgresTableData

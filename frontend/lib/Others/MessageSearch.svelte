@@ -7,7 +7,7 @@
     import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte";
     import { forageStorage } from "src/ts/globalApi.svelte";
     import { NodeStorage } from "src/ts/storage/files/nodeStorage";
-    import type { NodePostgresMessageSearchResult } from "src/ts/storage/sql/postgres/nodeSqlStorage";
+    import type { NodePostgresMessageSearchResult } from "src/ts/storage/sql/nodeStorageTypes";
     import { changeChar } from "src/ts/characters";
     import { changeChatTo } from "src/ts/globalApi.svelte";
     import { findCharacterIndexbyId } from "src/ts/util";

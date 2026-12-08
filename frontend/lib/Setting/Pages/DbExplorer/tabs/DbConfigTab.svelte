@@ -16,7 +16,7 @@
         type NodeBackupProgressEvent,
         type NodePostgresServerConfig,
         type SqlVendorFormValues,
-    } from 'src/ts/storage/sql/postgres/nodeSqlStorage'
+    } from 'src/ts/storage/sql/nodeStorageTypes'
     import { encodeRisuSaveLegacy } from 'src/ts/storage/backup/risuSave'
 
     interface Props {

@@ -18,7 +18,7 @@
         NodePostgresColumnInfo,
         NodePostgresTableData,
         NodePostgresTableInfo
-    } from 'src/ts/storage/sql/postgres/nodeSqlStorage'
+    } from 'src/ts/storage/sql/nodeStorageTypes'
     import DbTableListSidebar from '../components/DbTableListSidebar.svelte'
     import DbTableToolbar from '../components/DbTableToolbar.svelte'
     import DbDataTable from '../components/DbDataTable.svelte'
