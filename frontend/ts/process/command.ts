@@ -7,8 +7,10 @@ import {
   updateActiveChat,
 } from "src/ts/storage/sql/activeCharacter.svelte";
 import {
+  commitTriggeredMessages,
   deleteChatMessages,
   saveChatMessage,
+  snapshotTriggeredMessages,
 } from "../storage/sql/messagePersistence";
 import type { ChatState as Chat } from "@risuai/protocol/domain/database.ts";
 import { alertInput, alertMd, alertNormal, alertSelect } from "../alert";
@@ -285,6 +287,10 @@ async function processCommand(
       const triggerChar = activeCharacterState.character;
       if (!triggerChar || (triggerChar as { type?: string }).type === "group") return pipe;
 
+      const triggeredChatId = activeCharacterState.activeChatId;
+      const messageSnapshot = snapshotTriggeredMessages(
+        activeCharacterState.messages,
+      );
       const triggerResult = await runTrigger(triggerChar, "manual", {
         chat: activeCharacterState.activeChat
           ? ({
@@ -294,7 +300,6 @@ async function processCommand(
           : undefined,
         manualName: arg,
       });
-
       if (triggerResult?.chat) {
         const replaced = triggerResult.chat;
         if (
@@ -306,6 +311,13 @@ async function processCommand(
         const { message: _message, ...chatPatch } = replaced as Chat &
           Record<string, unknown>;
         void updateActiveChat(chatPatch);
+      }
+      if (triggeredChatId) {
+        await commitTriggeredMessages(
+          triggeredChatId,
+          messageSnapshot,
+          activeCharacterState.messages,
+        );
       }
 
       return pipe;

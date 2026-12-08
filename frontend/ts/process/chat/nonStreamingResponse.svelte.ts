@@ -12,6 +12,10 @@ import type { ChatModelResponse } from "@risuai/chat-core/types.ts";
 import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { processScriptFull } from "../scripts";
 import { addRerolls } from "../prereroll";
+import {
+  commitTriggeredMessages,
+  snapshotTriggeredMessages,
+} from "src/ts/storage/sql/messagePersistence";
 import { runInlayScreen } from "../inlayScreen";
 import { sayTTS } from "../tts";
 import { trimUntilPunctuation } from "../../util";
@@ -202,11 +206,26 @@ export async function processNonStreamingResponse(
     options.selectedChar,
     options.selectedChat,
   );
+  const listenerChatId = activeCharacterState.activeChatId;
+  const messageSnapshot = snapshotTriggeredMessages(
+    activeCharacterState.messages,
+  );
   await notifyOutputListener(
     options,
     triggered.currentChat,
     consumed.outputMessageId,
   );
+  if (listenerChatId) {
+    // Plugin output listeners rewrite messages in place; the generation only
+    // commits its own last two messages afterwards.
+    void commitTriggeredMessages(
+      listenerChatId,
+      messageSnapshot,
+      activeCharacterState.messages,
+    ).catch((error) => {
+      console.error("[nonStreaming] Failed to persist listener rewrites:", error);
+    });
+  }
   return {
     ok: true as const,
     result: consumed.result,

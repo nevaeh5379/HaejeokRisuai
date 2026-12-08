@@ -13,6 +13,10 @@ import {
 import type { ChatModelResponse } from "@risuai/chat-core/types.ts";
 import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { addRerolls } from "../prereroll";
+import {
+  commitTriggeredMessages,
+  snapshotTriggeredMessages,
+} from "src/ts/storage/sql/messagePersistence";
 import { runInlayScreen } from "../inlayScreen";
 import { sayTTS } from "../tts";
 import {
@@ -120,6 +124,10 @@ async function finalizeStreamingOutput(
     ...activeCharacterState.activeChat,
     message: activeCharacterState.messages,
   } as Chat;
+  const listenerChatId = activeCharacterState.activeChatId;
+  const messageSnapshot = snapshotTriggeredMessages(
+    activeCharacterState.messages,
+  );
   await runChatOutputListeners(
     options.currentChar,
     currentChat,
@@ -127,6 +135,17 @@ async function finalizeStreamingOutput(
     options.selectedChat,
     findMessageIndexByChatId(currentChat, outputMessageId),
   );
+  if (listenerChatId) {
+    // Plugin output listeners rewrite messages in place; the generation only
+    // commits its own last two messages afterwards.
+    void commitTriggeredMessages(
+      listenerChatId,
+      messageSnapshot,
+      activeCharacterState.messages,
+    ).catch((error) => {
+      console.error("[streaming] Failed to persist listener rewrites:", error);
+    });
+  }
   if (appSettings.ttsAutoSpeech) {
     await sayTTS(options.currentChar, result);
   }

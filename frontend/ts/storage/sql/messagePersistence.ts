@@ -149,6 +149,49 @@ export async function commitChatMessages(
 }
 
 /**
+ * Captures message bodies before a trigger or output listener may rewrite them.
+ *
+ * @param msgs - Messages currently held for the chat.
+ * @returns Snapshot to hand to {@link commitTriggeredMessages}.
+ */
+export function snapshotTriggeredMessages(
+  msgs: readonly Message[],
+): Map<string, unknown> {
+  const snapshot = new Map<string, unknown>();
+  for (const message of msgs) {
+    if (message.chatId) snapshot.set(message.chatId, message.data);
+  }
+  return snapshot;
+}
+
+/**
+ * Persist what a trigger rewrote: rewritten bodies, appended messages and
+ * removals. Untouched messages are never rewritten, so a generation without
+ * trigger edits costs no message writes.
+ *
+ * @param chatId - Chat the trigger ran on.
+ * @param snapshot - {@link snapshotTriggeredMessages} taken before the rewrite.
+ * @param msgs - Messages the rewrite produced, already installed in state.
+ */
+export async function commitTriggeredMessages(
+  chatId: string,
+  snapshot: Map<string, unknown>,
+  msgs: Message[],
+): Promise<void> {
+  const changed = msgs.filter(
+    (message) =>
+      !message.chatId ||
+      !snapshot.has(message.chatId) ||
+      message.data !== snapshot.get(message.chatId),
+  );
+  const currentIds = new Set(msgs.map((message) => message.chatId));
+  const removedIds = [...snapshot.keys()].filter((id) => !currentIds.has(id));
+  if (changed.length === 0 && removedIds.length === 0) return;
+
+  await commitChatMessages(chatId, changed, removedIds);
+}
+
+/**
  * Deletes a single message directly through {@link ISqlStorage.message.delete}.
  *
  * @param chatId - Owning chat identifier.

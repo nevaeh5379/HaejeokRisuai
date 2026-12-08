@@ -9,6 +9,10 @@ import {
   updateActiveChat,
 } from "src/ts/storage/sql/activeCharacter.svelte";
 import type { ChatUpdate } from "@risuai/protocol/domain/chat.ts";
+import {
+  commitTriggeredMessages,
+  snapshotTriggeredMessages,
+} from "src/ts/storage/sql/messagePersistence";
 import { pluginV2 } from "../../plugins/plugins.svelte";
 import { risuChatParser } from "../scripts";
 import { runTrigger } from "../triggers";
@@ -73,6 +77,10 @@ export async function applyOutputTrigger(
     ...activeCharacterState.activeChat,
     message: activeCharacterState.messages,
   } as Chat;
+  const chatId = activeCharacterState.activeChatId!;
+  const messageSnapshot = snapshotTriggeredMessages(
+    activeCharacterState.messages,
+  );
   runCurrentChatVariables(currentChat, currentChar, chatTarget);
   const triggerResult = await runTrigger(currentChar, "output", {
     chat: currentChat,
@@ -91,6 +99,15 @@ export async function applyOutputTrigger(
     void updateActiveChat(chatPatch as ChatUpdate);
     currentChat = replaced;
   }
+  // Chat variables and output triggers rewrite message bodies in memory only;
+  // persist the rewrites so a reload does not show the unsubstituted text.
+  void commitTriggeredMessages(
+    chatId,
+    messageSnapshot,
+    activeCharacterState.messages,
+  ).catch((error) => {
+    console.error("[applyOutputTrigger] Failed to persist rewrites:", error);
+  });
   return {
     currentChat,
     resendChat: !!triggerResult?.sendAIprompt,
