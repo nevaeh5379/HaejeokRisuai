@@ -70,6 +70,7 @@ import type {
   RecentChat,
   SqlBackendKind,
   SqlCharacterListItem,
+  SqlChatListItem,
   SqlChatBranchGraphData,
   SqlChatBranchGraphPage,
   SqlChatBranchSummary,
@@ -330,7 +331,7 @@ export class RpcSqlStorage implements ISqlStorage {
     list: (
       characterId: string,
       options?: { offset?: number; limit?: number },
-    ): Promise<Array<Pick<ChatFields, "id" | "position">>> =>
+    ): Promise<SqlChatListItem[]> =>
       this.rpc("chat", "list", [characterId, options]),
     create: async (
       characterId: string,

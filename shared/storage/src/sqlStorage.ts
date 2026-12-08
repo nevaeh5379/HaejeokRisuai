@@ -157,6 +157,15 @@ export interface SqlCharacterListItem {
   lastInteraction?: number | null;
 }
 
+/**
+ * Chat list row: identity, order and the light metadata the chat sidebars
+ * render. Never carries messages or other large {@link ChatFields} values.
+ */
+export type SqlChatListItem = Pick<
+  ChatFields,
+  "id" | "position" | "name" | "folderId" | "lastDate"
+>;
+
 export interface RecentChat {
   characterId: string;
   characterName: string;
@@ -246,7 +255,7 @@ export interface ISqlStorage {
     list(
       characterId: string,
       options?: { offset?: number; limit?: number },
-    ): Promise<Array<Pick<ChatFields, "id" | "position">>>;
+    ): Promise<SqlChatListItem[]>;
     create(characterId: string, name: string, position?: number): Promise<Chat>;
     delete(id: string): Promise<void>;
     move(id: string, position: number): Promise<void>;

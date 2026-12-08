@@ -59,6 +59,7 @@ import type {
   INodeSqlStorageAdmin,
   State,
   SqlCharacterListItem,
+  SqlChatListItem,
   SqlDatabaseSnapshotResult,
   SqlMessagePage,
   SqlStorageSyncSummary,
@@ -1427,14 +1428,23 @@ export class NodeSqlStorage implements INodeSqlStorageAdmin {
     list: async (
       characterId: string,
       options?: { offset?: number; limit?: number },
-    ): Promise<Array<Pick<ChatFields, "id" | "position">>> => {
+    ): Promise<SqlChatListItem[]> => {
       if (!(await this.ensureEnabled())) return [];
       const char = await this.readClient.loadCharacter<{
-        chats?: Array<{ id: string; position?: number }>;
+        chats?: Array<{
+          id: string;
+          position?: number;
+          name?: string;
+          folderId?: string;
+          lastDate?: number;
+        }>;
       }>(characterId);
       const rows = (char?.chats ?? []).map((c, idx) => ({
         id: c.id,
         position: c.position ?? idx,
+        name: c.name ?? "",
+        folderId: c.folderId,
+        lastDate: c.lastDate,
       }));
       const offset = options?.offset ?? 0;
       const limit = options?.limit ?? rows.length;

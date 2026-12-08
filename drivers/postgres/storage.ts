@@ -26,6 +26,7 @@ import type {
   SqlChatBranchGraphPage,
   SqlCreateChatBranchInput,
   SqlCharacterListItem,
+  SqlChatListItem,
   RecentChat,
   IPluginStorage,
   PluginLoadOptions,
@@ -686,11 +687,16 @@ export class PostgresStorage implements ISqlStorage {
     list: async (
       characterId: string,
       options?: { offset?: number; limit?: number },
-    ): Promise<Array<Pick<ChatFields, "id" | "position">>> => {
+    ): Promise<SqlChatListItem[]> => {
       let sql = this.db
         .selectFrom("chat.chats")
-        .select("chat.chats.id")
-        .select("chat.chats.position")
+        .select([
+          "chat.chats.id",
+          "chat.chats.position",
+          "chat.chats.name",
+          "chat.chats.folder_id",
+          "chat.chats.last_message_time",
+        ])
         .where("chat.chats.character_id", "=", characterId)
         .orderBy("chat.chats.position", "asc");
 
@@ -704,7 +710,17 @@ export class PostgresStorage implements ISqlStorage {
         }
       }
 
-      return await sql.execute();
+      const rows = await sql.execute();
+      return rows.map((row) => ({
+        id: row.id,
+        position: row.position,
+        name: row.name ?? "",
+        folderId: row.folder_id ?? undefined,
+        lastDate:
+          row.last_message_time == null
+            ? undefined
+            : Number(row.last_message_time),
+      }));
     },
 
     /**

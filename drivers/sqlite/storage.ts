@@ -70,6 +70,7 @@ import type {
   RecentChat,
   SqlBackendKind,
   SqlCharacterListItem,
+  SqlChatListItem,
   SqlChatBranchGraphData,
   SqlChatBranchGraphPage,
   SqlChatBranchSummary,
@@ -411,7 +412,7 @@ export class SqliteStorage implements ISqlStorage {
     list: async (
       characterId: string,
       options?: { offset?: number; limit?: number },
-    ): Promise<Array<Pick<ChatFields, "id" | "position">>> =>
+    ): Promise<SqlChatListItem[]> =>
       conversationUtils.listChats(this.executor, characterId, options),
     create: async (
       characterId: string,

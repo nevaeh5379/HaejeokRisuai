@@ -13,6 +13,7 @@ import type { SqlCommitResult } from "../../../shared/protocol/src/sqlCommit.ts"
 import type {
   RecentChat,
   SqlCharacterListItem,
+  SqlChatListItem,
   SqlChatBranchGraphData,
   SqlChatBranchGraphPage,
   SqlChatBranchReason,
@@ -525,18 +526,32 @@ export async function listChats(
   db: ISqliteExecutor,
   characterId: string,
   options?: { offset?: number; limit?: number },
-): Promise<Array<Pick<ChatFields, "id" | "position">>> {
+): Promise<SqlChatListItem[]> {
   const offset = Math.max(0, Math.floor(Number(options?.offset ?? 0)));
   const hasLimit = options?.limit !== undefined;
   const limit = hasLimit ? Math.max(0, Math.floor(Number(options.limit))) : -1;
   if (hasLimit && limit === 0) return [];
 
-  const rows = await db.query<{ id: string; position: number }>(
-    `SELECT id, position FROM chats WHERE character_id = ?
+  const rows = await db.query<{
+    id: string;
+    position: number;
+    name: string | null;
+    folder_id: string | null;
+    last_message_time: number | null;
+  }>(
+    `SELECT id, position, name, folder_id, last_message_time FROM chats
+     WHERE character_id = ?
      ORDER BY position ASC, id ASC LIMIT ? OFFSET ?`,
     [characterId, limit, offset],
   );
-  return rows.map((r) => ({ id: r.id, position: Number(r.position) }));
+  return rows.map((r) => ({
+    id: r.id,
+    position: Number(r.position),
+    name: r.name ?? "",
+    folderId: r.folder_id ?? undefined,
+    lastDate:
+      r.last_message_time == null ? undefined : Number(r.last_message_time),
+  }));
 }
 
 /**

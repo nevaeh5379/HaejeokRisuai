@@ -9,6 +9,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
 import type {
   ISqlStorage,
   SqlCharacterListItem,
+  SqlChatListItem,
 } from "@risuai/storage-core/sqlStorage";
 import { getSqlStorage, hasSqlStorage } from "./sqlStorageFactory";
 import { onStorageChanged } from "./storageEvents.svelte";
@@ -62,13 +63,7 @@ export const CHARACTER_READ_KEYS: [
  * Lightweight chat summary kept in memory for the active character's chat list.
  * Never embeds message arrays.
  */
-export interface ActiveChatSummary {
-  id: string;
-  position: number;
-  name: string;
-  folderId?: string;
-  lastDate?: number;
-}
+export type ActiveChatSummary = SqlChatListItem;
 
 /** Default number of recent messages loaded when opening a chat. */
 export const DEFAULT_ACTIVE_MESSAGE_LIMIT = 50;
@@ -353,32 +348,8 @@ export async function refreshActiveCharacter(
   activeCharacterState.loading = true;
   try {
     const fields = await sql.character.read(targetId, ...CHARACTER_READ_KEYS);
-    const chatCount = await sql.chat.count(targetId);
-    const chatRows =
-      chatCount > 0
-        ? await sql.chat.list(targetId, { offset: 0, limit: chatCount })
-        : [];
-    const summaries: ActiveChatSummary[] = await Promise.all(
-      chatRows.map(async (row) => {
-        try {
-          const meta = await sql.chat.read(
-            row.id,
-            "name",
-            "folderId",
-            "lastDate",
-          );
-          return {
-            id: row.id,
-            position: row.position,
-            name: meta.name ?? "",
-            folderId: meta.folderId,
-            lastDate: meta.lastDate,
-          };
-        } catch {
-          return { id: row.id, position: row.position, name: "" };
-        }
-      }),
-    );
+    // chat.list already carries the summary metadata the sidebars render.
+    const summaries: ActiveChatSummary[] = await sql.chat.list(targetId);
 
     activeCharacterState.id = targetId;
     activeCharacterState.character = fields;
