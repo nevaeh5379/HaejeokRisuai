@@ -38,6 +38,12 @@ The current directory structure is entirely flat; this is unintentional and does
 
 When writing function comments, you must follow the TSDoc standard.
 
+English is the source of truth for comments; Korean is its full translation.
+한국어 주석은 English 주석의 완역본입니다. 한쪽만 있는 주석은 규칙 위반입니다.
+
+This applies to every comment newly added to a function. Existing comments are out of scope until the file is rewritten.
+이 규칙은 새로 작성하는 함수의 주석에 적용합니다. 기존 주석은 해당 파일을 다시 쓰기 전까지 대상이 아닙니다.
+
 # Regarding the Architecture
 
 Please analyze the ISqlStorage structure before starting your work. In most cases, it can be replaced by functions within ISqlStorage.
