@@ -497,7 +497,10 @@ export function createCBSTokenizer(
         ],
 
         // Calculation shorthand: {{? ...}}
-        [/\?(?=\s)/, { token: "operator.cbs", switchTo: "@cbsArgs" }],
+        [/\?/, { token: "keyword.control.cbs", switchTo: "@cbsCalcExpr" }],
+
+        // calc macro with math/comparison expression highlighting
+        [/calc(?=\s|::|\}\})/, { token: "keyword.cbs", switchTo: "@cbsCalcExpr" }],
 
         // #when block with operator highlighting
         [
@@ -629,6 +632,28 @@ export function createCBSTokenizer(
         [/::/, "delimiter.cbs"],
         [/\b(?:keep|as)\b/, "operator.cbs"],
         [/[^:{}\s\r\n]+/, "string.cbs"],
+        [/./, "string.cbs"],
+      ],
+
+      cbsCalcExpr: [
+        [
+          /\}\}/,
+          { token: "delimiter.curly.cbs", bracket: "@close", next: "@pop" },
+        ],
+        [
+          /\{\{\/\//,
+          { token: "comment.cbs", bracket: "@open", next: "@cbsComment" },
+        ],
+        [
+          /\{\{/,
+          { token: "delimiter.curly.cbs", bracket: "@open", next: "@cbsHead" },
+        ],
+        [/::/, "delimiter.cbs"],
+        [/\d+(?:\.\d+)?/, "number.cbs"],
+        [/<=|>=|==|!=|&&|\|\||[<>+\-*\/%^!]/, "operator.cbs"],
+        [/[()]/, "delimiter.parenthesis.cbs"],
+        [/[a-zA-Z_][a-zA-Z0-9_-]*/, "variable.cbs"],
+        [/\s+/, ""],
         [/./, "string.cbs"],
       ],
 
@@ -825,11 +850,13 @@ function registerCBSTheme() {
     rules: [
       // CBS tokens
       { token: "delimiter.curly.cbs", foreground: "FFD700" },
+      { token: "delimiter.parenthesis.cbs", foreground: "DA70D6" },
       { token: "delimiter.cbs", foreground: "9E9E9E" },
       { token: "keyword.control.cbs", foreground: "C586C0" },
       { token: "keyword.cbs", foreground: "569CD6" },
       { token: "type.cbs.display", foreground: "4EC9B0" },
       { token: "operator.cbs", foreground: "DCDCAA" },
+      { token: "number.cbs", foreground: "B5CEA8" },
       { token: "string.cbs", foreground: "CE9178" },
       { token: "variable.cbs", foreground: "9CDCFE" },
       { token: "comment.cbs", foreground: "6A9955", fontStyle: "italic" },
@@ -864,6 +891,12 @@ function buildMacroCompletionInsertText(
   hasClosingBraces: boolean,
 ): { insertText: string; isSnippet: boolean } {
   const lower = meta.name.toLowerCase();
+  if (lower === "?") {
+    return {
+      insertText: "? ",
+      isSnippet: false,
+    };
+  }
   if (lower === "#when") {
     return {
       insertText: hasClosingBraces
@@ -949,7 +982,7 @@ export function registerCBSMonaco() {
       { open: "'", close: "'" },
       { open: "`", close: "`" },
     ],
-    wordPattern: /[#/:@a-zA-Z0-9_-]+/,
+    wordPattern: /[#/:@?a-zA-Z0-9_-]+/,
   });
 
   monaco.languages.setMonarchTokensProvider(
@@ -960,7 +993,7 @@ export function registerCBSMonaco() {
   registerCBSTheme();
 
   monaco.languages.registerCompletionItemProvider(CBS_LANGUAGE_ID, {
-    triggerCharacters: ["{", "#", "/", ":", "@"],
+    triggerCharacters: ["{", "#", "/", ":", "@", "?"],
     provideCompletionItems(model, position) {
       const lineContent = model.getLineContent(position.lineNumber);
       const linePrefix = lineContent.slice(0, position.column - 1);
@@ -1010,7 +1043,7 @@ export function registerCBSMonaco() {
       }
 
       // 3. Macro name completion: {{...
-      const macroMatch = linePrefix.match(/\{\{([#/:]?[a-zA-Z0-9_-]*)$/);
+      const macroMatch = linePrefix.match(/\{\{([#/:?]?[a-zA-Z0-9_-]*)$/);
       if (macroMatch) {
         const range = new monaco.Range(
           position.lineNumber,
@@ -1021,7 +1054,7 @@ export function registerCBSMonaco() {
         const suggestions: monaco.languages.CompletionItem[] = [];
 
         for (const meta of registry.macros) {
-          if (meta.name === "//" || meta.name === "?") {
+          if (meta.name === "//") {
             continue;
           }
           if (meta.isDeprecated && !meta.isBlock) {
