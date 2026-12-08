@@ -12,6 +12,7 @@ import {
   type IllustrationJobRequest,
   type IllustrationJobResponse,
   type IllustrationTagRequest,
+  type IllustrationSettings,
   type IllustrationTarget,
 } from "../../../../shared/protocol/src/illustration.ts";
 import {
@@ -41,19 +42,51 @@ const HEADER_NEWLINE_REGEX = /[\r\n]/;
  *
  * 한국어: 메시지 페이지 조회에 설정·캐릭터 메타데이터·SQL 리비전 조회를 추가한 서버 저장소 계약.
  */
+/**
+ * Narrows a stored setting value to the illustration settings object.
+ *
+ * The setting is user-editable JSON, so anything that is not an object is
+ * treated as unset and the defaults apply.
+ * 저장된 설정 값을 삽화 설정 객체로 좁힙니다. 사용자가 편집하는 JSON이므로, 객체가
+ * 아니면 미설정으로 보고 기본값을 사용합니다.
+ *
+ * @param value - Stored setting value. 저장된 설정 값입니다.
+ * @returns The settings object, or undefined when unset. 설정 객체이거나, 미설정이면 undefined입니다.
+ */
+function asIllustrationSettings(
+  value: unknown,
+): Partial<IllustrationSettings> | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
+  // The object check above is the only guarantee a user-editable JSON setting
+  // offers; the consumer falls back to defaults for any missing field.
+  // 위의 객체 검사가 사용자 편집 JSON 설정에서 얻을 수 있는 유일한 보장입니다.
+  // 소비자는 누락된 필드를 기본값으로 채웁니다.
+  return value as Partial<IllustrationSettings>;
+}
+
+/** Character fields the illustration executor reads. 삽화 실행기가 읽는 캐릭터 필드입니다. */
+type IllustrationCharacter = {
+  type: "character" | "group";
+  illustration?: unknown;
+  chats?: Array<{ id: string }>;
+  image?: string;
+};
+
 type Storage = IllustrationStorageReader & {
   /**
    * Loads character metadata used to validate chat ownership and generation settings.
    *
    * 한국어: 채팅 소속·생성 설정 검증에 사용할 캐릭터 메타데이터를 읽는 함수.
    */
-  loadCharacter(id: string): Promise<any>;
+  loadCharacter(id: string): Promise<IllustrationCharacter>;
   /**
    * Reads one setting without retaining the full application database.
    *
    * 한국어: 앱 데이터베이스 전체를 보관하지 않고 설정 한 항목을 읽는 함수.
    */
-  loadSettingKey(key: string): Promise<{ value: unknown }>;
+  loadSettingKey(key: string): Promise<unknown>;
   /**
    * Reads the SQL revision used to reject stale message commits.
    *
@@ -167,8 +200,8 @@ export function decodeIllustrationTagResponse(data: any): string {
         (b) =>
           b.text ??
           b.content
-            ?.filter?.((c) => c.type === "output_text")
-            .map((c) => c.text)
+            ?.filter?.((c: { type?: string }) => c.type === "output_text")
+            .map((c: { text?: string }) => c.text)
             .join("\n") ??
           "",
       )
@@ -262,7 +295,11 @@ export function createNodeIllustrationExecutor(deps: Dependencies) {
 
         return record;
       } catch (error) {
-        if (!Number.isSafeInteger(error?.currentRevision) || attempt === 4) {
+        const revision =
+          error instanceof Error && "currentRevision" in error
+            ? error.currentRevision
+            : undefined;
+        if (!Number.isSafeInteger(revision) || attempt === 4) {
           throw error;
         }
       }
@@ -279,7 +316,7 @@ export function createNodeIllustrationExecutor(deps: Dependencies) {
    */
   async function settings(target: IllustrationTarget) {
     const storage = deps.getStorage();
-    if ((await storage.loadSettingKey("useChatIllustrations")).value !== true) {
+    if ((await storage.loadSettingKey("useChatIllustrations")) !== true) {
       throw new TypeError("Chat illustrations are disabled");
     }
     const char = await storage.loadCharacter(target.characterId);
@@ -293,7 +330,7 @@ export function createNodeIllustrationExecutor(deps: Dependencies) {
     return {
       char,
       illustration: resolveIllustrationSettings(
-        (await storage.loadSettingKey("illustration")).value as any,
+        asIllustrationSettings(await storage.loadSettingKey("illustration")),
         char.illustration,
       ),
     };
@@ -387,7 +424,7 @@ export function createNodeIllustrationExecutor(deps: Dependencies) {
       const imageSettings: ImageGenerationSettings = Object.fromEntries(
         await Promise.all(
           IMAGE_GENERATION_SETTING_KEYS.map(async (key) => {
-            const value = (await storage.loadSettingKey(key)).value;
+            const value = await storage.loadSettingKey(key);
             return [
               key,
               key === "comfyConfig" && value != null

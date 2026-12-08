@@ -1,6 +1,6 @@
 "use strict";
 
-import { type Kysely } from "kysely";
+import { sql, type Kysely } from "kysely";
 import {
   applyRestoreRecords,
   type RestoreStagingBatch,
@@ -195,7 +195,7 @@ export function createPostgresRestore(
         await trx
           .updateTable(QUEUE_TABLE)
           .set((eb) => ({
-            appended_records: eb("appended_records", "+", records.length),
+            appended_records: sql<string>`${eb.ref("appended_records")} + ${records.length}`,
           }))
           .where("singleton", "=", true)
           .execute();

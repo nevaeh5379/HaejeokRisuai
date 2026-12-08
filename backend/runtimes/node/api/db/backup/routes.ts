@@ -1,4 +1,5 @@
 import type { Express, Request, RequestHandler, Response } from "express";
+import type { ISqlStorage } from "../../../../../../shared/storage/src/sqlStorage.ts";
 import type {
   BackupParams,
   BackupVendor,
@@ -36,13 +37,15 @@ export type BackupRuntime = {
   inFlight: boolean;
 };
 
-type StorageState = { revision: number | null; initialized: boolean };
-export type BackupStorage = {
-  /** Whether storage is configured and active. 저장소가 구성되어 활성 상태인지 여부입니다. */
-  isEnabled: () => boolean;
-  getState: () => Promise<StorageState>;
-  close?: () => Promise<void>;
-};
+/**
+ * Storage handle the backup routes need.
+ *
+ * Every backend implements `ISqlStorage`, so the routes accept the contract
+ * itself instead of a hand-written structural copy.
+ * 백업 라우트가 필요로 하는 저장소 핸들입니다. 모든 백엔드가 `ISqlStorage`를
+ * 구현하므로, 라우트는 손으로 만든 구조 타입 대신 계약 자체를 받습니다.
+ */
+export type BackupStorage = ISqlStorage;
 export type BackupProgress = {
   stage: string;
   message?: string;
@@ -314,8 +317,8 @@ export function registerBackupRoutes(
     try {
       const primaryStorage: ReturnType<typeof deps.getPrimaryStorage> =
         deps.getPrimaryStorage();
-      if (primaryStorage.enabled) {
-        const primaryState: StorageState = await primaryStorage.getState();
+      if (primaryStorage.isEnabled()) {
+        const primaryState = await primaryStorage.getState();
         primaryRevision = primaryState.revision ?? null;
       }
     } catch {
@@ -323,7 +326,7 @@ export function registerBackupRoutes(
     }
     if (active && storage) {
       try {
-        const backupState: StorageState = await storage.getState();
+        const backupState = await storage.getState();
         backupRevision = backupState.revision ?? null;
         backupInitialized = Boolean(backupState.initialized);
       } catch {

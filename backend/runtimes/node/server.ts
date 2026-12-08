@@ -1133,8 +1133,8 @@ async function mirrorCommitToBackup(commit: SqlCommit): Promise<void> {
  *   결과 요약이거나, 프라이머리가 비어 있을 때의 건너뜀 표시입니다.
  */
 async function mirrorFullBackupToBackup(
-  onProgress?: (event?: import("./api/db/backup/routes.ts").BackupProgress) => void,
-) {
+  onProgress?: (event: import("./api/db/backup/routes.ts").BackupProgress) => void,
+): Promise<import("./api/db/backup/routes.ts").BackupResult> {
   if (!backupStorage) return { skipped: "backup_not_configured" };
 
   onProgress?.({
@@ -1186,8 +1186,8 @@ async function runBackupSnapshot() {
  * @returns Result summary for the backup route. 백업 라우트에 반환할 결과 요약입니다.
  */
 async function restoreBackupToMainDatabase(
-  onProgress?: (event?: import("./api/db/backup/routes.ts").BackupProgress) => void,
-) {
+  onProgress?: (event: import("./api/db/backup/routes.ts").BackupProgress) => void,
+): Promise<import("./api/db/backup/routes.ts").BackupResult> {
   if (!backupStorage) throw new Error("Backup database is not configured");
 
   onProgress?.({
@@ -5950,7 +5950,7 @@ app.post(
 
 registerBackupRoutes(app, {
   limiter: authenticatedRouteLimiter,
-  checkAuth,
+  checkAuth: (req, res) => checkAuth(req, res),
   isSecureConfigRequest: isSecurePostgresConfigRequest,
   getPrimaryStorage: () => postgresStorage,
   getBackupStorage: () => backupStorage,
@@ -5993,7 +5993,7 @@ const illustrationExecutor = illusExecutor.createNodeIllustrationExecutor({
     realtimeEventHub.broadcast("illustration-progress", target);
   },
   getStorage: () => postgresStorage,
-  commit: (payload) => postgresStorage.commit(payload),
+  commit: (payload) => postgresStorage.commit(payload as SqlCommit),
   imageRuntime: illustrationImages.runtime,
   storeImage: illustrationImages.storeImage,
   removeImage: illustrationImages.removeImage,
@@ -7015,7 +7015,7 @@ app.use(
         Object.hasOwn(FRIENDLY_ERROR_MESSAGES, value),
     );
     const rawMessage =
-      error?.message || (error ? String(error) : "Unknown error");
+      failure.message || (error ? String(error) : "Unknown error");
     const message = errorKey
       ? `${FRIENDLY_ERROR_MESSAGES[errorKey]} (${rawMessage})`
       : rawMessage;
@@ -7070,7 +7070,10 @@ function setupProxyStreamWebSocket(server: Server) {
       head: Buffer,
     ) => {
       try {
-        const reqUrl = new URL(req.url, `http://${req.headers.host}`);
+        const reqUrl = new URL(
+          req.url ?? "/",
+          `http://${req.headers.host ?? "localhost"}`,
+        );
         const auth =
           reqUrl.searchParams.get("risu-auth") || req.headers["risu-auth"];
 
@@ -7151,7 +7154,7 @@ function setupProxyStreamWebSocket(server: Server) {
   wsServer.on(
     "connection",
     (ws: WebSocket, _req: IncomingMessage, jobId?: string) => {
-      const job = proxyStreamJobs.get(jobId);
+      const job = jobId === undefined ? undefined : proxyStreamJobs.get(jobId);
       if (!job) {
         ws.close();
         return;
@@ -7324,8 +7327,9 @@ async function shutdownServer(signal: NodeJS.Signals) {
   forceExitTimer.unref?.();
 
   try {
-    if (activeHttpServer?.listening) {
-      await new Promise((resolve) => activeHttpServer.close(resolve));
+    const server = activeHttpServer;
+    if (server?.listening) {
+      await new Promise((resolve) => server.close(resolve));
     }
 
     await flushVectorIndexPersistence();
