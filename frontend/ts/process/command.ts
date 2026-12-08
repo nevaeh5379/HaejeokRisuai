@@ -182,7 +182,7 @@ async function processCommand(
           messages
             .map((m) => m.chatId)
             .filter(
-              (id): id is string => id !== undefined && keptIds.has(id),
+              (id): id is string => id !== undefined && !keptIds.has(id),
             ),
         );
       } else if (!isNaN(parseInt(arg))) {
