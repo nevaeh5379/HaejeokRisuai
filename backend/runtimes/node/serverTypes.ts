@@ -1,4 +1,4 @@
-import type { PostgresStorageContract } from "../../../drivers/postgres/storage.ts";
+import type { ServerSqlStorageAdapter } from "./storage/serverSqlAdapter.ts";
 import type { LocalBackupImportRecordStore } from "./sync/localBackupImportRecords.ts";
 import type { PluginStorageRouteDependencies } from "./api/database/plugins/routes.ts";
 import type { Request as ExpressRequest } from "express";
@@ -137,7 +137,7 @@ export interface ServerSqlStorageVendorFields {
 
 // The SQL drivers share the Postgres API plus the base class contracts used
 // by restore and plugin routes; the base class is still a CommonJS module.
-export type ServerSqlStorage = PostgresStorageContract &
+export type ServerSqlStorage = ServerSqlStorageAdapter &
   ReturnType<ConstructorParameters<typeof LocalBackupImportRecordStore>[0]> &
   ReturnType<PluginStorageRouteDependencies["getStorage"]> &
   ServerSqlStorageVendorFields;

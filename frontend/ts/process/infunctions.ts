@@ -2,8 +2,11 @@ import { getChatVar, getGlobalChatVar } from "../parser/chatVar.svelte";
 
 function toRPN(expression: string) {
   let outputQueue = "";
-  const operatorStack = [];
-  const operators = {
+  const operatorStack: string[] = [];
+  const operators: Record<
+    string,
+    { precedence: number; associativity: "Left" | "Right" }
+  > = {
     "+": { precedence: 2, associativity: "Left" },
     "-": { precedence: 2, associativity: "Left" },
     "*": { precedence: 3, associativity: "Left" },
@@ -78,7 +81,8 @@ function calculateRPN(expression: string) {
   expression.split(" ").forEach((token) => {
     if (parseFloat(token) || token === "0") stack.push(parseFloat(token));
     else {
-      const [b, a] = [stack.pop(), stack.pop()];
+      const b = stack.pop() ?? 0;
+      const a = stack.pop() ?? 0;
       switch (token) {
         case "+":
           stack.push(a + b);
@@ -168,7 +172,7 @@ export function calcString(text: string) {
   for (let i = 0; i < text.length; i++) {
     if (text[i] === "(") depthText.push("");
     else if (text[i] === ")" && depthText.length > 1) {
-      const result = executeRPNCalculation(depthText.pop());
+      const result = executeRPNCalculation(depthText.pop() ?? "");
       depthText[depthText.length - 1] += result;
     } else depthText[depthText.length - 1] += text[i];
   }

@@ -4,17 +4,20 @@ import ts from "typescript";
 // The legacy storage implementations are checked by the regular server tsc
 // command. Enforce noImplicitAny on the migrated entry point independently so
 // untyped dependencies do not prevent tightening this file's type checking.
-const configPath = resolve("server/node/tsconfig.server.json");
+const configPath = resolve("backend/runtimes/node/tsconfig.server.json");
 const config = ts.readConfigFile(configPath, ts.sys.readFile);
 const parsed = ts.parseJsonConfigFileContent(
   config.config,
   ts.sys,
-  resolve("server/node"),
+  resolve("backend/runtimes/node"),
   { noEmit: true, noImplicitAny: true },
   configPath,
 );
 const program = ts.createProgram(parsed.fileNames, parsed.options);
-const files = ["server/node/server.ts", "server/node/serverTypes.ts"];
+const files = [
+  "backend/runtimes/node/server.ts",
+  "backend/runtimes/node/serverTypes.ts",
+];
 const diagnostics = [
   ...(config.error ? [config.error] : []),
   ...parsed.errors,

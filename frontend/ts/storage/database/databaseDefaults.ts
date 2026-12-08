@@ -68,12 +68,13 @@ export function normalizeSettingsDefaults<T extends SettingsInput>(
   input: T,
 ): T & ValidatedSettingsDefaults {
   assertSettingsOwnership(input);
-  const data = input as unknown as Database;
-  normalizeCoreDatabaseSettings(data);
-  normalizeContentDatabaseSettings(data);
-  normalizeProviderDatabaseSettings(data);
-  normalizeFeatureDatabaseSettings(data);
-  normalizeRuntimeDatabaseSettings(data);
+  const settingsData = input as unknown as DatabaseSettings;
+  const legacyData = input as unknown as Database;
+  normalizeCoreDatabaseSettings(settingsData);
+  normalizeContentDatabaseSettings(legacyData);
+  normalizeProviderDatabaseSettings(settingsData);
+  normalizeFeatureDatabaseSettings(settingsData);
+  normalizeRuntimeDatabaseSettings(settingsData);
   return input as T & ValidatedSettingsDefaults;
 }
 
@@ -86,8 +87,8 @@ export function normalizeSettingsInput(
 type DeepPartial<T> = T extends readonly (infer TItem)[]
   ? DeepPartial<TItem>[]
   : T extends object
-    ? { [TKey in keyof T]?: DeepPartial<T[TKey]> }
-    : T;
+  ? { [TKey in keyof T]?: DeepPartial<T[TKey]> }
+  : T;
 
 type LegacyBotPresetInput = Omit<
   DeepPartial<botPreset>,
@@ -109,6 +110,13 @@ export type DatabaseInput = Omit<
 > &
   LegacyDatabaseOverrides &
   Record<string, unknown>;
+//TODO 이게 전부다 Database 객체에 포함되어야 하지 않았을까.... 
+type FullDatabase = Database &
+  Partial<DatabaseSettings> & {
+    moduleFolders?: unknown[];
+    moduleSandboxGroups?: unknown[];
+  };
+
 export type NormalizedDatabaseInput = DatabaseInput &
   NormalizedSettingsInput &
   Required<
@@ -119,19 +127,20 @@ export type NormalizedDatabaseInput = DatabaseInput &
       | "selectedPersona"
       | "modules"
       | "enabledModules"
-      | "moduleFolders"
-      | "moduleSandboxGroups"
     >
-  >;
+  > & {
+    moduleFolders: unknown[];
+    moduleSandboxGroups: unknown[];
+  };
 
-function normalizeLegacyPersonaMirrors(data: Database): void {
+function normalizeLegacyPersonaMirrors(data: FullDatabase): void {
   if (typeof data.username !== "string") data.username = "User";
   if (typeof data.userIcon !== "string") data.userIcon = "";
   if (typeof data.userNote !== "string") data.userNote = "";
   if (typeof data.personaPrompt !== "string") data.personaPrompt = "";
 }
 
-function normalizeAggregateDomains(data: Database): void {
+function normalizeAggregateDomains(data: FullDatabase): void {
   normalizeLegacyPersonaMirrors(data);
   data.characters ??= [];
   data.plugins ??= [];
@@ -167,11 +176,13 @@ function normalizeAggregateDomains(data: Database): void {
       {
         ...safeStructuredClone(presetTemplate),
         name: "Default",
-      },
+      } as unknown as Database["botPresets"][number],
     ];
   }
 
-  for (const preset of portable.botPresets) normalizePortablePreset(preset);
+  for (const preset of portable.botPresets) {
+    normalizePortablePreset(preset as unknown as botPreset);
+  }
   portable.botPresetsId ??= 0;
 
   for (const character of data.characters) {
@@ -189,13 +200,14 @@ export function normalizeDatabaseDefaults<T extends DatabaseInput>(
 export function normalizeDatabaseDefaults(
   input: Database | DatabaseInput,
 ): Database | NormalizedDatabaseInput {
-  const data = input as Database;
+  const data = input as FullDatabase;
+  const settingsData = input as unknown as DatabaseSettings;
   readLegacyPresetFields(input as Record<string, unknown>);
-  normalizeCoreDatabaseSettings(data);
+  normalizeCoreDatabaseSettings(settingsData);
   normalizeContentDatabaseSettings(data);
-  normalizeProviderDatabaseSettings(data);
-  normalizeFeatureDatabaseSettings(data);
-  normalizeRuntimeDatabaseSettings(data, {
+  normalizeProviderDatabaseSettings(settingsData);
+  normalizeFeatureDatabaseSettings(settingsData);
+  normalizeRuntimeDatabaseSettings(settingsData, {
     hasPlugins: Array.isArray(data.plugins) && data.plugins.length > 0,
   });
   normalizeAggregateDomains(data);

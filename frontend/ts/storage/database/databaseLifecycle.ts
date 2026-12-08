@@ -1,11 +1,13 @@
 import { changeLanguage } from "../../../lang";
-import { installCharacterSummaries } from "../sql/characterStorage.svelte";
+import { installCharacterSummaries } from "../sql/activeCharacter.svelte";
 import {
   appSettings,
   installInitialSettings,
 } from "../sql/settingsStorage.svelte";
-import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
-import type { character, groupChat } from "@risuai/protocol/domain/database.ts";
+import type {
+  ISqlStorage,
+  SqlCharacterListItem,
+} from "@risuai/storage-core/sqlStorage";
 import type { InitialData } from "../../bootstrap/loadInitialData";
 import {
   normalizeSettingsDefaults,
@@ -15,33 +17,23 @@ import {
 const CHARACTER_LIST_PAGE_SIZE = 200;
 
 /**
- * Loads lightweight character summaries in bounded pages using
+ * Loads lightweight character list rows in bounded pages using
  * `storage.character.list` without fetching full character documents or chats.
  *
  * @param storage - Active SQL storage backend.
- * @returns Shallow character stubs with `detailsLoaded: false`.
+ * @returns Lightweight character list items.
  */
 export async function loadCharacterSummaries(
   storage: ISqlStorage,
-): Promise<(character | groupChat)[]> {
-  const summaries: (character | groupChat)[] = [];
+): Promise<SqlCharacterListItem[]> {
+  const summaries: SqlCharacterListItem[] = [];
   let offset = 0;
   while (true) {
     const page = await storage.character.list({
       offset,
       limit: CHARACTER_LIST_PAGE_SIZE,
     });
-    for (const item of page) {
-      summaries.push({
-        chaId: item.chaId,
-        type: item.type,
-        name: item.name,
-        image: item.image ?? "",
-        detailsLoaded: false,
-        chats: [],
-        chatPage: 0,
-      } as unknown as character | groupChat);
-    }
+    summaries.push(...page);
     if (page.length < CHARACTER_LIST_PAGE_SIZE) break;
     offset += page.length;
   }

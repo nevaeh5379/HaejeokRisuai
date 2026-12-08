@@ -1,8 +1,6 @@
 import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import type { ChatBookmark, ChatFields } from "@risuai/protocol/domain/chat.ts";
 import type {
-  ChatState,
-  groupChat,
   Message,
   RisuPersona as DomainPersona,
   triggerscript,
@@ -26,7 +24,21 @@ import type { PluginMetadata } from "@risuai/protocol/domain/pluginTypes.ts";
 import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
 
 export type LegacyCharacter = character | LegacyGroup;
-export type CharacterSnapshot = character | groupChat;
+export type CharacterSnapshot = LegacyCharacter;
+
+/**
+ * Domain chat fields paired with hydrated messages for legacy conversion.
+ * Kept strictly at the legacy conversion boundary.
+ */
+export interface DomainChatSnapshot extends Omit<
+  ChatFields,
+  "id" | "characterId" | "position"
+> {
+  id?: string;
+  characterId?: string;
+  position?: number;
+  message: Message[];
+}
 
 function legacyMessage(value: Message): LegacyMessage {
   return {
@@ -87,9 +99,18 @@ function fromLegacyBookmarks(
 }
 
 function legacyChat(
-  value: ChatState,
+  value: DomainChatSnapshot | LegacyChat,
   messages = (value.message ?? []).map(legacyMessage),
 ): LegacyChat {
+  const bookmarkFields = Array.isArray(value.bookmarks) &&
+    value.bookmarks.length > 0 &&
+    typeof value.bookmarks[0] === "string"
+    ? {
+        bookmarks: value.bookmarks as string[],
+        bookmarkNames:
+          "bookmarkNames" in value ? value.bookmarkNames : undefined,
+      }
+    : toLegacyBookmarks(value.bookmarks as readonly ChatBookmark[] | undefined);
   return {
     message: messages,
     note: value.note,
@@ -111,7 +132,7 @@ function legacyChat(
     hypaV3Data: value.hypaV3Data,
     folderId: value.folderId,
     lastDate: value.lastDate,
-    ...toLegacyBookmarks(value.bookmarks),
+    ...bookmarkFields,
     useLocallySetGlobalVariables: value.useLocallySetGlobalVariables,
     GLGlobalVariables: value.GLGlobalVariables,
     onboardingDone: value.onboardingDone,
@@ -214,7 +235,7 @@ function legacyCharacter(
 }
 
 function legacyGroup(
-  value: groupChat,
+  value: LegacyGroup,
   chats = (value.chats ?? []).map((chat) => legacyChat(chat)),
 ): LegacyGroup {
   return {
@@ -474,7 +495,7 @@ export function toLegacyChat(
 ): LegacyChat {
   return toLegacyChatSnapshot({ ...value, message: [...messages] });
 }
-export function toLegacyChatSnapshot(value: ChatState): LegacyChat {
+export function toLegacyChatSnapshot(value: DomainChatSnapshot): LegacyChat {
   return structuredClone(legacyChat(value));
 }
 export function toLegacyCharacter(
@@ -516,7 +537,10 @@ export function toLegacyPlugin(
 function applyMessage(value: LegacyMessage, current?: Message): Message {
   return { ...current, ...legacyMessage(value) };
 }
-function applyChat(value: LegacyChat, current?: ChatState): ChatState {
+function applyChat(
+  value: LegacyChat,
+  current?: DomainChatSnapshot,
+): DomainChatSnapshot {
   const messages = new Map(
     current?.message.map((message) => [message.chatId, message]),
   );
@@ -532,6 +556,7 @@ function applyChat(value: LegacyChat, current?: ChatState): ChatState {
   return {
     ...current,
     ...legacy,
+    message: nextMessages,
     bookmarks: fromLegacyBookmarks(value.bookmarks, value.bookmarkNames),
   };
 }
@@ -571,20 +596,35 @@ export function fromLegacyMessage(
 }
 export function fromLegacyChat(
   value: LegacyChat,
-  current?: ChatState,
-): ChatState {
+  current?: DomainChatSnapshot,
+): DomainChatSnapshot {
   return structuredClone(applyChat(value, current));
 }
 export function fromLegacyCharacter(
   value: LegacyCharacter,
   current?: CharacterSnapshot,
 ): CharacterSnapshot {
-  const chats = new Map<string, ChatState>(
-    current?.chats.map((chat) => [chat.id!, chat] as const),
+  const chats = new Map<string, LegacyChat>(
+    (current?.chats ?? [])
+      .filter((chat): chat is LegacyChat & { id: string } => Boolean(chat.id))
+      .map((chat) => [chat.id, chat] as const),
   );
-  const nextChats = (value.chats ?? []).map((chat) =>
-    applyChat(chat, chat.id ? chats.get(chat.id) : undefined),
-  );
+  const nextChats = (value.chats ?? []).map((chat) => {
+    const existing = chat.id ? chats.get(chat.id) : undefined;
+    const merged = applyChat(
+      chat,
+      existing
+        ? {
+            ...existing,
+            bookmarks: fromLegacyBookmarks(
+              existing.bookmarks,
+              existing.bookmarkNames,
+            ),
+          }
+        : undefined,
+    );
+    return legacyChat(merged, merged.message);
+  });
   return structuredClone(
     value.type === "group"
       ? {

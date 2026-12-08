@@ -144,16 +144,17 @@ export async function prepareModernOpenAIRequest(
     ),
     deepSeekThinkingType: activePreset.deepseekThinkingType,
     deepSeekReasoningEffort: activePreset.deepseekReasoningEffort,
-    toolDefinitions: hasTools
-      ? arg.tools.map((tool) => ({
-          type: "function",
-          function: {
-            name: tool.name,
-            description: tool.description,
-            parameters: simplifySchema(tool.inputSchema),
-          },
-        }))
-      : undefined,
+    toolDefinitions:
+      hasTools && arg.tools
+        ? arg.tools.map((tool) => ({
+            type: "function",
+            function: {
+              name: tool.name,
+              description: tool.description,
+              parameters: simplifySchema(tool.inputSchema),
+            },
+          }))
+        : undefined,
     reverseProxyOobaMode:
       aiModel === "reverse_proxy" && db.reverseProxyOobaMode,
     reverseProxyOobaArgs: activePreset.reverseProxyOobaArgs,

@@ -1,16 +1,14 @@
-import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
-
+import { characterListState } from "src/ts/storage/sql/activeCharacter.svelte";
 import { alertNormal } from "../../alert";
 import { language } from "src/lang";
 import { isTauri, isNodeServer, isFirefox } from "src/ts/platform";
 
-async function requestPersistantStorageMain() {
-  if (navigator.storage && navigator.storage.persist) {
+async function requestPersistantStorageMain(): Promise<boolean> {
+  if (navigator.storage && typeof navigator.storage.persist === "function") {
     if (await navigator.storage.persisted()) return true;
 
     //if is chromium
-    //@ts-expect-error window.chrome is Chromium-specific property, not defined in Window interface
-    const isChromium = window.chrome;
+    const isChromium = "chrome" in window;
     if (isChromium) {
       //chromium requires notification to persist
       alertNormal(
@@ -21,9 +19,8 @@ async function requestPersistantStorageMain() {
       if (status === "granted") return navigator.storage.persist();
     }
 
-    if (isFirefox)
-    //firefox can just ask for persist
-    {
+    if (isFirefox) {
+      //firefox can just ask for persist
       return navigator.storage.persist();
     }
 
@@ -32,21 +29,27 @@ async function requestPersistantStorageMain() {
   return false;
 }
 
-export async function persistantStorageRecommended() {
+/**
+ * Returns whether requesting persistent browser storage is recommended.
+ */
+export async function persistantStorageRecommended(): Promise<boolean> {
   if (
     navigator.storage &&
-    navigator.storage.persist &&
+    typeof navigator.storage.persist === "function" &&
     !isTauri &&
     !isNodeServer
   ) {
     if (await navigator.storage.persisted()) return false;
 
-    if (charactersState.list.length > 5) return true;
+    if (characterListState.total > 5) return true;
   }
   return false;
 }
 
-export async function requestPersistantStorage() {
+/**
+ * Requests persistent browser storage and notifies the user of the outcome.
+ */
+export async function requestPersistantStorage(): Promise<boolean> {
   const status = await requestPersistantStorageMain();
   if (status) alertNormal(language.persistentStorageSuccess);
   else alertNormal(language.persistentStorageFail);

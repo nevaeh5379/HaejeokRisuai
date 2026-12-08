@@ -61,7 +61,10 @@ export async function requestHorde(
     workerslow_workers: true,
     _blacklist: false,
     dry_run: false,
-    models: [realModel, realModel.trim(), " " + realModel, realModel + " "],
+    models:
+      realModel === "auto"
+        ? undefined
+        : [realModel, realModel.trim(), " " + realModel, realModel + " "],
   };
 
   if (realModel === "auto") delete argument.models;

@@ -2,7 +2,7 @@ import {
   defaultJailbreak,
   defaultMainPrompt,
 } from "@risuai/protocol/domain/defaultPrompts.ts";
-import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
+import type { DatabaseSettings as Database } from "@risuai/protocol/domain/database.ts";
 import { normalizePromptTemplate } from "../../presets/promptTemplateNormalization";
 import {
   defaultBoolean,
@@ -88,6 +88,6 @@ export function normalizeCoreDatabaseSettings(data: Database): void {
   ];
   data.pluginCustomStorage ??= {};
   if (Array.isArray(data.promptTemplate)) {
-    data.promptTemplate = normalizePromptTemplate(data.promptTemplate);
+    data.promptTemplate = normalizePromptTemplate(data.promptTemplate) ?? [];
   } else data.promptTemplate = [];
 }

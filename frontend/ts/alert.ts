@@ -54,7 +54,7 @@ type AlertGenerationInfoStoreData = {
   idx: number;
 };
 export const alertGenerationInfoStore =
-  writable<AlertGenerationInfoStoreData>(null);
+  writable<AlertGenerationInfoStoreData | null>(null);
 export const alertStore = {
   set: (d: alertData) => {
     alertStoreImported.set(d);
@@ -184,35 +184,40 @@ export const alert = {
   },
 
   /** Show an error alert. Accepts an Error and keeps its stack trace. */
-  error(msg: string | Error) {
+  error(msg: unknown) {
     console.error(msg);
     const db = appSettings;
 
     let stackTrace: string | undefined = undefined;
+    let text: string;
 
     if (typeof msg !== "string") {
       try {
         if (msg instanceof Error) {
           stackTrace = msg.stack;
-          msg = msg.message;
-        } else msg = JSON.stringify(msg);
+          text = msg.message;
+        } else {
+          text = JSON.stringify(msg) ?? String(msg);
+        }
       } catch {
-        msg = `${msg}`;
+        text = `${msg}`;
       }
+    } else {
+      text = msg;
     }
 
-    msg = msg.trim();
+    text = text.trim();
 
     const ignoredErrors = ["{}"];
 
-    if (ignoredErrors.includes(msg)) return;
+    if (ignoredErrors.includes(text)) return;
 
     let submsg = "";
 
     //check if it's a known error
     if (
-      msg.includes("Failed to fetch") ||
-      msg.includes("NetworkError when attempting to fetch resource.")
+      text.includes("Failed to fetch") ||
+      text.includes("NetworkError when attempting to fetch resource.")
     ) {
       submsg =
         !isTauri && !isNodeServer
@@ -224,7 +229,7 @@ export const alert = {
 
     show({
       type: "error",
-      msg: msg,
+      msg: text,
       submsg: submsg,
       stackTrace: stackTrace,
     });

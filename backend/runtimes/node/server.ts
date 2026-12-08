@@ -1006,7 +1006,8 @@ async function mirrorFullBackupToBackup(onProgress?: (event?: any) => void) {
       })),
     deletes: [],
     order: presetSummaries.map((summary: { id: string }) => summary.id),
-    activeId: loaded.database.activeBotPresetId || presetSummaries[0]?.id,
+    activeId:
+      (await postgresStorage.preset.active.get())?.id || presetSummaries[0]?.id,
   };
   const settingsCount =
     payload.root?.upserts?.length ?? payload.rootUpserts?.length ?? 0;
@@ -1119,7 +1120,8 @@ async function restoreBackupToMainDatabase(onProgress?: (event?: any) => void) {
       })),
     deletes: [],
     order: presetSummaries.map((summary: { id: string }) => summary.id),
-    activeId: loaded.database.activeBotPresetId || presetSummaries[0]?.id,
+    activeId:
+      (await postgresStorage.preset.active.get())?.id || presetSummaries[0]?.id,
   };
   const settingsCount =
     payload.root?.upserts?.length ?? payload.rootUpserts?.length ?? 0;
@@ -4193,7 +4195,7 @@ async function buildPortableServerDatabase() {
       const { id: _id, ...preset } = result.preset;
       return preset;
     });
-    const activeId = database.activeBotPresetId;
+    const activeId = (await postgresStorage.preset.active.get())?.id;
     database.botPresetsId = Math.max(
       0,
       summaries.findIndex((summary: { id: string }) => summary.id === activeId),
@@ -4393,8 +4395,8 @@ async function streamPortableServerDatabase(
 
           emittedMetadata = true;
         }
-        const links = new Map<string, any>(
-          page.links.map((link: { messageId: string; position: number }) => [
+        const links = new Map(
+          page.links.map((link) => [
             link.messageId,
             link,
           ]),

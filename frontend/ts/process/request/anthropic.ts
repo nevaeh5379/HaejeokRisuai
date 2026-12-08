@@ -157,13 +157,16 @@ export async function requestClaude(
   let finalChat: Claude3ExtendedChat[] = claudeChat;
 
   if (aiModel === "reverse_proxy") {
-    finalChat = claudeChat.map((v) => {
+    finalChat = claudeChat.flatMap((v) => {
       if (v.content.length > 0 && v.content[0].type === "text") {
-        return {
-          role: v.role,
-          content: v.content[0].text,
-        };
+        return [
+          {
+            role: v.role,
+            content: v.content[0].text,
+          },
+        ];
       }
+      return [];
     });
   }
 
@@ -248,8 +251,9 @@ export async function requestClaude(
     // https://docs.claude.com/en/api/claude-on-amazon-bedrock#global-vs-regional-endpoints
     let useGlobal = false;
 
-    const datePart = Number(arg.modelInfo.internalID.match(/(\d{8})/)?.[0]);
-    const versionMatch = arg.modelInfo.internalID.match(
+    const internalId = arg.modelInfo.internalID ?? "";
+    const datePart = Number(internalId.match(/(\d{8})/)?.[0]);
+    const versionMatch = internalId.match(
       /claude-(?:opus-|sonnet-|haiku-)?(\d+)-(\d+)/,
     );
 
@@ -772,10 +776,18 @@ async function requestClaudeHTTP(
     const breakError = "";
     let thinking = false;
 
+    if (!res.body) {
+      return {
+        type: "fail",
+        result: "Empty response body",
+      };
+    }
+
+    const responseBody = res.body;
     const stream = new ReadableStream<StreamResponseChunk>({
       async start(controller) {
         let text = "";
-        let reader = res.body.getReader();
+        let reader = responseBody.getReader();
         let parserData = "";
         const decoder = new TextDecoder();
         const parseEvent = (e: string) => {
@@ -862,7 +874,7 @@ async function requestClaudeHTTP(
                     interceptor: "anthropic_streaming_retry",
                   });
 
-                  if (res.status !== 200) {
+                  if (res.status !== 200 || !res.body) {
                     controller.enqueue({
                       "0": await textifyReadableStream(res.body),
                     });

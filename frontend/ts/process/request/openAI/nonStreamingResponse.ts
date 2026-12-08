@@ -211,14 +211,15 @@ export async function interpretOpenAINonStreamingResponse(
       }
 
       if (arg.multiGen && dat.choices) {
+        const extractJsonKey = arg.extractJson;
         if (
-          arg.extractJson &&
+          extractJsonKey &&
           (activePreset.jsonSchemaEnabled || arg.schema)
         ) {
           const c = dat.choices.map((v: { message: { content: string } }) => {
             const extracted = extractJSON(
               v.message.content ?? "",
-              arg.extractJson,
+              extractJsonKey,
               resolveRequestParserContext(arg),
             );
             return ["char", extracted];
@@ -231,7 +232,7 @@ export async function interpretOpenAINonStreamingResponse(
         }
         return {
           type: "multiline",
-          result: dat.choices.map((v) => {
+          result: dat.choices.map((v: { message: { content?: string } }) => {
             return ["char", v.message.content ?? ""];
           }),
         };

@@ -473,7 +473,7 @@ await (async function() {
 `;
 
 export class SandboxHost {
-  private iframe: HTMLIFrameElement;
+  private iframe!: HTMLIFrameElement;
   private apiFactory: any;
   private nonce = crypto.randomUUID();
   private csp = `connect-src 'none'; script-src 'nonce-${this.nonce}' 'wasm-unsafe-eval'; frame-src 'none'; object-src 'none'; style-src * 'unsafe-inline'; default-src 'none'; img-src * data: blob:; font-src * data: blob:; media-src * data: blob:; base-uri 'none';`;

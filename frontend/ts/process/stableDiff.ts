@@ -1,5 +1,6 @@
 import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { get } from "svelte/store";
+import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
@@ -19,7 +20,7 @@ import type { OpenAIChat } from "@risuai/chat-core/types.ts";
  * @returns Image operation result, or false on failure. / 이미지 처리 결과 또는 실패 시 false.
  */
 export async function stableDiff(
-  currentChar: character,
+  currentChar: CharacterFields | character,
   prompt: string,
   chatTarget?: ChatExecutionTarget,
 ) {
@@ -87,7 +88,7 @@ export async function stableDiff(
  */
 export async function generateAIImage(
   genPrompt: string,
-  currentChar: character,
+  currentChar: CharacterFields | character,
   neg: string,
   returnSdData: string,
   options?: ImageGenerationOptions,

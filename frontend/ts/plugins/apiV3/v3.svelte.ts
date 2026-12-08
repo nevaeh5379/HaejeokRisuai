@@ -156,7 +156,7 @@ const getPluginPermission = async (
   let requiresReconfirm = false;
 
   if (reconfirm === "periodically") {
-    const lastGrantTime: number = await permissionForage.getItem(
+    const lastGrantTime: number | null = await permissionForage.getItem(
       pluginName + "_" + permissionDesc + "_lastGrantTime",
     );
     const now = Date.now();
@@ -235,7 +235,10 @@ const makeRisuaiAPIV3 = (iframe: HTMLIFrameElement, plugin: PluginMetadata) => {
   };
   return {
     //Old APIs from v2.1
-    risuFetch: (url, options) => {
+    risuFetch: (
+      url: string,
+      options?: Parameters<typeof services.risuFetch>[1],
+    ) => {
       console.error(
         `[DEPRECATION WARNING] risuFetch is deprecated and will be removed in future versions. Please use nativeFetch instead.`,
       );
@@ -259,7 +262,10 @@ const makeRisuaiAPIV3 = (iframe: HTMLIFrameElement, plugin: PluginMetadata) => {
 
       return services.risuFetch(url, options);
     },
-    nativeFetch: (url, options) => {
+    nativeFetch: (
+      url: string,
+      options?: Parameters<typeof services.nativeFetch>[1],
+    ) => {
       for (const blocked of urlBlacklist) {
         if (url.toLowerCase().includes(blocked)) {
           throw new Error(
@@ -719,7 +725,14 @@ export function getV3PluginInstance(name: string) {
   return v3PluginInstances.find((p) => p.name === name);
 }
 
-globalThis.__debugV3Plugin = (
+(
+  globalThis as typeof globalThis & {
+    __debugV3Plugin?: (
+      code: string | ((...args: unknown[]) => unknown),
+      pluginName?: string,
+    ) => Promise<unknown>;
+  }
+).__debugV3Plugin = (
   code: string | ((...args: unknown[]) => unknown),
   pluginName: string = "",
 ) => {

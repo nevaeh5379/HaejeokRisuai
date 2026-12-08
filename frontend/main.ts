@@ -1,6 +1,5 @@
 import "./ts/polyfill";
 import "katex/dist/katex.min.css";
-import { preLoadCheck } from "./preload";
 import { mount } from "svelte";
 import { Buffer } from "node:buffer";
 import {
@@ -69,17 +68,20 @@ async function start() {
     }
     const { default: SidebarMenuPopup } =
       await import("./lib/SideBars/SidebarMenuPopup.svelte");
+    const target = document.getElementById("app");
+    if (!target) throw new Error("Missing #app mount target");
     return mount(SidebarMenuPopup, {
-      target: document.getElementById("app"),
+      target,
       props: { launch: sidebarMenuLaunch, payload },
     });
   }
 
   const { default: App } = await import("./App.svelte");
   await androidDiagnosticCheckpoint("js:mount");
-  preLoadCheck();
+  const target = document.getElementById("app");
+  if (!target) throw new Error("Missing #app mount target");
   const app = mount(App, {
-    target: document.getElementById("app"),
+    target,
   });
   void Promise.all([import("./ts/bootstrap"), import("./ts/hotkey")]).then(
     ([{ loadData }, { initHotkey }]) => {

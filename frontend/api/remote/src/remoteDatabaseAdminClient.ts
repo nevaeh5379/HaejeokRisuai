@@ -18,7 +18,7 @@ import type {
 import type { NodeApiClient } from "./nodeApiClient";
 
 export type RemoteDatabaseConfig = NodePostgresServerConfig & {
-  params: Record<string, any>;
+  params: Record<string, unknown>;
   storedVendor: DbVendor | null;
 };
 
@@ -119,7 +119,7 @@ export class RemoteDatabaseAdminClient {
 
   async applyDatabaseConfig(
     vendor: DbVendor,
-    params: Record<string, any>,
+    params: Record<string, unknown>,
     migrate = false,
   ): Promise<RemoteDatabaseConfig> {
     const encodedBody = await encodeJsonBody({ vendor, params, migrate });
@@ -158,7 +158,7 @@ export class RemoteDatabaseAdminClient {
 
   async testConnection(
     vendor: DbVendor,
-    params: Record<string, any>,
+    params: Record<string, unknown>,
   ): Promise<{ success: boolean; error?: string }> {
     const encodedBody = await encodeJsonBody({ vendor, params });
     const response = await this.apiClient.request("/api/db-config/test", {

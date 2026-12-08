@@ -1,4 +1,5 @@
 import type { LLMModel } from "../../model/modellist";
+import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import type {
   ChatModelResponse,
@@ -27,7 +28,7 @@ export interface requestDataArgument {
   triggerTarget?: ChatExecutionTarget;
   bias: { [key: number]: number };
   biasString?: [string, number][];
-  currentChar?: character;
+  currentChar?: CharacterFields | character;
   temperature?: number;
   maxTokens?: number;
   PresensePenalty?: number;
@@ -57,12 +58,13 @@ export interface requestDataArgument {
 }
 
 export interface RequestDataArgumentExtended extends requestDataArgument {
-  aiModel?: string;
+  aiModel: string;
+  maxTokens: number;
   multiGen?: boolean;
   abortSignal?: AbortSignal;
-  modelInfo?: LLMModel;
+  modelInfo: LLMModel;
   customURL?: string;
-  mode?: ModelModeExtended;
+  mode: ModelModeExtended;
   key?: string;
   additionalOutput?: string;
   saveSignatures?: boolean;

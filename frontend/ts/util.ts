@@ -7,7 +7,10 @@ import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
 
 import { selectedCharID } from "./stores.svelte";
 import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import { charactersState, getCharacterById, getCurrentChat } from "src/ts/storage/sql/characterStorage.svelte";
+import {
+  activeCharacterState,
+  characterListState,
+} from "src/ts/storage/sql/activeCharacter.svelte";
 import {
   activePersonaState,
   getCachedPersonaById,
@@ -52,7 +55,7 @@ export function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-export function checkNullish(data: any) {
+export function checkNullish(data: unknown) {
   return data === undefined || data === null;
 }
 
@@ -60,7 +63,7 @@ const domSelect = true;
 export async function selectSingleFile(ext: string[]) {
   if (domSelect) {
     const v = await selectFileByDom(ext, "single");
-    const file = v[0];
+    const file = v?.[0];
     if (!file) return null;
 
     return { name: file.name, data: await readFileAsUint8Array(file) };
@@ -84,6 +87,7 @@ export async function selectSingleFile(ext: string[]) {
 export async function selectMultipleFile(ext: string[]) {
   if (!isTauri) {
     const v = await selectFileByDom(ext, "multiple");
+    if (!v) return [];
     const arr: { name: string; data: Uint8Array }[] = [];
     for (const file of v) {
       arr.push({ name: file.name, data: await readFileAsUint8Array(file) });
@@ -127,15 +131,14 @@ export const replacePlaceholders = (
 
 export function checkPersonaBinded(target?: ChatExecutionTarget) {
   try {
-    const chat = target
-      ? getCharacterById(target.characterId)?.chats?.find(
-          (c) => c.id === target.chatId,
-        )
-      : getCurrentChat();
+    const chat =
+      !target || target.chatId === activeCharacterState.activeChatId
+        ? activeCharacterState.activeChat
+        : null;
     if (!chat?.bindedPersona) return null;
 
     return getCachedPersonaById(chat.bindedPersona);
-  } catch (error) {
+  } catch {
     return null;
   }
 }
@@ -210,16 +213,18 @@ export function selectFileByDom(
       fileInput.removeAttribute("accept");
     }
 
-    fileInput.addEventListener("change", (event) => {
-      if (fileInput.files.length === 0) {
+    fileInput.addEventListener("change", () => {
+      const fileList = fileInput.files;
+      if (!fileList || fileList.length === 0) {
         resolve([]);
         return;
       }
 
       const files = acceptAll
-        ? Array.from(fileInput.files)
-        : Array.from(fileInput.files).filter((file) => {
-            const fileExtension = file.name.split(".").pop().toLowerCase();
+        ? Array.from(fileList)
+        : Array.from(fileList).filter((file) => {
+            const fileExtension =
+              file.name.split(".").pop()?.toLowerCase() ?? "";
             return (
               !allowedExtensions || allowedExtensions.includes(fileExtension)
             );
@@ -240,7 +245,7 @@ function readFileAsUint8Array(file: File) {
     const reader = new FileReader();
 
     reader.onload = (event) => {
-      const buffer = event.target.result;
+      const buffer = event.target?.result;
       const uint8Array = new Uint8Array(buffer as ArrayBuffer);
       resolve(uint8Array);
     };
@@ -254,6 +259,7 @@ function readFileAsUint8Array(file: File) {
 }
 
 export async function changeFullscreen() {
+  if (!appWindow) return;
   const db = appSettings;
   const isFull = await appWindow.isFullscreen();
   if (db.fullScreen && !isFull) await appWindow.setFullscreen(true);
@@ -273,31 +279,30 @@ export async function getCustomBackground(
 }
 
 export function findCharacterbyId(id: string) {
-  for (const char of charactersState.list) {
-    if (char.type !== "group") if (char.chaId === id) return char;
+  if (activeCharacterState.character?.chaId === id) {
+    return activeCharacterState.character;
   }
 
+  const item = characterListState.items.find((char) => char.chaId === id);
   const unknown = createBlankChar();
-  unknown.name = "Unknown Character";
+  if (item) {
+    unknown.chaId = item.chaId;
+    unknown.name = item.name;
+    unknown.image = item.image ?? "";
+  } else {
+    unknown.name = "Unknown Character";
+  }
   return unknown;
 }
 
 export function findCharacterIndexbyId(id: string) {
-  let i = 0;
-  for (const char of charactersState.list) {
-    if (char.chaId === id) return i;
-
-    i += 1;
-  }
-  return -1;
+  return characterListState.items.findIndex((char) => char.chaId === id);
 }
 
 export function getCharacterIndexObject() {
-  let i = 0;
   const result: { [key: string]: number } = {};
-  for (const char of charactersState.list) {
-    result[char.chaId] = i;
-    i += 1;
+  for (let i = 0; i < characterListState.items.length; i++) {
+    result[characterListState.items[i].chaId] = i;
   }
   return result;
 }
@@ -361,19 +366,25 @@ export async function getEmotion(
       const currEmotion = chaEmotion[currentChar.chaId];
       let im = "";
       if (!currEmotion || currEmotion.length === 0) {
-        im = await getCharImage(
-          defaultEmotion(currentChar?.emotionImages),
-          type,
-        );
+        im =
+          (await getCharImage(
+            defaultEmotion(currentChar?.emotionImages),
+            type,
+          )) ?? "";
       } else {
-        im = await getCharImage(currEmotion[currEmotion.length - 1][1], type);
+        im =
+          (await getCharImage(
+            currEmotion[currEmotion.length - 1][1],
+            type,
+          )) ?? "";
       }
 
       if (im && im.length > 2) datas.push(im);
     } else if (currentChar.viewScreen === "imggen") {
       const currEmotion = chaEmotion[currentChar.chaId];
       if (!currEmotion || currEmotion.length === 0) {
-        datas.push(await getCharImage(currentChar.image ?? "", "plain"));
+        const img = await getCharImage(currentChar.image ?? "", "plain");
+        if (img) datas.push(img);
       } else datas.push(currEmotion[currEmotion.length - 1][1]);
     }
   }
@@ -470,7 +481,7 @@ export function encodeMultilangString(data: { [code: string]: string }) {
 export function parseMultilangString(data: string) {
   const result: { [code: string]: string } = {};
   const regex = /# `(.+?)`\n([\s\S]+?)(?=\n# `|$)/g;
-  let m: RegExpExecArray;
+  let m: RegExpExecArray | null;
   while ((m = regex.exec(data)) !== null) {
     if (m.index === regex.lastIndex) regex.lastIndex++;
 
@@ -709,7 +720,7 @@ export function trimUntilPunctuation(s: string) {
  * appendLastPath("http://127.0.0.1:7997","embeddings")
  * return 'http://127.0.0.1:7997/embeddings'
  */
-export function appendLastPath(url, lastPath) {
+export function appendLastPath(url: string, lastPath: string) {
   // Remove trailing slash from url if exists
   url = url.replace(/\/$/, "");
 
@@ -986,7 +997,7 @@ export const searchTagList = (query: string) => {
   const splited = query.split(",").map((v) => v.trim());
   if (splited.length > 10) return [];
 
-  const realQuery = splited.at(-1).trim().toLowerCase();
+  const realQuery = (splited.at(-1) ?? "").trim().toLowerCase();
 
   const result: string[] = [];
 
@@ -1118,7 +1129,7 @@ export const sortableOptions = {
   delay: 300, // time in milliseconds to define when the sorting should start
   delayOnTouchOnly: true,
   filter: ".no-sort",
-  onMove: (event) => {
+  onMove: (event: { related: { className: string } }) => {
     return event.related.className.indexOf("no-sort") === -1;
   },
 } as const;

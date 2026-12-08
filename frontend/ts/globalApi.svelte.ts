@@ -13,7 +13,7 @@ import { v4 as uuidv4 } from "uuid";
 import { appDataDir, join } from "@tauri-apps/api/path";
 import { get } from "svelte/store";
 import { open } from "@tauri-apps/plugin-shell";
-import type { groupChat } from "@risuai/protocol/domain/database.ts";
+import type { groupChat } from "@risuai/protocol/domain/legacy/character.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
 import { defaultSdDataFunc } from "./storage/presets/presetDefaults";
@@ -32,7 +32,11 @@ import {
 } from "./stores.svelte";
 import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { moduleState } from "./storage/sql/moduleStorage.svelte";
-import { charactersState, getCurrentCharacter, getSelectedCharacterId, touchCharacterInteraction } from "src/ts/storage/sql/characterStorage.svelte";
+import {
+  activeCharacterState,
+  characterListState,
+  selectChatByIndex,
+} from "src/ts/storage/sql/activeCharacter.svelte";
 import {
   alertConfirm,
   alertError,
@@ -1499,7 +1503,7 @@ export function getUncleanablesSync(
    *
    * @param {string} data - The resource to add.
    */
-  function addUncleanable(data: string) {
+  function addUncleanable(data: string | undefined) {
     if (!data) return;
 
     if (data === "") return;
@@ -1632,13 +1636,13 @@ export function checkCharOrder() {
 
   const charIdList = new Set<string>();
 
-  for (let i = 0; i < charactersState.list.length; i++) {
-    const char = charactersState.list[i];
+  for (let i = 0; i < characterListState.items.length; i++) {
+    const char = characterListState.items[i];
     const charId = char.chaId;
-    if (!char.trashTime) charIdList.add(charId);
+    charIdList.add(charId);
 
     if (!ordered.has(charId)) {
-      if (charId !== "§temp" && charId !== "§playground" && !char.trashTime) {
+      if (charId !== "§temp" && charId !== "§playground") {
         appSettings.characterOrder.push(charId);
       }
     }
@@ -2453,7 +2457,7 @@ export async function fetchNative(
   arg.method = arg.method ?? "POST";
 
   const headers = arg.headers ?? {};
-  let realBody: Uint8Array;
+  let realBody: Uint8Array | undefined;
 
   if (arg.method === "GET" || arg.method === "DELETE") realBody = undefined;
   else if (typeof arg.body === "string") {
@@ -2461,7 +2465,8 @@ export async function fetchNative(
     if (useInterceptor) {
       for (const interceptor of bodyIntercepterStore) {
         try {
-          body = (await interceptor.callback(body, arg.interceptor)) || body;
+          body =
+            (await interceptor.callback(body, arg.interceptor ?? "")) || body;
         } catch (e) {
           console.error(e);
         }
@@ -2586,7 +2591,7 @@ export async function fetchNative(
         notify();
       };
       const cancelNative = () => {
-        if (isCapacitor && dispatched) {
+        if (isCapacitor && dispatched && capStreamedFetch) {
           void capStreamedFetch
             .cancelStreamedFetch({ id: fetchId })
             .catch((cause) =>
@@ -2597,7 +2602,7 @@ export async function fetchNative(
       const onAbort = () => {
         aborted = true;
         abortReason =
-          requestSignal.reason ??
+          requestSignal?.reason ??
           new DOMException("Request aborted", "AbortError");
         resolved = true;
         streamClosed = true;
@@ -2673,7 +2678,7 @@ export async function fetchNative(
           });
       }
 
-      let resHeaders: { [key: string]: string } = null;
+      let resHeaders: { [key: string]: string } | null = null;
       let status = 400;
 
       const tauriReadableStream = new ReadableStream<Uint8Array>({
@@ -2892,7 +2897,9 @@ export async function fetchNative(
  * @param {ReadableStream<Uint8Array>} stream - The readable stream to convert.
  * @returns {Promise<string>} A promise that resolves to the text content of the stream.
  */
-export function textifyReadableStream(stream: ReadableStream<Uint8Array>) {
+export function textifyReadableStream(
+  stream: ReadableStream<Uint8Array> | null,
+) {
   return new Response(stream).text();
 }
 
@@ -3023,8 +3030,8 @@ export async function loadInternalBackup() {
 
 export class PerformanceDebugger {
   kv: { [key: string]: number[] } = {};
-  startTime: number;
-  endTime: number;
+  startTime = 0;
+  endTime = 0;
 
   /**
    * Starts the timing measurement.
@@ -3110,9 +3117,7 @@ export function getLanguageCodes() {
         ).of(v.code),
       };
     })
-    .filter((a) => {
-      return a.name;
-    })
+    .filter((a): a is { code: string; name: string } => Boolean(a.name))
     .sort((a, b) => a.name.localeCompare(b.name));
 
   return languageCodes;
@@ -3296,17 +3301,13 @@ export const chatFoldedStateMessageIndex = $state({
 
 $effect.root(() => {
   $effect(() => {
-    if (!chatFoldedState.data) return;
+    const folded = chatFoldedState.data;
+    if (!folded) return;
 
-    const char = charactersState.list[getSelectedCharacterId()];
-    if (!char || !char.chats) return;
-    const chat = char.chats[char.chatPage];
-    if (!chat) return;
-    if (chatFoldedState.data.targetCharacterId !== char.chaId) {
-      chatFoldedState.data = null;
-    }
-
-    if (chatFoldedState.data.targetChatId !== chat.id) {
+    const char = activeCharacterState.character;
+    const chat = activeCharacterState.activeChat;
+    if (!char || !chat) return;
+    if (folded.targetCharacterId !== char.chaId || folded.targetChatId !== chat.id) {
       chatFoldedState.data = null;
     }
   });
@@ -3316,11 +3317,10 @@ $effect.root(() => {
       chatFoldedStateMessageIndex.index = -1;
       return;
     }
-    const char = charactersState.list[getSelectedCharacterId()];
-    if (!char || !char.chats) return;
-    const chat = char.chats[char.chatPage];
-    if (!chat) return;
-    const messageIndex = chat.message.findIndex((v) => {
+    const char = activeCharacterState.character;
+    const chat = activeCharacterState.activeChat;
+    if (!char || !chat) return;
+    const messageIndex = activeCharacterState.messages.findIndex((v) => {
       return chatFoldedState.data?.targetMessageId === v.chatId;
     });
     if (messageIndex === -1) {
@@ -3337,16 +3337,15 @@ $effect.root(() => {
 });
 
 export function foldChatToMessage(targetMessageIdOrIndex: string | number) {
+  const char = activeCharacterState.character;
+  const chat = activeCharacterState.activeChat;
+  if (!char || !chat) return;
   let targetMessageId = "";
   if (typeof targetMessageIdOrIndex === "number") {
-    const char = getCurrentCharacter();
-    const chat = char.chats[char.chatPage];
-    const message = chat.message[targetMessageIdOrIndex];
-    targetMessageId = message.chatId;
+    const message = activeCharacterState.messages[targetMessageIdOrIndex];
+    targetMessageId = message?.chatId ?? "";
   } else targetMessageId = targetMessageIdOrIndex;
 
-  const char = getCurrentCharacter();
-  const chat = char.chats[char.chatPage];
   chatFoldedState.data = {
     targetCharacterId: char.chaId,
     targetChatId: chat.id,
@@ -3359,24 +3358,13 @@ export function changeChatTo(IdOrIndex: string | number) {
   if (typeof IdOrIndex === "number") index = IdOrIndex;
 
   if (typeof IdOrIndex === "string") {
-    const currentCharacter = getCurrentCharacter();
-    if (!currentCharacter?.chats) return;
-    index = currentCharacter.chats.findIndex((v) => {
-      return v.id === IdOrIndex;
-    });
+    index = activeCharacterState.chats.findIndex((v) => v.id === IdOrIndex);
   }
 
   if (index === -1) return;
 
-  const nextChat =
-    charactersState.list[getSelectedCharacterId()]?.chats?.[index];
-  if (charactersState.list[getSelectedCharacterId()]) {
-    charactersState.list[getSelectedCharacterId()].chatPage = index;
-  }
-
-  // Touch the character so same-character chat switches also refresh the
-  // recent-sessions ordering (it ranks by last interaction).
-  touchCharacterInteraction(getSelectedCharacterId());
+  const nextChat = activeCharacterState.chats[index];
+  void selectChatByIndex(index);
   ReloadGUIPointer.set(Math.random());
   releaseInactiveChatMessages(() => getProtectedChatIds([nextChat?.id]));
 }
@@ -3392,7 +3380,7 @@ export function createChatCopyName(
   if (!name) name = "Chat";
   let copyIndex = 1;
   let newName = `${name} (${type})`;
-  const chats = existingChats ?? getCurrentCharacter()?.chats ?? [];
+  const chats = existingChats ?? activeCharacterState.chats;
   while (chats.some((v) => v?.name === newName)) {
     copyIndex++;
     newName = `${name} (${type} ${copyIndex})`;

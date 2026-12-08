@@ -334,7 +334,9 @@ export function wrapToolStream(
 
               if (
                 resRec.status == 200 &&
-                resRec.headers.get("Content-Type").includes("text/event-stream")
+                resRec.headers
+                  .get("Content-Type")
+                  ?.includes("text/event-stream")
               ) {
                 addFetchLog({
                   body: body,
@@ -349,7 +351,7 @@ export function wrapToolStream(
               }
             } while (attempt <= db.requestRetrys); // Retry up to db.requestRetrys times
 
-            if (errorFlag) {
+            if (errorFlag || !resRec?.body) {
               alertError(`Failed to fetch model response after tool execution`);
               return controller.close();
             }

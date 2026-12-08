@@ -1,13 +1,14 @@
 import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
 import { risuChatParser } from "src/ts/parser/parser.svelte";
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
+import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import type { groupChat } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 
 import { jsonOutputTrimmer } from "src/ts/util";
 
 export type JSONSchemaParserContext = {
-  chara?: character | groupChat;
+  chara?: CharacterFields | character | groupChat;
   chatTarget?: ChatExecutionTarget;
 };
 

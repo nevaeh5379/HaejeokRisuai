@@ -56,6 +56,7 @@ export const checkPluginUpdate = async (plugin: PluginMetadata) => {
     if (updateCache.has(plugin.name)) {
       const cached = updateCache.get(plugin.name);
       if (
+        cached &&
         compareVersions(cached.version, plugin.versionOfPlugin || "0.0.0") === 1
       ) {
         return cached;
@@ -156,7 +157,7 @@ export async function importPlugin(
       } else alertError(msg);
     };
 
-    let displayName: string = undefined;
+    let displayName: string | undefined = undefined;
     const arg: { [key: string]: "int" | "string" | string[] } = {};
     const realArg: { [key: string]: number | string } = {};
     const argMeta: { [key: string]: { [key: string]: string } } = {};
@@ -339,7 +340,8 @@ export async function importPlugin(
         const { pluginCodeTranspiler } = await import("./apiV3/transpiler");
         jsFile = await pluginCodeTranspiler(jsFile);
       } catch (error) {
-        showError("Failed to transpile TypeScript code: " + error.message);
+        const message = error instanceof Error ? error.message : String(error);
+        showError("Failed to transpile TypeScript code: " + message);
       }
     }
 

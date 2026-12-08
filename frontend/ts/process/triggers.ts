@@ -7,8 +7,12 @@ import { AuthorNoteError } from "@risuai/protocol/src/authorNotes.ts";
 import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
 import { parseChatML } from "../parser/chatML";
 import { risuChatParser } from "../parser/parser.svelte";
-import type { ChatState as Chat } from "@risuai/protocol/domain/database.ts";
+import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
+import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
+import type { Message } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
+
+type Chat = ChatFields & { message: Message[] };
 
 import { tokenize } from "../tokenizer";
 import { getModuleTriggers } from "./modules";
@@ -20,7 +24,11 @@ import {
 } from "../stores.svelte";
 import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { activePersonaState } from "../storage/sql/activePersona.svelte";
-import { charactersState, getCharacterById, getCurrentCharacter, scheduleCharacterSave, scheduleChatSave } from "src/ts/storage/sql/characterStorage.svelte";
+import {
+  activeCharacterState,
+  updateActiveCharacter,
+  updateActiveChat,
+} from "src/ts/storage/sql/activeCharacter.svelte";
 import { processMultiCommand } from "./command";
 import { parseKeyValue, sleep } from "../util";
 import { alertError, alertInput, alertNormal, alertSelect } from "../alert";
@@ -112,7 +120,7 @@ async function collectStreamingText(
 }
 
 export async function runTrigger(
-  char: character,
+  char: CharacterFields | character,
   mode: triggerMode,
   arg: {
     chat: Chat;
@@ -141,31 +149,38 @@ export async function runTrigger(
     promptend: "",
   };
   const db = appSettings;
-  const selectedChar = getCurrentCharacter();
-  const selectedChat = selectedChar?.chats?.[selectedChar.chatPage ?? 0];
+  const selectedChar = activeCharacterState.character;
+  const selectedChat: Chat | undefined = activeCharacterState.activeChat
+    ? {
+        ...activeCharacterState.activeChat,
+        message: activeCharacterState.messages,
+      }
+    : undefined;
   const target: ChatExecutionTarget | undefined =
     arg.target ??
-    (char.chaId && arg.chat.id
+    (char.chaId && arg.chat?.id
       ? { characterId: char.chaId, chatId: arg.chat.id }
       : selectedChar?.chaId && selectedChat?.id
         ? { characterId: selectedChar.chaId, chatId: selectedChat.id }
         : undefined);
-  const targetCharacter = target
-    ? getCharacterById(target.characterId)
-    : undefined;
-  const moduleRoom = targetCharacter ?? char;
-  const getTargetChat = () =>
-    target
-      ? getCharacterById(target.characterId)?.chats?.find(
-          (c) => c.id === target.chatId,
-        )
+  const targetCharacter: CharacterFields | character | undefined =
+    target && activeCharacterState.character?.chaId === target.characterId
+      ? activeCharacterState.character
       : undefined;
-  const triggers = (char.triggerscript || [])
+  const moduleRoom = targetCharacter ?? char;
+  const getTargetChat = (): Chat | undefined =>
+    target && activeCharacterState.activeChat?.id === target.chatId
+      ? {
+          ...activeCharacterState.activeChat,
+          message: activeCharacterState.messages,
+        }
+      : selectedChat;
+  const triggers: triggerscript[] = (char.triggerscript || [])
     .map((v) => {
       if (typeof v === "string") {
         try {
           v = JSON.parse(v);
-        } catch (e) {}
+        } catch {}
       }
 
       if (v && typeof v === "object") {
@@ -174,44 +189,28 @@ export async function runTrigger(
 
       return v;
     })
-    .filter((v) => v && typeof v === "object")
-    .concat(getModuleTriggers(moduleRoom, undefined, resolvedTarget?.chat));
-  const getStoredTriggerCharacter = () => {
-    const stored = charactersState.list.find(
-      (candidate) => candidate?.chaId === char.chaId,
-    );
-    return stored?.type === "group" ? undefined : stored;
-  };
+    .filter((v): v is triggerscript => Boolean(v && typeof v === "object"))
+    .concat(getModuleTriggers(moduleRoom, undefined, getTargetChat()));
   const persistGlobalLore = () => {
-    const stored = getStoredTriggerCharacter();
-    if (!stored) return;
-    stored.globalLore = safeStructuredClone(char.globalLore ?? []);
-    if (stored.chaId) scheduleCharacterSave(stored.chaId);
+    void updateActiveCharacter({
+      globalLore: safeStructuredClone(char.globalLore ?? []),
+    });
   };
   const persistCharacterDescription = () => {
-    const stored = getStoredTriggerCharacter();
-    if (!stored) return;
-    stored.desc = char.desc;
-    if (stored.chaId) scheduleCharacterSave(stored.chaId);
+    void updateActiveCharacter({ desc: char.desc });
   };
   const persistReplaceGlobalNote = () => {
-    const stored = getStoredTriggerCharacter();
-    if (!stored) return;
-    stored.replaceGlobalNote = char.replaceGlobalNote;
-    if (stored.chaId) scheduleCharacterSave(stored.chaId);
+    void updateActiveCharacter({ replaceGlobalNote: char.replaceGlobalNote });
   };
   const persistTargetAuthorNote = (value: string) => {
-    const targetChat = getTargetChat();
-    if (!targetChat) return;
-    targetChat.note = value;
-    if (targetChat.id) scheduleChatSave(targetChat.id);
+    void updateActiveChat({ note: value });
   };
-  const defaultVariables = parseKeyValue(char.defaultVariables).concat(
+  const defaultVariables = parseKeyValue(char.defaultVariables ?? "").concat(
     parseKeyValue(activePreset.templateDefaultVariables),
   );
-  let chat = arg.displayMode
+  let chat: Chat = arg.displayMode
     ? arg.chat
-    : safeStructuredClone(arg.chat ?? char.chats[char.chatPage]);
+    : safeStructuredClone(arg.chat ?? selectedChat);
 
   if (!triggers || triggers.length === 0) return null;
 
@@ -288,9 +287,10 @@ export async function runTrigger(
     const currentScope = localVarScopes[localVarScopes.length - 1];
     if (!currentScope) return;
 
-    const indentsToDelete: string[] = [];
+    const indentsToDelete: number[] = [];
     for (const scopeIndent in currentScope) {
-      if (Number(scopeIndent) >= indent) indentsToDelete.push(scopeIndent);
+      const numericIndent = Number(scopeIndent);
+      if (numericIndent >= indent) indentsToDelete.push(numericIndent);
     }
 
     indentsToDelete.forEach((indentKey) => {
@@ -591,10 +591,9 @@ export async function runTrigger(
 
           const effectValue = parseTriggerText(effect.value, { chara: char });
           const varName = effect.inputVar;
-          let promptbody: OpenAIChat[] = parseChatML(effectValue);
-          if (!promptbody) {
-            promptbody = [{ role: "user", content: effectValue }];
-          }
+          const promptbody: OpenAIChat[] = parseChatML(effectValue) ?? [
+            { role: "user", content: effectValue },
+          ];
 
           const result = await requestChatData(
             {
@@ -624,10 +623,9 @@ export async function runTrigger(
 
           const effectValue = parseTriggerText(effect.value, { chara: char });
           const varName = effect.inputVar;
-          let promptbody: OpenAIChat[] = parseChatML(effectValue);
-          if (!promptbody) {
-            promptbody = [{ role: "user", content: effectValue }];
-          }
+          const promptbody: OpenAIChat[] = parseChatML(effectValue) ?? [
+            { role: "user", content: effectValue },
+          ];
 
           const result = await requestChatData(
             {
@@ -675,13 +673,15 @@ export async function runTrigger(
           const effectValue = parseTriggerText(effect.value, { chara: char });
           const regex = new RegExp(effect.regex, effect.flags);
           const regexResult = regex.exec(effectValue);
-          const result = effect.result
-            .replace(/\$[0-9]+/g, (match) => {
-              const index = Number(match.slice(1));
-              return regexResult[index];
-            })
-            .replace(/\$&/g, regexResult[0])
-            .replace(/\$\$/g, "$");
+          const result = regexResult
+            ? effect.result
+                .replace(/\$[0-9]+/g, (match) => {
+                  const index = Number(match.slice(1));
+                  return regexResult[index] ?? "";
+                })
+                .replace(/\$&/g, regexResult[0] ?? "")
+                .replace(/\$\$/g, "$")
+            : "";
 
           setVar(effect.inputVar, result);
           break;
@@ -736,7 +736,7 @@ export async function runTrigger(
 
             if (triggerCodeResult.stopSending) stopSending = true;
 
-            chat = triggerCodeResult.chat;
+            if (triggerCodeResult.chat) chat = triggerCodeResult.chat;
           }
           break;
         }
@@ -1241,8 +1241,8 @@ export async function runTrigger(
               ? parseTriggerText(effect.value, { chara: char })
               : getVar(parseTriggerText(effect.value, { chara: char }));
 
-          const index = char.globalLore.findIndex((v) => v[0] === target);
-          if (index !== -1) char.globalLore[index][1] = value;
+          const index = char.globalLore.findIndex((v) => v.comment === target);
+          if (index !== -1) char.globalLore[index].content = value;
 
           persistGlobalLore();
           break;
@@ -1253,10 +1253,10 @@ export async function runTrigger(
             effect.targetType === "value"
               ? parseTriggerText(effect.target, { chara: char })
               : getVar(parseTriggerText(effect.target, { chara: char }));
-          const index = char.globalLore.findIndex((v) => v[0] === target);
+          const index = char.globalLore.findIndex((v) => v.comment === target);
           setVar(
             parseTriggerText(effect.outputVar, { chara: char }),
-            index === -1 ? "null" : char.globalLore[index][1],
+            index === -1 ? "null" : char.globalLore[index].content,
           );
           break;
         }
@@ -1278,7 +1278,7 @@ export async function runTrigger(
 
           setVar(
             parseTriggerText(effect.outputVar, { chara: char }),
-            char.globalLore[index]?.[1] ?? "null",
+            char.globalLore[index]?.content ?? "null",
           );
           break;
         }
@@ -1289,7 +1289,9 @@ export async function runTrigger(
               ? Number(parseTriggerText(effect.index, { chara: char }))
               : Number(getVar(parseTriggerText(effect.index, { chara: char })));
           const value = effect.value;
-          char.globalLore[index][2] = value;
+          if (char.globalLore[index]) {
+            char.globalLore[index].alwaysActive = value;
+          }
 
           persistGlobalLore();
 
@@ -1301,7 +1303,7 @@ export async function runTrigger(
             effect.nameType === "value"
               ? parseTriggerText(effect.name, { chara: char })
               : getVar(parseTriggerText(effect.name, { chara: char }));
-          const index = char.globalLore.findIndex((v) => v[0] === name);
+          const index = char.globalLore.findIndex((v) => v.comment === name);
           setVar(
             parseTriggerText(effect.outputVar, { chara: char }),
             index.toString(),
@@ -1737,11 +1739,12 @@ export async function runTrigger(
           break;
         }
         case "v2GetFirstMessage": {
+          const fmIndex = chat.fmIndex ?? -1;
           setVar(
             parseTriggerText(effect.outputVar, { chara: char }),
-            chat.fmIndex === -1
+            fmIndex === -1
               ? char.firstMessage
-              : char.alternateGreetings[chat.fmIndex],
+              : (char.alternateGreetings[fmIndex] ?? char.firstMessage),
           );
           break;
         }
@@ -1815,10 +1818,13 @@ export async function runTrigger(
           break;
         }
         case "v2UpdateChatAt": {
-          ReloadChatPointer.update((v) => {
-            v[effect.index] = (v[effect.index] ?? 0) + 1;
-            return v;
-          });
+          const idx = Number(effect.index);
+          if (!Number.isNaN(idx)) {
+            ReloadChatPointer.update((v) => {
+              v[idx] = (v[idx] ?? 0) + 1;
+              return v;
+            });
+          }
           break;
         }
         case "v2Wait": {
@@ -1830,9 +1836,9 @@ export async function runTrigger(
           break;
         }
         case "v2GetRequestState": {
-          if (!arg.displayMode) return;
+          if (!arg.displayMode || !arg.displayData) return;
 
-          const json = JSON.parse(arg.displayData) as OpenAIChat[];
+          const json: OpenAIChat[] = JSON.parse(arg.displayData);
           const index =
             effect.indexType === "value"
               ? Number(parseTriggerText(effect.index, { chara: char }))
@@ -1842,9 +1848,9 @@ export async function runTrigger(
           break;
         }
         case "v2SetRequestState": {
-          if (!arg.displayMode) return;
+          if (!arg.displayMode || !arg.displayData) return;
 
-          const json = JSON.parse(arg.displayData) as OpenAIChat[];
+          const json: OpenAIChat[] = JSON.parse(arg.displayData);
           const index =
             effect.indexType === "value"
               ? Number(parseTriggerText(effect.index, { chara: char }))
@@ -1858,9 +1864,9 @@ export async function runTrigger(
           break;
         }
         case "v2GetRequestStateRole": {
-          if (!arg.displayMode) return;
+          if (!arg.displayMode || !arg.displayData) return;
 
-          const json = JSON.parse(arg.displayData) as OpenAIChat[];
+          const json: OpenAIChat[] = JSON.parse(arg.displayData);
           const index =
             effect.indexType === "value"
               ? Number(parseTriggerText(effect.index, { chara: char }))
@@ -1870,9 +1876,9 @@ export async function runTrigger(
           break;
         }
         case "v2SetRequestStateRole": {
-          if (!arg.displayMode) return;
+          if (!arg.displayMode || !arg.displayData) return;
 
-          const json = JSON.parse(arg.displayData) as OpenAIChat[];
+          const json: OpenAIChat[] = JSON.parse(arg.displayData);
           const index =
             effect.indexType === "value"
               ? Number(parseTriggerText(effect.index, { chara: char }))
@@ -1890,9 +1896,9 @@ export async function runTrigger(
         }
 
         case "v2GetRequestStateLength": {
-          if (!arg.displayMode) return;
+          if (!arg.displayMode || !arg.displayData) return;
 
-          const json = JSON.parse(arg.displayData) as OpenAIChat[];
+          const json: OpenAIChat[] = JSON.parse(arg.displayData);
           setVar(
             parseTriggerText(effect.outputVar, { chara: char }),
             json.length.toString(),
@@ -2263,7 +2269,7 @@ export async function runTrigger(
                 effect.keyType === "value"
                   ? parseTriggerText(effect.key, { chara: char })
                   : getVar(parseTriggerText(effect.key, { chara: char }));
-              const dict = {};
+              const dict: Record<string, string> = {};
               dict[key] = value;
               setVar(
                 parseTriggerText(effect.var, { chara: char }),
@@ -2388,7 +2394,7 @@ export async function runTrigger(
               },
             );
 
-            const result = calcString(expression);
+            const result = calcString(expression) ?? 0;
             setVar(
               parseTriggerText(effect.outputVar, { chara: char }),
               result.toString(),
@@ -2477,11 +2483,7 @@ export async function runTrigger(
   }
 
   if (varChanged) {
-    const targetChat = getTargetChat();
-    if (targetChat) {
-      targetChat.scriptstate = chat.scriptstate;
-      if (targetChat.id) scheduleChatSave(targetChat.id);
-    }
+    void updateActiveChat({ scriptstate: chat.scriptstate });
     ReloadGUIPointer.set(get(ReloadGUIPointer) + 1);
   }
 

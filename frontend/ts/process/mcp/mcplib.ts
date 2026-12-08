@@ -26,7 +26,7 @@ export type MCPTool = {
 
 export type JsonRPC = {
   jsonrpc: "2.0";
-  id: number | string;
+  id?: number | string;
   result?: any;
   error?: {
     code: number;
@@ -88,12 +88,30 @@ export abstract class MCPToolHandler {
   ): Promise<RPCToolCallContent[] | null>;
 }
 
+export type MCPServerInfo = {
+  protocolVersion: string;
+  capabilities: {
+    [key: string]: unknown;
+  };
+  serverInfo: {
+    name: string;
+    version: string;
+  };
+  instructions?: string;
+};
+
+declare global {
+  interface DocumentEventMap {
+    "mcp-sse": CustomEvent<SseEventDetail>;
+  }
+}
+
 export class MCPClient {
   mcpClientObjectId: string = v4();
   sessionId: string | null = null;
   initialized: boolean = false;
   url: string;
-  sseEndpoint: string;
+  sseEndpoint: string | null = null;
   accessToken: string | null = null;
   sseResponses: Record<string, JsonRPC> = {};
   sseIdDone: Set<string | number> = new Set();
@@ -110,17 +128,7 @@ export class MCPClient {
     ) => void;
   };
   onDestroy: (() => void) | null = null;
-  serverInfo: {
-    protocolVersion: string;
-    capabilities: {
-      [key: string]: any;
-    };
-    serverInfo: {
-      name: string;
-      version: string;
-    };
-    instructions?: string;
-  };
+  serverInfo!: MCPServerInfo;
   cached: {
     prompts?: MCPPrompt[];
     tools?: MCPTool[];
@@ -259,7 +267,13 @@ export class MCPClient {
     const httpStatus = 500;
     const url = this.sseEndpoint ?? this.url;
 
-    const body =
+    const body: {
+      jsonrpc: "2.0";
+      id?: string | number;
+      method?: string;
+      params?: unknown;
+      result?: unknown;
+    } =
       method === "response"
         ? {
             jsonrpc: "2.0",
@@ -280,7 +294,8 @@ export class MCPClient {
       } else if (!params) delete body.params;
     }
 
-    if (this.customTransport) {
+    const customTransport = this.customTransport;
+    if (customTransport) {
       return new Promise<RPCRequestResult>((resolve) => {
         const func = (message: JsonRPC) => {
           if (message.id === body.id) {
@@ -291,11 +306,11 @@ export class MCPClient {
                 headers: {},
               },
             });
-            this.customTransport.removeListener(func);
+            customTransport.removeListener(func);
           }
         };
-        Promise.resolve(this.customTransport.addListener(func))
-          .then(() => this.customTransport.send(body as JsonRPC))
+        Promise.resolve(customTransport.addListener(func))
+          .then(() => customTransport.send(body))
           // TODO: handle send errors properly (e.g. timeout, reject with RPC error)
           .catch(() => {});
       });
@@ -410,6 +425,9 @@ export class MCPClient {
       const contentType = response.headers.get("Content-Type") || "";
 
       if (contentType.includes("text/event-stream")) {
+        if (!response.body) {
+          throw new Error("MCP event-stream response has no body");
+        }
         this.connectSSE(response.body, abortController);
 
         const v = new Promise<RPCRequestResult>((resolve) => {
@@ -502,7 +520,7 @@ export class MCPClient {
     else return this.handshake();
   }
 
-  async handshake() {
+  async handshake(): Promise<MCPServerInfo> {
     console.log("MCP Handshake", this.url, this.mcpClientObjectId);
     this.protocolVersion = "2025-03-26"; //default to latest version
     let { rpc: d, http } = await this.request(
@@ -547,6 +565,9 @@ export class MCPClient {
         );
       }
 
+      if (!connection.body) {
+        throw new Error("MCP SSE connection response has no body");
+      }
       this.connectSSE(connection.body);
 
       const connectionResult = await new Promise<RPCRequestResult>(
@@ -783,7 +804,9 @@ export class MCPClient {
     await this.checkHandshake();
     if (!this.serverInfo.capabilities?.prompts) return [];
 
-    if (this.cached.prompts.length > 0) return this.cached.prompts;
+    if (this.cached.prompts && this.cached.prompts.length > 0) {
+      return this.cached.prompts;
+    }
 
     const prompts: MCPPrompt[] = [];
     let cursor: string | null = null;
@@ -812,7 +835,9 @@ export class MCPClient {
     await this.checkHandshake();
     if (!this.serverInfo.capabilities?.tools) return [];
 
-    if (this.cached.tools.length > 0) return this.cached.tools;
+    if (this.cached.tools && this.cached.tools.length > 0) {
+      return this.cached.tools;
+    }
 
     const tools: MCPTool[] = [];
     let cursor: string | null = null;

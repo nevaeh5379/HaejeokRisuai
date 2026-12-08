@@ -15,7 +15,7 @@ import { flushAuthorNoteEditors } from "../../authorNoteEditor";
 import {
   flushPendingCharacterWrites,
   hasPendingCharacterWrites,
-} from "./characterStorage.svelte";
+} from "./activeCharacter.svelte";
 
 export type PresetState = PresetSettings;
 export type SettingsState = Omit<

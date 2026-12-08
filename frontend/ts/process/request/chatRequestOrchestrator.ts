@@ -6,7 +6,7 @@ import { pluginV2 } from "../../plugins/plugins.svelte";
 import { safeStructuredClone } from "../../polyfill";
 
 import { sleep } from "../../util";
-import { getCharacterById, getCurrentCharacter, getCurrentChat } from "src/ts/storage/sql/characterStorage.svelte";
+import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte";
 import { getTools } from "../mcp/mcp";
 import { runTrigger } from "../triggers";
 import { requestChatDataMain } from "./request";
@@ -22,18 +22,26 @@ import { captureModuleRequest } from "../moduleRequestCapture";
 export async function requestChatData(
   arg: requestDataArgument,
   model: ModelModeExtended,
-  abortSignal: AbortSignal = null,
+  abortSignal?: AbortSignal,
 ): Promise<requestDataResponse> {
   const db = appSettings;
+  const fallbackKey = model === "submodel" ? "otherAx" : model;
   const fallBackModels: string[] = safeStructuredClone(
-    activePreset.fallbackModels?.[model] ?? [],
+    activePreset.fallbackModels?.[fallbackKey] ?? [],
   );
-  const requestCharacter = arg.currentChar ?? getCurrentCharacter();
+  const requestCharacter =
+    arg.currentChar ?? activeCharacterState.character ?? undefined;
+  const activeChatWithMessages = activeCharacterState.activeChat
+    ? {
+        ...activeCharacterState.activeChat,
+        message: activeCharacterState.messages,
+      }
+    : undefined;
   const requestChat = arg.triggerTarget
-    ? getCharacterById(arg.triggerTarget.characterId)?.chats?.find(
-        (c) => c.id === arg.triggerTarget!.chatId,
-      )
-    : requestCharacter?.chats?.[requestCharacter.chatPage];
+    ? activeChatWithMessages?.id === arg.triggerTarget.chatId
+      ? activeChatWithMessages
+      : undefined
+    : activeChatWithMessages;
   const useModuleRules =
     db.enableModuleSubModel &&
     !arg.moduleSandboxOwnerId &&
@@ -89,12 +97,21 @@ export async function requestChatData(
 
         try {
           const currentChar = requestCharacter;
-          const triggerChat = arg.triggerTarget
-            ? getCharacterById(arg.triggerTarget.characterId)?.chats?.find(
-                (c) => c.id === arg.triggerTarget!.chatId,
-              )
-            : getCurrentChat();
-          if (currentChar?.type !== "group" && triggerChat) {
+          const triggerChat =
+            arg.triggerTarget && activeCharacterState.activeChat
+              ? activeCharacterState.activeChat.id === arg.triggerTarget.chatId
+                ? {
+                    ...activeCharacterState.activeChat,
+                    message: activeCharacterState.messages,
+                  }
+                : undefined
+              : activeCharacterState.activeChat
+                ? {
+                    ...activeCharacterState.activeChat,
+                    message: activeCharacterState.messages,
+                  }
+                : undefined;
+          if (currentChar && triggerChat) {
             const perf = performance.now();
             const triggerResult = await runTrigger(currentChar, "request", {
               chat: triggerChat,

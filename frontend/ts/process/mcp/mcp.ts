@@ -7,6 +7,7 @@ import {
 import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { installModule } from "src/ts/storage/sql/moduleStorage.svelte";
 import { getModuleMcps } from "../modules";
+import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import type { groupChat } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import { alertError, alertInput, alertNormal } from "src/ts/alert";
@@ -24,7 +25,7 @@ export type MCPToolWithURL = MCPTool & {
 };
 
 export type MCPToolCallContext = {
-  currentChar?: character;
+  currentChar?: CharacterFields | character;
   chatTarget?: ChatExecutionTarget;
 };
 
@@ -204,9 +205,13 @@ async function initializeMCPsUnlocked(
 
       const getRefresh: typeof MCPClient.prototype.getRefreshToken =
         async () => {
-          return appSettings.authRefreshes?.find(
-            (refresh) => refresh.url === mcp,
+          const refresh = appSettings.authRefreshes?.find(
+            (r) => r.url === mcp,
           );
+          if (!refresh) {
+            throw new Error(`No refresh token stored for MCP ${mcp}`);
+          }
+          return refresh;
         };
 
       try {

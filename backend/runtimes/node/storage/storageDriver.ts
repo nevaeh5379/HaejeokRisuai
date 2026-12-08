@@ -21,6 +21,7 @@ import {
 } from "./storageConfig.ts";
 import { readStorageStartupSettings } from "../http/startupDiagnostics.ts";
 import { loadPostgres, loadOracle, loadMssql } from "../util/runtimeModules.ts";
+import { createServerSqlStorageAdapter } from "./serverSqlAdapter.ts";
 export * from "./storageConfig.ts";
 // vendor별 저장소 인스턴스를 명시적 파라미터로 직접 생성 (primary/backup 공용)
 async function instantiateVendorStorage(
@@ -33,37 +34,21 @@ async function instantiateVendorStorage(
       ? options.poolMax
       : 10;
   if (vendor === "azure") {
-    const { AzureStorage } = await import("./azure/azureStorage.ts");
-    return new AzureStorage({
-      server: params.server || "",
-      database: params.database || "",
-      user: params.user || "",
-      password: params.password || "",
-      port:
-        Number.isSafeInteger(params.port) && params.port > 0
-          ? params.port
-          : 1433,
-      poolMax,
-      enabled: options.enabled !== false,
-    });
+    throw new Error(
+      "Azure SQL storage driver has not been migrated to ISqlStorage yet.",
+    );
   }
   if (vendor === "oracle") {
-    const { OracleStorage } = await import("./oracle/oracleStorage.ts");
-    return new OracleStorage({
-      user: params.user || "",
-      password: params.password || "",
-      tnsAlias: params.tnsAlias || "",
-      walletPath: params.walletPath || undefined,
-      walletPassword: params.walletPassword || undefined,
-      poolMax,
-      enabled: options.enabled !== false,
-    });
+    throw new Error(
+      "Oracle storage driver has not been migrated to ISqlStorage yet.",
+    );
   }
   const { PostgresStorage } = await import("../../../../drivers/postgres/storage.ts");
-  return new PostgresStorage({
-    connectionString: params.connectionString || "",
-    poolMax,
-  });
+  const connectionString = params.connectionString || "";
+  return createServerSqlStorageAdapter(
+    new PostgresStorage(connectionString, poolMax),
+    { connectionString, poolMax },
+  );
 }
 
 // 백업 설정 적용: config 파일에 backup 섹션 기록 후 신규 백업 storage 인스턴스 반환.
@@ -239,18 +224,25 @@ async function createStorageDriver(options: any = {}): Promise<any> {
   const vendor: any = resolveVendor(options);
 
   if (vendor === "azure") {
-    const { AzureStorage } = await import("./azure/azureStorage.ts");
-    return new AzureStorage(options);
+    throw new Error(
+      "Azure SQL storage driver has not been migrated to ISqlStorage yet.",
+    );
   }
 
   if (vendor === "oracle") {
-    const { OracleStorage } = await import("./oracle/oracleStorage.ts");
-    return new OracleStorage(options);
+    throw new Error(
+      "Oracle storage driver has not been migrated to ISqlStorage yet.",
+    );
   }
 
   // 기본: postgres
   const { PostgresStorage } = await import("../../../../drivers/postgres/storage.ts");
-  return new PostgresStorage(options);
+  const connectionString = options.connectionString || "";
+  const poolMax = options.poolMax ?? 10;
+  return createServerSqlStorageAdapter(
+    new PostgresStorage(connectionString, poolMax),
+    { connectionString, poolMax },
+  );
 }
 
 // 서버 부팅 시 저장소 인스턴스 생성 (server.cjs에서 호출)
@@ -385,71 +377,15 @@ async function createServerStorage(
   }
 
   if (vendor === "azure") {
-    const { AzureStorage } = await import("./azure/azureStorage.ts");
-    let azureConfig: any;
-    if (
-      storedConfig.vendor === "azure" &&
-      Object.keys(storedParams).length > 0
-    ) {
-      azureConfig = {
-        server: storedParams.server || process.env.AZURE_HOST || "",
-        database: storedParams.database || process.env.AZURE_DATABASE || "",
-        user: storedParams.user || process.env.AZURE_USERNAME || "",
-        password: storedParams.password || process.env.AZURE_PASSWORD || "",
-        port:
-          storedParams.port || parseInt(process.env.AZURE_PORT || "1433", 10),
-        poolMax: storedParams.poolMax || poolMax,
-      };
-    } else azureConfig = readAzureConfigFromEnv();
-
-    return {
-      vendor: "azure",
-      storage: new AzureStorage({
-        server: azureConfig.server,
-        database: azureConfig.database,
-        user: azureConfig.user,
-        password: azureConfig.password,
-        port: azureConfig.port,
-        poolMax,
-        enabled,
-      }),
-    };
+    throw new Error(
+      "Azure SQL storage driver has not been migrated to ISqlStorage yet.",
+    );
   }
 
   if (vendor === "oracle") {
-    const { OracleStorage } = await import("./oracle/oracleStorage.ts");
-    let oracleConfig: any;
-    if (
-      storedConfig.vendor === "oracle" &&
-      Object.keys(storedParams).length > 0
-    ) {
-      oracleConfig = {
-        user: storedParams.user || process.env.ORACLE_USER || "",
-        password:
-          storedParams.password || process.env.ORACLE_USER_PASSWORD || "",
-        tnsAlias: storedParams.tnsAlias || process.env.ORACLE_TNS_ALIAS || "",
-        walletPath:
-          storedParams.walletPath || process.env.ORACLE_WALLET_PATH || "",
-        walletPassword:
-          storedParams.walletPassword ||
-          process.env.ORACLE_WALLET_PASSWORD ||
-          "",
-        poolMax: storedParams.poolMax || poolMax,
-      };
-    } else oracleConfig = readOracleConfigFromEnv();
-
-    return {
-      vendor: "oracle",
-      storage: new OracleStorage({
-        user: oracleConfig.user,
-        password: oracleConfig.password,
-        tnsAlias: oracleConfig.tnsAlias,
-        walletPath: oracleConfig.walletPath,
-        walletPassword: oracleConfig.walletPassword,
-        poolMax,
-        enabled,
-      }),
-    };
+    throw new Error(
+      "Oracle storage driver has not been migrated to ISqlStorage yet.",
+    );
   }
 
   // postgres
@@ -468,10 +404,10 @@ async function createServerStorage(
 
   return {
     vendor: "postgres",
-    storage: new PostgresStorage({
-      connectionString,
-      poolMax,
-    }),
+    storage: createServerSqlStorageAdapter(
+      new PostgresStorage(connectionString, poolMax),
+      { connectionString, poolMax },
+    ),
   };
 }
 

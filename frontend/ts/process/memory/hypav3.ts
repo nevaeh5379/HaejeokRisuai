@@ -14,10 +14,9 @@ import {
 } from "./hypamemoryv2";
 import type { DisplayMode as ModalDisplayMode } from "@risuai/protocol/domain/hypaV3DisplayMode.ts";
 import { parseChatML } from "src/ts/parser/chatML";
-import type {
-  ChatState as Chat,
-  groupChat,
-} from "@risuai/protocol/domain/database.ts";
+import type { groupChat } from "@risuai/protocol/domain/database.ts";
+import type { ChatFields as Chat } from "@risuai/protocol/domain/chat.ts";
+import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 
 import { type OpenAIChat } from "@risuai/chat-core/types.ts";
@@ -421,7 +420,11 @@ async function hypaMemoryV3MainExp(
 
       data.summaries.push({
         text: summaryText,
-        chatMemos: new Set(toSummarizeArray[i].map((chat) => chat.memo)),
+        chatMemos: new Set(
+          toSummarizeArray[i]
+            .map((chat) => chat.memo)
+            .filter((memo): memo is string => memo !== undefined),
+        ),
         isImportant: false,
         categoryId: undefined,
         tags: [],
@@ -714,15 +717,21 @@ async function hypaMemoryV3MainExp(
         const rankedChunks = simpleCC<EmbeddingResult<Summary>>(
           batchScoredResults,
           (listIndex) => queries[listIndex].weight,
+        ).filter(
+          (
+            chunk,
+          ): chunk is EmbeddingResult<Summary> & { metadata: Summary } =>
+            chunk.metadata !== undefined,
         );
 
         const rankedSummaries = childToParentRRF<
-          EmbeddingResult<Summary>,
+          EmbeddingResult<Summary> & { metadata: Summary },
           Summary
         >(rankedChunks, (chunk) => chunk.metadata);
 
         while (rankedSummaries.length > 0) {
           const summary = rankedSummaries.shift();
+          if (summary === undefined) break;
           const summaryTokens = summaryTokenMap.get(summary) ?? 0;
 
           if (
@@ -1112,7 +1121,11 @@ async function hypaMemoryV3Main(
 
         data.summaries.push({
           text: summarizeResult,
-          chatMemos: new Set(toSummarize.map((chat) => chat.memo)),
+          chatMemos: new Set(
+            toSummarize
+              .map((chat) => chat.memo)
+              .filter((memo): memo is string => memo !== undefined),
+          ),
           isImportant: false,
           categoryId: undefined,
           tags: [],
@@ -1391,6 +1404,7 @@ async function hypaMemoryV3Main(
 
         while (rankedSummaries.length > 0) {
           const summary = rankedSummaries.shift();
+          if (summary === undefined) break;
           const summaryTokens = summaryTokenMap.get(summary) ?? 0;
 
           if (
@@ -1588,9 +1602,10 @@ function toHypaV3Data(serialData: SerializableHypaV3Data): HypaV3Data {
     ...restData,
     summaries: serialData.summaries.map((summary) => ({
       ...summary,
-      // Convert null back to undefined (JSON serialization converts undefined to null)
       chatMemos: new Set(
-        summary.chatMemos.map((memo) => (memo === null ? undefined : memo)),
+        summary.chatMemos.filter(
+          (memo): memo is string => typeof memo === "string",
+        ),
       ),
     })),
   };
@@ -1629,7 +1644,11 @@ function sumTokenCounts(counts: number[], uptoInclusive: number): number {
 
 function cleanOrphanedSummary(chats: OpenAIChat[], data: HypaV3Data): void {
   // Collect all memos from current chats
-  const currentChatMemos = new Set(chats.map((chat) => chat.memo));
+  const currentChatMemos = new Set(
+    chats
+      .map((chat) => chat.memo)
+      .filter((memo): memo is string => memo !== undefined),
+  );
   const originalLength = data.summaries.length;
 
   // Filter summaries - keep only those whose chatMemos are subset of current chat memos
@@ -1865,6 +1884,9 @@ class HypaProcesserEx extends HypaProcesser {
     chunks: SummaryChunk[],
   ): Promise<void> {
     const provider = getContextProvider(this.model);
+    if (!provider) {
+      throw new Error(`No context provider for model: ${this.model}`);
+    }
 
     const cacheKeyFor = (
       text: string,
@@ -1895,7 +1917,7 @@ class HypaProcesserEx extends HypaProcesser {
 
       for (let chunkIndex = 0; chunkIndex < group.length; chunkIndex++) {
         const chunk = group[chunkIndex];
-        const cached: memoryVector = await this.forage.getItem(
+        const cached = await this.forage.getItem<memoryVector>(
           cacheKeyFor(chunk.text, groupTexts, chunkIndex),
         );
         if (cached) groupCache.set(chunk, cached);

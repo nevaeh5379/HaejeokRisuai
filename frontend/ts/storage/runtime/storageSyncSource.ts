@@ -1,4 +1,5 @@
 import { Sha256 } from "@aws-crypto/sha256-js";
+import { hashAuthorNote } from "@risuai/protocol/src/authorNotes.ts";
 import { encodeStorageSyncValue } from "@risuai/protocol/storageSyncValueCodec.ts";
 import type { LegacyBackupSqlRecord } from "@risuai/backup-core/legacyRecords";
 import type {
@@ -6,11 +7,21 @@ import type {
   SqlChatBranchGraphLink,
   SqlStorageSyncSummary,
 } from "@risuai/storage-core/sqlStorage";
+import { sqlMessageData } from "../sql/sqlCommit";
 import {
-  sqlCharacterData,
-  sqlChatData,
-  sqlMessageData,
-} from "../sql/sqlCommit";
+  CHARACTER_READ_KEYS,
+  CHAT_READ_KEYS,
+} from "../sql/activeCharacter.svelte";
+import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
+import { PRESET_SETTING_KEYS } from "@risuai/protocol/domain/presetSchema.ts";
+
+const ALL_PRESET_READ_KEYS: [keyof PresetFields, ...(keyof PresetFields)[]] = [
+  "id",
+  "position",
+  "name",
+  "image",
+  ...PRESET_SETTING_KEYS,
+];
 
 export const STORAGE_SYNC_SQL_FORMAT_VERSION = 1 as const;
 export const STORAGE_SYNC_SOURCE_PAGE_SIZE = 256;
@@ -89,7 +100,12 @@ async function* iterateSettings(
 async function* iteratePluginStorage(
   storage: ISqlStorage,
 ): AsyncGenerator<StorageSyncSqlRecord> {
-  const keys = [...new Set(await storage.pluginCustomStorage.keys())].sort();
+  const count = await storage.pluginCustomStorage.count();
+  const rawKeys =
+    count > 0
+      ? await storage.pluginCustomStorage.keys({ offset: 0, limit: count })
+      : [];
+  const keys = [...new Set(rawKeys)].sort();
   for (const key of keys) {
     yield {
       type: "plugin-storage",
@@ -116,28 +132,35 @@ async function* iteratePlugins(
 async function* iterateModules(
   storage: ISqlStorage,
 ): AsyncGenerator<StorageSyncSqlRecord> {
-  const modules = await storage.module.list();
-  for (let position = 0; position < modules.length; position++) {
-    const module = modules[position];
-    if (!module?.id) {
+  const count = await storage.module.count();
+  const summaries =
+    count > 0 ? await storage.module.list({ offset: 0, limit: count }) : [];
+  for (let position = 0; position < summaries.length; position++) {
+    const summary = summaries[position];
+    if (!summary?.id) {
       throw new Error("Storage sync encountered a module without an id.");
     }
-    yield { type: "module", position, id: module.id, data: module };
+    const moduleData = await storage.module.read(summary.id);
+    yield { type: "module", position, id: summary.id, data: moduleData };
   }
 }
 
 async function* iteratePresets(
   storage: ISqlStorage,
 ): AsyncGenerator<StorageSyncSqlRecord> {
-  const summaries = [...(await storage.preset.list())].sort(
-    (left, right) =>
-      left.position - right.position || left.id.localeCompare(right.id),
-  );
+  const count = await storage.preset.count();
+  const summaries =
+    count > 0
+      ? [...(await storage.preset.list({ offset: 0, limit: count }))].sort(
+          (left, right) =>
+            left.position - right.position || left.id.localeCompare(right.id),
+        )
+      : [];
   for (const summary of summaries) {
-    const preset = await storage.preset.load(summary.id);
-    if (!preset) {
-      throw new Error(`Storage sync preset disappeared: ${summary.id}`);
-    }
+    const preset = await storage.preset.read(
+      summary.id,
+      ...ALL_PRESET_READ_KEYS,
+    );
     const { id: _id, ...data } = preset;
     yield { type: "preset", position: summary.position, id: summary.id, data };
   }
@@ -146,7 +169,11 @@ async function* iteratePresets(
 async function* iterateColdStorage(
   storage: ISqlStorage,
 ): AsyncGenerator<StorageSyncSqlRecord> {
-  const { items } = await storage.coldStorage.list();
+  const count = await storage.coldStorage.count();
+  const items =
+    count > 0
+      ? await storage.coldStorage.keys({ offset: 0, limit: count })
+      : [];
   const keys = [...new Set(items)].sort();
   for (const key of keys) {
     yield {
@@ -269,18 +296,20 @@ async function* iterateEntities(
     if (!id) {
       throw new Error("Storage sync encountered a character without an id.");
     }
-    const character = await storage.character.document(id);
-    if (!character) {
-      throw new Error(`Storage sync character disappeared: ${id}`);
-    }
+    const fields = await storage.character.read(id, ...CHARACTER_READ_KEYS);
+    const { chaId: _chaId, ...characterData } = fields;
     yield {
       type: "character",
       position,
       id,
-      data: sqlCharacterData(character),
+      data: characterData,
     };
 
-    const chats = character.chats ?? [];
+    const chatCount = await storage.chat.count(id);
+    const chats =
+      chatCount > 0
+        ? await storage.chat.list(id, { offset: 0, limit: chatCount })
+        : [];
     for (let chatPosition = 0; chatPosition < chats.length; chatPosition++) {
       assertCachedRevision(storage, expectedRevision);
       const chatId = chats[chatPosition].id;
@@ -289,14 +318,14 @@ async function* iterateEntities(
           `Storage sync encountered a chat without an id for character ${id}.`,
         );
       }
-      const chat = await storage.chat.load(chatId, { messageLimit: 1 });
-      if (!chat) throw new Error(`Storage sync chat disappeared: ${chatId}`);
+      const chatFields = await storage.chat.read(chatId, ...CHAT_READ_KEYS);
+      const { id: _chatId, ...chatData } = chatFields;
       yield {
         type: "chat",
         characterId: id,
         position: chatPosition,
         id: chatId,
-        data: sqlChatData(chat),
+        data: chatData,
       };
       yield* iterateChatGraph(storage, chatId, expectedRevision, pageSize);
     }
@@ -321,17 +350,25 @@ export async function* iterateStorageSyncSqlRecords(
     revision: options.expectedRevision,
   };
   yield* iterateSettings(storage, options.expectedRevision);
-  for (const note of await storage.authorNote.list()) {
+  const noteCount = await storage.authorNote.count();
+  const notes =
+    noteCount > 0
+      ? await storage.authorNote.list({ offset: 0, limit: noteCount })
+      : [];
+  for (const note of notes) {
     assertCachedRevision(storage, options.expectedRevision);
     const data = await storage.authorNote.read(note.id);
     if (!data) {
       throw new Error(`Author note disappeared during backup: ${note.id}`);
     }
-    yield { type: "author-note", data };
+    yield {
+      type: "author-note",
+      data: { ...data, contentHash: await hashAuthorNote(data.content) },
+    };
   }
   yield {
     type: "author-note-settings",
-    allowScriptWrite: await storage.authorNote.scriptWrite(),
+    allowScriptWrite: await storage.authorNote.scriptWrite.get(),
   };
   assertCachedRevision(storage, options.expectedRevision);
   yield* iteratePluginStorage(storage);

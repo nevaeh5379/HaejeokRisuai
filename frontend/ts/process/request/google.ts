@@ -133,30 +133,32 @@ export async function requestGoogleCloudVertex(
 
           // Keep the first text in the current part
           if (segments.length > 0 && segments[0].type === "text") {
-            part.text = segments[0].content.trim() ? segments[0].content : "";
+            const firstContent = segments[0].content ?? "";
+            part.text = firstContent.trim() ? firstContent : "";
             segments.shift();
           } else part.text = "";
 
           // Mark the current part for removal if its text is empty
-          const shouldRemoveCurrentPart = !part.text.trim();
+          const shouldRemoveCurrentPart = !(part.text ?? "").trim();
 
           // Insert the remaining segments in order
           let insertIndex = i + 1;
           for (const segment of segments) {
             if (segment.type === "text") {
               // Insert only non-empty text
-              if (segment.content.trim()) {
+              const segContent = segment.content ?? "";
+              if (segContent.trim()) {
                 reformatedChat.splice(insertIndex, 0, {
                   role: segment.role,
                   parts: [
                     {
-                      text: segment.content,
+                      text: segContent,
                     },
                   ],
                 });
                 insertIndex++;
               }
-            } else if (segment.type === "functionCall") {
+            } else if (segment.type === "functionCall" && segment.call) {
               // Insert functionCall
               reformatedChat.splice(insertIndex, 0, {
                 role: "model",
@@ -445,7 +447,7 @@ export async function requestGoogleCloudVertex(
 
     // Some models (e.g. Gemini 3 preview) are only available via the global endpoint.
     const effectiveRegion = selectGoogleVertexRegion(
-      arg.modelInfo.internalID,
+      arg.modelInfo.internalID ?? "",
       REGION,
     );
 
@@ -458,7 +460,8 @@ export async function requestGoogleCloudVertex(
     arg.useStreaming
   ) {
     url = `https://generativelanguage.googleapis.com/v1beta/models/${arg.modelInfo.internalID}:streamGenerateContent?key=${apiKey}&alt=sse`;
-  } else url = buildGoogleGenerateContentUrl(arg.modelInfo.internalID, apiKey);
+  } else
+    url = buildGoogleGenerateContentUrl(arg.modelInfo.internalID ?? "", apiKey);
 
   // will return error if functionDeclarations is empty
   if (body.tools?.functionDeclarations?.length === 0) body.tools = undefined;
@@ -525,13 +528,15 @@ async function requestGoogle(
   const processTextResponse = (
     rDatas: { text: string; thought?: boolean }[],
   ) => {
+    const extractJsonKey = arg.extractJson;
     const shouldExtractJson =
-      arg.extractJson && (activePreset.jsonSchemaEnabled || arg.schema);
+      Boolean(extractJsonKey) && (activePreset.jsonSchemaEnabled || arg.schema);
     return formatGoogleTextResponse(rDatas, {
-      transformText: shouldExtractJson
-        ? (text) =>
-            extractJSON(text, arg.extractJson, resolveRequestParserContext(arg))
-        : undefined,
+      transformText:
+        shouldExtractJson && extractJsonKey
+          ? (text) =>
+              extractJSON(text, extractJsonKey, resolveRequestParserContext(arg))
+          : undefined,
     });
   };
 
@@ -574,6 +579,13 @@ async function requestGoogle(
       modelInfo: arg.modelInfo,
       saveSignature: arg.saveSignatures ?? false,
     });
+
+    if (!f.body) {
+      return {
+        type: "fail",
+        result: "Empty response body",
+      };
+    }
 
     f.body.pipeTo(transtream.writable);
 
@@ -660,7 +672,7 @@ async function requestGoogle(
             signatures: [
               {
                 type: "text",
-                content: part.text,
+                content: part.text ?? "",
               },
             ],
           });
@@ -801,7 +813,7 @@ async function requestGoogle(
           callCodes.push(
             await encodeToolCall({
               call: {
-                id: call.id,
+                id: call.id ?? "",
                 name: call.name,
                 arg: call.args,
               },
@@ -1146,7 +1158,7 @@ function wrapToolStream(
                   callCodes.push(
                     await encodeToolCall({
                       call: {
-                        id: call.id,
+                        id: call.id ?? "",
                         name: call.name,
                         arg: call.args,
                       },
@@ -1221,7 +1233,7 @@ function wrapToolStream(
               }
             } while (attempt <= db.requestRetrys); // Retry up to db.requestRetrys times
 
-            if (errorFlag) {
+            if (errorFlag || !resRec?.body) {
               alertError(`Failed to fetch model response after tool execution`);
               return controller.close();
             }

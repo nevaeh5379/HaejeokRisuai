@@ -1,21 +1,21 @@
 import { getSettingsRecord } from "../sql/settingsStorage.svelte";
-import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
 import { activePersonaState } from "../sql/activePersona.svelte";
 import { moduleState } from "../sql/moduleStorage.svelte";
-import {
-  getActivePresetRecord,
-  presetMeta,
-} from "../sql/presetStorage.svelte";
+import { getActivePresetRecord } from "../sql/presetStorage.svelte";
 import { safeStructuredClone } from "../../polyfill";
 import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
 
-/** Builds a detached aggregate only at serialization and external API boundaries. */
+/**
+ * Builds a detached legacy aggregate snapshot only at serialization and
+ * external API boundaries. For full character/chat data, use
+ * `ISqlStorage.exportSnapshot()`.
+ */
 export function createDatabaseSnapshot(): Database {
   const settings = getSettingsRecord();
   const activePersona = activePersonaState.active;
   const target: Partial<Database> = {
-    ...settings,
-    ...getActivePresetRecord(),
+    ...(settings as Partial<Database>),
+    ...(getActivePresetRecord() as Partial<Database>),
     ...(activePersona
       ? {
           username: activePersona.name,
@@ -24,15 +24,22 @@ export function createDatabaseSnapshot(): Database {
           personaPrompt: activePersona.personaPrompt,
         }
       : {}),
-    characters: charactersState.list,
-    personas: activePersona ? [activePersona] : [],
+    characters: [],
+    personas: activePersona
+      ? [
+          {
+            personaPrompt: activePersona.personaPrompt,
+            name: activePersona.name,
+            icon: activePersona.icon,
+            note: activePersona.note,
+            largePortrait: activePersona.largePortrait,
+            id: activePersona.id,
+          },
+        ]
+      : [],
     selectedPersona: activePersona?.position ?? 0,
     modules: moduleState.list,
     enabledModules: moduleState.enabledModules,
-    moduleFolders: moduleState.folders,
-    moduleOrder: moduleState.order,
-    moduleSandboxGroups: moduleState.sandboxGroups,
-    activeBotPresetId: presetMeta.activeId || undefined,
   };
   try {
     return $state.snapshot(target) as Database;

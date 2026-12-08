@@ -1,8 +1,9 @@
 import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
 import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import { charactersState, getCharacterById } from "src/ts/storage/sql/characterStorage.svelte";
+import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte";
 import { get } from "svelte/store";
 import { parseChatML } from "../parser/chatML";
+import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import type {
   customscript,
   groupChat,
@@ -40,16 +41,19 @@ function cacheTranslation(key: string, value: string) {
   cache.delete(key);
   cache.set(key, value);
   if (cache.size > maxTranslationCacheEntries) {
-    cache.delete(cache.keys().next().value);
+    const oldestKey = cache.keys().next().value;
+    if (oldestKey !== undefined) cache.delete(oldestKey);
   }
 }
 
-let bergamotTranslate: (
-  text: string,
-  from: string,
-  to: string,
-  html?: boolean,
-) => Promise<string> | null = null;
+let bergamotTranslate:
+  | ((
+      text: string,
+      from: string,
+      to: string,
+      html?: boolean,
+    ) => Promise<string>)
+  | null = null;
 
 export const LLMCacheStorage = localforage.createInstance({
   name: "LLMTranslateCache",
@@ -199,7 +203,9 @@ async function translateMain(
 
     if (!url.endsWith("/translate")) url += "/translate";
 
-    const headers = { "Content-Type": "application/json" };
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+    };
 
     const body = {
       text: text,
@@ -265,18 +271,16 @@ async function translateMain(
     method: "GET",
   });
 
-  const res = await f.json();
+  const res: Array<Array<[string]>> | string = await f.json();
 
-  if (typeof res === "string") return res as unknown as string;
+  if (typeof res === "string") return res;
 
   if (!res[0] || res[0].length === 0) return text;
 
-  const result = (
-    res[0]
-      .map((s) => s[0])
-      .filter(Boolean)
-      .join("") as string
-  )
+  const result = res[0]
+    .map((s) => s[0])
+    .filter(Boolean)
+    .join("")
     .replace(/\* ([^*]+)\*/g, "*$1*")
     .replace(/\*([^*]+) \*/g, "*$1*");
   return result;
@@ -309,23 +313,29 @@ export async function translateHTML(
 ): Promise<string> {
   if (!html) return html;
 
-  const targetCharacter = chatTarget
-    ? getCharacterById(chatTarget.characterId)
-    : undefined;
-  let alwaysExistChar: character | groupChat | simpleCharacterArgument;
+  const targetCharacter =
+    chatTarget && activeCharacterState.character?.chaId === chatTarget.characterId
+      ? activeCharacterState.character
+      : undefined;
+  const fallbackSimpleChar: simpleCharacterArgument = {
+    type: "simple",
+    customscript: [],
+    virtualscript: undefined,
+    emotionImages: [],
+    chaId: "simple",
+  };
+  let alwaysExistChar:
+    | CharacterFields
+    | character
+    | groupChat
+    | simpleCharacterArgument;
   if (charArg !== "") {
     if (typeof charArg === "string") {
-      const charId = get(selectedCharID);
-      alwaysExistChar = targetCharacter ?? charactersState.list[charId];
+      alwaysExistChar =
+        targetCharacter ?? activeCharacterState.character ?? fallbackSimpleChar;
     } else alwaysExistChar = charArg;
   } else {
-    alwaysExistChar = {
-      type: "simple",
-      customscript: [],
-      virtualscript: null,
-      emotionImages: [],
-      chaId: "simple",
-    };
+    alwaysExistChar = fallbackSimpleChar;
   }
 
   const db = appSettings;
@@ -342,7 +352,7 @@ export async function translateHTML(
 
   if (db.translatorType === "llm") {
     const tr = db.translator || "en";
-    const from = db.translatorInputLanguage;
+    const from = db.translatorInputLanguage || "auto";
     const r = await translateLLM(html, { to: tr, from: from, regenerate });
     if (db.playMessageOnTranslateEnd) {
       const audio = new Audio(sendSound);
@@ -361,9 +371,10 @@ export async function translateHTML(
       const bergamotTranslator = await import("./bergamotTranslator");
       bergamotTranslate = bergamotTranslator.bergamotTranslate;
     }
+    const translateNow = bergamotTranslate;
 
     return applyEdittransRegex(
-      await bergamotTranslate(html, from, to, true),
+      await translateNow(html, from, to, true),
       charArg,
       alwaysExistChar,
       chatID,
@@ -413,9 +424,9 @@ export async function translateHTML(
     node: Node,
     reprocessDisplayScript: boolean = false,
   ) {
-    if (node.textContent.trim().length !== 0) {
+    const text = node.textContent;
+    if (text !== null && text.trim().length !== 0) {
       if (superChunked) {
-        const text = node.textContent;
         await translateTranslationChunks(
           false,
           text.length + (translationChunks.length ? 3 : 0),
@@ -426,7 +437,7 @@ export async function translateHTML(
         return;
       }
 
-      const translateChunks = (node.textContent || "").split(/\n\n+/g);
+      const translateChunks = text.split(/\n\n+/g);
       const translatedChunksPromises: Promise<string>[] = [];
       for (const chunk of translateChunks) {
         const translatedPromise = translate(chunk, reverse);
@@ -460,7 +471,7 @@ export async function translateHTML(
         node.nodeType === Node.TEXT_NODE ? "span" : node.nodeName,
       );
       newNode.innerHTML = processedTranslated;
-      node.parentNode.replaceChild(newNode, node);
+      node.parentNode?.replaceChild(newNode, node);
       applyMarkdownToNode(newNode);
     }
   }
@@ -727,19 +738,25 @@ interface pEdittransScript {
 export function applyEdittransRegex(
   text: string,
   charArg: simpleCharacterArgument | string,
-  alwaysExistChar: character | groupChat | simpleCharacterArgument,
+  alwaysExistChar:
+    | CharacterFields
+    | character
+    | groupChat
+    | simpleCharacterArgument,
   chatID = -1,
   chatTarget?: ChatExecutionTarget,
 ): string {
   if (charArg === "") return text;
 
   const db = appSettings;
-  const targetCharacter = chatTarget
-    ? getCharacterById(chatTarget.characterId)
-    : undefined;
-  const targetChat = chatTarget
-    ? targetCharacter?.chats?.find((c) => c.id === chatTarget.chatId)
-    : undefined;
+  const targetCharacter =
+    chatTarget && activeCharacterState.character?.chaId === chatTarget.characterId
+      ? activeCharacterState.character
+      : undefined;
+  const targetChat =
+    chatTarget && activeCharacterState.activeChat?.id === chatTarget.chatId
+      ? activeCharacterState.activeChat
+      : undefined;
   const moduleCharacter =
     targetCharacter ??
     (alwaysExistChar.type === "simple" ? undefined : alwaysExistChar);

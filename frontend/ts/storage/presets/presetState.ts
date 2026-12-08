@@ -92,8 +92,8 @@ export function createActivePresetSnapshot(
   const snapshot: StoredBotPreset = { ...clone(state), ...metadata };
   if (policy.doNotChangeSeperateModels) {
     snapshot.seperateModelsForAxModels = false;
-    snapshot.seperateModels = null;
-    snapshot.providerModelOverrides = null;
+    snapshot.seperateModels = undefined;
+    snapshot.providerModelOverrides = undefined;
   }
   return snapshot;
 }

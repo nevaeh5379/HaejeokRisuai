@@ -34,10 +34,18 @@ export interface EmbeddingResult<TMetadata> extends EmbeddingText<TMetadata> {
 
 export type EmbeddingVector = number[] | Float32Array;
 
+type ResolvedHypaProcessorV2Options = Omit<
+  HypaProcessorV2Options,
+  "model" | "rateLimiter"
+> & {
+  model: HypaModel;
+  rateLimiter: TaskRateLimiter;
+};
+
 export class HypaProcessorV2<TMetadata> {
   private static readonly LOG_PREFIX = "[HypaProcessorV2]";
-  public readonly options: HypaProcessorV2Options;
-  public progressCallback: (queuedCount: number) => void = null;
+  public readonly options: ResolvedHypaProcessorV2Options;
+  public progressCallback: (queuedCount: number) => void = () => {};
   public vectors: Map<string, EmbeddingResult<TMetadata>> = new Map();
   private forage: LocalForage = localforage.createInstance({
     name: "hypaVector",
@@ -50,9 +58,9 @@ export class HypaProcessorV2<TMetadata> {
     this.options = {
       customEmbeddingUrl: db.hypaCustomSettings?.url?.trim() || "",
       oaiKey: db.supaMemoryKey?.trim() || "",
-      rateLimiter: new TaskRateLimiter(),
       ...options,
       model,
+      rateLimiter: options?.rateLimiter ?? new TaskRateLimiter(),
     };
   }
 
@@ -97,7 +105,7 @@ export class HypaProcessorV2<TMetadata> {
         serverResultMap.set(uniqueQueries[i], serverScoredResults[i]);
       }
 
-      return queries.map((query) => serverResultMap.get(query));
+      return queries.map((query) => serverResultMap.get(query) ?? []);
     }
 
     const scoredResultsMap = new Map<
@@ -119,7 +127,7 @@ export class HypaProcessorV2<TMetadata> {
       scoredResultsMap.set(uniqueQueries[i], scoredVectors);
     }
 
-    return queries.map((query) => scoredResultsMap.get(query));
+    return queries.map((query) => scoredResultsMap.get(query) ?? []);
   }
 
   private async getEmbeds(
@@ -136,7 +144,10 @@ export class HypaProcessorV2<TMetadata> {
       : null;
     const ctxGroups = new Map<string, string[]>();
     if (ctxProvider && saveToMemory) {
-      const groups = new Map<TMetadata, EmbeddingText<TMetadata>[]>();
+      const groups = new Map<
+        TMetadata | undefined,
+        EmbeddingText<TMetadata>[]
+      >();
       for (const item of ebdTexts) {
         const g = groups.get(item.metadata) || [];
         g.push(item);
@@ -153,8 +164,9 @@ export class HypaProcessorV2<TMetadata> {
       const { id, content, metadata } = item;
 
       // Use if already in memory
-      if (this.vectors.has(id)) {
-        resultMap.set(id, this.vectors.get(id));
+      const existing = this.vectors.get(id);
+      if (existing) {
+        resultMap.set(id, existing);
         return;
       }
 
@@ -206,7 +218,11 @@ export class HypaProcessorV2<TMetadata> {
     }
 
     if (toEmbed.length === 0) {
-      return ebdTexts.map((item) => resultMap.get(item.id));
+      return ebdTexts.map((item) => {
+        const result = resultMap.get(item.id);
+        if (!result) throw new Error(`Missing embedding for ${item.id}`);
+        return result;
+      });
     }
 
     // Chunking array
@@ -221,7 +237,10 @@ export class HypaProcessorV2<TMetadata> {
     const chunks = this.chunkArray(toEmbed, chunkSize);
 
     if (ctxProvider && saveToMemory) {
-      const metadataGroups = new Map<TMetadata, EmbeddingText<TMetadata>[]>();
+      const metadataGroups = new Map<
+        TMetadata | undefined,
+        EmbeddingText<TMetadata>[]
+      >();
       for (const item of toEmbed) {
         const key = item.metadata;
         const group = metadataGroups.get(key) || [];
@@ -283,7 +302,10 @@ export class HypaProcessorV2<TMetadata> {
 
       const chunksSavePromises = batchResult.results.map(async (result, i) => {
         if (!result.success) {
-          errors.push(result.error);
+          errors.push(
+            result.error ??
+              new Error("Embedding task failed without error details"),
+          );
           return;
         }
 
@@ -330,7 +352,11 @@ export class HypaProcessorV2<TMetadata> {
       }
     }
 
-    return ebdTexts.map((item) => resultMap.get(item.id));
+    return ebdTexts.map((item) => {
+      const result = resultMap.get(item.id);
+      if (!result) throw new Error(`Missing embedding for ${item.id}`);
+      return result;
+    });
   }
 
   private async tryServerSimilaritySearch(
@@ -480,9 +506,11 @@ export class HypaProcessorV2<TMetadata> {
 
       response = await globalFetch(replaceUrl, fetchArgs);
     } else if (
-      ["ada", "openai3small", "openai3large"].includes(this.options.model)
+      this.options.model === "ada" ||
+      this.options.model === "openai3small" ||
+      this.options.model === "openai3large"
     ) {
-      const models = {
+      const models: Record<"ada" | "openai3small" | "openai3large", string> = {
         ada: "text-embedding-ada-002",
         openai3small: "text-embedding-3-small",
         openai3large: "text-embedding-3-large",
@@ -506,6 +534,9 @@ export class HypaProcessorV2<TMetadata> {
       );
     } else if (isContextModel(this.options.model)) {
       const provider = getContextProvider(this.options.model);
+      if (!provider) {
+        throw new Error(`No context provider for model: ${this.options.model}`);
+      }
       return await provider.embedQueries(contents);
     } else throw new Error(`Unsupported model: ${this.options.model}`);
 

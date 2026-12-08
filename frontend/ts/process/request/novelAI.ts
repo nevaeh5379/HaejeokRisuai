@@ -39,12 +39,12 @@ export async function requestNovelAI(
   const aiModel = arg.aiModel;
   const temperature = arg.temperature;
   const maxTokens = arg.maxTokens;
-  const biasString = arg.biasString;
+  const biasString = arg.biasString ?? [];
   const currentChar = resolveRequestCharacter(arg);
   const prompt = stringlizeNAIChat(
     formated,
     currentChar?.name ?? "",
-    arg.continue,
+    arg.continue ?? false,
   );
   const abortSignal = arg.abortSignal;
   const logit_bias_exp: {

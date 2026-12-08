@@ -197,7 +197,10 @@ export function applyParameters(
     activePreset.seperateParametersEnabled &&
     (modelMode !== "model" || db.seperateParametersByModel)
   ) {
-    let sepParams = activePreset.seperateParameters[modelMode];
+    let sepParams =
+      modelMode === "model" || modelMode === "submodel"
+        ? activePreset.seperateParameters.otherAx
+        : activePreset.seperateParameters[modelMode];
     if (db.seperateParametersByModel) {
       sepParams = activePreset.seperateParameters.overrides[arg.modelId];
 
@@ -226,37 +229,39 @@ export function applyParameters(
       switch (parameter) {
         case "temperature": {
           value =
+            sepParams.temperature === undefined ||
             sepParams.temperature === -1000
               ? -1000
               : sepParams.temperature / 100;
           break;
         }
         case "top_k": {
-          value = sepParams.top_k;
+          value = sepParams.top_k ?? -1000;
           break;
         }
         case "repetition_penalty": {
-          value = sepParams.repetition_penalty;
+          value = sepParams.repetition_penalty ?? -1000;
           break;
         }
         case "min_p": {
-          value = sepParams.min_p;
+          value = sepParams.min_p ?? -1000;
           break;
         }
         case "top_a": {
-          value = sepParams.top_a;
+          value = sepParams.top_a ?? -1000;
           break;
         }
         case "top_p": {
-          value = sepParams.top_p;
+          value = sepParams.top_p ?? -1000;
           break;
         }
         case "thinking_tokens": {
-          value = sepParams.thinking_tokens;
+          value = sepParams.thinking_tokens ?? -1000;
           break;
         }
         case "frequency_penalty": {
           value =
+            sepParams.frequency_penalty === undefined ||
             sepParams.frequency_penalty === -1000
               ? -1000
               : sepParams.frequency_penalty / 100;
@@ -264,6 +269,7 @@ export function applyParameters(
         }
         case "presence_penalty": {
           value =
+            sepParams.presence_penalty === undefined ||
             sepParams.presence_penalty === -1000
               ? -1000
               : sepParams.presence_penalty / 100;
@@ -271,7 +277,7 @@ export function applyParameters(
         }
         case "reasoning_effort": {
           value = getEffort(
-            sepParams.reasoning_effort,
+            sepParams.reasoning_effort ?? 0,
             reasoningDisabledEffort,
             supportsXHighReasoning,
             reasoningMinEffort,
@@ -279,7 +285,7 @@ export function applyParameters(
           break;
         }
         case "verbosity": {
-          value = getVerbosity(sepParams.verbosity);
+          value = getVerbosity(sepParams.verbosity ?? 1);
           break;
         }
       }
@@ -323,15 +329,15 @@ export function applyParameters(
         break;
       }
       case "repetition_penalty": {
-        value = activePreset.repetition_penalty;
+        value = activePreset.repetition_penalty ?? -1000;
         break;
       }
       case "min_p": {
-        value = activePreset.min_p;
+        value = activePreset.min_p ?? -1000;
         break;
       }
       case "top_a": {
-        value = activePreset.top_a;
+        value = activePreset.top_a ?? -1000;
         break;
       }
       case "top_p": {
@@ -366,7 +372,7 @@ export function applyParameters(
         break;
       }
       case "thinking_tokens": {
-        value = activePreset.thinkingTokens;
+        value = activePreset.thinkingTokens ?? -1000;
         break;
       }
     }

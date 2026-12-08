@@ -1,124 +1,105 @@
-import { materializeChatNote } from "./authorNote";
-
 import { get, writable } from "svelte/store";
-import { saveImage } from "./storage/files/assetPersistence";
-import type {
-  groupChat,
-  ChatState as Chat,
-  loreBook,
-  Message,
-} from "@risuai/protocol/domain/database.ts";
-import type { character } from "@risuai/protocol/domain/legacy/character.ts";
-import { defaultSdDataFunc } from "./storage/presets/presetDefaults";
-import { safeStructuredClone } from "./polyfill";
-
+import { v4 } from "uuid";
+import { language } from "src/lang";
 import {
   alertAddCharacter,
   alertConfirm,
   alertError,
   alertNormal,
-  alertStore,
 } from "./alert";
-import { language } from "../lang";
+import { checkCharOrder, downloadFile, saveImage } from "./globalApi.svelte";
 import {
-  checkNullish,
-  findCharacterbyId,
+  MobileGUIStack,
+  OpenRealmStore,
+  PlaygroundStore,
+  selectedCharID,
+} from "./stores.svelte";
+import {
+  CHARACTER_READ_KEYS,
+  CHAT_READ_KEYS,
+  activeCharacterState,
+  characterListState,
+  clearActiveCharacter,
+  getCharacterListItemByIndex,
+  refreshActiveCharacter,
+  refreshCharacterList,
+  selectCharacterById,
+  selectChatById,
+  selectChatByIndex,
+  updateActiveCharacter,
+} from "src/ts/storage/sql/activeCharacter.svelte";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+import {
+  persistNewChatMessages,
+} from "src/ts/storage/sql/messagePersistence";
+import {
+  createCharacterFromLegacy,
+  loadCharacterSnapshot,
+} from "src/ts/plugins/legacyStorageBridge";
+import { toLegacyChat } from "src/ts/plugins/legacyObjects";
+import { materializeChatNote } from "./authorNote";
+import { createBlankChar } from "./characterDefaults";
+import { getCharImage, getCharImagesBatch } from "./characterImage";
+import { importCharacter } from "./characterCards";
+import { chatTabsStore } from "./chatTabs.svelte";
+import { moduleUpdate } from "./process/modules";
+import { changeChatTo } from "./globalApi.svelte";
+import {
   findCharacterIndexbyId,
   getUserName,
   selectMultipleFile,
   selectSingleFile,
 } from "./util";
-import { v4 as uuidv4, v4 } from "uuid";
-import { getImageType } from "./media";
-import {
-  MobileGUIStack,
-  OpenRealmStore,
-  pendingCharID,
-  selectedCharID,
-  ReloadGUIPointer,
-} from "./stores.svelte";
-import { cancelInactiveCharacterDetailRelease, CHAT_READ_KEYS, charactersState, ensureCharacterDetailsLoaded, getCharacterByIndex, releaseInactiveCharacterDetails, scheduleCharacterOrderSave, scheduleCharacterSave, scheduleChatSave, setCharacterByIndex, syncChatManifestToStorage, touchCharacterInteraction } from "src/ts/storage/sql/characterStorage.svelte";
-import {
-  AppendableBuffer,
-  changeChatTo,
-  checkCharOrder,
-  createChatCopyName,
-  downloadFile,
-  forageStorage,
-  getFileSrc,
-} from "./globalApi.svelte";
-import { updateInlayScreen } from "./process/inlayScreen";
-import { importCharacter } from "./characterCards";
-import { PngChunk } from "./pngChunk";
-import { getColdStorageItem, preLoadChat } from "./process/coldstorage.svelte";
-import { chatTabsStore } from "./chatTabs.svelte";
-import {
-  cancelInactiveChatMessageRelease,
-  releaseInactiveChatMessages,
-} from "./storage/sql/chatMemoryControl";
-import {
-  persistNewChatMessages,
-  persistNewChatsMessages,
-} from "./storage/sql/messagePersistence";
-import { createBlankChar } from "./characterDefaults";
-import {
-  getCharImage,
-  getCharImagesBatch,
-  preloadCharacterImage,
-} from "./characterImage";
-import { getProtectedChatIds } from "./memory/chatWorkingSet";
-import { getSqlBranchStorage, getSqlStorage } from "./storage/sql/sqlStorageFactory";
-import { preparePortableChatForBranchRestore } from "@risuai/backup-core/portableBranches";
-import { restorePortableChatBranchGraph } from "./storage/sql/portableBranchRestore";
+import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
+import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
+import type {
+  Message,
+  groupChat,
+  loreBook,
+} from "@risuai/protocol/domain/database.ts";
+import type { character } from "@risuai/protocol/domain/legacy/character.ts";
+import type { Chat as LegacyChat } from "@risuai/protocol/domain/legacy/chat.ts";
 
 export { createBlankChar } from "./characterDefaults";
 export { getCharImage, getCharImagesBatch } from "./characterImage";
 
-export function createNewCharacter() {
-  const char = createBlankChar();
-  charactersState.list.push(char);
-  checkCharOrder();
-  scheduleCharacterSave(char.chaId);
-  scheduleCharacterOrderSave();
-  return charactersState.list.length - 1;
+type CharacterFormatTarget =
+  | number
+  | CharacterFields
+  | character
+  | groupChat
+  | undefined;
+
+/**
+ * Creates a blank character in SQL storage, refreshes the character list,
+ * and returns its index in {@link characterListState}.
+ */
+export async function createNewCharacter(): Promise<number> {
+  const blank = createBlankChar();
+  const chaId = await createCharacterFromLegacy(blank);
+  const idx = characterListState.items.findIndex((item) => item.chaId === chaId);
+  return idx >= 0 ? idx : characterListState.items.length - 1;
 }
 
-export function createNewGroup() {
-  const char = {
-    type: "group" as const,
-    name: "",
-    firstMessage: "",
-    chats: [
-      {
-        message: [],
-        note: "",
-        name: "Chat 1",
-        localLore: [],
-      },
-    ],
-    chatFolders: [],
-    chatPage: 0,
-    viewScreen: "none" as const,
-    globalLore: [],
-    characters: [],
-    autoMode: false,
-    useCharacterLore: true,
-    emotionImages: [],
-    customscript: [],
-    chaId: uuidv4(),
-    firstMsgIndex: -1,
-    characterTalks: [],
-    characterActive: [],
-    realmId: "",
-  };
-  charactersState.list.push(char);
-  checkCharOrder();
-  scheduleCharacterSave(char.chaId);
-  scheduleCharacterOrderSave();
-  return charactersState.list.length - 1;
+/**
+ * Creates a new character entry for group chat creation in SQL storage
+ * and returns its index in {@link characterListState}.
+ */
+export async function createNewGroup(): Promise<number> {
+  const blank = createBlankChar();
+  blank.name = "New Group";
+  const chaId = await createCharacterFromLegacy(blank);
+  const idx = characterListState.items.findIndex((item) => item.chaId === chaId);
+  return idx >= 0 ? idx : characterListState.items.length - 1;
 }
 
-export async function selectCharImg(charIndex: number) {
+/**
+ * Opens a file picker to replace the avatar image for the character at `charIndex`.
+ */
+export async function selectCharImg(charIndex: number): Promise<void> {
+  const item = getCharacterListItemByIndex(charIndex);
+  if (!item) return;
+
   const selected = await selectSingleFile([
     "png",
     "webp",
@@ -128,382 +109,304 @@ export async function selectCharImg(charIndex: number) {
   ]);
   if (!selected) return;
 
-  const img = selected.data;
-  const targetChar = charactersState.list[charIndex];
+  const imgPath = await saveImage(selected.data);
+  await dumpCharImage(charIndex);
 
-  const type = getImageType(img);
-
-  try {
-    if (type === "PNG" && targetChar && targetChar.type === "character") {
-      const gen = PngChunk.readGenerator(img);
-      const allowedChunk = [
-        "parameters",
-        "Comment",
-        "Title",
-        "Description",
-        "Author",
-        "Software",
-        "Source",
-        "Disclaimer",
-        "Warning",
-        "Copyright",
-      ];
-      for await (const chunk of gen) {
-        if (chunk instanceof AppendableBuffer) continue;
-
-        if (!chunk) continue;
-
-        if (chunk.value.length > 20_000) continue;
-
-        if (allowedChunk.includes(chunk.key)) {
-          console.log(chunk.key, chunk.value);
-          targetChar.extentions ??= {};
-          targetChar.extentions.pngExif ??= {};
-          targetChar.extentions.pngExif[chunk.key] = chunk.value;
-        }
-      }
-      console.log(targetChar.extentions);
-    }
-  } catch (error) {
-    console.error(error);
-  }
-
-  const imgp = await saveImage(img);
-  dumpCharImage(charIndex);
-  if (charactersState.list[charIndex]) {
-    charactersState.list[charIndex].image = imgp;
-  }
-}
-
-export function dumpCharImage(charIndex: number) {
-  const char = charactersState.list[charIndex] as character;
-  if (!char || !char.image || char.image === "") return;
-
-  char.ccAssets ??= [];
-  char.ccAssets.push({
-    type: "icon",
-    name: "iconx",
-    uri: char.image,
-    ext: "png",
-  });
-  char.image = "";
-  charactersState.list[charIndex] = char;
-}
-
-//TODO add log debug.
-export function changeCharImage(charIndex: number, changeIndex: number) {
-  const char = charactersState.list[charIndex] as character;
-  if (!char) return;
-
-  if (!char.ccAssets) {
-    throw new Error(`${char.name} (${char.chaId}): no ccAssets.`)
-  }
-  const image = char.ccAssets[changeIndex].uri;
-  char.ccAssets.splice(changeIndex, 1);
-  dumpCharImage(charIndex);
-  char.image = image;
-  charactersState.list[charIndex] = char;
-}
-
-export const addingEmotion = writable(false);
-
-export async function addCharEmotion(charId: number) {
-  addingEmotion.set(true);
-  const selected = await selectMultipleFile(["png", "webp", "gif"]);
-  if (!selected) {
-    addingEmotion.set(false);
-    return;
-  }
-  for (const f of selected) {
-    const img = f.data;
-    const imgp = await saveImage(img);
-    const name = f.name.replace(".png", "").replace(".webp", "");
-    const dbChar = charactersState.list[charId];
-    if (dbChar && dbChar.type !== "group") {
-      dbChar.emotionImages.push([name, imgp]);
-      charactersState.list[charId] = dbChar;
-    }
-  }
-  addingEmotion.set(false);
-}
-
-export function rmCharEmotion(charId: number, emotionId: number) {
-  const dbChar = charactersState.list[charId];
-  if (dbChar && dbChar.type !== "group") {
-    dbChar.emotionImages.splice(emotionId, 1);
-    charactersState.list[charId] = dbChar;
-  }
-}
-
-export async function importChat() {
-  const dat = await selectSingleFile(["json", "jsonl", "txt", "html"]);
-  if (!dat) return;
-
-  try {
-    const selectedID = get(selectedCharID);
-
-    if (dat.name.endsWith("jsonl")) {
-      const lines = Buffer.from(dat.data).toString("utf-8").split("\n");
-      const newChat: Chat = {
-        message: [],
-        note: "",
-        name: "Imported Chat",
-        localLore: [],
-        fmIndex: -1,
-        id: v4(),
-      };
-
-      let isFirst = true;
-      for (const line of lines) {
-        const presedLine = JSON.parse(line);
-        if ((presedLine.name && presedLine.is_user, presedLine.mes)) {
-          if (!isFirst) {
-            newChat.message.push({
-              role: presedLine.is_user ? "user" : "char",
-              data: formatTavernChat(
-                presedLine.mes,
-                charactersState.list[selectedID].name,
-              ),
-            });
-          }
-        }
-
-        isFirst = false;
-      }
-
-      if (newChat.message.length === 0) {
-        alertError(language.errors.noData);
-        return;
-      }
-
-      if (
-        charactersState.list[selectedID].chatFolders.filter(
-          (folder) => folder.id === newChat.folderId,
-        ).length === 0
-      ) {
-        newChat.folderId = null;
-      }
-
-      charactersState.list[selectedID].chats.unshift(newChat);
-      if (newChat.id) {
-        await persistNewChatMessages(
-          charactersState.list[selectedID].chaId,
-          newChat.id,
-          newChat.message ?? [],
-        );
-      }
-
-      changeChatTo(0);
-      alertNormal(language.successImport);
-    } else if (dat.name.endsWith("json")) {
-      const json = JSON.parse(Buffer.from(dat.data).toString("utf-8"));
-      if (json.type === "haejeokChat" && json.ver === 1) {
-        const sourceChat = json.data?.chat as Chat | undefined;
-        const branchGraph = json.data?.branchGraph;
-        if (
-          !sourceChat ||
-          !branchGraph ||
-          !Array.isArray(branchGraph.branches) ||
-          !Array.isArray(branchGraph.messages) ||
-          !Array.isArray(branchGraph.links)
-        ) {
-          alertError(language.errors.noData);
-          return;
-        }
-        const folders = json.folders || [];
-        const currentCharacter = charactersState.list[selectedID];
-        const folderIdMap: Record<string, string> = {};
-        folders.forEach((folder) => {
-          if (currentCharacter.chatFolders?.some((f) => f.id === folder.id)) {
-            const newId = uuidv4();
-            folderIdMap[folder.id] = newId;
-            folder.id = newId;
-          } else folderIdMap[folder.id] = folder.id;
-        });
-        currentCharacter.chatFolders ??= [];
-        currentCharacter.chatFolders.push(...folders);
-
-        const newChat = preparePortableChatForBranchRestore(
-          sourceChat,
-          branchGraph,
-        ) as Chat;
-        if (newChat.folderId && folderIdMap[newChat.folderId]) {
-          newChat.folderId = folderIdMap[newChat.folderId];
-        }
-
-        newChat.id = v4();
-        currentCharacter.chats.unshift(newChat);
-        await persistNewChatMessages(
-          currentCharacter.chaId,
-          newChat.id,
-          newChat.message ?? [],
-        );
-        const branchStorage = await getSqlBranchStorage();
-        await restorePortableChatBranchGraph(
-          branchStorage,
-          newChat.id,
-          branchGraph,
-        );
-        const restoredChat = await branchStorage.chat.load(newChat.id);
-        if (restoredChat) currentCharacter.chats[0] = restoredChat;
-        changeChatTo(0);
-        alertNormal(language.successImport);
-        return;
-      }
-      if (
-        (json.type === "risuAllChats" || json.type === "risuChat") &&
-        json.ver === 2
-      ) {
-        const folders = json.folders || [];
-        const chats = Array.isArray(json.data) ? json.data : [json.data];
-        const selectedID = get(selectedCharID);
-        const folderIdMap = {};
-        folders.forEach((folder) => {
-          if (
-            charactersState.list[selectedID].chatFolders?.some(
-              (f) => f.id === folder.id,
-            )
-          ) {
-            const newId = uuidv4();
-            folderIdMap[folder.id] = newId;
-            folder.id = newId;
-          } else folderIdMap[folder.id] = folder.id;
-        });
-        if (charactersState.list[selectedID].chatFolders === undefined) {
-          charactersState.list[selectedID].chatFolders = [];
-        }
-
-        charactersState.list[selectedID].chatFolders.push(...folders);
-        chats.forEach((chat) => {
-          if (chat.folderId && folderIdMap[chat.folderId]) {
-            chat.folderId = folderIdMap[chat.folderId];
-          }
-
-          chat.id = v4();
-        });
-        charactersState.list[selectedID].chats.unshift(...chats);
-        await persistNewChatsMessages(
-          charactersState.list[selectedID].chaId,
-          chats
-            .filter((chat) => chat.id)
-            .map((chat) => ({
-              chatId: chat.id!,
-              messages: chat.message ?? [],
-            })),
-        );
-        alertNormal(language.successImport);
-        return;
-      }
-      if (json.type === "risuAllChats" && json.ver === 1) {
-        const chats = json.data;
-        if (Array.isArray(chats) && chats.length > 0) {
-          const mappedChats = chats.map((v) => {
-            if (!v.id) v.id = uuidv4();
-
-            if (!v.localLore) v.localLore = [];
-
-            v.fmIndex ??= -1;
-            return v;
-          });
-          charactersState.list[selectedID].chats.unshift(...mappedChats);
-          await persistNewChatsMessages(
-            charactersState.list[selectedID].chaId,
-            mappedChats
-              .filter((chat) => chat.id)
-              .map((chat) => ({
-                chatId: chat.id!,
-                messages: chat.message ?? [],
-              })),
-          );
-          alertNormal(language.successImport);
-          return;
-        } else {
-          alertError(language.errors.noData);
-          return;
-        }
-      }
-      if (json.type === "risuChat" && json.ver === 1) {
-        const das: Chat = json.data;
-        if (!(
-          checkNullish(das.message) ||
-          checkNullish(das.note) ||
-          checkNullish(das.name) ||
-          checkNullish(das.localLore)
-        )) {
-          das.fmIndex ??= -1;
-          das.id = v4();
-          charactersState.list[selectedID].chats.unshift(das);
-          if (das.id) {
-            await persistNewChatMessages(
-              charactersState.list[selectedID].chaId,
-              das.id,
-              das.message ?? [],
-            );
-          }
-
-          alertNormal(language.successImport);
-          return;
-        } else {
-          alertError(language.errors.noData);
-          return;
-        }
-      } else {
-        alertError(language.errors.noData);
-        return;
-      }
-    } else if (dat.name.endsWith("html")) {
-      const doc = new DOMParser().parseFromString(
-        Buffer.from(dat.data).toString("utf-8"),
-        "text/html",
-      );
-      const chat = doc.querySelector(".idat")?.textContent;
-      if (!chat) {
-        alertError(language.errors.noData);
-        return;
-      }
-      const json = JSON.parse(chat);
-      if (
-        Array.isArray(json?.message) &&
-        typeof json?.note === "string" &&
-        typeof json?.name === "string" &&
-        Array.isArray(json?.localLore)
-      ) {
-        json.id = v4();
-        json.fmIndex ??= -1;
-        charactersState.list[selectedID].chats.unshift(json);
-        if (json.id) {
-          await persistNewChatMessages(
-            charactersState.list[selectedID].chaId,
-            json.id,
-            json.message ?? [],
-          );
-        }
-
-        changeChatTo(0);
-        alertNormal(language.successImport);
-      } else alertError(language.errors.noData);
-    }
-  } catch (error) {
-    alertError(error);
+  const sql = await getSqlStorage();
+  await sql.character.update(item.chaId, { image: imgPath });
+  await refreshCharacterList();
+  if (activeCharacterState.character?.chaId === item.chaId) {
+    await refreshActiveCharacter(item.chaId);
   }
 }
 
 /**
- * Exports every chat of the selected character as a `risuAllChats` v2 JSON
- * file. Chat records are read straight from SQL storage, so no reactive-state
- * hydration pass is required beforehand.
+ * Saves the current character image into `ccAssets` before replacing it.
  */
-export async function exportAllChats() {
+export async function dumpCharImage(charIndex: number): Promise<void> {
+  const item = getCharacterListItemByIndex(charIndex);
+  if (!item) return;
+
+  const sql = await getSqlStorage();
+  const fields = await sql.character.read(item.chaId, "image", "ccAssets");
+  if (!fields.image) return;
+
+  const assets = [...(fields.ccAssets ?? [])];
+  if (!assets.some((asset) => asset.uri === fields.image)) {
+    assets.push({
+      type: "icon",
+      uri: fields.image,
+      name: "icon",
+      ext: "png",
+    });
+    await sql.character.update(item.chaId, { ccAssets: assets });
+    if (activeCharacterState.character?.chaId === item.chaId) {
+      await refreshActiveCharacter(item.chaId);
+    }
+  }
+}
+
+/**
+ * Switches the character avatar to one of its stored `ccAssets` entries.
+ */
+export async function changeCharImage(
+  charIndex: number,
+  changeIndex: number,
+): Promise<void> {
+  const item = getCharacterListItemByIndex(charIndex);
+  if (!item) return;
+
+  const sql = await getSqlStorage();
+  const fields = await sql.character.read(item.chaId, "image", "ccAssets");
+  const assets = [...(fields.ccAssets ?? [])];
+  const chosen = assets[changeIndex];
+  if (!chosen) return;
+
+  await dumpCharImage(charIndex);
+  await sql.character.update(item.chaId, { image: chosen.uri });
+  await refreshCharacterList();
+  if (activeCharacterState.character?.chaId === item.chaId) {
+    await refreshActiveCharacter(item.chaId);
+  }
+}
+
+export const addingEmotion = writable(false);
+
+/**
+ * Adds one or more emotion images to the character at `charId`.
+ */
+export async function addCharEmotion(charId: number): Promise<void> {
+  const item = getCharacterListItemByIndex(charId);
+  if (!item) return;
+
+  addingEmotion.set(true);
   try {
-    const selectedID = get(selectedCharID);
-    const char = charactersState.list[selectedID];
-    if (!char?.chaId) return;
+    const files = await selectMultipleFile([
+      "png",
+      "webp",
+      "gif",
+      "jpg",
+      "jpeg",
+    ]);
+    if (!files || files.length === 0) return;
+
+    const sql = await getSqlStorage();
+    const fields = await sql.character.read(item.chaId, "emotionImages");
+    const emotions: [string, string][] = [...(fields.emotionImages ?? [])];
+
+    for (const file of files) {
+      const imgPath = await saveImage(file.data);
+      const baseName = file.name.replace(/\.[^/.]+$/, "");
+      emotions.push([baseName, imgPath]);
+    }
+
+    await sql.character.update(item.chaId, { emotionImages: emotions });
+    if (activeCharacterState.character?.chaId === item.chaId) {
+      await refreshActiveCharacter(item.chaId);
+    }
+  } finally {
+    addingEmotion.set(false);
+  }
+}
+
+/**
+ * Removes an emotion image at `emotionId` from the character at `charId`.
+ */
+export async function rmCharEmotion(
+  charId: number,
+  emotionId: number,
+): Promise<void> {
+  const item = getCharacterListItemByIndex(charId);
+  if (!item) return;
+
+  const sql = await getSqlStorage();
+  const fields = await sql.character.read(item.chaId, "emotionImages");
+  const emotions = [...(fields.emotionImages ?? [])];
+  if (emotionId < 0 || emotionId >= emotions.length) return;
+
+  emotions.splice(emotionId, 1);
+  await sql.character.update(item.chaId, { emotionImages: emotions });
+  if (activeCharacterState.character?.chaId === item.chaId) {
+    await refreshActiveCharacter(item.chaId);
+  }
+}
+
+interface ImportedChatPayload {
+  name?: string;
+  note?: string;
+  localLore?: loreBook[];
+  fmIndex?: number;
+  message?: Message[];
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function normalizeImportedMessages(raw: unknown): Message[] {
+  if (!Array.isArray(raw)) return [];
+  const result: Message[] = [];
+  for (const entry of raw) {
+    if (!isRecord(entry)) continue;
+    const role = entry.role === "user" ? "user" : "char";
+    const data = typeof entry.data === "string" ? entry.data : "";
+    result.push({
+      role,
+      data,
+      saying: typeof entry.saying === "string" ? entry.saying : undefined,
+      chatId: typeof entry.chatId === "string" ? entry.chatId : v4(),
+      time: typeof entry.time === "number" ? entry.time : undefined,
+    });
+  }
+  return result;
+}
+
+/**
+ * Imports one or more chats (JSONL, RisuChat JSON, or RisuAllChats JSON)
+ * into the currently selected character using SQL storage.
+ */
+export async function importChat(): Promise<void> {
+  const dat = await selectSingleFile(["json", "jsonl", "txt", "html"]);
+  if (!dat) return;
+
+  const activeChar = activeCharacterState.character;
+  if (!activeChar?.chaId) {
+    alertError(language.errors.noData);
+    return;
+  }
+
+  try {
+    const sql = await getSqlStorage();
+    const rawText = Buffer.from(dat.data).toString("utf-8");
+
+    if (dat.name.endsWith("jsonl")) {
+      const lines = rawText.split("\n").filter((line) => line.trim().length > 0);
+      const messages: Message[] = [];
+      let isFirst = true;
+      for (const line of lines) {
+        const parsed: unknown = JSON.parse(line);
+        if (isRecord(parsed) && typeof parsed.mes === "string") {
+          if (!isFirst) {
+            messages.push({
+              role: parsed.is_user ? "user" : "char",
+              data: formatTavernChat(parsed.mes, activeChar.name),
+              chatId: v4(),
+            });
+          }
+        }
+        isFirst = false;
+      }
+
+      if (messages.length === 0) {
+        alertError(language.errors.noData);
+        return;
+      }
+
+      const created = await sql.chat.create(activeChar.chaId, "Imported Chat");
+      await persistNewChatMessages(activeChar.chaId, created.id, messages);
+      await refreshActiveCharacter(activeChar.chaId);
+      await selectChatById(created.id);
+      alertNormal(language.successImport);
+      return;
+    }
+
+    if (dat.name.endsWith("json")) {
+      const parsed: unknown = JSON.parse(rawText);
+      if (!isRecord(parsed)) {
+        alertError(language.errors.noData);
+        return;
+      }
+
+      const chatsToImport: ImportedChatPayload[] = [];
+      if (parsed.type === "risuAllChats" && Array.isArray(parsed.data)) {
+        for (const item of parsed.data) {
+          if (isRecord(item)) {
+            chatsToImport.push({
+              name: typeof item.name === "string" ? item.name : "Imported Chat",
+              note: typeof item.note === "string" ? item.note : "",
+              localLore: Array.isArray(item.localLore) ? item.localLore : [],
+              fmIndex: typeof item.fmIndex === "number" ? item.fmIndex : -1,
+              message: normalizeImportedMessages(item.message),
+            });
+          }
+        }
+      } else if (parsed.type === "risuChat" && isRecord(parsed.data)) {
+        chatsToImport.push({
+          name:
+            typeof parsed.data.name === "string"
+              ? parsed.data.name
+              : "Imported Chat",
+          note: typeof parsed.data.note === "string" ? parsed.data.note : "",
+          localLore: Array.isArray(parsed.data.localLore)
+            ? parsed.data.localLore
+            : [],
+          fmIndex:
+            typeof parsed.data.fmIndex === "number" ? parsed.data.fmIndex : -1,
+          message: normalizeImportedMessages(parsed.data.message),
+        });
+      } else if (Array.isArray(parsed.message)) {
+        chatsToImport.push({
+          name: typeof parsed.name === "string" ? parsed.name : "Imported Chat",
+          note: typeof parsed.note === "string" ? parsed.note : "",
+          localLore: Array.isArray(parsed.localLore) ? parsed.localLore : [],
+          fmIndex: typeof parsed.fmIndex === "number" ? parsed.fmIndex : -1,
+          message: normalizeImportedMessages(parsed.message),
+        });
+      }
+
+      if (chatsToImport.length === 0) {
+        alertError(language.errors.noData);
+        return;
+      }
+
+      let lastChatId: string | null = null;
+      for (const chatData of chatsToImport) {
+        const created = await sql.chat.create(
+          activeChar.chaId,
+          chatData.name || "Imported Chat",
+        );
+        await sql.chat.update(created.id, {
+          note: chatData.note ?? "",
+          localLore: chatData.localLore ?? [],
+          fmIndex: chatData.fmIndex ?? -1,
+        });
+        await persistNewChatMessages(
+          activeChar.chaId,
+          created.id,
+          chatData.message ?? [],
+        );
+        lastChatId = created.id;
+      }
+
+      await refreshActiveCharacter(activeChar.chaId);
+      if (lastChatId) {
+        await selectChatById(lastChatId);
+      } else {
+        changeChatTo(0);
+      }
+      alertNormal(language.successImport);
+      return;
+    }
+
+    alertError(language.errors.noData);
+  } catch (error) {
+    alertError(error instanceof Error ? error : String(error));
+  }
+}
+
+/**
+ * Exports all chats belonging to the active character as a `risuAllChats` JSON file.
+ */
+export async function exportAllChats(): Promise<void> {
+  try {
+    const activeChar = activeCharacterState.character;
+    if (!activeChar?.chaId) return;
 
     const sql = await getSqlStorage();
     const refs: Array<{ id: string; position: number }> = [];
     const pageSize = 500;
     for (;;) {
-      const batch = await sql.chat.list(char.chaId, {
+      const batch = await sql.chat.list(activeChar.chaId, {
         offset: refs.length,
         limit: pageSize,
       });
@@ -511,16 +414,12 @@ export async function exportAllChats() {
       if (batch.length < pageSize) break;
     }
 
-    const allChats: Chat[] = [];
+    const allChats: LegacyChat[] = [];
     for (const ref of refs) {
       const fields = await sql.chat.read(ref.id, ...CHAT_READ_KEYS);
       const messages = await sql.message.list(ref.id, { mode: "full" });
-      allChats.push(
-        await materializeChatNote({
-          ...fields,
-          message: messages,
-        } as unknown as Chat),
-      );
+      const legacyChat = toLegacyChat(fields, messages);
+      allChats.push(await materializeChatNote(legacyChat));
     }
 
     const date = new Date().toISOString().replace(/[:.]/g, "-");
@@ -528,12 +427,12 @@ export async function exportAllChats() {
       type: "risuAllChats",
       ver: 2,
       data: allChats,
-      folders: char.chatFolders,
+      folders: [],
     });
     if (
       !(await downloadFile(
-        `${char.name}_all_chats_${date}`.replace(/[<>:"/\\|?*.,]/g, "") +
-        ".json",
+        `${activeChar.name}_all_chats_${date}`.replace(/[<>:"/\\|?*.,]/g, "") +
+          ".json",
         stringl,
       ))
     ) {
@@ -545,331 +444,111 @@ export async function exportAllChats() {
   }
 }
 
-function formatTavernChat(chat: string, charName: string) {
+function formatTavernChat(chat: string, charName: string): string {
   return chat
     .replace(/<([Uu]ser)>|\{\{([Uu]ser)\}\}/g, getUserName())
     .replace(/((\{\{)|<)([Cc]har)(=.+)?((\}\})|>)/g, charName);
 }
 
-const formattedCharacters = new WeakSet<object>();
-
-export function characterFormatUpdate(
-  indexOrCharacter: number | character,
-  arg: {
-    updateInteraction?: boolean;
-  } = {},
-) {
-  let cha =
-    typeof indexOrCharacter === "number"
-      ? getCharacterByIndex(indexOrCharacter)
-      : indexOrCharacter;
-  const characterIndex =
-    typeof indexOrCharacter === "number" ? indexOrCharacter : null;
-  if (formattedCharacters.has(cha)) {
-    if (arg.updateInteraction) {
-      const interactionTime = Date.now();
-      if (characterIndex !== null) {
-        touchCharacterInteraction(
-          characterIndex,
-          interactionTime,
-        );
-      } else cha.lastInteraction = interactionTime;
+/**
+ * Normalizes optional fields on a character object or updates the active
+ * character's `lastInteraction` timestamp in SQL storage.
+ */
+export async function characterFormatUpdate(
+  indexOrCharacter: CharacterFormatTarget,
+  options?: {
+    interactionTime?: number;
+  },
+): Promise<void> {
+  if (typeof indexOrCharacter === "number") {
+    const item = getCharacterListItemByIndex(indexOrCharacter);
+    if (!item) return;
+    if (options?.interactionTime !== undefined) {
+      const sql = await getSqlStorage();
+      await sql.character.update(item.chaId, {
+        lastInteraction: options.interactionTime,
+      });
     }
-    return cha;
+    return;
   }
 
-  // SQL lazy hydration already gives us the persisted character object. Most of
-  // the assignments below are runtime default normalization and must not turn a
-  // first visit into a rewrite of every asset/lore/script relational row.
-  const sqlHydrated = characterIndex !== null && cha.detailsLoaded === true;
-  let needsFullCharacterPersistence = false;
-  let chatManifestChanged = false;
-  const dirtyChatIds = new Set<string>();
-
-  if (cha.chats.length === 0) {
-    cha.chats = [
-      {
-        message: [],
-        note: "",
-        name: "Chat 1",
-        localLore: [],
-      },
-    ];
-    chatManifestChanged = true;
-  }
-  if (!cha.chats[cha.chatPage]) {
-    cha.chatPage = 0;
-    needsFullCharacterPersistence = true;
-  }
-  if (!cha.chats[cha.chatPage].message) cha.chats[cha.chatPage].message = [];
-
-  if (!cha.type) {
-    cha.type = "character";
-    needsFullCharacterPersistence = true;
-  }
-  if (!cha.chaId) {
-    cha.chaId = uuidv4();
-    needsFullCharacterPersistence = true;
-  }
-  if (cha.type !== "group") {
-    if (checkNullish(cha.sdData)) cha.sdData = defaultSdDataFunc();
-
-    if (checkNullish(cha.utilityBot)) cha.utilityBot = false;
-
-    cha.triggerscript = cha.triggerscript ?? [];
-    cha.alternateGreetings = cha.alternateGreetings ?? [];
-    cha.exampleMessage = cha.exampleMessage ?? "";
-    cha.creatorNotes = cha.creatorNotes ?? "";
-    cha.systemPrompt = cha.systemPrompt ?? "";
-    cha.tags = cha.tags ?? [];
-    cha.creator = cha.creator ?? "";
-    cha.characterVersion = cha.characterVersion ?? "";
-    cha.personality = cha.personality ?? "";
-    cha.scenario = cha.scenario ?? "";
-    cha.firstMsgIndex = cha.firstMsgIndex ?? -1;
-    cha.additionalData = cha.additionalData ?? {
-      tag: [],
-      creator: "",
-      character_version: "",
-    };
-    cha.voicevoxConfig = cha.voicevoxConfig ?? {
-      SPEED_SCALE: 1,
-      PITCH_SCALE: 0,
-      INTONATION_SCALE: 1,
-      VOLUME_SCALE: 1,
-    };
-    if (cha.postHistoryInstructions) {
-      cha.chats[cha.chatPage].note += "\n" + cha.postHistoryInstructions;
-      cha.chats[cha.chatPage].note = cha.chats[cha.chatPage].note.trim();
-      cha.postHistoryInstructions = null;
-      needsFullCharacterPersistence = true;
-      const activeChatId = cha.chats[cha.chatPage].id;
-      if (activeChatId) dirtyChatIds.add(activeChatId);
-    }
-    cha.additionalText ??= "";
-    cha.depth_prompt ??= {
-      depth: 0,
-      prompt: "",
-    };
-    cha.hfTTS ??= {
-      model: "",
-      language: "en",
-    };
-    cha.backgroundHTML ??= "";
-    cha.backgroundCSS ??= "";
-    cha.creation_date ??= Date.now();
-    // Lore normalization can touch a very large tree. Apply the legacy migration
-    // in memory, but do not rewrite every lore/asset row merely because the bot
-    // was opened; a later real character edit will persist the normalized form.
-    cha.globalLore = updateLorebooks(cha.globalLore ?? []);
-    if (!cha.newGenData) cha = updateInlayScreen(cha);
-
-    // Migrate legacy 'none' value to '' for UI dropdown compatibility.
-    if (cha.ttsMode === "none")
-    // Compatibility-only runtime normalization. Persisting this tiny legacy
-    // value during selection would rewrite the entire character tree.
-    {
-      cha.ttsMode = "";
-    }
-
-    cha.ttsMode ??= "";
-  } else {
-    if (
-      !cha.characterTalks ||
-      cha.characterTalks.length !== cha.characters.length
-    ) {
-      cha.characterTalks = [];
-      for (let i = 0; i < cha.characters.length; i++) {
-        cha.characterTalks.push((1 / 6) * 4);
-      }
-
-      needsFullCharacterPersistence = true;
-    }
-    if (
-      !cha.characterActive ||
-      cha.characterActive.length !== cha.characters.length
-    ) {
-      cha.characterActive = [];
-      for (let i = 0; i < cha.characters.length; i++) {
-        cha.characterActive.push(true);
-      }
-
-      needsFullCharacterPersistence = true;
-    }
-  }
-  if (checkNullish(cha.customscript)) cha.customscript = [];
-
-  for (let i = 0; i < cha.chats.length; i++) {
-    const chat = cha.chats[i];
-    // SQL selection intentionally keeps inactive chats as shallow summaries.
-    // Never normalize or persist those placeholders: missing localLore/fmIndex
-    // means "not hydrated", not "empty". Treating them as edits rewrites every
-    // chat on character selection and can destroy unloaded extension metadata.
-    if (sqlHydrated && chat.detailsLoaded === false) continue;
-
-    let chatChanged = false;
-    if (chat.fmIndex === undefined || chat.fmIndex === null) {
-      chat.fmIndex = cha.firstMsgIndex ?? -1;
-      chatChanged = true;
-    }
-    if (!chat.id) {
-      chat.id = uuidv4();
-      chatChanged = true;
-      chatManifestChanged = true;
-    }
-    if (!chat.localLore) {
-      chat.localLore = [];
-      chatChanged = true;
-    }
-    if (chatChanged && chat.id) dirtyChatIds.add(chat.id);
-  }
-
-  const interactionTime = arg.updateInteraction ? Date.now() : null;
-  if (
-    interactionTime !== null &&
-    (!sqlHydrated || needsFullCharacterPersistence)
-  ) {
-    cha.lastInteraction = interactionTime;
-  }
-
-  formattedCharacters.add(cha);
-
-  if (characterIndex !== null) {
-    if (!sqlHydrated)
-    // Legacy/non-SQL objects retain the historical eager persistence path.
-    {
-      setCharacterByIndex(characterIndex, cha);
-    } else {
-      if (needsFullCharacterPersistence) {
-        scheduleCharacterSave(cha.chaId);
-      } else if (interactionTime !== null) {
-        touchCharacterInteraction(
-          characterIndex,
-          interactionTime,
-        );
-      }
-
-      for (const chatId of dirtyChatIds) scheduleChatSave(chatId);
-      if (chatManifestChanged) void syncChatManifestToStorage(cha.chaId);
-    }
-  }
-
-  return cha;
-}
-
-export function updateLorebooks(book: loreBook[]) {
-  if (!book.some((v) => (v.bookVersion ?? 1) < 2)) return book;
-
-  return book.map((v) => {
-    v.bookVersion ??= 1;
-    if (v.bookVersion >= 2) return v;
-
-    if (v.activationPercent) {
-      const perc = v.activationPercent;
-      v.activationPercent = null;
-
-      v.content = `@@probability ${perc}\n${v.content}`;
-    }
-    v.content = v.content
-      .replace(/@@@?end/g, "@@depth 0")
-      .replace(/\<(char|bot)\>/g, "{{char}}")
-      .replace(/\<(user)\>/g, "{{user}}");
-    v.bookVersion = 2;
-    return v;
-  });
-}
-
-export async function makeGroupImage() {
-  try {
-    alertStore.set({
-      type: "wait",
-      msg: `Loading..`,
-    });
-    const charID = get(selectedCharID);
-    const group = charactersState.list[charID];
-    if (group.type !== "group") return;
-
-    const imageUrls = await Promise.all(
-      group.characters.map((v) => {
-        return getCharImage(findCharacterbyId(v).image, "plain");
-      }),
-    );
-
-    const canvas = document.createElement("canvas");
-    canvas.width = 256;
-    canvas.height = 256;
-    const ctx = canvas.getContext("2d");
-
-    // Load the images
-    const images = [];
-    const loadedImages = 0;
-
-    await Promise.all(
-      imageUrls.map(
-        (url) =>
-          new Promise<void>((resolve) => {
-            const img = new Image();
-            img.crossOrigin = "anonymous";
-            img.onload = () => {
-              images.push(img);
-              resolve();
-            };
-            img.src = url;
-          }),
-      ),
-    );
-
-    // Calculate dimensions and draw the grid
-    const numImages = images.length;
-    const numCols = Math.ceil(Math.sqrt(images.length));
-    const numRows = Math.ceil(images.length / numCols);
-    const cellWidth = canvas.width / numCols;
-    const cellHeight = canvas.height / numRows;
-
-    for (let row = 0; row < numRows; row++) {
-      for (let col = 0; col < numCols; col++) {
-        const index = row * numCols + col;
-        if (index >= numImages) break;
-        ctx.drawImage(
-          images[index],
-          col * cellWidth,
-          row * cellHeight,
-          cellWidth,
-          cellHeight,
-        );
-      }
-    }
-
-    // Return the image URI
-
-    const uri = canvas.toDataURL();
-    canvas.remove();
-    charactersState.list[charID].image = await saveImage(
-      dataURLtoBuffer(uri),
-    );
-    alertStore.set({
-      type: "none",
-      msg: "",
-    });
-  } catch (error) {
-    alertError(error);
+  if (!indexOrCharacter || indexOrCharacter.type === "group") return;
+  indexOrCharacter.alternateGreetings ??= [];
+  indexOrCharacter.globalLore ??= [];
+  indexOrCharacter.customscript ??= [];
+  indexOrCharacter.triggerscript ??= [];
+  indexOrCharacter.emotionImages ??= [];
+  indexOrCharacter.bias ??= [];
+  if (options?.interactionTime !== undefined) {
+    indexOrCharacter.lastInteraction = options.interactionTime;
   }
 }
 
-function dataURLtoBuffer(string: string) {
-  const regex = /^data:.+\/(.+);base64,(.*)$/;
-
-  const matches = string.match(regex);
-  const ext = matches[1];
-  const data = matches[2];
-  return Buffer.from(data, "base64");
+/**
+ * Normalizes lorebook entries to ensure required defaults are present.
+ */
+export function updateLorebooks(book: loreBook[]): loreBook[] {
+  return book.map((entry) => ({
+    ...entry,
+    key: entry.key ?? "",
+    comment: entry.comment ?? "",
+    content: entry.content ?? "",
+    mode: entry.mode ?? "normal",
+    insertorder: entry.insertorder ?? 100,
+    alwaysActive: entry.alwaysActive ?? false,
+    secondkey: entry.secondkey ?? "",
+    selective: entry.selective ?? false,
+  }));
 }
 
+/**
+ * Generates a composite avatar image for the active character when applicable.
+ */
+export async function makeGroupImage(): Promise<void> {
+  const activeChar = activeCharacterState.character;
+  if (!activeChar?.chaId) return;
+
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+
+  const images: HTMLImageElement[] = [];
+  if (activeChar.image) {
+    const url = await getCharImage(activeChar.image, "plain");
+    if (url) {
+      await new Promise<void>((resolve) => {
+        const img = new Image();
+        img.onload = () => {
+          images.push(img);
+          resolve();
+        };
+        img.onerror = () => resolve();
+        img.src = url;
+      });
+    }
+  }
+
+  if (images.length === 0) return;
+  ctx.drawImage(images[0], 0, 0, canvas.width, canvas.height);
+
+  const dataUrl = canvas.toDataURL("image/png");
+  const matches = /^data:image\/\w+;base64,(.+)$/.exec(dataUrl);
+  if (!matches || !matches[1]) return;
+
+  const saved = await saveImage(Buffer.from(matches[1], "base64"));
+  await updateActiveCharacter({ image: saved });
+}
+
+/**
+ * Soft-deletes (or permanently deletes) a character identified by `chaId` or list index.
+ */
 export async function removeChar(
   identifier: string | number,
   name: string,
   type: "normal" | "permanent" | "permanentForce" = "normal",
-) {
+): Promise<void> {
   if (type !== "permanentForce") {
     const conf = await alertConfirm(language.removeConfirm + name);
     if (!conf) return;
@@ -877,39 +556,48 @@ export async function removeChar(
     const conf2 = await alertConfirm(language.removeConfirm2 + name);
     if (!conf2) return;
   }
-  const chars = charactersState.list;
-  // Resolve identifier to actual index at the time of deletion to avoid
-  // race conditions when concurrent deletions shift the array.
+
   const index =
     typeof identifier === "string"
       ? findCharacterIndexbyId(identifier)
       : identifier;
-  if (index === -1 || index >= chars.length) return;
+  const item = getCharacterListItemByIndex(index);
+  if (!item) return;
 
+  const sql = await getSqlStorage();
   if (type === "normal") {
-    chars[index].trashTime = Date.now();
-    scheduleCharacterSave(chars[index].chaId);
+    await sql.character.update(item.chaId, { trashTime: Date.now() });
   } else {
-    const removedChaId = chars[index].chaId;
-    chars.splice(index, 1);
-    // Drop tabs referencing the deleted character so a stale tab can never
-    // become the active one and deadlock the chat screen (removeChar
-    // deselects right after, so no navigation is needed here).
-    if (removedChaId) chatTabsStore.pruneCharacter(removedChaId);
+    const chatCount = await sql.chat.count(item.chaId);
+    if (chatCount > 0) {
+      const chatRefs = await sql.chat.list(item.chaId, {
+        offset: 0,
+        limit: chatCount,
+      });
+      for (const ref of chatRefs) {
+        await sql.chat.delete(ref.id);
+      }
+    }
+    await sql.character.update(item.chaId, { trashTime: Date.now() });
+    chatTabsStore.pruneCharacter(item.chaId);
   }
+
+  await refreshCharacterList();
   checkCharOrder();
-  charactersState.list = chars;
-  scheduleCharacterOrderSave();
+  clearActiveCharacter();
   selectedCharID.set(-1);
 }
 
+/**
+ * Opens the add-character flow (create scratch, create group, import card, or Realm).
+ */
 export async function addCharacter(
   arg: {
-    reseter?: () => any;
+    reseter?: () => void;
   } = {},
-) {
+): Promise<void> {
   MobileGUIStack.set(100);
-  const reseter = arg.reseter ?? (() => { });
+  const reseter = arg.reseter ?? (() => {});
   const r = await alertAddCharacter();
   if (r === "importFromRealm") {
     selectedCharID.set(-1);
@@ -918,474 +606,157 @@ export async function addCharacter(
     return;
   }
   reseter();
+  let newIndex = -1;
   switch (r) {
     case "createfromScratch":
-      createNewCharacter();
+      newIndex = await createNewCharacter();
       break;
     case "createGroup":
-      createNewGroup();
+      newIndex = await createNewGroup();
       break;
     case "importCharacter":
       await importCharacter();
+      await refreshCharacterList();
+      newIndex = characterListState.items.length - 1;
       break;
     default:
       MobileGUIStack.set(1);
       return;
   }
-  if (charactersState.list[charactersState.list.length - 1]) {
-    changeChar(charactersState.list.length - 1);
+  if (newIndex >= 0 && characterListState.items[newIndex]) {
+    await changeChar(newIndex);
   }
 
   MobileGUIStack.set(1);
 }
 
+/**
+ * Selects a character by list index, loads its active state from SQL storage,
+ * and updates module state.
+ */
 export async function changeChar(
   index: number,
   arg: {
-    reseter?: () => any;
+    reseter?: () => void;
+    chatIndex?: number;
     chatId?: string;
   } = {},
-) {
-  const reseter = arg.reseter ?? (() => { });
-  // Do not let the previous character's idle eviction/GC work compete with
-  // SQL hydration and first paint for the character we are opening now.
-  cancelInactiveChatMessageRelease();
-  cancelInactiveCharacterDetailRelease();
-  void preloadCharacterImage(charactersState.list?.[index]?.image);
+): Promise<void> {
+  const reseter = arg.reseter ?? (() => {});
   reseter();
-  pendingCharID.set(index);
-  const modulePromise = import("./process/modules");
-  if (charactersState.list?.[index]?.coldstorage) {
-    const coldData = await getColdStorageItem(
-      charactersState.list[index].coldstorage!,
-    );
-    if (
-      coldData?.character &&
-      coldData.character.chaId === charactersState.list[index].chaId
-    ) {
-      charactersState.list[index] = coldData.character;
-    } else {
-      alertError(language.errors.coldStorageRestoreFailed);
-      if (get(pendingCharID) === index) pendingCharID.set(-1);
+  PlaygroundStore.set(0);
+  OpenRealmStore.set(false);
 
-      return;
-    }
+  const item = getCharacterListItemByIndex(index);
+  if (!item) {
+    clearActiveCharacter();
+    selectedCharID.set(-1);
+    return;
   }
-  try {
-    const targetCharacter = charactersState.list?.[index];
-    if (targetCharacter?.detailsLoaded === false && targetCharacter.chaId) {
-      await ensureCharacterDetailsLoaded(targetCharacter.chaId);
-    }
-  } catch (error) {
-    console.error(`SQL loadCharacter failed for character ${index}:`, error);
-    if (get(pendingCharID) === index) pendingCharID.set(-1);
 
-    throw error;
+  await selectCharacterById(item.chaId);
+  if (arg.chatId) {
+    await selectChatById(arg.chatId);
+  } else if (arg.chatIndex !== undefined) {
+    await selectChatByIndex(arg.chatIndex);
   }
-  if (get(pendingCharID) !== index) return;
 
-  const currentChar = charactersState.list?.[index];
-  if (arg.chatId && currentChar?.chats) {
-    const requestedChatIndex = currentChar.chats.findIndex(
-      (chat) => chat.id === arg.chatId,
-    );
-    if (requestedChatIndex >= 0) currentChar.chatPage = requestedChatIndex;
-  }
-  characterFormatUpdate(index, {
-    updateInteraction: true,
-  });
-  const currentChatPage = currentChar?.chatPage ?? 0;
-  const activeChatId = currentChar?.chats?.[currentChatPage]?.id;
-
-  // Start the active chat read before mounting ChatScreen so native SQLite I/O
-  // overlaps the first render instead of beginning one frame later in {#await}.
-  void preLoadChat(index, currentChatPage);
-
-  // Character metadata is sufficient to mount the shell. Module chunk loading
-  // is independent and must not hold navigation hostage on a cold first click.
-  selectedCharID.set(index);
-  pendingCharID.set(-1);
-  if (arg.chatId) changeChatTo(arg.chatId);
-
-  const getProtectedIds = () => getProtectedChatIds([activeChatId]);
-  releaseInactiveChatMessages(getProtectedIds);
-  releaseInactiveCharacterDetails(getProtectedIds);
-
-  void modulePromise
-    .then(({ moduleUpdate }) => {
-      if (get(selectedCharID) === index) {
-        moduleUpdate(index, { reloadMessages: false });
-      }
-    })
-    .catch((error) => console.error("Failed to load character modules", error));
+  await characterFormatUpdate(index, { interactionTime: Date.now() });
+  moduleUpdate(index);
 }
 
-/** Bookmarks follow the messages they point at. */
-function remapChatBookmarks(
-  chat: Pick<Chat, "bookmarks">,
-  idMap: ReadonlyMap<string, string>,
-): void {
-  if (!Array.isArray(chat.bookmarks)) return;
-  chat.bookmarks = chat.bookmarks.flatMap((bookmark) => {
-    const messageId = idMap.get(bookmark.messageId);
-    return messageId ? [{ ...bookmark, messageId }] : [];
-  });
-}
-
+/**
+ * Duplicates a chat (including all messages and metadata) in SQL storage.
+ */
 export async function duplicateChat(
   characterIndex: number,
   chatIndex: number,
-  options: { selectNew?: boolean; insertIndex?: number } = {},
-): Promise<Chat | null> {
-  const initialChar = charactersState.list[characterIndex];
-  if (!initialChar?.chats || !initialChar.chaId) return null;
-  const initialSourceChat = initialChar.chats[chatIndex];
-  if (!initialSourceChat) return null;
+  options: { selectNew?: boolean } = {},
+): Promise<ChatFields | null> {
+  const item = getCharacterListItemByIndex(characterIndex);
+  if (!item) return null;
 
-  const characterId = initialChar.chaId;
-  const sourceChatId = initialSourceChat.id;
-  const expectedMessageTotal =
-    initialSourceChat.messagesFullyLoaded === false &&
-      typeof initialSourceChat.messageTotal === "number"
-      ? initialSourceChat.messageTotal
-      : null;
+  const sql = await getSqlStorage();
+  const chatRefs = await sql.chat.list(item.chaId, {
+    offset: chatIndex,
+    limit: 1,
+  });
+  const sourceRef = chatRefs[0];
+  if (!sourceRef) return null;
 
-  // Lazy chat hydration can fail without throwing because preLoadChat is also used
-  // by ordinary UI reads. Verify the postcondition before creating a permanent copy.
-  await preLoadChat(characterIndex, chatIndex, { full: true });
+  const [sourceFields, sourceMessages] = await Promise.all([
+    sql.chat.read(sourceRef.id, ...CHAT_READ_KEYS),
+    sql.message.list(sourceRef.id, { mode: "full" }),
+  ]);
 
-  // The await above gives realtime sync/reordering a chance to move the chat. Re-find
-  // both the character and chat by stable identity instead of trusting stale indexes.
-  const char = charactersState.list.find(
-    (candidate) => candidate?.chaId === characterId,
+  const created = await sql.chat.create(
+    item.chaId,
+    `${sourceFields.name || "Chat"} (Copy)`,
   );
-  if (!char?.chats) return null;
-  const sourceIndex = sourceChatId
-    ? char.chats.findIndex((chat) => chat?.id === sourceChatId)
-    : char.chats.indexOf(initialSourceChat);
-  const sourceChat = sourceIndex >= 0 ? char.chats[sourceIndex] : undefined;
-  if (!sourceChat) return null;
+  await sql.chat.update(created.id, {
+    note: sourceFields.note,
+    localLore: safeStructuredClone(sourceFields.localLore ?? []),
+    sdData: sourceFields.sdData,
+    supaMemoryData: sourceFields.supaMemoryData,
+    hypaV2Data: sourceFields.hypaV2Data
+      ? safeStructuredClone(sourceFields.hypaV2Data)
+      : undefined,
+    lastMemory: sourceFields.lastMemory,
+    suggestMessages: safeStructuredClone(sourceFields.suggestMessages ?? []),
+    scriptstate: sourceFields.scriptstate
+      ? safeStructuredClone(sourceFields.scriptstate)
+      : undefined,
+    modules: safeStructuredClone(sourceFields.modules ?? []),
+    bindedPersona: sourceFields.bindedPersona,
+    fmIndex: sourceFields.fmIndex,
+    hypaV3Data: sourceFields.hypaV3Data
+      ? safeStructuredClone(sourceFields.hypaV3Data)
+      : undefined,
+    folderId: sourceFields.folderId,
+  });
 
-  if (
-    sourceChat.messagesLoaded === false ||
-    sourceChat.messagesFullyLoaded === false ||
-    sourceChat.detailsLoaded === false ||
-    (expectedMessageTotal !== null &&
-      sourceChat.message.length < expectedMessageTotal)
-  ) {
-    const error = new Error(
-      "Could not fully load this chat before duplicating it. The original chat was left unchanged.",
-    );
-    console.error("[duplicateChat] Chat hydration did not complete", {
-      characterId,
-      sourceChatId,
-      sourceIndex,
-      expectedMessageTotal,
-      loadedMessages: sourceChat.message.length,
-    });
-    alertError(error);
-    return null;
+  const clonedMessages: Message[] = sourceMessages.map((msg) => ({
+    ...safeStructuredClone(msg),
+    chatId: v4(),
+  }));
+  await persistNewChatMessages(item.chaId, created.id, clonedMessages);
+
+  if (activeCharacterState.character?.chaId === item.chaId) {
+    await refreshActiveCharacter(item.chaId);
+    if (options.selectNew) {
+      await selectChatById(created.id);
+    }
   }
 
-  const newChat: Chat = safeStructuredClone(sourceChat);
-  newChat.id = uuidv4();
-  newChat.name = createChatCopyName(
-    sourceChat.name || "Chat",
-    "Copy",
-    char.chats,
-  );
-  newChat.branch = undefined;
-  newChat.branchState = undefined;
-  newChat.isStreaming = false;
-  newChat.activeStreamingDisplayOptimizationMode = undefined;
-  newChat.preventMessageCompaction = undefined;
-
-  const idMap = new Map<string, string>();
-  const messages = newChat.message ?? [];
-  for (const msg of messages) {
-    const oldId = msg.chatId;
-    const newId = uuidv4();
-    msg.chatId = newId;
-    // Legacy data can contain duplicate message IDs. Relational persistence keeps
-    // the first occurrence stable, so bookmark remapping must follow the same rule.
-    if (oldId && !idMap.has(oldId)) idMap.set(oldId, newId);
-  }
-
-  remapChatBookmarks(newChat, idMap);
-
-  newChat.messagesLoaded = true;
-  newChat.messagesFullyLoaded = true;
-  newChat.messageOffset = 0;
-  newChat.messageTotal = messages.length;
-  newChat.detailsLoaded = true;
-
-  const selectNew = options.selectNew ?? false;
-  const requestedInsertIndex =
-    options.insertIndex ?? (selectNew ? 0 : sourceIndex + 1);
-  const insertIndex = Math.max(
-    0,
-    Math.min(requestedInsertIndex, char.chats.length),
-  );
-  const activeChatIndex = char.chatPage ?? 0;
-
-  char.chats.splice(insertIndex, 0, newChat);
-  if (!selectNew && insertIndex <= activeChatIndex) {
-    char.chatPage = activeChatIndex + 1;
-  }
-
-  scheduleChatSave(newChat.id);
-  void syncChatManifestToStorage(characterId);
-  scheduleCharacterSave(characterId);
-  await persistNewChatMessages(
-    characterId,
-    newChat.id,
-    newChat.message ?? [],
-  );
-
-  const selectedCharacter = charactersState.list[get(selectedCharID)];
-  if (selectNew) {
-    if (selectedCharacter?.chaId === characterId) changeChatTo(insertIndex);
-    else char.chatPage = insertIndex;
-  } else if (selectedCharacter?.chaId === characterId) {
-    ReloadGUIPointer.set(Math.random());
-  }
-
-  return newChat;
+  return await sql.chat.read(created.id, ...CHAT_READ_KEYS);
 }
 
+/**
+ * Duplicates a character (including all chats and messages) in SQL storage
+ * and returns the new character's list index.
+ */
 export async function duplicateCharacter(
   characterIndex: number,
-  options: { selectNew?: boolean } = {},
-): Promise<character | groupChat | null> {
-  const initialChar = charactersState.list[characterIndex];
-  if (!initialChar?.chaId) return null;
+): Promise<number | null> {
+  const item = getCharacterListItemByIndex(characterIndex);
+  if (!item) return null;
 
-  const characterId = initialChar.chaId;
-  const findSourceIndex = () =>
-    charactersState.list.findIndex(
-      (candidate) => candidate.chaId === characterId,
-    );
-  const findSourceCharacter = () => {
-    const index = findSourceIndex();
-    return index >= 0 ? charactersState.list[index] : undefined;
-  };
-  const failHydration = (
-    message: string,
-    details?: Record<string, unknown>,
-  ) => {
-    const error = new Error(message);
-    console.error("[duplicateCharacter] Hydration did not complete", {
-      characterId,
-      ...details,
-    });
-    alertError(error);
-    return null;
-  };
+  const snapshot = await loadCharacterSnapshot(item.chaId);
+  if (!snapshot) return null;
 
-  if (initialChar.coldstorage) {
-    const coldData = await getColdStorageItem(initialChar.coldstorage);
-    const currentIndex = findSourceIndex();
-    if (currentIndex < 0) return null;
-    if (coldData?.character?.chaId === characterId) {
-      charactersState.list[currentIndex] = coldData.character;
-    } else {
-      alertError(language.errors.coldStorageRestoreFailed);
-      return null;
+  const cloned = safeStructuredClone(snapshot);
+  cloned.name = `${cloned.name} (Copy)`;
+  cloned.chaId = v4();
+  for (const chat of cloned.chats ?? []) {
+    chat.id = v4();
+    for (const msg of chat.message ?? []) {
+      msg.chatId = v4();
     }
   }
 
-  let sourceChar = findSourceCharacter();
-  if (!sourceChar) return null;
-  if (sourceChar.detailsLoaded === false) {
-    try {
-      await ensureCharacterDetailsLoaded(characterId);
-    } catch (error) {
-      console.error(
-        "[duplicateCharacter] Failed to ensure character details:",
-        error,
-      );
-      alertError(error);
-      return null;
-    }
-    sourceChar = findSourceCharacter();
-    if (!sourceChar || sourceChar.detailsLoaded === false) {
-      return failHydration(
-        "Could not fully load character details before duplicating. The original character was left unchanged.",
-      );
-    }
-  }
-
-  type ChatTarget = {
-    id?: string;
-    ref: Chat;
-    expectedMessageTotal: number | null;
-  };
-  const chatTargets: ChatTarget[] = (sourceChar.chats ?? []).map((chat) => ({
-    id: chat.id,
-    ref: chat,
-    expectedMessageTotal:
-      typeof chat.messageTotal === "number" ? chat.messageTotal : null,
-  }));
-
-  const resolveChatIndex = (
-    char: character | groupChat,
-    ref: Chat,
-    id?: string,
-  ) => {
-    const byReference = char.chats?.indexOf(ref) ?? -1;
-    if (byReference >= 0) return byReference;
-    if (!id) return -1;
-
-    let match = -1;
-    for (let i = 0; i < (char.chats?.length ?? 0); i++) {
-      if (char.chats[i]?.id !== id) continue;
-      if (match >= 0) return -1;
-      match = i;
-    }
-    return match;
-  };
-
-  for (const target of chatTargets) {
-    const currentCharacterIndex = findSourceIndex();
-    if (currentCharacterIndex < 0) return null;
-    const currentChar = charactersState.list[currentCharacterIndex];
-    const chatIndex = resolveChatIndex(currentChar, target.ref, target.id);
-    if (chatIndex < 0) {
-      return failHydration(
-        "Character chats changed while preparing the duplicate. Please try again.",
-        { chatId: target.id },
-      );
-    }
-
-    const chatBeforeLoad = currentChar.chats[chatIndex];
-    const expectedMessageTotal =
-      typeof chatBeforeLoad.messageTotal === "number"
-        ? chatBeforeLoad.messageTotal
-        : target.expectedMessageTotal;
-
-    await preLoadChat(currentCharacterIndex, chatIndex, { full: true });
-
-    const loadedChar = findSourceCharacter();
-    if (!loadedChar) return null;
-    const loadedChatIndex = resolveChatIndex(
-      loadedChar,
-      chatBeforeLoad,
-      target.id,
-    );
-    const loadedChat =
-      loadedChatIndex >= 0 ? loadedChar.chats[loadedChatIndex] : undefined;
-    if (
-      !loadedChat ||
-      loadedChat.messagesLoaded === false ||
-      loadedChat.messagesFullyLoaded === false ||
-      loadedChat.detailsLoaded === false ||
-      (expectedMessageTotal !== null &&
-        (loadedChat.message?.length ?? 0) < expectedMessageTotal)
-    ) {
-      return failHydration(
-        "Could not fully load character chats before duplicating. The original character was left unchanged.",
-        {
-          chatId: target.id,
-          expectedMessageTotal,
-          loadedMessages: loadedChat?.message?.length ?? 0,
-        },
-      );
-    }
-  }
-
-  sourceChar = findSourceCharacter();
-  if (!sourceChar) return null;
-  if (sourceChar.chats.length !== chatTargets.length) {
-    return failHydration(
-      "Character chats changed while preparing the duplicate. Please try again.",
-      {
-        expectedChats: chatTargets.length,
-        actualChats: sourceChar.chats.length,
-      },
-    );
-  }
-
-  const resolvedChatIndexes = chatTargets.map((target) =>
-    resolveChatIndex(sourceChar!, target.ref, target.id),
+  const newChaId = await createCharacterFromLegacy(cloned);
+  const newIndex = characterListState.items.findIndex(
+    (entry) => entry.chaId === newChaId,
   );
-  if (
-    resolvedChatIndexes.some((index) => index < 0) ||
-    new Set(resolvedChatIndexes).size !== chatTargets.length
-  ) {
-    return failHydration(
-      "Character chats changed while preparing the duplicate. Please try again.",
-    );
-  }
-
-  const newChar: character | groupChat = safeStructuredClone(sourceChar);
-  newChar.chaId = uuidv4();
-  newChar.name = createChatCopyName(
-    sourceChar.name || "Character",
-    "Copy",
-    charactersState.list,
-  );
-  newChar.lastInteraction = Date.now();
-  newChar.detailsLoaded = true;
-  newChar.trashTime = undefined;
-
-  const newChats: Chat[] = [];
-  const chatsToPersist: Array<{ chatId: string; messages: Message[] }> = [];
-
-  for (const chat of newChar.chats ?? []) {
-    const newChat: Chat = { ...chat };
-    newChat.id = uuidv4();
-    newChat.branch = undefined;
-    newChat.branchState = undefined;
-    newChat.isStreaming = false;
-    newChat.activeStreamingDisplayOptimizationMode = undefined;
-    newChat.preventMessageCompaction = undefined;
-
-    const idMap = new Map<string, string>();
-    const messages = (newChat.message ?? []).map((msg) => {
-      const oldId = msg.chatId;
-      const newId = uuidv4();
-      const clonedMsg = { ...msg, chatId: newId };
-      if (oldId && !idMap.has(oldId)) idMap.set(oldId, newId);
-      return clonedMsg;
-    });
-
-    newChat.message = messages;
-
-    remapChatBookmarks(newChat, idMap);
-
-    newChat.messagesLoaded = true;
-    newChat.messagesFullyLoaded = true;
-    newChat.messageOffset = 0;
-    newChat.messageTotal = messages.length;
-    newChat.detailsLoaded = true;
-
-    newChats.push(newChat);
-    if (newChat.id) {
-      chatsToPersist.push({ chatId: newChat.id, messages: newChat.message });
-    }
-  }
-
-  newChar.chats = newChats;
-
-  charactersState.list.push(newChar);
-  checkCharOrder();
-  scheduleCharacterSave(newChar.chaId);
-  scheduleCharacterOrderSave();
-
-  for (const chat of newChats) {
-    if (chat.id) scheduleChatSave(chat.id);
-  }
-
-  void syncChatManifestToStorage(newChar.chaId);
-
-  if (chatsToPersist.length > 0) {
-    await persistNewChatsMessages(newChar.chaId, chatsToPersist);
-  }
-
-  const newIndex = charactersState.list.findIndex(
-    (candidate) => candidate.chaId === newChar.chaId,
-  );
-  if (options.selectNew && newIndex >= 0) await changeChar(newIndex);
-
-  return newChar;
+  return newIndex >= 0 ? newIndex : null;
 }

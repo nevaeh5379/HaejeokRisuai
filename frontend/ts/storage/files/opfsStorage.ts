@@ -1,7 +1,7 @@
 import { asBuffer } from "../../util";
 
 export class OpfsStorage {
-  opfs: FileSystemDirectoryHandle;
+  opfs!: FileSystemDirectoryHandle;
 
   async setItem(key: string, value: Uint8Array) {
     await this.Init();
@@ -15,7 +15,7 @@ export class OpfsStorage {
     await stream.write(asBuffer(value));
     stream.close();
   }
-  async getItem(key: string): Promise<Buffer> {
+  async getItem(key: string): Promise<Buffer | null> {
     try {
       await this.Init();
       const handle = await this.opfs.getFileHandle(

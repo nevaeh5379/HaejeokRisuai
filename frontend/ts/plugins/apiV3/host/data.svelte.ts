@@ -8,13 +8,16 @@ import {
 import { get } from "svelte/store";
 import { v4 } from "uuid";
 import {
-  charactersState,
+  activeCharacterState,
+  characterListState,
+} from "src/ts/storage/sql/activeCharacter.svelte";
+import {
   loadCharacterSnapshot,
   loadChatSnapshot,
   saveAllCharacterSnapshots,
   saveCharacterSnapshot,
   saveChatSnapshot,
-} from "src/ts/storage/sql/characterStorage.svelte";
+} from "../../legacyStorageBridge";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import {
   moduleState,
@@ -92,7 +95,7 @@ export async function savePluginChat(
   const characterId =
     typeof character === "string"
       ? character
-      : charactersState.list[character]?.chaId;
+      : characterListState.items[character]?.chaId;
   if (!characterId) return;
   const current = await loadChatSnapshot(characterId, chat);
   if (!current) return;
@@ -103,7 +106,7 @@ export async function savePluginChat(
   );
 }
 export async function loadPluginCharacters(): Promise<LegacyCharacter[]> {
-  const ids = charactersState.list.map((character) => character.chaId);
+  const ids = characterListState.items.map((character) => character.chaId);
   const result: LegacyCharacter[] = [];
   for (const id of ids) {
     const value = await loadPluginCharacter(id);
@@ -178,7 +181,7 @@ export function getCurrentCharacterIndex(): number {
   return get(selectedCharID);
 }
 export function getCurrentChatIndex(): number {
-  return charactersState.list[getCurrentCharacterIndex()]?.chatPage ?? 0;
+  return activeCharacterState.activeChatIndex;
 }
 export async function getPluginCharacter(): Promise<
   LegacyCharacter | undefined
@@ -410,61 +413,79 @@ export async function setPluginDatabase(
         await changeUserPersona(value.selectedPersona);
         break;
       case "moduleIntergration":
-        setActivePresetSetting("moduleIntergration", value.moduleIntergration);
+        if (value.moduleIntergration !== undefined)
+          setActivePresetSetting("moduleIntergration", value.moduleIntergration);
         break;
       case "temperature":
-        setActivePresetSetting("temperature", value.temperature);
+        if (value.temperature !== undefined)
+          setActivePresetSetting("temperature", value.temperature);
         break;
       case "maxContext":
-        setActivePresetSetting("maxContext", value.maxContext);
+        if (value.maxContext !== undefined)
+          setActivePresetSetting("maxContext", value.maxContext);
         break;
       case "maxResponse":
-        setActivePresetSetting("maxResponse", value.maxResponse);
+        if (value.maxResponse !== undefined)
+          setActivePresetSetting("maxResponse", value.maxResponse);
         break;
       case "frequencyPenalty":
-        setActivePresetSetting("frequencyPenalty", value.frequencyPenalty);
+        if (value.frequencyPenalty !== undefined)
+          setActivePresetSetting("frequencyPenalty", value.frequencyPenalty);
         break;
       case "PresensePenalty":
-        setActivePresetSetting("PresensePenalty", value.PresensePenalty);
+        if (value.PresensePenalty !== undefined)
+          setActivePresetSetting("PresensePenalty", value.PresensePenalty);
         break;
       case "seperateModelsForAxModels":
-        setActivePresetSetting(
-          "seperateModelsForAxModels",
-          value.seperateModelsForAxModels,
-        );
+        if (value.seperateModelsForAxModels !== undefined)
+          setActivePresetSetting(
+            "seperateModelsForAxModels",
+            value.seperateModelsForAxModels,
+          );
         break;
       case "seperateModels":
-        setActivePresetSetting("seperateModels", value.seperateModels);
+        if (value.seperateModels !== undefined)
+          setActivePresetSetting("seperateModels", value.seperateModels);
         break;
       case "pluginV2":
-        setSetting("pluginV2", value.pluginV2);
+        if (value.pluginV2 !== undefined)
+          setSetting("pluginV2", value.pluginV2 as unknown as typeof appSettings.pluginV2);
         break;
       case "pluginCustomStorage":
-        setSetting("pluginCustomStorage", value.pluginCustomStorage);
+        if (value.pluginCustomStorage !== undefined)
+          setSetting("pluginCustomStorage", value.pluginCustomStorage);
         break;
       case "askRemoval":
-        setSetting("askRemoval", value.askRemoval);
+        if (value.askRemoval !== undefined)
+          setSetting("askRemoval", value.askRemoval);
         break;
       case "theme":
-        setSetting("theme", value.theme);
+        if (value.theme !== undefined)
+          setSetting("theme", value.theme);
         break;
       case "textTheme":
-        setSetting("textTheme", value.textTheme);
+        if (value.textTheme !== undefined)
+          setSetting("textTheme", value.textTheme);
         break;
       case "lineHeight":
-        setSetting("lineHeight", value.lineHeight);
+        if (value.lineHeight !== undefined)
+          setSetting("lineHeight", value.lineHeight);
         break;
       case "customCSS":
-        setSetting("customCSS", value.customCSS);
+        if (value.customCSS !== undefined)
+          setSetting("customCSS", value.customCSS);
         break;
       case "guiHTML":
-        setSetting("guiHTML", value.guiHTML);
+        if (value.guiHTML !== undefined)
+          setSetting("guiHTML", value.guiHTML);
         break;
       case "colorSchemeName":
-        setSetting("colorSchemeName", value.colorSchemeName);
+        if (value.colorSchemeName !== undefined)
+          setSetting("colorSchemeName", value.colorSchemeName);
         break;
       case "characterOrder":
-        setSetting("characterOrder", value.characterOrder);
+        if (value.characterOrder !== undefined)
+          setSetting("characterOrder", value.characterOrder);
         break;
       default:
         setPluginCustomStorageKey(key, value[key]);

@@ -1,6 +1,9 @@
 import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
 import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import { charactersState, getCurrentCharacter, setCurrentCharacter } from "src/ts/storage/sql/characterStorage.svelte";
+import {
+  activeCharacterState,
+  updateActiveCharacter,
+} from "src/ts/storage/sql/activeCharacter.svelte";
 import { language } from "src/lang";
 import {
   alertClear,
@@ -11,14 +14,18 @@ import {
   alertStore,
   alertWait,
 } from "../alert";
+import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
+import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
 import type {
-  ChatState as Chat,
   customscript,
   groupChat,
   loreBook,
   triggerscript,
 } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
+
+type ModuleCharacter = CharacterFields | character | groupChat;
+type ModuleChat = Pick<ChatFields, "modules">;
 
 import {
   AppendableBuffer,
@@ -156,7 +163,7 @@ export async function exportModuleLegacy(
   return apb.buffer;
 }
 
-export async function readModule(buf: Buffer): Promise<RisuModule> {
+export async function readModule(buf: Buffer): Promise<RisuModule | undefined> {
   let pos = 0;
 
   const readLength = () => {
@@ -420,11 +427,15 @@ function deduplicateModuleById(modules: RisuModule[]) {
 }
 
 function getModulesForCharacter(
-  character: character | groupChat | undefined,
-  chat?: Chat,
+  character: ModuleCharacter | undefined,
+  chat?: ModuleChat,
 ) {
   const db = appSettings;
-  const currentChat = chat ?? character?.chats?.[character.chatPage];
+  const currentChat: ModuleChat | undefined =
+    chat ??
+    (character && "chats" in character
+      ? character.chats?.[character.chatPage]
+      : undefined);
   const persona = currentChat?.bindedPersona
     ? getCachedPersonaById(currentChat.bindedPersona)
     : null;
@@ -447,14 +458,14 @@ function getModulesForCharacter(
 }
 
 export function getModules(
-  character?: character | groupChat,
+  character?: ModuleCharacter,
   overrideIds?: string[],
-  chat?: Chat,
+  chat?: ModuleChat,
 ) {
   if (overrideIds !== undefined) return getModuleByIds(overrideIds);
   return getModulesForCharacter(
-    character ?? getCurrentCharacter(),
-    chat,
+    character ?? activeCharacterState.character ?? undefined,
+    chat ?? activeCharacterState.activeChat ?? undefined,
   );
 }
 
@@ -487,9 +498,9 @@ export interface ModuleLorebookSource {
 }
 
 export function getModuleLorebooksWithSource(
-  character?: character | groupChat,
+  character?: ModuleCharacter,
   overrideIds?: string[],
-  chat?: Chat,
+  chat?: ModuleChat,
 ): ModuleLorebookSource[] {
   const modules = getModules(character, overrideIds, chat);
   const lorebooks: ModuleLorebookSource[] = [];
@@ -504,9 +515,9 @@ export function getModuleLorebooksWithSource(
 }
 
 export function getModuleLorebooks(
-  character?: character | groupChat,
+  character?: ModuleCharacter,
   overrideIds?: string[],
-  chat?: Chat,
+  chat?: ModuleChat,
 ) {
   return getModuleLorebooksWithSource(character, overrideIds, chat).map(
     ({ lorebook }) => lorebook,
@@ -514,9 +525,9 @@ export function getModuleLorebooks(
 }
 
 export function getModuleAssets(
-  character?: character | groupChat,
+  character?: ModuleCharacter,
   overrideIds?: string[],
-  chat?: Chat,
+  chat?: ModuleChat,
 ) {
   const modules = getModules(character, overrideIds, chat);
   let assets: [string, string, string][] = [];
@@ -543,9 +554,9 @@ function normalizeModuleTrigger(value: unknown): triggerscript | null {
 }
 
 export function getModuleTriggers(
-  character?: character | groupChat,
+  character?: ModuleCharacter,
   overrideIds?: string[],
-  chat?: Chat,
+  chat?: ModuleChat,
 ) {
   const modules = getModules(character, overrideIds, chat);
   let triggers: triggerscript[] = [];
@@ -616,9 +627,9 @@ export function getModuleTriggers(
 }
 
 export function getModuleRegexScripts(
-  character?: character | groupChat,
+  character?: ModuleCharacter,
   overrideIds?: string[],
-  chat?: Chat,
+  chat?: ModuleChat,
 ) {
   const modules = getModules(character, overrideIds, chat);
   let customscripts: customscript[] = [];
@@ -631,7 +642,7 @@ export function getModuleRegexScripts(
 }
 
 export function getModuleToggles(
-  character?: character | groupChat,
+  character?: ModuleCharacter,
   overrideIds?: string[],
 ) {
   const modules = getModules(character, overrideIds);
@@ -647,12 +658,14 @@ export function getModuleToggles(
 }
 
 export function getModuleMcps(
-  character?: character | groupChat,
+  character?: ModuleCharacter,
   overrideIds?: string[],
 ) {
   const modules = getModules(character, overrideIds);
 
-  return modules.map((v) => v.mcp?.url).filter((v) => v);
+  return modules
+    .map((v) => v.mcp?.url)
+    .filter((v): v is string => Boolean(v));
 }
 
 export async function applyModule() {
@@ -662,10 +675,8 @@ export async function applyModule() {
   const module = safeStructuredClone(getModuleById(sel));
   if (!module) return;
 
-  const currentChar = getCurrentCharacter();
+  const currentChar = activeCharacterState.character;
   if (!currentChar) return;
-
-  if (currentChar.type === "group") return;
 
   currentChar.globalLore ??= [];
   currentChar.customscript ??= [];
@@ -686,7 +697,11 @@ export async function applyModule() {
     }
   }
 
-  setCurrentCharacter(currentChar);
+  await updateActiveCharacter({
+    globalLore: currentChar.globalLore,
+    customscript: currentChar.customscript,
+    triggerscript: currentChar.triggerscript,
+  });
 
   alertNormal(language.successApplyModule);
 }
@@ -694,16 +709,16 @@ export async function applyModule() {
 let lastModuleIds: string = "";
 
 export function moduleUpdate(
-  characterIndex?: number,
+  _characterIndex?: number,
   options: {
     reloadMessages?: boolean;
   } = {},
 ) {
-  const character =
-    characterIndex === undefined
-      ? getCurrentCharacter()
-      : charactersState.list[characterIndex];
-  const m = getModulesForCharacter(character);
+  const character = activeCharacterState.character ?? undefined;
+  const m = getModulesForCharacter(
+    character,
+    activeCharacterState.activeChat ?? undefined,
+  );
 
   const ids = m.map((m) => m.id).join("-");
 

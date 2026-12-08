@@ -19,13 +19,12 @@ import type {
 export async function requestChatDataMain(
   arg: requestDataArgument,
   model: ModelModeExtended,
-  abortSignal: AbortSignal = null,
+  abortSignal?: AbortSignal,
 ): Promise<requestDataResponse> {
   const { prepared, messageFormatting } = prepareBrowserProviderContext(
     arg,
     model,
   );
-  const targ: RequestDataArgumentExtended = arg;
 
   if (prepared.pluginBlocked) {
     return {
@@ -34,12 +33,15 @@ export async function requestChatDataMain(
     };
   }
 
-  Object.assign(targ, prepared);
-  targ.formated = safeStructuredClone(arg.formated);
-  targ.bias = arg.bias;
-  targ.currentChar = arg.currentChar;
-  targ.abortSignal = abortSignal;
-  targ.mode = model;
+  const targ: RequestDataArgumentExtended = {
+    ...arg,
+    ...prepared,
+    formated: safeStructuredClone(arg.formated),
+    bias: arg.bias,
+    currentChar: arg.currentChar,
+    abortSignal,
+    mode: model,
+  };
 
   const format = targ.modelInfo.format;
 

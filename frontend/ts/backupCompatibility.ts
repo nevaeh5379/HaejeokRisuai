@@ -5,23 +5,17 @@ import {
   expandChatBranchesForCompatibility as expandChatBranchesCore,
   makeLegacyCompatibleDatabase as makeLegacyCompatibleDatabaseCore,
   materializeColdCharacterForCompatibility as materializeColdCharacterCore,
+  type ColdStorageValueMap,
+  type ExpandedChatBackup,
+  type LegacyCharacterLike,
+  type LegacyChatLike,
 } from "@risuai/backup-core/compatibility";
 import { safeStructuredClone } from "./polyfill";
 import { coldStorageHeader } from "./process/coldstorageData";
-import type {
-  ChatState as Chat,
-  groupChat,
-} from "@risuai/protocol/domain/database.ts";
-import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 
 type IdFactory = () => string;
-type BackupCharacter = character | groupChat;
-export type ColdStorageValueMap = ReadonlyMap<string, unknown>;
-
-export interface ExpandedChatBackup {
-  chats: Chat[];
-  activeIndex: number;
-}
+type BackupCharacter = LegacyCharacterLike;
+export type { ColdStorageValueMap, ExpandedChatBackup };
 
 export const compatibilityOptions = {
   cloneValue: safeStructuredClone,
@@ -33,22 +27,14 @@ export function materializeColdCharacterForCompatibility(
   source: BackupCharacter,
   values?: ColdStorageValueMap,
 ): BackupCharacter {
-  return materializeColdCharacterCore(
-    source,
-    values,
-    compatibilityOptions,
-  ) as BackupCharacter;
+  return materializeColdCharacterCore(source, values, compatibilityOptions);
 }
 
 export function expandChatBranchesForCompatibility(
-  source: Chat,
+  source: LegacyChatLike,
   idFactory: IdFactory = uuidv4,
 ): ExpandedChatBackup {
-  return expandChatBranchesCore(
-    source,
-    idFactory,
-    compatibilityOptions,
-  ) as ExpandedChatBackup;
+  return expandChatBranchesCore(source, idFactory, compatibilityOptions);
 }
 
 export function expandCharacterBranchesForCompatibility(
@@ -61,7 +47,7 @@ export function expandCharacterBranchesForCompatibility(
     idFactory,
     coldStorageValues,
     compatibilityOptions,
-  ) as BackupCharacter;
+  );
 }
 
 export function expandCharactersForCompatibility(
@@ -74,7 +60,7 @@ export function expandCharactersForCompatibility(
     idFactory,
     coldStorageValues,
     compatibilityOptions,
-  ) as BackupCharacter[];
+  );
 }
 
 export function makeLegacyCompatibleDatabase<T extends object>(
@@ -85,5 +71,5 @@ export function makeLegacyCompatibleDatabase<T extends object>(
     database,
     coldStorageValues,
     compatibilityOptions,
-  ) as T;
+  );
 }

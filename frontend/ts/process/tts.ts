@@ -1,6 +1,7 @@
-import { getCurrentCharacter } from "src/ts/storage/sql/characterStorage.svelte";
+import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte";
 import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { alertError } from "../alert";
+import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 
 import { runTranslator, translateVox } from "../translator/translator";
@@ -18,7 +19,7 @@ import {
   type AfterTTSResult,
 } from "./ttsHooks";
 
-let sourceNode: AudioBufferSourceNode = null;
+let sourceNode: AudioBufferSourceNode | null = null;
 
 /**
  * Run every registered TTS postprocessor hook against the audio bytes, honoring
@@ -93,11 +94,14 @@ async function playAudio(
   sourceNode.start();
 }
 
-export async function sayTTS(character: character, text: string) {
+export async function sayTTS(
+  character: CharacterFields | character | null | undefined,
+  text: string,
+) {
   try {
     if (!character) {
-      const v = getCurrentCharacter();
-      if (v.type === "group") return;
+      const v = activeCharacterState.character;
+      if (!v) return;
 
       character = v;
     }
@@ -152,7 +156,7 @@ export async function sayTTS(character: character, text: string) {
             method: "POST",
             headers: {
               "Content-Type": "application/json",
-              "xi-api-key": db.elevenLabKey || undefined,
+              ...(db.elevenLabKey ? { "xi-api-key": db.elevenLabKey } : {}),
             },
           },
         );
@@ -180,10 +184,10 @@ export async function sayTTS(character: character, text: string) {
           const queryJson = await query.json();
           const bodyData = {
             accent_phrases: queryJson.accent_phrases,
-            speedScale: character.voicevoxConfig.SPEED_SCALE,
-            pitchScale: character.voicevoxConfig.PITCH_SCALE,
-            volumeScale: character.voicevoxConfig.VOLUME_SCALE,
-            intonationScale: character.voicevoxConfig.INTONATION_SCALE,
+            speedScale: character.voicevoxConfig?.SPEED_SCALE,
+            pitchScale: character.voicevoxConfig?.PITCH_SCALE,
+            volumeScale: character.voicevoxConfig?.VOLUME_SCALE,
+            intonationScale: character.voicevoxConfig?.INTONATION_SCALE,
             prePhonemeLength: queryJson.prePhonemeLength,
             postPhonemeLength: queryJson.postPhonemeLength,
             outputSamplingRate: queryJson.outputSamplingRate,
@@ -262,9 +266,9 @@ export async function sayTTS(character: character, text: string) {
         if (text === "") break;
 
         const encodedText = encodeURIComponent(text);
-        const encodedSeed = encodeURIComponent(character.naittsConfig.voice);
+        const encodedSeed = encodeURIComponent(character.naittsConfig?.voice ?? "");
 
-        const url = `https://api.novelai.net/ai/generate-voice?text=${encodedText}&voice=-1&seed=${encodedSeed}&opus=false&version=${character.naittsConfig.version}`;
+        const url = `https://api.novelai.net/ai/generate-voice?text=${encodedText}&voice=-1&seed=${encodedSeed}&opus=false&version=${character.naittsConfig?.version ?? "v2"}`;
 
         const response = await globalFetch(url, {
           method: "GET",
@@ -284,13 +288,15 @@ export async function sayTTS(character: character, text: string) {
         break;
       }
       case "huggingface": {
-        if (character.hfTTS.language !== "en") {
-          text = await runTranslator(text, "en", character.hfTTS.language);
+        const hfTTS = character.hfTTS;
+        if (!hfTTS) break;
+        if (hfTTS.language !== "en") {
+          text = await runTranslator(text, "en", hfTTS.language);
         }
 
         while (true) {
           const response = await fetch(
-            `https://api-inference.huggingface.co/models/${character.hfTTS.model}`,
+            `https://api-inference.huggingface.co/models/${hfTTS.model}`,
             {
               method: "POST",
               headers: {
@@ -333,8 +339,10 @@ export async function sayTTS(character: character, text: string) {
         break;
       }
       case "gptsovits": {
+        const cfg = character.gptSoVitsConfig;
+        if (!cfg?.ref_audio_data) break;
         const audio: Uint8Array = await loadAsset(
-          character.gptSoVitsConfig.ref_audio_data.assetId,
+          cfg.ref_audio_data.assetId,
         );
         const base64Audio = btoa(
           new Uint8Array(audio).reduce(
@@ -343,70 +351,61 @@ export async function sayTTS(character: character, text: string) {
           ),
         );
 
-        const body = {
+        const body: Record<string, unknown> = {
           text: text,
-          text_lang: character.gptSoVitsConfig.text_lang,
+          text_lang: cfg.text_lang,
           ref_audio_path: undefined,
-          ref_audio_name: character.gptSoVitsConfig.ref_audio_data.fileName,
+          ref_audio_name: cfg.ref_audio_data.fileName,
           ref_audio_data: base64Audio,
           prompt_text: undefined,
-          prompt_lang: character.gptSoVitsConfig.prompt_lang,
-          top_p: character.gptSoVitsConfig.top_p,
-          temperature: character.gptSoVitsConfig.temperature,
-          speed_factor: character.gptSoVitsConfig.speed,
-          top_k: character.gptSoVitsConfig.top_k,
-          text_split_method: character.gptSoVitsConfig.text_split_method,
+          prompt_lang: cfg.prompt_lang,
+          top_p: cfg.top_p,
+          temperature: cfg.temperature,
+          speed_factor: cfg.speed,
+          top_k: cfg.top_k,
+          text_split_method: cfg.text_split_method,
           parallel_infer: true,
-          // media_type: character.gptSoVitsConfig.ref_audio_data.fileName.split('.')[1],
-          ref_free:
-            character.gptSoVitsConfig.use_long_audio ||
-            !character.gptSoVitsConfig.use_prompt,
+          ref_free: cfg.use_long_audio || !cfg.use_prompt,
         };
 
-        if (character.gptSoVitsConfig.use_prompt) {
-          body.prompt_text = character.gptSoVitsConfig.prompt;
+        if (cfg.use_prompt) {
+          body.prompt_text = cfg.prompt;
         }
 
-        if (character.gptSoVitsConfig.use_auto_path) {
+        if (cfg.use_auto_path) {
           console.log("auto");
-          const path = await globalFetch(
-            `${character.gptSoVitsConfig.url}/get_path`,
-            {
-              method: "GET",
-              headers: {
-                "Content-Type": "application/json",
-              },
-              rawResponse: false,
-              plainFetchDeforce: true,
+          const path = await globalFetch(`${cfg.url}/get_path`, {
+            method: "GET",
+            headers: {
+              "Content-Type": "application/json",
             },
-          );
+            rawResponse: false,
+            plainFetchDeforce: true,
+          });
           console.log(path);
           if (path.ok) {
             body.ref_audio_path =
               path.data.message +
               "/public/audio/" +
-              character.gptSoVitsConfig.ref_audio_data.fileName;
+              cfg.ref_audio_data.fileName;
           } else throw new Error("Failed to Auto get path");
         } else {
           body.ref_audio_path =
-            character.gptSoVitsConfig.ref_audio_path +
+            cfg.ref_audio_path +
             "/public/audio/" +
-            character.gptSoVitsConfig.ref_audio_data.fileName;
+            cfg.ref_audio_data.fileName;
         }
 
         console.log(body);
 
-        const response = await globalFetch(
-          `${character.gptSoVitsConfig.url}/tts`,
-          {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-            },
-            body: body,
-            rawResponse: true,
+        const response = await globalFetch(`${cfg.url}/tts`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
           },
-        );
+          body: body,
+          rawResponse: true,
+        });
         console.log(response);
 
         if (response.ok) {
@@ -415,7 +414,7 @@ export async function sayTTS(character: character, text: string) {
             ttsMode: character.ttsMode ?? "",
             characterId: character.chaId,
           };
-          const volume = character.gptSoVitsConfig.volume;
+          const volume = cfg.volume;
           if (volume !== undefined && volume !== 1.0) {
             // Volume != 1.0 requires a GainNode in the graph, so we can't
             // route through playAudio directly. Run the postprocessor
@@ -510,9 +509,7 @@ export async function getElevenTTSVoices() {
   const db = appSettings;
 
   const data = await fetch("https://api.elevenlabs.io/v1/voices", {
-    headers: {
-      "xi-api-key": db.elevenLabKey || undefined,
-    },
+    headers: db.elevenLabKey ? { "xi-api-key": db.elevenLabKey } : undefined,
   });
   const res = await data.json();
 
@@ -523,13 +520,17 @@ export async function getElevenTTSVoices() {
 export async function getVOICEVOXVoices() {
   const db = appSettings;
   const speakerData = await fetch(`${db.voicevoxUrl}/speakers`);
-  const speakerList = await speakerData.json();
-  const speakersInfo = speakerList.map((speaker) => {
-    const styles = speaker.styles.map((style) => {
-      return { name: style.name, id: `${style.id}` };
+  const speakerList = (await speakerData.json()) as Array<{
+    name: string;
+    styles: Array<{ name: string; id: number | string }>;
+  }>;
+  const speakersInfo: Array<{ name: string; list: string | null }> =
+    speakerList.map((speaker) => {
+      const styles = speaker.styles.map((style) => {
+        return { name: style.name, id: `${style.id}` };
+      });
+      return { name: speaker.name, list: JSON.stringify(styles) };
     });
-    return { name: speaker.name, list: JSON.stringify(styles) };
-  });
   speakersInfo.unshift({ name: "None", list: null });
   return speakersInfo;
 }

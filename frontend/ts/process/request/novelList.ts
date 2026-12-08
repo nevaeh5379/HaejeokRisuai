@@ -32,15 +32,15 @@ export async function requestNovelList(
     "Content-Type": "application/json",
   };
 
-  let send_body: Record<string, any> = buildNovelListRequestBody({
+  let send_body: Record<string, unknown> = buildNovelListRequestBody({
     text: stringlizeAINChat(
       formated,
       currentChar?.name ?? "",
-      arg.continue,
+      arg.continue ?? false,
       arg.triggerTarget,
     ),
     maxTokens,
-    temperature,
+    temperature: temperature ?? activePreset.temperature / 100,
     sampler: activePreset.ainconfig,
     modelId: aiModel,
     biasString,

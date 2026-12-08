@@ -2,7 +2,7 @@ export interface BackupAssetReferenceRecord {
   type: string;
   key?: string;
   value?: unknown;
-  data?: Record<string, any>;
+  data?: unknown;
 }
 
 /** Which assets a backup export should include. */
@@ -87,9 +87,14 @@ export function collectStreamedEssentialAssetKeys(
     return;
   }
 
-  if (record.type === "module") addAssetKey(target, record.data?.icon);
-  else if (record.type === "preset") addAssetKey(target, record.data?.image);
-  else if (record.type === "character") addAssetKey(target, record.data?.image);
+  const data =
+    record.data && typeof record.data === "object"
+      ? (record.data as Record<string, unknown>)
+      : null;
+  if (!data) return;
+  if (record.type === "module") addAssetKey(target, data.icon);
+  else if (record.type === "preset") addAssetKey(target, data.image);
+  else if (record.type === "character") addAssetKey(target, data.image);
 }
 
 export function collectEssentialBackupAssetKeys(

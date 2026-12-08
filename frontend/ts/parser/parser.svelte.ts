@@ -1,6 +1,7 @@
 import DOMPurify from "dompurify";
 import markdownit from "markdown-it";
 import { appVer } from "../appVersion";
+import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import type {
   customscript,
   groupChat,
@@ -11,7 +12,10 @@ import type { SettingsState } from "../storage/sql/settingsStorage.svelte";
 import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
 
 import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import { charactersState, getCurrentCharacter, getSelectedCharacterId } from "src/ts/storage/sql/characterStorage.svelte";
+import {
+  activeCharacterState,
+  getSelectedCharacterId,
+} from "src/ts/storage/sql/activeCharacter.svelte";
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
 import {
   aiWatermarkingLawApplies,
@@ -92,11 +96,13 @@ const mdHighlight = markdownit({
 md.disable(["code"]);
 mdHighlight.disable(["code"]);
 
-DOMPurify.addHook("uponSanitizeElement", (node: HTMLElement, data) => {
+DOMPurify.addHook("uponSanitizeElement", (node, data) => {
+  if (!(node instanceof Element)) return;
   if (data.tagName === "iframe") {
     const src = node.getAttribute("src") || "";
     if (!src.startsWith("https://www.youtube.com/embed/")) {
-      return node.parentNode.removeChild(node);
+      node.parentNode?.removeChild(node);
+      return;
     }
   }
   if (data.tagName === "img") {
@@ -612,9 +618,8 @@ export function resetAssetsCache(
 
 $effect.root(() => {
   $effect(() => {
-    const charId = getSelectedCharacterId();
-    const char = charactersState.list?.[charId];
-    if (!char || char.type !== "character") return;
+    const char = activeCharacterState.character;
+    if (!char) return;
 
     const charAssets = char.additionalAssets ?? [];
     const emoAssets = char.emotionImages ?? [];
@@ -629,7 +634,7 @@ const videoExtensions = ["mp4", "webm", "avi", "m4p", "m4v"];
 
 async function parseAdditionalAssets(
   data: string,
-  char: simpleCharacterArgument | character,
+  char: simpleCharacterArgument | character | CharacterFields,
   mode: "normal" | "back",
   arg: { ch: number },
 ) {
@@ -685,7 +690,8 @@ async function parseAdditionalAssets(
         }
       }
 
-      let match = assetPaths?.[name];
+      let match: { srcPaths: string[]; ext?: string } | null =
+        assetPaths?.[name] ?? null;
 
       if (!match) {
         if (appSettings.legacyMediaFindings) return "";
@@ -742,12 +748,10 @@ async function parseAdditionalAssets(
   );
 
   if (needsSourceAccess) {
-    const chara = getCurrentCharacter();
-    if (chara.image) {
-    }
+    const chara = activeCharacterState.character;
     data = data.replace(
       /\uE9b4CHAR\uE9b4/g,
-      chara.image ? await getFileSrc(chara.image) : "",
+      chara?.image ? await getFileSrc(chara.image) : "",
     );
 
     data = data.replace(
@@ -760,7 +764,7 @@ async function parseAdditionalAssets(
 }
 
 function getClosestMatch(
-  char: simpleCharacterArgument | character,
+  char: simpleCharacterArgument | character | CharacterFields,
   name: string,
   assetPaths: AssetPaths,
 ) {
@@ -952,7 +956,13 @@ function parseThoughtsAndTools(data: string) {
 
 export async function ParseMarkdown(
   data: string,
-  charArg: character | simpleCharacterArgument | groupChat | string = null,
+  charArg:
+    | CharacterFields
+    | character
+    | simpleCharacterArgument
+    | groupChat
+    | string
+    | null = null,
   mode: "normal" | "back" | "pretranslate" | "notrim" = "normal",
   chatID = -1,
   cbsConditions: CbsConditions = {},
@@ -1345,7 +1355,8 @@ function initMatcher() {
     },
     getSettings: () => appSettings,
     getPresetSettings: () => activePreset,
-    getCharacters: () => charactersState.list,
+    getCharacters: () =>
+      activeCharacterState.character ? [activeCharacterState.character] : [],
     getUserName: getUserName,
     getPersonaPrompt: getPersonaPrompt,
     risuChatParser: risuChatParser,
@@ -1356,14 +1367,12 @@ function initMatcher() {
     getChatVar: getChatVar,
     setChatVar: setChatVar,
     getGlobalChatVar: getGlobalChatVar,
-    calcString: calcString,
+    calcString: (str: string) => calcString(str) ?? 0,
     dateTimeFormat: dateTimeFormat,
     getModules: getModules,
     getModuleLorebooks: getModuleLorebooks,
     pickHashRand: pickHashRand,
-    getSelectedCharID: () => {
-      return get(selectedCharID);
-    },
+    getSelectedCharID: () => getSelectedCharacterId(),
     getModelInfo: getModelInfo,
     callInternalFunction: function (args: string[]): string {
       return "";
@@ -1392,7 +1401,7 @@ function matcher(
   try {
     if (p1.startsWith("? ")) {
       const substring = p1.substring(2);
-      return calcString(substring).toString();
+      return (calcString(substring) ?? 0).toString();
     }
     const colonIndex = p1.indexOf(":");
     let splited: string[];
@@ -1548,7 +1557,7 @@ function blockStartMatcher(
         return s === "true" || s === "1";
       };
       while (statement.length > 1) {
-        const condition = statement.pop();
+        const condition = statement.pop() ?? "";
         const operator = statement.pop();
         switch (operator) {
           case "not": {
@@ -1568,7 +1577,7 @@ function blockStartMatcher(
             break;
           }
           case "and": {
-            const condition2 = statement.pop();
+            const condition2 = statement.pop() ?? "";
             if (isTruthy(condition) && isTruthy(condition2)) {
               statement.push("1");
             } else statement.push("0");
@@ -1576,7 +1585,7 @@ function blockStartMatcher(
             break;
           }
           case "or": {
-            const condition2 = statement.pop();
+            const condition2 = statement.pop() ?? "";
             if (isTruthy(condition) || isTruthy(condition2)) {
               statement.push("1");
             } else statement.push("0");
@@ -1584,14 +1593,14 @@ function blockStartMatcher(
             break;
           }
           case "is": {
-            const condition2 = statement.pop();
+            const condition2 = statement.pop() ?? "";
             if (condition === condition2) statement.push("1");
             else statement.push("0");
 
             break;
           }
           case "isnot": {
-            const condition2 = statement.pop();
+            const condition2 = statement.pop() ?? "";
             if (condition !== condition2) statement.push("1");
             else statement.push("0");
 
@@ -1616,7 +1625,10 @@ function blockStartMatcher(
           }
           case "vis": {
             //vis = variable is
-            const variable = getChatVar(statement.pop(), matcherArg.chatTarget);
+            const variable = getChatVar(
+              statement.pop() ?? "",
+              matcherArg.chatTarget,
+            );
             if (variable === condition) statement.push("1");
             else statement.push("0");
 
@@ -1624,7 +1636,10 @@ function blockStartMatcher(
           }
           case "visnot": {
             //visnot = variable is not
-            const variable = getChatVar(statement.pop(), matcherArg.chatTarget);
+            const variable = getChatVar(
+              statement.pop() ?? "",
+              matcherArg.chatTarget,
+            );
             if (variable !== condition) statement.push("1");
             else statement.push("0");
 
@@ -1633,7 +1648,7 @@ function blockStartMatcher(
           case "tis": {
             //tis = toggle is
             const variable = getGlobalChatVar(
-              "toggle_" + statement.pop(),
+              "toggle_" + (statement.pop() ?? ""),
               matcherArg.chatTarget,
             );
             if (variable === condition) statement.push("1");
@@ -1644,7 +1659,7 @@ function blockStartMatcher(
           case "tisnot": {
             //tisnot = toggle is not
             const variable = getGlobalChatVar(
-              "toggle_" + statement.pop(),
+              "toggle_" + (statement.pop() ?? ""),
               matcherArg.chatTarget,
             );
             if (variable !== condition) statement.push("1");
@@ -1653,7 +1668,7 @@ function blockStartMatcher(
             break;
           }
           case ">": {
-            const condition2 = statement.pop();
+            const condition2 = statement.pop() ?? "";
             if (parseFloat(condition2) > parseFloat(condition)) {
               statement.push("1");
             } else statement.push("0");
@@ -1661,7 +1676,7 @@ function blockStartMatcher(
             break;
           }
           case "<": {
-            const condition2 = statement.pop();
+            const condition2 = statement.pop() ?? "";
             if (parseFloat(condition2) < parseFloat(condition)) {
               statement.push("1");
             } else statement.push("0");
@@ -1669,7 +1684,7 @@ function blockStartMatcher(
             break;
           }
           case ">=": {
-            const condition2 = statement.pop();
+            const condition2 = statement.pop() ?? "";
             if (parseFloat(condition2) >= parseFloat(condition)) {
               statement.push("1");
             } else statement.push("0");
@@ -1677,7 +1692,7 @@ function blockStartMatcher(
             break;
           }
           case "<=": {
-            const condition2 = statement.pop();
+            const condition2 = statement.pop() ?? "";
             if (parseFloat(condition2) <= parseFloat(condition)) {
               statement.push("1");
             } else statement.push("0");
@@ -1874,7 +1889,7 @@ export function risuChatParser(
     authorNoteContent?: string;
     chatID?: number;
     db?: SettingsState;
-    chara?: string | character | groupChat;
+    chara?: string | character | groupChat | CharacterFields | null;
     rmVar?: boolean;
     var?: { [key: string]: string };
     tokenizeAccurate?: boolean;
@@ -1892,13 +1907,13 @@ export function risuChatParser(
   const chatID = arg.chatID ?? -1;
   const db = arg.db ?? appSettings;
   const aChara = arg.chara;
-  let chara: character | string = null;
+  let chara: CharacterFields | character | string | null = null;
 
   if (aChara) {
     if (typeof aChara !== "string" && aChara.type === "group") {
-      if (aChara.chats[aChara.chatPage].message.length > 0) {
+      if (activeCharacterState.messages.length > 0) {
         const gc = findCharacterbyId(
-          aChara.chats[aChara.chatPage].message.at(-1).saying ?? "",
+          activeCharacterState.messages.at(-1)?.saying ?? "",
         );
         if (gc.name !== "Unknown Character") chara = gc;
       } else chara = "bot";
@@ -1906,8 +1921,7 @@ export function risuChatParser(
   }
 
   if (arg.tokenizeAccurate) {
-    const db = arg.db ?? appSettings;
-    const selchar = chara ?? charactersState.list[get(selectedCharID)];
+    const selchar = chara ?? activeCharacterState.character;
     if (!selchar) chara = "bot";
   }
 
@@ -1949,7 +1963,7 @@ export function risuChatParser(
     chara: chara,
     rmVar: arg.rmVar ?? false,
     db: db,
-    var: arg.var ?? null,
+    var: arg.var ?? undefined,
     tokenizeAccurate: arg.tokenizeAccurate ?? false,
     displaying: arg.visualize ?? false,
     role: arg.role,
@@ -1996,7 +2010,7 @@ export function risuChatParser(
           break;
         }
         pointer++;
-        const dat = nested.shift();
+        const dat = nested.shift() ?? "";
         const mc = legacyBlockMatcher(dat, matcherObj);
         nested[0] += mc ?? `{#${dat}#}`;
         break;
@@ -2011,7 +2025,7 @@ export function risuChatParser(
           break;
         }
         pointer++;
-        const dat = nested.shift();
+        const dat = nested.shift() ?? "";
         if (dat.startsWith("#") || dat.startsWith(":")) {
           if (isPureMode()) {
             nested[0] += `{{${dat}}}`;
@@ -2046,6 +2060,7 @@ export function risuChatParser(
         if (dat.startsWith("/") && !dat.startsWith("//")) {
           if (stackType[nested.length] === 5) {
             const blockType = blockNestType.get(nested.length);
+            if (!blockType) break;
             if (
               blockType.type === "ignore" ||
               blockType.type === "pure" ||
@@ -2058,27 +2073,27 @@ export function risuChatParser(
               pureModeNestType.delete(nested.length);
             }
             blockNestType.delete(nested.length);
-            const dat2 = nested.shift();
+            const dat2 = nested.shift() ?? "";
             const matchResult = blockEndMatcher(dat2, blockType, matcherObj);
-            if (blockType.type === "each") {
-              const asIndex = blockType.type2.lastIndexOf(" as ");
-              let sub = blockType.type2.substring(asIndex + 4).trim();
-              let array = parseArray(blockType.type2.substring(0, asIndex));
+            if (blockType.type === "each" && blockType.type2) {
+              const type2 = blockType.type2;
+              const asIndex = type2.lastIndexOf(" as ");
+              let sub = type2.substring(asIndex + 4).trim();
+              let array = parseArray(type2.substring(0, asIndex));
               if (asIndex === -1) {
                 //compability mode
-                const subind = blockType.type2.lastIndexOf(" ");
+                const subind = type2.lastIndexOf(" ");
                 if (subind === -1) break;
 
-                sub = blockType.type2.substring(subind + 1);
-                array = parseArray(blockType.type2.substring(0, subind));
+                sub = type2.substring(subind + 1);
+                array = parseArray(type2.substring(0, subind));
               }
               let added = "";
               for (let i = 0; i < array.length; i++) {
+                const entry = array[i];
                 added += matchResult.replaceAll(
                   `{{slot::${sub}}}`,
-                  typeof array[i] === "string"
-                    ? (array[i] as string)
-                    : JSON.stringify(array[i]),
+                  typeof entry === "string" ? entry : JSON.stringify(entry),
                 );
               }
 
@@ -2088,7 +2103,7 @@ export function risuChatParser(
                 da.substring(pointer + 1);
               break;
             }
-            if (blockType.type === "function") {
+            if (blockType.type === "function" && blockType.funcArg?.length) {
               console.log(matchResult);
               functions.set(blockType.funcArg[0], {
                 data: matchResult,

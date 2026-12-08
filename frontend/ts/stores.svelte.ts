@@ -1,8 +1,12 @@
-import { selectedCharID } from "./storage/sql/characterStorage.svelte";
+import {
+  activeCharacterState,
+  selectedCharID,
+  selectCharacterById,
+  updateActiveCharacter,
+} from "./storage/sql/activeCharacter.svelte";
 import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
 import { writable } from "svelte/store";
 import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import { charactersState, getSelectedCharacterId, selectCharacterById } from "src/ts/storage/sql/characterStorage.svelte";
 import { moduleState } from "./storage/sql/moduleStorage.svelte";
 
 type AlertData = {
@@ -57,9 +61,8 @@ type PluginSafetyError = {
     | "storageAccess";
 };
 type Character =
-  import("@risuai/protocol/domain/legacy/character.ts").character;
+  import("@risuai/protocol/domain/character.ts").CharacterFields;
 type GroupChat = import("@risuai/protocol/domain/database.ts").groupChat;
-type Database = import("@risuai/protocol/domain/legacy/database.ts").Database;
 type SimpleCharacter = import("./parser/parser.svelte").simpleCharacterArgument;
 type HubType = import("./hubCatalog").hubType;
 
@@ -109,7 +112,7 @@ export const AccountWarning = writable("");
 export const DynamicGUI = writable(false);
 export const sideBarClosing = writable(false);
 export const sideBarStore = writable(window.innerWidth > 1024);
-export { selectedCharID } from "src/ts/storage/sql/characterStorage.svelte";
+export { selectedCharID } from "./storage/sql/activeCharacter.svelte";
 export const pendingCharID = writable(-1);
 export const CurrentTriggerIdStore = writable<string | null>(null);
 export const CharEmotion = writable(
@@ -315,31 +318,24 @@ ReloadGUIPointer.subscribe(() => {
 
 $effect.root(() => {
   selectedCharID.subscribe((v) => {
-    // Apply selection-time runtime defaults before attaching the active
-    // persistence observer. Otherwise `alwaysToggleOn` changes supaMemory after
-    // the baseline is captured and turns a simple bot switch into a full
-    // character rewrite, including large asset/lore relational trees.
-    if (charactersState.list?.[v]) {
+    void selectCharacterById(v).then(() => {
       if (
+        activeCharacterState.character &&
+        !activeCharacterState.character.supaMemory &&
         appSettings.hypaV3 &&
-        appSettings.hypaV3Presets?.[appSettings.hypaV3PresetId]
-          ?.settings?.alwaysToggleOn
+        appSettings.hypaV3Presets?.[appSettings.hypaV3PresetId]?.settings
+          ?.alwaysToggleOn
       ) {
-        charactersState.list[v].supaMemory = true;
+        void updateActiveCharacter({ supaMemory: true });
       }
-    }
-
-    selectCharacterById(v);
+    });
   });
   $effect(() => {
     const enabledModuleCount = moduleState.enabledModules?.length ?? 0;
-    const chatModuleCount =
-      charactersState.list?.[getSelectedCharacterId()]?.chats?.[
-        charactersState.list?.[getSelectedCharacterId()]?.chatPage
-      ]?.modules?.length ?? 0;
-    charactersState.list?.[getSelectedCharacterId()]?.hideChatIcon;
-    charactersState.list?.[getSelectedCharacterId()]?.backgroundHTML;
-    activePreset.moduleIntergration;
+    const chatModuleCount = activeCharacterState.activeChat?.modules?.length ?? 0;
+    void activeCharacterState.character?.hideChatIcon;
+    void activeCharacterState.character?.backgroundHTML;
+    void activePreset.moduleIntergration;
     if (enabledModuleCount > 0 || chatModuleCount > 0) {
       void import("./process/modules").then(({ moduleUpdate }) =>
         moduleUpdate(),

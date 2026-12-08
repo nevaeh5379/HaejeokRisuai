@@ -10,12 +10,85 @@ export interface CompatibilityOptions {
   idFactory?: IdFactory;
 }
 
+interface LegacyMessageLike {
+  chatId?: string;
+  data?: unknown;
+  [key: string]: unknown;
+}
+
+interface LegacyBookmarkLike {
+  messageId: string;
+  name?: string;
+}
+
+interface LegacyBranchLike {
+  id: string;
+  reason?: string;
+  createdAt?: number;
+  messages?: LegacyMessageLike[];
+  scriptstate?: Record<string, unknown> | null;
+  GLGlobalVariables?: Record<string, unknown> | null;
+  useLocallySetGlobalVariables?: boolean | null;
+}
+
+interface LegacyBranchStateLike {
+  activeBranchId?: string;
+  baseMessageIndex: number;
+  branches?: LegacyBranchLike[];
+}
+
+interface LegacyChatLike {
+  id?: string;
+  name?: string;
+  message?: LegacyMessageLike[];
+  localLore?: unknown[];
+  hypaV2Data?: unknown;
+  hypaV3Data?: unknown;
+  scriptstate?: unknown;
+  GLGlobalVariables?: unknown;
+  useLocallySetGlobalVariables?: boolean;
+  bookmarks?: Array<string | LegacyBookmarkLike>;
+  bookmarkNames?: Record<string, string>;
+  branch?: unknown;
+  branchState?: LegacyBranchStateLike;
+  isStreaming?: boolean;
+  activeStreamingDisplayOptimizationMode?: unknown;
+  preventMessageCompaction?: boolean;
+  messagesLoaded?: boolean;
+  messagesFullyLoaded?: boolean;
+  messageOffset?: number;
+  messageTotal?: number;
+  detailsLoaded?: boolean;
+  [key: string]: unknown;
+}
+
+interface LegacyCharacterLike {
+  chaId?: string;
+  chats?: LegacyChatLike[];
+  chatPage?: number;
+  coldstorage?: string;
+  coldStoragedChats?: unknown;
+  additionalAssetFolders?: unknown;
+  additionalAssetFolderAssignments?: unknown;
+  [key: string]: unknown;
+}
+
+interface LegacyDatabaseLike {
+  characters?: LegacyCharacterLike[];
+  moduleFolders?: unknown;
+  [key: string]: unknown;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
 function randomUUID(): string {
   if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
   throw new Error("A backup compatibility idFactory is required");
 }
 
-function defaultClone(value) {
+function defaultClone<T>(value: T): T {
   return structuredClone(value);
 }
 
@@ -26,12 +99,19 @@ function resolveOptions(options: CompatibilityOptions = {}) {
   };
 }
 
-function coldStorageValue(values, key) {
+function coldStorageValue(
+  values: ColdStorageValueMap | undefined,
+  key: string | undefined,
+): unknown {
   if (!key || !values) return undefined;
   return values.get(key);
 }
 
-function materializeColdChat(source, values, options = {}) {
+function materializeColdChat(
+  source: LegacyChatLike,
+  values: ColdStorageValueMap | undefined,
+  options: CompatibilityOptions = {},
+): LegacyChatLike {
   const { cloneValue, coldStorageHeader } = resolveOptions(options);
   const chat = cloneValue(source);
   const pointer = chat.message?.[0]?.data;
@@ -41,33 +121,33 @@ function materializeColdChat(source, values, options = {}) {
 
   const key = pointer.slice(coldStorageHeader.length);
   const stored = coldStorageValue(values, key);
-  if (Array.isArray(stored)) chat.message = cloneValue(stored);
-  else if (
-    stored &&
-    typeof stored === "object" &&
-    Array.isArray(stored.message)
-  ) {
-    chat.message = cloneValue(stored.message);
+  if (Array.isArray(stored)) {
+    chat.message = cloneValue(stored as LegacyMessageLike[]);
+  } else if (isRecord(stored) && Array.isArray(stored.message)) {
+    chat.message = cloneValue(stored.message as LegacyMessageLike[]);
     chat.hypaV2Data = cloneValue(stored.hypaV2Data);
     chat.hypaV3Data = cloneValue(stored.hypaV3Data);
     chat.scriptstate = cloneValue(stored.scriptstate);
-    chat.localLore = cloneValue(stored.localLore ?? chat.localLore ?? []);
+    chat.localLore = cloneValue(
+      (Array.isArray(stored.localLore) ? stored.localLore : chat.localLore) ??
+        [],
+    );
   }
   return chat;
 }
 
 function materializeColdCharacterForCompatibility(
-  source,
-  values,
-  options = {},
-) {
+  source: LegacyCharacterLike,
+  values?: ColdStorageValueMap,
+  options: CompatibilityOptions = {},
+): LegacyCharacterLike {
   const { cloneValue, coldStorageHeader } = resolveOptions(options);
-  let base = source;
+  let base: LegacyCharacterLike = source;
   let wholeCharacterRestored = !source?.coldstorage;
   const stored = coldStorageValue(values, source?.coldstorage);
-  if (stored && typeof stored === "object" && stored.character) {
-    const restored = stored.character;
-    if (restored && (!source.chaId || restored.chaId === source.chaId)) {
+  if (isRecord(stored) && isRecord(stored.character)) {
+    const restored = stored.character as LegacyCharacterLike;
+    if (!source.chaId || restored.chaId === source.chaId) {
       base = restored;
       wholeCharacterRestored = true;
     }
@@ -77,9 +157,10 @@ function materializeColdCharacterForCompatibility(
   character.chats = (base.chats || []).map((chat) =>
     materializeColdChat(chat, values, options),
   );
-  const unresolved = character.chats.some((chat) =>
-    chat.message?.[0]?.data?.startsWith?.(coldStorageHeader),
-  );
+  const unresolved = character.chats.some((chat) => {
+    const firstData = chat.message?.[0]?.data;
+    return typeof firstData === "string" && firstData.startsWith(coldStorageHeader);
+  });
   if (wholeCharacterRestored && !unresolved) {
     delete character.coldstorage;
     delete character.coldStoragedChats;
@@ -92,9 +173,13 @@ function materializeColdCharacterForCompatibility(
   return character;
 }
 
-function cloneMessagesWithFreshIds(messages, idFactory, cloneValue) {
+function cloneMessagesWithFreshIds(
+  messages: LegacyMessageLike[] | undefined,
+  idFactory: IdFactory,
+  cloneValue: CloneValue,
+) {
   const cloned = cloneValue(messages || []);
-  const idMap = new Map();
+  const idMap = new Map<string, string>();
   for (const message of cloned) {
     const oldId = message.chatId;
     const newId = idFactory();
@@ -104,7 +189,11 @@ function cloneMessagesWithFreshIds(messages, idFactory, cloneValue) {
   return { messages: cloned, idMap };
 }
 
-function getBranchMessages(chat, branch, cloneValue) {
+function getBranchMessages(
+  chat: LegacyChatLike,
+  branch: LegacyBranchLike,
+  cloneValue: CloneValue,
+): LegacyMessageLike[] {
   const state = chat.branchState;
   if (!state || branch.id === state.activeBranchId) {
     return cloneValue(chat.message || []);
@@ -114,16 +203,17 @@ function getBranchMessages(chat, branch, cloneValue) {
   return [...cloneValue(prefix), ...cloneValue(branch.messages || [])];
 }
 
-function remapBookmarks(chat, idMap) {
+function remapBookmarks(chat: LegacyChatLike, idMap: Map<string, string>) {
   if (!Array.isArray(chat.bookmarks)) return;
   const names =
     chat.bookmarkNames && typeof chat.bookmarkNames === "object"
       ? chat.bookmarkNames
       : {};
 
-  const next = [];
+  const next: LegacyBookmarkLike[] = [];
   for (const bookmark of chat.bookmarks) {
     const oldId = typeof bookmark === "string" ? bookmark : bookmark?.messageId;
+    if (!oldId) continue;
     const messageId = idMap.get(oldId);
     if (!messageId) continue;
 
@@ -135,7 +225,11 @@ function remapBookmarks(chat, idMap) {
   delete chat.bookmarkNames;
 }
 
-function applyBranchScriptState(chat, branch, cloneValue) {
+function applyBranchScriptState(
+  chat: LegacyChatLike,
+  branch: LegacyBranchLike | undefined,
+  cloneValue: CloneValue,
+) {
   if (!branch || typeof branch !== "object") return;
   if (chat.branchState?.activeBranchId === branch.id) return;
   if (Object.prototype.hasOwnProperty.call(branch, "scriptstate")) {
@@ -160,13 +254,13 @@ function applyBranchScriptState(chat, branch, cloneValue) {
 }
 
 function makeStandaloneChat(
-  source,
-  messages,
-  name,
-  idFactory,
-  cloneValue,
-  branch,
-) {
+  source: LegacyChatLike,
+  messages: LegacyMessageLike[],
+  name: string,
+  idFactory: IdFactory,
+  cloneValue: CloneValue,
+  branch: LegacyBranchLike | undefined,
+): LegacyChatLike {
   const chat = cloneValue(source);
   const cloned = cloneMessagesWithFreshIds(messages, idFactory, cloneValue);
   chat.id = idFactory();
@@ -188,9 +282,9 @@ function makeStandaloneChat(
 }
 
 function expandChatBranchesForCompatibility(
-  source,
-  idFactory = randomUUID,
-  options = {},
+  source: LegacyChatLike,
+  idFactory: IdFactory = randomUUID,
+  options: CompatibilityOptions = {},
 ) {
   const { cloneValue } = resolveOptions(options);
   const state = source?.branchState;
@@ -234,11 +328,11 @@ function expandChatBranchesForCompatibility(
 }
 
 function expandCharacterBranchesForCompatibility(
-  source,
-  idFactory = randomUUID,
-  coldStorageValues,
-  options = {},
-) {
+  source: LegacyCharacterLike,
+  idFactory: IdFactory = randomUUID,
+  coldStorageValues?: ColdStorageValueMap,
+  options: CompatibilityOptions = {},
+): LegacyCharacterLike {
   const { cloneValue } = resolveOptions(options);
   const materialized = materializeColdCharacterForCompatibility(
     source,
@@ -246,7 +340,7 @@ function expandCharacterBranchesForCompatibility(
     options,
   );
   const character = cloneValue(materialized);
-  const nextChats = [];
+  const nextChats: LegacyChatLike[] = [];
   let nextChatPage = 0;
   const sourceChats = Array.isArray(materialized.chats)
     ? materialized.chats
@@ -272,11 +366,11 @@ function expandCharacterBranchesForCompatibility(
 }
 
 function expandCharactersForCompatibility(
-  characters,
-  idFactory = randomUUID,
-  coldStorageValues,
-  options = {},
-) {
+  characters: LegacyCharacterLike[],
+  idFactory: IdFactory = randomUUID,
+  coldStorageValues?: ColdStorageValueMap,
+  options: CompatibilityOptions = {},
+): LegacyCharacterLike[] {
   return characters.map((character) =>
     expandCharacterBranchesForCompatibility(
       character,
@@ -287,16 +381,17 @@ function expandCharactersForCompatibility(
   );
 }
 
-function makeLegacyCompatibleDatabase(
-  database: any,
+function makeLegacyCompatibleDatabase<T>(
+  database: T,
   coldStorageValues: ColdStorageValueMap = new Map(),
   options: CompatibilityOptions = {},
-) {
-  if (!database || typeof database !== "object") return database;
-  const portable = { ...database };
-  if (Array.isArray(database.characters)) {
+): T {
+  if (!isRecord(database)) return database;
+  const db = database as LegacyDatabaseLike;
+  const portable: LegacyDatabaseLike = { ...db };
+  if (Array.isArray(db.characters)) {
     portable.characters = expandCharactersForCompatibility(
-      database.characters,
+      db.characters,
       options.idFactory || randomUUID,
       coldStorageValues,
       options,
@@ -309,8 +404,17 @@ function makeLegacyCompatibleDatabase(
   }
 
   delete portable.moduleFolders;
-  return portable;
+  return portable as T;
 }
+
+export type {
+  LegacyCharacterLike,
+  LegacyChatLike,
+  LegacyMessageLike,
+  CompatibilityOptions,
+  ColdStorageValueMap,
+  ExpandedChatBackup,
+};
 
 export {
   COLD_STORAGE_HEADER,

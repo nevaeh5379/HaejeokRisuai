@@ -1,13 +1,10 @@
 import { toLegacyLorebook } from "../../legacyObjects";
 import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
-import { selectedCharID } from "src/ts/stores.svelte";
-import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
 import {
-  persistNewChatMessages,
-  saveChatMessage,
-} from "src/ts/storage/sql/messagePersistence";
+  activeCharacterState,
+  saveActiveMessage,
+} from "src/ts/storage/sql/activeCharacter.svelte";
 import { v4 } from "uuid";
-import { get } from "svelte/store";
 import {
   risuChatParser,
   type CbsConditions,
@@ -16,6 +13,7 @@ import { isChatGenerationActive } from "src/ts/process/chat/runtimeState";
 import { processScriptFull } from "src/ts/process/scripts";
 import { getModelInfo } from "src/ts/model/modellist";
 import { getModuleLorebooks } from "src/ts/process/modules";
+import type { Message } from "@risuai/protocol/domain/database.ts";
 
 export const pluginChat = {
   parseRisuChat: async (
@@ -30,21 +28,21 @@ export const pluginChat = {
       cbsConditions?: CbsConditions;
     },
   ) => {
-    const char = charactersState.list[get(selectedCharID)];
+    const char = activeCharacterState.character;
     if (!char) throw new Error("No character selected");
 
-    const chat = char.chats?.[char.chatPage];
+    const chat = activeCharacterState.activeChat;
     if (!chat) throw new Error("No active chat found");
 
     const chatTarget = {
       characterId: char.chaId,
-      chatId: chat.id!,
+      chatId: chat.id,
     };
     const chatID = options?.messageIndex ?? -1;
     if (
       !Number.isInteger(chatID) ||
       chatID < -1 ||
-      chatID >= chat.message.length
+      chatID >= activeCharacterState.messages.length
     ) {
       throw new Error(`Invalid messageIndex: ${chatID}`);
     }
@@ -79,13 +77,11 @@ export const pluginChat = {
     ).data;
   },
   getCurrentLorebookEntries: () => {
-    const charId = get(selectedCharID);
-    const char = charactersState.list[charId];
+    const char = activeCharacterState.character;
     if (!char) return [];
 
-    const page = char.chatPage;
     const characterLore = char.globalLore ?? [];
-    const chatLore = char.chats?.[page]?.localLore ?? [];
+    const chatLore = activeCharacterState.activeChat?.localLore ?? [];
     const moduleLore = getModuleLorebooks();
     return $state
       .snapshot(characterLore.concat(chatLore).concat(moduleLore))
@@ -104,33 +100,28 @@ export const pluginChat = {
       );
     }
 
-    const charId = get(selectedCharID);
-    const char = charactersState.list[charId];
+    const char = activeCharacterState.character;
     if (!char) throw new Error("No character selected");
 
-    const chat = char.chats[char.chatPage];
+    const chat = activeCharacterState.activeChat;
     if (!chat) throw new Error("No active chat found");
 
-    const chatWasNew = !chat.id;
-    chat.id ??= v4();
     if (isChatGenerationActive(chat.id)) {
       throw new Error("This chat already has a generation in progress");
     }
 
-    let appendedUserMessage: (typeof chat.message)[number] | undefined;
     if (message) {
-      appendedUserMessage = {
+      const appendedUserMessage: Message = {
         role: "user",
         data: message,
+        chatId: v4(),
         time: Date.now(),
       };
-      chat.message.push(appendedUserMessage);
-    }
-
-    if (chatWasNew) {
-      await persistNewChatMessages(char.chaId, chat.id, chat.message);
-    } else if (appendedUserMessage) {
-      await saveChatMessage(chat.id, appendedUserMessage);
+      const position =
+        activeCharacterState.messageOffset + activeCharacterState.messages.length;
+      activeCharacterState.messages.push(appendedUserMessage);
+      activeCharacterState.messageTotal += 1;
+      await saveActiveMessage(appendedUserMessage, position);
     }
 
     const { sendChat: processSendChat } =

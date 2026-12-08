@@ -305,7 +305,7 @@ function buildResponsesHeaders(
     activePreset.providerModelOverrides,
     arg.mode,
   );
-  const headers = {
+  const headers: Record<string, string> = {
     Authorization:
       "Bearer " +
       (arg.key ??
@@ -1042,10 +1042,12 @@ function wrapResponsesToolStream(
           });
           ok =
             resRec.status === 200 &&
-            resRec.headers.get("Content-Type")?.includes("text/event-stream");
+            Boolean(
+              resRec.headers.get("Content-Type")?.includes("text/event-stream"),
+            );
         } while (!ok && attempt <= db.requestRetrys);
 
-        if (!ok) {
+        if (!ok || !resRec.body) {
           alertError(`Failed to fetch model response after tool execution`);
           controller.close();
           return;
@@ -1143,6 +1145,13 @@ export async function requestOpenAIResponseAPI(
       url: requestURL,
       status: response.status,
     });
+
+    if (!response.body) {
+      return {
+        type: "fail",
+        result: "Empty response body",
+      };
+    }
 
     const transtream = getResponsesTranStream(arg);
     response.body.pipeTo(transtream.writable);

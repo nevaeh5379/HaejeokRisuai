@@ -30,7 +30,7 @@ import { defaultHotkeys } from "./defaulthotkeys";
 import type { Hotkey } from "@risuai/protocol/domain/hotkeys.ts";
 import { RISU_SIDEBAR_DRAG_TYPE } from "./dragTypes";
 import { presetMeta } from "./storage/sql/presetStorage.svelte";
-import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+import { characterListState } from "src/ts/storage/sql/activeCharacter.svelte";
 
 export function initHotkey() {
   document.addEventListener("keydown", async (ev) => {
@@ -111,7 +111,7 @@ export function initHotkey() {
           break;
         }
         case "prevChar": {
-          const sorted = charactersState.list
+          const sorted = characterListState.items
             .map((v, i) => {
               return { name: v.name, i };
             })
@@ -129,7 +129,7 @@ export function initHotkey() {
           break;
         }
         case "nextChar": {
-          const sorted = charactersState.list
+          const sorted = characterListState.items
             .map((v, i) => {
               return { name: v.name, i };
             })

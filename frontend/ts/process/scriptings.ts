@@ -19,16 +19,32 @@ import {
   risuChatParser,
 } from "../parser/parser.svelte";
 import { LuaEngine, LuaFactory } from "wasmoon";
+import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
+import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
 import type {
-  ChatState as Chat,
   groupChat,
+  Message,
   triggerscript,
 } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 
 import { get } from "svelte/store";
 import { ReloadChatPointer, ReloadGUIPointer } from "../stores.svelte";
-import { charactersState, getCharacterById, getCurrentCharacter, getCurrentChat, scheduleCharacterSave, scheduleChatSave } from "src/ts/storage/sql/characterStorage.svelte";
+import {
+  activeCharacterState,
+  updateActiveCharacter,
+  updateActiveChat,
+} from "src/ts/storage/sql/activeCharacter.svelte";
+
+type Chat = ChatFields & { message: Message[] };
+
+function getActiveChatView(): Chat | undefined {
+  if (!activeCharacterState.activeChat) return undefined;
+  return {
+    ...activeCharacterState.activeChat,
+    message: activeCharacterState.messages,
+  };
+}
 import {
   alertSelect,
   alertError,
@@ -70,7 +86,7 @@ interface BasicScriptingEngineState {
   mutex: Mutex;
   activeRuns: number;
   executionToken?: symbol;
-  char?: character | groupChat | simpleCharacterArgument;
+  char?: CharacterFields | character | groupChat | simpleCharacterArgument;
   chat?: Chat;
   chatTarget?: ChatExecutionTarget;
   authorNote?: AuthorNote | null;
@@ -107,7 +123,7 @@ let luaFactoryPromise: Promise<void> | null = null;
 export async function runScripted(
   code: string,
   arg: {
-    char?: character | groupChat | simpleCharacterArgument;
+    char?: CharacterFields | character | groupChat | simpleCharacterArgument;
     chat?: Chat;
     chatTarget?: ChatExecutionTarget;
     triggerId?: string;
@@ -127,7 +143,7 @@ export async function runScripted(
   },
 ) {
   const type: "lua" | "py" = arg.type ?? "lua";
-  const char = arg.char ?? getCurrentCharacter();
+  const char = arg.char ?? activeCharacterState.character ?? undefined;
   const data = arg.data ?? "";
   const baseSetVar =
     arg.setVar ??
@@ -147,7 +163,7 @@ export async function runScripted(
   const meta = arg.meta ?? {};
   const mode = arg.mode ?? "manual";
 
-  let chat = arg.chat ?? getCurrentChat();
+  let chat = arg.chat ?? getActiveChatView();
   const lowLevelAccess = arg.lowLevelAccess ?? false;
 
   if (type === "lua") await ensureLuaFactory();
@@ -204,30 +220,37 @@ export async function runScripted(
     ScriptingEngineState.sandboxGroupId = arg.sandboxGroupId;
     ScriptingEngineState.sandboxInstanceId = arg.sandboxInstanceId;
     ScriptingEngineState.sandboxModuleIds = arg.sandboxModuleIds;
-    const getScriptingCharacter = () => {
+    const getScriptingCharacter = ():
+      | CharacterFields
+      | character
+      | groupChat
+      | undefined => {
       const scriptingChar = ScriptingEngineState.char;
       if (scriptingChar && scriptingChar.type !== "simple") {
         return scriptingChar;
       }
-      const target = ScriptingEngineState.chatTarget;
-      if (target) return getCharacterById(target.characterId);
-      return getCurrentCharacter();
+      return activeCharacterState.character ?? undefined;
     };
     const getStoredScriptingCharacter = () => {
       const scriptingChar = getScriptingCharacter();
-      if (!scriptingChar?.chaId) return scriptingChar;
-      return (
-        charactersState.list.find(
-          (candidate) => candidate?.chaId === scriptingChar.chaId,
-        ) ?? scriptingChar
-      );
+      if (
+        scriptingChar?.chaId &&
+        activeCharacterState.character?.chaId === scriptingChar.chaId
+      ) {
+        return activeCharacterState.character;
+      }
+      return scriptingChar;
     };
     const markStoredScriptingCharacterDirty = () => {
       const scriptingChar = getStoredScriptingCharacter();
-      if (scriptingChar?.chaId) {
-        scheduleCharacterSave(scriptingChar.chaId);
+      if (scriptingChar && scriptingChar.type !== "group") {
+        void updateActiveCharacter({
+          globalLore: scriptingChar.globalLore,
+          backgroundHTML: scriptingChar.backgroundHTML,
+          desc: scriptingChar.desc,
+          firstMessage: scriptingChar.firstMessage,
+        });
       }
-
       return scriptingChar;
     };
     const getScriptingRequestCharacter = () => {
@@ -235,7 +258,7 @@ export async function runScripted(
       return scriptingChar?.type === "character" ? scriptingChar : undefined;
     };
     if (code !== ScriptingEngineState.code) {
-      let declareAPI: (name: string, func: Function) => void;
+      let declareAPI: (name: string, func: Function) => void = () => {};
 
       if (ScriptingEngineState.type === "lua") {
         console.log("Creating new Lua engine for mode:", mode);
@@ -259,14 +282,14 @@ export async function runScripted(
         };
       }
       declareAPI("getChatVar", (id: string, key: string) => {
-        return ScriptingEngineState.getVar(key);
+        return ScriptingEngineState.getVar?.(key) ?? "";
       });
       declareAPI("setChatVar", (id: string, key: string, value: string) => {
         if (!ScriptingSafeIds.has(id) && !ScriptingEditDisplayIds.has(id)) {
           return;
         }
 
-        ScriptingEngineState.setVar(key, value);
+        ScriptingEngineState.setVar?.(key, value);
       });
       declareAPI(
         "setChatVarChanged",
@@ -275,7 +298,7 @@ export async function runScripted(
             return;
           }
 
-          if (ScriptingEngineState.setVar(key, value) === true) return true;
+          if (ScriptingEngineState.setVar?.(key, value) === true) return true;
         },
       );
       declareAPI("getGlobalVar", (id: string, key: string) => {
@@ -313,7 +336,7 @@ export async function runScripted(
       });
 
       declareAPI("getChatMain", (id: string, index: number) => {
-        const chat = ScriptingEngineState.chat.message.at(index);
+        const chat = ScriptingEngineState.chat?.message.at(index);
         if (!chat) return JSON.stringify(null);
 
         const data = {
@@ -325,17 +348,17 @@ export async function runScripted(
       });
 
       declareAPI("getChatData", (id: string, index: number) => {
-        const chat = ScriptingEngineState.chat.message.at(index);
+        const chat = ScriptingEngineState.chat?.message.at(index);
         return chat?.data ?? "";
       });
 
       declareAPI("getChatRole", (id: string, index: number) => {
-        const chat = ScriptingEngineState.chat.message.at(index);
+        const chat = ScriptingEngineState.chat?.message.at(index);
         return chat?.role ?? "";
       });
 
       declareAPI("getRecentChatsMain", (id: string, count: number) => {
-        const chats = ScriptingEngineState.chat.message;
+        const chats = ScriptingEngineState.chat?.message ?? [];
         const safeCount = Math.max(0, Math.floor(count || 0));
         const start = Math.max(0, chats.length - safeCount);
         return JSON.stringify(
@@ -350,7 +373,7 @@ export async function runScripted(
       declareAPI("setChat", (id: string, index: number, value: string) => {
         if (!ScriptingSafeIds.has(id)) return;
 
-        const message = ScriptingEngineState.chat.message?.at(index);
+        const message = ScriptingEngineState.chat?.message?.at(index);
         if (message) {
           const newValue = value ?? "";
           if (message.data !== newValue) {
@@ -362,28 +385,28 @@ export async function runScripted(
       declareAPI("setChatRole", (id: string, index: number, value: string) => {
         if (!ScriptingSafeIds.has(id)) return;
 
-        const message = ScriptingEngineState.chat.message?.at(index);
+        const message = ScriptingEngineState.chat?.message?.at(index);
         if (message) {
           message.role = value === "user" ? "user" : "char";
           ScriptingEngineState.messagesMutated = true;
         }
       });
       declareAPI("cutChat", (id: string, start: number, end: number) => {
-        if (!ScriptingSafeIds.has(id)) return;
+        if (!ScriptingSafeIds.has(id) || !ScriptingEngineState.chat) return;
 
         ScriptingEngineState.chat.message =
           ScriptingEngineState.chat.message.slice(start, end);
         ScriptingEngineState.messagesMutated = true;
       });
       declareAPI("removeChat", (id: string, index: number) => {
-        if (!ScriptingSafeIds.has(id)) return;
+        if (!ScriptingSafeIds.has(id) || !ScriptingEngineState.chat) return;
 
         if (ScriptingEngineState.chat.message.splice(index, 1).length > 0) {
           ScriptingEngineState.messagesMutated = true;
         }
       });
       declareAPI("addChat", (id: string, role: string, value: string) => {
-        if (!ScriptingSafeIds.has(id)) return;
+        if (!ScriptingSafeIds.has(id) || !ScriptingEngineState.chat) return;
 
         const roleData: "user" | "char" = role === "user" ? "user" : "char";
         ScriptingEngineState.chat.message.push({
@@ -395,7 +418,7 @@ export async function runScripted(
       declareAPI(
         "insertChat",
         (id: string, index: number, role: string, value: string) => {
-          if (!ScriptingSafeIds.has(id)) return;
+          if (!ScriptingSafeIds.has(id) || !ScriptingEngineState.chat) return;
 
           const roleData: "user" | "char" = role === "user" ? "user" : "char";
           ScriptingEngineState.chat.message.splice(index, 0, {
@@ -413,12 +436,12 @@ export async function runScripted(
       });
 
       declareAPI("getChatLength", (id: string) => {
-        return ScriptingEngineState.chat.message.length;
+        return ScriptingEngineState.chat?.message.length ?? 0;
       });
 
       declareAPI("getFullChatMain", (id: string) => {
         const data = JSON.stringify(
-          ScriptingEngineState.chat.message.map((v) => {
+          (ScriptingEngineState.chat?.message ?? []).map((v) => {
             return {
               role: v.role,
               data: v.data,
@@ -439,7 +462,7 @@ export async function runScripted(
         });
       });
 
-      declareAPI("cbs", (value) => {
+      declareAPI("cbs", (value: string) => {
         return risuChatParser(value, {
           chara: getScriptingCharacter(),
           chatTarget: ScriptingEngineState.chatTarget,
@@ -448,9 +471,10 @@ export async function runScripted(
       });
 
       declareAPI("setFullChatMain", (id: string, value: string) => {
-        if (!ScriptingSafeIds.has(id)) return;
+        if (!ScriptingSafeIds.has(id) || !ScriptingEngineState.chat) return;
 
-        const realValue = JSON.parse(value);
+        const realValue: Array<{ role: "user" | "char"; data: string }> =
+          JSON.parse(value);
         const previousMessages = ScriptingEngineState.chat.message ?? [];
 
         ScriptingEngineState.chat.message = realValue.map((v, index) => {
@@ -744,12 +768,14 @@ export async function runScripted(
               const multimodals: MultiModal[] = [];
               for (const inlay of inlays) {
                 const inlayData = await getInlayAsset(inlay);
-                multimodals.push({
-                  type: inlayData?.type,
-                  base64: inlayData?.data,
-                  width: inlayData?.width,
-                  height: inlayData?.height,
-                });
+                if (inlayData) {
+                  multimodals.push({
+                    type: inlayData.type,
+                    base64: inlayData.data,
+                    width: inlayData.width,
+                    height: inlayData.height,
+                  });
+                }
               }
 
               msg.multimodals =
@@ -878,9 +904,7 @@ export async function runScripted(
         }
 
         scriptingChar.desc = desc;
-        if (scriptingChar.chaId) {
-          scheduleCharacterSave(scriptingChar.chaId);
-        }
+        void updateActiveCharacter({ desc });
       });
 
       declareAPI("getCharacterFirstMessage", (id: string) => {
@@ -893,9 +917,7 @@ export async function runScripted(
         const scriptingChar = getStoredScriptingCharacter();
         if (!scriptingChar) return false;
         scriptingChar.firstMessage = data;
-        if (scriptingChar.chaId) {
-          scheduleCharacterSave(scriptingChar.chaId);
-        }
+        void updateActiveCharacter({ firstMessage: data });
         return true;
       });
 
@@ -932,17 +954,7 @@ export async function runScripted(
           const source = NoteSource.get(chat);
           if (source.mode === "local") {
             chat.note = content;
-            const stored = ScriptingEngineState.chatTarget
-              ? getCharacterById(
-                  ScriptingEngineState.chatTarget.characterId,
-                )?.chats?.find(
-                  (c) => c.id === ScriptingEngineState.chatTarget!.chatId,
-                )
-              : null;
-            if (stored) {
-              stored.note = content;
-              if (stored.id) scheduleChatSave(stored.id);
-            }
+            void updateActiveChat({ note: content });
             return true;
           }
           if (ScriptingEditDisplayIds.has(id)) return false;
@@ -986,9 +998,7 @@ export async function runScripted(
         const scriptingChar = getStoredScriptingCharacter();
         if (!scriptingChar) return false;
         scriptingChar.backgroundHTML = data;
-        if (scriptingChar.chaId) {
-          scheduleCharacterSave(scriptingChar.chaId);
-        }
+        void updateActiveCharacter({ backgroundHTML: data });
         return true;
       });
 
@@ -1090,7 +1100,7 @@ export async function runScripted(
             useRegex: regex,
           });
           currentChat.localLore = newLocalLoreBooks;
-          if (currentChat.id) scheduleChatSave(currentChat.id);
+          void updateActiveChat({ localLore: newLocalLoreBooks });
         },
       );
 
@@ -1187,12 +1197,14 @@ export async function runScripted(
               const multimodals: MultiModal[] = [];
               for (const inlay of inlays) {
                 const inlayData = await getInlayAsset(inlay);
-                multimodals.push({
-                  type: inlayData?.type,
-                  base64: inlayData?.data,
-                  width: inlayData?.width,
-                  height: inlayData?.height,
-                });
+                if (inlayData) {
+                  multimodals.push({
+                    type: inlayData.type,
+                    base64: inlayData.data,
+                    width: inlayData.width,
+                    height: inlayData.height,
+                  });
+                }
               }
 
               msg.multimodals =
@@ -1365,7 +1377,7 @@ export async function runScripted(
       if (lowLevelAccess) ScriptingLowLevelIds.add(accessKey);
     }
     let res: any;
-    if (ScriptingEngineState.type === "lua") {
+    if (ScriptingEngineState.type === "lua" && ScriptingEngineState.engine) {
       const luaEngine = ScriptingEngineState.engine;
       try {
         switch (mode) {
@@ -1610,8 +1622,10 @@ function acquireScriptingEngineState(
       ? `${mode}:module:${sourceModuleId ?? "unknown"}:${sandboxOwnerModuleId}`
       : mode;
   const key = `${type}:${sandboxKey}`;
-  let engineState = ScriptingEngines.get(key);
-  if (engineState) {
+  const existingState = ScriptingEngines.get(key);
+  let engineState: ScriptingEngineState;
+  if (existingState) {
+    engineState = existingState;
     ScriptingEngines.delete(key);
     ScriptingEngines.set(key, engineState);
   } else {
@@ -1804,7 +1818,7 @@ ${code}
 }
 
 export async function runLuaEditTrigger<T extends string | OpenAIChat[]>(
-  char: character | groupChat | simpleCharacterArgument,
+  char: CharacterFields | character | groupChat | simpleCharacterArgument,
   mode: string,
   content: T,
   meta?: object,
@@ -1826,12 +1840,14 @@ export async function runLuaEditTrigger<T extends string | OpenAIChat[]>(
 
   try {
     let data = content;
-    const targetCharacter = chatTarget
-      ? getCharacterById(chatTarget.characterId)
-      : undefined;
-    const targetChat = chatTarget
-      ? targetCharacter?.chats?.find((c) => c.id === chatTarget.chatId)
-      : undefined;
+    const targetCharacter =
+      !chatTarget || activeCharacterState.character?.chaId === chatTarget.characterId
+        ? (activeCharacterState.character ?? undefined)
+        : undefined;
+    const targetChat =
+      !chatTarget || activeCharacterState.activeChat?.id === chatTarget.chatId
+        ? getActiveChatView()
+        : undefined;
     const moduleCharacter =
       char.type === "simple" ? targetCharacter : char;
     const moduleTriggers = getModuleTriggers(
@@ -1840,7 +1856,7 @@ export async function runLuaEditTrigger<T extends string | OpenAIChat[]>(
       targetChat,
     );
 
-    const triggers =
+    const triggers: triggerscript[] =
       char.type === "group"
         ? moduleTriggers
         : (char.triggerscript || [])
@@ -1855,7 +1871,7 @@ export async function runLuaEditTrigger<T extends string | OpenAIChat[]>(
 
               return v;
             })
-            .filter((v) => v && typeof v === "object")
+            .filter((v): v is triggerscript => Boolean(v && typeof v === "object"))
             .concat(moduleTriggers);
 
     for (const trigger of triggers) {
@@ -1892,21 +1908,23 @@ export async function runLuaEditTrigger<T extends string | OpenAIChat[]>(
 
 export async function runLuaInteractionTrigger(
   type: "button" | "form",
-  char: character | groupChat | simpleCharacterArgument,
+  char: CharacterFields | character | groupChat | simpleCharacterArgument,
   triggerKey: string,
   meta?: object,
   chatTarget?: ChatExecutionTarget,
-): Promise<any> {
+): Promise<unknown> {
   const mode = type === "button" ? "onButtonClick" : "onFormSubmit";
 
   let runResult;
   try {
-    const targetCharacter = chatTarget
-      ? getCharacterById(chatTarget.characterId)
-      : undefined;
-    const targetChat = chatTarget
-      ? targetCharacter?.chats?.find((c) => c.id === chatTarget.chatId)
-      : undefined;
+    const targetCharacter =
+      !chatTarget || activeCharacterState.character?.chaId === chatTarget.characterId
+        ? (activeCharacterState.character ?? undefined)
+        : undefined;
+    const targetChat =
+      !chatTarget || activeCharacterState.activeChat?.id === chatTarget.chatId
+        ? getActiveChatView()
+        : undefined;
     const moduleCharacter =
       char.type === "simple" ? targetCharacter : char;
     const moduleTriggers = getModuleTriggers(
@@ -1981,17 +1999,17 @@ class PyodideContext {
         const { function: func, args, callId } = event.data;
         if (this.apis[func]) {
           this.apis[func](...args)
-            .then((result) => {
+            .then((result: unknown) => {
               this.worker.postMessage({
                 type: "functionResult",
                 callId: callId,
                 result: result,
               });
             })
-            .catch((error) => {
+            .catch((error: unknown) => {
               this.worker.postMessage({
                 type: "error",
-                error: error.message,
+                error: error instanceof Error ? error.message : String(error),
                 id: callId,
               });
             });

@@ -237,15 +237,16 @@ export class RisuSaveDecoder {
         block.content = "";
         switch (block.type) {
           case RisuSaveType.ROOT: {
-            const rootData = parsed;
+            const rootData = parsed as Record<string, unknown>;
+            const dbRecord = db as unknown as Record<string, unknown>;
             releaseBlock(key);
             for (const rootKey in rootData) {
-              if (!db[rootKey] && !rootKey.startsWith("__")) {
-                db[rootKey] = rootData[rootKey];
+              if (!dbRecord[rootKey] && !rootKey.startsWith("__")) {
+                dbRecord[rootKey] = rootData[rootKey];
               }
 
               if (rootKey === "__directory") {
-                directory = rootData[rootKey];
+                directory = rootData[rootKey] as string[];
                 for (const dirKey of directory) {
                   blocks.push({
                     name: dirKey,
@@ -316,8 +317,14 @@ export class RisuSaveDecoder {
           }
           case RisuSaveType.KV: {
             if (block.name.startsWith("kv:")) {
-              db.upstreamSaveKV ??= Object.create(null);
-              db.upstreamSaveKV[block.name.slice(3)] = parsed;
+              const kvDb = db as Database & {
+                upstreamSaveKV?: Record<string, unknown>;
+              };
+              kvDb.upstreamSaveKV ??= Object.create(null) as Record<
+                string,
+                unknown
+              >;
+              kvDb.upstreamSaveKV[block.name.slice(3)] = parsed;
             }
             releaseBlock(key);
             break;
@@ -368,10 +375,11 @@ export class RisuSaveDecoder {
           }
           case RisuSaveType.ROOT_COMPONENT: {
             const componentData: {
-              data: any;
+              data: unknown;
               key: string;
             } = parsed;
-            db[componentData.key] = componentData.data;
+            (db as unknown as Record<string, unknown>)[componentData.key] =
+              componentData.data;
             releaseBlock(key);
             break;
           }
@@ -396,7 +404,9 @@ export class RisuSaveDecoder {
     }
     //to fix botpreset bugs
     if (!Array.isArray(db.botPresets) || db.botPresets.length === 0) {
-      db.botPresets = [presetTemplate];
+      db.botPresets = [
+        presetTemplate as unknown as Database["botPresets"][number],
+      ];
       db.botPresetsId = 0;
     }
     blocks.length = 0;

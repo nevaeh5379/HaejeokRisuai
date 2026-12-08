@@ -169,7 +169,10 @@ export async function importPreset(
     pr.NAISettings.mirostat_lr = pre.parameters.mirostat_lr;
     pr.NAISettings.mirostat_tau = pre.parameters.mirostat_tau;
     pr.name = pre.name ?? "Imported";
-    await savePresetToStorage(pr, presetMeta.summaries.length);
+    await savePresetToStorage(
+      pr as unknown as import("@risuai/protocol/domain/database.ts").botPreset,
+      presetMeta.summaries.length,
+    );
     return;
   }
 
@@ -273,7 +276,10 @@ export async function importPreset(
     }
     pr.promptTemplate = normalizePromptTemplate(pr.promptTemplate);
     pr.name = "Imported ST Preset";
-    await savePresetToStorage(pr, presetMeta.summaries.length);
+    await savePresetToStorage(
+      pr as unknown as import("@risuai/protocol/domain/database.ts").botPreset,
+      presetMeta.summaries.length,
+    );
     return;
   }
   pre.name ??= "Imported";

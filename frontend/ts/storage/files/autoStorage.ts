@@ -15,7 +15,7 @@ export class AutoStorage {
   /** @deprecated Haejeok RisuAI does not support Risu Account storage. */
   readonly isAccount = false;
 
-  realStorage:
+  realStorage!:
     | LocalForage
     | NodeStorage
     | OpfsStorage

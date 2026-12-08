@@ -1,10 +1,9 @@
 import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
 import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { parseChatML } from "src/ts/parser/chatML";
-import type {
-  ChatState as Chat,
-  groupChat,
-} from "@risuai/protocol/domain/database.ts";
+import type { groupChat } from "@risuai/protocol/domain/database.ts";
+import type { ChatFields as Chat } from "@risuai/protocol/domain/chat.ts";
+import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 
 import type { OpenAIChat } from "@risuai/chat-core/types.ts";
@@ -154,26 +153,29 @@ function isSubset<T>(subset: Set<T>, superset: Set<T>): boolean {
 
   return true;
 }
-function isOldHypaV2Data(obj: any): obj is OldHypaV2Data {
+function isTextTargetId(
+  value: unknown,
+): value is { text: string; targetId: string } {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "text" in value &&
+    "targetId" in value &&
+    typeof value.text === "string" &&
+    typeof value.targetId === "string"
+  );
+}
+
+function isOldHypaV2Data(obj: unknown): obj is OldHypaV2Data {
   return (
     typeof obj === "object" &&
     obj !== null &&
+    "chunks" in obj &&
+    "mainChunks" in obj &&
     Array.isArray(obj.chunks) &&
     Array.isArray(obj.mainChunks) &&
-    obj.chunks.every(
-      (chunk) =>
-        typeof chunk === "object" &&
-        chunk !== null &&
-        typeof chunk.text === "string" &&
-        typeof chunk.targetId === "string",
-    ) &&
-    obj.mainChunks.every(
-      (mainChunk) =>
-        typeof mainChunk === "object" &&
-        mainChunk !== null &&
-        typeof mainChunk.text === "string" &&
-        typeof mainChunk.targetId === "string",
-    )
+    obj.chunks.every(isTextTargetId) &&
+    obj.mainChunks.every(isTextTargetId)
   );
 }
 // Helper function end
@@ -224,7 +226,8 @@ function convertOldToNewHypaV2Data(
         const upperIndex = Math.max(startIndex, endIndex);
 
         for (let j = lowerIndex; j <= upperIndex; j++) {
-          chatMemos.add(chats[j].memo);
+          const memo = chats[j]?.memo;
+          if (memo !== undefined) chatMemos.add(memo);
         }
       } else
       // Can't identify the chats correctly, so discard this main chunk at all
@@ -238,7 +241,10 @@ function convertOldToNewHypaV2Data(
         if (targetIndex !== -1)
         // Include all memos from 0 up to targetIndex
         {
-          for (let j = 0; j <= targetIndex; j++) chatMemos.add(chats[j].memo);
+          for (let j = 0; j <= targetIndex; j++) {
+            const memo = chats[j]?.memo;
+            if (memo !== undefined) chatMemos.add(memo);
+          }
         } else continue; // Invalid MainChunk.
       }
 
@@ -569,8 +575,12 @@ export async function hypaMemoryV2(
     data.lastMainChunkID++;
     const newMainChunkId = data.lastMainChunkID;
 
-    const chatMemos = new Set(halfData.map((chat) => chat.memo));
-    const lastChatMemo = halfData[halfData.length - 1].memo;
+    const chatMemos = new Set(
+      halfData
+        .map((chat) => chat.memo)
+        .filter((memo): memo is string => memo !== undefined),
+    );
+    const lastChatMemo = halfData[halfData.length - 1]?.memo ?? "";
 
     data.mainChunks.push({
       id: newMainChunkId,
@@ -662,7 +672,9 @@ export async function hypaMemoryV2(
     allocatedTokens - mainPromptTokens - chunkResultTokens > 0 &&
     scoredArray.length > 0
   ) {
-    const [text] = scoredArray.shift();
+    const entry = scoredArray.shift();
+    if (!entry) break;
+    const [text] = entry;
     const content = text.substring(prefixLength);
     const tokenized = await tokenizer.tokenizeChat({
       role: "system",

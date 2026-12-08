@@ -9,8 +9,10 @@ import {
   normalizeChatLoadPages,
 } from "../../../chatLoadPages";
 import { number, object, string } from "valibot";
-import type { StreamingDisplayOptimizationMode } from "@risuai/protocol/domain/database.ts";
-import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
+import type {
+  DatabaseSettings as Database,
+  StreamingDisplayOptimizationMode,
+} from "@risuai/protocol/domain/database.ts";
 import {
   defaultArray,
   defaultBoolean,

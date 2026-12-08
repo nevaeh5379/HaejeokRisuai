@@ -79,14 +79,16 @@ class CacheDB {
 // Mozilla Firefox Translations Models
 class FirefoxBacking extends TranslatorBacking {
   private cache: CacheDB;
-  downloadTimeout: number;
+  downloadTimeout: number = 0;
 
-  constructor(options?) {
+  constructor(options?: Record<string, unknown>) {
     const registryUrl =
       "https://raw.githubusercontent.com/mozilla/firefox-translations-models/refs/heads/main/registry.json";
-    options = options || {};
-    options.registryUrl = options.registryUrl || registryUrl;
-    super(options);
+    const resolvedOptions: Record<string, unknown> = {
+      ...(options ?? {}),
+      registryUrl: options?.registryUrl ?? registryUrl,
+    };
+    super(resolvedOptions);
     this.cache = new CacheDB("firefox-translations-models");
   }
 
@@ -104,7 +106,7 @@ class FirefoxBacking extends TranslatorBacking {
     return registry;
   }
 
-  async fetch(url, checksum, extra) {
+  async fetch(url: string, checksum: string, _extra?: unknown) {
     const cacheBuffer = await this.cache.load(url, checksum);
     if (cacheBuffer) return cacheBuffer;
 
@@ -119,43 +121,50 @@ class FirefoxBacking extends TranslatorBacking {
   }
 }
 
-async function decompressGZip(buffer: ArrayBuffer) {
+async function decompressGZip(buffer: ArrayBuffer): Promise<ArrayBuffer> {
   if (typeof DecompressionStream !== "undefined") {
     const decompressor = new DecompressionStream("gzip");
-    const stream = new Response(buffer).body.pipeThrough(decompressor);
+    const body = new Response(buffer).body;
+    if (!body) return new ArrayBuffer(0);
+    const stream = body.pipeThrough(decompressor);
     return await new Response(stream).arrayBuffer();
   } else
   // GZip decompression fallback
   {
-    return gunzipSync(new Uint8Array(buffer)).buffer;
+    const inflated = gunzipSync(new Uint8Array(buffer));
+    return inflated.buffer.slice(
+      inflated.byteOffset,
+      inflated.byteOffset + inflated.byteLength,
+    );
   }
 }
 
-let translator = null;
-let translateTask = null;
+let translator: LatencyOptimisedTranslator | null = null;
+let translateTask: Promise<{ target: { text: string } }> | null = null;
 
 // Translate
 export async function bergamotTranslate(
   text: string,
   from: string,
   to: string,
-  html: boolean | null,
-) {
+  html?: boolean,
+): Promise<string> {
   translator ??= new LatencyOptimisedTranslator({}, new FirefoxBacking());
-  const result = await (translateTask = translate());
-  return result.target.text;
-
-  // Wait for previous tasks...
-  async function translate() {
+  const activeTranslator = translator;
+  const previousTask = translateTask;
+  const currentTask = (async () => {
     // A failed request must not block later requests in the queue.
-    await translateTask?.catch(() => {});
-    return translator.translate({
+    await previousTask?.catch(() => {});
+    return activeTranslator.translate({
       from: from,
       to: to,
       text: text,
       html: html,
     });
-  }
+  })();
+  translateTask = currentTask;
+  const result = await currentTask;
+  return result.target.text;
 }
 
 // Clear Cache

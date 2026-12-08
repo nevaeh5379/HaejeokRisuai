@@ -36,7 +36,7 @@ export function normalizeHypaModel(model: unknown): HypaModel {
 }
 
 export class HypaProcesser {
-  oaikey: string;
+  oaikey: string = "";
   vectors: memoryVector[];
   forage: LocalForage;
   model: HypaModel;
@@ -82,6 +82,9 @@ export class HypaProcesser {
   ): Promise<VectorArray[]> {
     if (isContextModel(this.model)) {
       const provider = getContextProvider(this.model);
+      if (!provider) {
+        throw new Error(`No context provider for model: ${this.model}`);
+      }
       const inputs: string[] = Array.isArray(input) ? input : [input];
       if (inputType === "query") return await provider.embedQueries(inputs);
 
@@ -140,6 +143,7 @@ export class HypaProcesser {
         },
       });
     }
+    if (!gf) throw new Error(`Unsupported model: ${this.model}`);
     const data = gf.data;
 
     if (!gf.ok) throw JSON.stringify(gf.data);
@@ -153,7 +157,7 @@ export class HypaProcesser {
   }
 
   async testText(text: string) {
-    const forageResult: number[] = await this.forage.getItem(text);
+    const forageResult = await this.forage.getItem<number[]>(text);
     if (forageResult) return forageResult;
 
     const vec = (await this.embedDocuments([text]))[0];

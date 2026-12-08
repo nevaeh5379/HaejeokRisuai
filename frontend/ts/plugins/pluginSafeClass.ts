@@ -77,7 +77,7 @@ export const SafeIdbFactory = {
         .filter((db) => db.name && db.name.startsWith("safe_plugin_"))
         .map((db) => ({
           name: db.name!.substring("safe_plugin_".length),
-          version: db.version,
+          version: db.version ?? 0,
         }));
     } else return [];
   },
@@ -381,13 +381,15 @@ export const SafeDocument = {
     return restrictElement(document.createDocumentFragment());
   },
   querySelector: (selectors: string): Element | null => {
-    return restrictElement(document.querySelector(selectors));
+    const el = document.querySelector(selectors);
+    return el ? restrictElement(el) : null;
   },
   querySelectorAll: (selectors: string): NodeListOf<Element> => {
     return restrictNodeList(document.querySelectorAll(selectors));
   },
   getElementById: (elementId: string): HTMLElement | null => {
-    return restrictElement(document.getElementById(elementId));
+    const el = document.getElementById(elementId);
+    return el ? restrictElement(el) : null;
   },
   getElementsByClassName: (classNames: string): HTMLCollectionOf<Element> => {
     return restrictNodeList(document.getElementsByClassName(classNames));
@@ -402,7 +404,8 @@ export const SafeDocument = {
     return restrictElement(document.createComment(data));
   },
   elementFromPoint: (x: number, y: number): Element | null => {
-    return restrictElement(document.elementFromPoint(x, y));
+    const el = document.elementFromPoint(x, y);
+    return el ? restrictElement(el) : null;
   },
   elementsFromPoint: (x: number, y: number): Element[] => {
     return document.elementsFromPoint(x, y).map((el) => restrictElement(el));

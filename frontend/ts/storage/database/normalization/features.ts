@@ -3,7 +3,7 @@ import { normalizeTranslatorPresetState } from "../../../translator/presets";
 import { safeStructuredClone } from "../../../polyfill";
 import { defaultHotkeys } from "../../../defaulthotkeys";
 import { LLMFormat } from "../../../model/types";
-import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
+import type { DatabaseSettings as Database } from "@risuai/protocol/domain/database.ts";
 import { object, string } from "valibot";
 import {
   defaultBoolean,
@@ -188,8 +188,9 @@ export type FeatureValidatedDefaults = Required<
 function normalizeHypaV3Presets(data: Database): void {
   data.hypaV3Presets ??= [
     createHypaV3Preset("Default", {
-      summarizationPrompt: data.supaMemoryPrompt || "",
       ...data.hypaV3Settings,
+      summarizationPrompt:
+        data.hypaV3Settings?.summarizationPrompt ?? data.supaMemoryPrompt ?? "",
     }),
   ];
   if (data.hypaV3Presets.length > 0) {

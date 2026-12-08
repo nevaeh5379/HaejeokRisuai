@@ -69,7 +69,7 @@ export async function requestPlugin(
           arg.abortSignal,
         )
       : await pluginProcess({
-          bias: bias,
+          bias: bias ?? [],
           prompt_chat: formated,
           temperature: activePreset.temperature / 100,
           max_tokens: maxTokens,

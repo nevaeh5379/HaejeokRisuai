@@ -1,10 +1,12 @@
 import type {
-  ChatState as Chat,
   Message,
-  groupChat,
   botPreset,
 } from "@risuai/protocol/domain/database.ts";
-import type { character } from "@risuai/protocol/domain/legacy/character.ts";
+import type { Chat } from "@risuai/protocol/domain/legacy/chat.ts";
+import type {
+  character,
+  groupChat,
+} from "@risuai/protocol/domain/legacy/character.ts";
 import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
 import { v4 as uuidv4 } from "uuid";
 import { isLegacyPersonaMirrorKey } from "./sqlDeferredSettings";
@@ -103,27 +105,12 @@ export function hasSqlCommitChanges(commit: SqlCommit): boolean {
 export { mergeLegacyModulesIntoCommit } from "@risuai/storage-core/sqlCommitCompatibility";
 
 export function sqlCharacterData(value: character | groupChat): unknown {
-  const {
-    chats: _chats,
-    chaId: _chaId,
-    detailsLoaded: _detailsLoaded,
-    ...data
-  } = value;
+  const { chats: _chats, chaId: _chaId, ...data } = value;
   return data;
 }
 
 export function sqlChatData(value: Chat): unknown {
-  const {
-    message: _messages,
-    id: _id,
-    messagesLoaded: _messagesLoaded,
-    messageOffset: _messageOffset,
-    messageTotal: _messageTotal,
-    messagesFullyLoaded: _messagesFullyLoaded,
-    preventMessageCompaction: _preventMessageCompaction,
-    detailsLoaded: _detailsLoaded,
-    ...data
-  } = value;
+  const { message: _messages, id: _id, ...data } = value;
   return data;
 }
 
@@ -162,34 +149,17 @@ export function buildSqlReplaceCommit(
   database: Database,
   baseRevision: number,
 ): SqlCommit {
-  const partialCharacter = (database.characters ?? []).find(
-    (value) => value.detailsLoaded === false,
-  );
-  if (partialCharacter) {
-    throw new Error(
-      `Cannot replace SQL database from partially loaded character: ${partialCharacter.chaId || "unknown"}`,
-    );
-  }
-
-  for (const currentCharacter of database.characters ?? []) {
-    const partialChat = (currentCharacter.chats ?? []).find(
-      (value) =>
-        value.messagesLoaded === false || value.messagesFullyLoaded === false,
-    );
-    if (partialChat) {
-      throw new Error(
-        `Cannot replace SQL database from partially loaded chat: ${partialChat.id || "unknown"}`,
-      );
-    }
-  }
   const commit = createEmptySqlCommit(baseRevision, "replace-all");
   commit.replaceAll = true;
+  const extDb = database as Database & {
+    globalAuthorNotes?: import("@risuai/protocol/src/authorNotes.ts").AuthorNoteRow[];
+    globalAuthorNoteSettings?: { allowScriptWrite?: boolean };
+  };
   commit.authorNotes = [
     {
       type: "restore",
-      rows: database.globalAuthorNotes ?? [],
-      allowScriptWrite:
-        database.globalAuthorNoteSettings?.allowScriptWrite ?? false,
+      rows: extDb.globalAuthorNotes ?? [],
+      allowScriptWrite: extDb.globalAuthorNoteSettings?.allowScriptWrite ?? false,
     },
   ];
   commit.characterIds = [];
@@ -233,7 +203,7 @@ export function buildSqlReplaceCommit(
         return {
           id: presetIds[position],
           position,
-          data: migratedData,
+          data: migratedData as unknown as botPreset,
         };
       }),
       deletes: [],
@@ -376,23 +346,11 @@ export function* iterateSqlReplaceEntityCommits(
     characterPosition++
   ) {
     const currentCharacter = database.characters[characterPosition];
-    if (currentCharacter.detailsLoaded === false) {
-      throw new Error(
-        `Cannot replace SQL database from partially loaded character: ${currentCharacter.chaId || "unknown"}`,
-      );
-    }
-
     currentCharacter.chaId ||= uuidv4();
     characterIds.push(currentCharacter.chaId);
 
     const chats = currentCharacter.chats ?? [];
     for (const chat of chats) {
-      if (chat.messagesLoaded === false || chat.messagesFullyLoaded === false) {
-        throw new Error(
-          `Cannot replace SQL database from partially loaded chat: ${chat.id || "unknown"}`,
-        );
-      }
-
       chat.id ||= uuidv4();
     }
 

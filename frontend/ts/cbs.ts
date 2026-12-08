@@ -1,13 +1,18 @@
+import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
+import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
 import type {
-  ChatState as Chat,
   groupChat,
   loreBook,
+  Message,
 } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
+import { activeCharacterState } from "./storage/sql/activeCharacter.svelte";
 import type {
   PresetState,
   SettingsState,
 } from "./storage/sql/settingsStorage.svelte";
+
+type ActiveChatView = ChatFields & { message: Message[] };
 import type { CbsConditions } from "./parser/parser.svelte";
 import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
 import type { LLMModel } from "./model/modellist";
@@ -31,7 +36,7 @@ export const defaultCBSRegisterArg: CBSRegisterArg = {
   getUserName: () => "placeholder_user",
   getPersonaPrompt: () => "placeholder_persona",
   risuChatParser: (text: string) => text,
-  makeArray: (arr: string[]) => JSON.stringify(arr),
+  makeArray: (arr: unknown[]) => JSON.stringify(arr),
   // ⚡ Bolt Performance Optimization:
   // 💡 What: Mapped safeStructuredClone directly to the internal polyfill utilizing rfdc instead of JSON.parse(JSON.stringify).
   // 🎯 Why: Replacing inline JSON stringification deep-cloning with rfdc drastically reduces cloning overhead.
@@ -86,7 +91,7 @@ export type matcherArg = {
   authorNoteContent?: string;
   chatID: number;
   db: SettingsState;
-  chara: character | string;
+  chara: CharacterFields | character | string | null;
   rmVar: boolean;
   var?: { [key: string]: string };
   tokenizeAccurate?: boolean;
@@ -134,7 +139,7 @@ export type CBSRegisterArg = {
   }) => void | Promise<void>;
   getSettings: () => SettingsState;
   getPresetSettings: () => PresetState;
-  getCharacters: () => (character | groupChat)[];
+  getCharacters: () => (CharacterFields | character | groupChat)[];
   getUserName: (target?: ChatExecutionTarget) => string;
   getPersonaPrompt: (target?: ChatExecutionTarget) => string;
   risuChatParser: (text: string, arg: matcherArg) => string;
@@ -151,11 +156,11 @@ export type CBSRegisterArg = {
   getGlobalChatVar: (key: string, target?: ChatExecutionTarget) => string;
   calcString: (str: string) => number;
   dateTimeFormat: (format: string, timestamp?: number) => string;
-  getModules: (character?: character | groupChat) => RisuModule[];
+  getModules: (character?: CharacterFields | character | groupChat) => RisuModule[];
   getModuleLorebooks: (
-    character?: character | groupChat,
+    character?: CharacterFields | character | groupChat,
     overrideIds?: string[],
-    chat?: Chat,
+    chat?: ChatFields | ActiveChatView,
   ) => loreBook[];
   pickHashRand: (seed: number, hash: string) => number;
   getSelectedCharID: () => number;
@@ -197,21 +202,20 @@ export function registerCBS(arg: CBSRegisterArg) {
     callInternalFunction,
   } = arg;
 
-  const resolveRoom = (matcherArg: matcherArg) => {
-    const characters = getCharacters();
-    const characterIndex = matcherArg.chatTarget
-      ? characters.findIndex(
-          (candidate) => candidate.chaId === matcherArg.chatTarget?.characterId,
-        )
-      : getSelectedCharID();
-    const room = characters[characterIndex];
-    const chatIndex = matcherArg.chatTarget
-      ? (room?.chats?.findIndex(
-          (candidate) => candidate.id === matcherArg.chatTarget?.chatId,
-        ) ?? -1)
-      : (room?.chatPage ?? 0);
-    const chat = room?.chats?.[chatIndex];
-    return { room, chat, characterIndex, chatIndex };
+  const resolveRoom = (_matcherArg: matcherArg) => {
+    const room = activeCharacterState.character ?? undefined;
+    const chat: ActiveChatView | undefined = activeCharacterState.activeChat
+      ? {
+          ...activeCharacterState.activeChat,
+          message: activeCharacterState.messages,
+        }
+      : undefined;
+    return {
+      room,
+      chat,
+      characterIndex: getSelectedCharID(),
+      chatIndex: activeCharacterState.activeChatIndex,
+    };
   };
   const resolveSpeaker = (matcherArg: matcherArg) => {
     if (matcherArg.chara && typeof matcherArg.chara !== "string") {
@@ -267,6 +271,7 @@ export function registerCBS(arg: CBSRegisterArg) {
     name: "previouscharchat",
     callback: (str, matcherArg, args, vars) => {
       const { room: selchar, chat } = resolveRoom(matcherArg);
+      if (!selchar || !chat) return "";
       let pointer =
         matcherArg.chatID !== -1
           ? matcherArg.chatID - 1
@@ -278,9 +283,10 @@ export function registerCBS(arg: CBSRegisterArg) {
 
         pointer--;
       }
-      return chat.fmIndex === -1
+      const fmIndex = chat.fmIndex ?? -1;
+      return fmIndex === -1
         ? selchar.firstMessage
-        : selchar.alternateGreetings[chat.fmIndex];
+        : (selchar.alternateGreetings[fmIndex] ?? selchar.firstMessage);
     },
     alias: ["previouscharchat", "lastcharmessage"],
     description:
@@ -302,9 +308,10 @@ export function registerCBS(arg: CBSRegisterArg) {
 
           pointer--;
         }
-        return chat.fmIndex === -1
+        const fmIndex = chat.fmIndex ?? -1;
+        return fmIndex === -1
           ? selchar.firstMessage
-          : selchar.alternateGreetings[chat.fmIndex];
+          : (selchar.alternateGreetings[fmIndex] ?? selchar.firstMessage);
       }
       return "";
     },
@@ -318,7 +325,7 @@ export function registerCBS(arg: CBSRegisterArg) {
     name: "personality",
     callback: (str, matcherArg, args, vars) => {
       const achara = resolveSpeaker(matcherArg);
-      if (!achara || achara.type === "group") return "";
+      if (!achara) return "";
 
       return risuChatParser(achara.personality, matcherArg);
     },
@@ -331,7 +338,7 @@ export function registerCBS(arg: CBSRegisterArg) {
     name: "description",
     callback: (str, matcherArg, args, vars) => {
       const achara = resolveSpeaker(matcherArg);
-      if (!achara || achara.type === "group") return "";
+      if (!achara) return "";
 
       return risuChatParser(achara.desc, matcherArg);
     },
@@ -344,7 +351,7 @@ export function registerCBS(arg: CBSRegisterArg) {
     name: "scenario",
     callback: (str, matcherArg, args, vars) => {
       const achara = resolveSpeaker(matcherArg);
-      if (!achara || achara.type === "group") return "";
+      if (!achara) return "";
 
       return risuChatParser(achara.scenario, matcherArg);
     },
@@ -357,7 +364,7 @@ export function registerCBS(arg: CBSRegisterArg) {
     name: "exampledialogue",
     callback: (str, matcherArg, args, vars) => {
       const achara = resolveSpeaker(matcherArg);
-      if (!achara || achara.type === "group") return "";
+      if (!achara) return "";
 
       return risuChatParser(achara.exampleMessage, matcherArg);
     },
@@ -396,8 +403,7 @@ export function registerCBS(arg: CBSRegisterArg) {
     callback: (str, matcherArg, args, vars) => {
       const achara = resolveSpeaker(matcherArg);
       const { room, chat } = resolveRoom(matcherArg);
-      const characterLore =
-        !achara || achara.type === "group" ? [] : (achara.globalLore ?? []);
+      const characterLore = !achara ? [] : (achara.globalLore ?? []);
       const chatLore = chat?.localLore ?? [];
       const fullLore = characterLore.concat(
         chatLore.concat(getModuleLorebooks(room, undefined, chat)),
@@ -416,7 +422,8 @@ export function registerCBS(arg: CBSRegisterArg) {
   registerFunction({
     name: "userhistory",
     callback: (str, matcherArg, args, vars) => {
-      const { room: selchar, chat } = resolveRoom(matcherArg);
+      const { chat } = resolveRoom(matcherArg);
+      if (!chat) return makeArray([]);
       return makeArray(
         chat.message
           .filter((v) => {
@@ -437,7 +444,8 @@ export function registerCBS(arg: CBSRegisterArg) {
   registerFunction({
     name: "charhistory",
     callback: (str, matcherArg, args, vars) => {
-      const { room: selchar, chat } = resolveRoom(matcherArg);
+      const { chat } = resolveRoom(matcherArg);
+      if (!chat) return makeArray([]);
       return makeArray(
         chat.message
           .filter((v) => {
@@ -516,8 +524,8 @@ export function registerCBS(arg: CBSRegisterArg) {
   registerFunction({
     name: "firstmsgindex",
     callback: (str, matcherArg, args, vars) => {
-      const { room: selchar, chat } = resolveRoom(matcherArg);
-      return chat.fmIndex.toString();
+      const { chat } = resolveRoom(matcherArg);
+      return (chat?.fmIndex ?? -1).toString();
     },
     alias: ["firstmessageindex", "first_msg_index"],
     description:
@@ -541,9 +549,9 @@ export function registerCBS(arg: CBSRegisterArg) {
 
       if (matcherArg.chatID === -1) return "[Cannot get time]";
 
-      const { room: selchar, chat } = resolveRoom(matcherArg);
-      const message = chat.message[matcherArg.chatID];
-      if (!message.time) {
+      const { chat } = resolveRoom(matcherArg);
+      const message = chat?.message[matcherArg.chatID];
+      if (!message?.time) {
         return "[Cannot get time, message was sent in older version]";
       }
 
@@ -562,9 +570,9 @@ export function registerCBS(arg: CBSRegisterArg) {
 
       if (matcherArg.chatID === -1) return "[Cannot get time]";
 
-      const { room: selchar, chat } = resolveRoom(matcherArg);
-      const message = chat.message[matcherArg.chatID];
-      if (!message.time) {
+      const { chat } = resolveRoom(matcherArg);
+      const message = chat?.message[matcherArg.chatID];
+      if (!message?.time) {
         return "[Cannot get time, message was sent in older version]";
       }
 
@@ -579,7 +587,8 @@ export function registerCBS(arg: CBSRegisterArg) {
   registerFunction({
     name: "messageunixtimearray",
     callback: (str, matcherArg, args, vars) => {
-      const { room: selchar, chat } = resolveRoom(matcherArg);
+      const { chat } = resolveRoom(matcherArg);
+      if (!chat) return makeArray([]);
       return makeArray(
         chat.message.map((f) => {
           return `${f.time ?? 0}`;
@@ -647,10 +656,11 @@ export function registerCBS(arg: CBSRegisterArg) {
 
       let pointer = matcherArg.chatID;
       let pointerMode: "findLast" | "findSecondLast" = "findLast";
-      let message: any;
-      let previous_message: any;
+      let message: Message | undefined;
+      let previous_message: Message | undefined;
+      if (!chat) return "[Cannot get time]";
       while (pointer >= 0) {
-        if (chat.message[pointer].role === "user") {
+        if (chat.message[pointer]?.role === "user") {
           if (pointerMode === "findLast") {
             message = chat.message[pointer];
             pointerMode = "findSecondLast";
@@ -699,8 +709,8 @@ export function registerCBS(arg: CBSRegisterArg) {
     callback: (str, matcherArg, args, vars) => {
       if (matcherArg.tokenizeAccurate) return `00:00:00`;
 
-      const { room: selchar, chat } = resolveRoom(matcherArg);
-      const messages = chat.message;
+      const { chat } = resolveRoom(matcherArg);
+      const messages = chat?.message ?? [];
       if (messages.length === 0) return `00:00:00`;
 
       const lastMessage = messages[messages.length - 1];
@@ -849,9 +859,10 @@ export function registerCBS(arg: CBSRegisterArg) {
   registerFunction({
     name: "tempvar",
     callback: (str, matcherArg, args, vars) => {
+      const nextVars = vars ?? {};
       return {
-        text: vars[args[0]] ?? "",
-        var: vars,
+        text: nextVars[args[0]] ?? "",
+        var: nextVars,
       };
     },
     alias: ["gettempvar"],
@@ -862,10 +873,11 @@ export function registerCBS(arg: CBSRegisterArg) {
   registerFunction({
     name: "settempvar",
     callback: (str, matcherArg, args, vars) => {
-      vars[args[0]] = args[1];
+      const nextVars = vars ?? {};
+      nextVars[args[0]] = args[1];
       return {
         text: "",
-        var: vars,
+        var: nextVars,
       };
     },
     alias: [],
@@ -876,11 +888,12 @@ export function registerCBS(arg: CBSRegisterArg) {
   registerFunction({
     name: "return",
     callback: (str, matcherArg, args, vars) => {
-      vars["__return__"] = args[0];
-      vars["__force_return__"] = "1";
+      const nextVars = vars ?? {};
+      nextVars["__return__"] = args[0];
+      nextVars["__force_return__"] = "1";
       return {
         text: "",
-        var: vars,
+        var: nextVars,
       };
     },
     alias: [],
@@ -1461,7 +1474,7 @@ export function registerCBS(arg: CBSRegisterArg) {
   registerFunction({
     name: "makedict",
     callback: (str, matcherArg, args, vars) => {
-      const out = {};
+      const out: Record<string, string> = {};
       for (let i = 0; i < args.length; i++) {
         const current = args[i];
         const firstEqual = current.indexOf("=");
@@ -1502,10 +1515,10 @@ export function registerCBS(arg: CBSRegisterArg) {
     name: "assetlist",
     callback: (str, matcherArg, args, vars) => {
       const selchar = resolveSpeaker(matcherArg);
-      if (!selchar || selchar.type === "group") return "";
+      if (!selchar) return "";
 
       return makeArray(
-        selchar.additionalAssets?.map((f) => {
+        (selchar.additionalAssets ?? []).map((f) => {
           return f[0];
         }),
       );
@@ -1672,11 +1685,7 @@ export function registerCBS(arg: CBSRegisterArg) {
     name: "chardisplayasset",
     callback: (str, matcherArg, args, vars) => {
       const selchar = resolveSpeaker(matcherArg);
-      if (
-        !selchar ||
-        selchar.type === "group" ||
-        !selchar.prebuiltAssetCommand
-      ) {
+      if (!selchar || !selchar.prebuiltAssetCommand) {
         return makeArray([]);
       }
 
@@ -1703,14 +1712,16 @@ export function registerCBS(arg: CBSRegisterArg) {
       if (args.length === 0) {
         const { room: selchar, chat } = resolveRoom(matcherArg);
         if (!selchar || !chat) return makeArray([]);
+        const fmIndex = chat.fmIndex ?? -1;
         return makeArray(
           [
             {
               role: "char",
               data:
-                chat.fmIndex === -1
+                fmIndex === -1
                   ? selchar.firstMessage
-                  : selchar.alternateGreetings[chat.fmIndex],
+                  : (selchar.alternateGreetings[fmIndex] ??
+                    selchar.firstMessage),
             },
           ]
             .concat(chat.message)
@@ -1721,7 +1732,8 @@ export function registerCBS(arg: CBSRegisterArg) {
             }),
         );
       }
-      const { room: selchar, chat } = resolveRoom(matcherArg);
+      const { chat } = resolveRoom(matcherArg);
+      if (!chat) return makeArray([]);
       return makeArray(
         chat.message.map((f) => {
           let data = "";
@@ -1819,7 +1831,7 @@ export function registerCBS(arg: CBSRegisterArg) {
       if (!module) return "";
 
       return makeArray(
-        module.assets?.map((f) => {
+        (module.assets ?? []).map((f) => {
           return f[0];
         }),
       );
@@ -2415,7 +2427,7 @@ export function registerCBS(arg: CBSRegisterArg) {
 
       if (trimPointer === -1) trimPointer = 0;
 
-      matcherArg?.setNestedRoot(root.substring(0, trimPointer).trimEnd());
+      matcherArg?.setNestedRoot?.(root.substring(0, trimPointer).trimEnd());
       return "";
     },
     alias: [],
@@ -2446,7 +2458,7 @@ export function registerCBS(arg: CBSRegisterArg) {
       if (trimPointer === -1) trimPointer = 0;
       else if (sentenceEndFound) trimPointer += 1;
 
-      matcherArg?.setNestedRoot(root.substring(0, trimPointer).trimEnd());
+      matcherArg?.setNestedRoot?.(root.substring(0, trimPointer).trimEnd());
       return "";
     },
     alias: [],
@@ -2457,6 +2469,7 @@ export function registerCBS(arg: CBSRegisterArg) {
   registerFunction({
     name: "declare",
     callback: (str, matcherArg, args, vars) => {
+      matcherArg.var ??= {};
       matcherArg.var[`__declared_${args[0]}__`] = "1";
       return "";
     },

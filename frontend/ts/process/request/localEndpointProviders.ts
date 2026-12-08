@@ -229,14 +229,9 @@ export async function requestOoba(
   const urlStr = url.toString();
 
   const OobaBodyTemplate = activePreset.reverseProxyOobaArgs;
-  const keys = Object.keys(OobaBodyTemplate);
-  for (const key of keys) {
-    if (
-      OobaBodyTemplate[key] !== undefined &&
-      OobaBodyTemplate[key] !== null &&
-      OobaParams.includes(key)
-    ) {
-      bodyTemplate[key] = OobaBodyTemplate[key];
+  for (const [key, value] of Object.entries(OobaBodyTemplate)) {
+    if (value !== undefined && value !== null && OobaParams.includes(key)) {
+      bodyTemplate[key] = value;
     } else if (bodyTemplate[key]) delete bodyTemplate[key];
   }
 

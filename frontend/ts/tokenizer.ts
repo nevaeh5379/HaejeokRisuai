@@ -1,12 +1,10 @@
 import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
-import { getCurrentCharacter } from "src/ts/storage/sql/characterStorage.svelte";
+import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte";
 import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import type { Tiktoken } from "@dqbd/tiktoken";
 import type { Tokenizer } from "@mlc-ai/web-tokenizers";
-import type {
-  groupChat,
-  ChatState as Chat,
-} from "@risuai/protocol/domain/database.ts";
+import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
+import type { groupChat, Message } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 
 import type { MultiModal, OpenAIChat } from "@risuai/chat-core/types.ts";
@@ -237,7 +235,7 @@ export async function encode(
     if (cachedResult !== undefined) return cachedResult;
   }
 
-  let result: number[] | Uint32Array | Int32Array;
+  let result: number[] | Uint32Array | Int32Array | undefined;
 
   if (
     activePreset.aiModel === "openrouter" ||
@@ -272,9 +270,9 @@ export async function encode(
   return result;
 }
 
-let tikParser: Tiktoken = null;
-let tokenizersTokenizer: Tokenizer = null;
-let tokenizersTarget: WebTokenizerTarget = null;
+let tikParser: Tiktoken | null = null;
+let tokenizersTokenizer: Tokenizer | null = null;
+let tokenizersTarget: WebTokenizerTarget | null = null;
 let lastTikModel = "cl100k_base";
 const queueTiktoken = createTokenizerQueue();
 const queueWebTokenizer = createTokenizerQueue();
@@ -545,10 +543,11 @@ export async function strongBan(data: string, bias: { [key: number]: number }) {
   return bias;
 }
 
-export async function getCharToken(char?: character | groupChat | null) {
-  if (!char) char = getCurrentCharacter();
-
-  if (char.type === "group") return { persistant: 0, dynamic: 0 };
+export async function getCharToken(
+  char?: CharacterFields | character | groupChat | null,
+) {
+  if (!char) char = activeCharacterState.character;
+  if (!char || char.type === "group") return { persistant: 0, dynamic: 0 };
 
   const charName = char.name;
   const normalize = (data: string) =>
@@ -600,7 +599,7 @@ export async function getCharToken(char?: character | groupChat | null) {
   return { persistant, dynamic };
 }
 
-export async function getChatToken(chat: Chat) {
+export async function getChatToken(chat: { message: readonly Message[] }) {
   const chatTokenizer = new ChatTokenizer(0, "name");
   const chatf = chat.message.map((message) => ({
     role: message.role === "user" ? "user" : "assistant",

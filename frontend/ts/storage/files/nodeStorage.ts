@@ -107,7 +107,7 @@ export class NodeStorage {
   private readonly assetClient: RemoteAssetClient;
   private readonly authIdentity: RemoteAuthIdentity;
   private readonly authController: RemoteAuthController;
-  private readonly syncClient: RemoteStorageSyncClient;
+  private readonly syncClient!: RemoteStorageSyncClient;
   private readonly computeClient: RemoteComputeClient;
   private readonly bulkAssetClient: RemoteBulkAssetClient;
   private readonly syncAssetReader: RemoteSyncAssetReader;
@@ -362,7 +362,7 @@ export class NodeStorage {
       height?: number;
       target?: AssetStorageTarget;
     },
-  ): Promise<Buffer> {
+  ): Promise<Buffer | null> {
     const result = await this.getItemWithMetadata(key, options);
     return result?.data ?? null;
   }

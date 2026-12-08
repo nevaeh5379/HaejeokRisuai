@@ -408,7 +408,7 @@ class SafeClassArray<T> {
   constructor(items: T[] = []) {
     this.#items = items;
   }
-  at(index: number): T {
+  at(index: number): T | undefined {
     return this.#items.at(index);
   }
   length(): number {

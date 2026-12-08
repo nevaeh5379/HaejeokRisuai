@@ -38,7 +38,7 @@ export async function requestOpenAI(
     developerRole: arg.modelInfo.flags.includes(LLMFlags.DeveloperRole),
   });
 
-  arg.bias = await prepareOpenAILogitBias(arg.biasString, arg.bias);
+  arg.bias = await prepareOpenAILogitBias(arg.biasString ?? [], arg.bias);
 
   console.log(formatedChat);
   if (arg.modelInfo.format === LLMFormat.Mistral) {

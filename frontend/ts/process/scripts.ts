@@ -1,13 +1,10 @@
 import { readNote } from "../authorNote";
 import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
-import { charactersState, getCharacterById, getCurrentCharacter, getCurrentChat } from "src/ts/storage/sql/characterStorage.svelte";
+import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte";
 import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { get } from "svelte/store";
-import {
-  CharEmotion,
-  scriptCacheRevision,
-  selectedCharID,
-} from "../stores.svelte";
+import { CharEmotion, scriptCacheRevision } from "../stores.svelte";
+import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import type {
   customscript,
   groupChat,
@@ -45,7 +42,7 @@ type pScript = {
 };
 
 export async function processScript(
-  char: character | groupChat,
+  char: CharacterFields | character | groupChat,
   data: string,
   mode: ScriptMode,
   cbsConditions: CbsConditions = {},
@@ -72,7 +69,7 @@ export function exportRegex(s?: customscript[]) {
 
 export async function importRegex(o?: customscript[]): Promise<customscript[]> {
   o = o ?? [];
-  const filedata = (await selectSingleFile(["json"])).data;
+  const filedata = (await selectSingleFile(["json"]))?.data;
   if (!filedata) return o;
 
   const db = appSettings;
@@ -169,24 +166,21 @@ export function resetScriptCache() {
 }
 
 export async function processScriptFull(
-  char: character | groupChat | simpleCharacterArgument,
+  char: CharacterFields | character | groupChat | simpleCharacterArgument,
   data: string,
   mode: ScriptMode,
   chatID = -1,
   cbsConditions: CbsConditions = {},
   chatTarget?: ChatExecutionTarget,
 ) {
-  const noteChat = chatTarget
-    ? getCharacterById(chatTarget.characterId)?.chats?.find(
-        (c) => c.id === chatTarget.chatId,
-      )
-    : charactersState.list[get(selectedCharID)]?.chats?.[
-        charactersState.list[get(selectedCharID)]?.chatPage
-      ];
+  const noteChat =
+    !chatTarget || activeCharacterState.activeChat?.id === chatTarget.chatId
+      ? activeCharacterState.activeChat
+      : null;
   if (noteChat && chatTarget?.authorNoteContent === undefined) {
     const authorNoteContent = await readNote(noteChat);
     chatTarget = {
-      characterId: charactersState.list[get(selectedCharID)]?.chaId ?? "",
+      characterId: activeCharacterState.character?.chaId ?? "",
       chatId: noteChat.id ?? "",
       ...chatTarget,
       authorNoteContent,
@@ -203,22 +197,24 @@ export async function processScriptFull(
     chatTarget,
   );
 
-  const targetCharacter = chatTarget
-    ? getCharacterById(chatTarget.characterId)
-    : undefined;
-  const targetChat = chatTarget
-    ? targetCharacter?.chats?.find((c) => c.id === chatTarget.chatId)
-    : undefined;
+  const activeChatWithMessages = activeCharacterState.activeChat
+    ? {
+        ...activeCharacterState.activeChat,
+        message: activeCharacterState.messages,
+      }
+    : null;
   const resolvedTarget =
-    targetCharacter && targetChat
-      ? { character: targetCharacter, chat: targetChat }
+    activeCharacterState.character && activeChatWithMessages
+      ? {
+          character: activeCharacterState.character,
+          chat: activeChatWithMessages,
+        }
       : null;
 
   if (mode === "editdisplay") {
-    const displayCharacter =
-      resolvedTarget?.character ?? getCurrentCharacter();
-    const displayChat = resolvedTarget?.chat ?? getCurrentChat();
-    if (displayCharacter && displayCharacter.type !== "group" && displayChat) {
+    const displayCharacter = resolvedTarget?.character;
+    const displayChat = resolvedTarget?.chat;
+    if (displayCharacter && displayChat) {
       try {
         const perf = performance.now();
         const d = await runTrigger(displayCharacter, "display", {
@@ -343,15 +339,9 @@ export async function processScriptFull(
               pscript.actions.includes("inject")) &&
             chatID !== -1
           ) {
-            const selchar =
-              (chatTarget
-                ? getCharacterById(chatTarget.characterId)
-                : undefined) ?? charactersState.list[get(selectedCharID)];
-            const targetChatObj =
-              (chatTarget
-                ? selchar?.chats?.find((c) => c.id === chatTarget.chatId)
-                : undefined) ?? selchar.chats[selchar.chatPage];
-            targetChatObj.message[chatID].data = data;
+            if (activeCharacterState.messages[chatID]) {
+              activeCharacterState.messages[chatID].data = data;
+            }
             data = data.replace(reg, "");
           } else if (
             outScript.startsWith("@@move_top") ||
@@ -406,44 +396,44 @@ export async function processScriptFull(
           chatID !== -1
         ) {
           const v = outScript.split(" ", 2)[1];
-          const selchar =
-            (chatTarget
-              ? getCharacterById(chatTarget.characterId)
-              : undefined) ?? charactersState.list[get(selectedCharID)];
-          const chat =
-            (chatTarget
-              ? selchar?.chats?.find((c) => c.id === chatTarget.chatId)
-              : undefined) ?? selchar.chats[selchar.chatPage];
-          let lastChat =
-            chat.fmIndex === -1
-              ? selchar.firstMessage
-              : selchar.alternateGreetings[chat.fmIndex];
-          let pointer = chatID - 1;
-          while (pointer >= 0) {
-            if (chat.message[pointer].role === chat.message[chatID].role) {
-              lastChat = chat.message[pointer].data;
-              break;
+          const selchar = activeCharacterState.character;
+          const chat = activeCharacterState.activeChat;
+          const messages = activeCharacterState.messages;
+          if (selchar && chat && messages[chatID]) {
+            const fmIndex = chat.fmIndex ?? -1;
+            let lastChat =
+              fmIndex === -1
+                ? selchar.firstMessage
+                : (selchar.alternateGreetings[fmIndex] ?? selchar.firstMessage);
+            let pointer = chatID - 1;
+            while (pointer >= 0) {
+              if (messages[pointer]?.role === messages[chatID].role) {
+                lastChat = messages[pointer].data;
+                break;
+              }
+              pointer--;
             }
-            pointer--;
-          }
 
-          reg.lastIndex = 0;
-          const r = lastChat.match(reg);
-          if (!v) data = data + r[0];
-          else if (r[0]) {
-            switch (v) {
-              case "end":
-                data = data + r[0];
-                break;
-              case "start":
-                data = r[0] + data;
-                break;
-              case "end_nl":
-                data = data + "\n" + r[0];
-                break;
-              case "start_nl":
-                data = r[0] + "\n" + data;
-                break;
+            reg.lastIndex = 0;
+            const r = lastChat.match(reg);
+            if (r) {
+              if (!v) data = data + r[0];
+              else if (r[0]) {
+                switch (v) {
+                  case "end":
+                    data = data + r[0];
+                    break;
+                  case "start":
+                    data = r[0] + data;
+                    break;
+                  case "end_nl":
+                    data = data + "\n" + r[0];
+                    break;
+                  case "start_nl":
+                    data = r[0] + "\n" + data;
+                    break;
+                }
+              }
             }
           }
         }

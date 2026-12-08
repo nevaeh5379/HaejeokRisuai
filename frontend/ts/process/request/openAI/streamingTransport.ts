@@ -67,10 +67,17 @@ export async function requestOpenAIStreamingTransport(
     };
   }
 
-  if (!response.headers.get("Content-Type").includes("text/event-stream")) {
+  if (!response.headers.get("Content-Type")?.includes("text/event-stream")) {
     return {
       type: "fail",
       result: await textifyReadableStream(response.body),
+    };
+  }
+
+  if (!response.body) {
+    return {
+      type: "fail",
+      result: "Empty response body",
     };
   }
 

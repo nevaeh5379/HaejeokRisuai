@@ -19,21 +19,20 @@ export interface TaskResult<TData> {
 
 export class TaskRateLimiter {
   private static readonly LOG_PREFIX = "[TaskRateLimiter]";
-  public readonly options: TaskRateLimiterOptions;
-  public taskQueueChangeCallback: (queuedCount: number) => void = null;
+  public readonly options: Required<TaskRateLimiterOptions>;
+  public taskQueueChangeCallback: ((queuedCount: number) => void) | null = null;
   private timestamps: number[] = [];
   private active: number = 0;
   private queue: Array<{
-    task: () => Promise<TaskResult<any>>;
-    resolve: (result: TaskResult<any>) => void;
+    task: () => Promise<TaskResult<unknown>>;
+    resolve: (result: TaskResult<unknown>) => void;
   }> = [];
 
   public constructor(options?: TaskRateLimiterOptions) {
     this.options = {
-      tasksPerMinute: 20,
-      maxConcurrentTasks: 5,
-      failFast: true,
-      ...options,
+      tasksPerMinute: options?.tasksPerMinute ?? 20,
+      maxConcurrentTasks: options?.maxConcurrentTasks ?? 5,
+      failFast: options?.failFast ?? true,
     };
 
     if (this.options.maxConcurrentTasks > this.options.tasksPerMinute) {
@@ -51,10 +50,13 @@ export class TaskRateLimiter {
             const data = await task();
             return { success: true, data };
           } catch (error) {
-            return { success: false, error };
+            return {
+              success: false,
+              error: error instanceof Error ? error : new Error(String(error)),
+            };
           }
         },
-        resolve,
+        resolve: (result) => resolve(result as TaskResult<TData>),
       });
 
       this.taskQueueChangeCallback?.(this.queue.length);
@@ -83,8 +85,9 @@ export class TaskRateLimiter {
     const error = new TaskCanceledError(reason);
 
     while (this.queue.length > 0) {
-      const { resolve } = this.queue.shift();
-      resolve({ success: false, error });
+      const item = this.queue.shift();
+      if (!item) break;
+      item.resolve({ success: false, error });
     }
 
     this.taskQueueChangeCallback?.(this.queue.length);
@@ -143,7 +146,9 @@ export class TaskRateLimiter {
       return;
     }
 
-    const { task, resolve } = this.queue.shift();
+    const item = this.queue.shift();
+    if (!item) return;
+    const { task, resolve } = item;
 
     this.active++;
     this.taskQueueChangeCallback?.(this.queue.length);

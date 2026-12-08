@@ -4,8 +4,11 @@ import {
   shouldRecoverDurableModelJob,
 } from "../network/durableModelJobs";
 import { notifyChatResponse } from "../chatNotifications";
-import { preLoadChat } from "./coldstorage.svelte";
-import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
+import {
+  activeCharacterState,
+  refreshActiveChat,
+} from "src/ts/storage/sql/activeCharacter.svelte";
+import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 import { saveChatMessage } from "../storage/sql/messagePersistence";
 import { getNodeServerProxyAuth } from "../storage/files/nodeStorage";
 import type { Message } from "@risuai/protocol/domain/database.ts";
@@ -240,55 +243,32 @@ type LocatedChat = {
   chatIndex: number;
 };
 
-async function locateChat(chatId: string): Promise<LocatedChat | null> {
-  for (
-    let characterIndex = 0;
-    characterIndex < charactersState.list.length;
-    characterIndex++
-  ) {
-    const character = charactersState.list[characterIndex];
-    const chatIndex =
-      character?.chats?.findIndex((chat) => chat?.id === chatId) ?? -1;
-    if (chatIndex < 0) continue;
-    await preLoadChat(characterIndex, chatIndex, { full: true });
-    return { characterIndex, chatIndex };
-  }
-  return null;
-}
-
 const remotePreviewGenerationIds = new Set<string>();
 
 function previewRecoveredText(job: DurableModelJobRecord, text: string): void {
   if (!job.generationId || !text.trim()) return;
-  for (const character of charactersState.list) {
-    const chat = character?.chats?.find((item) => item?.id === job.chatId);
-    if (!chat || chat.messagesLoaded === false) continue;
-    chat.message ??= [];
-    const existing = chat.message.find(
-      (message) =>
-        message?.chatId === job.generationId ||
-        message?.generationInfo?.generationId === job.generationId,
-    );
-    if (existing) {
-      if ((existing.data?.length ?? 0) <= text.length) existing.data = text;
-    } else {
-      const message: Message = {
-        role: "char",
-        data: text,
-        time: Date.now(),
-        chatId: job.generationId,
-        generationInfo: {
-          generationId: job.generationId,
-          model: job.model ?? undefined,
-        },
-      };
-      if (job.speakerId) message.saying = job.speakerId;
-      chat.message.push(message);
-      remotePreviewGenerationIds.add(job.generationId);
-    }
-    chat.isStreaming = true;
-    character.reloadKeys = (character.reloadKeys ?? 0) + 1;
-    return;
+  if (activeCharacterState.activeChat?.id !== job.chatId) return;
+  const existing = activeCharacterState.messages.find(
+    (message) =>
+      message?.chatId === job.generationId ||
+      message?.generationInfo?.generationId === job.generationId,
+  );
+  if (existing) {
+    if ((existing.data?.length ?? 0) <= text.length) existing.data = text;
+  } else {
+    const message: Message = {
+      role: "char",
+      data: text,
+      time: Date.now(),
+      chatId: job.generationId,
+      generationInfo: {
+        generationId: job.generationId,
+        model: job.model ?? undefined,
+      },
+    };
+    if (job.speakerId) message.saying = job.speakerId;
+    activeCharacterState.messages = [...activeCharacterState.messages, message];
+    remotePreviewGenerationIds.add(job.generationId);
   }
 }
 
@@ -299,16 +279,10 @@ function clearRecoveredPreview(job: DurableModelJobRecord): void {
   ) {
     return;
   }
-  for (const character of charactersState.list) {
-    const chat = character?.chats?.find((item) => item?.id === job.chatId);
-    if (!chat?.message) continue;
-    chat.message = chat.message.filter(
-      (message) => message?.chatId !== job.generationId,
-    );
-    chat.isStreaming = false;
-    character.reloadKeys = (character.reloadKeys ?? 0) + 1;
-    return;
-  }
+  if (activeCharacterState.activeChat?.id !== job.chatId) return;
+  activeCharacterState.messages = activeCharacterState.messages.filter(
+    (message) => message?.chatId !== job.generationId,
+  );
 }
 
 async function slotRecoveredText(
@@ -316,22 +290,15 @@ async function slotRecoveredText(
   text: string,
 ): Promise<void> {
   if (!job.generationId || !text.trim()) return;
-  const location = await locateChat(job.chatId);
-  if (!location) {
-    await claimJob(job.id);
-    return;
-  }
-  const character = charactersState.list[location.characterIndex];
-  const chat = character.chats[location.chatIndex];
-  chat.message ??= [];
-  const existingIndex = chat.message.findIndex(
+  const storage = await getSqlStorage();
+  const messages = await storage.message.list(job.chatId);
+  const existing = messages.find(
     (message) =>
       message?.chatId === job.generationId ||
       message?.generationInfo?.generationId === job.generationId,
   );
 
-  if (existingIndex >= 0) {
-    const existing = chat.message[existingIndex];
+  if (existing) {
     const wasPreview = remotePreviewGenerationIds.delete(job.generationId);
     const changed = (existing.data?.length ?? 0) < text.length;
     if (changed) existing.data = text;
@@ -355,9 +322,9 @@ async function slotRecoveredText(
     if (job.speakerId) message.saying = job.speakerId;
     await saveChatMessage(job.chatId, message);
   }
-  chat.isStreaming = false;
-  chat.activeStreamingDisplayOptimizationMode = undefined;
-  character.reloadKeys = (character.reloadKeys ?? 0) + 1;
+  if (activeCharacterState.activeChat?.id === job.chatId) {
+    await refreshActiveChat(job.chatId);
+  }
   await claimJob(job.id);
 }
 

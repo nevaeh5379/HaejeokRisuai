@@ -1,13 +1,12 @@
 import type {
+  character,
   groupChat,
-  RisuPersona,
-  RisuModule,
-  botPreset,
-} from "@risuai/protocol/domain/database.ts";
-import type { character } from "@risuai/protocol/domain/legacy/character.ts";
+} from "@risuai/protocol/domain/legacy/character.ts";
 import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
+import type { RisuModule } from "@risuai/protocol/domain/legacy/module.ts";
+import type { RisuPersona } from "@risuai/protocol/domain/legacy/persona.ts";
+import type { botPreset } from "@risuai/protocol/domain/legacy/preset.ts";
 
-import { charactersState } from "src/ts/storage/sql/characterStorage.svelte";
 import { activePersonaState } from "../sql/activePersona.svelte";
 import { moduleState } from "../sql/moduleStorage.svelte";
 import {
@@ -15,7 +14,6 @@ import {
   getActivePresetSummaryRecord,
   presetMeta,
 } from "../sql/presetStorage.svelte";
-import { getSqlStorage } from "../sql/sqlStorageFactory";
 import type { BackupAssetScope } from "@risuai/backup-core/assetScope";
 
 export type { BackupAssetScope };
@@ -73,11 +71,7 @@ export const CharacterDomainHandler: DomainHandler<(character | groupChat)[]> =
       }
     },
     ensureDomain(db) {
-      if (!Array.isArray(db.characters) || db.characters.length === 0) {
-        if (charactersState.list.length > 0) {
-          db.characters = $state.snapshot(charactersState.list);
-        } else db.characters ??= [];
-      }
+      db.characters ??= [];
     },
   };
 
@@ -152,7 +146,7 @@ export const PresetDomainHandler: DomainHandler<botPreset[]> = {
     if (!Array.isArray(db.botPresets) || db.botPresets.length === 0) {
       if (presetMeta.summaries.length > 0) {
         const active = getActivePresetSummaryRecord();
-        db.botPresets = active ? [active] : [];
+        db.botPresets = active ? [active as unknown as botPreset] : [];
         db.botPresetsId = getActivePresetIndex();
       } else {
         db.botPresets ??= [];
@@ -206,13 +200,13 @@ export type CoreDomainKey =
   | "pluginCustomStorage"
   | "settings";
 
-export const DOMAIN_REGISTRY: Record<CoreDomainKey, DomainHandler<any>> = {
-  characters: CharacterDomainHandler,
-  personas: PersonaDomainHandler,
-  modules: ModuleDomainHandler,
-  botPresets: PresetDomainHandler,
-  pluginCustomStorage: PluginStorageDomainHandler,
-  settings: SettingsDomainHandler,
+export const DOMAIN_REGISTRY: Record<CoreDomainKey, DomainHandler<never>> = {
+  characters: CharacterDomainHandler as DomainHandler<never>,
+  personas: PersonaDomainHandler as DomainHandler<never>,
+  modules: ModuleDomainHandler as DomainHandler<never>,
+  botPresets: PresetDomainHandler as DomainHandler<never>,
+  pluginCustomStorage: PluginStorageDomainHandler as DomainHandler<never>,
+  settings: SettingsDomainHandler as DomainHandler<never>,
 };
 
 export function ensureAllDomains(db: DatabaseDraft): DatabaseDraft {

@@ -171,102 +171,8 @@ async function applyVendorBranchRecords(
     );
     return;
   }
-  const { bulkInsert } = (await import("../storage/azure/azureStorage.ts")) as {
-    bulkInsert: (
-      target: any,
-      table: string,
-      columns: string[],
-      columnTypes: string[],
-      rows: Record<string, unknown>[],
-      mergeKeys?: string[],
-    ) => Promise<void>;
-  };
-
-  if (rows.length > 0) {
-    const request = client.request();
-    const mssql = (await loadMssql()) as any;
-    request.input(
-      "storageSyncBranchRefs",
-      mssql.NVarChar(mssql.MAX),
-      JSON.stringify(rows),
-    );
-    await request.query(`
-      IF OBJECT_ID('tempdb..#risu_storage_sync_branch_refs') IS NULL
-      BEGIN
-        CREATE TABLE #risu_storage_sync_branch_refs (
-          chat_id NVARCHAR(450) NOT NULL,
-          id NVARCHAR(450) NOT NULL,
-          parent_branch_id NVARCHAR(450) NULL,
-          fork_message_id NVARCHAR(450) NULL,
-          head_message_id NVARCHAR(450) NULL,
-          PRIMARY KEY (chat_id, id)
-        );
-      END;
-
-      MERGE #risu_storage_sync_branch_refs AS target
-      USING (
-        SELECT chat_id, id, parent_branch_id, fork_message_id, head_message_id
-        FROM OPENJSON(@storageSyncBranchRefs)
-        WITH (
-          chat_id NVARCHAR(450) '$.chat_id',
-          id NVARCHAR(450) '$.id',
-          parent_branch_id NVARCHAR(450) '$.parent_branch_id',
-          fork_message_id NVARCHAR(450) '$.fork_message_id',
-          head_message_id NVARCHAR(450) '$.head_message_id'
-        )
-      ) AS source
-      ON target.chat_id = source.chat_id AND target.id = source.id
-      WHEN MATCHED THEN UPDATE SET
-        parent_branch_id = source.parent_branch_id,
-        fork_message_id = source.fork_message_id,
-        head_message_id = source.head_message_id
-      WHEN NOT MATCHED THEN
-        INSERT (chat_id,id,parent_branch_id,fork_message_id,head_message_id)
-        VALUES (
-          source.chat_id, source.id, source.parent_branch_id,
-          source.fork_message_id, source.head_message_id
-        );
-    `);
-
-    const baseRows = rows.map((row) => ({
-      ...row,
-      parent_branch_id: null,
-      fork_message_id: null,
-      head_message_id: null,
-    }));
-    await bulkInsert(
-      client,
-      "chat.branches",
-      [
-        "chat_id",
-        "id",
-        "parent_branch_id",
-        "fork_message_id",
-        "head_message_id",
-        "reason",
-        "created_at",
-      ],
-      [
-        "nvarchar(450)",
-        "nvarchar(450)",
-        "nvarchar(450)",
-        "nvarchar(450)",
-        "nvarchar(450)",
-        "nvarchar(32)",
-        "bigint",
-      ],
-      baseRows,
-      ["chat_id", "id"],
-    );
-  }
-
-  await bulkInsert(
-    client,
-    "chat.active_branches",
-    ["chat_id", "branch_id"],
-    ["nvarchar(450)", "nvarchar(450)"],
-    activeRows,
-    ["chat_id"],
+  throw new Error(
+    "Azure SQL storage sync is not supported until the Azure driver is migrated to ISqlStorage.",
   );
 }
 async function applyVendorMessageLinks(
@@ -292,23 +198,8 @@ async function applyVendorMessageLinks(
     return;
   }
 
-  const { bulkInsert } = (await import("../storage/azure/azureStorage.ts")) as {
-    bulkInsert: (
-      target: any,
-      table: string,
-      columns: string[],
-      columnTypes: string[],
-      rows: Record<string, unknown>[],
-      mergeKeys?: string[],
-    ) => Promise<void>;
-  };
-  await bulkInsert(
-    client,
-    "chat.message_branch_links",
-    ["chat_id", "message_id", "parent_message_id", "origin_branch_id"],
-    ["nvarchar(450)", "nvarchar(450)", "nvarchar(450)", "nvarchar(450)"],
-    rows,
-    ["chat_id", "message_id"],
+  throw new Error(
+    "Azure SQL storage sync is not supported until the Azure driver is migrated to ISqlStorage.",
   );
 }
 
