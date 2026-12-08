@@ -455,7 +455,8 @@ export async function selectChatById(chatId: string): Promise<void> {
  * Loads an earlier page of messages for the active chat and prepends them.
  *
  * @param limit - Page size to fetch.
- * @returns `true` if older messages were loaded.
+ * @returns `true` if older messages were loaded, `false` when nothing is left
+ * or a message write is still in flight.
  */
 export async function loadOlderActiveMessages(
   limit = DEFAULT_ACTIVE_MESSAGE_LIMIT,
@@ -463,6 +464,14 @@ export async function loadOlderActiveMessages(
   const chatId = activeCharacterState.activeChatId;
   if (!chatId || activeCharacterState.messagesFullyLoaded) return false;
   if (!hasSqlStorage()) return false;
+  // Prepending shifts the absolute message index that the streaming and
+  // non-streaming writers target, so older pages wait for the write to settle.
+  if (
+    activeCharacterState.activeChat?.isStreaming ||
+    hasPendingCharacterWrites()
+  ) {
+    return false;
+  }
 
   const sql = await getSqlStorage();
   const page = await sql.message.page(
