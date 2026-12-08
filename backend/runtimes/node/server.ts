@@ -103,11 +103,112 @@ import {
   createRealtimeEventHub,
   normalizeClientId,
 } from "./http/realtimeEvents.ts";
-import { LocalBackupImportRecordStore } from "./sync/localBackupImportRecords.ts";
 import { createBulkRestoreMutations } from "./sync/bulkRestoreMutations.ts";
 import { withObservedStorage } from "./storage/observedStorage.ts";
 import type { SqlCommit } from "../../../shared/protocol/src/sqlCommit.ts";
-import type { AssetCatalogEntry } from "../../../shared/storage/src/sqlStorage.ts";
+import type {
+  AssetCatalogEntry,
+  RestoreRecord,
+} from "../../../shared/storage/src/sqlStorage.ts";
+import { RESTORE_APPLY_BATCH_RECORDS } from "../../../drivers/common/restoreRecords.ts";
+import type {
+  PresetFields,
+} from "../../../shared/protocol/domain/preset.ts";
+import type { RisuModule } from "../../../shared/protocol/domain/database.ts";
+import type { botPreset } from "../../../shared/protocol/domain/legacy/preset.ts";
+import { PRESET_SETTING_KEYS } from "../../../shared/protocol/domain/presetSchema.ts";
+import {
+  CHARACTER_KEYS,
+  type CharacterFields,
+} from "../../../shared/protocol/domain/character.ts";
+import type { ChatFields } from "../../../shared/protocol/domain/chat.ts";
+
+/**
+ * Every preset field, including the model settings stored as preset settings.
+ * 프리셋 설정으로 저장되는 모델 설정까지 포함한 프리셋의 모든 필드입니다.
+ */
+const ALL_PRESET_KEYS: readonly [
+  "name",
+  "image",
+  ...(keyof PresetFields)[],
+] = ["name", "image", ...PRESET_SETTING_KEYS] as const;
+
+/**
+ * Every chat field the portable backup writes for one chat.
+ * 포터블 백업이 채팅 하나에 기록하는 모든 필드입니다.
+ */
+const CHARACTER_KEYS_TUPLE: [keyof CharacterFields, ...(keyof CharacterFields)[]] =
+  CHARACTER_KEYS as [keyof CharacterFields, ...(keyof CharacterFields)[]];
+
+const ALL_CHAT_KEYS = Object.freeze([
+  "lastDate",
+  "activeBranchId",
+  "note",
+  "globalAuthorNoteId",
+  "name",
+  "localLore",
+  "sdData",
+  "supaMemoryData",
+  "hypaV2Data",
+  "lastMemory",
+  "suggestMessages",
+  "isStreaming",
+  "activeStreamingDisplayOptimizationMode",
+  "scriptstate",
+  "modules",
+  "bindedPersona",
+  "fmIndex",
+  "hypaV3Data",
+  "folderId",
+  "bookmarks",
+  "useLocallySetGlobalVariables",
+  "GLGlobalVariables",
+  "onboardingDone",
+  "btwSessions",
+  "activeBtwSessionId",
+] as const);
+
+/** Every chat field, as the tuple `chat.read()` requires. `chat.read()`가 요구하는 튜플 형태의 모든 채팅 필드입니다. */
+const ALL_CHAT_KEYS_TUPLE: [keyof ChatFields, ...(keyof ChatFields)[]] = [
+  ...ALL_CHAT_KEYS,
+];
+
+/**
+ * Reads every chat of a character in positional order.
+ * 캐릭터의 모든 채팅을 순서대로 읽습니다.
+ *
+ * @param characterId - Character whose chats are read. 채팅을 읽을 캐릭터입니다.
+ * @returns Chat summaries ordered by position. 순서대로 정렬된 채팅 요약입니다.
+ */
+async function readAllChatRows(characterId: string) {
+  const count = await postgresStorage.chat.count(characterId);
+  if (count === 0) return [];
+  return await postgresStorage.chat.list(characterId, {
+    offset: 0,
+    limit: count,
+  });
+}
+
+/**
+ * Reads every plugin custom storage key.
+ * 모든 플러그인 커스텀 저장소 키를 읽습니다.
+ *
+ * @returns Keys ordered lexically. 사전순으로 정렬된 키입니다.
+ */
+async function readAllPluginCustomStorageKeys(): Promise<string[]> {
+  const total = await postgresStorage.pluginCustomStorage.count();
+  const keys: string[] = [];
+  const pageSize = 500;
+  for (let offset = 0; offset < total; offset += pageSize) {
+    keys.push(
+      ...(await postgresStorage.pluginCustomStorage.keys({
+        offset,
+        limit: pageSize,
+      })),
+    );
+  }
+  return keys;
+}
 import {
   createAssetCatalogBatch,
   readAssetCatalogBatchSize,
@@ -165,17 +266,12 @@ import { StorageSyncSessionPersistence } from "./sync/storageSyncPersistence.ts"
 import {
   StorageSyncFinalizeError,
   StorageSyncFinalizeGate,
-  finalizeStorageSyncReplacement,
   preflightStorageSyncFinalize,
 } from "./sync/storageSyncFinalize.ts";
 import {
   StorageSyncRecoveryError,
   StorageSyncRecoveryStore,
 } from "./sync/storageSyncRecovery.ts";
-import {
-  StorageSyncSqlApplyError,
-  applyStorageSyncSqlRecords,
-} from "./sync/storageSyncSqlApply.ts";
 import { INLAY_BACKUP_PREFIX } from "../../../shared/backup/src/entryPolicy.ts";
 import {
   LocalBackupDatabaseStreamError,
@@ -781,7 +877,7 @@ async function initializePrimaryStorage(
     // A timed-out initialization may finish after the HTTP server starts.
     // Keep application APIs gated until restore staging is reconciled.
     if (storage === postgresStorage && assetStorageInitialized) {
-      await localBackupImportRecords.cleanupAll();
+      await postgresStorage.restore.abort();
     }
   });
   const guardedPromise = runStartupStage(
@@ -1037,7 +1133,7 @@ async function mirrorCommitToBackup(commit: SqlCommit): Promise<void> {
  *   결과 요약이거나, 프라이머리가 비어 있을 때의 건너뜀 표시입니다.
  */
 async function mirrorFullBackupToBackup(
-  onProgress?: (event?: LegacyObject) => void,
+  onProgress?: (event?: import("./api/db/backup/routes.ts").BackupProgress) => void,
 ) {
   if (!backupStorage) return { skipped: "backup_not_configured" };
 
@@ -1090,7 +1186,7 @@ async function runBackupSnapshot() {
  * @returns Result summary for the backup route. 백업 라우트에 반환할 결과 요약입니다.
  */
 async function restoreBackupToMainDatabase(
-  onProgress?: (event?: LegacyObject) => void,
+  onProgress?: (event?: import("./api/db/backup/routes.ts").BackupProgress) => void,
 ) {
   if (!backupStorage) throw new Error("Backup database is not configured");
 
@@ -1244,26 +1340,6 @@ loadBackupStorageFromConfig();
 
 const assetStorageManager = new AssetStorageManager(savePath);
 let assetStorageInitialized = false;
-const localBackupRecordAdapter = {
-  encodeRecord: encodeStorageSyncValue,
-  decodeRecord: (value: unknown) =>
-    decodeStorageSyncValue(
-      value,
-    ) as import("./sync/storageSyncSqlRecords.ts").StorageSyncSqlRecord,
-  validateRecord: validateStorageSyncSqlRecord,
-};
-// TODO(restore-staging): the import staging tables need the pg pool, which the
-// driver no longer exposes. The store fails with "PostgreSQL restore staging is
-// unavailable" until the bulk restore path is rebuilt on the driver.
-// TODO(restore-staging): 가져오기 스테이징 테이블은 드라이버가 더 이상 노출하지
-// 않는 pg 풀을 필요로 합니다. 대량 복원 경로를 드라이버 위에서 다시 만들 때까지
-// 이 저장소는 "PostgreSQL restore staging is unavailable"로 실패합니다.
-const localBackupImportRecords = new LocalBackupImportRecordStore(
-  () => ({ pool: undefined }),
-  () => dbVendor,
-  localBackupRecordAdapter,
-);
-
 function getPrimaryDatabaseIdentity() {
   let postgresTarget = null;
   if (dbVendor === "postgres") {
@@ -1311,7 +1387,7 @@ function getPrimaryDatabaseIdentity() {
 
 async function reconcileLocalBackupRestoreState() {
   if (!assetStorageInitialized || !isPrimaryStorageReady()) return;
-  await localBackupImportRecords.cleanupAll();
+  await postgresStorage.restore.abort();
 }
 
 function getAssetCatalogSourceId() {
@@ -3509,10 +3585,7 @@ app.post(
       } catch {}
       res.send(response);
     } catch (error) {
-      if (
-        error instanceof StorageSyncFinalizeError ||
-        error instanceof StorageSyncSqlApplyError
-      ) {
+      if (error instanceof StorageSyncFinalizeError) {
         sendStorageSyncFinalizeError(res, toServerError(error));
         return;
       }
@@ -4188,6 +4261,18 @@ async function assertServerBackupRevision(expectedRevision: number) {
   }
 }
 
+/**
+ * Loads a portable database snapshot with full branch graphs.
+ *
+ * The snapshot is the legacy aggregate export, so presets and modules are read
+ * through their domain loaders: the aggregate does not carry them.
+ * 전체 분기 그래프를 포함한 포터블 데이터베이스 스냅샷을 읽습니다. 스냅샷은 레거시
+ * 집계 내보내기이므로 프리셋과 모듈을 도메인 로더로 읽어 채웁니다. 집계 결과에는
+ * 두 도메인이 들어 있지 않습니다.
+ *
+ * @returns The database with presets, modules, and branch graphs populated.
+ *   프리셋·모듈·분기 그래프가 채워진 데이터베이스입니다.
+ */
 async function buildPortableServerDatabase() {
   if (!postgresStorage.isEnabled()) {
     throw new Error("SQL storage is not configured");
@@ -4197,40 +4282,88 @@ async function buildPortableServerDatabase() {
   const database = await attachPortableDatabaseBranchGraphs(
     loaded.database,
     async (chatId: string) => {
-      const graph = await postgresStorage.loadChatBranchGraph(chatId);
+      const graph = await postgresStorage.branch.graph(chatId);
       if (graph.branches.length <= 1) return graph;
       return loadPortableBranchGraphForExport(
         chatId,
         async () => graph,
         (id: string, branchId: string) =>
-          postgresStorage.loadBranchMessages(id, branchId, { mode: "full" }),
+          postgresStorage.branch.messages(id, branchId, { mode: "full" }),
       );
     },
   );
-  if (!database.botPresets || database.botPresets.length === 0) {
-    const summaries = (await postgresStorage.listBotPresets()).presets;
-    const loadedPresets = (
-      await Promise.all(
-        summaries.map((summary: { id: string }) =>
-          postgresStorage.loadBotPreset(summary.id),
-        ),
-      )
-    ).filter(Boolean);
-    database.botPresets = loadedPresets.map((result) => {
-      const { id: _id, ...preset } = result.preset;
-      return preset;
-    });
-    const activeId = (await postgresStorage.preset.active.get())?.id;
-    database.botPresetsId = Math.max(
-      0,
-      summaries.findIndex((summary: { id: string }) => summary.id === activeId),
-    );
-  }
-  if (!database.modules) {
-    const moduleResult = await postgresStorage.loadModules?.();
-    database.modules = moduleResult?.modules || [];
-  }
   return database;
+}
+
+/** One preset read back as its portable document. 포터블 문서 형태로 읽은 프리셋 하나입니다. */
+type PortablePresetRow = {
+  id: string;
+  position: number;
+  /** Unset fields are omitted; the writer serializes this document as-is. 설정되지 않은 필드는 생략되며, 기록기는 이 문서를 그대로 직렬화합니다. */
+  preset: Record<string, unknown>;
+};
+
+/** One module read back as its legacy document. 레거시 문서 형태로 읽은 모듈 하나입니다. */
+type PortableModuleRow = { id: string; position: number; data: RisuModule };
+
+/**
+ * Reads every preset, in positional order.
+ *
+ * The list call only returns identity and ordering, so each preset is read once
+ * afterwards; the documents are large and must not be loaded without need.
+ * 모든 프리셋을 순서대로 읽습니다. 목록 호출은 식별자와 순서만 반환하므로 이후 각
+ * 프리셋을 한 번씩 읽습니다. 문서가 크기 때문에 필요 없이 적재하지 않습니다.
+ *
+ * @returns Preset rows with their documents. 문서를 포함한 프리셋 행입니다.
+ */
+async function readAllPresetRows(): Promise<PortablePresetRow[]> {
+  const count = await postgresStorage.preset.count();
+  if (count === 0) return [];
+
+  const list = await postgresStorage.preset.list(
+    { offset: 0, limit: count },
+    "name",
+    "image",
+  );
+  const rows: PortablePresetRow[] = [];
+  for (const row of list) {
+    const fields = await postgresStorage.preset.read(
+      row.id,
+      ...ALL_PRESET_KEYS,
+    );
+    // The portable format omits an unset prompt template instead of storing
+    // null, so the nullable domain value is dropped here.
+    // 포터블 형식은 설정되지 않은 프롬프트 템플릿을 null이 아니라 생략으로
+    // 표현하므로, null인 도메인 값을 여기서 제거합니다.
+    const document: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(fields)) {
+      if (key === "id" || key === "position" || value === null) continue;
+      document[key] = value;
+    }
+    rows.push({ id: row.id, position: row.position, preset: document });
+  }
+  return rows;
+}
+
+/**
+ * Reads every module, in positional order.
+ *
+ * @returns Module rows with their documents. 문서를 포함한 모듈 행입니다.
+ */
+async function readAllModuleRows(): Promise<PortableModuleRow[]> {
+  const count = await postgresStorage.module.count();
+  if (count === 0) return [];
+
+  const list = await postgresStorage.module.list({ offset: 0, limit: count });
+  const rows: PortableModuleRow[] = [];
+  for (const row of list) {
+    rows.push({
+      id: row.id,
+      position: row.position,
+      data: await postgresStorage.module.read(row.id),
+    });
+  }
+  return rows;
 }
 
 type LocalBackupProgressUpdate = {
@@ -4263,13 +4396,14 @@ async function streamPortableServerDatabase(
   if (!initialState?.initialized) {
     throw new Error("Database is not initialized");
   }
-  const startup = await postgresStorage.loadStartupData();
-  if (!startup || startup.status !== "ready") {
-    throw new Error("Database is not initialized");
-  }
-  if (Number(startup.revision) !== Number(initialState.revision)) {
-    throw new Error("Database changed while streaming backup metadata");
-  }
+  const characterCount = await postgresStorage.character.count();
+  const characterShells =
+    characterCount > 0
+      ? await postgresStorage.character.list({
+          offset: 0,
+          limit: characterCount,
+        })
+      : [];
 
   const summary = await postgresStorage.getStorageSyncSummary();
   const expectedRecords = Math.max(0, Number(summary?.records?.total) || 0);
@@ -4299,72 +4433,54 @@ async function streamPortableServerDatabase(
     "botPresetsId",
     "pluginCustomStorage",
   ]);
-  const settingKeys = (await postgresStorage.listSettingKeys()).filter(
+  const settingKeys = (await postgresStorage.setting.keys()).filter(
     (key: string, keyIndex: number, source: string[]) =>
       !excludedSettings.has(key) && source.indexOf(key) === keyIndex,
   );
   for (const key of settingKeys) {
-    const loaded = await postgresStorage.loadSettingKey(key);
-    if (!loaded?.exists) {
+    const value = await postgresStorage.setting.get(key);
+    if (value === undefined) {
       throw new Error(`Backup could not load setting ${key}`);
     }
-    await writer.emit({ type: "setting", key, value: loaded.value });
+    await writer.emit({ type: "setting", key, value });
   }
 
-  const moduleResult = await postgresStorage.loadModuleRecords();
-  for (
-    let position = 0;
-    position < (moduleResult?.modules?.length ?? 0);
-    position++
-  ) {
-    const value = moduleResult.modules[position];
-    if (!value?.id) {
-      throw new Error("Backup encountered a module without an id");
-    }
-    await writer.emit({ type: "module", position, id: value.id, data: value });
-  }
-
-  const presetResult = await postgresStorage.listBotPresets();
-  const presetSummaries = presetResult?.presets ?? [];
-  for (const summary of presetSummaries) {
-    const loaded = await postgresStorage.loadBotPreset(summary.id);
-    if (!loaded?.preset) {
-      throw new Error(`Backup could not load preset ${summary.id}`);
-    }
-    const { id: _id, ...value } = loaded.preset;
+  for (const [position, module] of (await readAllModuleRows()).entries()) {
     await writer.emit({
-      type: "preset",
-      position: summary.position,
-      id: summary.id,
-      data: value,
+      type: "module",
+      position,
+      id: module.id,
+      data: module.data,
     });
   }
 
-  for await (const plugin of iterateServerBackupPlugins(postgresStorage)) {
+  for (const [position, preset] of (await readAllPresetRows()).entries()) {
+    await writer.emit({
+      type: "preset",
+      position,
+      id: preset.id,
+      data: preset.preset,
+    });
+  }
+
+  for await (const plugin of iterateServerBackupPlugins(postgresStorage.plugin)) {
     await writer.emit(plugin);
   }
 
-  const pluginKeys = await postgresStorage.listPluginCustomStorageKeys();
-  for (const key of pluginKeys) {
-    const loaded = await postgresStorage.loadPluginCustomStorageKey(key);
-    if (!loaded?.exists) {
+  for (const key of await readAllPluginCustomStorageKeys()) {
+    const value = await postgresStorage.pluginCustomStorage.get(key);
+    if (value === undefined) {
       throw new Error(`Backup could not load plugin storage ${key}`);
     }
-    await writer.emit({ type: "plugin-storage", key, value: loaded.value });
+    await writer.emit({ type: "plugin-storage", key, value });
   }
 
-  for (
-    let characterPosition = 0;
-    characterPosition < startup.characters.length;
-    characterPosition++
-  ) {
-    const shell = startup.characters[characterPosition];
-    const loadedCharacter = await postgresStorage.loadCharacter(shell.chaId);
-    if (!loadedCharacter) {
-      throw new Error(`Backup could not load character ${shell.chaId}`);
-    }
-    const chatSummaries = [...(loadedCharacter.chats ?? [])];
-    const { chats: _chats, ...character } = loadedCharacter;
+  for (const [characterPosition, shell] of characterShells.entries()) {
+    const character = await postgresStorage.character.read(
+      shell.chaId,
+      ...CHARACTER_KEYS_TUPLE,
+    );
+    const chatSummaries = await readAllChatRows(shell.chaId);
     await writer.emit({
       type: "character",
       position: characterPosition,
@@ -4372,19 +4488,11 @@ async function streamPortableServerDatabase(
       data: character,
     });
 
-    for (
-      let chatPosition = 0;
-      chatPosition < chatSummaries.length;
-      chatPosition++
-    ) {
-      const summary = chatSummaries[chatPosition];
-      const loadedChat = await postgresStorage.loadChat(summary.id, {
-        messageLimit: 1,
-      });
-      if (!loadedChat) {
-        throw new Error(`Backup could not load chat ${summary.id}`);
-      }
-      const { message: _messages, ...chat } = loadedChat;
+    for (const [chatPosition, summary] of chatSummaries.entries()) {
+      const chat = await postgresStorage.chat.read(
+        summary.id,
+        ...ALL_CHAT_KEYS_TUPLE,
+      );
       await writer.emit({
         type: "chat",
         characterId: shell.chaId,
@@ -4396,7 +4504,7 @@ async function streamPortableServerDatabase(
       let offset = 0;
       let emittedMetadata = false;
       while (true) {
-        const page = await postgresStorage.loadChatBranchGraphPage(
+        const page = await postgresStorage.branch.graphPage(
           summary.id,
           offset,
           pageSize,
@@ -4524,9 +4632,9 @@ async function streamServerLocalBackup(
       listColdStorageKeys: listServerBackupColdStorageKeys,
       async loadColdStorage(key: string) {
         const loaded = await postgresStorage.coldStorage.get(key);
-        return loaded
-          ? { exists: true, value: loaded.data }
-          : { exists: false };
+        return loaded === null || loaded === undefined
+          ? { exists: false }
+          : { exists: true, value: loaded };
       },
       assertDatabaseRevision: assertServerBackupRevision,
       async listAssetKeys() {
@@ -4572,7 +4680,7 @@ function sendLocalBackupDatabaseStreamError(res: Response, error: ServerError) {
     res.status(status).send({ error: toServerError(error).message, code: error.code });
     return true;
   }
-  if (error instanceof StorageSyncSqlApplyError) {
+  if (error instanceof StorageSyncFinalizeError) {
     res.status(400).send({ error: toServerError(error).message, code: error.code });
     return true;
   }
@@ -4643,37 +4751,76 @@ function createLocalBackupSqlStaging(
   };
 }
 
+/**
+ * Narrows a streamed backup record to the restore contract.
+ *
+ * The stream parser yields self-describing records; only the shape is re-checked
+ * here because the parser already validated each record.
+ * 스트리밍 파서가 자기 서술적 레코드를 산출합니다. 파서가 이미 각 레코드를 검증했으므로
+ * 여기서는 형태만 다시 확인합니다.
+ *
+ * @param value - Record from the stream parser. 스트림 파서가 만든 레코드입니다.
+ * @returns Whether the value looks like a restore record. 복원 레코드 형태인지 여부입니다.
+ */
+function isRestoreRecord(value: unknown): value is RestoreRecord {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  return "type" in value && typeof value.type === "string";
+}
+
+/**
+ * Applies a streamed local-backup database through the restore queue.
+ *
+ * The staged file is replayed into the queue and applied with the ordinary
+ * restore path, so this route and the chunked import share one implementation.
+ * 스트리밍된 로컬 백업 데이터베이스를 복원 큐로 적용합니다. 스테이징된 파일을 큐로
+ * 재생한 뒤 일반 복원 경로로 적용하므로, 이 라우트와 청크 가져오기가 하나의 구현을
+ * 공유합니다.
+ *
+ * @param prepared - Prepared stream from the database-stream store.
+ *   데이터베이스 스트림 저장소가 준비한 스트림입니다.
+ * @param gateKey - Finalize gate key for this session. 이 세션의 완료 게이트 키입니다.
+ * @returns Result of the applied restore. 적용된 복원의 결과입니다.
+ */
 async function finalizePreparedLocalBackupSql(
   prepared: {
     sourceRevision: number;
     recordCount: number;
     sqlStaging?: ReturnType<typeof createLocalBackupSqlStaging>;
-    createSqlStaging?: (
-      client: Parameters<LocalBackupImportRecordStore["createSqlStaging"]>[1],
-    ) => {
-      validate(
-        session: unknown,
-        options?: {
-          onRecord?: (record: unknown, index: number) => Promise<void>;
-        },
-      ): Promise<unknown>;
-    };
-    beforeCommit?: (transactionContext: {
-      nextRevision: number;
-    }) => Promise<void>;
-    afterCommit?: (result: unknown) => Promise<void>;
     rollback?: () => Promise<void>;
   },
   gateKey: string,
-  sourceClientId: unknown,
 ) {
   const release = await storageSyncFinalizeGate.acquire(gateKey);
   try {
-    const result = await databaseMutations.localBackupStreamFinalize(
-      { prepared },
-      sourceClientId,
-    );
-    return result;
+    if (!prepared.sqlStaging) {
+      throw new Error("Local backup database stream has no staged records");
+    }
+
+    await postgresStorage.restore.abort();
+    await postgresStorage.restore.begin({
+      sourceRevision: prepared.sourceRevision,
+      recordCount: prepared.recordCount,
+    });
+
+    let batch: RestoreRecord[] = [];
+    await prepared.sqlStaging.validate({}, {
+      onRecord: async (record) => {
+        if (!isRestoreRecord(record)) {
+          throw new StoragePayloadError(
+            "Local backup stream record has no restore type",
+          );
+        }
+        batch.push(record);
+        if (batch.length >= RESTORE_APPLY_BATCH_RECORDS) {
+          await postgresStorage.restore.append(batch);
+          batch = [];
+        }
+      },
+    });
+    if (batch.length > 0) await postgresStorage.restore.append(batch);
+
+    const result = await postgresStorage.restore.apply();
+    return { revision: result.revision, applied: result.applied };
   } catch (error) {
     await prepared.rollback?.().catch(() => {});
     throw error;
@@ -4707,12 +4854,10 @@ async function finalizeLocalBackupDatabaseStreamSession(
   const result = await finalizePreparedLocalBackupSql(
     prepared,
     `local-backup:${sessionId}`,
-    sourceClientId,
   );
   const response = {
     status: "completed",
     revision: result.revision,
-    revisionId: result.revisionId,
     sourceRevision: prepared.sourceRevision,
     recordCount: prepared.recordCount,
   };
@@ -4848,27 +4993,36 @@ const localBackupImportService = new LocalBackupImportService(
   localBackupImportJobs,
   localBackupImportStaging,
   {
-    async beginRestore(id: string) {
-      await localBackupImportRecords.cleanup(id);
-      let sequence = 0;
-      let completed = false;
+    /**
+     * Opens the restore queue for one import job.
+     *
+     * The source revision is only known once the metadata record arrives, so the
+     * queue starts undeclared (0) and the metadata record supplies it.
+     * 가져오기 작업 하나의 복원 큐를 엽니다. 원본 리비전은 메타데이터 레코드가
+     * 도착해야 알 수 있으므로, 큐는 미선언(0)으로 시작하고 메타데이터 레코드가
+     * 값을 제공합니다.
+     *
+     * @param _id - Import job identifier. 가져오기 작업 식별자입니다.
+     * @returns The restore session hooks the import service drives.
+     *   가져오기 서비스가 구동하는 복원 세션 훅입니다.
+     */
+    async beginRestore(_id: string) {
+      await postgresStorage.restore.abort();
+      await postgresStorage.restore.begin({
+        sourceRevision: 0,
+        recordCount: 0,
+      });
       const catalog = createAssetCatalogBatch(
         backupAssetCatalogBatchSize,
         (entries) => upsertAssetCatalogEntries(entries, { throwOnError: true }),
       );
 
       return {
-        async stageDatabaseRecords(
-          records: Parameters<LocalBackupImportRecordStore["append"]>[2],
-        ) {
-          sequence = await localBackupImportRecords.append(
-            id,
-            sequence,
-            records,
-          );
+        async stageDatabaseRecords(records: readonly RestoreRecord[]) {
+          await postgresStorage.restore.append(records);
         },
         async stageColdStorage(key: string, value: string) {
-          sequence = await localBackupImportRecords.append(id, sequence, [
+          await postgresStorage.restore.append([
             { type: "cold-storage", key, value },
           ]);
         },
@@ -4882,7 +5036,7 @@ const localBackupImportService = new LocalBackupImportService(
         },
         async complete(
           prepared: { sourceRevision: number; databaseRecordCount: number },
-          sourceClientId: unknown,
+          _sourceClientId: unknown,
           onProgress: (progress: {
             phase: "applying" | "committing";
             current: number;
@@ -4891,71 +5045,33 @@ const localBackupImportService = new LocalBackupImportService(
           }) => void,
         ) {
           await catalog.finish();
-          const stagedRecordCount = sequence;
-          const appliedRecordCount = Math.max(1, stagedRecordCount - 1);
-          const staged = {
-            sourceRevision: prepared.sourceRevision,
-            recordCount: stagedRecordCount,
-            createSqlStaging: (
-              client: Parameters<
-                LocalBackupImportRecordStore["createSqlStaging"]
-              >[1],
-            ) =>
-              localBackupImportRecords.createSqlStaging(
-                id,
-                client,
-                stagedRecordCount,
-                prepared.sourceRevision,
-              ),
-            onProgress: ({
-              applied,
-              type,
-              detail,
-            }: {
-              applied: number;
-              type: string;
-              detail?: string;
-            }) =>
-              onProgress?.({
-                phase: "applying",
-                current: Math.min(appliedRecordCount, applied),
-                total: appliedRecordCount,
-                detail: detail ?? type,
-              }),
-            beforeCommit: async () => {
-              onProgress?.({
-                phase: "committing",
-                current: 0,
-                total: 1,
-                detail: "Committing restored database",
-              });
-            },
-          };
-          const result = await finalizePreparedLocalBackupSql(
-            staged,
-            `local-backup-import:${id}`,
-            sourceClientId,
-          );
-          completed = true;
-          await localBackupImportRecords
-            .cleanup(id)
-            .catch((error: ServerError) =>
-              console.warn(
-                "[local-backup] Committed restore-record cleanup failed:",
-                toServerError(error).message,
-              ),
-            );
-          return {
-            revision: result.revision,
-            recordCount: prepared.databaseRecordCount,
-          };
+          const release = await storageSyncFinalizeGate.acquire("local-backup");
+          try {
+            const result = await postgresStorage.restore.apply({
+              onProgress: (progress) => {
+                onProgress({
+                  phase: progress.phase,
+                  current: progress.applied,
+                  total: progress.total,
+                  detail: progress.phase === "committing"
+                    ? "Committing restored database"
+                    : "Applying restore records",
+                });
+              },
+            });
+            return {
+              revision: result.revision,
+              recordCount: prepared.databaseRecordCount,
+            };
+          } finally {
+            release?.();
+          }
         },
         async abort() {
-          if (completed) return;
           try {
             await catalog.finish();
           } finally {
-            await localBackupImportRecords.cleanup(id);
+            await postgresStorage.restore.abort();
           }
         },
       };
@@ -5409,8 +5525,9 @@ app.post(
       );
       await cleanup();
       await Promise.all(pendingFinalizations);
-      if (toServerError(error).statusCode) {
-        res.status(error.statusCode).send({ error: toServerError(error).message });
+      const failure = toServerError(error);
+      if (failure.statusCode) {
+        res.status(failure.statusCode).send({ error: failure.message });
         return;
       }
       next(error);
@@ -5462,12 +5579,7 @@ async function replacePrimaryStorageConfiguration(
   // fails, the current connection and both configuration files still point
   // to the previous database.
   try {
-    const candidateRecords = new LocalBackupImportRecordStore(
-      () => candidateStorage,
-      () => vendor,
-      localBackupRecordAdapter,
-    );
-    await candidateRecords.cleanupAll();
+    await candidateStorage.restore.abort();
   } catch (error) {
     await candidateStorage.close?.().catch(() => {});
     throw error;
@@ -5514,16 +5626,14 @@ async function replacePrimaryStorageConfiguration(
     }
   }
 
-  // database.bin 가져오기는 사용자가 명시적으로 요청한 경우에만 수행한다.
-  if (migrate && postgresStorage.isEnabled()) {
-    try {
-      await postgresStorage.migrateLegacyColdStorage(savePath);
-    } catch (error) {
-      console.warn(
-        "[db-config] Explicit legacy migration failed:",
-        sanitizeSensitiveText(toServerError(error).message),
-      );
-    }
+  // The legacy database.bin cold storage import has no ISqlStorage equivalent:
+  // archives are written through `coldStorage.set()` by the restore queue.
+  // 레거시 database.bin 콜드 스토리지 가져오기는 ISqlStorage에 대응하는 기능이
+  // 없습니다. 아카이브는 복원 큐가 `coldStorage.set()`으로 기록합니다.
+  if (migrate) {
+    console.warn(
+      "[db-config] Legacy database.bin migration is no longer available; restore a local backup instead.",
+    );
   }
 
   const response = getDbConfigResponse();
@@ -5837,6 +5947,71 @@ app.post(
     }
   },
 );
+
+registerBackupRoutes(app, {
+  limiter: authenticatedRouteLimiter,
+  checkAuth,
+  isSecureConfigRequest: isSecurePostgresConfigRequest,
+  getPrimaryStorage: () => postgresStorage,
+  getBackupStorage: () => backupStorage,
+  setBackupStorage: (storage) => {
+    backupStorage = storage;
+  },
+  getBackupConfig: () => backupConfig,
+  setBackupConfig: (config) => {
+    backupConfig = config;
+  },
+  runtime: backupRuntime,
+  savePath,
+  maskPostgresConnectionString,
+  supportedVendors: SUPPORTED_VENDORS,
+  testConnection,
+  normalizeVendorParams,
+  isVendorConfigComplete,
+  applyBackupConfig,
+  activateBackupStorage,
+  syncBackupSnapshotTimer,
+  enqueueBackupWrite,
+  mirrorFullBackupToBackup,
+  restoreBackupToMainDatabase,
+  deactivateBackupStorage,
+  removeBackupConfig,
+  StoragePayloadError,
+});
+
+nodeChatExecutor.registerRoutes(app, {
+  auth: checkAuth,
+  limiter: authenticatedRouteLimiter,
+});
+const illustrationImages = illusImages.createIllustrationImages(
+  () => assetStorageManager.getStorage(),
+  upsertAssetCatalogEntries,
+  removeAssetCatalogKeys,
+);
+const illustrationExecutor = illusExecutor.createNodeIllustrationExecutor({
+  onProgress: (target) => {
+    realtimeEventHub.broadcast("illustration-progress", target);
+  },
+  getStorage: () => postgresStorage,
+  commit: (payload) => postgresStorage.commit(payload),
+  imageRuntime: illustrationImages.runtime,
+  storeImage: illustrationImages.storeImage,
+  removeImage: illustrationImages.removeImage,
+});
+illustrationExecutor.registerRoutes(app, {
+  auth: checkAuth,
+  limiter: authenticatedRouteLimiter,
+  jsonParser: express.json({ limit: "16mb" }),
+});
+nodeProviderExecutor.registerRoutes(app, {
+  auth: checkAuth,
+  limiter: authenticatedRouteLimiter,
+});
+hypaMemoryExecutor.registerRoutes(app, {
+  auth: checkAuth,
+  limiter: authenticatedRouteLimiter,
+  getScope: getAuthenticatedIndexScope,
+});
 
 app.post(
   "/api/tokenize-count",

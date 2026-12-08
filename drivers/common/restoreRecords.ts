@@ -137,7 +137,14 @@ export function planRestoreBatch(
             `Unsupported restore format version ${String(record.formatVersion)}`,
           );
         }
-        if (record.revision !== options.sourceRevision) {
+        // A queue that starts undeclared (0) takes its revision from this
+        // record; once declared, the two must agree.
+        // 미선언(0)으로 시작한 큐는 이 레코드에서 리비전을 가져옵니다. 이미
+        // 선언되었다면 두 값이 일치해야 합니다.
+        if (
+          options.sourceRevision > 0 &&
+          record.revision !== options.sourceRevision
+        ) {
           throw new StoragePayloadError(
             `Restore revision ${record.revision} does not match the declared source revision ${options.sourceRevision}`,
           );

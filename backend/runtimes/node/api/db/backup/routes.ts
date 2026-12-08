@@ -38,7 +38,8 @@ export type BackupRuntime = {
 
 type StorageState = { revision: number | null; initialized: boolean };
 export type BackupStorage = {
-  enabled: boolean;
+  /** Whether storage is configured and active. 저장소가 구성되어 활성 상태인지 여부입니다. */
+  isEnabled: () => boolean;
   getState: () => Promise<StorageState>;
   close?: () => Promise<void>;
 };
@@ -97,12 +98,9 @@ export type BackupRouteDependencies = {
   limiter: RequestHandler;
   checkAuth: (req: Request, res: Response) => Promise<boolean>;
   isSecureConfigRequest: (req: Request) => boolean;
-  getPrimaryStorage: () => {
-    enabled: boolean;
-    getState: () => Promise<StorageState>;
-  };
+  getPrimaryStorage: () => BackupStorage;
   getBackupStorage: () => BackupStorage | null;
-  setBackupStorage: (storage: null) => void;
+  setBackupStorage: (storage: BackupStorage | null) => void;
   getBackupConfig: () => BackupConfig;
   setBackupConfig: (config: BackupConfig) => void;
   runtime: BackupRuntime;
@@ -309,7 +307,7 @@ export function registerBackupRoutes(
     const config: BackupConfig = deps.getBackupConfig();
     const storage: BackupStorage | null = deps.getBackupStorage();
     const configured: boolean = Boolean(config.vendor && config.enabled);
-    const active: boolean = Boolean(storage?.enabled);
+    const active: boolean = Boolean(storage?.isEnabled());
     let primaryRevision: number | null = null;
     let backupRevision: number | null = null;
     let backupInitialized: boolean = false;
@@ -574,7 +572,7 @@ export function registerBackupRoutes(
     async (req, res, next) => {
       if (!(await checkAuth(req, res))) return;
 
-      if (!deps.getBackupStorage()?.enabled) {
+      if (!deps.getBackupStorage()?.isEnabled()) {
         res.status(404).send({
           error: "Backup database is not configured",
           code: "backup_disabled",
@@ -616,7 +614,7 @@ export function registerBackupRoutes(
     async (req, res, next) => {
       if (!(await checkAuth(req, res))) return;
 
-      if (!deps.getBackupStorage()?.enabled) {
+      if (!deps.getBackupStorage()?.isEnabled()) {
         res.status(404).send({
           error: "Backup database is not configured",
           code: "backup_disabled",
