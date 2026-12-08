@@ -136,6 +136,16 @@ export function isIOS(): boolean {
   return isAppleMobile || isIpadOS;
 }
 
+export function isMobileOrTablet(): boolean {
+  if (isMobile || isIOS() || isCapacitor) {
+    return true;
+  }
+  if (typeof window !== "undefined") {
+    return Boolean(window.matchMedia?.("(pointer: coarse)")?.matches);
+  }
+  return false;
+}
+
 function getBrowserOSName(): string {
   const uaPlatform = browserNavigator.userAgentData?.platform;
   if (uaPlatform) {
