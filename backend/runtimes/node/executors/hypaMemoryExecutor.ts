@@ -302,11 +302,12 @@ async function embedRegular(texts?: any, config?: any): Promise<any> {
     apiModel = config.customEmbedding.model || undefined;
     key = config.customEmbedding.key || "";
   } else {
-    apiModel = {
+    const openAiModels: Record<string, string> = {
       ada: "text-embedding-ada-002",
       openai3small: "text-embedding-3-small",
       openai3large: "text-embedding-3-large",
-    }[model];
+    };
+    apiModel = openAiModels[String(model)];
   }
 
   const headers: any = { "content-type": "application/json" };

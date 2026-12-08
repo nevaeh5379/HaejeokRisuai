@@ -67,13 +67,13 @@ function encodeMember(
     return { member_key: null, encoded_member_key: null, position };
   }
 
-  if (canUseText(key)) {
+  if (key !== null && canUseText(key)) {
     return { member_key: key, encoded_member_key: null, position: null };
   }
 
   return {
     member_key: null,
-    encoded_member_key: encodeUtf16(key),
+    encoded_member_key: encodeUtf16(key ?? ""),
     position: null,
   };
 }
@@ -85,7 +85,9 @@ function decodeMember(row: SettingValueRow): SettingMember {
   if (row.member_key !== null && row.member_key !== undefined) {
     return row.member_key;
   }
-  return decodeUtf16(row.encoded_member_key);
+  return row.encoded_member_key === null
+    ? ""
+    : decodeUtf16(row.encoded_member_key);
 }
 
 /** Columns that carry no payload, spread into every value row. */

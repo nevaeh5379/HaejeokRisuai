@@ -407,14 +407,7 @@ function makeLegacyCompatibleDatabase<T>(
   return portable as T;
 }
 
-export type {
-  LegacyCharacterLike,
-  LegacyChatLike,
-  LegacyMessageLike,
-  CompatibilityOptions,
-  ColdStorageValueMap,
-  ExpandedChatBackup,
-};
+export type { LegacyCharacterLike, LegacyChatLike, LegacyMessageLike };
 
 export {
   COLD_STORAGE_HEADER,

@@ -56,15 +56,24 @@ test("first concurrent token calls work without a loader for both encodings", as
 });
 
 test("SQL factories load each vendor with synchronous constructors", async () => {
-  for (const vendor of ["postgres", "oracle", "azure"] as const) {
-    const [first, second] = await Promise.all([
-      createStorageDriver({ vendor, enabled: false }),
-      createStorageDriver({ vendor, enabled: false }),
-    ]);
-    assert.equal(first.constructor.name.toLowerCase(), `${vendor}storage`);
-    assert.equal(second.constructor.name, first.constructor.name);
-    assert.notEqual(first, second);
-    await Promise.all([first.close?.(), second.close?.()]);
+  const [first, second] = await Promise.all([
+    createStorageDriver({ vendor: "postgres", enabled: false }),
+    createStorageDriver({ vendor: "postgres", enabled: false }),
+  ]);
+  assert.equal(first.constructor.name.toLowerCase(), "postgresstorage");
+  assert.equal(second.constructor.name, first.constructor.name);
+  assert.notEqual(first, second);
+  await Promise.all([first.close?.(), second.close?.()]);
+
+  // Oracle and Azure have no ISqlStorage driver yet (see drivers/TODO.md), so the
+  // factory reports the capability gap instead of returning a legacy adapter.
+  // Oracle과 Azure는 아직 ISqlStorage 드라이버가 없으므로(drivers/TODO.md 참고),
+  // 팩토리는 레거시 어댑터 대신 기능 부재를 알립니다.
+  for (const vendor of ["oracle", "azure"] as const) {
+    await assert.rejects(
+      () => createStorageDriver({ vendor, enabled: false }),
+      /has not been migrated to ISqlStorage/,
+    );
   }
   assert.equal(typeof (await loadPostgres()).Pool, "function");
   assert.equal(typeof (await loadOracle()).getConnection, "function");

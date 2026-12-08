@@ -532,7 +532,7 @@ function createSqlStorageHelpers({
       kind: "chat",
       data: chatData,
       chats: [{ position: 0, data: {}, fields: Object.keys(value) }],
-      messages: message.map((item, position) => ({
+      messages: (message ?? []).map((item, position) => ({
         chatPosition: 0,
         position,
         data: item,

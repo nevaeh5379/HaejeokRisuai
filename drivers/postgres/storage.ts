@@ -1406,8 +1406,15 @@ export class PostgresStorage implements ISqlStorage {
           name,
           image,
           type: row.kind,
-          trashTime: row.trash_time ?? null,
-          lastInteraction: row.last_interaction_time ?? null,
+          // The contract keeps both timestamps optional; the row reports bigint
+          // strings, so they are normalized to numbers here.
+          // 계약에서 두 타임스탬프는 선택 값입니다. 행은 bigint 문자열로 보고하므로
+          // 여기서 숫자로 정규화합니다.
+          trashTime: row.trash_time === null ? null : Number(row.trash_time),
+          lastInteraction:
+            row.last_interaction_time === null
+              ? null
+              : Number(row.last_interaction_time),
         };
       });
     },

@@ -20,7 +20,8 @@ export const Attributes = {
         storage.kind === "attribute" ||
         (typeof value === "string" && value.includes("\0")) ||
         (Array.isArray(value) && !value.length) ||
-        (key === "bookmarks" && !bookmarksFitRows(patch.bookmarks)) ||
+        (key === "bookmarks" &&
+          !bookmarksFitRows(patch.bookmarks ?? [])) ||
         (key === "scriptstate" && Object.keys(value).length === 0);
       if (storeAttribute) {
         attributes.push({

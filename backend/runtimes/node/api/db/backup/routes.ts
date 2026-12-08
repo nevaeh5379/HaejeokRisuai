@@ -384,7 +384,7 @@ export function registerBackupRoutes(
   app.post(
     "/api/db-backup/test",
     authenticatedRouteLimiter,
-    async (req, res, next) => {
+    async (req, res) => {
       if (!(await checkAuth(req, res))) return;
 
       if (!isSecurePostgresConfigRequest(req)) {
@@ -460,7 +460,10 @@ export function registerBackupRoutes(
         if (previousStorage && typeof previousStorage.close === "function") {
           try {
             await previousStorage.close();
-          } catch (e) {}
+          } catch {
+            // The previous replica is already unusable; deactivation continues.
+            // 이전 레플리카는 이미 사용할 수 없으므로 비활성화를 계속 진행합니다.
+          }
         }
 
         deps.setBackupStorage(null);

@@ -31,11 +31,22 @@ type ChatRebuildRelations = Record<string, unknown> & {
 
 export type RebuiltChat = Partial<ChatFields>;
 
+/** Chat row as read from SQL, before the typed scalar columns are narrowed. */
+type ChatRawRow = Pick<Selectable<ChatsTable>, "id"> &
+  Partial<Selectable<ChatsTable>>;
+
 export function rebuild(
-  row: Pick<Selectable<ChatsTable>, "id"> & Partial<Selectable<ChatsTable>>,
+  row: Record<string, unknown>,
   related: ChatRebuildRelations = {},
 ): RebuiltChat {
-  return rebuildChatRows(row, related);
+  if (typeof row.id !== "string" || row.id.length === 0) {
+    throw new Error("Chat row is missing its id");
+  }
+  // The snapshot reader hands over untyped SQL rows; the codec below is the
+  // single place that narrows them to the typed chat columns.
+  // 스냅샷 리더는 타입이 없는 SQL 행을 넘깁니다. 아래 코덱이 그 행을 타입이 있는
+  // 채팅 컬럼으로 좁히는 유일한 지점입니다.
+  return rebuildChatRows(row as ChatRawRow, related);
 }
 
 function applyChatAttributes(
@@ -106,10 +117,10 @@ function rebuildChatRows(
     for (const item of scriptState) {
       state[item.key] =
         item.value_type === "text"
-          ? item.text_value
+          ? (item.text_value ?? "")
           : item.value_type === "number"
-            ? Number(item.number_value)
-            : item.boolean_value;
+            ? Number(item.number_value ?? 0)
+            : (item.boolean_value ?? false);
     }
     chat.scriptstate = state;
   }

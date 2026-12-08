@@ -16,6 +16,6 @@
     "verbatimModuleSyntax": true,
     "resolveJsonModule": true
   },
-  "include": ["**/*.ts"],
+  "include": ["**/*.ts", "../../../drivers/**/*.d.ts", "../../../shared/**/*.d.ts"],
   "exclude": ["**/*test.ts", "dist", "scripts"]
 }

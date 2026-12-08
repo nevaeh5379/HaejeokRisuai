@@ -12,9 +12,11 @@ import {
   type IllustrationJobRequest,
   type IllustrationJobResponse,
   type IllustrationTagRequest,
+  type IllustrationOverrides,
   type IllustrationSettings,
   type IllustrationTarget,
 } from "../../../../shared/protocol/src/illustration.ts";
+import type { ISqlStorage } from "../../../../shared/storage/src/sqlStorage.ts";
 import {
   canUpdateIllustration,
   createIllustrationRunner,
@@ -69,7 +71,7 @@ function asIllustrationSettings(
 /** Character fields the illustration executor reads. 삽화 실행기가 읽는 캐릭터 필드입니다. */
 type IllustrationCharacter = {
   type: "character" | "group";
-  illustration?: unknown;
+  illustration?: IllustrationOverrides;
   chats?: Array<{ id: string }>;
   image?: string;
 };
@@ -94,6 +96,80 @@ type Storage = IllustrationStorageReader & {
    */
   getStorageSyncSummary(): Promise<{ revision: number }>;
 };
+
+/**
+ * Builds the minimal storage view the executor needs from full SQL storage.
+ *
+ * The executor only reads two settings, one character, and the chat ownership of
+ * that character, so the whole application database never leaves the caller.
+ * 실행기가 필요로 하는 최소 저장소 뷰를 전체 SQL 저장소에서 만듭니다. 실행기는 설정
+ * 두 개, 캐릭터 하나, 그 캐릭터의 채팅 소속만 읽으므로 애플리케이션 데이터베이스
+ * 전체가 호출자 밖으로 나가지 않습니다.
+ *
+ * @param storage - Active SQL storage. 활성 SQL 저장소입니다.
+ * @returns The narrowed storage view. 좁혀진 저장소 뷰입니다.
+ */
+export function createIllustrationStorageView(
+  storage: ISqlStorage,
+): Storage {
+  return {
+    loadChat: async (chatId: string, options?: { messageLimit?: number }) => {
+      const chat = await storage.chat.read(chatId, "activeBranchId");
+      const limit = Math.max(0, options?.messageLimit ?? 0);
+      const page =
+        limit === 0
+          ? null
+          : await storage.message.page(chatId, undefined, limit);
+      return {
+        activeBranchId: chat.activeBranchId,
+        message: (page?.messages ?? []).map((message) => ({
+          chatId: message.chatId,
+          data: message.data,
+          role: message.role,
+          time: message.time,
+        })),
+      };
+    },
+    loadChatMessagePage: async (
+      chatId: string,
+      before: number | undefined,
+      limit: number,
+    ) => {
+      const page = await storage.message.page(chatId, before, limit);
+      return {
+        messages: page.messages.map((message) => ({
+          chatId: message.chatId,
+          data: message.data,
+          role: message.role,
+          time: message.time,
+        })),
+        offset: page.offset,
+        hasMore: page.hasMore,
+      };
+    },
+    loadSettingKey: (key: string) => storage.setting.get(key),
+    loadCharacter: async (id: string) => {
+      const fields = await storage.character.read(
+        id,
+        "type",
+        "illustration",
+        "image",
+      );
+      const chatCount = await storage.chat.count(id);
+      const chats =
+        chatCount > 0
+          ? await storage.chat.list(id, { offset: 0, limit: chatCount })
+          : [];
+      return {
+        type: fields.type,
+        illustration: fields.illustration,
+        image: fields.image,
+        chats: chats.map((chat) => ({ id: chat.id })),
+      };
+    },
+    getStorageSyncSummary: async () => ({ revision: storage.getRevision() }),
+  };
+}
 
 /**
  * Injects server persistence and image transport.

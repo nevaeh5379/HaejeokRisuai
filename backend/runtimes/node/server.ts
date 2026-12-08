@@ -1,6 +1,11 @@
-import type { Response, NextFunction } from "express";
+import type {
+  Request as BaseRequest,
+  Response,
+  NextFunction,
+} from "express";
 import * as illusImages from "./executors/illustrationImages.ts";
 import * as illusExecutor from "./executors/illustrationExecutor.ts";
+import { createIllustrationStorageView } from "./executors/illustrationExecutor.ts";
 import type {
   Request,
   LegacyObject,
@@ -1856,7 +1861,19 @@ async function getAuthenticatedIndexScope(req: Request) {
   return await hashJSON(payload.pub);
 }
 
-function isAuthorizedRequest(req: AuthRequest) {
+/**
+ * The part of a request the header-based auth checks read.
+ *
+ * Express requests and the executors' minimal request contracts both satisfy it,
+ * so the checks stay framework-free.
+ * 헤더 기반 인증 검사가 읽는 요청 부분입니다. Express 요청과 실행기의 최소 요청
+ * 계약 모두 이 타입을 만족하므로, 검사는 프레임워크에 묶이지 않습니다.
+ */
+interface AuthHeaderSource {
+  headers: Record<string, string | string[] | undefined>;
+}
+
+function isAuthorizedRequest(req: AuthHeaderSource) {
   const authHeader = normalizeAuthHeader(req.headers["risu-auth"]);
   return !!authHeader && authHeader.trim() === password.trim();
 }
@@ -1915,7 +1932,7 @@ async function isAuthorizedJwtHeader(authHeader: unknown) {
   }
 }
 
-async function isAuthorizedProxyRequest(req: AuthRequest) {
+async function isAuthorizedProxyRequest(req: AuthHeaderSource) {
   if (isAuthorizedRequest(req)) return true;
 
   return await isAuthorizedJwtHeader(req.headers["risu-auth"]);
@@ -2450,7 +2467,7 @@ app.get("/", async (req: Request, res, next) => {
 });
 
 async function checkAuth(
-  req: Request,
+  req: BaseRequest,
   res: Response,
   returnOnlyStatus = false,
 ) {
@@ -3024,7 +3041,7 @@ app.patch("/proxy2", authenticatedRouteLimiter, reverseProxyFunc);
 app.delete("/proxy2", authenticatedRouteLimiter, reverseProxyFunc);
 app.post("/hub-proxy/{*path}", authenticatedRouteLimiter, hubProxyFunc);
 modelJobManager.registerRoutes(app, {
-  auth: checkProxyAuth,
+  auth: isAuthorizedProxyRequest,
   limiter: (req, res, next) =>
     authenticatedRouteLimiter(req as Request, res as Response, next),
 });
@@ -5950,7 +5967,7 @@ app.post(
 
 registerBackupRoutes(app, {
   limiter: authenticatedRouteLimiter,
-  checkAuth: (req, res) => checkAuth(req, res),
+  checkAuth: async (req, res) => await checkAuth(req, res),
   isSecureConfigRequest: isSecurePostgresConfigRequest,
   getPrimaryStorage: () => postgresStorage,
   getBackupStorage: () => backupStorage,
@@ -5992,7 +6009,7 @@ const illustrationExecutor = illusExecutor.createNodeIllustrationExecutor({
   onProgress: (target) => {
     realtimeEventHub.broadcast("illustration-progress", target);
   },
-  getStorage: () => postgresStorage,
+  getStorage: () => createIllustrationStorageView(postgresStorage),
   commit: (payload) => postgresStorage.commit(payload as SqlCommit),
   imageRuntime: illustrationImages.runtime,
   storeImage: illustrationImages.storeImage,
@@ -6867,7 +6884,11 @@ app.get("/api/oauth_login", loginRouteLimiter, async (req: Request, res) => {
 
     const serverMeta = discovery.serverMetadata();
     //since we can't find a good library to do this, we will do it manually
-    const registrationResponse = await fetch(serverMeta.registration_endpoint, {
+    const registrationEndpoint = serverMeta.registration_endpoint;
+    if (!registrationEndpoint) {
+      throw new Error("OAuth provider does not expose a registration endpoint");
+    }
+    const registrationResponse = await fetch(registrationEndpoint, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -6952,9 +6973,14 @@ app.get("/api/oauth_callback", loginRouteLimiter, async (req: Request, res) => {
     return;
   }
 
+  const oauthConfig = oauthData.config;
+  if (!oauthConfig) {
+    res.status(400).send({ error: "OAuth2 configuration is missing" });
+    return;
+  }
   const tokens = await (
     await getOpenidClient()
-  ).authorizationCodeGrant(oauthData.config, getRequestUrl(req), {
+  ).authorizationCodeGrant(oauthConfig, getRequestUrl(req), {
     pkceCodeVerifier: oauthData.code_verifier,
   });
 
@@ -7004,18 +7030,20 @@ app.use(
       return;
     }
 
-    const statusCode = Number.isInteger(error?.status)
-      ? error.status
-      : Number.isInteger(toServerError(error).statusCode)
-        ? error.statusCode
+    const failure = toServerError(error);
+    const status = failure.status;
+    const fallbackStatus = failure.statusCode;
+    const statusCode = Number.isInteger(status)
+      ? Number(status)
+      : Number.isInteger(fallbackStatus)
+        ? Number(fallbackStatus)
         : 500;
-    const errorKey = [error?.name, error?.code, error?.type].find(
-      (value: string) =>
+    const errorKey = [failure.name, failure.code, failure.type].find(
+      (value: string | undefined): value is string =>
         typeof value === "string" &&
         Object.hasOwn(FRIENDLY_ERROR_MESSAGES, value),
     );
-    const rawMessage =
-      failure.message || (error ? String(error) : "Unknown error");
+    const rawMessage = failure.message || "Unknown error";
     const message = errorKey
       ? `${FRIENDLY_ERROR_MESSAGES[errorKey]} (${rawMessage})`
       : rawMessage;
@@ -7175,11 +7203,14 @@ function setupProxyStreamWebSocket(server: Server) {
 
       ws.on("close", () => {
         clearInterval(pingTimer);
+        if (jobId === undefined) return;
         const currentJob = proxyStreamJobs.get(jobId);
         if (!currentJob) return;
 
         currentJob.clients.delete(ws);
-        if (currentJob.done && currentJob.clients.size === 0) cleanupJob(jobId);
+        if (currentJob.done && currentJob.clients.size === 0) {
+          cleanupJob(jobId);
+        }
       });
 
       ws.on("error", () => {
