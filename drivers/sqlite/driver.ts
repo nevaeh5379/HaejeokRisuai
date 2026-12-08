@@ -35,6 +35,7 @@ export const sqliteDriverManifest: StorageDriverManifest = {
     explorer: true,
     fullTextSearch: true,
     coldStorage: true,
+    assetCatalog: true,
   },
 };
 

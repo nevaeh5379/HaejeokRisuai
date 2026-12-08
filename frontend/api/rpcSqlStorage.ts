@@ -77,6 +77,10 @@ import type {
   SqlCreateChatBranchInput,
   SqlDatabaseSnapshotResult,
   SqlMessagePage,
+  AssetCatalogInput,
+  AssetCatalogPage,
+  AssetCatalogState,
+  AssetCatalogStats,
   SqlStorageSyncSummary,
   State,
 } from "../../shared/storage/src/sqlStorage.ts";
@@ -689,5 +693,33 @@ export class RpcSqlStorage implements ISqlStorage {
       this.rpc("coldStorage", "delete", [keys]),
     prune: (retainedKeys: readonly string[]): Promise<number> =>
       this.rpc("coldStorage", "prune", [retainedKeys]),
+  };
+
+  assetCatalog = {
+    state: (): Promise<AssetCatalogState> =>
+      this.rpc("assetCatalog", "state"),
+    page: (
+      prefix: string,
+      options: { offset: number; limit: number },
+    ): Promise<AssetCatalogPage> =>
+      this.rpc("assetCatalog", "page", [prefix, options]),
+    count: (prefix?: string): Promise<number> =>
+      this.rpc("assetCatalog", "count", [prefix]),
+    stats: (): Promise<AssetCatalogStats> =>
+      this.rpc("assetCatalog", "stats"),
+    upsert: (entries: readonly AssetCatalogInput[]): Promise<number> =>
+      this.rpc("assetCatalog", "upsert", [entries]),
+    remove: (keys: readonly string[]): Promise<number> =>
+      this.rpc("assetCatalog", "remove", [keys]),
+    replace: (
+      prefix: string,
+      entries: readonly AssetCatalogInput[],
+    ): Promise<number> =>
+      this.rpc("assetCatalog", "replace", [prefix, entries]),
+    replaceAll: (
+      entries: readonly AssetCatalogInput[],
+      sourceId?: string | null,
+    ): Promise<number> =>
+      this.rpc("assetCatalog", "replaceAll", [entries, sourceId]),
   };
 }

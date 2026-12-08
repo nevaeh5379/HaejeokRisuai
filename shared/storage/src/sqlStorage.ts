@@ -192,6 +192,72 @@ export interface BotPresetSummary {
 }
 
 /**
+ * One entry handed to the catalog when the external blob store is indexed.
+ * 외부 블롭 저장소를 색인할 때 카탈로그에 넘기는 항목 하나입니다.
+ */
+export interface AssetCatalogInput {
+  /** Blob key, for example `assets/thumbnail/uuid.webp`. */
+  key: string;
+  /**
+   * Byte size reported by the blob store. Omit when the backend cannot report it.
+   * 블롭 저장소가 보고한 바이트 크기입니다. 백엔드가 알 수 없으면 생략합니다.
+   */
+  size?: number | null;
+  /**
+   * Opaque version tag from the blob store. Omit when the backend cannot report it.
+   * 블롭 저장소의 불투명한 버전 태그입니다. 백엔드가 알 수 없으면 생략합니다.
+   */
+  etag?: string | null;
+}
+
+/**
+ * One catalog row as read back from SQL.
+ * SQL에서 읽어온 카탈로그 행 하나입니다.
+ */
+export interface AssetCatalogEntry {
+  key: string;
+  size: number | null;
+  etag: string | null;
+  /** Epoch milliseconds of the last catalog write for this key, or null when unrecorded. */
+  updatedAt: number | null;
+}
+
+/**
+ * Bounded slice of the catalog. The full key list is never materialized.
+ * 카탈로그의 범위가 제한된 구간입니다. 전체 키 목록은 만들어지지 않습니다.
+ */
+export interface AssetCatalogPage {
+  entries: AssetCatalogEntry[];
+  offset: number;
+  total: number;
+  hasMore: boolean;
+}
+
+/**
+ * Whether the catalog mirrors the whole blob store, and which store it mirrors.
+ * 카탈로그가 블롭 저장소 전체를 반영하는지, 그리고 어느 저장소인지를 나타냅니다.
+ */
+export interface AssetCatalogState {
+  initialized: boolean;
+  /**
+   * Identity of the mirrored blob store (vendor, endpoint, bucket, scope).
+   * 미러링한 블롭 저장소의 식별자입니다(벤더, 엔드포인트, 버킷, 범위).
+   */
+  sourceId: string | null;
+  /** Epoch milliseconds of the last full mirror, or null when never mirrored. */
+  syncedAt: number | null;
+}
+
+/**
+ * Aggregate catalog counters used by the storage explorer.
+ * 저장소 탐색기가 사용하는 카탈로그 집계 값입니다.
+ */
+export interface AssetCatalogStats {
+  totalObjects: number;
+  totalSizeBytes: number;
+}
+
+/**
  * Core SQL storage interface that every backend (Node server, web SQLite WASM,
  * Tauri SQLite) must implement. This is the single contract the rest of the
  * app talks to — no more database.bin / localForage / OPFS branching at the
@@ -549,6 +615,127 @@ export interface ISqlStorage {
     /** Deletes specified archives and returns the number removed; duplicate keys count once. */
     delete(keys: readonly string[]): Promise<number>;
     prune(retainedKeys: readonly string[]): Promise<number>;
+  };
+
+  /**
+   * SQL index of the external blob store (S3/RustFS, OPFS, Tauri, Capacitor or
+   * local files). The blob bytes are owned by the asset storage layer; this
+   * domain only records which keys exist, with their size and version tag, so
+   * a remote store does not have to be enumerated on every startup.
+   * 외부 블롭 저장소(S3/RustFS, OPFS, Tauri, Capacitor 또는 로컬 파일)의 SQL
+   * 색인입니다. 블롭 바이트는 자산 저장소 계층이 소유하며, 이 도메인은 어떤 키가
+   * 존재하는지와 그 크기·버전 태그만 기록합니다. 그래야 매 시작마다 원격
+   * 저장소를 열거하지 않아도 됩니다.
+   *
+   * `keys()` is intentionally absent: callers page through `page()` and map the
+   * entries, so the whole key list is never materialized.
+   * `keys()`는 의도적으로 두지 않았습니다. 호출자는 `page()`를 페어징한 뒤
+   * 엔트리를 매핑하므로 전체 키 목록이 메모리에 만들어지지 않습니다.
+   */
+  assetCatalog: {
+    /**
+     * Reads the catalog state without touching catalog rows.
+     * 카탈로그 행을 읽지 않고 카탈로그 상태만 읽습니다.
+     *
+     * @returns Mirror state of the blob store. 블롭 저장소의 미러 상태입니다.
+     */
+    state(): Promise<AssetCatalogState>;
+
+    /**
+     * Reads one ordered slice of the catalog under `prefix`.
+     * `prefix` 아래 카탈로그의 정렬된 구간 하나를 읽습니다.
+     *
+     * @param prefix - Key prefix to filter by. Empty means the whole catalog.
+     *   필터로 사용할 키 접두사입니다. 비어 있으면 카탈로그 전체입니다.
+     * @param options - Offset and page size. 시작 위치와 페이지 크기입니다.
+     * @returns The requested page with its total count. 요청한 페이지와 전체 개수입니다.
+     */
+    page(
+      prefix: string,
+      options: { offset: number; limit: number },
+    ): Promise<AssetCatalogPage>;
+
+    /**
+     * Counts catalog rows under `prefix` without reading them.
+     * `prefix` 아래 카탈로그 행을 읽지 않고 셉니다.
+     *
+     * @param prefix - Key prefix to filter by. Empty or omitted means the whole catalog.
+     *   필터로 사용할 키 접두사입니다. 비어 있거나 생략되면 카탈로그 전체입니다.
+     * @returns Number of matching rows. 조건에 맞는 행 수입니다.
+     */
+    count(prefix?: string): Promise<number>;
+
+    /**
+     * Reports aggregate object count and byte size of the catalog.
+     * 카탈로그의 전체 객체 수와 총 바이트 크기를 보고합니다.
+     *
+     * @returns Totals across the whole catalog. 카탈로그 전체의 집계 값입니다.
+     */
+    stats(): Promise<AssetCatalogStats>;
+
+    /**
+     * Writes entries, overwriting existing rows with the same key.
+     * 엔트리를 기록하며, 같은 키의 기존 행은 덮어씁니다.
+     *
+     * @param entries - Entries to write. 기록할 엔트리입니다.
+     * @returns Number of written entries. 기록한 엔트리 수입니다.
+     */
+    upsert(entries: readonly AssetCatalogInput[]): Promise<number>;
+
+    /**
+     * Deletes the given keys. Missing keys are a no-op.
+     * 주어진 키를 삭제합니다. 없는 키는 아무 동작도 하지 않습니다.
+     *
+     * @param keys - Keys to delete. 삭제할 키입니다.
+     * @returns Number of removed rows; duplicate keys count once.
+     *   삭제한 행 수입니다. 중복 키는 한 번만 셉니다.
+     */
+    remove(keys: readonly string[]): Promise<number>;
+
+    /**
+     * Replaces every catalog row inside `prefix` in one transaction.
+     * `prefix` 범위의 카탈로그 행을 한 트랜잭션에서 교체합니다.
+     *
+     * The prefix is required and must not be empty. An empty prefix would delete
+     * the whole catalog while leaving the mirror state behind, so full
+     * replacement is exposed as {@link ISqlStorage.assetCatalog.replaceAll}
+     * instead.
+     * 접두사는 필수이며 비어 있을 수 없습니다. 빈 접두사는 미러 상태를 남긴 채
+     * 카탈로그 전체를 삭제하므로, 전체 교체는
+     * {@link ISqlStorage.assetCatalog.replaceAll}로 분리했습니다.
+     *
+     * @param prefix - Non-empty key prefix whose rows are replaced.
+     *   행을 교체할 비어 있지 않은 키 접두사입니다.
+     * @param entries - Entries to write after the prefix is cleared.
+     *   접두사 구간을 비운 뒤 기록할 엔트리입니다.
+     * @returns Number of written entries. 기록한 엔트리 수입니다.
+     * @throws RangeError when `prefix` is empty. `prefix`가 비어 있으면 발생합니다.
+     */
+    replace(
+      prefix: string,
+      entries: readonly AssetCatalogInput[],
+    ): Promise<number>;
+
+    /**
+     * Replaces the whole catalog with the given entries and records the mirror
+     * state in the same operation.
+     * 주어진 엔트리로 카탈로그 전체를 교체하고, 같은 작업에서 미러 상태를 기록합니다.
+     *
+     * Entries are written in batches rather than one transaction, so a large
+     * bucket does not hold a pooled connection for the whole mirror.
+     * 엔트리는 한 트랜잭션이 아니라 배치 단위로 기록되므로, 큰 버킷을
+     * 미러링할 때 커넥션 풀을 오래 점유하지 않습니다.
+     *
+     * @param entries - Entries that should mirror the blob store exactly.
+     *   블롭 저장소를 그대로 반영해야 하는 엔트리입니다.
+     * @param sourceId - Identity of the mirrored blob store. Defaults to null.
+     *   미러링한 블롭 저장소의 식별자입니다. 기본값은 null입니다.
+     * @returns Number of written entries. 기록한 엔트리 수입니다.
+     */
+    replaceAll(
+      entries: readonly AssetCatalogInput[],
+      sourceId?: string | null,
+    ): Promise<number>;
   };
 }
 

@@ -39,6 +39,7 @@ export const postgresDriverManifest: StorageDriverManifest = {
     explorer: true,
     fullTextSearch: true,
     coldStorage: true,
+    assetCatalog: true,
   },
 };
 

@@ -235,3 +235,28 @@ CREATE TABLE IF NOT EXISTS cold_messages (
 
 CREATE INDEX IF NOT EXISTS idx_cold_messages_model
   ON cold_messages (model);
+
+-- SQL index of the external blob store. It mirrors `system.asset_catalog` in
+-- the PostgreSQL schema so the ISqlStorage.assetCatalog contract behaves the
+-- same on every backend.
+-- 외부 블롭 저장소의 SQL 색인입니다. 모든 백엔드에서 동일한 동작을 보장하도록
+-- PostgreSQL 스키마의 `system.asset_catalog`와 같은 모양을 유지합니다.
+CREATE TABLE IF NOT EXISTS asset_catalog (
+  asset_key TEXT PRIMARY KEY,
+  size_bytes INTEGER,
+  etag TEXT,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_asset_catalog_updated
+  ON asset_catalog (updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS asset_catalog_state (
+  singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+  initialized INTEGER NOT NULL DEFAULT 0,
+  source_id TEXT,
+  synced_at INTEGER
+);
+
+INSERT OR IGNORE INTO asset_catalog_state (singleton, initialized, source_id, synced_at)
+VALUES (1, 0, NULL, NULL);

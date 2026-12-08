@@ -156,5 +156,89 @@ export function runStorageConformanceSuite(
       assert.deepEqual(await storage.coldStorage.get(coldKey), { archived: true });
       assert.equal(await storage.coldStorage.delete([coldKey]), 1);
     });
+
+    it("assetCatalog: upsert, page, count, remove, replace, and replaceAll", async () => {
+      // Start from a known state so the assertions do not depend on leftovers
+      // from an earlier run against the same database.
+      // 이전 실행의 잔여 데이터에 의존하지 않도록 알려진 상태에서 시작합니다.
+      assert.equal(await storage.assetCatalog.replaceAll([], null), 0);
+      const emptyState = await storage.assetCatalog.state();
+      assert.equal(emptyState.initialized, true);
+      assert.equal(emptyState.sourceId, null);
+      assert.equal(typeof emptyState.syncedAt, "number");
+      assert.equal(await storage.assetCatalog.count(), 0);
+
+      assert.equal(
+        await storage.assetCatalog.upsert([
+          { key: "assets/a.webp", size: 10 },
+          { key: "assets/b.webp", size: 20 },
+          { key: "thumbs/a.webp", size: 5 },
+          // A duplicate key keeps the last metadata written for it.
+          // 중복 키는 마지막으로 기록된 메타데이터를 유지합니다.
+          { key: "assets/a.webp", size: 11 },
+        ]),
+        3,
+      );
+      assert.equal(await storage.assetCatalog.count(), 3);
+      assert.equal(await storage.assetCatalog.count("assets/"), 2);
+
+      const page = await storage.assetCatalog.page("assets/", {
+        offset: 0,
+        limit: 1,
+      });
+      assert.equal(page.total, 2);
+      assert.equal(page.hasMore, true);
+      assert.equal(page.entries.length, 1);
+      assert.equal(page.entries[0].key, "assets/a.webp");
+      assert.equal(page.entries[0].size, 11);
+
+      const rest = await storage.assetCatalog.page("assets/", {
+        offset: 1,
+        limit: 1,
+      });
+      assert.equal(rest.hasMore, false);
+      assert.equal(rest.entries[0].key, "assets/b.webp");
+
+      assert.deepEqual(await storage.assetCatalog.stats(), {
+        totalObjects: 3,
+        totalSizeBytes: 36,
+      });
+
+      // replace covers only its own prefix; the thumbs row must survive.
+      // replace는 자기 접두사 구간만 교체하며, thumbs 행은 남아야 합니다.
+      assert.equal(
+        await storage.assetCatalog.replace("assets/", [
+          { key: "assets/c.webp", size: 7 },
+        ]),
+        1,
+      );
+      assert.equal(await storage.assetCatalog.count("assets/"), 1);
+      assert.equal(await storage.assetCatalog.count("thumbs/"), 1);
+
+      // An empty prefix would leave the mirror state behind after wiping the
+      // catalog, so the contract rejects it instead.
+      // 빈 접두사는 카탈로그를 비운 뒤 미러 상태를 남기므로, 계약에서 거부합니다.
+      await assert.rejects(
+        () => storage.assetCatalog.replace("", []),
+        RangeError,
+      );
+
+      assert.equal(
+        await storage.assetCatalog.replaceAll(
+          [{ key: "mirror/only.webp", size: 3 }],
+          "s3:test-bucket",
+        ),
+        1,
+      );
+      assert.equal(await storage.assetCatalog.count(), 1);
+      const mirrored = await storage.assetCatalog.state();
+      assert.equal(mirrored.initialized, true);
+      assert.equal(mirrored.sourceId, "s3:test-bucket");
+      assert.equal(typeof mirrored.syncedAt, "number");
+
+      assert.equal(await storage.assetCatalog.remove(["mirror/only.webp"]), 1);
+      assert.equal(await storage.assetCatalog.remove(["mirror/only.webp"]), 0);
+      assert.equal(await storage.assetCatalog.count(), 0);
+    });
   });
 }

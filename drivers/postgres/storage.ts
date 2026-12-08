@@ -30,6 +30,10 @@ import type {
   RecentChat,
   IPluginStorage,
   PluginLoadOptions,
+  AssetCatalogInput,
+  AssetCatalogPage,
+  AssetCatalogState,
+  AssetCatalogStats,
 } from "../../shared/storage/src/sqlStorage.ts";
 import type { Database } from "../../shared/protocol/domain/legacy/database.ts";
 import type {
@@ -160,6 +164,7 @@ import { fileURLToPath } from "node:url";
 import type { PostgresDatabase } from "./type.ts";
 import { PostgresPayloadError } from "../common/storageErrors.ts";
 import * as authorNoteUtils from "./utils/authorNote.ts";
+import * as assetCatalogUtils from "./utils/assetCatalog.ts";
 import * as branchUtils from "./utils/branch.ts";
 import * as characterUtils from "./utils/character.ts";
 import * as chat from "./utils/chat.ts";
@@ -2785,6 +2790,80 @@ export class PostgresStorage implements ISqlStorage {
      */
     prune: async (retainedKeys: readonly string[]): Promise<number> => {
       return coldStorageUtils.pruneColdStorageItems(this.db, retainedKeys);
+    },
+  };
+
+  /** SQL index of the external blob store */
+  assetCatalog = {
+    /**
+     * Reads the catalog mirror state without touching catalog rows
+     */
+    state: async (): Promise<AssetCatalogState> => {
+      return assetCatalogUtils.readCatalogState(this.db);
+    },
+
+    /**
+     * Reads one ordered slice of the catalog under a prefix
+     */
+    page: async (
+      prefix: string,
+      options: { offset: number; limit: number },
+    ): Promise<AssetCatalogPage> => {
+      return assetCatalogUtils.listCatalogPage(this.db, prefix, options);
+    },
+
+    /**
+     * Counts catalog rows under a prefix without reading them
+     */
+    count: async (prefix = ""): Promise<number> => {
+      return assetCatalogUtils.countCatalogRows(this.db, prefix);
+    },
+
+    /**
+     * Reports catalog object count and total byte size
+     */
+    stats: async (): Promise<AssetCatalogStats> => {
+      return assetCatalogUtils.readCatalogStats(this.db);
+    },
+
+    /**
+     * Writes entries, overwriting rows with the same key
+     */
+    upsert: async (
+      entries: readonly AssetCatalogInput[],
+    ): Promise<number> => {
+      return assetCatalogUtils.upsertCatalogEntries(this.db, entries);
+    },
+
+    /**
+     * Deletes the given keys and returns the number removed
+     */
+    remove: async (keys: readonly string[]): Promise<number> => {
+      return assetCatalogUtils.removeCatalogKeys(this.db, keys);
+    },
+
+    /**
+     * Replaces every catalog row inside a non-empty prefix
+     */
+    replace: async (
+      prefix: string,
+      entries: readonly AssetCatalogInput[],
+    ): Promise<number> => {
+      return assetCatalogUtils.replaceCatalogPrefix(this.db, prefix, entries);
+    },
+
+    /**
+     * Replaces the whole catalog and records the mirror state
+     */
+    replaceAll: async (
+      entries: readonly AssetCatalogInput[],
+      sourceId: string | null = null,
+    ): Promise<number> => {
+      return assetCatalogUtils.replaceAllCatalogEntries(
+        this.db,
+        entries,
+        sourceId,
+      );
     },
   };
 }

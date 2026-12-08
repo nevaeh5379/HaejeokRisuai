@@ -22,6 +22,7 @@ export interface DriverCapabilities {
   explorer?: boolean;
   fullTextSearch?: boolean;
   coldStorage?: boolean;
+  assetCatalog?: boolean;
 }
 
 /** Declarative metadata describing a storage driver plugin. */

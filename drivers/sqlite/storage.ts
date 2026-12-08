@@ -78,10 +78,15 @@ import type {
   SqlDatabaseSnapshotResult,
   SqlMessagePage,
   SqlStorageSyncSummary,
+  AssetCatalogInput,
+  AssetCatalogPage,
+  AssetCatalogState,
+  AssetCatalogStats,
   State,
 } from "../../shared/storage/src/sqlStorage.ts";
 import type { ISqliteExecutor } from "./adapters/executor.ts";
 import { SQLITE_SCHEMA_SQL } from "./schemaSql.ts";
+import * as assetCatalogUtils from "./utils/assetCatalog.ts";
 import * as catalogUtils from "./utils/catalog.ts";
 import * as commitUtils from "./utils/commit.ts";
 import * as conversationUtils from "./utils/conversation.ts";
@@ -974,5 +979,53 @@ export class SqliteStorage implements ISqlStorage {
       catalogUtils.deleteColdStorageItems(this.executor, keys),
     prune: async (retainedKeys: readonly string[]): Promise<number> =>
       catalogUtils.pruneColdStorageItems(this.executor, retainedKeys),
+  };
+
+  /** SQL index of the external blob store */
+  assetCatalog = {
+    /** Reads the catalog mirror state without touching catalog rows */
+    state: async (): Promise<AssetCatalogState> =>
+      assetCatalogUtils.readCatalogState(this.executor),
+
+    /** Reads one ordered slice of the catalog under a prefix */
+    page: async (
+      prefix: string,
+      options: { offset: number; limit: number },
+    ): Promise<AssetCatalogPage> =>
+      assetCatalogUtils.listCatalogPage(this.executor, prefix, options),
+
+    /** Counts catalog rows under a prefix without reading them */
+    count: async (prefix = ""): Promise<number> =>
+      assetCatalogUtils.countCatalogRows(this.executor, prefix),
+
+    /** Reports catalog object count and total byte size */
+    stats: async (): Promise<AssetCatalogStats> =>
+      assetCatalogUtils.readCatalogStats(this.executor),
+
+    /** Writes entries, overwriting rows with the same key */
+    upsert: async (entries: readonly AssetCatalogInput[]): Promise<number> =>
+      assetCatalogUtils.upsertCatalogEntries(this.executor, entries),
+
+    /** Deletes the given keys and returns the number removed */
+    remove: async (keys: readonly string[]): Promise<number> =>
+      assetCatalogUtils.removeCatalogKeys(this.executor, keys),
+
+    /** Replaces every catalog row inside a non-empty prefix */
+    replace: async (
+      prefix: string,
+      entries: readonly AssetCatalogInput[],
+    ): Promise<number> =>
+      assetCatalogUtils.replaceCatalogPrefix(this.executor, prefix, entries),
+
+    /** Replaces the whole catalog and records the mirror state */
+    replaceAll: async (
+      entries: readonly AssetCatalogInput[],
+      sourceId: string | null = null,
+    ): Promise<number> =>
+      assetCatalogUtils.replaceAllCatalogEntries(
+        this.executor,
+        entries,
+        sourceId,
+      ),
   };
 }
