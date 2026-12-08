@@ -157,6 +157,89 @@ export function runStorageConformanceSuite(
       assert.equal(await storage.coldStorage.delete([coldKey]), 1);
     });
 
+    it("restore: staging queue, apply, and replace semantics", async () => {
+      // A restore replaces the database, so seed a row that must disappear.
+      // 복원은 데이터베이스를 교체하므로, 사라져야 하는 행을 하나 심어 둡니다.
+      const stale = await storage.character.create("Stale before restore");
+      await storage.setting.set("restoreLeftover", "must disappear");
+
+      await storage.restore.begin({ sourceRevision: 7, recordCount: 5 });
+      assert.deepEqual(await storage.restore.status(), {
+        staged: 0,
+        applied: 0,
+        total: 5,
+        sourceRevision: 7,
+      });
+
+      await storage.restore.append([
+        { type: "meta", formatVersion: 1, revision: 7 },
+        { type: "setting", key: "restoreGreeting", value: "restored" },
+        {
+          type: "character",
+          position: 0,
+          id: "restore-char",
+          data: { name: "Restored Aria" },
+        },
+        {
+          type: "chat",
+          characterId: "restore-char",
+          position: 0,
+          id: "restore-chat",
+          data: { name: "Restored session" },
+        },
+        {
+          type: "message",
+          chatId: "restore-chat",
+          id: "restore-message",
+          position: 0,
+          originBranchId: "restore-chat:root",
+          data: {
+            role: "user",
+            data: "Restored hello",
+            chatId: "restore-message",
+            time: 1,
+          },
+        },
+      ]);
+
+      const beforeApply = await storage.restore.status();
+      assert.equal(beforeApply?.staged, 5);
+
+      const result = await storage.restore.apply();
+      assert.equal(result.applied, 5);
+      assert.equal(result.total, 5);
+      assert.ok(result.revision > 0);
+
+      // The queue drains, so applying again is a no-op.
+      // 큐가 비므로 다시 적용해도 아무 일도 일어나지 않습니다.
+      const drained = await storage.restore.status();
+      assert.equal(drained?.staged, 0);
+      assert.equal((await storage.restore.apply()).applied, 0);
+
+      assert.equal(await storage.setting.get("restoreGreeting"), "restored");
+      assert.equal(await storage.setting.get("restoreLeftover"), undefined);
+      assert.equal(await storage.character.count(), 1);
+      assert.equal((await storage.character.load("restore-char")).id, "restore-char");
+
+      const chats = await storage.chat.list("restore-char", {
+        offset: 0,
+        limit: 10,
+      });
+      assert.equal(chats.length, 1);
+      assert.equal(chats[0].id, "restore-chat");
+
+      const messages = await storage.message.list("restore-chat");
+      assert.equal(messages.length, 1);
+      assert.equal(messages[0].data, "Restored hello");
+
+      // The stale character was replaced, not merged.
+      // 이전 캐릭터는 병합되지 않고 교체되었습니다.
+      await assert.rejects(() => storage.character.load(stale.id));
+
+      await storage.restore.abort();
+      assert.equal(await storage.restore.status(), null);
+    });
+
     it("assetCatalog: upsert, page, count, remove, replace, and replaceAll", async () => {
       // Start from a known state so the assertions do not depend on leftovers
       // from an earlier run against the same database.

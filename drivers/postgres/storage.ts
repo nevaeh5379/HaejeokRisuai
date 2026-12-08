@@ -34,6 +34,10 @@ import type {
   AssetCatalogPage,
   AssetCatalogState,
   AssetCatalogStats,
+  RestoreApplyProgress,
+  RestoreApplyResult,
+  RestoreRecord,
+  RestoreStagingStatus,
 } from "../../shared/storage/src/sqlStorage.ts";
 import type { Database } from "../../shared/protocol/domain/legacy/database.ts";
 import type {
@@ -175,6 +179,7 @@ import * as messageUtils from "./utils/message.ts";
 import * as moduleUtils from "./utils/module.ts";
 import * as pluginUtils from "./utils/plugin.ts";
 import * as presetUtils from "./utils/preset.ts";
+import * as restoreUtils from "./utils/restore.ts";
 import * as revisionUtils from "./utils/revision.ts";
 import { beginRevision, lockStorageRevision } from "./utils/revision.ts";
 import * as settingUtils from "./utils/setting.ts";
@@ -225,6 +230,24 @@ export class PostgresStorage implements ISqlStorage {
       (typeof connectionString === "string" &&
         connectionString.trim().length > 0);
     this.db = this.createDatabase(connectionString, poolMax, options?.pool);
+  }
+
+  private restoreNamespace: ReturnType<
+    typeof restoreUtils.createPostgresRestore
+  > | null = null;
+
+  /**
+   * Restore queue operations of this instance, created on first use because the
+   * namespace needs the Kysely handle the constructor assigns.
+   * 이 인스턴스의 복원 큐 작업입니다. 네임스페이스가 생성자가 할당하는 Kysely
+   * 핸들을 필요로 하므로 처음 사용할 때 만듭니다.
+   */
+  private restoreOps() {
+    this.restoreNamespace ??= restoreUtils.createPostgresRestore(
+      this.db,
+      () => this,
+    );
+    return this.restoreNamespace;
   }
 
   private setCurrentRevision = (revision: number): void => {
@@ -2791,6 +2814,22 @@ export class PostgresStorage implements ISqlStorage {
     prune: async (retainedKeys: readonly string[]): Promise<number> => {
       return coldStorageUtils.pruneColdStorageItems(this.db, retainedKeys);
     },
+  };
+
+  /** Durable queue for a portable backup restore */
+  restore = {
+    begin: (input: {
+      sourceRevision: number;
+      recordCount: number;
+    }): Promise<void> => this.restoreOps().begin(input),
+    append: (records: readonly RestoreRecord[]): Promise<void> =>
+      this.restoreOps().append(records),
+    apply: (options?: {
+      onProgress?: (progress: RestoreApplyProgress) => void;
+    }): Promise<RestoreApplyResult> => this.restoreOps().apply(options),
+    abort: (): Promise<void> => this.restoreOps().abort(),
+    status: (): Promise<RestoreStagingStatus | null> =>
+      this.restoreOps().status(),
   };
 
   /** SQL index of the external blob store */

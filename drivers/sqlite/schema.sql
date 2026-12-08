@@ -260,3 +260,20 @@ CREATE TABLE IF NOT EXISTS asset_catalog_state (
 
 INSERT OR IGNORE INTO asset_catalog_state (singleton, initialized, source_id, synced_at)
 VALUES (1, 0, NULL, NULL);
+
+-- Restore queue. See the PostgreSQL schema for the rationale: portable backup
+-- records are staged so applying never holds the whole backup in memory.
+-- 복원 큐입니다. 자세한 이유는 PostgreSQL 스키마와 같습니다. 포터블 백업 레코드를
+-- 스테이징하여 적용 단계가 백업 전체를 메모리에 들지 않게 합니다.
+CREATE TABLE IF NOT EXISTS restore_queue (
+  singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+  source_revision INTEGER NOT NULL DEFAULT 0,
+  total_records INTEGER NOT NULL DEFAULT 0,
+  appended_records INTEGER NOT NULL DEFAULT 0,
+  declared_at INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS restore_records (
+  sequence_no INTEGER PRIMARY KEY AUTOINCREMENT,
+  payload TEXT NOT NULL
+);

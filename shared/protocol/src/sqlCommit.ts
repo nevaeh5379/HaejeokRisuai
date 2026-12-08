@@ -1,5 +1,3 @@
-import type { botPreset } from "../domain/database.ts";
-
 export interface SqlSettingUpsert {
   key: string;
   value: unknown;
@@ -33,7 +31,13 @@ export interface SqlMessageUpsert {
 export interface SqlPresetUpsert {
   id: string;
   position?: number;
-  data: botPreset;
+  /**
+   * Preset document. The validator checks that it is an object; the storage
+   * backend hashes and stores it as opaque JSON.
+   * 프리셋 문서입니다. 검증기는 객체인지만 확인하며, 저장소 백엔드는 이를 불투명한
+   * JSON으로 해시하고 저장합니다.
+   */
+  data: object;
 }
 
 export interface SqlModuleUpsert {

@@ -40,6 +40,7 @@ import type {
 import type { PluginStorageValue } from "../../protocol/domain/pluginTypes.ts";
 import type { IPluginStorage } from "../../protocol/domain/pluginStorage.ts";
 import type { SqlCommit, SqlCommitResult } from "../../protocol/src/sqlCommit.ts";
+import type { LegacyBackupSqlRecord } from "../../backup/src/legacyRecords.ts";
 
 export type {
   IPluginScriptStorage,
@@ -189,6 +190,51 @@ export interface BotPresetSummary {
   apiType: string;
   aiModel: string;
   hash: string;
+}
+
+/**
+ * One record of a portable backup restore queue.
+ *
+ * Records are self-describing: each one names its own kind and carries the data
+ * needed to write it, so the storage backend can apply them without the original
+ * backup file.
+ * 포터블 백업 복원 큐의 레코드 하나입니다. 레코드는 자기 서술적이어서 각자 종류를
+ * 밝히고 기록에 필요한 데이터를 함께 담습니다. 따라서 저장소 백엔드는 원본 백업
+ * 파일 없이도 레코드를 적용할 수 있습니다.
+ */
+export type RestoreRecord =
+  | LegacyBackupSqlRecord
+  | { type: "cold-storage"; key: string; value: string };
+
+/**
+ * Progress reported while staged restore records are applied.
+ * 스테이징된 복원 레코드를 적용하는 동안 보고되는 진행 상황입니다.
+ */
+export interface RestoreApplyProgress {
+  /** `applying` writes records; `committing` is the final revision bump. */
+  phase: "applying" | "committing";
+  applied: number;
+  total: number;
+}
+
+/** Outcome of one restore apply run. 복원 적용 실행 한 번의 결과입니다. */
+export interface RestoreApplyResult {
+  /** Revision after the last applied batch. 마지막 배치 적용 이후의 리비전입니다. */
+  revision: number;
+  applied: number;
+  total: number;
+}
+
+/** Remaining work of a restore queue. 복원 큐의 남은 작업량입니다. */
+export interface RestoreStagingStatus {
+  /** Records still waiting to be applied. 아직 적용되지 않은 레코드 수입니다. */
+  staged: number;
+  /** Records applied by earlier runs. 이전 실행에서 적용된 레코드 수입니다. */
+  applied: number;
+  /** Records appended since `begin()`. `begin()` 이후 추가된 레코드 수입니다. */
+  total: number;
+  /** Source revision declared by the backup. 백업이 선언한 원본 리비전입니다. */
+  sourceRevision: number;
 }
 
 /**
@@ -615,6 +661,71 @@ export interface ISqlStorage {
     /** Deletes specified archives and returns the number removed; duplicate keys count once. */
     delete(keys: readonly string[]): Promise<number>;
     prune(retainedKeys: readonly string[]): Promise<number>;
+  };
+
+  /**
+   * Durable queue for a portable backup restore.
+   *
+   * A restore arrives as a stream of self-describing records that is far larger
+   * than memory, so the records are staged first and applied afterwards. The
+   * queue survives a process restart: applying resumes from the oldest record
+   * that is still staged.
+   * 포터블 백업 복원을 위한 영속 큐입니다. 복원은 메모리보다 큰 자기 서술적 레코드
+   * 스트림으로 도착하므로, 먼저 스테이징한 뒤 적용합니다. 큐는 프로세스 재시작을
+   * 견디며, 적용은 아직 남아 있는 가장 오래된 레코드부터 재개됩니다.
+   *
+   * Application uses the ordinary domain write path (`commit()`, `branch.create`,
+   * `branch.activate`, `coldStorage.set`), so a driver needs no third write
+   * implementation for restores.
+   * 적용은 일반 도메인 쓰기 경로(`commit()`, `branch.create`,
+   * `branch.activate`, `coldStorage.set`)를 사용하므로, 드라이버가 복원을 위한
+   * 세 번째 쓰기 구현을 가질 필요가 없습니다.
+   */
+  restore: {
+    /**
+     * Clears any previous queue and declares the incoming restore.
+     * 이전 큐를 비우고 들어오는 복원을 선언합니다.
+     *
+     * @param input - Source revision and expected record count.
+     *   원본 리비전과 예상 레코드 수입니다.
+     */
+    begin(input: {
+      sourceRevision: number;
+      recordCount: number;
+    }): Promise<void>;
+
+    /**
+     * Appends self-describing records to the queue in arrival order.
+     * 도착 순서대로 자기 서술적 레코드를 큐에 추가합니다.
+     *
+     * @param records - Records to stage. 스테이징할 레코드입니다.
+     */
+    append(records: readonly RestoreRecord[]): Promise<void>;
+
+    /**
+     * Applies every staged record in order, then reports the resulting revision.
+     *
+     * Records are applied in batches: the first batch clears the previous
+     * database, so a restore always replaces rather than merges. Batches are
+     * removed from the queue as they succeed, which makes a failed run resumable
+     * without re-uploading the backup.
+     * 스테이징된 모든 레코드를 순서대로 적용한 뒤 결과 리비전을 보고합니다.
+     * 레코드는 배치 단위로 적용되며, 첫 배치가 이전 데이터베이스를 비우므로 복원은
+     * 항상 병합이 아니라 교체입니다. 성공한 배치는 큐에서 제거되므로, 실패한 실행은
+     * 백업을 다시 업로드하지 않고 재개할 수 있습니다.
+     *
+     * @param options - Optional progress reporter. 선택적 진행률 보고 함수입니다.
+     * @returns Applied count and the resulting revision. 적용된 개수와 결과 리비전입니다.
+     */
+    apply(options?: {
+      onProgress?: (progress: RestoreApplyProgress) => void;
+    }): Promise<RestoreApplyResult>;
+
+    /** Discards the remaining queue without applying it. 남은 큐를 적용 없이 버립니다. */
+    abort(): Promise<void>;
+
+    /** Reads the queue state, or null when no restore was declared. 큐 상태를 읽거나, 선언된 복원이 없으면 null입니다. */
+    status(): Promise<RestoreStagingStatus | null>;
   };
 
   /**

@@ -82,6 +82,10 @@ import type {
   AssetCatalogPage,
   AssetCatalogState,
   AssetCatalogStats,
+  RestoreApplyProgress,
+  RestoreApplyResult,
+  RestoreRecord,
+  RestoreStagingStatus,
   State,
 } from "../../shared/storage/src/sqlStorage.ts";
 import type { ISqliteExecutor } from "./adapters/executor.ts";
@@ -91,6 +95,7 @@ import * as catalogUtils from "./utils/catalog.ts";
 import * as commitUtils from "./utils/commit.ts";
 import * as conversationUtils from "./utils/conversation.ts";
 import * as explorerUtils from "./utils/explorer.ts";
+import * as restoreUtils from "./utils/restore.ts";
 import * as revisionUtils from "./utils/revision.ts";
 import * as settingUtils from "./utils/setting.ts";
 
@@ -117,6 +122,22 @@ export class SqliteStorage implements ISqlStorage {
   ) {
     this.executor = executor;
     this.backendKind = backendKind;
+  }
+
+  private restoreNamespace: ReturnType<
+    typeof restoreUtils.createSqliteRestore
+  > | null = null;
+
+  /**
+   * Restore queue operations of this instance, created on first use.
+   * 이 인스턴스의 복원 큐 작업이며 처음 사용할 때 만듭니다.
+   */
+  private restoreOps() {
+    this.restoreNamespace ??= restoreUtils.createSqliteRestore(
+      this.executor,
+      () => this,
+    );
+    return this.restoreNamespace;
   }
 
   private setCurrentRevision = (revision: number): void => {
@@ -979,6 +1000,22 @@ export class SqliteStorage implements ISqlStorage {
       catalogUtils.deleteColdStorageItems(this.executor, keys),
     prune: async (retainedKeys: readonly string[]): Promise<number> =>
       catalogUtils.pruneColdStorageItems(this.executor, retainedKeys),
+  };
+
+  /** Durable queue for a portable backup restore */
+  restore = {
+    begin: (input: {
+      sourceRevision: number;
+      recordCount: number;
+    }): Promise<void> => this.restoreOps().begin(input),
+    append: (records: readonly RestoreRecord[]): Promise<void> =>
+      this.restoreOps().append(records),
+    apply: (options?: {
+      onProgress?: (progress: RestoreApplyProgress) => void;
+    }): Promise<RestoreApplyResult> => this.restoreOps().apply(options),
+    abort: (): Promise<void> => this.restoreOps().abort(),
+    status: (): Promise<RestoreStagingStatus | null> =>
+      this.restoreOps().status(),
   };
 
   /** SQL index of the external blob store */

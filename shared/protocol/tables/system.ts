@@ -50,6 +50,19 @@ export interface AssetCatalogTable {
   updated_at: TimestampColumn;
 }
 
+export interface RestoreQueueTable {
+  singleton: Generated<true>;
+  source_revision: NullableBigintColumn;
+  total_records: NullableBigintColumn;
+  appended_records: NullableBigintColumn;
+  declared_at: TimestampColumn | null;
+}
+
+export interface RestoreRecordsTable {
+  sequence_no: DefaultBigintColumn;
+  payload: JsonColumn;
+}
+
 export interface RevisionsTable {
   id: BigserialColumn;
   storage_revision: NullableBigintColumn;
@@ -414,6 +427,8 @@ export interface SystemTables {
   "system.storage_meta": StorageMetaTable;
   "system.asset_catalog_state": AssetCatalogStateTable;
   "system.asset_catalog": AssetCatalogTable;
+  "system.restore_queue": RestoreQueueTable;
+  "system.restore_records": RestoreRecordsTable;
   "system.revisions": RevisionsTable;
   "system.audit_log": AuditLogTable;
   "system.settings": SettingsTable;

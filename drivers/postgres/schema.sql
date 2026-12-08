@@ -1702,3 +1702,25 @@ BEGIN
     PERFORM set_config('risu.revision_id', coalesce(v_previous, ''), TRUE);
     RETURN QUERY SELECT v_id, v_storage;
 END $$;
+
+-- Restore queue. A portable backup arrives as a stream of self-describing
+-- records; they are staged here so the apply step never holds the whole backup
+-- in memory, and a failed apply can resume from the oldest staged record.
+-- 복원 큐입니다. 포터블 백업은 자기 서술적 레코드 스트림으로 도착하므로 여기에
+-- 스테이징합니다. 그래야 적용 단계가 백업 전체를 메모리에 들지 않고, 실패한
+-- 적용이 가장 오래된 스테이징 레코드부터 재개할 수 있습니다.
+CREATE TABLE IF NOT EXISTS system.restore_queue (
+    singleton BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (singleton),
+    source_revision BIGINT NOT NULL DEFAULT 0,
+    total_records BIGINT NOT NULL DEFAULT 0,
+    appended_records BIGINT NOT NULL DEFAULT 0,
+    declared_at TIMESTAMPTZ
+);
+
+CREATE TABLE IF NOT EXISTS system.restore_records (
+    sequence_no BIGSERIAL PRIMARY KEY,
+    payload JSONB NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS restore_records_sequence_idx
+ON system.restore_records (sequence_no);

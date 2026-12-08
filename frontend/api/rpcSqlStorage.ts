@@ -77,6 +77,9 @@ import type {
   SqlCreateChatBranchInput,
   SqlDatabaseSnapshotResult,
   SqlMessagePage,
+  RestoreApplyResult,
+  RestoreRecord,
+  RestoreStagingStatus,
   AssetCatalogInput,
   AssetCatalogPage,
   AssetCatalogState,
@@ -693,6 +696,27 @@ export class RpcSqlStorage implements ISqlStorage {
       this.rpc("coldStorage", "delete", [keys]),
     prune: (retainedKeys: readonly string[]): Promise<number> =>
       this.rpc("coldStorage", "prune", [retainedKeys]),
+  };
+
+  restore = {
+    begin: (input: {
+      sourceRevision: number;
+      recordCount: number;
+    }): Promise<void> => this.rpc("restore", "begin", [input]),
+    append: (records: readonly RestoreRecord[]): Promise<void> =>
+      this.rpc("restore", "append", [records]),
+    // Progress is reported by the server through the realtime hub, so the RPC
+    // call only resolves with the final result and the callback is ignored.
+    // 진행률은 서버가 실시간 허브로 보고하므로, RPC 호출은 최종 결과만 반환하며
+    // 콜백은 사용하지 않습니다.
+    apply: (): Promise<RestoreApplyResult> =>
+      // Progress is reported by the server through the realtime hub, so the RPC
+      // call only resolves with the final result.
+      // 진행률은 서버가 실시간 허브로 보고하므로, RPC 호출은 최종 결과만 반환합니다.
+      this.rpc("restore", "apply", [{}]),
+    abort: (): Promise<void> => this.rpc("restore", "abort"),
+    status: (): Promise<RestoreStagingStatus | null> =>
+      this.rpc("restore", "status"),
   };
 
   assetCatalog = {
