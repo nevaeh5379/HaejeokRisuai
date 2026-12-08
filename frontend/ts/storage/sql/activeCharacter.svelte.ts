@@ -539,21 +539,62 @@ export async function deleteActiveMessage(messageId: string): Promise<void> {
   await trackWrite(sql.message.delete(chatId, messageId));
 }
 
-onStorageChanged("character", () => {
-  void refreshCharacterList();
-  if (activeCharacterState.id) {
-    void refreshActiveCharacter(activeCharacterState.id);
-  }
-});
+/**
+ * Quiet period used to merge the storage-change notifications a single user
+ * action emits (message save + chat patch + character touch) into one reload.
+ */
+const STORAGE_EVENT_REFRESH_DELAY_MS = 100;
 
-onStorageChanged("chat", () => {
-  if (activeCharacterState.id) {
-    void refreshActiveCharacter(activeCharacterState.id);
-  }
-});
+const dirtyRefreshes = { character: false, chat: false, message: false };
+let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+let refreshLoop: Promise<void> | null = null;
 
-onStorageChanged("message", () => {
-  if (activeCharacterState.activeChatId) {
-    void refreshActiveChat(activeCharacterState.activeChatId);
-  }
-});
+/**
+ * Coalesce invalidation storms: every write through the wrapped
+ * {@link ISqlStorage} notifies its domain, and a naive per-notification reload
+ * would re-read the whole active character once per write.
+ */
+function invalidateActiveCharacter(
+  domain: keyof typeof dirtyRefreshes,
+): void {
+  dirtyRefreshes[domain] = true;
+  refreshTimer ??= setTimeout(() => {
+    refreshTimer = null;
+    runDirtyRefreshes();
+  }, STORAGE_EVENT_REFRESH_DELAY_MS);
+}
+
+/** Runs at most one reload loop; domains dirtied mid-reload reload again after. */
+function runDirtyRefreshes(): void {
+  refreshLoop ??= (async () => {
+    try {
+      while (
+        dirtyRefreshes.character ||
+        dirtyRefreshes.chat ||
+        dirtyRefreshes.message
+      ) {
+        const character = dirtyRefreshes.character;
+        const chat = dirtyRefreshes.chat;
+        const message = dirtyRefreshes.message;
+        dirtyRefreshes.character = false;
+        dirtyRefreshes.chat = false;
+        dirtyRefreshes.message = false;
+
+        if (character) await refreshCharacterList();
+        if (character || chat) {
+          if (activeCharacterState.id) {
+            await refreshActiveCharacter(activeCharacterState.id);
+          }
+        } else if (message && activeCharacterState.activeChatId) {
+          await refreshActiveChat(activeCharacterState.activeChatId);
+        }
+      }
+    } finally {
+      refreshLoop = null;
+    }
+  })();
+}
+
+onStorageChanged("character", () => invalidateActiveCharacter("character"));
+onStorageChanged("chat", () => invalidateActiveCharacter("chat"));
+onStorageChanged("message", () => invalidateActiveCharacter("message"));
