@@ -32,8 +32,7 @@ export interface ObservedStorageHooks {
  * Impact description builder. It runs only after the mutation succeeded.
  * 영향 설명 생성기입니다. 뮤테이션이 성공한 뒤에만 실행됩니다.
  */
-type ImpactOf<A extends readonly unknown[], R> = (
-  result: R,
+type ImpactOf<A extends readonly unknown[]> = (
   ...args: A
 ) => RealtimeDatabaseChangeEvent;
 
@@ -60,18 +59,18 @@ const validateSqlCommit = createSqlCommitValidator({
  * 다시 읽는 일이 없습니다.
  *
  * @param run - Original storage method. 원래 저장소 메서드입니다.
- * @param describe - Impact builder for the result and arguments. 결과와 인자에 대한 영향 생성기입니다.
+ * @param describe - Impact builder for the same arguments. 같은 인자에 대한 영향 생성기입니다.
  * @param emit - Event sink. 이벤트 전달 함수입니다.
  * @returns A method with identical parameters and result. 같은 인자와 결과를 가진 메서드입니다.
  */
 function observeMutation<A extends readonly unknown[], R>(
   run: (...args: A) => Promise<R>,
-  describe: ImpactOf<A, R>,
+  describe: ImpactOf<A>,
   emit: (event: RealtimeDatabaseChangeEvent) => void,
 ): (...args: A) => Promise<R> {
   return async (...args: A): Promise<R> => {
     const result = await run(...args);
-    emit(describe(result, ...args));
+    emit(describe(...args));
     return result;
   };
 }
@@ -171,18 +170,21 @@ export function withObservedStorage(
 
     character: {
       ...inner.character,
-      create: observeMutation(
-        inner.character.create,
-        (created) => ({
-          action: "character-create",
-          characterIds: [created.id],
-          charactersChanged: true,
-        }),
-        (event) => emit(event, inner.getRevision()),
-      ),
+      create: async (name: string, chaId?: string) => {
+        const created = await inner.character.create(name, chaId);
+        emit(
+          {
+            action: "character-create",
+            characterIds: [created.id],
+            charactersChanged: true,
+          },
+          inner.getRevision(),
+        );
+        return created;
+      },
       update: observeMutation(
         inner.character.update,
-        (_result, id) => ({
+        (id) => ({
           action: "character-update",
           characterIds: [id],
           charactersChanged: true,
@@ -195,24 +197,24 @@ export function withObservedStorage(
       ...inner.authorNote,
       create: observeMutation(
         inner.authorNote.create,
-        (_result) => ({ action: "author-note-create" }),
+        () => ({ action: "author-note-create" }),
         (event) => emit(event, inner.getRevision()),
       ),
       update: observeMutation(
         inner.authorNote.update,
-        (_result) => ({ action: "author-note-update" }),
+        () => ({ action: "author-note-update" }),
         (event) => emit(event, inner.getRevision()),
       ),
       delete: observeMutation(
         inner.authorNote.delete,
-        (_result) => ({ action: "author-note-delete" }),
+        () => ({ action: "author-note-delete" }),
         (event) => emit(event, inner.getRevision()),
       ),
       scriptWrite: {
         ...inner.authorNote.scriptWrite,
         set: observeMutation(
           inner.authorNote.scriptWrite.set,
-          (_result) => ({ action: "author-note-script-write" }),
+          () => ({ action: "author-note-script-write" }),
           (event) => emit(event, inner.getRevision()),
         ),
       },
@@ -222,29 +224,29 @@ export function withObservedStorage(
       ...inner.persona,
       create: observeMutation(
         inner.persona.create,
-        (_result) => ({ action: "persona-create", rootChanged: true }),
+        () => ({ action: "persona-create", rootChanged: true }),
         (event) => emit(event, inner.getRevision()),
       ),
       update: observeMutation(
         inner.persona.update,
-        (_result) => ({ action: "persona-update", rootChanged: true }),
+        () => ({ action: "persona-update", rootChanged: true }),
         (event) => emit(event, inner.getRevision()),
       ),
       delete: observeMutation(
         inner.persona.delete,
-        (_result) => ({ action: "persona-delete", rootChanged: true }),
+        () => ({ action: "persona-delete", rootChanged: true }),
         (event) => emit(event, inner.getRevision()),
       ),
       move: observeMutation(
         inner.persona.move,
-        (_result) => ({ action: "persona-move", rootChanged: true }),
+        () => ({ action: "persona-move", rootChanged: true }),
         (event) => emit(event, inner.getRevision()),
       ),
       active: {
         ...inner.persona.active,
         set: observeMutation(
           inner.persona.active.set,
-          (_result) => ({ action: "persona-activate", rootChanged: true }),
+          () => ({ action: "persona-activate", rootChanged: true }),
           (event) => emit(event, inner.getRevision()),
         ),
       },
@@ -254,29 +256,29 @@ export function withObservedStorage(
       ...inner.preset,
       create: observeMutation(
         inner.preset.create,
-        (_result) => ({ action: "preset-create", presetsChanged: true }),
+        () => ({ action: "preset-create", presetsChanged: true }),
         (event) => emit(event, inner.getRevision()),
       ),
       update: observeMutation(
         inner.preset.update,
-        (_result) => ({ action: "preset-update", presetsChanged: true }),
+        () => ({ action: "preset-update", presetsChanged: true }),
         (event) => emit(event, inner.getRevision()),
       ),
       delete: observeMutation(
         inner.preset.delete,
-        (_result) => ({ action: "preset-delete", presetsChanged: true }),
+        () => ({ action: "preset-delete", presetsChanged: true }),
         (event) => emit(event, inner.getRevision()),
       ),
       move: observeMutation(
         inner.preset.move,
-        (_result) => ({ action: "preset-move", presetsChanged: true }),
+        () => ({ action: "preset-move", presetsChanged: true }),
         (event) => emit(event, inner.getRevision()),
       ),
       active: {
         ...inner.preset.active,
         set: observeMutation(
           inner.preset.active.set,
-          (_result) => ({ action: "preset-activate", presetsChanged: true }),
+          () => ({ action: "preset-activate", presetsChanged: true }),
           (event) => emit(event, inner.getRevision()),
         ),
       },
@@ -292,22 +294,22 @@ export function withObservedStorage(
       ...inner.module,
       create: observeMutation(
         inner.module.create,
-        (_result) => ({ action: "module-create", modulesChanged: true }),
+        () => ({ action: "module-create", modulesChanged: true }),
         (event) => emit(event, inner.getRevision()),
       ),
       update: observeMutation(
         inner.module.update,
-        (_result) => ({ action: "module-update", modulesChanged: true }),
+        () => ({ action: "module-update", modulesChanged: true }),
         (event) => emit(event, inner.getRevision()),
       ),
       delete: observeMutation(
         inner.module.delete,
-        (_result) => ({ action: "module-delete", modulesChanged: true }),
+        () => ({ action: "module-delete", modulesChanged: true }),
         (event) => emit(event, inner.getRevision()),
       ),
       move: observeMutation(
         inner.module.move,
-        (_result) => ({ action: "module-move", modulesChanged: true }),
+        () => ({ action: "module-move", modulesChanged: true }),
         (event) => emit(event, inner.getRevision()),
       ),
     },
@@ -316,7 +318,7 @@ export function withObservedStorage(
       ...inner.prompt,
       update: observeMutation(
         inner.prompt.update,
-        (_result) => ({ action: "prompt-update", rootChanged: true }),
+        () => ({ action: "prompt-update", rootChanged: true }),
         (event) => emit(event, inner.getRevision()),
       ),
     },
@@ -325,7 +327,7 @@ export function withObservedStorage(
       ...inner.chat,
       create: observeMutation(
         inner.chat.create,
-        (_result, characterId) => ({
+        (characterId) => ({
           action: "chat-create",
           characterIds: [characterId],
           charactersChanged: true,
@@ -334,17 +336,17 @@ export function withObservedStorage(
       ),
       update: observeMutation(
         inner.chat.update,
-        (_result, id) => ({ action: "chat-update", chatIds: [id] }),
+        (id) => ({ action: "chat-update", chatIds: [id] }),
         (event) => emit(event, inner.getRevision()),
       ),
       delete: observeMutation(
         inner.chat.delete,
-        (_result, id) => ({ action: "chat-delete", chatIds: [id] }),
+        (id) => ({ action: "chat-delete", chatIds: [id] }),
         (event) => emit(event, inner.getRevision()),
       ),
       move: observeMutation(
         inner.chat.move,
-        (_result, id) => ({ action: "chat-move", chatIds: [id] }),
+        (id) => ({ action: "chat-move", chatIds: [id] }),
         (event) => emit(event, inner.getRevision()),
       ),
     },
@@ -353,12 +355,12 @@ export function withObservedStorage(
       ...inner.message,
       save: observeMutation(
         inner.message.save,
-        (_result, chatId) => chatEvent("message-save", chatId),
+        (chatId) => chatEvent("message-save", chatId),
         (event) => emit(event, inner.getRevision()),
       ),
       delete: observeMutation(
         inner.message.delete,
-        (_result, chatId) => chatEvent("message-delete", chatId),
+        (chatId) => chatEvent("message-delete", chatId),
         (event) => emit(event, inner.getRevision()),
       ),
     },
@@ -367,12 +369,12 @@ export function withObservedStorage(
       ...inner.branch,
       create: observeMutation(
         inner.branch.create,
-        (_result, input) => chatEvent("chat-branch-create", input.chatId),
+        (input) => chatEvent("chat-branch-create", input.chatId),
         (event) => emit(event, inner.getRevision()),
       ),
       activate: observeMutation(
         inner.branch.activate,
-        (_result, chatId) => chatEvent("chat-branch-activate", chatId),
+        (chatId) => chatEvent("chat-branch-activate", chatId),
         (event) => emit(event, inner.getRevision()),
       ),
     },
@@ -381,7 +383,7 @@ export function withObservedStorage(
       ...inner.setting,
       set: observeMutation(
         inner.setting.set,
-        (_result, key) => ({
+        (key) => ({
           action: "setting-update",
           rootChanged: true,
           rootUpsertKeys: [key],
@@ -390,7 +392,7 @@ export function withObservedStorage(
       ),
       delete: observeMutation(
         inner.setting.delete,
-        (_result, key) => ({
+        (key) => ({
           action: "setting-delete",
           rootChanged: true,
           rootDeleteKeys: [key],
@@ -403,7 +405,7 @@ export function withObservedStorage(
       ...inner.pluginCustomStorage,
       set: observeMutation(
         inner.pluginCustomStorage.set,
-        (_result, key) => ({
+        (key) => ({
           action: "plugin-storage-set",
           pluginStorageUpsertKeys: [key],
         }),
@@ -411,7 +413,7 @@ export function withObservedStorage(
       ),
       delete: observeMutation(
         inner.pluginCustomStorage.delete,
-        (_result, key) => ({
+        (key) => ({
           action: "plugin-storage-delete",
           pluginStorageDeleteKeys: [key],
         }),
@@ -419,7 +421,7 @@ export function withObservedStorage(
       ),
       clear: observeMutation(
         inner.pluginCustomStorage.clear,
-        (_result) => ({
+        () => ({
           action: "plugin-storage-clear",
           pluginStorageCleared: true,
         }),
@@ -431,44 +433,44 @@ export function withObservedStorage(
       ...inner.plugin,
       upsert: observeMutation(
         inner.plugin.upsert,
-        (_result) => ({ action: "plugin-upsert", pluginsChanged: true }),
+        () => ({ action: "plugin-upsert", pluginsChanged: true }),
         (event) => emit(event, inner.getRevision()),
       ),
       upsertMany: observeMutation(
         inner.plugin.upsertMany,
-        (_result) => ({ action: "plugin-upsert", pluginsChanged: true }),
+        () => ({ action: "plugin-upsert", pluginsChanged: true }),
         (event) => emit(event, inner.getRevision()),
       ),
       delete: observeMutation(
         inner.plugin.delete,
-        (_result) => ({ action: "plugin-delete", pluginsChanged: true }),
+        () => ({ action: "plugin-delete", pluginsChanged: true }),
         (event) => emit(event, inner.getRevision()),
       ),
       deleteMany: observeMutation(
         inner.plugin.deleteMany,
-        (_result) => ({ action: "plugin-delete", pluginsChanged: true }),
+        () => ({ action: "plugin-delete", pluginsChanged: true }),
         (event) => emit(event, inner.getRevision()),
       ),
       setEnabled: observeMutation(
         inner.plugin.setEnabled,
-        (_result) => ({ action: "plugin-toggle", pluginsChanged: true }),
+        () => ({ action: "plugin-toggle", pluginsChanged: true }),
         (event) => emit(event, inner.getRevision()),
       ),
       reorder: observeMutation(
         inner.plugin.reorder,
-        (_result) => ({ action: "plugin-reorder", pluginsChanged: true }),
+        () => ({ action: "plugin-reorder", pluginsChanged: true }),
         (event) => emit(event, inner.getRevision()),
       ),
       script: {
         ...inner.plugin.script,
         upsert: observeMutation(
           inner.plugin.script.upsert,
-          (_result) => ({ action: "plugin-script-upsert", pluginsChanged: true }),
+          () => ({ action: "plugin-script-upsert", pluginsChanged: true }),
           (event) => emit(event, inner.getRevision()),
         ),
         upsertMany: observeMutation(
           inner.plugin.script.upsertMany,
-          (_result) => ({ action: "plugin-script-upsert", pluginsChanged: true }),
+          () => ({ action: "plugin-script-upsert", pluginsChanged: true }),
           (event) => emit(event, inner.getRevision()),
         ),
       },

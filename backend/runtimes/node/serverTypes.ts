@@ -69,11 +69,13 @@ export interface CharxExportBody {
   previewSource?: string;
 }
 export interface CharxExportJob {
-  body: CharxExportBody;
+  /** Request body captured at job creation; released once the download starts. */
+  body: CharxExportBody | null;
   status: "pending" | "streaming" | "complete" | "error";
   error: string | null;
   completion: Promise<void>;
-  resolveCompletion(): void;
+  /** Resolves the completion promise; cleared after the download finishes. */
+  resolveCompletion: (() => void) | null;
   expiresAt: number;
 }
 export type Request = ExpressRequest<Record<string, string>> & {

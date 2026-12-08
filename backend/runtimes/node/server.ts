@@ -106,7 +106,8 @@ import {
 import { LocalBackupImportRecordStore } from "./sync/localBackupImportRecords.ts";
 import { createBulkRestoreMutations } from "./sync/bulkRestoreMutations.ts";
 import { withObservedStorage } from "./storage/observedStorage.ts";
-import { SqlCommit } from "../../../shared/protocol/src/sqlCommit.ts";
+import type { SqlCommit } from "../../../shared/protocol/src/sqlCommit.ts";
+import type { AssetCatalogEntry } from "../../../shared/storage/src/sqlStorage.ts";
 import {
   createAssetCatalogBatch,
   readAssetCatalogBatchSize,
@@ -332,11 +333,14 @@ const publicContentLimiter = rateLimit({
   max: 3000,
   standardHeaders: true,
   legacyHeaders: false,
-  skip: (req: Request) =>
+  skip: (req: {
+    method?: string;
+    path?: string;
+  }): boolean =>
     (req.method !== "GET" && req.method !== "HEAD") ||
-    req.path.startsWith("/api/") ||
-    req.path.startsWith("/proxy") ||
-    req.path.startsWith("/v1/"),
+    (req.path ?? "").startsWith("/api/") ||
+    (req.path ?? "").startsWith("/proxy") ||
+    (req.path ?? "").startsWith("/v1/"),
   message: { error: "Too many requests. Please retry shortly." },
 });
 
@@ -611,7 +615,7 @@ function readStoredPostgresConfig() {
     };
   } catch (error) {
     throw new Error(
-      `Could not read PostgreSQL server configuration: ${error.message}`,
+      `Could not read PostgreSQL server configuration: ${toServerError(error).message}`,
     );
   }
 }
@@ -683,10 +687,35 @@ let primaryStorageAttempt: {
   guardedPromise: Promise<void>;
 } | null = null;
 
+/**
+ * Narrows a thrown value into the server error shape.
+ *
+ * `strict` makes catch-clause variables `unknown`, and this server reads vendor
+ * fields (`code`, `status`, `revision`) that only exist on the driver's error
+ * subclasses. The narrowing keeps those reads type-safe without losing the
+ * fields the response layers report.
+ * `strict` 때문에 catch 변수는 `unknown`이 되지만, 이 서버는 드라이버 오류
+ * 하위 클래스에만 있는 벤더 필드(`code`, `status`, `revision`)를 읽습니다. 이
+ * 좁히기를 통해 응답 계층이 보고하는 필드를 잃지 않으면서 타입 안전성을
+ * 유지합니다.
+ *
+ * @param error - Thrown value of any type. 임의 타입의 발생 값입니다.
+ * @returns The same error when it is an Error, otherwise a wrapping Error.
+ *   Error이면 그대로, 아니면 감싼 Error입니다.
+ */
+function toServerError(error: unknown): ServerError {
+  if (error instanceof Error) return error;
+  const wrapped = new Error(
+    typeof error === "string" ? error : "Unknown error",
+  );
+  return wrapped;
+}
+
 function createPrimaryStorageFailure(error: ServerError) {
+  // Callers narrow with toServerError() so the vendor fields stay readable.
   const rawCode = typeof error?.code === "string" ? error.code : "";
   const message = sanitizeSensitiveText(
-    error?.message || error || "Unknown database error",
+    toServerError(error).message || "Unknown database error",
   );
   return {
     code: rawCode || "storage_connection_failed",
@@ -737,7 +766,7 @@ async function initializePrimaryStorage(
   vendor: SqlVendor,
   operation = `initialize ${vendor} storage`,
 ) {
-  if (!storage.enabled) {
+  if (!storage.isEnabled()) {
     if (storage === postgresStorage) setPrimaryStorageRuntime("unconfigured");
     return false;
   }
@@ -782,7 +811,7 @@ async function initializePrimaryStorage(
         if (storage === postgresStorage) {
           setPrimaryStorageRuntime(
             "degraded",
-            createPrimaryStorageFailure(error),
+            createPrimaryStorageFailure(toServerError(error)),
           );
         }
       },
@@ -796,7 +825,7 @@ async function initializePrimaryStorage(
     return true;
   } catch (error) {
     if (storage === postgresStorage) {
-      setPrimaryStorageRuntime("degraded", createPrimaryStorageFailure(error));
+      setPrimaryStorageRuntime("degraded", createPrimaryStorageFailure(toServerError(error)));
     }
 
     throw error;
@@ -927,7 +956,7 @@ function enqueueBackupWrite<T>(
   label = "write",
 ): Promise<T | null> {
   const execute = async () => {
-    if (!backupStorage?.enabled) return null;
+    if (!backupStorage?.isEnabled()) return null;
     backupRuntime.inFlight = true;
     const backoffs = [1000, 5000, 15000];
     let lastError = null;
@@ -939,7 +968,7 @@ function enqueueBackupWrite<T>(
         lastError = error;
         console.error(
           `[db-backup] ${label} failed (attempt ${attempt + 1}):`,
-          error?.message || error,
+          toServerError(error).message,
         );
         if (attempt < backoffs.length) await delayMs(backoffs[attempt]);
       }
@@ -954,11 +983,11 @@ function enqueueBackupWrite<T>(
         resolve(result);
       } catch (error) {
         if (label === "mirror") {
-          backupRuntime.lastMirrorError = error?.message || String(error);
+          backupRuntime.lastMirrorError = toServerError(error).message;
         } else if (label === "snapshot") {
-          backupRuntime.lastSnapshotError = error?.message || String(error);
+          backupRuntime.lastSnapshotError = toServerError(error).message;
         } else {
-          backupRuntime.lastFullSyncError = error?.message || String(error);
+          backupRuntime.lastFullSyncError = toServerError(error).message;
         }
 
         reject(error);
@@ -1144,16 +1173,16 @@ async function loadBackupStorageFromConfig() {
       .catch((error: ServerError) => {
         console.error(
           "[db-backup] Failed to initialize backup storage at startup:",
-          error?.message || error,
+          toServerError(error).message,
         );
         backupStorage = null;
         backupRuntime.initialized = false;
-        backupRuntime.lastFullSyncError = `startup: ${error?.message || error}`;
+        backupRuntime.lastFullSyncError = `startup: ${toServerError(error).message}`;
       });
   } catch (error) {
     console.error(
       "[db-backup] Failed to read backup configuration:",
-      error?.message || error,
+      toServerError(error).message,
     );
   }
 }
@@ -1164,7 +1193,7 @@ function syncBackupSnapshotTimer() {
     clearInterval(backupSnapshotTimer);
     backupSnapshotTimer = null;
   }
-  if (!backupStorage?.enabled || !backupConfig.snapshot?.enabled) return;
+  if (!backupStorage?.isEnabled() || !backupConfig.snapshot?.enabled) return;
 
   const intervalMinutes = Math.max(
     MIN_BACKUP_SNAPSHOT_INTERVAL_MINUTES,
@@ -1223,8 +1252,14 @@ const localBackupRecordAdapter = {
     ) as import("./sync/storageSyncSqlRecords.ts").StorageSyncSqlRecord,
   validateRecord: validateStorageSyncSqlRecord,
 };
+// TODO(restore-staging): the import staging tables need the pg pool, which the
+// driver no longer exposes. The store fails with "PostgreSQL restore staging is
+// unavailable" until the bulk restore path is rebuilt on the driver.
+// TODO(restore-staging): 가져오기 스테이징 테이블은 드라이버가 더 이상 노출하지
+// 않는 pg 풀을 필요로 합니다. 대량 복원 경로를 드라이버 위에서 다시 만들 때까지
+// 이 저장소는 "PostgreSQL restore staging is unavailable"로 실패합니다.
 const localBackupImportRecords = new LocalBackupImportRecordStore(
-  () => postgresStorage,
+  () => ({ pool: undefined }),
   () => dbVendor,
   localBackupRecordAdapter,
 );
@@ -1233,7 +1268,9 @@ function getPrimaryDatabaseIdentity() {
   let postgresTarget = null;
   if (dbVendor === "postgres") {
     try {
-      const target = new URL(postgresStorage.connectionString);
+      const target = new URL(
+        postgresServerConfig.connectionString || "",
+      );
       postgresTarget = {
         username: decodeURIComponent(target.username || ""),
         hostname: target.hostname,
@@ -1290,13 +1327,61 @@ function getAssetCatalogSourceId() {
   });
 }
 
-function canUseAssetCatalog() {
-  return Boolean(
-    postgresStorage?.enabled &&
-    typeof postgresStorage.isAssetCatalogInitialized === "function" &&
-    typeof postgresStorage.listAssetCatalog === "function" &&
-    typeof postgresStorage.replaceAssetCatalog === "function",
-  );
+/**
+ * Whether the SQL asset catalog can be used as the source of asset keys.
+ *
+ * @returns `true` when SQL storage is active. SQL 저장소가 활성 상태이면 `true`입니다.
+ */
+function canUseAssetCatalog(): boolean {
+  return postgresStorage.isEnabled();
+}
+
+/**
+ * Reads every catalog key under a prefix, page by page.
+ *
+ * The paged contract exists so callers cannot accidentally hold the whole key
+ * list; this helper keeps that bound and returns the keys the legacy callers
+ * expect.
+ * 접두사 아래 모든 카탈로그 키를 페이지 단위로 읽습니다. 전체 키 목록을 실수로
+ * 붙잡지 못하도록 계약이 페이징되어 있으며, 이 헬퍼는 그 상한을 지키면서 기존
+ * 호출자가 기대하는 키 배열을 돌려줍니다.
+ *
+ * @param prefix - Key prefix to filter by. 필터로 사용할 키 접두사입니다.
+ * @returns Every matching key in catalog order. 카탈로그 순서의 모든 일치 키입니다.
+ */
+async function listAllCatalogKeys(prefix: string): Promise<string[]> {
+  const total = await postgresStorage.assetCatalog.count(prefix);
+  const keys: string[] = [];
+  const pageSize = 1000;
+  for (let offset = 0; offset < total; offset += pageSize) {
+    const page = await postgresStorage.assetCatalog.page(prefix, {
+      offset,
+      limit: pageSize,
+    });
+    for (const entry of page.entries) keys.push(entry.key);
+    if (!page.hasMore) break;
+  }
+  return keys;
+}
+
+/**
+ * Reads every catalog entry, page by page.
+ *
+ * @returns Every catalog entry in catalog order. 카탈로그 순서의 모든 엔트리입니다.
+ */
+async function listAllCatalogEntries(): Promise<AssetCatalogEntry[]> {
+  const total = await postgresStorage.assetCatalog.count();
+  const entries: AssetCatalogEntry[] = [];
+  const pageSize = 1000;
+  for (let offset = 0; offset < total; offset += pageSize) {
+    const page = await postgresStorage.assetCatalog.page("", {
+      offset,
+      limit: pageSize,
+    });
+    entries.push(...page.entries);
+    if (!page.hasMore) break;
+  }
+  return entries;
 }
 
 async function resolveCatalogedAssetKeys(
@@ -1310,12 +1395,12 @@ async function resolveCatalogedAssetKeys(
   }
 
   try {
+    const state = await postgresStorage.assetCatalog.state();
     const initialized =
-      !forceResync &&
-      (await postgresStorage.assetCatalog.state(sourceId));
+      !forceResync && state.initialized && state.sourceId === sourceId;
     if (initialized) {
       return {
-        keys: await postgresStorage.assetCatalog.keys(prefix),
+        keys: await listAllCatalogKeys(prefix),
         source: "catalog",
       };
     }
@@ -1324,7 +1409,6 @@ async function resolveCatalogedAssetKeys(
     // "initialized" catalog always means a complete listing.
     const fresh = await storage.getAssetDetails();
     await postgresStorage.assetCatalog.replaceAll(
-      "",
       fresh.assets.map((asset: AssetEntry) => ({
         key: asset.key,
         size: asset.size,
@@ -1338,7 +1422,7 @@ async function resolveCatalogedAssetKeys(
   } catch (error) {
     console.warn(
       "[asset-catalog] SQL catalog unavailable; falling back to storage listing:",
-      error?.message || error,
+      toServerError(error).message,
     );
     return { keys: await storage.list(prefix), source: "storage-fallback" };
   }
@@ -1360,7 +1444,6 @@ async function resyncAssetCatalogFull() {
 
   const fresh = await storage.getAssetDetails();
   const count = await postgresStorage.assetCatalog.replaceAll(
-    "",
     fresh.assets.map((asset: AssetEntry) => ({
       key: asset.key,
       size: asset.size,
@@ -1379,14 +1462,13 @@ async function getCatalogedAssetDetails() {
   if (!sourceId) return null;
   const config =
     assetStorageManager.s3Config || assetStorageManager.config || {};
-  const initialized = await postgresStorage.assetCatalog.state(sourceId);
+  const state = await postgresStorage.assetCatalog.state();
   let assets: AssetEntry[] = [];
-  if (initialized) {
-    const rows = await postgresStorage.assetCatalog.entries("");
-    assets = rows.map((row: AssetEntry) => ({
-      key: row.key,
-      size: row.size ?? 0,
-      mtime: row.updatedAt ?? 0,
+  if (state.initialized && state.sourceId === sourceId) {
+    assets = (await listAllCatalogEntries()).map((entry) => ({
+      key: entry.key,
+      size: entry.size ?? 0,
+      mtime: entry.updatedAt ?? 0,
     }));
   }
   return {
@@ -1418,6 +1500,13 @@ function deriveCatalogDeleteKeys(keys: unknown[]) {
   return result;
 }
 
+/**
+ * Records uploaded assets in the SQL catalog.
+ *
+ * @param entries - Asset entries reported by the blob store. 블롭 저장소가 보고한 자산 항목입니다.
+ * @param options - `throwOnError` propagates the failure to the caller.
+ *   `throwOnError`이면 실패를 호출자에게 전파합니다.
+ */
 async function upsertAssetCatalogEntries(
   entries: AssetEntry[],
   options: { throwOnError?: boolean } = {},
@@ -1425,11 +1514,7 @@ async function upsertAssetCatalogEntries(
   const assetEntries = (Array.isArray(entries) ? entries : []).filter(
     (entry) => typeof entry?.key === "string" && entry.key.length > 0,
   );
-  if (
-    assetEntries.length === 0 ||
-    !canUseAssetCatalog() ||
-    typeof postgresStorage.upsertAssetCatalog !== "function"
-  ) {
+  if (assetEntries.length === 0 || !canUseAssetCatalog()) {
     return;
   }
   try {
@@ -1437,7 +1522,7 @@ async function upsertAssetCatalogEntries(
   } catch (error) {
     console.warn(
       "[asset-catalog] Failed to record uploaded assets:",
-      error?.message || error,
+      toServerError(error).message,
     );
     if (options.throwOnError) throw error;
   }
@@ -1447,15 +1532,17 @@ async function upsertAssetCatalogKey(key: string, size: number | null = null) {
   await upsertAssetCatalogEntries([{ key, size }]);
 }
 
+/**
+ * Deletes asset keys from the SQL catalog.
+ *
+ * @param keys - Candidate keys; non-string values are ignored. 후보 키입니다.
+ *   문자열이 아닌 값은 무시합니다.
+ */
 async function removeAssetCatalogKeys(keys: unknown[]) {
   const assetKeys = (Array.isArray(keys) ? keys : []).filter(
     (key): key is string => typeof key === "string" && key.length > 0,
   );
-  if (
-    assetKeys.length === 0 ||
-    !canUseAssetCatalog() ||
-    typeof postgresStorage.removeAssetCatalog !== "function"
-  ) {
+  if (assetKeys.length === 0 || !canUseAssetCatalog()) {
     return;
   }
   try {
@@ -1463,7 +1550,7 @@ async function removeAssetCatalogKeys(keys: unknown[]) {
   } catch (error) {
     console.warn(
       "[asset-catalog] Failed to remove keys:",
-      error?.message || error,
+      toServerError(error).message,
     );
   }
 }
@@ -1800,10 +1887,10 @@ function normalizeProxyStreamTimeoutMs(timeoutMs: number) {
   return Math.min(PROXY_STREAM_MAX_TIMEOUT_MS, parsed);
 }
 
-function normalizeHeartbeatSec(heartbeatSec: number) {
+function normalizeHeartbeatSec(heartbeatSec: number | undefined) {
   if (!Number.isFinite(heartbeatSec)) return PROXY_STREAM_DEFAULT_HEARTBEAT_SEC;
 
-  const parsed = Math.floor(heartbeatSec);
+  const parsed = Math.floor(Number(heartbeatSec));
   return Math.min(
     PROXY_STREAM_HEARTBEAT_MAX_SEC,
     Math.max(PROXY_STREAM_HEARTBEAT_MIN_SEC, parsed),
@@ -2014,12 +2101,14 @@ function requestLocalTargetStream(
         abortError.name = "AbortError";
         req.destroy(abortError);
       };
-      if (arg.signal.aborted) {
+      const signal = arg.signal;
+      if (!signal) return;
+      if (signal.aborted) {
         onAbort();
         return;
       }
-      arg.signal.addEventListener("abort", onAbort, { once: true });
-      cleanupAbort = () => arg.signal.removeEventListener("abort", onAbort);
+      signal.addEventListener("abort", onAbort, { once: true });
+      cleanupAbort = () => signal.removeEventListener("abort", onAbort);
     }
 
     if (arg.bodyBuffer && arg.method !== "GET" && arg.method !== "HEAD") {
@@ -2113,7 +2202,9 @@ async function runProxyStreamJob(job: ProxyStreamJob, arg: ProxyStreamArgs) {
   }
 
   const headers = normalizeForwardHeaders(arg.headers);
-  if (!headers["x-forwarded-for"]) headers["x-forwarded-for"] = arg.clientIp;
+  if (!headers["x-forwarded-for"] && arg.clientIp) {
+    headers["x-forwarded-for"] = arg.clientIp;
+  }
 
   const bodyBuffer = arg.bodyBase64
     ? Buffer.from(arg.bodyBase64, "base64")
@@ -2164,7 +2255,7 @@ async function runProxyStreamJob(job: ProxyStreamJob, arg: ProxyStreamArgs) {
     markJobDone(job);
   } catch (error) {
     const message =
-      error?.name === "AbortError" ? "Proxy stream job aborted" : `${error}`;
+      toServerError(error).name === "AbortError" ? "Proxy stream job aborted" : `${error}`;
     pushJobEvent(job, {
       type: "error",
       status: 504,
@@ -2251,6 +2342,7 @@ app.get("/", async (req: Request, res, next) => {
     const head = root.querySelector("head");
     const legalConfigured =
       process.env.VITE_RISU_LEGAL_CONFIGURED?.trim().toUpperCase() === "TRUE";
+    if (!head) throw new Error("dist/index.html has no <head> element");
     head.innerHTML =
       `<script>globalThis.__NODE__ = true;globalThis.__HAEJEOK_SAFE_MODE__ = ${process.env.HAEJEOK_SAFE_MODE === "1"};globalThis.__RISU_LEGAL_CONFIGURED__ = ${legalConfigured}</script>` +
       head.innerHTML;
@@ -2522,7 +2614,9 @@ const reverseProxyFunc = async (
         )
       : req.headers,
   );
-  if (!header["x-forwarded-for"]) header["x-forwarded-for"] = req.ip;
+  if (!header["x-forwarded-for"] && req.ip) {
+        header["x-forwarded-for"] = req.ip;
+      }
 
   if (req.headers["authorization"]?.startsWith("X-SERVER-REGISTER")) {
     if (!existsSync(authCodePath)) delete header["authorization"];
@@ -2566,9 +2660,13 @@ const reverseProxyFunc = async (
     // send response status to client
     res.status(originalResponse.status);
     // send response body to client
+    if (!originalResponse.body) {
+      res.end();
+      return;
+    }
     await pipeline(originalResponse.body, res);
   } catch (err) {
-    if (err?.name === "AbortError") {
+    if (toServerError(err).name === "AbortError") {
       if (!res.headersSent) {
         res.status(504).send({
           error: timeoutMs
@@ -2611,7 +2709,9 @@ const reverseProxyFunc_get = async (
         )
       : req.headers,
   );
-  if (!header["x-forwarded-for"]) header["x-forwarded-for"] = req.ip;
+  if (!header["x-forwarded-for"] && req.ip) {
+        header["x-forwarded-for"] = req.ip;
+      }
 
   const timeoutMs = getRequestTimeoutMs(req.headers["risu-timeout-ms"]);
   const timeout = createTimeoutController(timeoutMs);
@@ -2644,9 +2744,13 @@ const reverseProxyFunc_get = async (
     // send response status to client
     res.status(originalResponse.status);
     // send response body to client
+    if (!originalResponse.body) {
+      res.end();
+      return;
+    }
     await pipeline(originalResponse.body, res);
   } catch (err) {
-    if (err?.name === "AbortError") {
+    if (toServerError(err).name === "AbortError") {
       if (!res.headersSent) {
         res.status(504).send({
           error: timeoutMs
@@ -2828,7 +2932,7 @@ async function hubProxyFunc(req: Request, res: Response) {
   } catch (error) {
     console.error("[Hub Proxy] Error:", error);
     if (!res.headersSent) {
-      res.status(502).send({ error: "Proxy request failed: " + error.message });
+      res.status(502).send({ error: "Proxy request failed: " + toServerError(error).message });
     } else res.end();
   }
 }
@@ -3006,7 +3110,7 @@ app.post(
     } catch (error) {
       if (error instanceof StorageSyncRevisionConflictError) {
         res.status(409).send({
-          error: error.message,
+          error: toServerError(error).message,
           code: "revision_conflict",
           currentRevision: error.currentRevision,
         });
@@ -3015,7 +3119,7 @@ app.post(
       if (error instanceof StorageSyncValidationError) {
         res
           .status(400)
-          .send({ error: error.message, code: "invalid_sync_session" });
+          .send({ error: toServerError(error).message, code: "invalid_sync_session" });
         return;
       }
       next(error);
@@ -3049,7 +3153,7 @@ function sendStorageSyncAssetError(res: Response, error: ServerError) {
         : code === "asset_checksum_mismatch"
           ? 422
           : 400;
-  res.status(status).send({ error: error.message, code });
+  res.status(status).send({ error: toServerError(error).message, code });
 }
 
 app.post(
@@ -3073,7 +3177,7 @@ app.post(
       res.send(plan);
     } catch (error) {
       if (error instanceof StorageSyncAssetError) {
-        sendStorageSyncAssetError(res, error);
+        sendStorageSyncAssetError(res, toServerError(error));
         return;
       }
       next(error);
@@ -3097,7 +3201,7 @@ app.get(
       res.send(storageSyncStaging.getPlan(session));
     } catch (error) {
       if (error instanceof StorageSyncAssetError) {
-        sendStorageSyncAssetError(res, error);
+        sendStorageSyncAssetError(res, toServerError(error));
         return;
       }
       throw error;
@@ -3139,7 +3243,7 @@ app.put(
       });
     } catch (error) {
       if (error instanceof StorageSyncAssetError) {
-        sendStorageSyncAssetError(res, error);
+        sendStorageSyncAssetError(res, toServerError(error));
         return;
       }
       next(error);
@@ -3165,9 +3269,10 @@ function sendStorageSyncSqlError(res: Response, error: ServerError) {
       : code === "sql_checksum_mismatch" || validationError
         ? 422
         : 400;
-  const body: Record<string, any> = { error: error.message, code };
-  if (Number.isSafeInteger(error.recordIndex) && error.recordIndex >= 0) {
-    body.recordIndex = error.recordIndex;
+  const body: Record<string, any> = { error: toServerError(error).message, code };
+  const recordIndex = error.recordIndex;
+  if (recordIndex !== undefined && Number.isSafeInteger(recordIndex) && recordIndex >= 0) {
+    body.recordIndex = recordIndex;
   }
 
   res.status(status).send(body);
@@ -3189,7 +3294,7 @@ app.post(
       res.send(await storageSyncSqlStaging.plan(session, req.body));
     } catch (error) {
       if (error instanceof StorageSyncSqlError) {
-        sendStorageSyncSqlError(res, error);
+        sendStorageSyncSqlError(res, toServerError(error));
         return;
       }
       next(error);
@@ -3213,7 +3318,7 @@ app.get(
       res.send(storageSyncSqlStaging.getPlan(session));
     } catch (error) {
       if (error instanceof StorageSyncSqlError) {
-        sendStorageSyncSqlError(res, error);
+        sendStorageSyncSqlError(res, toServerError(error));
         return;
       }
       throw error;
@@ -3250,7 +3355,7 @@ app.put(
       );
     } catch (error) {
       if (error instanceof StorageSyncSqlError) {
-        sendStorageSyncSqlError(res, error);
+        sendStorageSyncSqlError(res, toServerError(error));
         return;
       }
       next(error);
@@ -3274,7 +3379,7 @@ app.post(
       res.send(await storageSyncSqlStaging.validate(session));
     } catch (error) {
       if (error instanceof StorageSyncSqlError) {
-        sendStorageSyncSqlError(res, error);
+        sendStorageSyncSqlError(res, toServerError(error));
         return;
       }
       next(error);
@@ -3307,17 +3412,17 @@ app.post(
     } catch (error) {
       if (error instanceof StorageSyncFinalizeError) {
         res.status(error.code === "target_changed" ? 409 : 400).send({
-          error: error.message,
+          error: toServerError(error).message,
           code: error.code,
         });
         return;
       }
       if (error instanceof StorageSyncAssetError) {
-        sendStorageSyncAssetError(res, error);
+        sendStorageSyncAssetError(res, toServerError(error));
         return;
       }
       if (error instanceof StorageSyncSqlError) {
-        sendStorageSyncSqlError(res, error);
+        sendStorageSyncSqlError(res, toServerError(error));
         return;
       }
       next(error);
@@ -3338,7 +3443,7 @@ function sendStorageSyncFinalizeError(res: Response, error: ServerError) {
         : code === "invalid_finalize_session"
           ? 400
           : 500;
-  const body: Record<string, any> = { error: error.message, code };
+  const body: Record<string, any> = { error: toServerError(error).message, code };
   if (Number.isSafeInteger(error.currentRevision)) {
     body.currentRevision = error.currentRevision;
   }
@@ -3372,7 +3477,6 @@ app.post(
           recoveryStore: storageSyncRecovery,
           gate: storageSyncFinalizeGate,
         },
-        req.headers["x-risu-client-id"],
       );
       session.status = "finalized";
       session.finalizedResult = result;
@@ -3389,13 +3493,16 @@ app.post(
         delete session.activeUploads;
         delete session.sqlUploadInProgress;
       } catch (error) {
-        cleanupWarning = error?.message || String(error);
+        cleanupWarning = toServerError(error).message;
         console.warn(
           "[storage-sync] Finalized staging cleanup failed:",
           cleanupWarning,
         );
       }
-      const response = cleanupWarning ? { ...result, cleanupWarning } : result;
+      const response =
+        cleanupWarning && typeof result === "object" && result !== null
+          ? { ...(result as Record<string, unknown>), cleanupWarning }
+          : result;
       session.finalizedResult = response;
       try {
         storageSyncPersistence.saveBase(session);
@@ -3406,19 +3513,19 @@ app.post(
         error instanceof StorageSyncFinalizeError ||
         error instanceof StorageSyncSqlApplyError
       ) {
-        sendStorageSyncFinalizeError(res, error);
+        sendStorageSyncFinalizeError(res, toServerError(error));
         return;
       }
       if (error instanceof StorageSyncRecoveryError) {
-        res.status(500).send({ error: error.message, code: error.code });
+        res.status(500).send({ error: toServerError(error).message, code: error.code });
         return;
       }
       if (error instanceof StorageSyncAssetError) {
-        sendStorageSyncAssetError(res, error);
+        sendStorageSyncAssetError(res, toServerError(error));
         return;
       }
       if (error instanceof StorageSyncSqlError) {
-        sendStorageSyncSqlError(res, error);
+        sendStorageSyncSqlError(res, toServerError(error));
         return;
       }
       next(error);
@@ -3757,11 +3864,11 @@ app.post(
         throw new Error("CharX inline metadata exceeds 32MB");
       }
     } catch (error) {
-      res.status(400).send({ error: error.message });
+      res.status(400).send({ error: toServerError(error).message });
       return;
     }
     const id = crypto.randomBytes(24).toString("base64url");
-    let resolveCompletion: () => void;
+    let resolveCompletion: () => void = () => {};
     const completion = new Promise<void>((resolve) => {
       resolveCompletion = resolve;
     });
@@ -3825,7 +3932,7 @@ app.get(
     job.error ??= completed ? null : "CharX download failed";
     job.body = null;
     job.expiresAt = Date.now() + CHARX_EXPORT_JOB_TTL_MS;
-    job.resolveCompletion();
+    job.resolveCompletion?.();
     job.resolveCompletion = null;
   },
 );
@@ -3974,13 +4081,13 @@ async function handleCharxExport(req: Request, res: Response) {
     });
     return true;
   } catch (error) {
-    if (req.charxExportJob) req.charxExportJob.error = error.message;
+    if (req.charxExportJob) req.charxExportJob.error = toServerError(error).message;
     if (!res.headersSent) {
-      res.status(400).send({ error: error.message });
+      res.status(400).send({ error: toServerError(error).message });
       return false;
     }
     console.error("[CharX export] Streaming failed:", error);
-    res.destroy(error);
+    res.destroy(toServerError(error));
     return false;
   }
 }
@@ -4000,7 +4107,7 @@ const localBackupExportService = new LocalBackupExportService(localBackupJobs, {
 function sendLocalBackupExportJobError(res: Response, error: ServerError) {
   if (!(error instanceof LocalBackupExportJobError)) return false;
   const status = error.code === "job_not_found" ? 404 : 409;
-  res.status(status).send({ error: error.message, code: error.code });
+  res.status(status).send({ error: toServerError(error).message, code: error.code });
   return true;
 }
 
@@ -4011,7 +4118,7 @@ async function writeServerBackupEntry(
   size: number,
 ) {
   await writeBackupContainerEntry(
-    async (chunk: Buffer) => await Packet.write(output, chunk),
+    async (chunk: Uint8Array) => await Packet.write(output, Buffer.from(chunk)),
     name,
     source,
     size,
@@ -4041,20 +4148,33 @@ async function listServerBackupAssetKeys(storage: AssetStorage) {
   return resolved.keys;
 }
 
-async function listServerBackupColdStorageKeys() {
-  const summaries =
-    typeof postgresStorage.listColdStorage === "function"
-      ? await postgresStorage.coldStorage.keys({ offset: 0, limit: 0 })
-      : [];
-  return summaries.map((summary: { key: string }) => summary.key);
+/**
+ * Enumerates cold storage keys for the portable backup.
+ *
+ * Keys are read in pages because `coldStorage.keys()` is bounded by design.
+ * 휴대용 백업을 위해 콜드 스토리지 키를 열거합니다. `coldStorage.keys()`는 설계상
+ * 범위가 제한되어 있으므로 페이지 단위로 읽습니다.
+ *
+ * @returns Every stored archive key. 저장된 모든 아카이브 키입니다.
+ */
+async function listServerBackupColdStorageKeys(): Promise<string[]> {
+  const total = await postgresStorage.coldStorage.count();
+  const keys: string[] = [];
+  const pageSize = 500;
+  for (let offset = 0; offset < total; offset += pageSize) {
+    keys.push(
+      ...(await postgresStorage.coldStorage.keys({ offset, limit: pageSize })),
+    );
+  }
+  return keys;
 }
 
 async function loadServerBackupColdStorageItems() {
   const items = [];
   for (const key of await listServerBackupColdStorageKeys()) {
     const loaded = await postgresStorage.coldStorage.get(key);
-    if (!loaded) continue;
-    items.push({ key, value: loaded.data });
+    if (loaded === null || loaded === undefined) continue;
+    items.push({ key, value: loaded });
   }
   return items;
 }
@@ -4439,7 +4559,7 @@ function sendLocalBackupDatabaseStreamError(res: Response, error: ServerError) {
             error.code === "session_finalized"
           ? 409
           : 400;
-    res.status(status).send({ error: error.message, code: error.code });
+    res.status(status).send({ error: toServerError(error).message, code: error.code });
     return true;
   }
   if (error instanceof StorageSyncFinalizeError) {
@@ -4449,11 +4569,11 @@ function sendLocalBackupDatabaseStreamError(res: Response, error: ServerError) {
         : error.code === "target_changed"
           ? 409
           : 400;
-    res.status(status).send({ error: error.message, code: error.code });
+    res.status(status).send({ error: toServerError(error).message, code: error.code });
     return true;
   }
   if (error instanceof StorageSyncSqlApplyError) {
-    res.status(400).send({ error: error.message, code: error.code });
+    res.status(400).send({ error: toServerError(error).message, code: error.code });
     return true;
   }
   const currentRevision = Number(
@@ -4497,7 +4617,7 @@ app.put(
         ),
       );
     } catch (error) {
-      if (sendLocalBackupDatabaseStreamError(res, error)) return;
+      if (sendLocalBackupDatabaseStreamError(res, toServerError(error))) return;
       next(error);
     }
   },
@@ -4614,7 +4734,7 @@ app.post(
         ),
       );
     } catch (error) {
-      if (sendLocalBackupDatabaseStreamError(res, error)) return;
+      if (sendLocalBackupDatabaseStreamError(res, toServerError(error))) return;
       next(error);
     }
   },
@@ -4629,7 +4749,7 @@ app.delete(
       await localBackupDatabaseStreamStore.cleanup(req.params.sessionId);
       res.status(204).end();
     } catch (error) {
-      if (sendLocalBackupDatabaseStreamError(res, error)) return;
+      if (sendLocalBackupDatabaseStreamError(res, toServerError(error))) return;
       next(error);
     }
   },
@@ -4638,7 +4758,7 @@ app.delete(
 function sendLocalBackupImportError(res: Response, error: ServerError) {
   if (error instanceof LocalBackupImportJobError) {
     const status = error.code === "job_not_found" ? 404 : 409;
-    res.status(status).send({ error: error.message, code: error.code });
+    res.status(status).send({ error: toServerError(error).message, code: error.code });
     return true;
   }
   if (error instanceof BackupImportUploadError) {
@@ -4649,7 +4769,7 @@ function sendLocalBackupImportError(res: Response, error: ServerError) {
         ? 409
         : 400;
     res.status(status).send({
-      error: error.message,
+      error: toServerError(error).message,
       code: error.code,
       ...(error.expectedOffset !== undefined
         ? { expectedOffset: error.expectedOffset }
@@ -4661,10 +4781,10 @@ function sendLocalBackupImportError(res: Response, error: ServerError) {
     error instanceof BackupImportStagingError ||
     error instanceof BackupImportPlanError
   ) {
-    res.status(400).send({ error: error.message, code: error.code });
+    res.status(400).send({ error: toServerError(error).message, code: error.code });
     return true;
   }
-  return sendLocalBackupDatabaseStreamError(res, error);
+  return sendLocalBackupDatabaseStreamError(res, toServerError(error));
 }
 
 interface PendingLocalBackupProgress {
@@ -4822,7 +4942,7 @@ const localBackupImportService = new LocalBackupImportService(
             .catch((error: ServerError) =>
               console.warn(
                 "[local-backup] Committed restore-record cleanup failed:",
-                error?.message || error,
+                toServerError(error).message,
               ),
             );
           return {
@@ -4862,7 +4982,7 @@ app.get(
     try {
       res.send(localBackupImportService.progress(req.params.jobId));
     } catch (error) {
-      if (sendLocalBackupImportError(res, error)) return;
+      if (sendLocalBackupImportError(res, toServerError(error))) return;
       next(error);
     }
   },
@@ -4876,7 +4996,7 @@ app.get(
     try {
       res.send(await localBackupImportService.wait(req.params.jobId));
     } catch (error) {
-      if (sendLocalBackupImportError(res, error)) return;
+      if (sendLocalBackupImportError(res, toServerError(error))) return;
       next(error);
     }
   },
@@ -4927,11 +5047,11 @@ app.put(
         }),
       );
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      if (sendLocalBackupImportError(res, error)) return;
+      const message = error instanceof Error ? toServerError(error).message : String(error);
+      if (sendLocalBackupImportError(res, toServerError(error))) return;
       res.status(400).send({
         error: message,
-        code: error?.code ?? "local_backup_import_failed",
+        code: toServerError(error).code ?? "local_backup_import_failed",
       });
     }
   },
@@ -4960,7 +5080,7 @@ app.put(
         ),
       );
     } catch (error) {
-      if (sendLocalBackupImportError(res, error)) return;
+      if (sendLocalBackupImportError(res, toServerError(error))) return;
       next(error);
     }
   },
@@ -4978,7 +5098,7 @@ app.post(
         }),
       );
     } catch (error) {
-      if (sendLocalBackupImportError(res, error)) return;
+      if (sendLocalBackupImportError(res, toServerError(error))) return;
       next(error);
     }
   },
@@ -4993,7 +5113,7 @@ app.delete(
       await localBackupImportService.cancel(req.params.jobId);
       res.status(204).end();
     } catch (error) {
-      if (sendLocalBackupImportError(res, error)) return;
+      if (sendLocalBackupImportError(res, toServerError(error))) return;
       next(error);
     }
   },
@@ -5022,7 +5142,7 @@ app.get(
     try {
       res.send(localBackupExportService.progress(req.params.jobId));
     } catch (error) {
-      if (sendLocalBackupExportJobError(res, error)) return;
+      if (sendLocalBackupExportJobError(res, toServerError(error))) return;
       next(error);
     }
   },
@@ -5036,7 +5156,7 @@ app.get(
     try {
       res.send(await localBackupExportService.waitAndRemove(req.params.jobId));
     } catch (error) {
-      if (sendLocalBackupExportJobError(res, error)) return;
+      if (sendLocalBackupExportJobError(res, toServerError(error))) return;
       next(error);
     }
   },
@@ -5051,11 +5171,11 @@ app.get(
     try {
       await localBackupExportService.stream(jobId, res);
     } catch (error) {
-      if (sendLocalBackupExportJobError(res, error)) return;
-      const message = error instanceof Error ? error.message : String(error);
+      if (sendLocalBackupExportJobError(res, toServerError(error))) return;
+      const message = error instanceof Error ? toServerError(error).message : String(error);
       console.error("[Local backup] Streaming export failed:", error);
       if (!res.headersSent) res.status(500).send({ error: message });
-      else res.destroy(error);
+      else res.destroy(toServerError(error));
     }
   },
 );
@@ -5285,12 +5405,12 @@ app.post(
       );
       console.error(
         `[Server] write-bulk failed${inFlightFiles.length ? ` (in flight: ${inFlightFiles.join(", ")})` : ""}:`,
-        error?.stack || error,
+        toServerError(error).stack,
       );
       await cleanup();
       await Promise.all(pendingFinalizations);
-      if (error?.statusCode) {
-        res.status(error.statusCode).send({ error: error.message });
+      if (toServerError(error).statusCode) {
+        res.status(error.statusCode).send({ error: toServerError(error).message });
         return;
       }
       next(error);
@@ -5389,7 +5509,7 @@ async function replacePrimaryStorageConfiguration(
     } catch (error) {
       console.warn(
         "[db-config] Previous storage close failed:",
-        sanitizeSensitiveText(error?.message || error),
+        sanitizeSensitiveText(toServerError(error).message),
       );
     }
   }
@@ -5401,7 +5521,7 @@ async function replacePrimaryStorageConfiguration(
     } catch (error) {
       console.warn(
         "[db-config] Explicit legacy migration failed:",
-        sanitizeSensitiveText(error?.message || error),
+        sanitizeSensitiveText(toServerError(error).message),
       );
     }
   }
@@ -5488,12 +5608,12 @@ app.post(
     } catch (error) {
       if (error instanceof PostgresPayloadError) {
         res.status(400).send({
-          error: error.message,
+          error: toServerError(error).message,
           code: "invalid_postgres_configuration",
         });
         return;
       }
-      const failure = createPrimaryStorageFailure(error);
+      const failure = createPrimaryStorageFailure(toServerError(error));
       res.status(502).send({
         error: failure.message,
         code: "storage_connection_failed",
@@ -5528,14 +5648,12 @@ function getDbConfigResponse() {
     const connectionString =
       params.connectionString ||
       postgresServerConfig.connectionString ||
-      postgresStorage.connectionString ||
       "";
     maskedParams.connectionString =
       maskPostgresConnectionString(connectionString);
     maskedParams.poolMax =
       params.poolMax ||
       postgresServerConfig.poolMax ||
-      postgresStorage.poolMax ||
       10;
   } else if (effectiveVendor === "oracle") {
     maskedParams.user = params.user || "";
@@ -5623,7 +5741,7 @@ app.post(
     } catch (error) {
       res.send({
         success: false,
-        error: sanitizeSensitiveText(error.message || String(error)),
+        error: sanitizeSensitiveText(toServerError(error).message),
       });
     }
   },
@@ -5659,7 +5777,7 @@ app.post(
       res.send({ success: true, ...response });
     } catch (error) {
       res.status(503).send({
-        error: sanitizeSensitiveText(error?.message || error),
+        error: sanitizeSensitiveText(toServerError(error).message),
         code: "storage_connection_failed",
         runtime: getPrimaryStorageRuntimeResponse(),
       });
@@ -5706,10 +5824,10 @@ app.post(
       if (error instanceof StoragePayloadError) {
         res
           .status(400)
-          .send({ error: error.message, code: "invalid_db_configuration" });
+          .send({ error: toServerError(error).message, code: "invalid_db_configuration" });
         return;
       }
-      const failure = createPrimaryStorageFailure(error);
+      const failure = createPrimaryStorageFailure(toServerError(error));
       res.status(502).send({
         error: failure.message,
         code: "storage_connection_failed",
@@ -5734,7 +5852,7 @@ app.post(
       res.send({ counts });
     } catch (error) {
       if (error instanceof TypeError || error instanceof RangeError) {
-        res.status(400).send({ error: error.message });
+        res.status(400).send({ error: toServerError(error).message });
         return;
       }
       next(error);
@@ -5766,7 +5884,7 @@ app.post(
       res.send({ results });
     } catch (error) {
       if (error instanceof TypeError || error instanceof RangeError) {
-        res.status(400).send({ error: error.message });
+        res.status(400).send({ error: toServerError(error).message });
         return;
       }
       next(error);
@@ -5788,7 +5906,7 @@ app.post(
       res.send(result);
     } catch (error) {
       if (error instanceof TypeError || error instanceof RangeError) {
-        res.status(400).send({ error: error.message });
+        res.status(400).send({ error: toServerError(error).message });
         return;
       }
       next(error);
@@ -5819,7 +5937,7 @@ app.post(
       );
     } catch (error) {
       if (error instanceof TypeError || error instanceof RangeError) {
-        return res.status(400).send({ error: error.message });
+        return res.status(400).send({ error: toServerError(error).message });
       }
       next(error);
     }
@@ -5838,7 +5956,7 @@ app.post(
       );
     } catch (error) {
       if (error instanceof TypeError || error instanceof RangeError) {
-        return res.status(400).send({ error: error.message });
+        return res.status(400).send({ error: toServerError(error).message });
       }
       next(error);
     }
@@ -5867,7 +5985,7 @@ app.post(
       res.send({ results });
     } catch (error) {
       if (error instanceof TypeError || error instanceof RangeError) {
-        return res.status(400).send({ error: error.message });
+        return res.status(400).send({ error: toServerError(error).message });
       }
       next(error);
     }
@@ -5940,7 +6058,7 @@ app.post(
       const updated = await assetStorageManager.setConfig(body);
       res.send({ success: true, config: updated });
     } catch (error) {
-      res.status(400).send({ error: error.message });
+      res.status(400).send({ error: toServerError(error).message });
     }
   },
 );
@@ -6004,7 +6122,7 @@ app.post(
       const result = await S3AssetStorage.testConnection(merged);
       res.send(result);
     } catch (error) {
-      res.status(400).send({ success: false, message: error.message });
+      res.status(400).send({ success: false, message: toServerError(error).message });
     }
   },
 );
@@ -6149,7 +6267,7 @@ app.post(
         await resyncAssetCatalogFull().catch((error: ServerError) => {
           console.warn(
             "[asset-catalog] Post-migration catalog resync failed:",
-            error?.message || error,
+            toServerError(error).message,
           );
         });
       }
@@ -6157,10 +6275,10 @@ app.post(
       res.write(JSON.stringify({ type: "done", ...result }) + "\n");
       res.end();
     } catch (error) {
-      if (!res.headersSent) res.status(500).send({ error: error.message });
+      if (!res.headersSent) res.status(500).send({ error: toServerError(error).message });
       else {
         res.write(
-          JSON.stringify({ type: "error", error: error.message }) + "\n",
+          JSON.stringify({ type: "error", error: toServerError(error).message }) + "\n",
         );
         res.end();
       }
@@ -6196,10 +6314,10 @@ app.post(
       res.write(JSON.stringify({ type: "done", ...result }) + "\n");
       res.end();
     } catch (error) {
-      if (!res.headersSent) res.status(500).send({ error: error.message });
+      if (!res.headersSent) res.status(500).send({ error: toServerError(error).message });
       else {
         res.write(
-          JSON.stringify({ type: "error", error: error.message }) + "\n",
+          JSON.stringify({ type: "error", error: toServerError(error).message }) + "\n",
         );
         res.end();
       }
@@ -6235,10 +6353,10 @@ app.post(
       res.write(JSON.stringify({ type: "done", ...result }) + "\n");
       res.end();
     } catch (error) {
-      if (!res.headersSent) res.status(500).send({ error: error.message });
+      if (!res.headersSent) res.status(500).send({ error: toServerError(error).message });
       else {
         res.write(
-          JSON.stringify({ type: "error", error: error.message }) + "\n",
+          JSON.stringify({ type: "error", error: toServerError(error).message }) + "\n",
         );
         res.end();
       }
@@ -6528,8 +6646,8 @@ app.post(
       });
     } catch (error) {
       await writer.abort().catch(() => {});
-      if (error?.statusCode === 413) {
-        res.status(413).send({ error: error.message });
+      if (toServerError(error).statusCode === 413) {
+        res.status(413).send({ error: toServerError(error).message });
         return;
       }
       next(error);
@@ -6713,7 +6831,7 @@ app.use(
 
     const statusCode = Number.isInteger(error?.status)
       ? error.status
-      : Number.isInteger(error?.statusCode)
+      : Number.isInteger(toServerError(error).statusCode)
         ? error.statusCode
         : 500;
     const errorKey = [error?.name, error?.code, error?.type].find(
@@ -6732,7 +6850,7 @@ app.use(
         "[Server] Unhandled error on %s %s:",
         req.method,
         req.path,
-        error?.stack || error,
+        toServerError(error).stack,
       );
     }
 
@@ -6760,7 +6878,7 @@ async function getHttpsOptions() {
 
     return { key, cert };
   } catch (error) {
-    console.error("[Server] SSL setup errors:", error.message);
+    console.error("[Server] SSL setup errors:", toServerError(error).message);
     console.log("[Server] Start the server with HTTP instead of HTTPS...");
     return null;
   }
@@ -6934,7 +7052,7 @@ async function startServer() {
     } catch (error) {
       console.error(
         `[Server startup] SQL storage is unavailable; continuing in recovery mode: ` +
-          sanitizeSensitiveText(error?.message || error),
+          sanitizeSensitiveText(toServerError(error).message),
       );
     }
     await runStartupStage(
@@ -7005,7 +7123,7 @@ async function startServer() {
   } catch (error) {
     console.error(
       `[Server startup] Fatal startup failure: ` +
-        `${sanitizeSensitiveText(error?.name || "Error")}: ${sanitizeSensitiveText(error?.message || error)}`,
+        `${sanitizeSensitiveText(toServerError(error).name)}: ${sanitizeSensitiveText(toServerError(error).message)}`,
     );
     process.exit(1);
   }
@@ -7053,7 +7171,7 @@ async function shutdownServer(signal: NodeJS.Signals) {
     clearTimeout(forceExitTimer);
     console.error(
       `[Server shutdown] Shutdown after ${signal} failed: ` +
-        sanitizeSensitiveText(error?.message || error),
+        sanitizeSensitiveText(toServerError(error).message),
     );
     process.exit(1);
   }
