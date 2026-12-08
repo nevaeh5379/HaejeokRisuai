@@ -2334,6 +2334,7 @@ export const languageKorean = {
     names: {
       fetchLogs: "요청 로그 읽기",
       db: "전체 데이터베이스 읽기",
+      dbWrite: "데이터베이스 수정",
       mainDom: "메인 문서 접근",
       replacer: "요청·응답 수정",
       provider: "AI 제공자로 동작",

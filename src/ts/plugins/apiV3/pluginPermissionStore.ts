@@ -14,6 +14,7 @@ export type PluginPermissionState = "ask" | "allow" | "deny";
 export const pluginPermissionList: PluginPermission[] = [
   "fetchLogs",
   "db",
+  "dbWrite",
   "mainDom",
   "replacer",
   "provider",

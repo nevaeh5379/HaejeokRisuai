@@ -2434,6 +2434,7 @@ export const languageEnglish = {
     names: {
       fetchLogs: "Read request logs",
       db: "Read full database",
+      dbWrite: "Modify database",
       mainDom: "Access main document",
       replacer: "Modify requests and responses",
       provider: "Act as AI provider",
