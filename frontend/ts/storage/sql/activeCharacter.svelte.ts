@@ -250,11 +250,36 @@ export function clearActiveCharacter(): void {
 }
 
 /**
+ * Trailing messages that are shown but not in the freshly loaded SQL page yet
+ * (the streaming placeholder and any message still being committed).
+ *
+ * shortcut: an externally emptied chat keeps showing its last in-memory tail
+ * until the next chat switch, when no persisted id truncates the trailing run.
+ */
+function trailingUnsavedMessages(
+  current: readonly Message[],
+  persisted: readonly Message[],
+): Message[] {
+  if (current.length === 0) return [];
+  const persistedIds = new Set(persisted.map((message) => message.chatId));
+  let unsaved = 0;
+  for (let index = current.length - 1; index >= 0; index--) {
+    const id = current[index]?.chatId;
+    if (id && !persistedIds.has(id)) unsaved += 1;
+    else break;
+  }
+  return unsaved > 0 ? current.slice(current.length - unsaved) : [];
+}
+
+/**
  * Loads the active chat's fields and most recent message window from {@link ISqlStorage}.
+ *
+ * Reloading the chat the user is already viewing never shrinks the visible
+ * window and never drops messages SQL has not persisted yet.
  *
  * @param chatId - Chat ID to load.
  * @param storage - Optional SQL storage instance.
- * @param messageLimit - Maximum number of trailing messages to hydrate.
+ * @param messageLimit - Minimum number of trailing messages to hydrate.
  */
 export async function refreshActiveChat(
   chatId?: string,
@@ -274,16 +299,28 @@ export async function refreshActiveChat(
   const sql = storage ?? (hasSqlStorage() ? await getSqlStorage() : null);
   if (!sql) return activeCharacterState.activeChat;
 
+  const sameChat = targetId === activeCharacterState.activeChatId;
+  const previousMessages = activeCharacterState.messages;
+  const limit = Math.max(
+    messageLimit,
+    sameChat ? previousMessages.length : 0,
+  );
+
   try {
     const [fields, page] = await Promise.all([
       sql.chat.read(targetId, ...CHAT_READ_KEYS),
-      sql.message.page(targetId, undefined, messageLimit),
+      sql.message.page(targetId, undefined, limit),
     ]);
+    const unsaved = sameChat
+      ? trailingUnsavedMessages(previousMessages, page.messages)
+      : [];
     activeCharacterState.activeChatId = targetId;
     activeCharacterState.activeChat = fields;
-    activeCharacterState.messages = page.messages;
+    activeCharacterState.messages = unsaved.length
+      ? [...page.messages, ...unsaved]
+      : page.messages;
     activeCharacterState.messageOffset = page.offset;
-    activeCharacterState.messageTotal = page.total;
+    activeCharacterState.messageTotal = page.total + unsaved.length;
     activeCharacterState.messagesFullyLoaded = !page.hasMore;
     const idx = activeCharacterState.chats.findIndex((c) => c.id === targetId);
     if (idx >= 0) activeCharacterState.activeChatIndex = idx;
