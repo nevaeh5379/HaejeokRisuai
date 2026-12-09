@@ -60,7 +60,18 @@ function requestOrigin(req: IncomingMessage): string {
  */
 export function toWebRequest(req: IncomingMessage): Request {
   const method = (req.method ?? "GET").toUpperCase();
-  const url = new URL(req.url ?? "/", requestOrigin(req));
+  // A mounted handler sees the prefix stripped from `url`, so the untouched
+  // path comes from `originalUrl` whenever Express provides it. The property is
+  // not part of the Node request type, hence the local read.
+  // 마운트된 핸들러는 `url`에서 접두사가 잘린 값을 보므로, Express가 제공하는 경우
+  // `originalUrl`에서 원래 경로를 가져옵니다. 이 속성은 Node 요청 타입에 없으므로
+  // 지역적으로 읽습니다.
+  const expressUrl: unknown = Reflect.get(req, "originalUrl");
+  const target =
+    typeof expressUrl === "string" && expressUrl.length > 0
+      ? expressUrl
+      : (req.url ?? "/");
+  const url = new URL(target, requestOrigin(req));
 
   const headers = new Headers();
   for (const [name, value] of Object.entries(req.headers)) {

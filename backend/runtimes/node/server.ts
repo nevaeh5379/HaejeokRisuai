@@ -109,8 +109,17 @@ import {
   normalizeClientId,
 } from "./http/realtimeEvents.ts";
 import { createBulkRestoreMutations } from "./sync/bulkRestoreMutations.ts";
-import { withObservedStorage } from "./storage/observedStorage.ts";
-import type { SqlCommit } from "../../../shared/protocol/src/sqlCommit.ts";
+import { createStorageMutationObserver } from "./storage/mutationObserver.ts";
+import { StorageDriverRegistry } from "../../../shared/storage/src/driverSpi.ts";
+import { postgresDriver } from "../../../drivers/postgres/driver.ts";
+import {
+  createStorageRouter,
+  createStorageRouteHandler,
+} from "./api/storageRouter.ts";
+import type {
+  SqlCommit,
+  SqlCommitResult,
+} from "../../../shared/protocol/src/sqlCommit.ts";
 import type {
   AssetCatalogEntry,
   RestoreRecord,
@@ -758,20 +767,37 @@ let {
   },
 );
 /**
- * Storage served over `/api/v1`: the driver itself plus the realtime and backup
- * observers. Every mutation path in the app goes through this instance.
- * `/api/v1`로 서빙하는 저장소입니다. 드라이버 자체에 실시간·백업 관찰자를 붙인
- * 형태이며, 앱의 모든 뮤테이션 경로가 이 인스턴스를 지납니다.
+ * Realtime and backup observer for storage writes. It sits at the client
+ * boundary instead of inside the storage, so the same driver still serves the
+ * web worker and `ISqlStorage` keeps no callback channel.
+ * 저장소 쓰기에 대한 실시간·백업 관찰자입니다. 저장소 내부가 아니라 클라이언트
+ * 경계에 있으므로, 같은 드라이버가 웹 워커도 계속 서빙하고 `ISqlStorage`에는
+ * 콜백 채널이 남지 않습니다.
  */
-postgresStorage = withObservedStorage(postgresStorage, {
+const storageObserver = createStorageMutationObserver({
   broadcast: (event) => realtimeEventHub.broadcast("database-change", event),
-  mirror: (commit) => {
+  mirrorCommit: (commit) => {
     void awaitBackgroundMirror(() => mirrorCommitToBackup(commit));
   },
 });
 const databaseMutations = createBulkRestoreMutations((event) =>
   realtimeEventHub.broadcast("database-change", event),
 );
+
+/**
+ * Commits a batch that server code produced itself, such as an illustration
+ * write, and reports it the same way an RPC call is reported.
+ * 일러스트 쓰기처럼 서버 코드가 직접 만든 배치를 커밋하고, RPC 호출과 같은 방식으로
+ * 보고합니다.
+ *
+ * @param commit - Batch to write. 기록할 배치입니다.
+ * @returns The commit result. 커밋 결과입니다.
+ */
+async function commitFromServer(commit: SqlCommit): Promise<SqlCommitResult> {
+  const result = await postgresStorage.commit(commit);
+  storageObserver.notifyCommit(commit, result.revision, null);
+  return result;
+}
 // vendor 확정 후 환경 변수 관리 여부 갱신
 storageManagedByEnvironment = isStorageManagedByEnvironment(dbVendor);
 
@@ -5823,6 +5849,32 @@ function getDbConfigResponse() {
   };
 }
 
+/**
+ * Storage RPC surface. The node frontend reaches every `ISqlStorage` member
+ * through this one endpoint, the same router the web worker uses.
+ * 저장소 RPC 표면입니다. 노드 프론트엔드는 웹 워커가 쓰는 것과 같은 라우터를 통해
+ * 이 단일 엔드포인트로 모든 `ISqlStorage` 멤버에 접근합니다.
+ */
+const storageRpcRegistry = new StorageDriverRegistry();
+storageRpcRegistry.register(postgresDriver);
+const storageRpcRouter = createStorageRouter({
+  drivers: storageRpcRegistry,
+  getStorage: () => postgresStorage,
+  setStorage: async (storage) => {
+    postgresStorage = storage;
+  },
+  onStorageRpc: (invocation) => storageObserver.onStorageRpc(invocation),
+});
+app.use(
+  "/api/v1",
+  authenticatedRouteLimiter,
+  async (req, res, next) => {
+    if (!(await checkAuth(req, res))) return;
+    next();
+  },
+  createStorageRouteHandler(storageRpcRouter),
+);
+
 app.get(
   "/api/db-config",
   authenticatedRouteLimiter,
@@ -6021,7 +6073,7 @@ const illustrationExecutor = illusExecutor.createNodeIllustrationExecutor({
     realtimeEventHub.broadcast("illustration-progress", target);
   },
   getStorage: () => createIllustrationStorageView(postgresStorage),
-  commit: (commit) => postgresStorage.commit(commit),
+  commit: commitFromServer,
   imageRuntime: illustrationImages.runtime,
   storeImage: illustrationImages.storeImage,
   removeImage: illustrationImages.removeImage,

@@ -1,11 +1,10 @@
-import type { BackendApiRouter } from "../../../api/router.ts";
+import type {
+  BackendApiRouter,
+  StorageRpcInvocation,
+} from "../../../api/router.ts";
 import { createBackendApiRouter } from "../../../api/router.ts";
 import type { ISqlStorage } from "../../../../shared/storage/src/sqlStorage.ts";
 import { StorageDriverRegistry } from "../../../../shared/storage/src/driverSpi.ts";
-import {
-  readSourceClientId,
-  runWithRequestContext,
-} from "../http/requestContext.ts";
 import { sendWebResponse, toWebRequest } from "../http/fetchBridge.ts";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
@@ -20,6 +19,8 @@ export interface StorageRouterOptions {
   getStorage: () => ISqlStorage | null;
   /** Switches the active storage after a driver activation. 드라이버 활성화 후 활성 저장소를 교체합니다. */
   setStorage: (storage: ISqlStorage) => Promise<void> | void;
+  /** Reports completed RPC calls to the runtime's write observer. 완료된 RPC 호출을 런타임의 쓰기 관찰자에게 보고합니다. */
+  onStorageRpc?: (invocation: StorageRpcInvocation) => void;
 }
 
 /**
@@ -41,17 +42,18 @@ export function createStorageRouter(
     drivers: options.drivers,
     getStorage: options.getStorage,
     setStorage: options.setStorage,
+    onStorageRpc: options.onStorageRpc,
   });
 }
 
 /**
  * Express-compatible handler for {@link createStorageRouter}.
  *
- * The client identifier travels in AsyncLocalStorage so the observed storage
- * facade can stamp realtime events without changing the storage contract.
- * {@link createStorageRouter}용 Express 호환 핸들러입니다. 클라이언트 식별자는
- * AsyncLocalStorage로 전달되므로, 관찰 파사드가 저장소 계약을 바꾸지 않고도 실시간
- * 이벤트에 이 값을 붙일 수 있습니다.
+ * Request-scoped values reach the write observer through the router hook, so
+ * nothing has to travel in ambient async context.
+ * {@link createStorageRouter}용 Express 호환 핸들러입니다. 요청 범위 값은 라우터
+ * 훅을 통해 쓰기 관찰자에게 전달되므로, 주변 비동기 컨텍스트로 흘려보낼 필요가
+ * 없습니다.
  *
  * @param router - Router created by {@link createStorageRouter}. {@link createStorageRouter}가 만든 라우터입니다.
  * @returns Handler that reads the request, serves it, and writes the response.
@@ -69,10 +71,7 @@ export function createStorageRouteHandler(router: BackendApiRouter) {
     next: (error?: unknown) => void,
   ): Promise<void> => {
     try {
-      const context = { sourceClientId: readSourceClientId(req.headers) };
-      const response = await runWithRequestContext(context, () =>
-        router.fetch(toWebRequest(req)),
-      );
+      const response = await router.fetch(toWebRequest(req));
       await sendWebResponse(res, response);
     } catch (error) {
       next(error);
