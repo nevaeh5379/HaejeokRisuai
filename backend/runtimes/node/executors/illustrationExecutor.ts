@@ -17,6 +17,10 @@ import {
   type IllustrationTarget,
 } from "../../../../shared/protocol/src/illustration.ts";
 import type { ISqlStorage } from "../../../../shared/storage/src/sqlStorage.ts";
+import type {
+  SqlCommit,
+  SqlCommitResult,
+} from "../../../../shared/protocol/src/sqlCommit.ts";
 import {
   canUpdateIllustration,
   createIllustrationRunner,
@@ -188,7 +192,7 @@ interface Dependencies {
    *
    * 한국어: 기존 SQL 변경 알림 경로로 리비전 검증 변경을 저장하는 함수.
    */
-  commit(payload: unknown): Promise<unknown>;
+  commit(commit: SqlCommit): Promise<SqlCommitResult>;
   imageRuntime: ImageGenerationRuntime;
   /**
    * Saves image data durably and returns its inlay ID.

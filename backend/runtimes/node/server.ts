@@ -3362,9 +3362,17 @@ function sendStorageSyncSqlError(res: Response, error: ServerError) {
       : code === "sql_checksum_mismatch" || validationError
         ? 422
         : 400;
-  const body: Record<string, any> = { error: toServerError(error).message, code };
+  const body: {
+    error: string;
+    code: string;
+    recordIndex?: number;
+  } = { error: toServerError(error).message, code };
   const recordIndex = error.recordIndex;
-  if (recordIndex !== undefined && Number.isSafeInteger(recordIndex) && recordIndex >= 0) {
+  if (
+    recordIndex !== undefined &&
+    Number.isSafeInteger(recordIndex) &&
+    recordIndex >= 0
+  ) {
     body.recordIndex = recordIndex;
   }
 
@@ -3536,7 +3544,11 @@ function sendStorageSyncFinalizeError(res: Response, error: ServerError) {
         : code === "invalid_finalize_session"
           ? 400
           : 500;
-  const body: Record<string, any> = { error: toServerError(error).message, code };
+  const body: {
+    error: string;
+    code: string;
+    currentRevision?: number;
+  } = { error: toServerError(error).message, code };
   if (Number.isSafeInteger(error.currentRevision)) {
     body.currentRevision = error.currentRevision;
   }
@@ -3592,10 +3604,9 @@ app.post(
           cleanupWarning,
         );
       }
-      const response =
-        cleanupWarning && typeof result === "object" && result !== null
-          ? { ...(result as Record<string, unknown>), cleanupWarning }
-          : result;
+      const response = cleanupWarning
+        ? { ...result, cleanupWarning }
+        : result;
       session.finalizedResult = response;
       try {
         storageSyncPersistence.saveBase(session);
@@ -5767,9 +5778,9 @@ function maskSecret(value: unknown) {
 
 function getDbConfigResponse() {
   const stored = readStoredDbConfig(savePath);
-  const params = (stored.params || {}) as Record<string, any>;
+  const params: Record<string, unknown> = stored.params ?? {};
   // vendor별 마스킹된 params 구성
-  const maskedParams: Record<string, any> = {};
+  const maskedParams: Record<string, unknown> = {};
   const effectiveVendor = stored.vendor || dbVendor;
   if (effectiveVendor === "postgres") {
     const connectionString =
@@ -6010,7 +6021,7 @@ const illustrationExecutor = illusExecutor.createNodeIllustrationExecutor({
     realtimeEventHub.broadcast("illustration-progress", target);
   },
   getStorage: () => createIllustrationStorageView(postgresStorage),
-  commit: (payload) => postgresStorage.commit(payload as SqlCommit),
+  commit: (commit) => postgresStorage.commit(commit),
   imageRuntime: illustrationImages.runtime,
   storeImage: illustrationImages.storeImage,
   removeImage: illustrationImages.removeImage,

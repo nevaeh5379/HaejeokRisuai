@@ -150,7 +150,8 @@ function toBranchInput(
     throw new StoragePayloadError("restore branch data must be an object");
   }
 
-  const record = data as Record<string, unknown>;
+  const record: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(data)) record[key] = value;
   const id = record.id;
   if (typeof id !== "string" || id.length === 0) {
     throw new StoragePayloadError("restore branch data needs a string id");

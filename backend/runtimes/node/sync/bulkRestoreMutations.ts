@@ -60,12 +60,20 @@ export interface BulkRestorePrepared {
  * 단계를 소유할 때까지 두 경로 모두 즉시 실패합니다. 표면을 고정해 두면 그 작업이
  * 들어와도 라우트는 바뀌지 않습니다.
  */
+/** Result of an applied bulk restore. 적용된 대량 복원의 결과입니다. */
+export interface BulkRestoreResult {
+  /** Revision after the restore committed. 복원 커밋 이후의 리비전입니다. */
+  revision: number;
+  /** Revision record created by the restore, when the driver reports one. 드라이버가 보고할 경우 복원이 만든 리비전 레코드입니다. */
+  revisionId?: number;
+}
+
 export interface BulkRestoreMutations {
   /**
    * Applies a staged storage-sync session to the primary database.
    * 스테이징된 저장소 동기화 세션을 프라이머리 데이터베이스에 적용합니다.
    */
-  storageSyncFinalize(input: BulkRestoreInput): Promise<never>;
+  storageSyncFinalize(input: BulkRestoreInput): Promise<BulkRestoreResult>;
 
   /**
    * Applies a streamed local-backup database to the primary database.
@@ -74,7 +82,7 @@ export interface BulkRestoreMutations {
   localBackupStreamFinalize(
     input: { prepared: BulkRestorePrepared },
     sourceClientId: string | string[] | undefined,
-  ): Promise<never>;
+  ): Promise<BulkRestoreResult>;
 }
 
 /**
