@@ -25,6 +25,7 @@ import type {
   UpstreamResponse,
   ProxyStreamJob,
   AuthRequest,
+  AuthEvaluation,
 } from "./serverTypes.ts";
 import type { ServerSqlStorage } from "./serverTypes.ts";
 import type {
@@ -37,6 +38,12 @@ import { AuthorNoteError } from "../../../shared/protocol/src/authorNotes.ts";
 import express from "express";
 const app = express();
 import { createRemoteCorsMiddleware } from "./http/remoteCors.ts";
+import { createNodeServerApp } from "./http/app.ts";
+import { ASSET_WRITE_MAX_BYTES } from "./api/asset/routes.ts";
+import { createHonoAuthMiddleware } from "./http/honoAuth.ts";
+import { createHonoBridge } from "./http/honoBridge.ts";
+import { createHonoRateLimiter } from "./http/honoRateLimit.ts";
+import { mapServerError, toServerError } from "./http/serverError.ts";
 if (process.env.TRUST_PROXY) {
   app.set(
     "trust proxy",
@@ -86,29 +93,29 @@ import {
   isLocalBackupImportUploadPath,
   isReadOnlyRequestMethod,
 } from "./http/localBackupRequestRouting.ts";
-import * as htmlparser from "node-html-parser";
 import * as fsSync from "fs";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
 import * as fs from "fs/promises";
 import * as crypto from "crypto";
 import rateLimit from "express-rate-limit";
 import { WebSocketServer } from "ws";
-import { promisify } from "util";
 import * as zlib from "zlib";
-import { gzip } from "zlib";
 import { createJsonStream } from "./util/streamJson.ts";
 import { streamZip } from "./util/zipStream.ts";
 import {
   normalizePrefetchConcurrency,
-  prefetchInOrder,
 } from "./util/bulkReadPrefetch.ts";
 import { createModelJobManager } from "./executors/modelJobs.ts";
 import { createPushNotificationManager } from "./http/pushNotifications.ts";
 import {
   createRealtimeEventHub,
   normalizeClientId,
+  type GenerationStateInput,
 } from "./http/realtimeEvents.ts";
-import { createBulkRestoreMutations } from "./sync/bulkRestoreMutations.ts";
+import {
+  createBulkRestoreMutations,
+  type BulkRestoreInput,
+} from "./sync/bulkRestoreMutations.ts";
 import { createStorageMutationObserver } from "./storage/mutationObserver.ts";
 import { StorageDriverRegistry } from "../../../shared/storage/src/driverSpi.ts";
 import { postgresDriver } from "../../../drivers/postgres/driver.ts";
@@ -247,33 +254,20 @@ import {
   normalizePageInteger,
   paginateMessages,
 } from "./util/messagePagination.ts";
-import { countTokensBatch } from "./util/tokenizeCount.ts";
-import { resolveLoreEntries } from "./util/loreResolve.ts";
 import {
   configureVectorIndexPersistence,
   flushVectorIndexPersistence,
-  getVectorIndexCacheStats,
-  clearVectorIndexCache,
-  checkVectorIndexRevision,
-  syncVectorIndex,
-  upsertVectorIndex,
-  searchVectorIndex,
 } from "./util/vectorIndex.ts";
-import { matchLoreBatch } from "./util/loreMatch.ts";
 import {
   STORAGE_SYNC_CHUNK_SIZE_BYTES,
   STORAGE_SYNC_SESSION_TTL_MS,
-  StorageSyncRevisionConflictError,
   StorageSyncSessionManager,
-  StorageSyncValidationError,
   createStorageSyncSummary,
 } from "./sync/storageSync.ts";
 import {
-  StorageSyncAssetError,
   StorageSyncStagingStore,
 } from "./sync/storageSyncStaging.ts";
 import {
-  StorageSyncSqlError,
   StorageSyncSqlStagingStore,
 } from "./sync/storageSyncSqlStaging.ts";
 import { StorageSyncSessionPersistence } from "./sync/storageSyncPersistence.ts";
@@ -282,10 +276,7 @@ import {
   StorageSyncFinalizeGate,
   preflightStorageSyncFinalize,
 } from "./sync/storageSyncFinalize.ts";
-import {
-  StorageSyncRecoveryError,
-  StorageSyncRecoveryStore,
-} from "./sync/storageSyncRecovery.ts";
+import { StorageSyncRecoveryStore } from "./sync/storageSyncRecovery.ts";
 import { INLAY_BACKUP_PREFIX } from "../../../shared/backup/src/entryPolicy.ts";
 import {
   LocalBackupDatabaseStreamError,
@@ -361,7 +352,6 @@ import {
 import {
   AssetStorageManager,
   S3AssetStorage,
-  AzureSqlAssetStorage,
   keyToHex,
 } from "./storage/assetStorage.ts";
 const defaultJsonParser = express.json({ limit: "100mb" });
@@ -371,10 +361,6 @@ const postgresJsonParser = express.json({ limit: postgresJsonBodyLimit });
 const rawBodyParser = express.raw({
   type: "application/octet-stream",
   limit: "100mb",
-});
-const storageSyncChunkParser = express.raw({
-  type: "application/octet-stream",
-  limit: STORAGE_SYNC_CHUNK_SIZE_BYTES,
 });
 const storageStartupSettings = readStorageStartupSettings();
 
@@ -581,11 +567,7 @@ import { once } from "events";
 import * as https from "https";
 const sslPath = path.join(import.meta.dirname, "ssl/certificate");
 const hubURL = "https://sv.risuai.xyz";
-import { loadOpenid, loadSharp } from "./util/runtimeModules.ts";
-function getOpenidClient() {
-  return loadOpenid();
-}
-const gzipAsync = promisify(gzip);
+import { loadSharp } from "./util/runtimeModules.ts";
 
 let password = "";
 let knownPublicKeysHashes: string[] = [];
@@ -741,16 +723,16 @@ const initialPoolMax =
     : 10;
 let postgresServerConfig = postgresManagedByEnvironment
   ? {
-      enabled: process.env.RISU_POSTGRES_ENABLED !== "false",
-      connectionString: process.env.DATABASE_URL,
-      poolMax: initialPoolMax,
-    }
+    enabled: process.env.RISU_POSTGRES_ENABLED !== "false",
+    connectionString: process.env.DATABASE_URL,
+    poolMax: initialPoolMax,
+  }
   : !postgresConfigExists && postgresBootstrapUrl
     ? {
-        enabled: true,
-        connectionString: postgresBootstrapUrl,
-        poolMax: initialPoolMax,
-      }
+      enabled: true,
+      connectionString: postgresBootstrapUrl,
+      poolMax: initialPoolMax,
+    }
     : storedPostgresConfig;
 
 // 저장소 드라이버: vendor(postgres/oracle)에 따른 구현체 생성.
@@ -813,30 +795,6 @@ let primaryStorageAttempt: {
   rawPromise: Promise<void>;
   guardedPromise: Promise<void>;
 } | null = null;
-
-/**
- * Narrows a thrown value into the server error shape.
- *
- * `strict` makes catch-clause variables `unknown`, and this server reads vendor
- * fields (`code`, `status`, `revision`) that only exist on the driver's error
- * subclasses. The narrowing keeps those reads type-safe without losing the
- * fields the response layers report.
- * `strict` 때문에 catch 변수는 `unknown`이 되지만, 이 서버는 드라이버 오류
- * 하위 클래스에만 있는 벤더 필드(`code`, `status`, `revision`)를 읽습니다. 이
- * 좁히기를 통해 응답 계층이 보고하는 필드를 잃지 않으면서 타입 안전성을
- * 유지합니다.
- *
- * @param error - Thrown value of any type. 임의 타입의 발생 값입니다.
- * @returns The same error when it is an Error, otherwise a wrapping Error.
- *   Error이면 그대로, 아니면 감싼 Error입니다.
- */
-function toServerError(error: unknown): ServerError {
-  if (error instanceof Error) return error;
-  const wrapped = new Error(
-    typeof error === "string" ? error : "Unknown error",
-  );
-  return wrapped;
-}
 
 function createPrimaryStorageFailure(error: ServerError) {
   // Callers narrow with toServerError() so the vendor fields stay readable.
@@ -931,7 +889,7 @@ async function initializePrimaryStorage(
           setPrimaryStorageRuntime("ready");
           console.log(`[Server startup] ${vendor} storage became ready.`);
         } else if (typeof storage.close === "function") {
-          void storage.close().catch(() => {});
+          void storage.close().catch(() => { });
         }
       },
       (error: ServerError) => {
@@ -1363,7 +1321,7 @@ async function deactivateBackupStorage() {
   if (previous && typeof previous.close === "function") {
     try {
       await previous.close();
-    } catch (e) {}
+    } catch (e) { }
   }
 }
 
@@ -1394,22 +1352,22 @@ function getPrimaryDatabaseIdentity() {
   const identity =
     dbVendor === "postgres"
       ? {
-          vendor: dbVendor,
-          target: postgresTarget,
-        }
+        vendor: dbVendor,
+        target: postgresTarget,
+      }
       : dbVendor === "oracle"
         ? {
-            vendor: dbVendor,
-            user: postgresStorage.user || null,
-            tnsAlias: postgresStorage.tnsAlias || null,
-          }
+          vendor: dbVendor,
+          user: postgresStorage.user || null,
+          tnsAlias: postgresStorage.tnsAlias || null,
+        }
         : {
-            vendor: dbVendor,
-            server: postgresStorage.server || null,
-            database: postgresStorage.database || null,
-            user: postgresStorage.user || null,
-            port: postgresStorage.port || null,
-          };
+          vendor: dbVendor,
+          server: postgresStorage.server || null,
+          database: postgresStorage.database || null,
+          user: postgresStorage.user || null,
+          port: postgresStorage.port || null,
+        };
   return crypto
     .createHash("sha256")
     .update(JSON.stringify(identity))
@@ -1874,7 +1832,7 @@ async function hashJSON(json: unknown) {
   return hash.digest("hex");
 }
 
-async function getAuthenticatedIndexScope(req: Request) {
+async function getAuthenticatedIndexScope(req: BaseRequest) {
   const authHeader = normalizeAuthHeader(req.headers["risu-auth"]);
   const parts = authHeader.split(".");
   if (parts.length !== 3) throw new TypeError("Invalid authentication token");
@@ -1964,7 +1922,7 @@ async function isAuthorizedProxyRequest(req: AuthHeaderSource) {
   return await isAuthorizedJwtHeader(req.headers["risu-auth"]);
 }
 
-async function checkProxyAuth(req: Request, res: Response) {
+async function checkProxyAuth(req: BaseRequest, res: Response) {
   if (isAuthorizedRequest(req)) return true;
 
   return await checkAuth(req, res);
@@ -1984,7 +1942,7 @@ function createTimeoutController(timeoutMs: number | null) {
   if (!timeoutMs) {
     return {
       signal: undefined,
-      cleanup: () => {},
+      cleanup: () => { },
     };
   }
 
@@ -2174,7 +2132,7 @@ function requestLocalTargetStream(
     }
 
     let settled = false;
-    let cleanupAbort = () => {};
+    let cleanupAbort = () => { };
     const finishReject = (error: ServerError) => {
       if (settled) return;
 
@@ -2423,7 +2381,7 @@ async function forwardUpstreamResponse(
   const reader = originalResponse.body.getReader();
 
   const onClose = () => {
-    reader.cancel().catch(() => {});
+    reader.cancel().catch(() => { });
   };
   res.on("close", onClose);
 
@@ -2444,59 +2402,18 @@ async function forwardUpstreamResponse(
   }
 }
 
-app.get("/", async (req: Request, res, next) => {
-  const clientIP =
-    req.headers["x-forwarded-for"] ||
-    req.ip ||
-    req.socket.remoteAddress ||
-    "Unknown IP";
-  const timestamp = new Date().toISOString();
-  console.log(`[Server] ${timestamp} | Connection from: ${clientIP}`);
-
-  try {
-    const mainIndex = await fs.readFile(
-      path.join(process.cwd(), "dist", "index.html"),
-    );
-    const root = htmlparser.parse(mainIndex.toString("utf8"));
-    const head = root.querySelector("head");
-    const legalConfigured =
-      process.env.VITE_RISU_LEGAL_CONFIGURED?.trim().toUpperCase() === "TRUE";
-    if (!head) throw new Error("dist/index.html has no <head> element");
-    head.innerHTML =
-      `<script>globalThis.__NODE__ = true;globalThis.__HAEJEOK_SAFE_MODE__ = ${process.env.HAEJEOK_SAFE_MODE === "1"};globalThis.__RISU_LEGAL_CONFIGURED__ = ${legalConfigured}</script>` +
-      head.innerHTML;
-
-    const html = root.toString();
-    const bodyBuffer = Buffer.from(html, "utf-8");
-    res.setHeader("Content-Type", "text/html; charset=utf-8");
-    res.setHeader("Cache-Control", "no-cache, must-revalidate");
-    res.setHeader("Vary", "Accept-Encoding");
-
-    const acceptEncoding = String(req.headers["accept-encoding"] || "");
-    if (
-      bodyBuffer.length >= 1024 &&
-      /(^|,|\s)gzip(\s|,|;|$)/i.test(acceptEncoding)
-    ) {
-      const compressed = await gzipAsync(bodyBuffer, { level: 6 });
-      res.setHeader("Content-Encoding", "gzip");
-      res.setHeader("Content-Length", compressed.length);
-      res.send(compressed);
-      return;
-    }
-
-    res.setHeader("Content-Length", bodyBuffer.length);
-    res.send(bodyBuffer);
-  } catch (error) {
-    console.log(error);
-    next(error);
-  }
-});
-
-async function checkAuth(
-  req: BaseRequest,
-  res: Response,
-  returnOnlyStatus = false,
-) {
+/**
+ * Evaluates one authentication header without writing a response, so both
+ * the express routes and the hono bridge can report the same failure shape.
+ * 응답을 쓰지 않고 인증 헤더 하나를 평가합니다. express 라우트와 hono
+ * 브릿지가 같은 실패 형태를 보고할 수 있게 합니다.
+ *
+ * @param req - Request carrying the auth header or query parameter. 인증
+ *   헤더 또는 쿼리 매개변수를 가진 요청입니다.
+ * @returns Success marker, or the status and error body to report. 성공
+ *   마커 또는 보고할 상태와 에러 본문입니다.
+ */
+async function evaluateAuth(req: BaseRequest): Promise<AuthEvaluation> {
   try {
     const authHeader = normalizeAuthHeader(
       req.headers["risu-auth"] || req.query?.auth || req.query?.["risu-auth"],
@@ -2504,12 +2421,7 @@ async function checkAuth(
 
     if (!authHeader) {
       console.log("No auth header");
-      if (returnOnlyStatus) return false;
-
-      res.status(400).send({
-        error: "No auth header",
-      });
-      return false;
+      return { ok: false, status: 400, error: "No auth header" };
     }
 
     //jwt token
@@ -2532,36 +2444,21 @@ async function checkAuth(
     const now = Math.floor(Date.now() / 1000);
     if (jsonPayload.exp < now) {
       console.log("Token expired");
-      if (returnOnlyStatus) return false;
-
-      res.status(400).send({
-        error: "Token Expired",
-      });
-      return false;
+      return { ok: false, status: 400, error: "Token Expired" };
     }
 
     //check if public key is known
     const pubKeyHash = await hashJSON(jsonPayload.pub);
     if (!knownPublicKeysHashes.includes(pubKeyHash)) {
       console.log("Unknown public key");
-      if (returnOnlyStatus) return false;
-
-      res.status(400).send({
-        error: "Unknown Public Key",
-      });
-      return false;
+      return { ok: false, status: 400, error: "Unknown Public Key" };
     }
 
     //check signature
     if (jsonHeader.alg !== "ES256") {
       //only support ECDSA for now
       console.log("Unsupported algorithm");
-      if (returnOnlyStatus) return false;
-
-      res.status(400).send({
-        error: "Unsupported Algorithm",
-      });
-      return false;
+      return { ok: false, status: 400, error: "Unsupported Algorithm" };
     }
 
     const isValid = await crypto.subtle.verify(
@@ -2585,131 +2482,32 @@ async function checkAuth(
 
     if (!isValid) {
       console.log("Invalid signature");
-      if (returnOnlyStatus) return false;
-
-      res.status(400).send({
-        error: "Invalid Signature",
-      });
-      return false;
+      return { ok: false, status: 400, error: "Invalid Signature" };
     }
 
-    return true;
+    return { ok: true };
   } catch (error) {
     console.log(error);
-    if (returnOnlyStatus) return false;
-
-    res.status(500).send({
-      error: "Internal Server Error",
-    });
-    return false;
+    return { ok: false, status: 500, error: "Internal Server Error" };
   }
 }
 
-async function requireNodeAuth(
-  req: Request,
+async function checkAuth(
+  req: BaseRequest,
   res: Response,
-  next: NextFunction,
+  returnOnlyStatus = false,
 ) {
-  if (await checkAuth(req, res)) next();
+  const result = await evaluateAuth(req);
+  if (result.ok) return true;
+  if (returnOnlyStatus) return false;
+
+  res.status(result.status).send({ error: result.error });
+  return false;
 }
 
-app.get(
-  "/api/realtime/events",
-  authenticatedRouteLimiter,
-  requireNodeAuth,
-  (req: Request, res) => {
-    realtimeEventHub.connect(req, res);
-  },
-);
-
-app.post(
-  "/api/realtime/generation-state",
-  authenticatedRouteLimiter,
-  requireNodeAuth,
-  (req: Request, res) => {
-    const state = realtimeEventHub.updateGenerationState(
-      req.body,
-      req.headers["x-risu-client-id"],
-    );
-    if (!state) {
-      res.status(400).send({ error: "Invalid generation state payload" });
-      return;
-    }
-    res.send({ success: true });
-  },
-);
-
-app.post(
-  "/api/realtime/generation-cancel",
-  authenticatedRouteLimiter,
-  requireNodeAuth,
-  async (req: Request, res) => {
-    const chatId =
-      typeof req.body?.chatId === "string" ? req.body.chatId.trim() : "";
-    if (!chatId || chatId.length > 256) {
-      res.status(400).send({ error: "Invalid chat id" });
-      return;
-    }
-    const cancelled = realtimeEventHub.cancelGeneration(
-      chatId,
-      req.headers["x-risu-client-id"],
-    );
-    const runningJobs = modelJobManager.listJobs("running");
-    const jobs = (runningJobs ?? []).filter(
-      (job: LegacyObject) => job.chatId === chatId,
-    );
-    await Promise.all(
-      jobs.map((job: LegacyObject) => modelJobManager.deleteJob(job.id)),
-    );
-    res.send({
-      success: true,
-      cancelled: Boolean(cancelled) || jobs.length > 0,
-    });
-  },
-);
-
-app.get(
-  "/api/push/vapid-public-key",
-  authenticatedRouteLimiter,
-  requireNodeAuth,
-  async (req: Request, res) => {
-    const keys = await pushNotificationManager.ensureVapidKeys();
-    res.send({ publicKey: keys.publicKey });
-  },
-);
-
-app.post(
-  "/api/push/subscriptions",
-  authenticatedRouteLimiter,
-  requireNodeAuth,
-  async (req: Request, res) => {
-    const result = pushNotificationManager.updateSubscription(req.body);
-    if (result.error) {
-      res.status(400).send(result);
-      return;
-    }
-    await pushNotificationManager.close();
-    res.send(result);
-  },
-);
-
-app.delete(
-  "/api/push/subscriptions",
-  authenticatedRouteLimiter,
-  requireNodeAuth,
-  async (req: Request, res) => {
-    const result = pushNotificationManager.removeSubscription(req.body);
-    if (result.error) {
-      res.status(400).send(result);
-      return;
-    }
-    await pushNotificationManager.close();
-    res.send(result);
-  },
-);
 
 const reverseProxyFunc = async (
-  req: Request,
+  req: BaseRequest,
   res: Response,
   next: NextFunction,
 ) => {
@@ -2729,13 +2527,13 @@ const reverseProxyFunc = async (
   const header = normalizeForwardHeaders(
     req.headers["risu-header"]
       ? JSON.parse(
-          decodeURIComponent(normalizeAuthHeader(req.headers["risu-header"])),
-        )
+        decodeURIComponent(normalizeAuthHeader(req.headers["risu-header"])),
+      )
       : req.headers,
   );
   if (!header["x-forwarded-for"] && req.ip) {
-        header["x-forwarded-for"] = req.ip;
-      }
+    header["x-forwarded-for"] = req.ip;
+  }
 
   if (req.headers["authorization"]?.startsWith("X-SERVER-REGISTER")) {
     if (!existsSync(authCodePath)) delete header["authorization"];
@@ -2804,7 +2602,7 @@ const reverseProxyFunc = async (
 };
 
 const reverseProxyFunc_get = async (
-  req: Request,
+  req: BaseRequest,
   res: Response,
   next: NextFunction,
 ) => {
@@ -2824,13 +2622,13 @@ const reverseProxyFunc_get = async (
   const header = normalizeForwardHeaders(
     req.headers["risu-header"]
       ? JSON.parse(
-          decodeURIComponent(normalizeAuthHeader(req.headers["risu-header"])),
-        )
+        decodeURIComponent(normalizeAuthHeader(req.headers["risu-header"])),
+      )
       : req.headers,
   );
   if (!header["x-forwarded-for"] && req.ip) {
-        header["x-forwarded-for"] = req.ip;
-      }
+    header["x-forwarded-for"] = req.ip;
+  }
 
   const timeoutMs = getRequestTimeoutMs(req.headers["risu-timeout-ms"]);
   const timeout = createTimeoutController(timeoutMs);
@@ -2954,7 +2752,7 @@ async function getSionywAccessToken() {
   return tokenData.access_token;
 }
 
-async function hubProxyFunc(req: Request, res: Response) {
+async function hubProxyFunc(req: BaseRequest, res: Response) {
   const excludedHeaders = [
     "content-encoding",
     "content-length",
@@ -3056,99 +2854,11 @@ async function hubProxyFunc(req: Request, res: Response) {
   }
 }
 
-app.get("/proxy", authenticatedRouteLimiter, reverseProxyFunc_get);
-app.get("/proxy2", authenticatedRouteLimiter, reverseProxyFunc_get);
-app.get("/hub-proxy/{*path}", authenticatedRouteLimiter, hubProxyFunc);
-
-app.post("/proxy", authenticatedRouteLimiter, reverseProxyFunc);
-app.post("/proxy2", authenticatedRouteLimiter, reverseProxyFunc);
-app.put("/proxy2", authenticatedRouteLimiter, reverseProxyFunc);
-app.patch("/proxy2", authenticatedRouteLimiter, reverseProxyFunc);
-app.delete("/proxy2", authenticatedRouteLimiter, reverseProxyFunc);
-app.post("/hub-proxy/{*path}", authenticatedRouteLimiter, hubProxyFunc);
 modelJobManager.registerRoutes(app, {
   auth: isAuthorizedProxyRequest,
   limiter: (req, res, next) =>
     authenticatedRouteLimiter(req as Request, res as Response, next),
 });
-app.post(
-  "/proxy-stream-jobs",
-  authenticatedRouteLimiter,
-  async (req: Request, res) => {
-    if (!(await checkProxyAuth(req, res))) return;
-
-    const rawUrl = typeof req.body?.url === "string" ? req.body.url : "";
-    const encodedUrl = encodeURIComponent(rawUrl);
-    const url = sanitizeTargetUrl(decodeURIComponent(encodedUrl));
-    if (!url) {
-      res.status(400).send({
-        error:
-          "Invalid target URL. Only local/private network http(s) endpoints are allowed.",
-      });
-      return;
-    }
-
-    const method =
-      typeof req.body?.method === "string"
-        ? req.body.method.toUpperCase()
-        : "POST";
-    if (!["POST", "GET", "PUT", "DELETE", "PATCH"].includes(method)) {
-      res.status(400).send({ error: "Invalid method" });
-      return;
-    }
-
-    const bodyBase64 =
-      typeof req.body?.bodyBase64 === "string" ? req.body.bodyBase64 : "";
-    if (bodyBase64.length > PROXY_STREAM_MAX_BODY_BASE64_BYTES) {
-      res.status(413).send({ error: "Request body too large" });
-      return;
-    }
-    if (proxyStreamJobs.size >= PROXY_STREAM_MAX_ACTIVE_JOBS) {
-      res
-        .status(429)
-        .send({ error: "Too many active stream jobs. Retry shortly." });
-      return;
-    }
-    const headers = normalizeForwardHeaders(req.body?.headers);
-    const heartbeatSec = normalizeHeartbeatSec(Number(req.body?.heartbeatSec));
-    const job = createProxyStreamJob({
-      heartbeatSec,
-      timeoutMs: req.body?.timeoutMs,
-    });
-
-    void runProxyStreamJob(job, {
-      targetUrl: url,
-      headers,
-      method,
-      bodyBase64,
-      clientIp: req.ip,
-    });
-
-    res.send({
-      jobId: job.id,
-      heartbeatSec: job.heartbeatSec,
-    });
-  },
-);
-
-app.delete(
-  "/proxy-stream-jobs/:jobId",
-  authenticatedRouteLimiter,
-  async (req: Request, res) => {
-    if (!(await checkProxyAuth(req, res))) return;
-
-    const job = proxyStreamJobs.get(req.params.jobId);
-    if (!job) {
-      res.send({ success: true });
-      return;
-    }
-    job.abortController.abort();
-    markJobDone(job);
-    cleanupJob(job.id);
-    res.send({ success: true });
-  },
-);
-
 // app.get('/api/password', async(req, res)=> {
 //     if(password === ''){
 //         res.send({status: 'unset'})
@@ -3161,560 +2871,8 @@ app.delete(
 //     }
 // })
 
-app.get("/api/test_auth", authRouteLimiter, async (req: Request, res) => {
-  if (!password) res.send({ status: "unset" });
-  else if (!(await checkAuth(req, res, true))) {
-    res.send({ status: "incorrect" });
-  } else res.send({ status: "success" });
-});
-
-app.get("/api/health", (req: Request, res) => {
-  const runtime = getPrimaryStorageRuntimeResponse();
-  const healthy =
-    runtime.status === "ready" || runtime.status === "unconfigured";
-  res.status(healthy ? 200 : 503).send({
-    status: healthy ? "ok" : "degraded",
-    storage: runtime,
-  });
-});
-
-app.get("/api/client-capabilities", (req: Request, res) => {
-  res.send({
-    apiVersion: 1,
-    features: {
-      sqlStorage: true,
-      assetStorage: true,
-      dataChangeEvents: true,
-      storageSync: ["postgres", "oracle", "azure"].includes(dbVendor),
-      modelExecution: false,
-      vectorSearch: false,
-    },
-  });
-});
-
-app.get(
-  "/api/storage-sync/summary",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-    try {
-      const summary = await createStorageSyncSummary(
-        postgresStorage,
-        assetStorageManager.getStorage(),
-      );
-      res.send(summary);
-    } catch (error) {
-      next(error);
-    }
-  },
-);
-
-app.post(
-  "/api/storage-sync/sessions",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-    try {
-      const summary = await createStorageSyncSummary(
-        postgresStorage,
-        assetStorageManager.getStorage(),
-      );
-      const session = storageSyncSessions.create({
-        direction: req.body?.direction,
-        expectedRevision: req.body?.expectedRevision,
-        peerRevision: req.body?.peerRevision ?? null,
-        summary,
-      });
-      res.status(201).send(session);
-    } catch (error) {
-      if (error instanceof StorageSyncRevisionConflictError) {
-        res.status(409).send({
-          error: toServerError(error).message,
-          code: "revision_conflict",
-          currentRevision: error.currentRevision,
-        });
-        return;
-      }
-      if (error instanceof StorageSyncValidationError) {
-        res
-          .status(400)
-          .send({ error: toServerError(error).message, code: "invalid_sync_session" });
-        return;
-      }
-      next(error);
-    }
-  },
-);
-
-app.get(
-  "/api/storage-sync/sessions/:sessionId",
-  authenticatedRouteLimiter,
-  async (req: Request, res) => {
-    if (!(await checkAuth(req, res))) return;
-    const session = await getStorageSyncSession(req.params.sessionId);
-    if (!session) {
-      res
-        .status(404)
-        .send({ error: "Storage sync session not found or expired" });
-      return;
-    }
-    res.send(session);
-  },
-);
-
-function sendStorageSyncAssetError(res: Response, error: ServerError) {
-  const code = error.code || "storage_sync_asset_error";
-  const status =
-    code === "offset_mismatch" || code === "asset_upload_in_progress"
-      ? 409
-      : code === "too_many_uploads"
-        ? 429
-        : code === "asset_checksum_mismatch"
-          ? 422
-          : 400;
-  res.status(status).send({ error: toServerError(error).message, code });
-}
-
-app.post(
-  "/api/storage-sync/sessions/:sessionId/assets/plan",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-    const session = await getStorageSyncSession(req.params.sessionId);
-    if (!session) {
-      res
-        .status(404)
-        .send({ error: "Storage sync session not found or expired" });
-      return;
-    }
-    try {
-      const plan = await storageSyncStaging.planAssets(
-        session,
-        req.body?.assets,
-        assetStorageManager.getStorage(),
-      );
-      res.send(plan);
-    } catch (error) {
-      if (error instanceof StorageSyncAssetError) {
-        sendStorageSyncAssetError(res, toServerError(error));
-        return;
-      }
-      next(error);
-    }
-  },
-);
-
-app.get(
-  "/api/storage-sync/sessions/:sessionId/assets/plan",
-  authenticatedRouteLimiter,
-  async (req: Request, res) => {
-    if (!(await checkAuth(req, res))) return;
-    const session = await getStorageSyncSession(req.params.sessionId);
-    if (!session) {
-      res
-        .status(404)
-        .send({ error: "Storage sync session not found or expired" });
-      return;
-    }
-    try {
-      res.send(storageSyncStaging.getPlan(session));
-    } catch (error) {
-      if (error instanceof StorageSyncAssetError) {
-        sendStorageSyncAssetError(res, toServerError(error));
-        return;
-      }
-      throw error;
-    }
-  },
-);
-
-app.put(
-  "/api/storage-sync/sessions/:sessionId/assets/:assetId",
-  authenticatedRouteLimiter,
-  requireNodeAuth,
-  storageSyncChunkParser,
-  async (req: Request, res, next) => {
-    const session = await getStorageSyncSession(req.params.sessionId);
-    if (!session) {
-      res
-        .status(404)
-        .send({ error: "Storage sync session not found or expired" });
-      return;
-    }
-    if (!req.is("application/octet-stream") || !Buffer.isBuffer(req.body)) {
-      res
-        .status(415)
-        .send({ error: "Content-Type must be application/octet-stream" });
-      return;
-    }
-    try {
-      const asset = await storageSyncStaging.writeAssetChunk(
-        session,
-        req.params.assetId,
-        Number(req.query.offset),
-        req.body,
-      );
-      res.send({
-        id: asset.id,
-        offset: asset.offset,
-        state: asset.state,
-        status: session.status,
-      });
-    } catch (error) {
-      if (error instanceof StorageSyncAssetError) {
-        sendStorageSyncAssetError(res, toServerError(error));
-        return;
-      }
-      next(error);
-    }
-  },
-);
-
-function sendStorageSyncSqlError(res: Response, error: ServerError) {
-  const code = error.code || "storage_sync_sql_error";
-  const validationError =
-    code.startsWith("invalid_sql_") ||
-    code === "unsupported_sql_record" ||
-    code === "unterminated_sql_record" ||
-    code === "sql_record_too_large" ||
-    code === "sql_record_count_mismatch" ||
-    code === "sql_source_revision_mismatch";
-  const status =
-    code === "offset_mismatch" ||
-    code === "sql_upload_in_progress" ||
-    code === "assets_not_ready" ||
-    code === "sql_not_ready"
-      ? 409
-      : code === "sql_checksum_mismatch" || validationError
-        ? 422
-        : 400;
-  const body: {
-    error: string;
-    code: string;
-    recordIndex?: number;
-  } = { error: toServerError(error).message, code };
-  const recordIndex = error.recordIndex;
-  if (
-    recordIndex !== undefined &&
-    Number.isSafeInteger(recordIndex) &&
-    recordIndex >= 0
-  ) {
-    body.recordIndex = recordIndex;
-  }
-
-  res.status(status).send(body);
-}
-
-app.post(
-  "/api/storage-sync/sessions/:sessionId/sql/plan",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-    const session = await getStorageSyncSession(req.params.sessionId);
-    if (!session) {
-      res
-        .status(404)
-        .send({ error: "Storage sync session not found or expired" });
-      return;
-    }
-    try {
-      res.send(await storageSyncSqlStaging.plan(session, req.body));
-    } catch (error) {
-      if (error instanceof StorageSyncSqlError) {
-        sendStorageSyncSqlError(res, toServerError(error));
-        return;
-      }
-      next(error);
-    }
-  },
-);
-
-app.get(
-  "/api/storage-sync/sessions/:sessionId/sql/plan",
-  authenticatedRouteLimiter,
-  async (req: Request, res) => {
-    if (!(await checkAuth(req, res))) return;
-    const session = await getStorageSyncSession(req.params.sessionId);
-    if (!session) {
-      res
-        .status(404)
-        .send({ error: "Storage sync session not found or expired" });
-      return;
-    }
-    try {
-      res.send(storageSyncSqlStaging.getPlan(session));
-    } catch (error) {
-      if (error instanceof StorageSyncSqlError) {
-        sendStorageSyncSqlError(res, toServerError(error));
-        return;
-      }
-      throw error;
-    }
-  },
-);
-
-app.put(
-  "/api/storage-sync/sessions/:sessionId/sql",
-  authenticatedRouteLimiter,
-  requireNodeAuth,
-  storageSyncChunkParser,
-  async (req: Request, res, next) => {
-    const session = await getStorageSyncSession(req.params.sessionId);
-    if (!session) {
-      res
-        .status(404)
-        .send({ error: "Storage sync session not found or expired" });
-      return;
-    }
-    if (!req.is("application/octet-stream") || !Buffer.isBuffer(req.body)) {
-      res
-        .status(415)
-        .send({ error: "Content-Type must be application/octet-stream" });
-      return;
-    }
-    try {
-      res.send(
-        await storageSyncSqlStaging.writeChunk(
-          session,
-          Number(req.query.offset),
-          req.body,
-        ),
-      );
-    } catch (error) {
-      if (error instanceof StorageSyncSqlError) {
-        sendStorageSyncSqlError(res, toServerError(error));
-        return;
-      }
-      next(error);
-    }
-  },
-);
-
-app.post(
-  "/api/storage-sync/sessions/:sessionId/sql/validate",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-    const session = await getStorageSyncSession(req.params.sessionId);
-    if (!session) {
-      res
-        .status(404)
-        .send({ error: "Storage sync session not found or expired" });
-      return;
-    }
-    try {
-      res.send(await storageSyncSqlStaging.validate(session));
-    } catch (error) {
-      if (error instanceof StorageSyncSqlError) {
-        sendStorageSyncSqlError(res, toServerError(error));
-        return;
-      }
-      next(error);
-    }
-  },
-);
-
-app.post(
-  "/api/storage-sync/sessions/:sessionId/finalize/preflight",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-    const session = await getStorageSyncSession(req.params.sessionId);
-    if (!session) {
-      res
-        .status(404)
-        .send({ error: "Storage sync session not found or expired" });
-      return;
-    }
-    try {
-      res.send(
-        await preflightStorageSyncFinalize({
-          session,
-          sqlStaging: storageSyncSqlStaging,
-          assetStaging: storageSyncStaging,
-          sqlStorage: postgresStorage,
-          assetStorage: assetStorageManager.getStorage(),
-        }),
-      );
-    } catch (error) {
-      if (error instanceof StorageSyncFinalizeError) {
-        res.status(error.code === "target_changed" ? 409 : 400).send({
-          error: toServerError(error).message,
-          code: error.code,
-        });
-        return;
-      }
-      if (error instanceof StorageSyncAssetError) {
-        sendStorageSyncAssetError(res, toServerError(error));
-        return;
-      }
-      if (error instanceof StorageSyncSqlError) {
-        sendStorageSyncSqlError(res, toServerError(error));
-        return;
-      }
-      next(error);
-    }
-  },
-);
-
-function sendStorageSyncFinalizeError(res: Response, error: ServerError) {
-  const code = error.code || "storage_sync_finalize_error";
-  const status =
-    code === "finalize_in_progress"
-      ? 423
-      : code === "target_changed" ||
-          code === "source_revision_mismatch" ||
-          code === "sql_not_ready" ||
-          code === "assets_not_ready"
-        ? 409
-        : code === "invalid_finalize_session"
-          ? 400
-          : 500;
-  const body: {
-    error: string;
-    code: string;
-    currentRevision?: number;
-  } = { error: toServerError(error).message, code };
-  if (Number.isSafeInteger(error.currentRevision)) {
-    body.currentRevision = error.currentRevision;
-  }
-
-  res.status(status).send(body);
-}
-
-app.post(
-  "/api/storage-sync/sessions/:sessionId/finalize",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-    const session = await getStorageSyncSession(req.params.sessionId);
-    if (!session) {
-      res
-        .status(404)
-        .send({ error: "Storage sync session not found or expired" });
-      return;
-    }
-    if (session.status === "finalized" && session.finalizedResult) {
-      res.send(session.finalizedResult);
-      return;
-    }
-    try {
-      const result = await databaseMutations.storageSyncFinalize(
-        {
-          session,
-          sqlStaging: storageSyncSqlStaging,
-          assetStaging: storageSyncStaging,
-          assetStorage: assetStorageManager.getStorage(),
-          recoveryStore: storageSyncRecovery,
-          gate: storageSyncFinalizeGate,
-        },
-      );
-      session.status = "finalized";
-      session.finalizedResult = result;
-      session.expiresAt = Date.now() + STORAGE_SYNC_SESSION_TTL_MS;
-      let cleanupWarning = null;
-      try {
-        storageSyncPersistence.saveBase(session);
-        await Promise.all([
-          storageSyncStaging.cleanupAssets(session.id),
-          storageSyncSqlStaging.cleanupSql(session.id),
-        ]);
-        delete session.assets;
-        delete session.sql;
-        delete session.activeUploads;
-        delete session.sqlUploadInProgress;
-      } catch (error) {
-        cleanupWarning = toServerError(error).message;
-        console.warn(
-          "[storage-sync] Finalized staging cleanup failed:",
-          cleanupWarning,
-        );
-      }
-      const response = cleanupWarning
-        ? { ...result, cleanupWarning }
-        : result;
-      session.finalizedResult = response;
-      try {
-        storageSyncPersistence.saveBase(session);
-      } catch {}
-      res.send(response);
-    } catch (error) {
-      if (error instanceof StorageSyncFinalizeError) {
-        sendStorageSyncFinalizeError(res, toServerError(error));
-        return;
-      }
-      if (error instanceof StorageSyncRecoveryError) {
-        res.status(500).send({ error: toServerError(error).message, code: error.code });
-        return;
-      }
-      if (error instanceof StorageSyncAssetError) {
-        sendStorageSyncAssetError(res, toServerError(error));
-        return;
-      }
-      if (error instanceof StorageSyncSqlError) {
-        sendStorageSyncSqlError(res, toServerError(error));
-        return;
-      }
-      next(error);
-    }
-  },
-);
-
-app.delete(
-  "/api/storage-sync/sessions/:sessionId",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-    const session = storageSyncSessions.get(req.params.sessionId);
-    if (!session) {
-      res
-        .status(404)
-        .send({ error: "Storage sync session not found or expired" });
-      return;
-    }
-    try {
-      storageSyncPersistence.cleanup(session.id);
-      storageSyncSessions.cancel(session.id);
-      res.status(204).end();
-    } catch (error) {
-      next(error);
-    }
-  },
-);
-
-app.post("/api/login", loginRouteLimiter, async (req: Request, res) => {
-  if (password === "") {
-    res.status(400).send({ error: "Password not set" });
-    return;
-  }
-  if (req.body.password && req.body.password.trim() === password.trim()) {
-    knownPublicKeysHashes.push(await hashJSON(req.body.publicKey));
-    writeFileSync(
-      knownPublicKeysPath,
-      JSON.stringify(knownPublicKeysHashes),
-      "utf-8",
-    );
-    res.send({ status: "success" });
-  } else res.status(400).send({ error: "Password incorrect" });
-});
-
-app.post("/api/crypto", async (req: Request, res) => {
-  try {
-    const hash = crypto.createHash("sha256");
-    hash.update(Buffer.from(req.body.data, "utf-8"));
-    res.send(hash.digest("hex"));
-  } catch (error) {
-    res.status(500).send({ error: "Crypto operation failed" });
-  }
-});
-
-app.post("/api/set_password", loginRouteLimiter, async (req: Request, res) => {
-  if (password === "") {
-    password = req.body.password;
-    writeFileSync(passwordPath, password, "utf-8");
-    res.send({ status: "success" });
-  } else res.status(400).send("already set");
-});
+// 인증 핵심 라우트(login/crypto/set_password)는 Hono로 이전됨: 마운트는
+// 아래 nodeServerApp 블록에서 확인한다.
 
 const BULK_WRITE_CONTENT_TYPE = "application/x-risu-bulk";
 const BULK_READ_PREFETCH_CONCURRENCY = normalizePrefetchConcurrency(
@@ -3775,140 +2933,6 @@ async function writeFileChunk(
 // Type - 1byte
 // File ID: 4bytes
 
-app.post(
-  "/api/read-bulk",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-
-    let filePaths = req.body?.filePaths;
-    const prefix =
-      typeof req.body?.prefix === "string"
-        ? req.body.prefix.slice(0, 1024)
-        : "";
-    const isThumb =
-      req.query.thumb === "1" ||
-      req.query.thumb === "true" ||
-      req.body?.thumb === true ||
-      req.headers["x-thumbnail"] === "true";
-    const isDisplay =
-      req.query.size === "display" || req.body?.size === "display";
-    const reqWidth =
-      parseInt(req.query.width || req.body?.width) ||
-      (isDisplay ? 512 : isThumb ? 128 : undefined);
-    const reqHeight =
-      parseInt(req.query.height || req.body?.height) ||
-      (isDisplay ? 768 : isThumb ? 128 : undefined);
-    const useThumb = isThumb || isDisplay || Boolean(reqWidth && reqHeight);
-    const thumbOptions = useThumb
-      ? { width: reqWidth, height: reqHeight }
-      : undefined;
-
-    if (!Array.isArray(filePaths) && !prefix) {
-      res.status(400).send({
-        error: "filePaths isn't an array and prefix is missing.",
-      });
-      return;
-    }
-    const storage = assetStorageManager.getStorage();
-    if (prefix) {
-      const resolved =
-        prefix === "assets/" && storage.type === "s3"
-          ? await resolveCatalogedAssetKeys(storage, prefix)
-          : { keys: await storage.list(prefix), source: "storage" };
-      const keys = resolved.keys;
-      res.setHeader("x-risu-asset-list-source", resolved.source);
-      filePaths = keys
-        .filter(
-          (key: string) => typeof key === "string" && key.startsWith(prefix),
-        )
-        .map((key: string) => Buffer.from(key, "utf8").toString("hex"));
-    }
-    res.setHeader("x-risu-total-files", String(filePaths.length));
-    res.setHeader(
-      "Access-Control-Expose-Headers",
-      "x-risu-total-files, x-risu-asset-list-source",
-    );
-    let fileId = 0;
-    const validFilePaths = filePaths.filter(isHex);
-    const prefetchedAssets = prefetchInOrder(
-      validFilePaths,
-      async (filePath: string) =>
-        useThumb && typeof storage.readThumbnail === "function"
-          ? await storage.readThumbnail(filePath, thumbOptions)
-          : typeof storage.openReadStream === "function"
-            ? await storage.openReadStream(filePath)
-            : await storage.read(filePath),
-      BULK_READ_PREFETCH_CONCURRENCY,
-    );
-
-    for await (const prefetched of prefetchedAssets) {
-      const filePath = prefetched.item;
-      if ("error" in prefetched) {
-        console.error(
-          "Error prefetching %s in read-bulk:",
-          filePath,
-          prefetched.error,
-        );
-        continue;
-      }
-
-      try {
-        const result = prefetched.value;
-        if (!result.exists) continue;
-
-        const name = Buffer.from(normalizeAuthHeader(filePath), "hex").toString(
-          "utf8",
-        );
-        const totalSize =
-          result.contentLength || (result.buffer ? result.buffer.length : 0);
-        await Packet.write(res, Packet.createHeader(fileId, name, totalSize));
-
-        if (result.filePath) {
-          const fileHandle = await fs.open(result.filePath, "r");
-          try {
-            const stream = fileHandle.createReadStream({ autoClose: false });
-            for await (const chunk of stream) {
-              await Packet.write(res, Packet.createChunk(fileId, chunk));
-            }
-          } finally {
-            await fileHandle.close();
-          }
-        } else if (result.stream) {
-          for await (const chunk of result.stream) {
-            await Packet.write(
-              res,
-              Packet.createChunk(
-                fileId,
-                Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk),
-              ),
-            );
-          }
-        } else if (result.buffer) {
-          const chunkSize = 256 * 1024;
-          for (
-            let offset = 0;
-            offset < result.buffer.length;
-            offset += chunkSize
-          ) {
-            const chunk = result.buffer.subarray(
-              offset,
-              Math.min(offset + chunkSize, result.buffer.length),
-            );
-            await Packet.write(res, Packet.createChunk(fileId, chunk));
-          }
-        }
-        await Packet.write(res, Packet.createEnd(fileId));
-        fileId += 1;
-      } catch (err) {
-        console.error("Error reading %s in read-bulk:", filePath, err);
-      }
-    }
-
-    res.end();
-  },
-);
-
 function normalizeCharxEntryName(value: unknown) {
   if (
     typeof value !== "string" ||
@@ -3939,132 +2963,7 @@ function pruneCharxExportJobs() {
   }
 }
 
-app.post(
-  "/api/charx-export/jobs",
-  authenticatedRouteLimiter,
-  async (req: Request, res) => {
-    if (!(await checkAuth(req, res))) return;
-    pruneCharxExportJobs();
-    if (charxExportJobs.size >= CHARX_EXPORT_MAX_JOBS) {
-      res.status(429).send({ error: "Too many pending CharX exports" });
-      return;
-    }
-    if (!Array.isArray(req.body?.entries) || req.body.entries.length === 0) {
-      res.status(400).send({ error: "Invalid CharX export manifest" });
-      return;
-    }
-    try {
-      let inlineCharacters = 0;
-      for (const entry of req.body.entries) {
-        normalizeCharxEntryName(entry?.name);
-        if (typeof entry?.source === "string") {
-          const source = entry.source.replace(/\\/g, "/");
-          if (
-            !source.startsWith("assets/") ||
-            source.includes("\0") ||
-            source.split("/").includes("..")
-          ) {
-            throw new Error(`Invalid CharX asset source: ${entry.source}`);
-          }
-        } else if (typeof entry?.dataBase64 === "string") {
-          inlineCharacters += entry.dataBase64.length;
-        } else {
-          throw new Error(
-            `CharX entry has no source or inline data: ${entry?.name}`,
-          );
-        }
-      }
-      if (req.body.previewSource !== undefined) {
-        const previewSource = req.body.previewSource?.replace?.(/\\/g, "/");
-        if (
-          typeof previewSource !== "string" ||
-          !previewSource.startsWith("assets/") ||
-          previewSource.includes("\0") ||
-          previewSource.split("/").includes("..")
-        ) {
-          throw new Error(
-            `Invalid CharX JPEG preview source: ${req.body.previewSource}`,
-          );
-        }
-      }
-      if (inlineCharacters > 44 * 1024 * 1024) {
-        throw new Error("CharX inline metadata exceeds 32MB");
-      }
-    } catch (error) {
-      res.status(400).send({ error: toServerError(error).message });
-      return;
-    }
-    const id = crypto.randomBytes(24).toString("base64url");
-    let resolveCompletion: () => void = () => {};
-    const completion = new Promise<void>((resolve) => {
-      resolveCompletion = resolve;
-    });
-    charxExportJobs.set(id, {
-      body: req.body,
-      status: "pending",
-      error: null,
-      completion,
-      resolveCompletion,
-      expiresAt: Date.now() + CHARX_EXPORT_JOB_TTL_MS,
-    });
-    res.send({ id, expiresInMs: CHARX_EXPORT_JOB_TTL_MS });
-  },
-);
-
-app.get(
-  "/api/charx-export/jobs/:jobId",
-  authenticatedRouteLimiter,
-  async (req: Request, res) => {
-    if (!(await checkAuth(req, res))) return;
-    pruneCharxExportJobs();
-    const job = charxExportJobs.get(req.params.jobId);
-    if (!job) {
-      res.status(404).send({ error: "CharX export job not found or expired" });
-      return;
-    }
-    if (job.status === "pending" || job.status === "streaming") {
-      await job.completion;
-    }
-
-    res.send({ status: job.status, error: job.error });
-    if (job.status === "complete" || job.status === "error") {
-      charxExportJobs.delete(req.params.jobId);
-    }
-  },
-);
-
-app.get(
-  "/api/charx-export/:jobId",
-  authenticatedRouteLimiter,
-  async (req: Request, res) => {
-    if (!(await checkAuth(req, res))) return;
-    pruneCharxExportJobs();
-    const job = charxExportJobs.get(req.params.jobId);
-    if (!job) {
-      res.status(404).send({ error: "CharX export job not found or expired" });
-      return;
-    }
-    if (job.status !== "pending") {
-      res
-        .status(409)
-        .send({ error: "CharX export download was already started" });
-      return;
-    }
-    job.status = "streaming";
-    job.expiresAt = Number.POSITIVE_INFINITY;
-    req.body = job.body;
-    req.charxExportJob = job;
-    const completed = await handleCharxExport(req, res);
-    job.status = completed ? "complete" : "error";
-    job.error ??= completed ? null : "CharX download failed";
-    job.body = null;
-    job.expiresAt = Date.now() + CHARX_EXPORT_JOB_TTL_MS;
-    job.resolveCompletion?.();
-    job.resolveCompletion = null;
-  },
-);
-
-async function handleCharxExport(req: Request, res: Response) {
+async function handleCharxExport(req: BaseRequest, res: Response) {
   if (!(await checkAuth(req, res))) return false;
 
   try {
@@ -4208,7 +3107,10 @@ async function handleCharxExport(req: Request, res: Response) {
     });
     return true;
   } catch (error) {
-    if (req.charxExportJob) req.charxExportJob.error = toServerError(error).message;
+    const streamingJob = (req as LegacyObject).charxExportJob as
+      | CharxExportJob
+      | undefined;
+    if (streamingJob) streamingJob.error = toServerError(error).message;
     if (!res.headersSent) {
       res.status(400).send({ error: toServerError(error).message });
       return false;
@@ -4219,7 +3121,6 @@ async function handleCharxExport(req: Request, res: Response) {
   }
 }
 
-app.post("/api/charx-export", authenticatedRouteLimiter, handleCharxExport);
 
 const localBackupJobs = new LocalBackupExportJobStore();
 const localBackupExportService = new LocalBackupExportService(localBackupJobs, {
@@ -4454,9 +3355,9 @@ async function streamPortableServerDatabase(
   const characterShells =
     characterCount > 0
       ? await postgresStorage.character.list({
-          offset: 0,
-          limit: characterCount,
-        })
+        offset: 0,
+        limit: characterCount,
+      })
       : [];
 
   const summary = await postgresStorage.getStorageSyncSummary();
@@ -4629,7 +3530,7 @@ async function streamServerLocalBackup(
   res: Response,
   mode: import("../../../shared/backup/src/api.ts").LocalBackupMode = "native",
   options = {},
-  onProgress: LocalBackupProgressReporter = () => {},
+  onProgress: LocalBackupProgressReporter = () => { },
 ) {
   const storage = assetStorageManager.getStorage();
   const writeEntry = async (
@@ -4717,8 +3618,8 @@ function sendLocalBackupDatabaseStreamError(res: Response, error: ServerError) {
       error.code === "session_not_found" || error.code === "session_expired"
         ? 404
         : error.code === "write_in_progress" ||
-            error.code === "fragment_order_mismatch" ||
-            error.code === "session_finalized"
+          error.code === "fragment_order_mismatch" ||
+          error.code === "session_finalized"
           ? 409
           : 400;
     res.status(status).send({ error: toServerError(error).message, code: error.code });
@@ -4752,38 +3653,6 @@ function sendLocalBackupDatabaseStreamError(res: Response, error: ServerError) {
   }
   return false;
 }
-
-app.post(
-  "/api/local-backup/database-stream/sessions",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-    try {
-      res.send(await localBackupDatabaseStreamStore.create());
-    } catch (error) {
-      next(error);
-    }
-  },
-);
-
-app.put(
-  "/api/local-backup/database-stream/sessions/:sessionId/records",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-    try {
-      res.send(
-        await localBackupDatabaseStreamStore.appendRecords(
-          req.params.sessionId,
-          req.body,
-        ),
-      );
-    } catch (error) {
-      if (sendLocalBackupDatabaseStreamError(res, toServerError(error))) return;
-      next(error);
-    }
-  },
-);
 
 function createLocalBackupSqlStaging(
   filePath: string,
@@ -4876,7 +3745,7 @@ async function finalizePreparedLocalBackupSql(
     const result = await postgresStorage.restore.apply();
     return { revision: result.revision, applied: result.applied };
   } catch (error) {
-    await prepared.rollback?.().catch(() => {});
+    await prepared.rollback?.().catch(() => { });
     throw error;
   } finally {
     release?.();
@@ -4919,41 +3788,6 @@ async function finalizeLocalBackupDatabaseStreamSession(
   return response;
 }
 
-app.post(
-  "/api/local-backup/database-stream/sessions/:sessionId/finalize",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-    try {
-      res.send(
-        await finalizeLocalBackupDatabaseStreamSession(
-          req.params.sessionId,
-          req.body?.manifest,
-          req.headers["x-risu-client-id"],
-        ),
-      );
-    } catch (error) {
-      if (sendLocalBackupDatabaseStreamError(res, toServerError(error))) return;
-      next(error);
-    }
-  },
-);
-
-app.delete(
-  "/api/local-backup/database-stream/sessions/:sessionId",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-    try {
-      await localBackupDatabaseStreamStore.cleanup(req.params.sessionId);
-      res.status(204).end();
-    } catch (error) {
-      if (sendLocalBackupDatabaseStreamError(res, toServerError(error))) return;
-      next(error);
-    }
-  },
-);
-
 function sendLocalBackupImportError(res: Response, error: ServerError) {
   if (error instanceof LocalBackupImportJobError) {
     const status = error.code === "job_not_found" ? 404 : 409;
@@ -4963,8 +3797,8 @@ function sendLocalBackupImportError(res: Response, error: ServerError) {
   if (error instanceof BackupImportUploadError) {
     const status =
       error.code === "upload_offset_mismatch" ||
-      error.code === "upload_incomplete" ||
-      error.code === "upload_finalized"
+        error.code === "upload_incomplete" ||
+        error.code === "upload_finalized"
         ? 409
         : 400;
     res.status(status).send({
@@ -5135,460 +3969,6 @@ const localBackupImportService = new LocalBackupImportService(
   { onProgress: broadcastLocalBackupProgress },
 );
 
-app.post(
-  "/api/local-backup/import/jobs",
-  authenticatedRouteLimiter,
-  async (req: Request, res) => {
-    if (!(await checkAuth(req, res))) return;
-    res.send(localBackupImportService.createJob());
-  },
-);
-
-app.get(
-  "/api/local-backup/import/jobs/:jobId/progress",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-    try {
-      res.send(localBackupImportService.progress(req.params.jobId));
-    } catch (error) {
-      if (sendLocalBackupImportError(res, toServerError(error))) return;
-      next(error);
-    }
-  },
-);
-
-app.get(
-  "/api/local-backup/import/jobs/:jobId",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-    try {
-      res.send(await localBackupImportService.wait(req.params.jobId));
-    } catch (error) {
-      if (sendLocalBackupImportError(res, toServerError(error))) return;
-      next(error);
-    }
-  },
-);
-
-app.put(
-  "/api/local-backup/import/jobs/:jobId/file",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    const uploadToken = normalizeAuthHeader(
-      req.headers["x-risu-backup-upload-token"],
-    );
-    if (
-      !localBackupImportService.authorizeDirectUpload(
-        req.params.jobId,
-        uploadToken,
-      )
-    ) {
-      res.status(401).send({
-        error: "Invalid local backup upload token",
-        code: "invalid_upload_token",
-      });
-      return;
-    }
-    if (!req.is("application/octet-stream")) {
-      res.status(415).send({
-        error: "Content-Type must be application/octet-stream",
-        code: "invalid_content_type",
-      });
-      return;
-    }
-
-    const jobId = req.params.jobId;
-    const declaredLength = Number.parseInt(
-      String(req.headers["content-length"] ?? "0"),
-      10,
-    );
-    const totalBytes =
-      Number.isSafeInteger(declaredLength) && declaredLength > 0
-        ? declaredLength
-        : 0;
-
-    try {
-      res.send(
-        await localBackupImportService.importStream(jobId, req, {
-          totalBytes,
-          sourceClientId: req.headers["x-risu-client-id"],
-        }),
-      );
-    } catch (error) {
-      const message = error instanceof Error ? toServerError(error).message : String(error);
-      if (sendLocalBackupImportError(res, toServerError(error))) return;
-      res.status(400).send({
-        error: message,
-        code: toServerError(error).code ?? "local_backup_import_failed",
-      });
-    }
-  },
-);
-
-app.put(
-  "/api/local-backup/import/jobs/:jobId/chunks",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-    if (!req.is("application/octet-stream")) {
-      res.status(415).send({
-        error: "Content-Type must be application/octet-stream",
-        code: "invalid_content_type",
-      });
-      return;
-    }
-
-    try {
-      res.send(
-        await localBackupImportService.appendUploadChunk(
-          req.params.jobId,
-          Number(req.query.offset),
-          req,
-          Number(req.query.totalBytes),
-        ),
-      );
-    } catch (error) {
-      if (sendLocalBackupImportError(res, toServerError(error))) return;
-      next(error);
-    }
-  },
-);
-
-app.post(
-  "/api/local-backup/import/jobs/:jobId/finalize-upload",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-    try {
-      res.send(
-        await localBackupImportService.finalizeUpload(req.params.jobId, {
-          sourceClientId: req.headers["x-risu-client-id"],
-        }),
-      );
-    } catch (error) {
-      if (sendLocalBackupImportError(res, toServerError(error))) return;
-      next(error);
-    }
-  },
-);
-
-app.delete(
-  "/api/local-backup/import/jobs/:jobId",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-    try {
-      await localBackupImportService.cancel(req.params.jobId);
-      res.status(204).end();
-    } catch (error) {
-      if (sendLocalBackupImportError(res, toServerError(error))) return;
-      next(error);
-    }
-  },
-);
-
-app.post(
-  "/api/local-backup/export/jobs",
-  authenticatedRouteLimiter,
-  async (req: Request, res) => {
-    if (!(await checkAuth(req, res))) return;
-    res.send(
-      localBackupExportService.createJob({
-        mode: req.query.mode,
-        pageSize: req.query.pageSize,
-        fragmentRecords: req.query.fragmentRecords,
-      }),
-    );
-  },
-);
-
-app.get(
-  "/api/local-backup/export/jobs/:jobId/progress",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-    try {
-      res.send(localBackupExportService.progress(req.params.jobId));
-    } catch (error) {
-      if (sendLocalBackupExportJobError(res, toServerError(error))) return;
-      next(error);
-    }
-  },
-);
-
-app.get(
-  "/api/local-backup/export/jobs/:jobId",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-    try {
-      res.send(await localBackupExportService.waitAndRemove(req.params.jobId));
-    } catch (error) {
-      if (sendLocalBackupExportJobError(res, toServerError(error))) return;
-      next(error);
-    }
-  },
-);
-
-app.get(
-  "/api/local-backup/export/:jobId",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-    const jobId = req.params.jobId;
-    try {
-      await localBackupExportService.stream(jobId, res);
-    } catch (error) {
-      if (sendLocalBackupExportJobError(res, toServerError(error))) return;
-      const message = error instanceof Error ? toServerError(error).message : String(error);
-      console.error("[Local backup] Streaming export failed:", error);
-      if (!res.headersSent) res.status(500).send({ error: message });
-      else res.destroy(toServerError(error));
-    }
-  },
-);
-
-app.post(
-  "/api/write-bulk",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-
-    if (!req.is(BULK_WRITE_CONTENT_TYPE)) {
-      res
-        .status(415)
-        .send({ error: `Content-Type must be ${BULK_WRITE_CONTENT_TYPE}` });
-      return;
-    }
-
-    const storage = assetStorageManager.getStorage();
-    const receivingFiles = new Map();
-    const targetPaths = new Set();
-    let pending = Buffer.alloc(0);
-    let activeChunk = null;
-    let fileCount = 0;
-    const completedCatalogEntries: AssetEntry[] = [];
-    const pendingFinalizations = new Set();
-    let finalizationError = null;
-
-    const cleanup = async () => {
-      for (const file of receivingFiles.values()) {
-        if (file.writer) {
-          try {
-            await file.writer.abort();
-          } catch {}
-        }
-      }
-    };
-
-    try {
-      for await (const incomingChunk of req) {
-        pending =
-          pending.length === 0
-            ? incomingChunk
-            : Buffer.concat(
-                [pending, incomingChunk],
-                pending.length + incomingChunk.length,
-              );
-        let offset = 0;
-
-        while (offset < pending.length) {
-          const available = pending.length - offset;
-
-          if (activeChunk) {
-            const writeLength = Math.min(available, activeChunk.remaining);
-            if (
-              !activeChunk.file.writer.stream.write(
-                pending.subarray(offset, offset + writeLength),
-              )
-            ) {
-              await once(activeChunk.file.writer.stream, "drain");
-            }
-
-            activeChunk.file.receivedSize += BigInt(writeLength);
-            activeChunk.remaining -= writeLength;
-            offset += writeLength;
-            if (activeChunk.remaining === 0) activeChunk = null;
-            continue;
-          }
-
-          if (available < 1) break;
-
-          const type = pending.readUInt8(offset);
-
-          if (type === 0x01) {
-            if (available < 9) break;
-
-            const fileId = pending.readUInt32BE(offset + 1);
-            const nameLength = pending.readUInt32BE(offset + 5);
-            if (nameLength === 0 || nameLength > BULK_WRITE_MAX_NAME_BYTES) {
-              throw createBulkProtocolError("Invalid bulk file name length");
-            }
-
-            const packetLength = 1 + 4 + 4 + nameLength + 8;
-            if (available < packetLength) break;
-            if (receivingFiles.has(fileId)) {
-              throw createBulkProtocolError(
-                `Duplicate bulk file ID: ${fileId}`,
-              );
-            }
-
-            if (fileCount >= BULK_WRITE_MAX_FILES) {
-              throw createBulkProtocolError(
-                "Too many files in bulk write request",
-              );
-            }
-
-            if (receivingFiles.size >= BULK_WRITE_MAX_OPEN_FILES) {
-              throw createBulkProtocolError(
-                `Too many simultaneously open bulk files (maximum ${BULK_WRITE_MAX_OPEN_FILES})`,
-              );
-            }
-
-            const nameStart = offset + 9;
-            const nameEnd = nameStart + nameLength;
-            const name = pending.subarray(nameStart, nameEnd).toString("utf8");
-            const expectedSize = pending.readBigUInt64BE(nameEnd);
-            const encodedName = Buffer.from(name, "utf8").toString("hex");
-            if (targetPaths.has(encodedName)) {
-              throw createBulkProtocolError(
-                `Duplicate bulk file name: ${name}`,
-              );
-            }
-
-            // Backup/CharX bulk restores should not regenerate a thumbnail for
-            // every image. Required bot icons are generated lazily on first read.
-            const writer = storage.createWriteStream(encodedName, {
-              generateThumbnail: false,
-            });
-            receivingFiles.set(fileId, {
-              name,
-              expectedSize,
-              receivedSize: 0n,
-              writer,
-            });
-            targetPaths.add(encodedName);
-            fileCount += 1;
-            offset += packetLength;
-            continue;
-          }
-
-          if (type === 0x02) {
-            if (available < 9) break;
-
-            const fileId = pending.readUInt32BE(offset + 1);
-            const chunkSize = pending.readUInt32BE(offset + 5);
-            if (chunkSize > BULK_WRITE_MAX_CHUNK_BYTES) {
-              throw createBulkProtocolError("Bulk file chunk is too large");
-            }
-
-            const file = receivingFiles.get(fileId);
-            if (!file) {
-              throw createBulkProtocolError(
-                `Chunk for unknown bulk file ID: ${fileId}`,
-              );
-            }
-
-            const nextSize = file.receivedSize + BigInt(chunkSize);
-            if (nextSize > file.expectedSize) {
-              throw createBulkProtocolError(
-                `Too much data for bulk file: ${file.name}`,
-              );
-            }
-
-            offset += 9;
-            activeChunk = { file, remaining: chunkSize };
-            if (chunkSize === 0) activeChunk = null;
-            continue;
-          }
-
-          if (type === 0x03) {
-            if (available < 5) break;
-
-            const fileId = pending.readUInt32BE(offset + 1);
-            const file = receivingFiles.get(fileId);
-            if (!file) {
-              throw createBulkProtocolError(
-                `End packet for unknown bulk file ID: ${fileId}`,
-              );
-            }
-
-            if (file.receivedSize !== file.expectedSize) {
-              throw createBulkProtocolError(
-                `Incomplete bulk file: ${file.name}`,
-              );
-            }
-
-            file.writer.stream.end();
-            receivingFiles.delete(fileId);
-            offset += 5;
-            const finalize = file.writer
-              .done()
-              .then(() => {
-                completedCatalogEntries.push({
-                  key: file.name,
-                  size: Number(file.expectedSize),
-                });
-              })
-              .catch((error: ServerError) => {
-                finalizationError ??= error;
-              })
-              .finally(() => {
-                pendingFinalizations.delete(finalize);
-              });
-            pendingFinalizations.add(finalize);
-            if (storage.type !== "s3") await finalize;
-            else if (pendingFinalizations.size >= S3_BULK_UPLOAD_CONCURRENCY) {
-              await Promise.race(pendingFinalizations);
-            }
-
-            if (finalizationError) throw finalizationError;
-            continue;
-          }
-
-          throw createBulkProtocolError(`Unknown bulk packet type: ${type}`);
-        }
-
-        pending =
-          offset === pending.length
-            ? Buffer.alloc(0)
-            : pending.subarray(offset);
-      }
-
-      if (pending.length !== 0 || activeChunk || receivingFiles.size !== 0) {
-        throw createBulkProtocolError(
-          "Bulk write request ended with an incomplete packet",
-        );
-      }
-
-      await Promise.all(pendingFinalizations);
-      if (finalizationError) throw finalizationError;
-
-      await upsertAssetCatalogEntries(completedCatalogEntries);
-      res.send({ success: true, written: fileCount });
-    } catch (error) {
-      const inFlightFiles = Array.from(
-        receivingFiles.values(),
-        (file) => file.name,
-      );
-      console.error(
-        `[Server] write-bulk failed${inFlightFiles.length ? ` (in flight: ${inFlightFiles.join(", ")})` : ""}:`,
-        toServerError(error).stack,
-      );
-      await cleanup();
-      await Promise.all(pendingFinalizations);
-      const failure = toServerError(error);
-      if (failure.statusCode) {
-        res.status(failure.statusCode).send({ error: failure.message });
-        return;
-      }
-      next(error);
-    }
-  },
-);
-
 async function replacePrimaryStorageConfiguration(
   vendor: SqlVendor,
   params: LegacyObject,
@@ -5603,13 +3983,11 @@ async function replacePrimaryStorageConfiguration(
     throw new StoragePayloadError("Required connection parameters are missing");
   }
 
-  // 후보 연결을 먼저 완전히 검증한다. 성공하기 전에는 현재 설정과
-  // 현재 storage를 건드리지 않아 SQL 단일 진실성을 유지한다.
   const candidateStorage = await instantiateVendorStorage(vendor, normalized, {
     poolMax: normalized.poolMax || 10,
   });
   const candidateInitPromise = Promise.resolve().then(() =>
-    candidateStorage.initialize(),
+    candidateStorage.init(),
   );
   try {
     await runStartupStage(
@@ -5625,7 +4003,7 @@ async function replacePrimaryStorageConfiguration(
   } catch (error) {
     void candidateInitPromise
       .finally(() => candidateStorage.close?.())
-      .catch(() => {});
+      .catch(() => { });
     throw error;
   }
 
@@ -5635,7 +4013,7 @@ async function replacePrimaryStorageConfiguration(
   try {
     await candidateStorage.restore.abort();
   } catch (error) {
-    await candidateStorage.close?.().catch(() => {});
+    await candidateStorage.close?.().catch(() => { });
     throw error;
   }
 
@@ -5660,7 +4038,7 @@ async function replacePrimaryStorageConfiguration(
   } catch (persistError) {
     writeStoredDbConfig(savePath, previousStored);
     postgresServerConfig = previousPostgresConfig;
-    await candidateStorage.close?.().catch(() => {});
+    await candidateStorage.close?.().catch(() => { });
     throw persistError;
   }
 
@@ -5695,111 +4073,8 @@ async function replacePrimaryStorageConfiguration(
     const state = await postgresStorage.getState();
     response.revision = state.revision;
     response.initialized = state.initialized;
-  } catch {}
+  } catch { }
   return response;
-}
-
-app.get(
-  "/api/postgres-config",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-
-    try {
-      res.send(await getPostgresConfigResponse());
-    } catch (error) {
-      next(error);
-    }
-  },
-);
-
-app.post(
-  "/api/postgres-config",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-
-    if (storageManagedByEnvironment) {
-      res.status(403).send({
-        error: "PostgreSQL is managed by server environment variables",
-        code: "postgres_environment_managed",
-      });
-      return;
-    }
-    if (!isSecurePostgresConfigRequest(req)) {
-      res.status(403).send({
-        error:
-          "PostgreSQL configuration changes require HTTPS or a localhost connection",
-        code: "postgres_secure_transport_required",
-      });
-      return;
-    }
-    if (localBackupImportService.hasActiveImports()) {
-      res.status(409).send({
-        error: "Database storage cannot change during a local backup import",
-        code: "local_backup_import_active",
-      });
-      return;
-    }
-
-    try {
-      if (typeof req.body?.enabled !== "boolean") {
-        throw new PostgresPayloadError("enabled must be a boolean");
-      }
-
-      if (!req.body.enabled) {
-        res.status(400).send({
-          error:
-            "SQL storage cannot be disabled because it is the application source of truth",
-          code: "storage_disable_not_supported",
-        });
-        return;
-      }
-      const connectionString =
-        typeof req.body.connectionString === "string" &&
-        req.body.connectionString.trim()
-          ? req.body.connectionString.trim()
-          : postgresServerConfig.connectionString;
-      const poolMax = normalizePostgresPoolMax(
-        req.body.poolMax ?? postgresServerConfig.poolMax,
-      );
-      validatePostgresConnectionString(connectionString);
-      await replacePrimaryStorageConfiguration("postgres", {
-        connectionString,
-        poolMax,
-      });
-      res.send({ success: true, ...(await getPostgresConfigResponse()) });
-    } catch (error) {
-      if (error instanceof PostgresPayloadError) {
-        res.status(400).send({
-          error: toServerError(error).message,
-          code: "invalid_postgres_configuration",
-        });
-        return;
-      }
-      const failure = createPrimaryStorageFailure(toServerError(error));
-      res.status(502).send({
-        error: failure.message,
-        code: "storage_connection_failed",
-        failure,
-        runtime: getPrimaryStorageRuntimeResponse(),
-      });
-    }
-  },
-);
-
-// ─────────────────────────────────────────────────────────────────────────────
-// 범용 DB 설정 API (postgres / oracle / azure 공통)
-// /api/db-config: 현재 vendor, enabled, 마스킹된 연결 정보 반환
-// /api/db-config POST: vendor + params + migrate 설정 적용 후 storage 재생성
-// /api/db-config/test: 전달된 파라미터로 연결 테스트
-// /api/database-v2/migrate-legacy: 명시적 로컬→SQL 마이그레이션 트리거
-// ─────────────────────────────────────────────────────────────────────────────
-
-function maskSecret(value: unknown) {
-  if (!value || typeof value !== "string") return "";
-  if (value.length <= 8) return "****";
-  return value.slice(0, 4) + "****" + value.slice(-4);
 }
 
 function getDbConfigResponse() {
@@ -5875,158 +4150,522 @@ app.use(
   createStorageRouteHandler(storageRpcRouter),
 );
 
-app.get(
-  "/api/db-config",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-
-    try {
-      let revision = null;
-      let initialized = false;
+// ─────────────────────────────────────────────────────────────────────────
+// 범용 DB 설정 API는 Hono로 이전됨: /api/db-config 라우트 그룹은
+// createNodeServerApp의 서브 앱이 서빙하고, 브릿지가 Express 미들웨어
+// 체인 위에 마운트된다. 나머지 라우트 그룹은 각자 마이그레이션 전까지
+// Express를 유지한다.
+// ─────────────────────────────────────────────────────────────────────────
+const nodeServerApp = createNodeServerApp({
+  dbConfig: {
+    limiter: createHonoRateLimiter({
+      windowMs: 60 * 1000,
+      max: 20000,
+      message: { error: "Too many requests. Please retry shortly." },
+    }),
+    requireAuth: createHonoAuthMiddleware(evaluateAuth),
+    isSecureConfigRequest: (c) =>
+      isSecurePostgresConfigRequest(c.env?.nodeRequest),
+    isManagedByEnvironment: () => storageManagedByEnvironment,
+    isStorageConfigured: () => postgresStorage.isEnabled(),
+    hasActiveLocalBackupImport: () =>
+      localBackupImportService.hasActiveImports(),
+    getRuntime: () => getPrimaryStorageRuntimeResponse(),
+    getConfig: async () => {
+      const response = getDbConfigResponse();
       if (postgresStorage.isEnabled()) {
         try {
           const state = await postgresStorage.getState();
-          revision = state.revision;
-          initialized = state.initialized;
-        } catch (e) {
+          response.revision = state.revision;
+          response.initialized = state.initialized;
+        } catch {
           // storage가 초기화되지 않았을 수 있음
         }
       }
-
-      const resp = getDbConfigResponse();
-      resp.revision = revision;
-      resp.initialized = initialized;
-      res.send(resp);
-    } catch (error) {
-      next(error);
-    }
-  },
-);
-
-app.post(
-  "/api/db-config/test",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-
-    if (!isSecurePostgresConfigRequest(req)) {
-      res.status(403).send({
-        error: "DB configuration test requires HTTPS or a localhost connection",
-        code: "secure_transport_required",
-      });
-      return;
-    }
-    try {
-      const vendor = req.body?.vendor;
-      const params = req.body?.params || {};
-      if (!SUPPORTED_VENDORS.includes(vendor)) {
-        res
-          .status(400)
-          .send({ success: false, error: `Unsupported vendor: ${vendor}` });
-        return;
-      }
-      const result = await testConnection(vendor, params);
-      res.send(result);
-    } catch (error) {
-      res.send({
-        success: false,
-        error: sanitizeSensitiveText(toServerError(error).message),
-      });
-    }
-  },
-);
-
-app.post(
-  "/api/db-config/retry",
-  authenticatedRouteLimiter,
-  async (req: Request, res) => {
-    if (!(await checkAuth(req, res))) return;
-
-    if (!postgresStorage.isEnabled()) {
-      res.status(409).send({
-        error: "SQL storage is not configured",
-        code: "storage_unconfigured",
-        runtime: getPrimaryStorageRuntimeResponse(),
-      });
-      return;
-    }
-    try {
+      return response;
+    },
+    replaceConfiguration: async (body) =>
+      replacePrimaryStorageConfiguration(body.vendor, body.params ?? {}, {
+        migrate: body.migrate === true,
+      }),
+    retryConnection: async () => {
       await initializePrimaryStorage(
         postgresStorage,
         dbVendor,
         `retry ${dbVendor} storage connection`,
       );
       await reconcileLocalBackupRestoreState();
-      const response = getDbConfigResponse();
-      try {
-        const state = await postgresStorage.getState();
-        response.revision = state.revision;
-        response.initialized = state.initialized;
-      } catch {}
-      res.send({ success: true, ...response });
-    } catch (error) {
-      res.status(503).send({
-        error: sanitizeSensitiveText(toServerError(error).message),
-        code: "storage_connection_failed",
-        runtime: getPrimaryStorageRuntimeResponse(),
-      });
-    }
+    },
+    testConnection: async (body) =>
+      testConnection(body.vendor, body.params ?? {}),
+    describeError: (error) =>
+      sanitizeSensitiveText(toServerError(error).message),
+    createFailure: (error) =>
+      createPrimaryStorageFailure(toServerError(error)),
   },
-);
-
-app.post(
-  "/api/db-config",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-
-    if (storageManagedByEnvironment) {
-      res.status(403).send({
-        error: "Database storage is managed by server environment variables",
-        code: "storage_environment_managed",
-      });
-      return;
-    }
-    if (!isSecurePostgresConfigRequest(req)) {
-      res.status(403).send({
-        error:
-          "DB configuration changes require HTTPS or a localhost connection",
-        code: "secure_transport_required",
-      });
-      return;
-    }
-    if (localBackupImportService.hasActiveImports()) {
-      res.status(409).send({
-        error: "Database storage cannot change during a local backup import",
-        code: "local_backup_import_active",
-      });
-      return;
-    }
-    try {
-      const response = await replacePrimaryStorageConfiguration(
-        req.body?.vendor,
-        req.body?.params || {},
-        { migrate: req.body?.migrate === true },
+  auth: {
+    isAuthorized: async (req) => (await evaluateAuth(req)).ok,
+    getPassword: () => password,
+    commitPassword: (value) => {
+      password = value;
+      writeFileSync(passwordPath, value, "utf-8");
+    },
+    rememberPublicKey: async (publicKey) => {
+      knownPublicKeysHashes.push(await hashJSON(publicKey));
+      writeFileSync(
+        knownPublicKeysPath,
+        JSON.stringify(knownPublicKeysHashes),
+        "utf-8",
       );
-      res.send({ success: true, ...response });
-    } catch (error) {
-      if (error instanceof StoragePayloadError) {
-        res
-          .status(400)
-          .send({ error: toServerError(error).message, code: "invalid_db_configuration" });
-        return;
-      }
-      const failure = createPrimaryStorageFailure(toServerError(error));
-      res.status(502).send({
-        error: failure.message,
-        code: "storage_connection_failed",
-        failure,
-        runtime: getPrimaryStorageRuntimeResponse(),
-      });
-    }
+    },
   },
-);
+  oauth: {
+    getOAuthData: () => oauthData,
+    getRequestUrl,
+    commitAccessToken: (accessToken) => {
+      writeFileSync(authCodePath, accessToken, "utf-8");
+    },
+  },
+  utility: {
+    limiter: createHonoRateLimiter({
+      windowMs: 60 * 1000,
+      max: 20000,
+      message: { error: "Too many requests. Please retry shortly." },
+    }),
+    requireAuth: createHonoAuthMiddleware(evaluateAuth),
+    getIndexScope: getAuthenticatedIndexScope,
+    getQueryCacheStats: (scope) => hypaMemoryExecutor.getQueryCacheStats(scope),
+    clearQueryCache: (scope) => hypaMemoryExecutor.clearQueryCache(scope),
+  },
+  system: {
+    getRuntime: () => getPrimaryStorageRuntimeResponse(),
+    getVendor: () => dbVendor,
+  },
+  realtime: {
+    limiter: createHonoRateLimiter({
+      windowMs: 60 * 1000,
+      max: 20000,
+      message: { error: "Too many requests. Please retry shortly." },
+    }),
+    requireAuth: createHonoAuthMiddleware(evaluateAuth),
+    updateGenerationState: (body, clientId) =>
+      realtimeEventHub.updateGenerationState(
+        body as GenerationStateInput | null | undefined,
+        clientId,
+      ),
+    cancelGeneration: (chatId, clientId) =>
+      realtimeEventHub.cancelGeneration(chatId, clientId),
+    listRunningJobs: () => modelJobManager.listJobs("running"),
+    deleteJob: (jobId) => modelJobManager.deleteJob(jobId),
+    connectEvents: (req, res) => realtimeEventHub.connect(req, res),
+  },
+  push: {
+    limiter: createHonoRateLimiter({
+      windowMs: 60 * 1000,
+      max: 20000,
+      message: { error: "Too many requests. Please retry shortly." },
+    }),
+    requireAuth: createHonoAuthMiddleware(evaluateAuth),
+    ensureVapidKeys: () => pushNotificationManager.ensureVapidKeys(),
+    updateSubscription: (body) => pushNotificationManager.updateSubscription(body),
+    removeSubscription: (body) =>
+      pushNotificationManager.removeSubscription(body),
+    close: () => pushNotificationManager.close(),
+  },
+  postgresConfig: {
+    limiter: createHonoRateLimiter({
+      windowMs: 60 * 1000,
+      max: 20000,
+      message: { error: "Too many requests. Please retry shortly." },
+    }),
+    requireAuth: createHonoAuthMiddleware(evaluateAuth),
+    isManagedByEnvironment: () => storageManagedByEnvironment,
+    isSecureConfigRequest: (c) =>
+      isSecurePostgresConfigRequest(c.env?.nodeRequest),
+    hasActiveLocalBackupImport: () =>
+      localBackupImportService.hasActiveImports(),
+    getConfigResponse: () => getPostgresConfigResponse(),
+    getRuntime: () => getPrimaryStorageRuntimeResponse(),
+    getConnectionString: () => postgresServerConfig.connectionString,
+    getPoolMax: () => postgresServerConfig.poolMax,
+    normalizePoolMax: (value) => normalizePostgresPoolMax(value),
+    validateConnectionString: (value) => {
+      validatePostgresConnectionString(value);
+    },
+    replaceConfiguration: (params) =>
+      replacePrimaryStorageConfiguration("postgres", params),
+    createFailure: (error) => createPrimaryStorageFailure(toServerError(error)),
+  },
+  charxExport: {
+    limiter: createHonoRateLimiter({
+      windowMs: 60 * 1000,
+      max: 20000,
+      message: { error: "Too many requests. Please retry shortly." },
+    }),
+    requireAuth: createHonoAuthMiddleware(evaluateAuth),
+    jobs: charxExportJobs,
+    pruneJobs: () => pruneCharxExportJobs(),
+    maxJobs: CHARX_EXPORT_MAX_JOBS,
+    jobTtlMs: CHARX_EXPORT_JOB_TTL_MS,
+    normalizeEntryName: (value) => normalizeCharxEntryName(value),
+    handleExport: (req, res) => handleCharxExport(req, res),
+  },
+  localBackup: {
+    limiter: createHonoRateLimiter({
+      windowMs: 60 * 1000,
+      max: 20000,
+      message: { error: "Too many requests. Please retry shortly." },
+    }),
+    requireAuth: createHonoAuthMiddleware(evaluateAuth),
+    createImportJob: () => localBackupImportService.createJob(),
+    importProgress: (jobId) => localBackupImportService.progress(jobId),
+    importWait: (jobId) => localBackupImportService.wait(jobId),
+    authorizeDirectUpload: (jobId, uploadToken) =>
+      localBackupImportService.authorizeDirectUpload(jobId, uploadToken),
+    importStream: (jobId, req, options) =>
+      localBackupImportService.importStream(jobId, req, options),
+    appendUploadChunk: (jobId, offset, req, totalBytes) =>
+      localBackupImportService.appendUploadChunk(
+        jobId,
+        offset,
+        req,
+        totalBytes,
+      ),
+    finalizeUpload: (jobId, options) =>
+      localBackupImportService.finalizeUpload(jobId, options),
+    cancelImportJob: (jobId) => localBackupImportService.cancel(jobId),
+    reportImportError: (res, error) => sendLocalBackupImportError(res, error),
+    createExportJob: (query) => localBackupExportService.createJob(query),
+    exportProgress: (jobId) => localBackupExportService.progress(jobId),
+    exportWaitAndRemove: (jobId) =>
+      localBackupExportService.waitAndRemove(jobId),
+    streamExport: (jobId, res) => localBackupExportService.stream(jobId, res),
+    reportExportError: (res, error) =>
+      sendLocalBackupExportJobError(res, error),
+    createDbStreamSession: () => localBackupDatabaseStreamStore.create(),
+    appendDbStreamRecords: (sessionId, body) =>
+      localBackupDatabaseStreamStore.appendRecords(
+        sessionId,
+        body as {
+          fragmentIndex?: unknown;
+          records?: unknown;
+          fragmentComplete?: unknown;
+        },
+      ),
+    finalizeDbStreamSession: (sessionId, manifest, sourceClientId) =>
+      finalizeLocalBackupDatabaseStreamSession(
+        sessionId,
+        manifest,
+        sourceClientId,
+      ),
+    cleanupDbStreamSession: (sessionId) =>
+      localBackupDatabaseStreamStore.cleanup(sessionId),
+    reportDbStreamError: (res, error) =>
+      sendLocalBackupDatabaseStreamError(res, error),
+  },
+  storageSync: {
+    limiter: createHonoRateLimiter({
+      windowMs: 60 * 1000,
+      max: 20000,
+      message: { error: "Too many requests. Please retry shortly." },
+    }),
+    requireAuth: createHonoAuthMiddleware(evaluateAuth),
+    getSummary: () =>
+      createStorageSyncSummary(
+        postgresStorage,
+        assetStorageManager.getStorage(),
+      ),
+    createSession: (input) => storageSyncSessions.create(input),
+    getSyncSession: (sessionId) => getStorageSyncSession(sessionId),
+    getRawSession: (sessionId) => storageSyncSessions.get(sessionId),
+    cancelSession: (sessionId) => {
+      storageSyncPersistence.cleanup(sessionId);
+      storageSyncSessions.cancel(sessionId);
+    },
+    planAssets: (session, assets) =>
+      storageSyncStaging.planAssets(
+        session,
+        assets,
+        assetStorageManager.getStorage(),
+      ),
+    getAssetPlan: (session) => storageSyncStaging.getPlan(session),
+    writeAssetChunk: (session, assetId, offset, body) =>
+      storageSyncStaging.writeAssetChunk(session, assetId, offset, body),
+    planSql: (session, body) => storageSyncSqlStaging.plan(session, body),
+    getSqlPlan: (session) => storageSyncSqlStaging.getPlan(session),
+    writeSqlChunk: (session, offset, body) =>
+      storageSyncSqlStaging.writeChunk(session, offset, body),
+    validateSql: (session) => storageSyncSqlStaging.validate(session),
+    preflightFinalize: (session) =>
+      preflightStorageSyncFinalize({
+        session,
+        sqlStaging: storageSyncSqlStaging,
+        assetStaging: storageSyncStaging,
+        sqlStorage: postgresStorage,
+        assetStorage: assetStorageManager.getStorage(),
+      }),
+    finalizeSync: async (session) => {
+      const result = await databaseMutations.storageSyncFinalize({
+        session: session as BulkRestoreInput["session"],
+        sqlStaging: storageSyncSqlStaging,
+        assetStaging: storageSyncStaging,
+        assetStorage: assetStorageManager.getStorage(),
+        recoveryStore: storageSyncRecovery,
+        gate: storageSyncFinalizeGate,
+      });
+      session.status = "finalized";
+      session.finalizedResult = result;
+      session.expiresAt = Date.now() + STORAGE_SYNC_SESSION_TTL_MS;
+      let cleanupWarning = null;
+      try {
+        storageSyncPersistence.saveBase(session);
+        await Promise.all([
+          storageSyncStaging.cleanupAssets(session.id),
+          storageSyncSqlStaging.cleanupSql(session.id),
+        ]);
+        delete session.assets;
+        delete session.sql;
+        delete session.activeUploads;
+        delete session.sqlUploadInProgress;
+      } catch (error) {
+        cleanupWarning = toServerError(error).message;
+        console.warn(
+          "[storage-sync] Finalized staging cleanup failed:",
+          cleanupWarning,
+        );
+      }
+      const response = cleanupWarning
+        ? { ...result, cleanupWarning }
+        : result;
+      session.finalizedResult = response;
+      try {
+        storageSyncPersistence.saveBase(session);
+      } catch { }
+      return response;
+    },
+    chunkSizeBytes: STORAGE_SYNC_CHUNK_SIZE_BYTES,
+  },
+  asset: {
+    limiter: createHonoRateLimiter({
+      windowMs: 60 * 1000,
+      max: 20000,
+      message: { error: "Too many requests. Please retry shortly." },
+    }),
+    requireAuth: createHonoAuthMiddleware(evaluateAuth),
+    getPublicConfig: () => assetStorageManager.getPublicConfig(),
+    hasActiveImports: () => localBackupImportService.hasActiveImports(),
+    setConfig: (body) => assetStorageManager.setConfig(body),
+    getAzureConfig: () => assetStorageManager.azureConfig,
+    getStoredConfig: () => assetStorageManager.config,
+    getStats: () => assetStorageManager.getStorage().getStats(),
+    getActiveStorageType: () => assetStorageManager.getStorage().type,
+    getActiveAssetDetails: () =>
+      assetStorageManager.getStorage().getAssetDetails(),
+    getAssetDetailsByTarget: (target) =>
+      assetStorageManager.getAssetDetails(target),
+    getCatalogedAssetDetails: () => getCatalogedAssetDetails(),
+    canUseAssetCatalog: () => canUseAssetCatalog(),
+    isHexPath: (value) => isHex(value),
+    deleteAssetKeysOperation: async (keys, target) => {
+      const result =
+        target === "active"
+          ? await (async () => {
+            await assetStorageManager
+              .getStorage()
+              .remove(keys.map((key: string) => keyToHex(key)));
+            return { deleted: keys.length };
+          })()
+          : await assetStorageManager.deleteAssetKeys(keys, target);
+      if (
+        target === "s3" ||
+        (target === "active" && assetStorageManager.getStorage().type === "s3")
+      ) {
+        await removeAssetCatalogKeys(deriveCatalogDeleteKeys(keys));
+      }
+      return result;
+    },
+    removeAssetPaths: async (hexFilePaths) => {
+      await assetStorageManager.getStorage().remove(hexFilePaths);
+      await removeAssetCatalogKeys(
+        deriveCatalogDeleteKeys(
+          hexFilePaths.map((filePath: string) =>
+            Buffer.from(normalizeAuthHeader(filePath), "hex").toString("utf8"),
+          ),
+        ),
+      );
+    },
+    listAssetKeys: async (prefix) => {
+      const storage = assetStorageManager.getStorage();
+      return prefix === "assets/" && storage.type === "s3"
+        ? await resolveCatalogedAssetKeys(storage, prefix)
+        : { keys: await storage.list(prefix), source: "storage" };
+    },
+    resyncAssetCatalog: () => resyncAssetCatalogFull(),
+    isRemoteAssetStorage: () => {
+      const storage = assetStorageManager.getStorage();
+      return storage.type === "s3" || storage.type === "azuresql";
+    },
+    migrateFromLocal: (onProgress) => {
+      const storage = assetStorageManager.getStorage();
+      return storage.migrateFromLocal(savePath, onProgress);
+    },
+    rollbackToLocal: (onProgress) => {
+      const storage = assetStorageManager.getStorage();
+      return storage.rollbackToLocal(savePath, onProgress);
+    },
+    generateMissingThumbnails: (onProgress) => {
+      const storage = assetStorageManager.getStorage();
+      return storage.generateMissingThumbnails(onProgress);
+    },
+    resyncCatalogAfterMigration: async () => {
+      const storage = assetStorageManager.getStorage();
+      if (storage.type === "s3" && canUseAssetCatalog()) {
+        await resyncAssetCatalogFull().catch((error: ServerError) => {
+          console.warn(
+            "[asset-catalog] Post-migration catalog resync failed:",
+            toServerError(error).message,
+          );
+        });
+      }
+    },
+    getAssetStorageForTarget: (target) =>
+      target && target !== "active"
+        ? assetStorageManager.getStorageByType(target)
+        : assetStorageManager.getStorage(),
+    writeAssetUpload: async (hexFilePath, req) => {
+      const writer =
+        assetStorageManager.getStorage().createWriteStream(hexFilePath);
+      try {
+        let received = 0;
+        for await (const chunk of req) {
+          received += chunk.length;
+          if (received > ASSET_WRITE_MAX_BYTES) {
+            const error = new Error(
+              "Asset exceeds the 100 MB upload limit",
+            ) as Error & {
+              statusCode: number;
+            };
+            error.statusCode = 413;
+            throw error;
+          }
+          if (!writer.stream.write(chunk)) await once(writer.stream, "drain");
+        }
+        writer.stream.end();
+        await writer.done();
+        await upsertAssetCatalogKey(
+          Buffer.from(normalizeAuthHeader(hexFilePath), "hex").toString("utf8"),
+          received,
+        );
+        return { received };
+      } catch (error) {
+        await writer.abort().catch(() => { });
+        throw error;
+      }
+    },
+    cleanLocalAssets: () => assetStorageManager.cleanLocalAssets(),
+  },
+  bulk: {
+    limiter: createHonoRateLimiter({
+      windowMs: 60 * 1000,
+      max: 20000,
+      message: { error: "Too many requests. Please retry shortly." },
+    }),
+    requireAuth: createHonoAuthMiddleware(evaluateAuth),
+    getStorage: () => assetStorageManager.getStorage(),
+    resolveCatalogedAssetKeys: (storage, prefix) =>
+      resolveCatalogedAssetKeys(storage as AssetStorage, prefix),
+    isHexPath: (value) => isHex(value),
+    upsertAssetCatalogEntries: (entries) =>
+      upsertAssetCatalogEntries(entries),
+    writeContentType: BULK_WRITE_CONTENT_TYPE,
+    readPrefetchConcurrency: BULK_READ_PREFETCH_CONCURRENCY,
+    maxNameBytes: BULK_WRITE_MAX_NAME_BYTES,
+    maxChunkBytes: BULK_WRITE_MAX_CHUNK_BYTES,
+    maxFiles: BULK_WRITE_MAX_FILES,
+    maxOpenFiles: BULK_WRITE_MAX_OPEN_FILES,
+    s3BulkUploadConcurrency: S3_BULK_UPLOAD_CONCURRENCY,
+    createProtocolError: (message) => createBulkProtocolError(message),
+  },
+  proxy: {
+    limiter: createHonoRateLimiter({
+      windowMs: 60 * 1000,
+      max: 20000,
+      message: { error: "Too many requests. Please retry shortly." },
+    }),
+    checkProxyAuth: (req, res) => checkProxyAuth(req, res),
+    reverseProxyGet: (req, res, next) => reverseProxyFunc_get(req, res, next),
+    reverseProxy: (req, res, next) => reverseProxyFunc(req, res, next),
+    hubProxy: (req, res) => hubProxyFunc(req, res),
+    sanitizeTargetUrl: (url) => sanitizeTargetUrl(url),
+    normalizeForwardHeaders: (input) => normalizeForwardHeaders(input),
+    normalizeHeartbeatSec: (value) => normalizeHeartbeatSec(value),
+    createStreamJob: (input) =>
+      createProxyStreamJob({
+        heartbeatSec: input.heartbeatSec,
+        timeoutMs: input.timeoutMs as number,
+      }),
+    runStreamJob: (job, input) =>
+      void runProxyStreamJob(job as ProxyStreamJob, input as ProxyStreamArgs),
+    abortStreamJob: (jobId) => {
+      const job = proxyStreamJobs.get(jobId);
+      if (!job) return;
+      job.abortController.abort();
+      markJobDone(job);
+      cleanupJob(jobId);
+    },
+    getStreamJob: (jobId) => proxyStreamJobs.get(jobId),
+    getStreamJobCount: () => proxyStreamJobs.size,
+    maxBodyBase64Bytes: PROXY_STREAM_MAX_BODY_BASE64_BYTES,
+    maxActiveJobs: PROXY_STREAM_MAX_ACTIVE_JOBS,
+  },
+});
+const nodeServerBridge = createHonoBridge(nodeServerApp);
+app.use("/api/db-config", nodeServerBridge);
+// 인증 핵심 라우트 마운트: 제한자는 공유 인스턴스 유지를 위해 Express 측에
+// 남기며, 라우트 본문은 Hono 앱이 서빙한다.
+app.use("/api/test_auth", authRouteLimiter, nodeServerBridge);
+app.use("/api/login", loginRouteLimiter, nodeServerBridge);
+app.use("/api/crypto", nodeServerBridge);
+app.use("/api/set_password", loginRouteLimiter, nodeServerBridge);
+app.use("/api/health", nodeServerBridge);
+app.use("/api/client-capabilities", nodeServerBridge);
+app.use("/api/realtime/generation-state", nodeServerBridge);
+app.use("/api/realtime/generation-cancel", nodeServerBridge);
+app.use("/api/push", nodeServerBridge);
+app.use("/api/postgres-config", nodeServerBridge);
+app.use("/api/charx-export", nodeServerBridge);
+app.use("/api/local-backup/import", nodeServerBridge);
+app.use("/api/local-backup/export", nodeServerBridge);
+app.use("/api/local-backup/database-stream", nodeServerBridge);
+app.use("/api/storage-sync", nodeServerBridge);
+app.use("/api/s3-config", nodeServerBridge);
+app.use("/api/s3-test", nodeServerBridge);
+app.use("/api/s3-stats", nodeServerBridge);
+app.use("/api/s3-asset-details", nodeServerBridge);
+app.use("/api/storage-assets-delete", nodeServerBridge);
+app.use("/api/storage-local-clean", nodeServerBridge);
+app.use("/api/s3-migrate", nodeServerBridge);
+app.use("/api/s3-rollback", nodeServerBridge);
+app.use("/api/s3-generate-thumbnails", nodeServerBridge);
+app.use("/api/read", nodeServerBridge);
+app.use("/api/remove", nodeServerBridge);
+app.use("/api/list", nodeServerBridge);
+app.use("/api/asset-catalog/resync", nodeServerBridge);
+app.use("/api/write", nodeServerBridge);
+app.use("/api/read-bulk", nodeServerBridge);
+app.use("/api/write-bulk", nodeServerBridge);
+app.use("/proxy", nodeServerBridge);
+app.use("/proxy2", nodeServerBridge);
+app.use("/proxy-stream-jobs", nodeServerBridge);
+app.use("/hub-proxy", nodeServerBridge);
+// The root index route is the only non-/api route served by the Hono app;
+// every other request keeps falling through to the express chain unchanged.
+// 루트 인덱스 라우트가 Hono 앱이 서빙하는 유일한 /api 외 라우트이며, 다른
+// 모든 요청은 express 체인에 그대로 통과한다.
+app.use((req, res, next) => {
+  if (req.path !== "/" && req.path !== "") return next();
+  return nodeServerBridge(req, res, next);
+});
 
 registerBackupRoutes(app, {
   limiter: authenticatedRouteLimiter,
@@ -6093,822 +4732,12 @@ hypaMemoryExecutor.registerRoutes(app, {
   getScope: getAuthenticatedIndexScope,
 });
 
-app.post(
-  "/api/tokenize-count",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-
-    try {
-      const counts = await countTokensBatch(
-        req.body?.texts,
-        req.body?.encoding,
-      );
-      res.send({ counts });
-    } catch (error) {
-      if (error instanceof TypeError || error instanceof RangeError) {
-        res.status(400).send({ error: toServerError(error).message });
-        return;
-      }
-      next(error);
-    }
-  },
-);
-
-app.post(
-  "/api/lore-match-batch",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-
-    try {
-      const messages = Array.isArray(req.body?.messages)
-        ? req.body.messages
-        : [];
-      const requests = Array.isArray(req.body?.requests)
-        ? req.body.requests
-        : [];
-      if (messages.length > 10000) {
-        res.status(400).send({ error: "Too many lore scan messages" });
-        return;
-      }
-      const results = matchLoreBatch(messages, requests, {
-        username: req.body?.username,
-        charName: req.body?.charName,
-      });
-      res.send({ results });
-    } catch (error) {
-      if (error instanceof TypeError || error instanceof RangeError) {
-        res.status(400).send({ error: toServerError(error).message });
-        return;
-      }
-      next(error);
-    }
-  },
-);
-
-app.post(
-  "/api/lore-resolve",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-
-    try {
-      const result = resolveLoreEntries(req.body?.messages, req.body?.entries, {
-        username: req.body?.username,
-        charName: req.body?.charName,
-      });
-      res.send(result);
-    } catch (error) {
-      if (error instanceof TypeError || error instanceof RangeError) {
-        res.status(400).send({ error: toServerError(error).message });
-        return;
-      }
-      next(error);
-    }
-  },
-);
-
-app.post(
-  "/api/vector-index/status",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-    try {
-      const scope = await getAuthenticatedIndexScope(req);
-      const scopedIndexId = `${scope}:${req.body?.indexId}`;
-      if (
-        !Object.prototype.hasOwnProperty.call(req.body ?? {}, "descriptors")
-      ) {
-        res.send(checkVectorIndexRevision(scopedIndexId, req.body?.revision));
-        return;
-      }
-      res.send(
-        syncVectorIndex(
-          scopedIndexId,
-          req.body?.descriptors,
-          req.body?.revision ?? null,
-        ),
-      );
-    } catch (error) {
-      if (error instanceof TypeError || error instanceof RangeError) {
-        return res.status(400).send({ error: toServerError(error).message });
-      }
-      next(error);
-    }
-  },
-);
-
-app.post(
-  "/api/vector-index/upsert",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-    try {
-      const scope = await getAuthenticatedIndexScope(req);
-      res.send(
-        upsertVectorIndex(`${scope}:${req.body?.indexId}`, req.body?.entries),
-      );
-    } catch (error) {
-      if (error instanceof TypeError || error instanceof RangeError) {
-        return res.status(400).send({ error: toServerError(error).message });
-      }
-      next(error);
-    }
-  },
-);
-
-app.post(
-  "/api/vector-index/search",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-    try {
-      const scope = await getAuthenticatedIndexScope(req);
-      const results = searchVectorIndex(
-        `${scope}:${req.body?.indexId}`,
-        req.body?.queries,
-        req.body?.metric,
-        req.body?.topK ?? null,
-      );
-      if (results === null) {
-        return res.status(404).send({
-          error: "Vector index not found",
-          code: "vector_index_missing",
-        });
-      }
-      res.send({ results });
-    } catch (error) {
-      if (error instanceof TypeError || error instanceof RangeError) {
-        return res.status(400).send({ error: toServerError(error).message });
-      }
-      next(error);
-    }
-  },
-);
-
-app.get(
-  "/api/vector-index/cache",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-    try {
-      const scope = await getAuthenticatedIndexScope(req);
-      res.send({
-        vector: await getVectorIndexCacheStats(`${scope}:`),
-        query: hypaMemoryExecutor.getQueryCacheStats(scope),
-      });
-    } catch (error) {
-      next(error);
-    }
-  },
-);
-
-app.delete(
-  "/api/vector-index/cache",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-    try {
-      const scope = await getAuthenticatedIndexScope(req);
-      res.send({
-        vector: await clearVectorIndexCache(`${scope}:`),
-        query: hypaMemoryExecutor.clearQueryCache(scope),
-      });
-    } catch (error) {
-      next(error);
-    }
-  },
-);
-
-app.get(
-  "/api/s3-config",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-
-    try {
-      res.send(assetStorageManager.getPublicConfig());
-    } catch (error) {
-      next(error);
-    }
-  },
-);
-
-app.post(
-  "/api/s3-config",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-
-    if (localBackupImportService.hasActiveImports()) {
-      res.status(409).send({
-        error: "Asset storage cannot change during a local backup import",
-        code: "local_backup_import_active",
-      });
-      return;
-    }
-    try {
-      const body = req.body || {};
-      const updated = await assetStorageManager.setConfig(body);
-      res.send({ success: true, config: updated });
-    } catch (error) {
-      res.status(400).send({ error: toServerError(error).message });
-    }
-  },
-);
-
-app.post(
-  "/api/s3-test",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-
-    try {
-      const body = req.body || {};
-      // Azure SQL asset storage test path: when storageType === 'azuresql',
-      // delegate to AzureSqlAssetStorage.testConnection using the merged
-      // Azure config (server/database/user/password). S3 credentials are
-      // not relevant here, so we keep the two code paths separate.
-      if (body.storageType === "azuresql") {
-        // The client sends Azure fields with the `azure*` prefix
-        // (azureServer/azureDatabase/azureUser/azurePassword); map them to
-        // the plain server/database/user/password keys that
-        // AzureSqlAssetStorage.testConnection expects.
-        const azureMerged = {
-          ...assetStorageManager.azureConfig,
-          server:
-            body.azureServer !== undefined && body.azureServer !== ""
-              ? body.azureServer.trim()
-              : assetStorageManager.azureConfig.server,
-          database:
-            body.azureDatabase !== undefined && body.azureDatabase !== ""
-              ? body.azureDatabase.trim()
-              : assetStorageManager.azureConfig.database,
-          user:
-            body.azureUser !== undefined && body.azureUser !== ""
-              ? body.azureUser.trim()
-              : assetStorageManager.azureConfig.user,
-          password:
-            body.azurePassword !== undefined && body.azurePassword !== ""
-              ? body.azurePassword
-              : assetStorageManager.azureConfig.password,
-          port:
-            body.azurePort !== undefined && body.azurePort !== ""
-              ? parseInt(body.azurePort, 10)
-              : assetStorageManager.azureConfig.port,
-        };
-        const result = await AzureSqlAssetStorage.testConnection(azureMerged);
-        res.send(result);
-        return;
-      }
-      const merged = {
-        ...assetStorageManager.config,
-        ...body,
-        accessKeyId:
-          body.accessKeyId !== undefined && body.accessKeyId !== ""
-            ? body.accessKeyId.trim()
-            : assetStorageManager.config.accessKeyId,
-        secretAccessKey:
-          body.secretAccessKey !== undefined && body.secretAccessKey !== ""
-            ? body.secretAccessKey.trim()
-            : assetStorageManager.config.secretAccessKey,
-      };
-      const result = await S3AssetStorage.testConnection(merged);
-      res.send(result);
-    } catch (error) {
-      res.status(400).send({ success: false, message: toServerError(error).message });
-    }
-  },
-);
-
-app.get(
-  "/api/s3-stats",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-
-    try {
-      const stats = await assetStorageManager.getStorage().getStats();
-      res.send(stats);
-    } catch (error) {
-      next(error);
-    }
-  },
-);
-
-
-app.get(
-  "/api/s3-asset-details",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-
-    try {
-      const target = req.query.target || "active";
-      const storage = assetStorageManager.getStorage();
-      const effectiveType = target === "active" ? storage.type : target;
-      if (effectiveType === "s3") {
-        if (!canUseAssetCatalog()) {
-          res.status(503).send({
-            error: "SQL asset catalog is unavailable",
-            code: "asset_catalog_unavailable",
-          });
-          return;
-        }
-        try {
-          const details = await getCatalogedAssetDetails();
-          if (details) {
-            res.send(details);
-            return;
-          }
-        } catch (error) {
-          next(error);
-          return;
-        }
-        res.status(503).send({
-          error: "SQL asset catalog is unavailable",
-          code: "asset_catalog_unavailable",
-        });
-        return;
-      }
-      const details =
-        target === "active"
-          ? await storage.getAssetDetails()
-          : await assetStorageManager.getAssetDetails(target);
-      res.send({ ...details, listSource: details.listSource || "storage" });
-    } catch (error) {
-      next(error);
-    }
-  },
-);
-
-app.post(
-  "/api/storage-assets-delete",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-
-    try {
-      const { keys, target = "active" } = req.body || {};
-      if (!Array.isArray(keys)) {
-        res.status(400).send({ error: "keys must be an array of asset keys" });
-        return;
-      }
-      const result =
-        target === "active"
-          ? await (async () => {
-              await assetStorageManager
-                .getStorage()
-                .remove(keys.map((key: string) => keyToHex(key)));
-              return { deleted: keys.length };
-            })()
-          : await assetStorageManager.deleteAssetKeys(keys, target);
-      if (
-        target === "s3" ||
-        (target === "active" && assetStorageManager.getStorage().type === "s3")
-      ) {
-        await removeAssetCatalogKeys(deriveCatalogDeleteKeys(keys));
-      }
-
-      res.send(result);
-    } catch (error) {
-      next(error);
-    }
-  },
-);
-
-app.post(
-  "/api/storage-local-clean",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-
-    try {
-      const result = await assetStorageManager.cleanLocalAssets();
-      res.send(result);
-    } catch (error) {
-      next(error);
-    }
-  },
-);
-
-app.post(
-  "/api/s3-migrate",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-
-    try {
-      const storage = assetStorageManager.getStorage();
-      if (storage.type !== "s3" && storage.type !== "azuresql") {
-        res.status(400).send({
-          error: "Remote storage (S3 or Azure SQL) is not currently active.",
-        });
-        return;
-      }
-
-      res.setHeader("Content-Type", "application/x-ndjson");
-      res.setHeader("Transfer-Encoding", "chunked");
-
-      const result = await storage.migrateFromLocal(
-        savePath,
-        (progress: LegacyObject) => {
-          res.write(JSON.stringify({ type: "progress", ...progress }) + "\n");
-        },
-      );
-
-      if (storage.type === "s3" && canUseAssetCatalog()) {
-        await resyncAssetCatalogFull().catch((error: ServerError) => {
-          console.warn(
-            "[asset-catalog] Post-migration catalog resync failed:",
-            toServerError(error).message,
-          );
-        });
-      }
-
-      res.write(JSON.stringify({ type: "done", ...result }) + "\n");
-      res.end();
-    } catch (error) {
-      if (!res.headersSent) res.status(500).send({ error: toServerError(error).message });
-      else {
-        res.write(
-          JSON.stringify({ type: "error", error: toServerError(error).message }) + "\n",
-        );
-        res.end();
-      }
-    }
-  },
-);
-
-app.post(
-  "/api/s3-rollback",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-
-    try {
-      const storage = assetStorageManager.getStorage();
-      if (storage.type !== "s3" && storage.type !== "azuresql") {
-        res.status(400).send({
-          error: "Remote storage (S3 or Azure SQL) is not currently active.",
-        });
-        return;
-      }
-
-      res.setHeader("Content-Type", "application/x-ndjson");
-      res.setHeader("Transfer-Encoding", "chunked");
-
-      const result = await storage.rollbackToLocal(
-        savePath,
-        (progress: LegacyObject) => {
-          res.write(JSON.stringify({ type: "progress", ...progress }) + "\n");
-        },
-      );
-
-      res.write(JSON.stringify({ type: "done", ...result }) + "\n");
-      res.end();
-    } catch (error) {
-      if (!res.headersSent) res.status(500).send({ error: toServerError(error).message });
-      else {
-        res.write(
-          JSON.stringify({ type: "error", error: toServerError(error).message }) + "\n",
-        );
-        res.end();
-      }
-    }
-  },
-);
-
-app.post(
-  "/api/s3-generate-thumbnails",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-
-    const storage = assetStorageManager.getStorage();
-    if (storage.type !== "s3" && storage.type !== "azuresql") {
-      res.status(400).send({
-        error: "Remote storage (S3 or Azure SQL) is not currently active",
-      });
-      return;
-    }
-
-    res.setHeader("Content-Type", "application/x-ndjson");
-    res.setHeader("Cache-Control", "no-cache");
-    res.setHeader("Connection", "keep-alive");
-
-    try {
-      const result = await storage.generateMissingThumbnails(
-        (progress: LegacyObject) => {
-          res.write(JSON.stringify(progress) + "\n");
-        },
-      );
-
-      res.write(JSON.stringify({ type: "done", ...result }) + "\n");
-      res.end();
-    } catch (error) {
-      if (!res.headersSent) res.status(500).send({ error: toServerError(error).message });
-      else {
-        res.write(
-          JSON.stringify({ type: "error", error: toServerError(error).message }) + "\n",
-        );
-        res.end();
-      }
-    }
-  },
-);
-
-app.get(
-  "/api/read",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-
-    let filePath =
-      req.headers["file-path"] ||
-      req.query.path ||
-      req.query["file-path"] ||
-      req.query.filePath;
-    const isThumb =
-      req.query.thumb === "1" ||
-      req.query.thumb === "true" ||
-      req.headers["x-thumbnail"] === "true";
-    const isDisplay = req.query.size === "display";
-    const reqWidth =
-      parseInt(String(req.query.width)) ||
-      (isDisplay ? 512 : isThumb ? 128 : undefined);
-    const reqHeight =
-      parseInt(String(req.query.height)) ||
-      (isDisplay ? 768 : isThumb ? 128 : undefined);
-    const useThumb = isThumb || isDisplay || Boolean(reqWidth && reqHeight);
-    const thumbOptions = useThumb
-      ? { width: reqWidth, height: reqHeight }
-      : undefined;
-    const target =
-      req.query.target || req.headers["x-storage-target"] || "active";
-    if (!filePath) {
-      res.status(400).send({
-        error: "File path required",
-      });
-      return;
-    }
-
-    if (!isHex(filePath)) filePath = keyToHex(filePath);
-
-    try {
-      let storage;
-      if (target && target !== "active") {
-        storage = assetStorageManager.getStorageByType(target);
-        if (!storage) {
-          res.status(400).send({
-            error: `Unknown or unavailable storage target: ${target}`,
-          });
-          return;
-        }
-      } else storage = assetStorageManager.getStorage();
-
-      const result =
-        useThumb && typeof storage.readThumbnail === "function"
-          ? await storage.readThumbnail(filePath, thumbOptions)
-          : await storage.read(filePath);
-      if (!result.exists) res.send();
-      else {
-        const contentType = result.contentType || "application/octet-stream";
-        const totalLength =
-          result.contentLength || (result.buffer ? result.buffer.length : 0);
-        const rangeHeader = req.headers.range;
-
-        res.setHeader("Content-Type", contentType);
-        res.setHeader("Accept-Ranges", "bytes");
-        res.setHeader(
-          "Cache-Control",
-          isThumb
-            ? "public, max-age=31536000, immutable"
-            : "public, max-age=86400",
-        );
-
-        if (rangeHeader && totalLength > 0 && !isThumb) {
-          const parts = rangeHeader.replace(/bytes=/, "").split("-");
-          const start = parseInt(parts[0], 10);
-          const end = parts[1] ? parseInt(parts[1], 10) : totalLength - 1;
-
-          if (!isNaN(start) && start < totalLength) {
-            const chunkEnd = Math.min(end, totalLength - 1);
-            const chunkSize = chunkEnd - start + 1;
-
-            res.status(206);
-            res.setHeader(
-              "Content-Range",
-              `bytes ${start}-${chunkEnd}/${totalLength}`,
-            );
-            res.setHeader("Content-Length", chunkSize);
-
-            if (result.filePath) {
-              fsSync
-                .createReadStream(result.filePath, { start, end: chunkEnd })
-                .pipe(res);
-              return;
-            } else if (result.buffer) {
-              res.send(result.buffer.subarray(start, chunkEnd + 1));
-              return;
-            }
-          }
-        }
-
-        if (result.contentLength) {
-          res.setHeader("Content-Length", result.contentLength);
-        }
-
-        if (result.buffer) res.send(result.buffer);
-        else if (result.stream) await pipeline(result.stream, res);
-        else if (result.filePath) {
-          await pipeline(fsSync.createReadStream(result.filePath), res);
-        } else res.send();
-      }
-    } catch (error) {
-      next(error);
-    }
-  },
-);
-
-app.get(
-  "/api/remove",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-
-    const filePaths =
-      normalizeAuthHeader(req.headers["file-path"]).split("$") || [];
-
-    for (const filePath of filePaths) {
-      if (!filePath) {
-        res.status(400).send({
-          error: "File path required",
-        });
-        return;
-      }
-      if (!isHex(filePath)) {
-        res.status(400).send({
-          error: "Invaild Path",
-        });
-        return;
-      }
-    }
-
-    try {
-      await assetStorageManager.getStorage().remove(filePaths);
-      await removeAssetCatalogKeys(
-        deriveCatalogDeleteKeys(
-          filePaths.map((filePath: string) =>
-            Buffer.from(normalizeAuthHeader(filePath), "hex").toString("utf8"),
-          ),
-        ),
-      );
-      res.send({
-        success: true,
-      });
-    } catch (error) {
-      next(error);
-    }
-  },
-);
-
-app.get(
-  "/api/list",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-
-    try {
-      const storage = assetStorageManager.getStorage();
-      const prefix =
-        typeof req.query.prefix === "string"
-          ? req.query.prefix.slice(0, 1024)
-          : "";
-      const resolved =
-        prefix === "assets/" && storage.type === "s3"
-          ? await resolveCatalogedAssetKeys(storage, prefix)
-          : { keys: await storage.list(prefix), source: "storage" };
-      const listed = resolved.keys;
-      // Keep filtering here as a compatibility guard for custom storage
-      // implementations that have not added prefix-aware listing yet.
-      const content = prefix
-        ? listed.filter(
-            (key: string) => typeof key === "string" && key.startsWith(prefix),
-          )
-        : listed;
-      res.send({
-        success: true,
-        content,
-        source: resolved.source,
-      });
-    } catch (error) {
-      next(error);
-    }
-  },
-);
-
-app.post(
-  "/api/asset-catalog/resync",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-    const storage = assetStorageManager.getStorage();
-    if (storage.type !== "s3") {
-      res
-        .status(400)
-        .send({ error: "S3 storage is not active", code: "s3_not_active" });
-      return;
-    }
-    if (!canUseAssetCatalog()) {
-      res.status(400).send({
-        error: "SQL asset catalog is unavailable",
-        code: "asset_catalog_unavailable",
-      });
-      return;
-    }
-    try {
-      const result = await resyncAssetCatalogFull();
-      res.send({ success: true, count: result.count, source: result.source });
-    } catch (error) {
-      next(error);
-    }
-  },
-);
-
-app.post(
-  "/api/write",
-  authenticatedRouteLimiter,
-  async (req: Request, res, next) => {
-    if (!(await checkAuth(req, res))) return;
-
-    const filePath = req.headers["file-path"];
-    if (!filePath) {
-      res.status(400).send({
-        error: "File path required",
-      });
-      return;
-    }
-    if (!isHex(filePath)) {
-      res.status(400).send({
-        error: "Invaild Path",
-      });
-      return;
-    }
-
-    if (!req.is("application/octet-stream")) {
-      res
-        .status(415)
-        .send({ error: "Content-Type must be application/octet-stream" });
-      return;
-    }
-
-    const maxBytes = 100 * 1024 * 1024;
-    const declaredLength = Number.parseInt(
-      req.headers["content-length"] || "",
-      10,
-    );
-    if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
-      res.status(413).send({ error: "Asset exceeds the 100 MB upload limit" });
-      return;
-    }
-
-    const writer = assetStorageManager.getStorage().createWriteStream(filePath);
-    try {
-      let received = 0;
-      for await (const chunk of req) {
-        received += chunk.length;
-        if (received > maxBytes) {
-          const error = new Error(
-            "Asset exceeds the 100 MB upload limit",
-          ) as Error & {
-            statusCode: number;
-          };
-          error.statusCode = 413;
-          throw error;
-        }
-        if (!writer.stream.write(chunk)) await once(writer.stream, "drain");
-      }
-      writer.stream.end();
-      await writer.done();
-      await upsertAssetCatalogKey(
-        Buffer.from(normalizeAuthHeader(filePath), "hex").toString("utf8"),
-        received,
-      );
-      res.send({
-        success: true,
-      });
-    } catch (error) {
-      await writer.abort().catch(() => {});
-      if (toServerError(error).statusCode === 413) {
-        res.status(413).send({ error: toServerError(error).message });
-        return;
-      }
-      next(error);
-    }
-  },
-);
+// JSON 배치 그룹은 Hono로 이전됨: 제한자와 인증은 라우트 단위 미들웨어로
+// Hono 앱이 적용하며, 브릿지만 이 영역에 마운트한다.
+app.use("/api/tokenize-count", nodeServerBridge);
+app.use("/api/lore-match-batch", nodeServerBridge);
+app.use("/api/lore-resolve", nodeServerBridge);
+app.use("/api/vector-index", nodeServerBridge);
 
 const oauthData: {
   client_id: string;
@@ -6921,164 +4750,16 @@ const oauthData: {
   config: null,
   code_verifier: "",
 };
-function getRequestUrl(req: Request) {
+function getRequestUrl(req: BaseRequest) {
   const host = req.get("host");
   if (!host) throw new Error("Request host is required for OAuth2");
   return new URL(req.originalUrl || req.url, `${req.protocol}://${host}`);
 }
-app.get("/api/oauth_login", loginRouteLimiter, async (req: Request, res) => {
-  const redirect_uri = new URL(
-    "/api/oauth_callback",
-    getRequestUrl(req),
-  ).toString();
-
-  if (!redirect_uri) {
-    res.status(400).send({ error: "redirect_uri is required" });
-    return;
-  }
-  if (!oauthData.client_id || !oauthData.client_secret) {
-    const discovery = await (
-      await getOpenidClient()
-    ).discovery(new URL("https://account.sionyw.com/"), "", "");
-    oauthData.config = discovery;
-
-    //oauth dynamic client registration
-    //https://datatracker.ietf.org/doc/html/rfc7591
-
-    const serverMeta = discovery.serverMetadata();
-    //since we can't find a good library to do this, we will do it manually
-    const registrationEndpoint = serverMeta.registration_endpoint;
-    if (!registrationEndpoint) {
-      throw new Error("OAuth provider does not expose a registration endpoint");
-    }
-    const registrationResponse = await fetch(registrationEndpoint, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: "Bearer " + (serverMeta.registration_access_token || ""),
-      },
-      body: JSON.stringify({
-        client_id: oauthData.client_id,
-        client_secret: oauthData.client_secret,
-        redirect_uris: [redirect_uri],
-        response_types: ["code"],
-        grant_types: ["authorization_code"],
-        scope: "risuai",
-        token_endpoint_auth_method: "client_secret_basic",
-        client_name: "Risuai Node Server",
-      }),
-    });
-
-    if (
-      registrationResponse.status === 201 ||
-      registrationResponse.status === 200
-    ) {
-      const registrationData = await registrationResponse.json();
-      oauthData.client_id = registrationData.client_id;
-      oauthData.client_secret = registrationData.client_secret;
-      oauthData.config = new (await getOpenidClient()).Configuration(
-        discovery.serverMetadata(),
-        oauthData.client_id,
-        {
-          ...discovery.clientMetadata(),
-          client_id: oauthData.client_id,
-          client_secret: oauthData.client_secret,
-        },
-      );
-    } else {
-      console.error(
-        "[Server] OAuth2 dynamic client registration failed:",
-        registrationResponse.statusText,
-      );
-      res.status(500).send({ error: "OAuth2 client registration failed" });
-      return;
-    }
-
-    //now lets request
-
-    const openid = await getOpenidClient();
-    const code_verifier = openid.randomPKCECodeVerifier();
-    const code_challenge =
-      await openid.calculatePKCECodeChallenge(code_verifier);
-
-    oauthData.code_verifier = code_verifier;
-    const redirectTo = openid.buildAuthorizationUrl(oauthData.config, {
-      redirect_uri,
-      code_challenge,
-      code_challenge_method: "S256",
-      scope: "risuai",
-    });
-
-    res.redirect(redirectTo.toString());
-
-    return;
-  }
-
-  res.status(500).send({ error: "OAuth2 login failed" });
-});
-
-app.get("/api/oauth_callback", loginRouteLimiter, async (req: Request, res) => {
-  //since this is a callback we don't need to check password
-
-  const params = new URL(req.url, `http://${req.headers.host}`).searchParams;
-  const code = params.get("code");
-
-  if (!code) {
-    res.status(400).send({ error: "code is required" });
-    return;
-  }
-  if (
-    !oauthData.client_id ||
-    !oauthData.client_secret ||
-    !oauthData.code_verifier
-  ) {
-    res.status(400).send({ error: "OAuth2 not initialized" });
-    return;
-  }
-
-  const oauthConfig = oauthData.config;
-  if (!oauthConfig) {
-    res.status(400).send({ error: "OAuth2 configuration is missing" });
-    return;
-  }
-  const tokens = await (
-    await getOpenidClient()
-  ).authorizationCodeGrant(oauthConfig, getRequestUrl(req), {
-    pkceCodeVerifier: oauthData.code_verifier,
-  });
-
-  writeFileSync(authCodePath, tokens.access_token, "utf-8");
-
-  res.send(tokens);
-});
-
-const FRIENDLY_ERROR_MESSAGES: Record<string, string> = {
-  InvalidAccessKeyId:
-    "S3 asset storage authentication failed: the access key ID is not valid (InvalidAccessKeyId). Check the S3 access key configuration.",
-  InvalidClientTokenId:
-    "S3 asset storage authentication failed: the access key ID is not valid (InvalidClientTokenId). Check the S3 access key configuration.",
-  SignatureDoesNotMatch:
-    "S3 asset storage authentication failed: the request signature does not match (SignatureDoesNotMatch). Check the S3 secret key configuration.",
-  AccessDenied:
-    "S3 access denied (AccessDenied). Check the bucket permissions for this key.",
-  NoSuchBucket: "S3 bucket does not exist (NoSuchBucket).",
-  BucketAlreadyExists: "S3 bucket already exists (BucketAlreadyExists).",
-  ENOENT: "File or directory not found (ENOENT).",
-  ENOSPC: "Server disk is full (ENOSPC).",
-  EACCES: "File permission denied (EACCES).",
-  EPERM: "Operation not permitted (EPERM).",
-  EMFILE: "Too many open files (EMFILE).",
-  ENFILE: "Too many open files system-wide (ENFILE).",
-  EROFS: "Filesystem is read-only (EROFS).",
-  EISDIR: "Attempted to write to a directory (EISDIR).",
-  ECONNREFUSED: "Connection to the remote service was refused (ECONNREFUSED).",
-  ECONNRESET: "Connection to the remote service was reset (ECONNRESET).",
-  ETIMEDOUT: "Connection to the remote service timed out (ETIMEDOUT).",
-  EAI_AGAIN: "DNS lookup failed (EAI_AGAIN).",
-  TimeoutError: "Request timed out (TimeoutError).",
-  ERR_STREAM_PREMATURE_CLOSE:
-    "The request stream was closed before it completed.",
-};
+// OAuth2 라우트는 Hono로 이전됨: 제한자는 공유 인스턴스 유지를 위해 Express
+// 측에 남기며, 라우트 본문은 Hono 앱이 서빙한다. 핸들러에서 발생한 에러는
+// hono onError가 express 에러 미들웨어와 동일한 매핑을 적용한다.
+app.get("/api/oauth_login", loginRouteLimiter, nodeServerBridge);
+app.get("/api/oauth_callback", loginRouteLimiter, nodeServerBridge);
 
 app.use(
   (error: ServerError, req: Request, res: Response, next: NextFunction) => {
@@ -7093,39 +4774,12 @@ app.use(
       return;
     }
 
-    const failure = toServerError(error);
-    const status = failure.status;
-    const fallbackStatus = failure.statusCode;
-    const statusCode = Number.isInteger(status)
-      ? Number(status)
-      : Number.isInteger(fallbackStatus)
-        ? Number(fallbackStatus)
-        : 500;
-    const errorKey = [failure.name, failure.code, failure.type].find(
-      (value: string | undefined): value is string =>
-        typeof value === "string" &&
-        Object.hasOwn(FRIENDLY_ERROR_MESSAGES, value),
-    );
-    const rawMessage = failure.message || "Unknown error";
-    const message = errorKey
-      ? `${FRIENDLY_ERROR_MESSAGES[errorKey]} (${rawMessage})`
-      : rawMessage;
-
-    if (statusCode >= 500) {
-      console.error(
-        "[Server] Unhandled error on %s %s:",
-        req.method,
-        req.path,
-        toServerError(error).stack,
-      );
-    }
-
-    if (res.headersSent) return next(error);
-
-    res.status(statusCode).send({
-      error: message,
-      code: errorKey || undefined,
+    const mapped = mapServerError(error, {
+      method: req.method,
+      path: req.path,
     });
+    if (res.headersSent) return next(error);
+    res.status(mapped.status).send(mapped.body);
   },
 );
 
@@ -7312,8 +4966,8 @@ async function startServer() {
     const storageTarget = describeStorageTarget(dbVendor, postgresStorage);
     console.log(
       `[Server startup] Storage vendor: ${dbVendor}; target: ${storageTarget}; ` +
-        `startup timeout: ${storageStartupSettings.startupTimeoutMs}ms; ` +
-        `progress interval: ${storageStartupSettings.heartbeatMs}ms.`,
+      `startup timeout: ${storageStartupSettings.startupTimeoutMs}ms; ` +
+      `progress interval: ${storageStartupSettings.heartbeatMs}ms.`,
     );
     try {
       await initializePrimaryStorage(
@@ -7324,7 +4978,7 @@ async function startServer() {
     } catch (error) {
       console.error(
         `[Server startup] SQL storage is unavailable; continuing in recovery mode: ` +
-          sanitizeSensitiveText(toServerError(error).message),
+        sanitizeSensitiveText(toServerError(error).message),
       );
     }
     await runStartupStage(
@@ -7389,13 +5043,13 @@ async function startServer() {
     if (!isPrimaryStorageReady()) {
       console.warn(
         `[Server startup] Recovery mode is active (${primaryStorageRuntime.status}). ` +
-          "Application data APIs are locked until SQL storage is ready.",
+        "Application data APIs are locked until SQL storage is ready.",
       );
     }
   } catch (error) {
     console.error(
       `[Server startup] Fatal startup failure: ` +
-        `${sanitizeSensitiveText(toServerError(error).name)}: ${sanitizeSensitiveText(toServerError(error).message)}`,
+      `${sanitizeSensitiveText(toServerError(error).name)}: ${sanitizeSensitiveText(toServerError(error).message)}`,
     );
     process.exit(1);
   }
@@ -7444,7 +5098,7 @@ async function shutdownServer(signal: NodeJS.Signals) {
     clearTimeout(forceExitTimer);
     console.error(
       `[Server shutdown] Shutdown after ${signal} failed: ` +
-        sanitizeSensitiveText(toServerError(error).message),
+      sanitizeSensitiveText(toServerError(error).message),
     );
     process.exit(1);
   }
@@ -7477,7 +5131,7 @@ process.once("SIGINT", () => void shutdownServer("SIGINT"));
       if (
         !job.done &&
         now - job.updatedAt >
-          Math.max(PROXY_STREAM_DEFAULT_TIMEOUT_MS, job.timeoutMs * 2)
+        Math.max(PROXY_STREAM_DEFAULT_TIMEOUT_MS, job.timeoutMs * 2)
       ) {
         cleanupJob(jobId);
       }

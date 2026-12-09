@@ -132,15 +132,25 @@ export class NodeStorage {
     // The node server requires the current auth token on every request, so the
     // transport resolves it per call instead of capturing one at construction.
     // The base comes from the API client so a remote profile reaches its own
-    // server instead of the page origin.
+    // server instead of the page origin. The server reads the token from the
+    // `risu-auth` header only, while the generic HTTP transport attaches it as
+    // a bearer authorization header, so this wrapper adds the header the server
+    // actually checks; without it every storage RPC fails and startup loops.
     // 노드 서버는 모든 요청에 현재 인증 토큰을 요구하므로, 전송 계층이 생성 시점의
     // 토큰을 붙잡지 않고 호출마다 해석합니다. 베이스는 API 클라이언트에서 가져오므로,
-    // 원격 프로필은 페이지 출처가 아니라 자신의 서버로 요청합니다.
-    const storageTransport: FetchTransport = async (input, init) =>
-      await createHttpFetchTransport(apiClient.baseUrl, await this.getCachedAuth())(
-        input,
-        init,
-      );
+    // 원격 프로필은 페이지 출처가 아니라 자신의 서버로 요청합니다. 서버는 토큰을
+    // `risu-auth` 헤더에서만 읽는데, 일반 HTTP 전송 계층은 이를 bearer
+    // authorization 헤더로 붙이므로, 이 래퍼가 서버가 실제로 검사하는 헤더를
+    // 추가합니다. 없으면 모든 저장소 RPC가 실패하고 시작 과정이 루프에 빠집니다.
+    const storageTransport: FetchTransport = async (input, init) => {
+      const auth = await this.getCachedAuth();
+      const headers = new Headers(init?.headers);
+      if (!headers.has("risu-auth")) headers.set("risu-auth", auth);
+      return await createHttpFetchTransport(apiClient.baseUrl, auth)(input, {
+        ...init,
+        headers,
+      });
+    };
     this.sql = createNodeSqlStorage(
       storageTransport,
       apiClient,

@@ -36,6 +36,15 @@ export interface PrimaryStorageRuntime {
   attemptStartedAt: string | null;
   readyAt: string | null;
 }
+/**
+ * Outcome of one authentication evaluation, so both the express routes and
+ * the hono bridge can report the same failure shape.
+ * 한 번의 인증 평가의 결과입니다. express 라우트와 hono 브릿지가 같은
+ * 실패 형태를 보고할 수 있게 합니다.
+ */
+export type AuthEvaluation =
+  | { ok: true }
+  | { ok: false; status: number; error: string };
 export type { BackupConfig, BackupRuntime } from "./api/db/backup/routes.ts";
 export interface AssetEntry {
   key: string;

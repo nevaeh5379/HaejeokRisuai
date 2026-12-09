@@ -35,7 +35,7 @@ type StreamingRequestInit = RequestInit & { duplex?: "half" };
  * @param req - Incoming Node request. 들어오는 Node 요청입니다.
  * @returns `http://` or `https://` origin string. `http://` 또는 `https://` origin 문자열입니다.
  */
-function requestOrigin(req: IncomingMessage): string {
+export function requestOrigin(req: IncomingMessage): string {
   const forwardedProto = req.headers["x-forwarded-proto"];
   const proto =
     (Array.isArray(forwardedProto) ? forwardedProto[0] : forwardedProto) ===
