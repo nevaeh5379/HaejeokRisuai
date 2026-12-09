@@ -298,9 +298,10 @@ export class RpcSqlStorage implements ISqlStorage {
       await this.rpc("character", "load", [id]);
       return this.character.ref(id);
     },
-    create: async (name: string): Promise<Character> => {
+    create: async (name: string, chaId?: string): Promise<Character> => {
       const handle = await this.rpc<{ id: string }>("character", "create", [
         name,
+        chaId,
       ]);
       return this.character.ref(handle.id);
     },

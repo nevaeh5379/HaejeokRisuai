@@ -284,7 +284,7 @@ export async function createCharacterFromLegacy(
 ): Promise<string> {
   const sql = storage ?? (await getSqlStorage());
   const created = await sql.character.create(value.name || "New Character");
-  const chaId = created.chaId;
+  const chaId = created.id;
 
   if (value.type !== "group") {
     const withoutChats: LegacyCharacter = { ...value, chaId, chats: [] };
