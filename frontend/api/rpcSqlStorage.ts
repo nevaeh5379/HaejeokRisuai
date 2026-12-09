@@ -126,7 +126,13 @@ export class RpcSqlStorage implements ISqlStorage {
     const encodedArgs = args.map((arg) =>
       arg === undefined ? { __type: "undefined" } : arg,
     );
-    const res = await this.transport("http://local/api/v1/storage/rpc", {
+    // Relative path so every transport resolves it: the worker ignores the host
+    // and the HTTP transport prefixes its base, which keeps the call same-origin
+    // and therefore free of CORS preflighting.
+    // 모든 전송 계층이 해석할 수 있도록 상대 경로를 씁니다. 워커는 호스트를 무시하고
+    // HTTP 전송 계층은 베이스를 앞에 붙이므로, 호출이 동일 출처로 유지되어 CORS
+    // 사전 요청이 발생하지 않습니다.
+    const res = await this.transport("/api/v1/storage/rpc", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ domain, method, args: encodedArgs }),

@@ -131,10 +131,13 @@ export class NodeStorage {
     );
     // The node server requires the current auth token on every request, so the
     // transport resolves it per call instead of capturing one at construction.
+    // The base comes from the API client so a remote profile reaches its own
+    // server instead of the page origin.
     // 노드 서버는 모든 요청에 현재 인증 토큰을 요구하므로, 전송 계층이 생성 시점의
-    // 토큰을 붙잡지 않고 호출마다 해석합니다.
+    // 토큰을 붙잡지 않고 호출마다 해석합니다. 베이스는 API 클라이언트에서 가져오므로,
+    // 원격 프로필은 페이지 출처가 아니라 자신의 서버로 요청합니다.
     const storageTransport: FetchTransport = async (input, init) =>
-      await createHttpFetchTransport("", await this.getCachedAuth())(
+      await createHttpFetchTransport(apiClient.baseUrl, await this.getCachedAuth())(
         input,
         init,
       );
