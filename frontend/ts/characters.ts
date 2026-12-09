@@ -39,7 +39,7 @@ import {
 } from "src/ts/plugins/legacyStorageBridge";
 import { toLegacyChat } from "src/ts/plugins/legacyObjects";
 import { materializeChatNote } from "./authorNote";
-import { createBlankChar } from "./characterDefaults";
+import { defaultSdDataFunc } from "./storage/presets/presetDefaults";
 import { getCharImage, getCharImagesBatch } from "./characterImage";
 import { importCharacter } from "./characterCards";
 import { chatTabsStore } from "./chatTabs.svelte";
@@ -72,25 +72,36 @@ type CharacterFormatTarget =
   | undefined;
 
 /**
- * Creates a blank character in SQL storage, refreshes the character list,
- * and returns its index in {@link characterListState}.
+ * Creates a blank character directly in SQL storage, refreshes the character
+ * list, and returns its index in {@link characterListState}.
+ *
+ * SQL 저장소에 빈 캐릭터를 직접 생성하고 캐릭터 목록을 갱신한 뒤
+ * {@link characterListState}에서의 인덱스를 반환합니다.
  */
 export async function createNewCharacter(): Promise<number> {
-  const blank = createBlankChar();
-  const chaId = await createCharacterFromLegacy(blank);
-  const idx = characterListState.items.findIndex((item) => item.chaId === chaId);
+  const sql = await getSqlStorage();
+  const created = await sql.character.create("");
+  await created.update({ sdData: defaultSdDataFunc() });
+  await sql.chat.create(created.id, "Chat 1");
+  await refreshCharacterList();
+  const idx = characterListState.items.findIndex((item) => item.chaId === created.id);
   return idx >= 0 ? idx : characterListState.items.length - 1;
 }
 
 /**
- * Creates a new character entry for group chat creation in SQL storage
+ * Creates a new group entry for group chat creation directly in SQL storage
  * and returns its index in {@link characterListState}.
+ *
+ * 그룹 채팅 생성용 새 그룹 항목을 SQL 저장소에 직접 만들고
+ * {@link characterListState}에서의 인덱스를 반환합니다.
  */
 export async function createNewGroup(): Promise<number> {
-  const blank = createBlankChar();
-  blank.name = "New Group";
-  const chaId = await createCharacterFromLegacy(blank);
-  const idx = characterListState.items.findIndex((item) => item.chaId === chaId);
+  const sql = await getSqlStorage();
+  const created = await sql.character.create("New Group");
+  await created.update({ sdData: defaultSdDataFunc() });
+  await sql.chat.create(created.id, "Chat 1");
+  await refreshCharacterList();
+  const idx = characterListState.items.findIndex((item) => item.chaId === created.id);
   return idx >= 0 ? idx : characterListState.items.length - 1;
 }
 
