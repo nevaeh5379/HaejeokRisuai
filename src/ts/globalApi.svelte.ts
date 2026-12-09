@@ -2135,7 +2135,10 @@ interface StreamedFetchPlugin {
  * by a previous page load does not share an id with a new one.
  * @type {string}
  */
-const streamedFetchSessionId = Math.random().toString(36).slice(2, 10);
+const streamedFetchSessionId = Array.from(
+  crypto.getRandomValues(new Uint8Array(4)),
+  (byte) => byte.toString(16).padStart(2, "0"),
+).join("");
 
 /**
  * Indicates whether streamed fetch listening is active.
