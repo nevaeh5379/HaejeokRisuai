@@ -13,7 +13,6 @@ vi.mock("./process/files/inlays", () => ({ supportsInlayImage: () => false }));
 vi.mock("./parser/parser.svelte", () => ({
   risuChatParser: (text: string) => text,
 }));
-vi.mock("./process/models/local", () => ({ tokenizeGGUFModel: vi.fn() }));
 vi.mock("./globalApi.svelte", () => ({
   forageStorage: {},
   globalFetch: vi.fn(),

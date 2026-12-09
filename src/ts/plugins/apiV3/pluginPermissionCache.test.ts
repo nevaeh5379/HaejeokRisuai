@@ -91,5 +91,17 @@ describe("PluginPermissionSessionCache", () => {
     expect(getPluginPermissionKey("script-hash", "provider")).toBe(
       "script-hash_provider",
     );
+    expect(getPluginPermissionKey("script-hash", "dbWrite")).toBe(
+      "script-hash_dbWrite",
+    );
+  });
+
+  it("keeps db and dbWrite permission decisions isolated", () => {
+    const cache = new PluginPermissionSessionCache();
+
+    cache.set("script-hash", "db", true);
+
+    expect(cache.get("script-hash", "db")).toBe(true);
+    expect(cache.get("script-hash", "dbWrite")).toBeUndefined();
   });
 });

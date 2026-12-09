@@ -1001,7 +1001,17 @@ export const getV2PluginAPIs = () => {
           console.warn(
             "[WARN] Plugin attempted to access plugin directly. this would be blocked in future versions. Instead, use the provided APIs to manage plugins. Attempting to handle plugin installation via plugin for new plugins in the provided database object.",
           );
-          newDb[key] = await handlePluginInstallViaPlugin(newDb.plugins);
+          if (Array.isArray(newDb.plugins)) {
+            const approvedPlugins = await handlePluginInstallViaPlugin(
+              newDb.plugins,
+            );
+            for (const approved of approvedPlugins) {
+              const { script, ...metadata } = approved;
+              const existing = pluginStore.getByName(approved.name);
+              await pluginStore.install(metadata, script, existing?.id);
+            }
+          }
+          continue;
         }
 
         if (allowedDbKeys.includes(key)) {
@@ -1090,8 +1100,11 @@ export async function handlePluginInstallViaPlugin(
         );
         continue;
       }
+      const message = storedPlugin
+        ? language.confirmReplacePluginViaPlugin
+        : language.confirmInstallPluginViaPlugin;
       const confirmation = await alertConfirm(
-        language.confirmInstallPluginViaPlugin.replace("{plugin}", plugin.name),
+        message.replace("{plugin}", plugin.name),
       );
       if (confirmation) {
         trimmedPlugins.push(plugin);

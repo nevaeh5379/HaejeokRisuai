@@ -2131,6 +2131,13 @@ interface StreamedFetchPlugin {
 }
 
 /**
+ * Per page load prefix for Tauri streamed fetch ids, so a request left running
+ * by a previous page load does not share an id with a new one.
+ * @type {string}
+ */
+const streamedFetchSessionId = Math.random().toString(36).slice(2, 10);
+
+/**
  * Indicates whether streamed fetch listening is active.
  * @type {boolean}
  */
@@ -2152,7 +2159,9 @@ if (isTauri) {
     } catch (error) {
       console.error(error);
     }
-  }).then(() => {
+  }).then(async () => {
+    // Must finish before new requests start, or it would cancel them too
+    await invoke("cancel_all_streamed_fetch").catch(() => {});
     streamedFetchListening = true;
   });
 }
@@ -2610,6 +2619,9 @@ export async function fetchNative(
         fetchIndex = 0;
       }
       let fetchId = fetchIndex.toString().padStart(5, "0");
+      if (isTauri) {
+        fetchId = `${streamedFetchSessionId}-${fetchId}`;
+      }
       nativeFetchData[fetchId] = [];
       let nativeFetchHead = 0;
       let resolved = false;
@@ -2629,8 +2641,23 @@ export async function fetchNative(
       let abortReason: unknown;
       let streamClosed = false;
       let dispatched = false;
+      let cancelled = false;
       let streamController: ReadableStreamDefaultController<Uint8Array>;
       let nativeResult: Promise<void>;
+      // The Rust request does not see AbortSignal, so stop it explicitly.
+      // Listens on arg.signal because timeoutSignal.cleanup() unlinks requestSignal
+      // from it once the Response is returned.
+      // Cancelling does not throw: the chat screen alerts anything fetchNative throws,
+      // and the chat request code checks its own signal after this returns.
+      const cancelTauriStreamedFetch = () => {
+        if (!isTauri || resolved) {
+          return;
+        }
+        cancelled = true;
+        resolved = true;
+        invoke("cancel_streamed_fetch", { id: fetchId }).catch(() => {});
+        notify();
+      };
       const cleanup = () => {
         // A suspended reader may still hold this array while awaiting the
         // native result. Clear its chunks before removing the request entry.
@@ -2638,6 +2665,7 @@ export async function fetchNative(
         delete nativeFetchData[fetchId];
         delete nativeFetchNotify[fetchId];
         requestSignal?.removeEventListener("abort", onAbort);
+        arg.signal?.removeEventListener("abort", cancelTauriStreamedFetch);
         if (isCapacitor) timeoutSignal.cleanup();
         notify();
       };
@@ -2675,6 +2703,12 @@ export async function fetchNative(
       }
       if (aborted) throw abortReason;
       if (isTauri) {
+        if (requestSignal && requestSignal.aborted) {
+          throw new Error("aborted");
+        }
+        arg.signal?.addEventListener("abort", cancelTauriStreamedFetch, {
+          once: true,
+        });
         invoke("streamed_fetch", {
           id: fetchId,
           url: url,
@@ -2685,6 +2719,9 @@ export async function fetchNative(
             ? Math.max(1, Math.ceil(arg.requestTimeoutMs / 1000))
             : undefined,
         }).then((res) => {
+          if (cancelled) {
+            return;
+          }
           try {
             const parsedRes = JSON.parse(res as string);
             if (!parsedRes.success) {
@@ -2700,6 +2737,7 @@ export async function fetchNative(
                 : String(e);
             resolved = true;
           }
+          notify();
         });
       } else if (capStreamedFetch) {
         dispatched = true;
@@ -2800,14 +2838,16 @@ export async function fetchNative(
             cleanup();
           }
         },
-        cancel: isCapacitor
-          ? () => {
-              streamClosed = true;
-              resolved = true;
-              cancelNative();
-              cleanup();
-            }
-          : undefined,
+        cancel: () => {
+          if (isCapacitor) {
+            streamClosed = true;
+            resolved = true;
+            cancelNative();
+            cleanup();
+          } else if (isTauri) {
+            cancelTauriStreamedFetch();
+          }
+        },
       });
 
       let readableStream = tauriReadableStream;
