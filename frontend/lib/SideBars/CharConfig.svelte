@@ -7,7 +7,7 @@ import type { groupChat } from "@risuai/protocol/domain/database.ts";
 
     import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { activeCharacterState, ensureCharacterSlice, updateActiveChat, updateActiveCharacter } from "src/ts/storage/sql/activeCharacter.svelte";
-    import { moduleState } from 'src/ts/storage/sql/moduleStorage.svelte';
+    import { installModule } from 'src/ts/storage/sql/moduleStorage.svelte';
     import { onDestroy } from 'svelte';
     $effect(() => {
         if (activeCharacterState.id) {
@@ -1285,8 +1285,7 @@ import { activeCharacterState, ensureCharacterSlice, updateActiveChat, updateAct
                 }
                 if (!char) return
                 const m = convertCharacterToModule(char as never)
-                const targetModules = moduleState.list
-                targetModules.push(m)
+                await installModule(m)
                 alertNormal(language.successfullyConverted)
             }}
             className="mt-4"

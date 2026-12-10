@@ -75,7 +75,7 @@ export async function exportModule(
   } = {},
 ) {
   const alertEnd = arg.alertEnd ?? true;
-  if (module.id && getStoredModuleById(module.id)) {
+  if (module.id) {
     module = (await loadModuleById(module.id)) ?? module;
   }
 
@@ -104,7 +104,7 @@ export async function exportModuleLegacy(
 ) {
   const alertEnd = arg.alertEnd ?? true;
   const saveData = arg.saveData ?? true;
-  if (module.id && getStoredModuleById(module.id)) {
+  if (module.id) {
     module = (await loadModuleById(module.id)) ?? module;
   }
   const apb = new AppendableBuffer();

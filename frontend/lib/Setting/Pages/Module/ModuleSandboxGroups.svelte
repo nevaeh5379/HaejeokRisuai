@@ -22,7 +22,7 @@ import type { ModuleSandboxGroup } from "@risuai/protocol/domain/modules.ts";
   };
 
   let groups = $derived(moduleState.sandboxGroups);
-  let modules = $derived(moduleState.list);
+  let modules = $derived(moduleState.catalog);
   let positions = $state<Record<string, Position>>({});
   let moduleChoice = $state<Record<string, string>>({});
   let dragging = $state<DragState | null>(null);

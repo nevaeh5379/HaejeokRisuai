@@ -77,8 +77,8 @@ import { activeCharacterState, updateActiveCharacter } from "src/ts/storage/sql/
             }
         }
         else if($ShowRealmFrameStore.startsWith('module')){
-            const summary = (moduleState.list)[Number($ShowRealmFrameStore.split(':')[1])]
-            const predata = summary ? ((await loadModuleById(summary.id)) ?? summary) : undefined
+            const entry = (moduleState.catalog)[Number($ShowRealmFrameStore.split(':')[1])]
+            const predata = entry ? ((await loadModuleById(entry.id)) ?? entry) : undefined
             if (!predata) return
             const encodedPredata = new TextEncoder().encode(JSON.stringify({
                 ...predata,

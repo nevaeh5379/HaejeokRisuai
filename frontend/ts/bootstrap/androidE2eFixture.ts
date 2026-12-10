@@ -7,7 +7,6 @@ import {
   characterListState,
 } from "src/ts/storage/sql/activeCharacter.svelte";
 import {
-  getModuleById,
   installModule,
   moduleState,
   setEnabledModules,
@@ -81,22 +80,24 @@ export async function prepareAndroidE2eFixture(): Promise<"ready" | "reload"> {
   const existingCharacter = characterListState.items.find(
     (character) => character.name === fixtureCharacterName,
   );
-  if (
-    existingCharacter &&
-    getModuleById(moduleId) &&
-    getModuleById(promptModuleId)
-  ) {
+  // The active list only holds activated modules, so installation checks must
+  // consult the full catalog instead.
+  // 활성 목록에는 활성화된 모듈만 있으므로, 설치 여부는 전체 카탈로그로
+  // 확인해야 합니다.
+  const isInstalled = (id: string) =>
+    moduleState.catalog.some((module) => module.id === id);
+  if (existingCharacter && isInstalled(moduleId) && isInstalled(promptModuleId)) {
     localStorage.setItem(fixtureReadyKey, "true");
     return "ready";
   }
 
   setSetting("didFirstSetup", true);
 
-  if (!getModuleById(moduleId)) {
+  if (!isInstalled(moduleId)) {
     await installModule(fixtureModule);
   }
 
-  if (!getModuleById(promptModuleId)) {
+  if (!isInstalled(promptModuleId)) {
     await installModule(promptFixtureModule);
   }
 

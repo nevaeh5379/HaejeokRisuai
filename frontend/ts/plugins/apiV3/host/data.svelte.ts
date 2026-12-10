@@ -36,6 +36,7 @@ import {
 } from "src/ts/storage/sql/presetStorage.svelte";
 import { selectedCharID } from "src/ts/stores.svelte";
 import type { RisuPlugin } from "@risuai/protocol/domain/legacy/plugin.ts";
+import type { RisuModule } from "@risuai/protocol/domain/legacy/module.ts";
 import type { Chat } from "@risuai/protocol/domain/legacy/chat.ts";
 import type {
   PluginMetadata,
@@ -152,6 +153,36 @@ export async function loadPluginRecords(): Promise<RisuPlugin[]> {
     }),
   );
 }
+/**
+ * Loads every installed module as a legacy object straight from SQL storage.
+ * The plugin database keeps its historical "all modules" semantics even though
+ * the reactive module state only holds fully loaded active modules.
+ *
+ * 모든 설치 모듈을 SQL 저장소에서 레거시 객체로 불러옵니다. 반응형 모듈
+ * 상태는 완전히 로드된 활성 모듈만 보유하지만, 플러그인 데이터베이스는
+ * 과거의 "전체 모듈" 의미를 유지합니다.
+ *
+ * @returns Legacy module definitions in stored position order.
+ *   저장된 위치 순서의 레거시 모듈 정의 목록입니다.
+ */
+export async function loadPluginModules(): Promise<RisuModule[]> {
+  logger.debug("loading plugin modules");
+  const storage = await getSqlStorage();
+  const PAGE_SIZE = 50;
+  const modules: RisuModule[] = [];
+  for (let offset = 0; ; offset += PAGE_SIZE) {
+    const rows = await storage.module.list({ offset, limit: PAGE_SIZE });
+    if (rows.length === 0) break;
+    const fieldsList = await Promise.all(
+      rows.map((row) => storage.module.read(row.id)),
+    );
+    for (const fields of fieldsList) {
+      modules.push(toLegacyModule(fields));
+    }
+    if (rows.length < PAGE_SIZE) break;
+  }
+  return modules;
+}
 export async function replacePluginRecords(
   values: RisuPlugin[],
 ): Promise<void> {
@@ -252,10 +283,6 @@ function readDatabaseKey(
   key: PluginDatabaseKey,
 ): PluginDatabaseFields[PluginDatabaseKey] | undefined {
   switch (key) {
-    case "modules":
-      return moduleState.list.map((module) =>
-        toLegacyModule($state.snapshot(module)),
-      );
     case "enabledModules":
       return $state.snapshot(moduleState.enabledModules);
     case "personas":
@@ -300,6 +327,7 @@ function readDatabaseKey(
       return $state.snapshot(appSettings.colorSchemeName);
     case "characterOrder":
       return $state.snapshot(appSettings.characterOrder);
+    case "modules":
     case "characters":
     case "plugins":
       throw new Error(`Database key requires asynchronous loading: ${key}`);
@@ -334,6 +362,7 @@ export function getPluginDatabase(
     loadPluginRecords,
     includeOnly,
     loadPluginCharacters,
+    loadPluginModules,
   );
 }
 

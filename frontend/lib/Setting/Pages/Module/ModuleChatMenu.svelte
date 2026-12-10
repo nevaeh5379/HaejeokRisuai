@@ -3,12 +3,11 @@
     import { language } from "src/lang";
     import Button from "src/lib/UI/GUI/Button.svelte";
     import TextInput from "src/lib/UI/GUI/TextInput.svelte";
-import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
     
     import { ReloadGUIPointer, selectedCharID, SettingsMenuIndex, settingsOpen, MobileGUI, MobileSideBar, openMobileSettingsPage } from "src/ts/stores.svelte";
     import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
     import { activeCharacterState, updateActiveCharacter, updateActiveChat } from "src/ts/storage/sql/activeCharacter.svelte";
-    import { ensureModulesLoaded, getModuleRootItems, moduleState, type ModuleRootItem } from "src/ts/storage/sql/moduleStorage.svelte";
+    import { ensureModulesLoaded, getModuleRootItems, moduleState, type ModuleCatalogEntry, type ModuleRootItem } from "src/ts/storage/sql/moduleStorage.svelte";
     import { getModelInfo } from "src/ts/model/modellist";
 
     interface Props {
@@ -18,7 +17,7 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
 
     let { close = (i:string) => {}, alertMode = false }: Props = $props();
     let moduleSearch = $state('')
-    let modules = $derived(moduleState.list)
+    let modules = $derived(moduleState.catalog)
     let enabledModules = $derived(moduleState.enabledModules)
     let currentCharacter = $derived(activeCharacterState.character)
     let currentChat = $derived(activeCharacterState.activeChat)
@@ -147,7 +146,7 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
     </div>
 </div>
 
-{#snippet chatModuleRow(rmodule: RisuModule, showDivider: boolean)}
+{#snippet chatModuleRow(rmodule: ModuleCatalogEntry, showDivider: boolean)}
     {#if showDivider}
         <div class="border-t-1 border-selected/50"></div>
     {/if}

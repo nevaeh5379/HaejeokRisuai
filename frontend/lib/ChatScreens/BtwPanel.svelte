@@ -75,7 +75,7 @@ import type { BtwSession } from "@risuai/protocol/domain/database.ts";
     activeSession ? Boolean(btwRuntime.generating[activeSession.id]) : false,
   );
   let filteredModules = $derived(
-    moduleState.list.filter((module) =>
+    moduleState.catalog.filter((module) =>
       (module.name || module.namespace || module.id)
         .toLowerCase()
         .includes(moduleSearch.trim().toLowerCase()),

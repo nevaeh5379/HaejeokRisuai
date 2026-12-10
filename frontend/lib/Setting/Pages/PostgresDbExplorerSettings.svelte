@@ -84,7 +84,7 @@
             totalInputTokens,
             totalOutputTokens,
             totalTokens: totalInputTokens + totalOutputTokens,
-            totalModules: (moduleState.list?.length ?? 0),
+            totalModules: (moduleState.catalog?.length ?? 0),
             totalLorebooks: (appSettings.loreBook?.length ?? 0),
             totalTables: tables.length,
             totalRows

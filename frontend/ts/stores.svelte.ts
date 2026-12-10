@@ -10,7 +10,7 @@ import { writable } from "svelte/store";
 import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import {
   moduleState,
-  syncActiveContextModules,
+  syncActiveModules,
 } from "./storage/sql/moduleStorage.svelte";
 
 type AlertData = {
@@ -355,7 +355,7 @@ $effect.root(() => {
       contextRefs.length > 0 ||
       moduleState.loaded
     ) {
-      void syncActiveContextModules(contextRefs).then(() =>
+      void syncActiveModules(contextRefs).then(() =>
         import("./process/modules").then(({ moduleUpdate }) => moduleUpdate()),
       );
     }

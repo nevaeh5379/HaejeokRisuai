@@ -133,6 +133,7 @@ export function prepareDatabaseSnapshot(
   loadPlugins: () => Promise<unknown>,
   includeOnly: string[] | "all" = "all",
   loadCharacters?: () => Promise<unknown>,
+  loadModules?: () => Promise<unknown>,
 ): DatabaseSnapshotTransfer {
   const keys = allowedKeys.filter(
     (key) => includeOnly === "all" || includeOnly.includes(key),
@@ -146,10 +147,13 @@ export function prepareDatabaseSnapshot(
             ? loadPlugins
             : key === "characters" && loadCharacters
               ? loadCharacters
-              : () => database[key],
+              : key === "modules" && loadModules
+                ? loadModules
+                : () => database[key],
         asynchronous:
           key === "plugins" ||
-          (key === "characters" && Boolean(loadCharacters)),
+          (key === "characters" && Boolean(loadCharacters)) ||
+          (key === "modules" && Boolean(loadModules)),
       };
     }
   });

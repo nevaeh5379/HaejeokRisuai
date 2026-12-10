@@ -26,7 +26,7 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
   }
 
   function moduleName(id?: string) {
-    return moduleState.list.find((module) => module.id === id)?.name ?? id ?? language.moduleRequestRules.anySource;
+    return moduleState.catalog.find((module) => module.id === id)?.name ?? id ?? language.moduleRequestRules.anySource;
   }
 
   function decisionText(decision: ModuleRuleDecision) {
@@ -39,7 +39,7 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
   }
 
   function preview(request: CapturedModuleRequest) {
-    const modules = moduleState.list.filter((module) => request.activeModuleIds.includes(module.id) && module.id !== currentModule.id);
+    const modules = moduleState.catalog.filter((module) => request.activeModuleIds.includes(module.id) && module.id !== currentModule.id);
     if (request.activeModuleIds.includes(currentModule.id)) modules.push(currentModule);
     return resolveModuleRequestRules(modules, request.messages, request.sourceModuleId);
   }
@@ -74,8 +74,8 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
       <label>{language.moduleRequestRules.source}
         <select class={fieldClass} value={rule.sourceModuleId ?? ""} onchange={(event) => updateRule(index, { sourceModuleId: event.currentTarget.value || undefined })}>
           <option value="">{language.moduleRequestRules.anySource}</option>
-          {#if rule.sourceModuleId && rule.sourceModuleId !== currentModule.id && !moduleState.list.some((module) => module.id === rule.sourceModuleId)}<option value={rule.sourceModuleId}>{language.moduleRequestRules.missingSource}: {rule.sourceModuleId}</option>{/if}
-          {#each moduleState.list.filter((module) => module.id !== currentModule.id) as module (module.id)}<option value={module.id}>{module.name}</option>{/each}
+          {#if rule.sourceModuleId && rule.sourceModuleId !== currentModule.id && !moduleState.catalog.some((module) => module.id === rule.sourceModuleId)}<option value={rule.sourceModuleId}>{language.moduleRequestRules.missingSource}: {rule.sourceModuleId}</option>{/if}
+          {#each moduleState.catalog.filter((module) => module.id !== currentModule.id) as module (module.id)}<option value={module.id}>{module.name}</option>{/each}
         </select>
       </label>
       <details>

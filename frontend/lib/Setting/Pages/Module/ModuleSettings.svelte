@@ -20,6 +20,7 @@
         reorderFolderModules,
         toggleModule,
         updateModule,
+        type ModuleCatalogEntry,
         type ModuleRootItem,
     } from 'src/ts/storage/sql/moduleStorage.svelte';
     import { safeStructuredClone } from "src/ts/polyfill";
@@ -50,7 +51,7 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
     let moduleSearch = $state('')
     let charConversionMode = $state(false)
     let openFolders = $state<Set<string>>(new Set())
-    let modules = $derived(moduleState.list)
+    let modules = $derived(moduleState.catalog)
     let enabledModules = $derived(moduleState.enabledModules)
     let moduleFolders = $derived(moduleState.folders)
     let rootItems = $derived(getModuleRootItems())
@@ -120,7 +121,7 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
         await removeModuleFolder(folder.id)
     }
 
-    async function moveModuleToFolder(module: RisuModule) {
+    async function moveModuleToFolder(module: ModuleCatalogEntry) {
         const folders = moduleFolders
         if (folders.length === 0) {
             alertNormal(language.noFolder)
@@ -651,7 +652,7 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
     {/if}
 {/if}
 
-{#snippet moduleRow(rmodule: RisuModule, isRoot: boolean, index: number, totalCount: number, showDivider: boolean)}
+{#snippet moduleRow(rmodule: ModuleCatalogEntry, isRoot: boolean, index: number, totalCount: number, showDivider: boolean)}
     {#if showDivider}
         <div class="border-t-1 border-selected/50"></div>
     {/if}
@@ -700,11 +701,13 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
                     <button class="text-textcolor2 hover:text-green-500 mr-2 cursor-pointer" use:tooltip={language.download} onclick={async (e) => {
                         e.stopPropagation()
                         const sel = parseInt(await alertSelect([`CharX (${language.recommended})`, `RisuM (Legacy)`]))
+                        const loaded = await loadModuleById(rmodule.id)
+                        if (!loaded) return
                         if(sel === 0){
-                            exportModule(rmodule)
+                            exportModule(loaded)
                         }
                         else{
-                            exportModuleLegacy(rmodule)
+                            exportModuleLegacy(loaded)
                         }
                         charConversionMode = false
                     }}>

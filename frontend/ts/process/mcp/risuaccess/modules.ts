@@ -376,7 +376,7 @@ export class ModuleHandler extends MCPToolHandler {
     if (count < 1) count = 1;
     if (offset < 0) offset = 0;
 
-    const modules = moduleState.list.filter((m) => !m.mcp);
+    const modules = moduleState.catalog.filter((m) => !m.mcp);
     const enabledModules = new Set(moduleState.enabledModules || []);
 
     const slicedModules = modules.slice(offset, offset + count);
