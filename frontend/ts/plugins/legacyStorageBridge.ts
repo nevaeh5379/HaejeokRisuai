@@ -19,7 +19,9 @@ import {
   type DomainChatSnapshot,
   type LegacyCharacter,
 } from "./legacyObjects";
+import { getLogger } from "@logtape/logtape";
 
+const logger = getLogger(["haejeok", "plugin"]);
 let cachedLegacySnapshot: Partial<Database> | null = null;
 let inFlightLegacySnapshot: Promise<Partial<Database> | null> | null = null;
 
@@ -62,6 +64,7 @@ for (const domain of [
 export async function loadLegacyDatabaseSnapshot(
   storage?: ISqlStorage,
 ): Promise<Partial<Database> | null> {
+  logger.debug("loading Legacy Database Snapshot....");
   if (cachedLegacySnapshot) return cachedLegacySnapshot;
   if (inFlightLegacySnapshot) return inFlightLegacySnapshot;
 
@@ -93,6 +96,7 @@ export async function loadLegacyDatabaseSnapshot(
 export async function loadAllCharacterSnapshots(
   storage?: ISqlStorage,
 ): Promise<LegacyCharacter[]> {
+  logger.debug("loading All Character Snapshots....");
   const db = await loadLegacyDatabaseSnapshot(storage);
   if (db && Array.isArray(db.characters)) {
     return structuredClone(db.characters as LegacyCharacter[]);
@@ -112,6 +116,7 @@ export async function loadAllCharacterSnapshots(
 export async function loadAllPluginSnapshots(
   storage?: ISqlStorage,
 ): Promise<RisuPlugin[] | null> {
+  logger.debug("loading All Plugin Snapshots....");
   const db = await loadLegacyDatabaseSnapshot(storage);
   if (db && Array.isArray(db.plugins)) {
     return structuredClone(db.plugins as RisuPlugin[]);
@@ -159,16 +164,21 @@ export async function loadChatSnapshot(
   chat: SnapshotTarget,
   storage?: ISqlStorage,
 ): Promise<DomainChatSnapshot | null> {
+  logger.debug("loading Chat Snapshot....");
   const sql = storage ?? (await getSqlStorage());
   const chatId = await resolveChatId(character, chat, sql);
-  if (!chatId) return null;
+  if (!chatId) {
+    logger.debug`not found by chat id: ${chatId}`;
+    return null;
+  }
   try {
     const [fields, messages] = await Promise.all([
       sql.chat.read(chatId, ...CHAT_READ_KEYS),
       sql.message.list(chatId, { mode: "full" }),
     ]);
     return { ...fields, message: messages };
-  } catch {
+  } catch (error) {
+    logger.error`Failed to load Chat Snapshot: ${error}`
     return null;
   }
 }
@@ -393,6 +403,8 @@ export async function createCharacterFromLegacy(
   storage?: ISqlStorage,
 ): Promise<string> {
   const sql = storage ?? (await getSqlStorage());
+  logger.debug("creating Character From Plugin: {value}", { value });
+
   const created = await sql.character.create(value.name || "New Character");
   const chaId = created.id;
 
@@ -419,10 +431,13 @@ export async function saveAllCharacterSnapshots(
   characters: readonly LegacyCharacter[],
   storage?: ISqlStorage,
 ): Promise<void> {
+  logger.debug("saving Characters From Plugin: {characters}", { characters });
   const sql = storage ?? (await getSqlStorage());
   for (const char of characters) {
     if (char.chaId) {
       await saveCharacterSnapshot(char.chaId, char, sql);
+    } else {
+      logger.warn("Character has no chaId, ignoring: {name}", { name: char.name });
     }
   }
 }

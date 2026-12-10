@@ -54,7 +54,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import { v4 } from "uuid";
 import { getLogger } from "@logtape/logtape";
 
-const logger = getLogger(["haejeok-risuai", "illustration"]);
+const logger = getLogger(["haejeok", "illustration"]);
 const appRunId = v4();
 const contexts = new Map<string, IllustrationContext>();
 const scheduling = new Set<string>();

@@ -6,18 +6,21 @@ import {
   type StorageDomain,
 } from "./storageEvents.svelte";
 import { isCapacitor, isTauri, isNodeServer } from "../../platform";
+import { getLogger } from "@logtape/logtape";
 
 let storageSingleton: ISqlStorage | null = null;
 let storageCreationPromise: Promise<ISqlStorage> | null = null;
 
+
+const logger = getLogger(["haejeok", "storage"]);
 export type SqlBranchStorage = ISqlStorage & {
   branch: ISqlStorage["branch"] &
-    Required<
-      Pick<
-        ISqlStorage["branch"],
-        "list" | "graph" | "messages" | "create" | "activate"
-      >
-    >;
+  Required<
+    Pick<
+      ISqlStorage["branch"],
+      "list" | "graph" | "messages" | "create" | "activate"
+    >
+  >;
 };
 
 const REQUIRED_BRANCH_STORAGE_METHODS = [
@@ -210,6 +213,7 @@ async function createSqlStorage(): Promise<ISqlStorage> {
 
 export async function getSqlStorage(): Promise<ISqlStorage> {
   if (storageSingleton) return storageSingleton;
+  logger.debug`storageSingleton is null`
 
   storageCreationPromise ??= createSqlStorage();
   try {

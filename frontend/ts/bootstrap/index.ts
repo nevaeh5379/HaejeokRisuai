@@ -153,12 +153,12 @@ export async function loadData() {
     try {
       startupPhase.set("core-loading");
       // LogTape: console sink only. WebView console output is forwarded to
-      // logcat, so `adb logcat | grep risuai` shows every record.
+      // logcat, so `adb logcat | grep haejeok` shows every record.
       configureSync({
         sinks: { console: getConsoleSink() },
         loggers: [
           {
-            category: ["risuai"],
+            category: ["haejeok"],
             sinks: ["console"],
             lowestLevel: import.meta.env.DEV ? "debug" : "info",
           },

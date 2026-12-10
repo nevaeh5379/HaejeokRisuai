@@ -131,7 +131,7 @@ import {
 } from "../storage/backup/localBackupPerformance";
 import { getLogger } from "@logtape/logtape";
 
-const logger = getLogger(["risuai", "backup"]);
+const logger = getLogger(["haejeok", "backup"]);
 
 const {
   exportProgress: reportLocalBackupProgress,

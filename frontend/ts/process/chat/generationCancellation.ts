@@ -1,6 +1,6 @@
 import { getLogger } from "@logtape/logtape";
 
-const logger = getLogger(["risuai", "chat", "generation"]);
+const logger = getLogger(["haejeok", "chat", "generation"]);
 
 /**
  * Holds the abort handle and a live lookup for a chat generation's lifecycle ID.

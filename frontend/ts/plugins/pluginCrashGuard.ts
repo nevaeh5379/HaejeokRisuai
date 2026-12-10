@@ -2,7 +2,7 @@ import { registerPlugin } from "@capacitor/core";
 import { getLogger } from "@logtape/logtape";
 import { isCapacitorAndroid } from "../platform";
 
-const logger = getLogger(["risuai", "plugins", "crashGuard"]);
+const logger = getLogger(["haejeok", "plugins", "crashGuard"]);
 
 interface CrashGuardNative {
   setLoadingPlugin(options: { name: string }): Promise<void>;
