@@ -39,34 +39,205 @@ function toModuleUpdate(module: RisuModule): ModuleUpdate {
   return rest;
 }
 
-const MODULE_LIST_KEYS = [
+const MODULE_SUMMARY_KEYS = [
   "name",
   "description",
-  "lorebook",
-  "regex",
-  "cjs",
-  "trigger",
-  "lowLevelAccess",
-  "hideIcon",
-  "backgroundEmbedding",
-  "assets",
   "namespace",
-  "customModuleToggle",
-  "mcp",
-  "icon",
   "folderId",
+  "hideIcon",
+  "icon",
+  "mcp",
   "subModel",
-  "subModelRequestRules",
+  "lowLevelAccess",
 ] as const;
 
+const loadedDetailIds = new Set<string>();
+const inFlightLoads = new Map<string, Promise<RisuModule | undefined>>();
+let contextActiveRefs: string[] = [];
+
+function resolveModuleIdsFromList(
+  list: RisuModule[],
+  refs: Iterable<string>,
+): string[] {
+  const refSet = new Set<string>();
+  for (const ref of refs) {
+    if (ref) refSet.add(ref);
+  }
+  if (refSet.size === 0) return [];
+  const ids: string[] = [];
+  const seen = new Set<string>();
+  for (const mod of list) {
+    if (
+      !seen.has(mod.id) &&
+      (refSet.has(mod.id) || (mod.namespace && refSet.has(mod.namespace)))
+    ) {
+      seen.add(mod.id);
+      ids.push(mod.id);
+    }
+  }
+  return ids;
+}
+
+function collectEnabledSandboxModuleIds(
+  groups: ModuleSandboxGroup[],
+): string[] {
+  const ids: string[] = [];
+  for (const group of groups) {
+    for (const member of group.members) {
+      if (member.enabled !== false && member.moduleId) {
+        ids.push(member.moduleId);
+      }
+    }
+  }
+  return ids;
+}
+
+function toSummaryModule(mod: RisuModule): RisuModule {
+  return {
+    id: mod.id,
+    name: mod.name,
+    description: mod.description,
+    namespace: mod.namespace,
+    folderId: mod.folderId,
+    hideIcon: mod.hideIcon,
+    icon: mod.icon,
+    mcp: mod.mcp,
+    subModel: mod.subModel,
+    lowLevelAccess: mod.lowLevelAccess,
+  };
+}
+
 /**
- * Loads all modules and module-organization settings directly from SQL storage.
+ * Checks whether full details for a module are currently loaded in memory.
  *
- * Uses paged `module.list(options, ...keys)` reads instead of per-module
- * `module.read(id)` calls to avoid N+1 RPC storms on startup and refresh.
- * SQL 저장소에서 전체 모듈 목록과 모듈 정리 설정을 직접 불러옵니다. 시작 및
- * 갱신 시 N+1 RPC 폭주를 막기 위해 개별 `module.read(id)` 대신 페이지 단위
- * `module.list(options, ...keys)` 호출을 사용합니다.
+ * 모듈의 전체 상세 데이터가 현재 메모리에 로드되어 있는지 확인합니다.
+ *
+ * @param id - Module identifier. 모듈 식별자입니다.
+ */
+export function isModuleDetailLoaded(id: string): boolean {
+  return loadedDetailIds.has(id);
+}
+
+/**
+ * Loads full fields for a single module on demand via {@link ISqlStorage.module.read}
+ * and caches the hydrated record in {@link moduleState.list}.
+ *
+ * {@link ISqlStorage.module.read}를 통해 단일 모듈의 전체 필드를 온디맨드로
+ * 불러오고 {@link moduleState.list}에 캐시합니다.
+ *
+ * @param id - Module ID to hydrate. 상세 정보를 불러올 모듈 ID입니다.
+ * @param storage - Optional SQL storage instance; resolves singleton if omitted.
+ *   선택적 SQL 저장소 인스턴스이며 생략 시 싱글톤을 사용합니다.
+ * @returns Hydrated module, or `undefined` if not found.
+ *   상세 로드된 모듈이며 존재하지 않으면 `undefined`를 반환합니다.
+ */
+export async function loadModuleById(
+  id: string,
+  storage?: ISqlStorage,
+): Promise<RisuModule | undefined> {
+  if (!id) return undefined;
+  if (loadedDetailIds.has(id)) {
+    return getModuleById(id);
+  }
+  const existing = inFlightLoads.get(id);
+  if (existing) return existing;
+
+  const task = (async () => {
+    const sql = storage ?? (hasSqlStorage() ? await getSqlStorage() : null);
+    if (!sql) return getModuleById(id);
+    try {
+      const fields = await sql.module.read(id);
+      const hydrated = { ...fields, id } as RisuModule;
+      const idx = moduleState.list.findIndex((m) => m.id === id);
+      if (idx >= 0) {
+        moduleState.list[idx] = hydrated;
+      }
+      loadedDetailIds.add(id);
+      return hydrated;
+    } catch {
+      return undefined;
+    } finally {
+      inFlightLoads.delete(id);
+    }
+  })();
+
+  inFlightLoads.set(id, task);
+  return task;
+}
+
+/**
+ * Ensures full module details are loaded for all given module IDs or namespaces.
+ *
+ * 주어진 모듈 ID 또는 네임스페이스 목록에 대해 전체 모듈 상세 데이터가
+ * 메모리에 로드되도록 보장합니다.
+ *
+ * @param refs - Module IDs or namespaces to hydrate.
+ *   로드할 모듈 ID 또는 네임스페이스 목록입니다.
+ * @param storage - Optional SQL storage instance.
+ *   선택적 SQL 저장소 인스턴스입니다.
+ */
+export async function ensureModulesLoaded(
+  refs: Iterable<string>,
+  storage?: ISqlStorage,
+): Promise<void> {
+  const targetIds = resolveModuleIdsFromList(moduleState.list, refs).filter(
+    (id) => !loadedDetailIds.has(id),
+  );
+  if (targetIds.length === 0) return;
+
+  const sql = storage ?? (hasSqlStorage() ? await getSqlStorage() : null);
+  if (!sql) return;
+
+  await Promise.all(targetIds.map((id) => loadModuleById(id, sql)));
+}
+
+/**
+ * Updates the active context module references (chat, character, preset) and
+ * hydrates any newly active modules while evicting inactive heavy fields.
+ *
+ * 활성 컨텍스트(채팅·캐릭터·프리셋) 모듈 참조를 갱신하여 새로 활성화된
+ * 모듈을 상세 로드하고, 비활성화된 모듈의 무거운 필드는 메모리에서 정리합니다.
+ *
+ * @param refs - Active context module IDs or namespaces.
+ *   활성 컨텍스트의 모듈 ID 또는 네임스페이스 목록입니다.
+ * @param storage - Optional SQL storage instance.
+ *   선택적 SQL 저장소 인스턴스입니다.
+ */
+export async function syncActiveContextModules(
+  refs: Iterable<string>,
+  storage?: ISqlStorage,
+): Promise<void> {
+  contextActiveRefs = Array.from(new Set(Array.from(refs).filter(Boolean)));
+  await ensureModulesLoaded(contextActiveRefs, storage);
+
+  const keepIds = new Set(
+    resolveModuleIdsFromList(moduleState.list, [
+      ...moduleState.enabledModules,
+      ...collectEnabledSandboxModuleIds(moduleState.sandboxGroups),
+      ...contextActiveRefs,
+    ]),
+  );
+
+  for (let i = 0; i < moduleState.list.length; i++) {
+    const mod = moduleState.list[i];
+    if (loadedDetailIds.has(mod.id) && !keepIds.has(mod.id)) {
+      moduleState.list[i] = toSummaryModule(mod);
+      loadedDetailIds.delete(mod.id);
+    }
+  }
+}
+
+/**
+ * Loads lightweight module summaries and organization settings from SQL storage,
+ * then hydrates full details only for currently active modules.
+ *
+ * Uses paged `module.list(options, ...MODULE_SUMMARY_KEYS)` for metadata and
+ * `module.read(id)` only for active modules (globally enabled, enabled sandbox
+ * members, and active context modules) to keep startup payload and RAM low.
+ * SQL 저장소에서 경량 모듈 요약 목록과 정리 설정을 불러온 뒤, 현재 활성화된
+ * 모듈에 대해서만 상세 필드를 로드합니다. 초기 페이로드와 메모리 점유를 줄이기
+ * 위해 메타데이터는 페이지 단위 `module.list`로, 본문은 활성 모듈(전역 활성,
+ * 활성 샌드박스 멤버, 활성 컨텍스트 모듈)에 한해 `module.read(id)`로 조회합니다.
  *
  * @param storage - Optional SQL storage instance; resolves singleton if omitted.
  *   선택적 SQL 저장소 인스턴스이며 생략 시 싱글톤을 사용합니다.
@@ -85,7 +256,7 @@ export async function refreshModulesFromStorage(
       "moduleOrder",
       "moduleSandboxGroups",
     ]),
-    sql.module.list({ offset: 0, limit: PAGE_SIZE }, ...MODULE_LIST_KEYS),
+    sql.module.list({ offset: 0, limit: PAGE_SIZE }, ...MODULE_SUMMARY_KEYS),
   ]);
 
   const loadedModules: RisuModule[] = [];
@@ -100,23 +271,66 @@ export async function refreshModulesFromStorage(
     offset += PAGE_SIZE;
     page = await sql.module.list(
       { offset, limit: PAGE_SIZE },
-      ...MODULE_LIST_KEYS,
+      ...MODULE_SUMMARY_KEYS,
     );
   }
 
-  moduleState.list = loadedModules;
-  moduleState.enabledModules = Array.isArray(settings.get("enabledModules"))
+  const enabledModules = Array.isArray(settings.get("enabledModules"))
     ? (settings.get("enabledModules") as string[])
     : [];
-  moduleState.folders = Array.isArray(settings.get("moduleFolders"))
+  const folders = Array.isArray(settings.get("moduleFolders"))
     ? (settings.get("moduleFolders") as ModuleFolder[])
     : [];
-  moduleState.order = Array.isArray(settings.get("moduleOrder"))
+  const order = Array.isArray(settings.get("moduleOrder"))
     ? (settings.get("moduleOrder") as string[])
     : [];
-  moduleState.sandboxGroups = Array.isArray(settings.get("moduleSandboxGroups"))
+  const sandboxGroups = Array.isArray(settings.get("moduleSandboxGroups"))
     ? (settings.get("moduleSandboxGroups") as ModuleSandboxGroup[])
     : [];
+
+  const activeIds = resolveModuleIdsFromList(loadedModules, [
+    ...enabledModules,
+    ...collectEnabledSandboxModuleIds(sandboxGroups),
+    ...contextActiveRefs,
+  ]);
+
+  const nextLoadedDetailIds = new Set<string>();
+  if (activeIds.length > 0) {
+    const hydratedEntries = await Promise.all(
+      activeIds.map(async (id) => {
+        try {
+          const fields = await sql.module.read(id);
+          return [id, { ...fields, id } as RisuModule] as const;
+        } catch {
+          return null;
+        }
+      }),
+    );
+    const hydratedById = new Map<string, RisuModule>();
+    for (const entry of hydratedEntries) {
+      if (entry) {
+        hydratedById.set(entry[0], entry[1]);
+        nextLoadedDetailIds.add(entry[0]);
+      }
+    }
+    for (let i = 0; i < loadedModules.length; i++) {
+      const hydrated = hydratedById.get(loadedModules[i].id);
+      if (hydrated) {
+        loadedModules[i] = hydrated;
+      }
+    }
+  }
+
+  loadedDetailIds.clear();
+  for (const id of nextLoadedDetailIds) {
+    loadedDetailIds.add(id);
+  }
+
+  moduleState.list = loadedModules;
+  moduleState.enabledModules = enabledModules;
+  moduleState.folders = folders;
+  moduleState.order = order;
+  moduleState.sandboxGroups = sandboxGroups;
   moduleState.loaded = true;
 }
 
@@ -354,8 +568,9 @@ export async function toggleModule(
  */
 export async function setEnabledModules(ids: string[]): Promise<void> {
   const next = [...ids];
-  moduleState.enabledModules = next;
   const sql = await getSqlStorage();
+  await ensureModulesLoaded(next, sql);
+  moduleState.enabledModules = next;
   await sql.setting.set("enabledModules", next);
   notifyStorageChanged("module");
 }
@@ -501,7 +716,8 @@ export async function addModuleFolder(
   const sql = await getSqlStorage();
   await sql.setting.set("moduleFolders", nextFolders);
   await sql.setting.set("moduleOrder", nextOrder);
-  await refreshModulesFromStorage(sql);
+  moduleState.folders = nextFolders;
+  moduleState.order = nextOrder;
   return folder;
 }
 
@@ -517,7 +733,7 @@ export async function renameModuleFolder(
   );
   const sql = await getSqlStorage();
   await sql.setting.set("moduleFolders", nextFolders);
-  await refreshModulesFromStorage(sql);
+  moduleState.folders = nextFolders;
 }
 
 /**
@@ -552,7 +768,7 @@ export async function addModuleSandboxGroup(
   const nextGroups = [...moduleState.sandboxGroups, group];
   const sql = await getSqlStorage();
   await sql.setting.set("moduleSandboxGroups", nextGroups);
-  await refreshModulesFromStorage(sql);
+  moduleState.sandboxGroups = nextGroups;
   return group;
 }
 
@@ -568,7 +784,8 @@ export async function updateModuleSandboxGroup(
   );
   const sql = await getSqlStorage();
   await sql.setting.set("moduleSandboxGroups", nextGroups);
-  await refreshModulesFromStorage(sql);
+  moduleState.sandboxGroups = nextGroups;
+  await ensureModulesLoaded(collectEnabledSandboxModuleIds(nextGroups), sql);
 }
 
 /**
@@ -578,7 +795,7 @@ export async function removeModuleSandboxGroup(id: string): Promise<void> {
   const nextGroups = moduleState.sandboxGroups.filter((g) => g.id !== id);
   const sql = await getSqlStorage();
   await sql.setting.set("moduleSandboxGroups", nextGroups);
-  await refreshModulesFromStorage(sql);
+  moduleState.sandboxGroups = nextGroups;
 }
 
 /**
@@ -601,7 +818,8 @@ export async function addModuleToSandbox(
   );
   const sql = await getSqlStorage();
   await sql.setting.set("moduleSandboxGroups", nextGroups);
-  await refreshModulesFromStorage(sql);
+  moduleState.sandboxGroups = nextGroups;
+  await ensureModulesLoaded([moduleId], sql);
 }
 
 /**
@@ -625,7 +843,7 @@ export async function removeModuleFromSandbox(
   );
   const sql = await getSqlStorage();
   await sql.setting.set("moduleSandboxGroups", nextGroups);
-  await refreshModulesFromStorage(sql);
+  moduleState.sandboxGroups = nextGroups;
 }
 
 onStorageChanged("module", () => {

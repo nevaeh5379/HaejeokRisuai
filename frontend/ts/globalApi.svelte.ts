@@ -1479,7 +1479,29 @@ export async function getUncleanables(
     }
   }
 
-  return getUncleanablesSync(db, uptype, { chars });
+  let modules: Array<{ assets?: [string, string, string][]; icon?: string }> | undefined =
+    db.modules;
+  if (!modules) {
+    const { hasSqlStorage, getSqlStorage } =
+      await import("./storage/sql/sqlStorageFactory");
+    if (hasSqlStorage()) {
+      const sql = await getSqlStorage();
+      const loaded: Array<{ assets?: [string, string, string][]; icon?: string }> = [];
+      const PAGE_SIZE = 100;
+      for (let offset = 0; ; offset += PAGE_SIZE) {
+        const page = await sql.module.list(
+          { offset, limit: PAGE_SIZE },
+          "assets",
+          "icon",
+        );
+        for (const item of page) loaded.push(item);
+        if (page.length < PAGE_SIZE) break;
+      }
+      modules = loaded;
+    }
+  }
+
+  return getUncleanablesSync(db, uptype, { chars, modules });
 }
 
 /**
@@ -1494,6 +1516,7 @@ export function getUncleanablesSync(
   uptype: "basename" | "pure" = "basename",
   options?: {
     chars: (character | groupChat)[];
+    modules?: Array<{ assets?: [string, string, string][]; icon?: string }>;
   },
 ) {
   const uncleanable = new Set<string>();
@@ -1541,7 +1564,7 @@ export function getUncleanablesSync(
     }
   }
 
-  for (const module of db.modules ?? moduleState.list) {
+  for (const module of options?.modules ?? db.modules ?? moduleState.list) {
     const assets = module.assets;
     if (assets) for (const asset of assets) addUncleanable(asset[1]);
 

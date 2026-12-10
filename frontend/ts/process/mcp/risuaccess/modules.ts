@@ -2,6 +2,7 @@ import { language } from "src/lang";
 import { alertConfirm } from "src/ts/alert";
 
 import {
+  loadModuleById,
   moduleState,
   setEnabledModules,
 } from "src/ts/storage/sql/moduleStorage.svelte";
@@ -399,7 +400,7 @@ export class ModuleHandler extends MCPToolHandler {
     id: string,
     fields?: string[],
   ): Promise<RPCToolCallContent[]> {
-    const module = moduleState.list.find((m) => m.id === id);
+    const module = await loadModuleById(id);
 
     if (!module || module.mcp) return moduleNotFound(id);
 
@@ -438,7 +439,7 @@ export class ModuleHandler extends MCPToolHandler {
   }
 
   async setModuleInfo(id: string, data: any): Promise<RPCToolCallContent[]> {
-    const module = moduleState.list.find((m) => m.id === id);
+    const module = await loadModuleById(id);
     if (!module || module.mcp) {
       return [
         {
@@ -500,7 +501,7 @@ export class ModuleHandler extends MCPToolHandler {
     count: number = 100,
     offset: number = 0,
   ): Promise<RPCToolCallContent[]> {
-    const module = moduleState.list.find((m) => m.id === id);
+    const module = await loadModuleById(id);
     if (!module || module.mcp) return moduleNotFound(id);
 
     if (count > 100) count = 100;
@@ -528,7 +529,7 @@ export class ModuleHandler extends MCPToolHandler {
     id: string,
     names: string[],
   ): Promise<RPCToolCallContent[]> {
-    const module = moduleState.list.find((m) => m.id === id);
+    const module = await loadModuleById(id);
     if (!module || module.mcp) return moduleNotFound(id);
 
     const entries = (module.lorebook || []).filter((l) => {
@@ -569,7 +570,7 @@ export class ModuleHandler extends MCPToolHandler {
     newName?: string,
     alwaysActive?: boolean,
   ): Promise<RPCToolCallContent[]> {
-    const module = moduleState.list.find((m) => m.id === id);
+    const module = await loadModuleById(id);
     if (!module || module.mcp) return moduleNotFound(id);
 
     if (
@@ -639,7 +640,7 @@ export class ModuleHandler extends MCPToolHandler {
     id: string,
     name: string,
   ): Promise<RPCToolCallContent[]> {
-    const module = moduleState.list.find((m) => m.id === id);
+    const module = await loadModuleById(id);
     if (!module || module.mcp) return moduleNotFound(id);
 
     if (
@@ -684,7 +685,7 @@ export class ModuleHandler extends MCPToolHandler {
   }
 
   async getModuleRegexScripts(id: string): Promise<RPCToolCallContent[]> {
-    const module = moduleState.list.find((m) => m.id === id);
+    const module = await loadModuleById(id);
 
     if (!module || module.mcp) return moduleNotFound(id);
 
@@ -719,7 +720,7 @@ export class ModuleHandler extends MCPToolHandler {
     flag?: string,
     ableFlag?: boolean,
   ): Promise<RPCToolCallContent[]> {
-    const module = moduleState.list.find((m) => m.id === id);
+    const module = await loadModuleById(id);
     if (!module || module.mcp) return moduleNotFound(id);
 
     if (
@@ -783,7 +784,7 @@ export class ModuleHandler extends MCPToolHandler {
     id: string,
     name: string,
   ): Promise<RPCToolCallContent[]> {
-    const module = moduleState.list.find((m) => m.id === id);
+    const module = await loadModuleById(id);
     if (!module || module.mcp) return moduleNotFound(id);
 
     if (
@@ -828,7 +829,7 @@ export class ModuleHandler extends MCPToolHandler {
   }
 
   async getModuleLuaScript(id: string): Promise<RPCToolCallContent[]> {
-    const module = moduleState.list.find((m) => m.id === id);
+    const module = await loadModuleById(id);
     if (!module || module.mcp) return moduleNotFound(id);
 
     const firstTrigger = module.trigger?.[0];
@@ -856,7 +857,7 @@ export class ModuleHandler extends MCPToolHandler {
     id: string,
     code: string,
   ): Promise<RPCToolCallContent[]> {
-    const module = moduleState.list.find((m) => m.id === id);
+    const module = await loadModuleById(id);
     if (!module || module.mcp) return moduleNotFound(id);
 
     if (

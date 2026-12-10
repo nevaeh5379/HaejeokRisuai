@@ -3,7 +3,6 @@ import { NodeStorage } from "src/ts/storage/files/nodeStorage";
 import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { characterListState } from "src/ts/storage/sql/activeCharacter.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-import { moduleState } from "src/ts/storage/sql/moduleStorage.svelte";
 import { language } from "src/lang";
 import type {
   AssetUsageInfo,
@@ -356,13 +355,32 @@ export async function runStorageAnalysis(
   }
 
   const modules: ModuleStorageInfo[] = [];
-  const moduleEntries = (moduleState.list || []).map(
-    (module: any, index: number) => ({
-      module,
-      storageId: module.id || `module:${index}`,
-      displayName: module.name,
-    }),
-  );
+  const storedModuleAssets: Array<{
+    id: string;
+    name: string;
+    assets?: [string, string, string][];
+    icon?: string;
+  }> = [];
+  const MODULE_PAGE_SIZE = 100;
+  for (let offset = 0; ; offset += MODULE_PAGE_SIZE) {
+    const page = await storage.module.list(
+      { offset, limit: MODULE_PAGE_SIZE },
+      "name",
+      "assets",
+      "icon",
+    );
+    for (const item of page) storedModuleAssets.push(item);
+    if (page.length < MODULE_PAGE_SIZE) break;
+  }
+  const moduleEntries: Array<{
+    module: any;
+    storageId: string;
+    displayName: string;
+  }> = storedModuleAssets.map((module, index) => ({
+    module,
+    storageId: module.id || `module:${index}`,
+    displayName: module.name,
+  }));
   const personaList = await storage.persona.list(
     { offset: 0, limit: 1000 },
     "name",

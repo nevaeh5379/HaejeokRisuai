@@ -54,6 +54,7 @@ import { exportCharacterCard, importCharacterProcess } from "../characterCards";
 import {
   getModuleById as getStoredModuleById,
   installModule,
+  loadModuleById,
   moduleState,
 } from "../storage/sql/moduleStorage.svelte";
 import { getCachedPersonaById } from "../storage/sql/activePersona.svelte";
@@ -74,6 +75,9 @@ export async function exportModule(
   } = {},
 ) {
   const alertEnd = arg.alertEnd ?? true;
+  if (module.id && getStoredModuleById(module.id)) {
+    module = (await loadModuleById(module.id)) ?? module;
+  }
 
   const char = convertModuleToCharacter(module);
   if (!char.image) {
@@ -100,6 +104,9 @@ export async function exportModuleLegacy(
 ) {
   const alertEnd = arg.alertEnd ?? true;
   const saveData = arg.saveData ?? true;
+  if (module.id && getStoredModuleById(module.id)) {
+    module = (await loadModuleById(module.id)) ?? module;
+  }
   const apb = new AppendableBuffer();
   const writeLength = (len: number) => {
     const lenbuf = Buffer.alloc(4);
@@ -672,7 +679,9 @@ export async function applyModule() {
   const sel = await alertModuleSelect();
   if (!sel) return;
 
-  const module = safeStructuredClone(getModuleById(sel));
+  const resolved =
+    (await loadModuleById(sel)) ?? getModuleById(sel);
+  const module = safeStructuredClone(resolved);
   if (!module) return;
 
   const currentChar = activeCharacterState.character;

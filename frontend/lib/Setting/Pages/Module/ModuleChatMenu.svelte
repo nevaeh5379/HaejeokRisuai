@@ -8,7 +8,7 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
     import { ReloadGUIPointer, selectedCharID, SettingsMenuIndex, settingsOpen, MobileGUI, MobileSideBar, openMobileSettingsPage } from "src/ts/stores.svelte";
     import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
     import { activeCharacterState, updateActiveCharacter, updateActiveChat } from "src/ts/storage/sql/activeCharacter.svelte";
-    import { getModuleRootItems, moduleState, type ModuleRootItem } from "src/ts/storage/sql/moduleStorage.svelte";
+    import { ensureModulesLoaded, getModuleRootItems, moduleState, type ModuleRootItem } from "src/ts/storage/sql/moduleStorage.svelte";
     import { getModelInfo } from "src/ts/model/modellist";
 
     interface Props {
@@ -186,22 +186,30 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
                     e.stopPropagation()
                     if (!currentChat) return
                     const modules = currentChat.modules ?? []
+                    const enabling = !modules.includes(rmodule.id)
+                    if (enabling) {
+                        await ensureModulesLoaded([rmodule.id])
+                    }
                     void updateActiveChat({
-                        modules: modules.includes(rmodule.id)
-                            ? modules.filter((id) => id !== rmodule.id)
-                            : [...modules, rmodule.id],
+                        modules: enabling
+                            ? [...modules, rmodule.id]
+                            : modules.filter((id) => id !== rmodule.id),
                     })
                     $ReloadGUIPointer += 1
                 }}
-                oncontextmenu={(e) => {
+                oncontextmenu={async (e) => {
                     e.preventDefault()
                     e.stopPropagation()
                     if (!currentCharacter) return
                     const modules = currentCharacter.modules ?? []
+                    const enabling = !modules.includes(rmodule.id)
+                    if (enabling) {
+                        await ensureModulesLoaded([rmodule.id])
+                    }
                     void updateActiveCharacter({
-                        modules: modules.includes(rmodule.id)
-                            ? modules.filter((id) => id !== rmodule.id)
-                            : [...modules, rmodule.id],
+                        modules: enabling
+                            ? [...modules, rmodule.id]
+                            : modules.filter((id) => id !== rmodule.id),
                     })
                     $ReloadGUIPointer += 1
                 }}>

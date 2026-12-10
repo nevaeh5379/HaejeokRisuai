@@ -437,6 +437,32 @@ export async function ensureActiveGenerationSlices(
     ensureCharacterSlice("profile", storage),
     ensureChatSlice("memory", storage),
     ensureChatSlice("lore", storage),
+    (async () => {
+      const [{ ensureModulesLoaded, moduleState }, { activePreset }] =
+        await Promise.all([
+          import("../moduleStorage.svelte"),
+          import("../presetStorage.svelte"),
+        ]);
+      const presetRefs = activePreset.moduleIntergration
+        ? activePreset.moduleIntergration
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean)
+        : [];
+      const sandboxRefs = moduleState.sandboxGroups.flatMap((g) =>
+        g.members.filter((m) => m.enabled !== false).map((m) => m.moduleId),
+      );
+      await ensureModulesLoaded(
+        [
+          ...moduleState.enabledModules,
+          ...(activeCharacterState.activeChat?.modules ?? []),
+          ...(activeCharacterState.character?.modules ?? []),
+          ...presetRefs,
+          ...sandboxRefs,
+        ],
+        storage,
+      );
+    })(),
   ]);
 }
 

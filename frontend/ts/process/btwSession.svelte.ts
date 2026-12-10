@@ -24,7 +24,10 @@ import {
   loadPresetById,
   presetMeta,
 } from "../storage/sql/presetStorage.svelte";
-import { moduleState } from "../storage/sql/moduleStorage.svelte";
+import {
+  ensureModulesLoaded,
+  moduleState,
+} from "../storage/sql/moduleStorage.svelte";
 import { preLoadChat } from "./coldstorage.svelte";
 import { getModules, getModuleToggles } from "./modules";
 import { getGlobalChatVar } from "../parser/chatVar.svelte";
@@ -274,7 +277,10 @@ export async function getBtwToggleDefinitions(
     | groupChat
     | null;
   if (!room) return [];
-  const preset = await loadPromptPreset(session.config.promptPresetId);
+  const [preset] = await Promise.all([
+    loadPromptPreset(session.config.promptPresetId),
+    ensureModulesLoaded(session.config.moduleIds),
+  ]);
   return parseToggleSyntax(
     `${preset?.customPromptTemplateToggle ?? ""}\n${getModuleToggles(
       room,

@@ -7,10 +7,10 @@
     import { createCharacterFromLegacy } from "src/ts/plugins/legacyStorageBridge";
     import {
         addModuleFolder,
-        getModuleById,
         getModuleRootItems,
         getModulesInFolder,
         installModule,
+        loadModuleById,
         moduleState,
         moveModule,
         moveModuleRootItem,
@@ -22,6 +22,7 @@
         updateModule,
         type ModuleRootItem,
     } from 'src/ts/storage/sql/moduleStorage.svelte';
+    import { safeStructuredClone } from "src/ts/polyfill";
     import Button from "src/lib/UI/GUI/Button.svelte";
     import ModuleMenu from "src/lib/Setting/Pages/Module/ModuleMenu.svelte";
     import ModuleSandboxGroups from "src/lib/Setting/Pages/Module/ModuleSandboxGroups.svelte";
@@ -672,7 +673,7 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
             {#if charConversionMode}
                 <button class="cursor-pointer text-violet-500 mr-2" onclick={async (e) => {
                     e.stopPropagation()
-                    const module = getModuleById(rmodule.id)
+                    const module = await loadModuleById(rmodule.id)
                     if (!module) return
                     const char = convertModuleToCharacter(module)
                     await createCharacterFromLegacy(char)
@@ -711,7 +712,9 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
                     </button>
                     <button data-testid="edit-module" aria-label={`${language.edit}: ${rmodule.name}`} class="text-textcolor2 hover:text-green-500 mr-2 cursor-pointer" use:tooltip={language.edit} onclick={async (e) => {
                         e.stopPropagation()
-                        tempModule = rmodule
+                        const loaded = await loadModuleById(rmodule.id)
+                        if (!loaded) return
+                        tempModule = safeStructuredClone(loaded)
                         mode = 2
                     }}>
                         <SquarePen size={18}/>

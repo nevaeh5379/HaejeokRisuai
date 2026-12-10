@@ -8,7 +8,10 @@ import {
 import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
 import { writable } from "svelte/store";
 import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import { moduleState } from "./storage/sql/moduleStorage.svelte";
+import {
+  moduleState,
+  syncActiveContextModules,
+} from "./storage/sql/moduleStorage.svelte";
 
 type AlertData = {
   type:
@@ -334,13 +337,26 @@ $effect.root(() => {
   });
   $effect(() => {
     const enabledModuleCount = moduleState.enabledModules?.length ?? 0;
-    const chatModuleCount = activeCharacterState.activeChat?.modules?.length ?? 0;
+    const chatModules = activeCharacterState.activeChat?.modules ?? [];
+    const charModules = activeCharacterState.character?.modules ?? [];
+    const presetIntegration = activePreset.moduleIntergration ?? "";
+    const presetRefs = presetIntegration
+      ? presetIntegration
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean)
+      : [];
+    const contextRefs = [...chatModules, ...charModules, ...presetRefs];
     void activeCharacterState.character?.hideChatIcon;
     void activeCharacterState.character?.backgroundHTML;
-    void activePreset.moduleIntergration;
-    if (enabledModuleCount > 0 || chatModuleCount > 0) {
-      void import("./process/modules").then(({ moduleUpdate }) =>
-        moduleUpdate(),
+    void moduleState.loaded;
+    if (
+      enabledModuleCount > 0 ||
+      contextRefs.length > 0 ||
+      moduleState.loaded
+    ) {
+      void syncActiveContextModules(contextRefs).then(() =>
+        import("./process/modules").then(({ moduleUpdate }) => moduleUpdate()),
       );
     }
   });

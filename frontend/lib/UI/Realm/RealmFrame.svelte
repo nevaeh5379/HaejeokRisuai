@@ -4,7 +4,7 @@
     import { downloadPreset } from "../../../ts/storage/presets/presetService";
     
 import { activeCharacterState, updateActiveCharacter } from "src/ts/storage/sql/activeCharacter.svelte";
-    import { moduleState } from 'src/ts/storage/sql/moduleStorage.svelte';
+    import { loadModuleById, moduleState } from 'src/ts/storage/sql/moduleStorage.svelte';
     import { ShowRealmFrameStore } from "src/ts/stores.svelte";
     import { sleep } from "src/ts/util";
     import { onDestroy, onMount } from "svelte";
@@ -77,7 +77,9 @@ import { activeCharacterState, updateActiveCharacter } from "src/ts/storage/sql/
             }
         }
         else if($ShowRealmFrameStore.startsWith('module')){
-            const predata = (moduleState.list)[Number($ShowRealmFrameStore.split(':')[1])]
+            const summary = (moduleState.list)[Number($ShowRealmFrameStore.split(':')[1])]
+            const predata = summary ? ((await loadModuleById(summary.id)) ?? summary) : undefined
+            if (!predata) return
             const encodedPredata = new TextEncoder().encode(JSON.stringify({
                 ...predata,
                 type: 'risuModule'

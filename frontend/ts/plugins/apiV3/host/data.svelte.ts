@@ -22,6 +22,7 @@ import {
 } from "../../legacyStorageBridge";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import {
+  ensureModulesLoaded,
   moduleState,
   setEnabledModules,
   upsertModules,
@@ -355,6 +356,11 @@ export async function setPluginDatabase(
       case "modules": {
         const modules = value.modules;
         requireArray(modules, key);
+        await ensureModulesLoaded(
+          modules
+            .map((module) => module?.id)
+            .filter((id): id is string => typeof id === "string" && id.length > 0),
+        );
         await upsertModules(
           modules.map((module) =>
             fromLegacyModule(
