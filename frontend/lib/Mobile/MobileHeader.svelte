@@ -47,7 +47,7 @@ import { deleteChatMessages } from "src/ts/storage/sql/messagePersistence";
     import { getCharImage } from "src/ts/character/image";
     import { changeChatTo } from "src/ts/globalApi.svelte";
     import { alertConfirm, alertNormal, alertInput } from "src/ts/alert";
-    import { downloadRisuHub } from "src/ts/characterCards";
+    import { downloadRisuHub } from "src/ts/character/cards/hub";
     import ModuleChatMenu from '../Setting/Pages/Module/ModuleChatMenu.svelte';
 
     let chatQuickMenuOpen = $state(false);

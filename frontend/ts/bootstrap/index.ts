@@ -64,7 +64,7 @@ import { getCurrentStorageProfilePlatform } from "../storage/runtime/storageProf
 import { NodeStorage } from "../storage/files/nodeStorage";
 import { androidDiagnosticCheckpoint } from "../android/androidCrashDiagnostics";
 import { listen } from "@tauri-apps/api/event";
-import { enqueueFiles } from "../characterCards";
+import { enqueueFiles } from "../character/cards/import";
 
 async function resolveBootstrapStorageProfile(): Promise<StorageProfile | null> {
   await androidDiagnosticCheckpoint("startup:storage-profile");
@@ -276,7 +276,7 @@ export async function loadData() {
       if (appSettings.didFirstSetup) {
         const urlParams = new URLSearchParams(location.search);
         if (urlParams.has("realm") || urlParams.has("charahub")) {
-          const { characterURLImport } = await import("../characterCards");
+          const { characterURLImport } = await import("../character/cards/import");
           void characterURLImport();
         }
       }

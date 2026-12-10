@@ -1,5 +1,6 @@
 <script lang="ts">
-    import { downloadRisuHub, getRisuHub } from "./ts/characterCards";
+    import { downloadRisuHub } from "./ts/character/cards/hub";
+    import { getRisuHub } from "./ts/hubCatalog";
     import LiteCardIcon from "./lib/LiteUI/LiteCardIcon.svelte";
   import { selectedCharID } from "./ts/stores.svelte";
   import DefaultChatScreen from "./lib/ChatScreens/DefaultChatScreen.svelte";

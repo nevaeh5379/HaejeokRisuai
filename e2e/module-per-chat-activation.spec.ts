@@ -33,7 +33,7 @@ const MODULE_STORAGE_FALLBACK =
 const ACTIVE_CHARACTER_FALLBACK =
   "/frontend/ts/storage/sql/activeCharacter.svelte.ts";
 const MODULES_PROCESS_FALLBACK = "/frontend/ts/process/modules.ts";
-const CHARACTER_DEFAULTS_FALLBACK = "/frontend/ts/characterDefaults.ts";
+const CHARACTER_DEFAULTS_FALLBACK = "/frontend/ts/character/defaults.ts";
 const LEGACY_BRIDGE_FALLBACK = "/frontend/ts/plugins/legacyStorageBridge.ts";
 
 const ALPHA_TRIGGER = "e2e-perchat-alpha-trigger";
@@ -487,7 +487,7 @@ test.describe("per-chat module activation", () => {
         ),
         characterDefaultsUrl: await resolveAppUrl(
           page,
-          "characterDefaults.ts",
+          "character/defaults.ts",
           CHARACTER_DEFAULTS_FALLBACK,
         ),
         legacyBridgeUrl: await resolveAppUrl(

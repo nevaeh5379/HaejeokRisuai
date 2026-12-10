@@ -278,7 +278,7 @@
         await installModule(module)
         alertNormal(language.successImport)
     } else {
-        const { importCharacterProcess } = await import('./ts/characterCards')
+        const { importCharacterProcess } = await import('./ts/character/cards/import')
         await importCharacterProcess({
             name: file.name,
             data: file

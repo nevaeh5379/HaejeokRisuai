@@ -1,5 +1,5 @@
 import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte";
-import { exportCharacterCard } from "./characterCards";
+import { exportCharacterCard } from "./character/cards/export";
 import { VirtualWriter } from "./globalApi.svelte";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 

@@ -50,7 +50,8 @@ import {
   convertCharacterToModule,
   convertModuleToCharacter,
 } from "../character/convert";
-import { exportCharacterCard, importCharacterProcess } from "../characterCards";
+import { exportCharacterCard } from "../character/cards/export";
+import { importCharacterProcess } from "../character/cards/import";
 import {
   getModuleById as getStoredModuleById,
   installModule,

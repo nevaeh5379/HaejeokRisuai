@@ -41,7 +41,7 @@ import { toLegacyChat } from "src/ts/plugins/legacyObjects";
 import { materializeChatNote } from "./authorNote";
 import { defaultSdDataFunc } from "./storage/presets/presetDefaults";
 import { getCharImage } from "./character/image";
-import { importCharacter } from "./characterCards";
+import { importCharacter } from "./character/cards/import";
 import { chatTabsStore } from "./chatTabs.svelte";
 import { moduleUpdate } from "./process/modules";
 import { changeChatTo } from "./globalApi.svelte";

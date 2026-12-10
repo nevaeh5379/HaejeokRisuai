@@ -7,7 +7,8 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import BarIcon from "../SideBars/BarIcon.svelte";
     import { createNewCharacter, createNewGroup, changeChar, removeChar, duplicateCharacter } from "src/ts/characters";
     import { getCharImage } from "src/ts/character/image";
-    import { exportChar, importCharacter } from "src/ts/characterCards";
+    import { exportChar } from "src/ts/character/cards/export";
+    import { importCharacter } from "src/ts/character/cards/import";
     import { MobileSearch, selectedCharID, MobileGUIStack } from "src/ts/stores.svelte";
     import {
         MessageSquareIcon,

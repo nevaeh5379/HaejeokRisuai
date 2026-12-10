@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { downloadRisuHub } from 'src/ts/characterCards';
+    import { downloadRisuHub } from 'src/ts/character/cards/hub';
     import { getRisuHub, hubAdditionalHTML, type hubType } from 'src/ts/hubCatalog';
     import { ArrowLeft, ArrowRight, MenuIcon, SearchIcon, XIcon } from "@lucide/svelte";
     import { alertInput } from "src/ts/alert";

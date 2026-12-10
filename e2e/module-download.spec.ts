@@ -135,8 +135,8 @@ test("downloads a module as a real CharX archive instead of the HTML app shell",
   expect(card.data.name).toBe("E2E Download Module");
 
   const roundTrip = await page.evaluate(async (encoded) => {
-    const characterCardsUrl = "/src/ts/characterCards.ts";
-    const interchangeabilityUrl = "/src/ts/interchangeability.ts";
+    const characterCardsUrl = "/src/ts/character/cards/import.ts";
+    const interchangeabilityUrl = "/src/ts/character/convert.ts";
     const { importCharacterProcess } = await import(
       /* @vite-ignore */ characterCardsUrl
     );
