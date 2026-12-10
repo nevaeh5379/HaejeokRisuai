@@ -727,10 +727,6 @@ export async function selectCharacterById(
     return;
   }
 
-  if (activeCharacterState.id !== chaId) {
-    activeCharacterState.activeChatId = null;
-    activeCharacterState.activeChatIndex = 0;
-  }
   await refreshActiveCharacter(chaId, undefined, options);
 }
 

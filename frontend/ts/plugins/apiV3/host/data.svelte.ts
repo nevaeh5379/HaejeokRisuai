@@ -12,6 +12,8 @@ import {
   characterListState,
 } from "src/ts/storage/sql/activeCharacter.svelte";
 import {
+  loadAllCharacterSnapshots,
+  loadAllPluginSnapshots,
   loadCharacterSnapshot,
   loadChatSnapshot,
   saveAllCharacterSnapshots,
@@ -106,33 +108,30 @@ export async function savePluginChat(
   );
 }
 export async function loadPluginCharacters(): Promise<LegacyCharacter[]> {
-  const ids = characterListState.items.map((character) => character.chaId);
-  const result: LegacyCharacter[] = [];
-  for (const id of ids) {
-    const value = await loadPluginCharacter(id);
-    if (value) result.push(value);
-  }
-  return result;
+  return await loadAllCharacterSnapshots();
 }
 export async function savePluginCharacters(
   values: LegacyCharacter[],
 ): Promise<void> {
-  const result: CharacterSnapshot[] = [];
-  for (const value of values) {
-    const current = await loadCharacterSnapshot(value.chaId);
-    result.push(fromLegacyCharacter(value, current ?? undefined));
-  }
+  const existing = await loadAllCharacterSnapshots();
+  const byId = new Map(existing.map((c) => [c.chaId, c]));
+  const result: CharacterSnapshot[] = values.map((value) =>
+    fromLegacyCharacter(value, byId.get(value.chaId)),
+  );
   await saveAllCharacterSnapshots(result);
 }
 export async function loadPluginRecords(): Promise<RisuPlugin[]> {
+  const fromSnapshot = await loadAllPluginSnapshots();
+  if (fromSnapshot) return fromSnapshot;
+
   const storage = await getSqlStorage();
   const plugins = await storage.plugin.loadAll();
-  const result: RisuPlugin[] = [];
-  for (const plugin of plugins) {
-    const loaded = await storage.plugin.script.load(plugin.id);
-    result.push(toLegacyPlugin(plugin, loaded?.script ?? ""));
-  }
-  return result;
+  return await Promise.all(
+    plugins.map(async (plugin) => {
+      const loaded = await storage.plugin.script.load(plugin.id);
+      return toLegacyPlugin(plugin, loaded?.script ?? "");
+    }),
+  );
 }
 export async function replacePluginRecords(
   values: RisuPlugin[],

@@ -9,6 +9,9 @@ import {
   refreshCharacterList,
 } from "src/ts/storage/sql/activeCharacter.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+import { onStorageChanged } from "src/ts/storage/sql/storageEvents.svelte";
+import type { Database } from "@risuai/protocol/domain/database.ts";
+import type { RisuPlugin } from "@risuai/protocol/domain/plugin.ts";
 import {
   fromLegacyChat,
   toLegacyCharacter,
@@ -16,6 +19,105 @@ import {
   type DomainChatSnapshot,
   type LegacyCharacter,
 } from "./legacyObjects";
+
+let cachedLegacySnapshot: Partial<Database> | null = null;
+let inFlightLegacySnapshot: Promise<Partial<Database> | null> | null = null;
+
+/**
+ * Clears the cached legacy aggregate snapshot used by Plugin V3 APIs.
+ * 플러그인 V3 API가 사용하는 레거시 통합 스냅샷 캐시를 비웁니다.
+ */
+export function invalidateLegacySnapshotCache(): void {
+  cachedLegacySnapshot = null;
+  inFlightLegacySnapshot = null;
+}
+
+for (const domain of [
+  "character",
+  "chat",
+  "message",
+  "plugin",
+  "setting",
+  "module",
+  "preset",
+  "persona",
+] as const) {
+  onStorageChanged(domain, invalidateLegacySnapshotCache);
+}
+
+/**
+ * Loads the full legacy database snapshot in a single `exportSnapshot()` RPC
+ * with in-flight deduplication and automatic invalidation on storage writes.
+ *
+ * Plugin V3 legacy objects are exempt from the 4GB RAM lazy-loading limit, so
+ * fetching the aggregate snapshot in one RPC avoids thousands of N+1 calls.
+ * 단일 `exportSnapshot()` RPC로 전체 레거시 데이터베이스 스냅샷을 불러오며,
+ * 동시 호출 병합과 저장소 변경 시 자동 무효화를 수행합니다. 플러그인 V3 레거시
+ * 객체는 4GB RAM 지연 로딩 예외 대상이므로 한 번의 RPC로 수천 건의 N+1 호출을
+ * 제거합니다.
+ *
+ * @param storage - Optional SQL storage instance. 선택적 SQL 저장소 인스턴스입니다.
+ * @returns Cached legacy database snapshot, or null if uninitialized. 캐시된 레거시 데이터베이스 스냅샷 또는 미초기화 시 null입니다.
+ */
+export async function loadLegacyDatabaseSnapshot(
+  storage?: ISqlStorage,
+): Promise<Partial<Database> | null> {
+  if (cachedLegacySnapshot) return cachedLegacySnapshot;
+  if (inFlightLegacySnapshot) return inFlightLegacySnapshot;
+
+  const task = (async () => {
+    const sql = storage ?? (await getSqlStorage());
+    const result = await sql.exportSnapshot();
+    const db = result?.database ?? null;
+    if (db) {
+      cachedLegacySnapshot = db;
+    }
+    return db;
+  })().finally(() => {
+    inFlightLegacySnapshot = null;
+  });
+
+  inFlightLegacySnapshot = task;
+  return task;
+}
+
+/**
+ * Loads every character (with full chats and messages) in legacy format using a
+ * single `exportSnapshot()` RPC instead of N+1 per-character/per-chat calls.
+ * 캐릭터·채팅별 N+1 호출 대신 단일 `exportSnapshot()` RPC로 모든 캐릭터(채팅·
+ * 메시지 포함)를 레거시 형식으로 불러옵니다.
+ *
+ * @param storage - Optional SQL storage instance. 선택적 SQL 저장소 인스턴스입니다.
+ * @returns Cloned legacy character array. 복제된 레거시 캐릭터 배열입니다.
+ */
+export async function loadAllCharacterSnapshots(
+  storage?: ISqlStorage,
+): Promise<LegacyCharacter[]> {
+  const db = await loadLegacyDatabaseSnapshot(storage);
+  if (db && Array.isArray(db.characters)) {
+    return structuredClone(db.characters as LegacyCharacter[]);
+  }
+  return [];
+}
+
+/**
+ * Loads every plugin record (with scripts) in legacy format using the shared
+ * single-RPC `exportSnapshot()` cache.
+ * 공유 단일 RPC `exportSnapshot()` 캐시를 사용해 모든 플러그인(스크립트 포함)을
+ * 레거시 형식으로 불러옵니다.
+ *
+ * @param storage - Optional SQL storage instance. 선택적 SQL 저장소 인스턴스입니다.
+ * @returns Cloned legacy plugin array, or null when snapshot is unavailable. 복제된 레거시 플러그인 배열이거나, 스냅샷이 없으면 null입니다.
+ */
+export async function loadAllPluginSnapshots(
+  storage?: ISqlStorage,
+): Promise<RisuPlugin[] | null> {
+  const db = await loadLegacyDatabaseSnapshot(storage);
+  if (db && Array.isArray(db.plugins)) {
+    return structuredClone(db.plugins as RisuPlugin[]);
+  }
+  return null;
+}
 
 export type SnapshotTarget = number | string;
 
@@ -82,24 +184,32 @@ export async function loadCharacterSnapshot(
   target: SnapshotTarget,
   storage?: ISqlStorage,
 ): Promise<LegacyCharacter | null> {
+  if (cachedLegacySnapshot && Array.isArray(cachedLegacySnapshot.characters)) {
+    const chars = cachedLegacySnapshot.characters as LegacyCharacter[];
+    const hit =
+      typeof target === "number"
+        ? chars[target]
+        : chars.find((c) => c?.chaId === target);
+    if (hit) return structuredClone(hit);
+  }
+
   const sql = storage ?? (await getSqlStorage());
   const chaId = await resolveCharacterId(target, sql);
   if (!chaId) return null;
   try {
-    const fields = await sql.character.read(chaId, ...CHARACTER_READ_KEYS);
-    const chatCount = await sql.chat.count(chaId);
-    const chatRows =
-      chatCount > 0
-        ? await sql.chat.list(chaId, { offset: 0, limit: chatCount })
-        : [];
-    const legacyChats: LegacyChat[] = [];
-    for (const row of chatRows) {
-      const [chatFields, messages] = await Promise.all([
-        sql.chat.read(row.id, ...CHAT_READ_KEYS),
-        sql.message.list(row.id, { mode: "full" }),
-      ]);
-      legacyChats.push(toLegacyChat(chatFields, messages));
-    }
+    const [fields, chatRows] = await Promise.all([
+      sql.character.read(chaId, ...CHARACTER_READ_KEYS),
+      sql.chat.list(chaId),
+    ]);
+    const legacyChats: LegacyChat[] = await Promise.all(
+      chatRows.map(async (row) => {
+        const [chatFields, messages] = await Promise.all([
+          sql.chat.read(row.id, ...CHAT_READ_KEYS),
+          sql.message.list(row.id, { mode: "full" }),
+        ]);
+        return toLegacyChat(chatFields, messages);
+      }),
+    );
     return toLegacyCharacter(fields, legacyChats, [], 0);
   } catch {
     return null;

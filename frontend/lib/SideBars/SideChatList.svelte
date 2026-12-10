@@ -173,7 +173,6 @@ import type { groupChat } from "@risuai/protocol/domain/database.ts";
   const changeChatTo = (index: number) => {
     if (index < 0 || index >= activeCharacterState.chats.length) return;
     void selectChatByIndex(index);
-    ReloadGUIPointer.set(Math.random());
     releaseInactiveChatMessages(() =>
       getProtectedChatIds([activeCharacterState.chats[index]?.id]),
     );

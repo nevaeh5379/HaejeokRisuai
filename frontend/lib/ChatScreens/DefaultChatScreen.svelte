@@ -1326,7 +1326,7 @@ import { activeCharacterState, loadOlderActiveMessages, updateActiveCharacter, u
                 </div>
             {/if}
 
-            {#if currentChat[0]?.data?.startsWith(coldStorageHeader) || activeCharacterState.messagesFullyLoaded === false || activeCharacterState.loading }
+            {#if currentChat[0]?.data?.startsWith(coldStorageHeader) }
                 {#await preLoadChat()}
                     <div class="w-full flex justify-center text-textcolor2 italic mb-12">
                         {language.loadingChatData}
