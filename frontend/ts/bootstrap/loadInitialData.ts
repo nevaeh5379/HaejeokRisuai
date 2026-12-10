@@ -14,7 +14,7 @@ export interface InitialData extends State {
 
 const EXCLUDED_KEYS = new Set<string>(SETTINGS_STORE_EXCLUDED_KEYS);
 const DEFERRED_KEYS = new Set<string>(DEFERRED_STARTUP_SETTING_KEYS);
-const SETTINGS_BATCH_SIZE = 32;
+const SETTINGS_BATCH_SIZE = 256;
 
 /** Composes domain reads; never requests a character list or a database snapshot.
  * Retries boundedly if another writer changes the revision between queries. */
@@ -32,7 +32,11 @@ export async function loadInitialData(
     let characterCount = 0;
 
     if (before.initialized) {
-      const keys = [...new Set(await storage.setting.keys())];
+      const [rawKeys, count] = await Promise.all([
+        storage.setting.keys(),
+        storage.character.count(),
+      ]);
+      const keys = [...new Set(rawKeys)];
       const initialKeys: string[] = [];
       for (const key of keys) {
         if (EXCLUDED_KEYS.has(key)) continue;
@@ -49,7 +53,7 @@ export async function loadInitialData(
           if (values.has(key)) settings[key] = values.get(key);
         }
       }
-      characterCount = await storage.character.count();
+      characterCount = count;
       if (!Number.isSafeInteger(characterCount) || characterCount < 0) {
         throw new Error("SQL storage returned an invalid character count");
       }

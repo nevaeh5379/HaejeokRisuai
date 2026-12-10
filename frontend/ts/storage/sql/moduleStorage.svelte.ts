@@ -39,10 +39,37 @@ function toModuleUpdate(module: RisuModule): ModuleUpdate {
   return rest;
 }
 
+const MODULE_LIST_KEYS = [
+  "name",
+  "description",
+  "lorebook",
+  "regex",
+  "cjs",
+  "trigger",
+  "lowLevelAccess",
+  "hideIcon",
+  "backgroundEmbedding",
+  "assets",
+  "namespace",
+  "customModuleToggle",
+  "mcp",
+  "icon",
+  "folderId",
+  "subModel",
+  "subModelRequestRules",
+] as const;
+
 /**
  * Loads all modules and module-organization settings directly from SQL storage.
  *
+ * Uses paged `module.list(options, ...keys)` reads instead of per-module
+ * `module.read(id)` calls to avoid N+1 RPC storms on startup and refresh.
+ * SQL 저장소에서 전체 모듈 목록과 모듈 정리 설정을 직접 불러옵니다. 시작 및
+ * 갱신 시 N+1 RPC 폭주를 막기 위해 개별 `module.read(id)` 대신 페이지 단위
+ * `module.list(options, ...keys)` 호출을 사용합니다.
+ *
  * @param storage - Optional SQL storage instance; resolves singleton if omitted.
+ *   선택적 SQL 저장소 인스턴스이며 생략 시 싱글톤을 사용합니다.
  */
 export async function refreshModulesFromStorage(
   storage?: ISqlStorage,
@@ -50,29 +77,31 @@ export async function refreshModulesFromStorage(
   const sql = storage ?? (hasSqlStorage() ? await getSqlStorage() : null);
   if (!sql) return;
 
-  const [count, settings] = await Promise.all([
-    sql.module.count(),
+  const PAGE_SIZE = 100;
+  const [settings, firstPage] = await Promise.all([
     sql.setting.getMany([
       "enabledModules",
       "moduleFolders",
       "moduleOrder",
       "moduleSandboxGroups",
     ]),
+    sql.module.list({ offset: 0, limit: PAGE_SIZE }, ...MODULE_LIST_KEYS),
   ]);
 
   const loadedModules: RisuModule[] = [];
-  const PAGE_SIZE = 100;
-  for (let offset = 0; offset < count; offset += PAGE_SIZE) {
-    const page = await sql.module.list({ offset, limit: PAGE_SIZE });
+  let page = firstPage;
+  let offset = 0;
+  for (;;) {
     for (const item of page) {
-      try {
-        const fields = await sql.module.read(item.id);
-        const { position: _pos, ...mod } = fields;
-        loadedModules.push(mod);
-      } catch {
-        // Skip rows deleted concurrently during enumeration.
-      }
+      const { position: _pos, ...mod } = item;
+      loadedModules.push(mod as RisuModule);
     }
+    if (page.length < PAGE_SIZE) break;
+    offset += PAGE_SIZE;
+    page = await sql.module.list(
+      { offset, limit: PAGE_SIZE },
+      ...MODULE_LIST_KEYS,
+    );
   }
 
   moduleState.list = loadedModules;
