@@ -55,7 +55,7 @@ test("fills streamed illustration positions in the background, regenerates, and 
       "/src/ts/stores/domain/index.ts",
     );
     const { createNewCharacter, changeChar } = await load(
-      "/src/ts/characters.ts",
+      "/src/ts/character/operations.ts",
     );
     Object.assign(settingsStore.state, {
       useChatIllustrations: true,
@@ -208,7 +208,7 @@ test("fills streamed illustration positions in the background, regenerates, and 
     await page.evaluate(async () => {
       const load = (path: string) => import(/* @vite-ignore */ path);
       const { createNewCharacter, changeChar } = await load(
-        "/src/ts/characters.ts",
+        "/src/ts/character/operations.ts",
       );
       const { characterStore } = await load("/src/ts/stores/domain/index.ts");
       const index = createNewCharacter();
@@ -234,7 +234,7 @@ test("fills streamed illustration positions in the background, regenerates, and 
       )
       .toEqual(["complete", "complete"]);
     await page.evaluate(async (index) => {
-      const path = "/src/ts/characters.ts";
+      const path = "/src/ts/character/operations.ts";
       const { changeChar } = await import(/* @vite-ignore */ path);
       await changeChar(index);
     }, originalIndex);

@@ -135,7 +135,7 @@ import { getCharacterListItemByIndex } from "src/ts/storage/sql/activeCharacter.
     pendingCharID.set(index);
     void preloadChatSidebarPanel();
     void preloadCharacterImage(getCharacterListItemByIndex(index)?.image);
-    const { changeChar } = await import("../../ts/characters");
+    const { changeChar } = await import("../../ts/character/operations");
     if (get(pendingCharID) !== index) {
       return;
     }
@@ -143,7 +143,7 @@ import { getCharacterListItemByIndex } from "src/ts/storage/sql/activeCharacter.
   }
 
   async function addNewCharacter() {
-    const { addCharacter } = await import("../../ts/characters");
+    const { addCharacter } = await import("../../ts/character/flows");
     addCharacter({ reseter });
   }
 

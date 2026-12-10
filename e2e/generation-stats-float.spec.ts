@@ -36,7 +36,7 @@ test.describe("Generation stats float position and toggle (E2E)", () => {
     await page.evaluate(async () => {
       const load = (path: string) => import(/* @vite-ignore */ path);
       const { createNewCharacter, changeChar } = (await load(
-        "/src/ts/characters.ts",
+        "/src/ts/character/operations.ts",
       )) as { createNewCharacter: () => number; changeChar: (idx: number) => Promise<void> };
       const idx = createNewCharacter();
       await changeChar(idx);
@@ -220,7 +220,7 @@ test.describe("Generation stats float position and toggle (E2E)", () => {
     await page.evaluate(async () => {
       const load = (path: string) => import(/* @vite-ignore */ path);
       const { createNewCharacter, changeChar } = (await load(
-        "/src/ts/characters.ts",
+        "/src/ts/character/operations.ts",
       )) as { createNewCharacter: () => number; changeChar: (idx: number) => Promise<void> };
       const { settingsStore } = (await load(
         "/src/ts/stores/domain/settingsStore.svelte.ts",

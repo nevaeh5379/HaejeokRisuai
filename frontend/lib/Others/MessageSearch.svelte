@@ -8,7 +8,7 @@
     import { forageStorage } from "src/ts/globalApi.svelte";
     import { NodeStorage } from "src/ts/storage/files/nodeStorage";
     import type { NodePostgresMessageSearchResult } from "src/ts/storage/sql/nodeStorageTypes";
-    import { changeChar } from "src/ts/characters";
+    import { changeChar } from "src/ts/character/operations";
     import { changeChatTo } from "src/ts/globalApi.svelte";
     import { findCharacterIndexbyId } from "src/ts/character/lookup";
     import { preLoadChat, coldStorageHeader } from "src/ts/process/coldstorage.svelte";

@@ -3,7 +3,7 @@ import type { AndroidNativeEntry } from "./androidNativeIntegration";
 import { queueAndroidComposerPrefill } from "./androidNativeEntryState";
 import { loadedStore, MobileSideBar, settingsOpen } from "../stores.svelte";
 import { characterListState } from "src/ts/storage/sql/activeCharacter.svelte";
-import { changeChar } from "../characters";
+import { changeChar } from "../character/operations";
 import { findChatTarget } from "../chatTabs.svelte";
 
 async function waitForAppData(): Promise<void> {

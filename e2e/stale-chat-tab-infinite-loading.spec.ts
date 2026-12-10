@@ -62,7 +62,7 @@ test.describe("Stale chat tabs must not deadlock the chat screen", () => {
 
     // ── Phase 1: healthy character, second chat in its own tab ──
     const setup = await page.evaluate(async () => {
-      const charUrl = "/src/ts/characters.ts";
+      const charUrl = "/src/ts/character/operations.ts";
       const { createNewCharacter, changeChar } = (await import(
         /* @vite-ignore */ charUrl
       )) as {
@@ -220,7 +220,7 @@ test.describe("Stale chat tabs must not deadlock the chat screen", () => {
     await page.waitForTimeout(200);
     await page.evaluate(
       async ({ idx }) => {
-        const charUrl = "/src/ts/characters.ts";
+        const charUrl = "/src/ts/character/operations.ts";
         const { changeChar } = (await import(
           /* @vite-ignore */ charUrl
         )) as { changeChar: (idx: number) => Promise<void> };
@@ -269,7 +269,7 @@ test.describe("Stale chat tabs must not deadlock the chat screen", () => {
     // Character A with two tabs, then switch to character B so that the
     // first tab becomes a background tab referencing character A.
     const setup = await page.evaluate(async () => {
-      const charUrl = "/src/ts/characters.ts";
+      const charUrl = "/src/ts/character/operations.ts";
       const { createNewCharacter, changeChar } = (await import(
         /* @vite-ignore */ charUrl
       )) as {
@@ -302,7 +302,7 @@ test.describe("Stale chat tabs must not deadlock the chat screen", () => {
     // Switch to character B. syncActiveTarget re-points the *active* tab to
     // B; the background tab still references character A.
     await page.evaluate(async () => {
-      const charUrl = "/src/ts/characters.ts";
+      const charUrl = "/src/ts/character/operations.ts";
       const { createNewCharacter, changeChar } = (await import(
         /* @vite-ignore */ charUrl
       )) as {
@@ -319,7 +319,7 @@ test.describe("Stale chat tabs must not deadlock the chat screen", () => {
     // must prune A's tabs so none of them can deadlock the screen later.
     await page.evaluate(
       async ({ chaIdA }) => {
-        const charUrl = "/src/ts/characters.ts";
+        const charUrl = "/src/ts/character/operations.ts";
         const { removeChar } = (await import(/* @vite-ignore */ charUrl)) as {
           removeChar: (
             id: string,
@@ -335,7 +335,7 @@ test.describe("Stale chat tabs must not deadlock the chat screen", () => {
     // removeChar deselects (selectedCharID = -1) → main menu. Reopen the
     // remaining character; no tab may reference the deleted character.
     await page.evaluate(async () => {
-      const charUrl = "/src/ts/characters.ts";
+      const charUrl = "/src/ts/character/operations.ts";
       const { changeChar } = (await import(
         /* @vite-ignore */ charUrl
       )) as { changeChar: (idx: number) => Promise<void> };

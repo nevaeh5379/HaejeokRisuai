@@ -20,7 +20,8 @@ import { activeCharacterState, ensureCharacterSlice, updateActiveChat, updateAct
     import Check from "../UI/GUI/CheckInput.svelte";
     import { addCharEmotion, addingEmotion, rmCharEmotion } from "../../ts/character/emotion";
     import { getCharImage } from "../../ts/character/image";
-    import { selectCharImg, makeGroupImage, removeChar, changeCharImage } from "../../ts/characters";
+    import { selectCharImg, removeChar, changeCharImage } from "../../ts/character/operations";
+    import { makeGroupImage } from "../../ts/process/group";
     import LoreBook from "./LoreBook/LoreBookSetting.svelte";
     import { alertNormal, alertRisuServiceTOS, showHypaV2Alert } from "../../ts/alert";
     import BarIcon from "./BarIcon.svelte";

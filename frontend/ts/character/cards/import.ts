@@ -13,7 +13,7 @@ import { characterListState } from "../../storage/sql/activeCharacter.svelte";
 import { defaultSdDataFunc } from "../../storage/presets/presetDefaults";
 import { importPreset } from "../../storage/presets/presetService";
 import { decryptBuffer, selectFileByDom, sleep } from "../../util";
-import { characterFormatUpdate } from "../../characters";
+import { characterFormatUpdate } from "../operations";
 import { createCharacterFromLegacy } from "../../plugins/legacyStorageBridge";
 import { installModule } from "../../storage/sql/moduleStorage.svelte";
 import { hasher } from "../../hash";

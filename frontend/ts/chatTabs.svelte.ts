@@ -674,7 +674,7 @@ export async function navigateToChatTab(tabId: string): Promise<boolean> {
   try {
     chatTabsStore.setActive(tabId);
     if (getSelectedCharacterId() !== tab.characterId) {
-      const { changeChar } = await import("./characters");
+      const { changeChar } = await import("./character/operations");
       await changeChar(characterIndex, { chatId: tab.chatId });
     }
     if (

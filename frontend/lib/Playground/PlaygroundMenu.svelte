@@ -7,7 +7,7 @@
     import PlaygroundJinja from "./PlaygroundJinja.svelte";
     import PlaygroundSyntax from "./PlaygroundSyntax.svelte";
     import { findCharacterIndexbyId } from "src/ts/character/lookup";
-    import { characterFormatUpdate } from "src/ts/characters";
+    import { characterFormatUpdate } from "src/ts/character/operations";
     import { createBlankChar } from "src/ts/character/defaults";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { refreshCharacterList, selectCharacterById } from "src/ts/storage/sql/activeCharacter.svelte";

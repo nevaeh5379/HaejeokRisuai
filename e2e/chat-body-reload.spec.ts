@@ -43,7 +43,7 @@ test("restores the persisted active chat body after an app reload", async ({
   await waitForAppReady(page, true);
 
   await page.evaluate(async () => {
-    const characterModuleUrl = "/src/ts/characters.ts";
+    const characterModuleUrl = "/src/ts/character/operations.ts";
     const domainModuleUrl = "/src/ts/stores/domain/index.ts";
     const { createNewCharacter, changeChar } = (await import(
       /* @vite-ignore */ characterModuleUrl

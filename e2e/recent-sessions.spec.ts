@@ -27,7 +27,7 @@ test.describe("recent sessions", () => {
     await waitForAppReady(page);
 
     const fixture = await page.evaluate(async () => {
-      const charactersUrl = "/src/ts/characters.ts";
+      const charactersUrl = "/src/ts/character/operations.ts";
       const characterStoreUrl =
         "/src/ts/stores/domain/characterStore.svelte.ts";
       const storesUrl = "/src/ts/stores.svelte.ts";

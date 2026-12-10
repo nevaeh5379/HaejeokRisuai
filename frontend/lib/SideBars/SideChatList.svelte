@@ -45,7 +45,7 @@ import type { groupChat } from "@risuai/protocol/domain/database.ts";
   import { releaseInactiveChatMessages } from "src/ts/storage/sql/chatMemoryControl";
   import { getProtectedChatIds } from "src/ts/memory/chatWorkingSet";
   import { pruneChatTargets } from "src/ts/chatTabs.svelte";
-  import { duplicateChat } from "src/ts/characters";
+  import { duplicateChat } from "src/ts/process/chat/io";
 
   let editMode = $state(false);
 
@@ -448,7 +448,7 @@ import type { groupChat } from "@risuai/protocol/domain/database.ts";
       <button
         class="text-textcolor2 hover:text-green-500 mr-1 cursor-pointer"
         onclick={async () => {
-          const { exportAllChats } = await import("src/ts/characters");
+          const { exportAllChats } = await import("src/ts/process/chat/io");
           await exportAllChats();
         }}
       >
@@ -457,7 +457,7 @@ import type { groupChat } from "@risuai/protocol/domain/database.ts";
       <button
         class="text-textcolor2 hover:text-green-500 mr-1 cursor-pointer"
         onclick={async () => {
-          const { importChat } = await import("src/ts/characters");
+          const { importChat } = await import("src/ts/process/chat/io");
           await importChat();
         }}
       >

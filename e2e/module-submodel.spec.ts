@@ -185,7 +185,7 @@ test.describe("Per-module auxiliary model (E2E)", () => {
     const runtimeValidation = await page.evaluate(async () => {
       const moduleStoreUrl = "/src/ts/stores/domain/moduleStore.svelte.ts";
       const modulesUrl = "/src/ts/process/modules.ts";
-      const interchangeUrl = "/src/ts/interchangeability.ts";
+      const interchangeUrl = "/src/ts/character/convert.ts";
 
       const { moduleStore } = (await import(
         /* @vite-ignore */ moduleStoreUrl

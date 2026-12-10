@@ -84,7 +84,7 @@ async function commands(page: Page) {
 test("drags the macOS window with chat tabs hidden", async ({ page }) => {
   await prepareMacOSWindow(page);
   await page.evaluate(async () => {
-    const charactersUrl = "/src/ts/characters.ts";
+    const charactersUrl = "/src/ts/character/operations.ts";
     const settingsUrl = "/src/ts/stores/domain/settingsStore.svelte.ts";
     const { createNewCharacter, changeChar } = await import(
       /* @vite-ignore */ charactersUrl
@@ -104,7 +104,7 @@ test("drags the macOS window from the scrolled main menu header", async ({
 }) => {
   await prepareMacOSWindow(page);
   await page.evaluate(async () => {
-    const charactersUrl = "/src/ts/characters.ts";
+    const charactersUrl = "/src/ts/character/operations.ts";
     const { createNewCharacter } = await import(
       /* @vite-ignore */ charactersUrl
     );
@@ -135,7 +135,7 @@ test("keeps native drag regions and chat tab buttons working", async ({
   await menuHeader.click({ position: { x: 100, y: 16 } });
   await expect.poll(() => commands(page)).toEqual(["drag"]);
   await page.evaluate(async () => {
-    const charactersUrl = "/src/ts/characters.ts";
+    const charactersUrl = "/src/ts/character/operations.ts";
     const { createNewCharacter, changeChar } = await import(
       /* @vite-ignore */ charactersUrl
     );

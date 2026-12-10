@@ -20,7 +20,7 @@ for (const streaming of [false, true]) {
         "/src/ts/stores/domain/presetStore.svelte.ts",
       );
       const { createNewCharacter, changeChar } = await load(
-        "/src/ts/characters.ts",
+        "/src/ts/character/operations.ts",
       );
       const { characterStore } = await load(
         "/src/ts/stores/domain/characterStore.svelte.ts",

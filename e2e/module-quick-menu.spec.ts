@@ -44,7 +44,7 @@ async function boot(page: Page) {
 
 async function selectCharacter(page: Page) {
   await page.evaluate(async () => {
-    const charUrl = "/src/ts/characters.ts";
+    const charUrl = "/src/ts/character/operations.ts";
     const { createNewCharacter, changeChar } = (await import(
       /* @vite-ignore */ charUrl
     )) as {

@@ -6,7 +6,7 @@ import {
 } from "../../alert";
 import { appSettings } from "../../storage/sql/settingsStorage.svelte";
 import { characterListState } from "../../storage/sql/activeCharacter.svelte";
-import { changeChar } from "../../characters";
+import { changeChar } from "../operations";
 import { openURL, VirtualWriter } from "../../globalApi.svelte";
 import { showRealmInfoStore } from "../../realmStore";
 import { checkCharOrder } from "../order";

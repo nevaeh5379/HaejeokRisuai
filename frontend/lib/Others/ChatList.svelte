@@ -7,7 +7,7 @@
     import { persistNewChatMessages } from 'src/ts/storage/sql/messagePersistence';
     import { ReloadGUIPointer } from "../../ts/stores.svelte";
     import { DownloadIcon, SquarePenIcon, HardDriveUploadIcon, PlusIcon, TrashIcon, XIcon } from "@lucide/svelte";
-    import { importChat } from "../../ts/characters";
+    import { importChat } from "../../ts/process/chat/io";
     import { findCharacterbyId } from "../../ts/character/lookup";
     import TextInput from "../UI/GUI/TextInput.svelte";
     import { changeChatTo } from "src/ts/globalApi.svelte";

@@ -20,11 +20,11 @@ test("rendered chat forms invoke Lua and prevent default submission with or with
 }) => {
   await start(page);
   await page.evaluate(async () => {
-    const chars = "/src/ts/characters.ts";
+    const chars = "/src/ts/character/operations.ts";
     const domain = "/src/ts/stores/domain/index.ts";
     const { createNewCharacter, changeChar } = (await import(
       /* @vite-ignore */ chars
-    )) as typeof import("../src/ts/characters");
+    )) as typeof import("../frontend/ts/character/operations");
     const { characterStore } = (await import(
       /* @vite-ignore */ domain
     )) as typeof import("../src/ts/stores/domain");
@@ -96,11 +96,11 @@ for (const mode of ["form", "html"] as const) {
   }) => {
     await start(page);
     const chatId = await page.evaluate(async (mode) => {
-      const chars = "/src/ts/characters.ts";
+      const chars = "/src/ts/character/operations.ts";
       const domain = "/src/ts/stores/domain/index.ts";
       const { createNewCharacter, changeChar } = (await import(
         /* @vite-ignore */ chars
-      )) as typeof import("../src/ts/characters");
+      )) as typeof import("../frontend/ts/character/operations");
       const { characterStore } = (await import(
         /* @vite-ignore */ domain
       )) as typeof import("../src/ts/stores/domain");
@@ -189,12 +189,12 @@ test("V3 parser, element-scoped events and per-permission consent work together"
 }) => {
   await start(page);
   await page.evaluate(async () => {
-    const chars = "/src/ts/characters.ts";
+    const chars = "/src/ts/character/operations.ts";
     const domain = "/src/ts/stores/domain/index.ts";
     const pluginUrl = "/src/ts/plugins/apiV3/v3.svelte.ts";
     const { createNewCharacter, changeChar } = (await import(
       /* @vite-ignore */ chars
-    )) as typeof import("../src/ts/characters");
+    )) as typeof import("../frontend/ts/character/operations");
     const { characterStore } = (await import(
       /* @vite-ignore */ domain
     )) as typeof import("../src/ts/stores/domain");

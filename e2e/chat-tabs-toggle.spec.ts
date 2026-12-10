@@ -33,7 +33,7 @@ test.describe("Chat tabs toggle (E2E)", () => {
 
     // Create and select a character to enter ChatScreen
     await page.evaluate(async () => {
-      const charUrl = "/src/ts/characters.ts";
+      const charUrl = "/src/ts/character/operations.ts";
       const { createNewCharacter, changeChar } = (await import(
         /* @vite-ignore */ charUrl
       )) as { createNewCharacter: () => number; changeChar: (idx: number) => Promise<void> };

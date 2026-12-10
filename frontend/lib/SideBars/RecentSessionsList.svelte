@@ -248,7 +248,7 @@ import { activeCharacterState, characterListState, getSelectedCharacterId } from
     });
 
     async function selectSession(item: SessionItem) {
-        const { changeChar } = await import('../../ts/characters');
+        const { changeChar } = await import('../../ts/character/operations');
         let index = item.charIndex;
         if (
             index < 0 ||

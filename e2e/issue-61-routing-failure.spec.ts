@@ -50,7 +50,7 @@ async function seed(page: Page) {
       const { characterStore } = await load(
         "/src/ts/stores/domain/characterStore.svelte.ts",
       );
-      const { createBlankChar } = await load("/src/ts/characterDefaults.ts");
+      const { createBlankChar } = await load("/src/ts/character/defaults.ts");
       const { changeLanguage } = await load("/src/lang/index.ts");
       await changeLanguage("en");
       settingsStore.state.enableModuleSubModel = true;

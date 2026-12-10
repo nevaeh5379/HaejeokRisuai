@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { changeChar, removeChar } from "../../ts/characters";
+    import { changeChar, removeChar } from "../../ts/character/operations";
     import { getCharImage } from "../../ts/character/image";
     import { characterListState, refreshCharacterList } from "src/ts/storage/sql/activeCharacter.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";

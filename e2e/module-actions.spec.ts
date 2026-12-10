@@ -37,7 +37,7 @@ test("runs an enabled module button and applies the module to the character", as
 
   await page.evaluate(async () => {
     const load = (path: string) => import(/* @vite-ignore */ path);
-    const { createBlankChar } = await load("/src/ts/characterDefaults.ts");
+    const { createBlankChar } = await load("/src/ts/character/defaults.ts");
     const { characterStore } = await load(
       "/src/ts/stores/domain/characterStore.svelte.ts",
     );

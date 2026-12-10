@@ -19,14 +19,14 @@ test("plugin snapshots and writes preserve request tags and two chat states afte
   );
 
   const seeded = await page.evaluate(async () => {
-    const charactersUrl = "/src/ts/characters.ts";
+    const charactersUrl = "/src/ts/character/operations.ts";
     const domainUrl = "/src/ts/stores/domain/index.ts";
     const pluginsUrl = "/src/ts/stores/domain/pluginStore.svelte.ts";
     const storageUrl = "/src/ts/storage/sql/sqlStorageFactory.ts";
     const apiUrl = "/src/ts/plugins/apiV3/v3.svelte.ts";
     const { createNewCharacter, changeChar } = (await import(
       /* @vite-ignore */ charactersUrl
-    )) as typeof import("../src/ts/characters");
+    )) as typeof import("../frontend/ts/character/operations");
     const { characterStore, messageStore } = (await import(
       /* @vite-ignore */ domainUrl
     )) as typeof import("../src/ts/stores/domain");
@@ -193,13 +193,13 @@ try {
     () => performance.getEntriesByName("plugins-ready").length > 0,
   );
   await page.evaluate(async (characterId) => {
-    const charactersUrl = "/src/ts/characters.ts";
+    const charactersUrl = "/src/ts/character/operations.ts";
     const domainUrl = "/src/ts/stores/domain/index.ts";
     const pluginsUrl = "/src/ts/stores/domain/pluginStore.svelte.ts";
     const apiUrl = "/src/ts/plugins/apiV3/v3.svelte.ts";
     const { changeChar } = (await import(
       /* @vite-ignore */ charactersUrl
-    )) as typeof import("../src/ts/characters");
+    )) as typeof import("../frontend/ts/character/operations");
     const { characterStore } = (await import(
       /* @vite-ignore */ domainUrl
     )) as typeof import("../src/ts/stores/domain");

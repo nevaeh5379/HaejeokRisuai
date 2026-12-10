@@ -126,7 +126,7 @@ test.describe("Save indicator icon (E2E)", () => {
 
     // Create new character
     await page.evaluate(async () => {
-      const charUrl = "/src/ts/characters.ts";
+      const charUrl = "/src/ts/character/operations.ts";
       const { createNewCharacter } = (await import(
         /* @vite-ignore */ charUrl
       )) as { createNewCharacter: () => number };
@@ -153,7 +153,7 @@ test.describe("Save indicator icon (E2E)", () => {
 
     // Create a character with a persisted chat and enter chat
     await page.evaluate(async () => {
-      const charUrl = "/src/ts/characters.ts";
+      const charUrl = "/src/ts/character/operations.ts";
       const domainUrl = "/src/ts/stores/domain/index.ts";
       const { createNewCharacter, changeChar } = (await import(
         /* @vite-ignore */ charUrl
@@ -226,7 +226,7 @@ test.describe("Save indicator icon (E2E)", () => {
 
     // Create a character with a persisted chat containing an initial message
     await page.evaluate(async () => {
-      const charUrl = "/src/ts/characters.ts";
+      const charUrl = "/src/ts/character/operations.ts";
       const domainUrl = "/src/ts/stores/domain/index.ts";
       const { createNewCharacter, changeChar } = (await import(
         /* @vite-ignore */ charUrl
@@ -315,7 +315,7 @@ test.describe("Save indicator icon (E2E)", () => {
 
     // Add and edit a lorebook entry on character lore
     await page.evaluate(async () => {
-      const charUrl = "/src/ts/characters.ts";
+      const charUrl = "/src/ts/character/operations.ts";
       const domainUrl = "/src/ts/stores/domain/index.ts";
       const { createNewCharacter, changeChar } = (await import(
         /* @vite-ignore */ charUrl
@@ -434,7 +434,7 @@ test.describe("Save indicator icon (E2E)", () => {
 
     // Create a character with a persisted chat and an initial message
     await page.evaluate(async (msgId) => {
-      const charUrl = "/src/ts/characters.ts";
+      const charUrl = "/src/ts/character/operations.ts";
       const domainUrl = "/src/ts/stores/domain/index.ts";
       const { createNewCharacter, changeChar } = (await import(
         /* @vite-ignore */ charUrl
@@ -519,7 +519,7 @@ test.describe("Save indicator icon (E2E)", () => {
     // Create a character with chat and 2 messages
     await page.evaluate(
       async ({ id1, id2 }) => {
-        const charUrl = "/src/ts/characters.ts";
+        const charUrl = "/src/ts/character/operations.ts";
         const domainUrl = "/src/ts/stores/domain/index.ts";
         const { createNewCharacter, changeChar } = (await import(
           /* @vite-ignore */ charUrl

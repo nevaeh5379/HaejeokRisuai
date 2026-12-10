@@ -12,7 +12,7 @@ import { characterListState, getCharacterListItemByIndex } from "src/ts/storage/
         pinCharacterImageCache,
         unpinCharacterImageCache
     } from "src/ts/character/image";
-    import { changeChar } from "src/ts/characters";
+    import { changeChar } from "src/ts/character/operations";
     import { matchCharacterKorean } from "src/ts/util/koreanSearch";
     import Title from "./Title.svelte";
     import LazyComponent from '../Others/LazyComponent.svelte'

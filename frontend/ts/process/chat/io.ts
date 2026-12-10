@@ -1,0 +1,304 @@
+import { v4 } from "uuid";
+import { language } from "src/lang";
+import { alertError, alertNormal } from "../../alert";
+import { changeChatTo, downloadFile } from "../../globalApi.svelte";
+import {
+  CHAT_READ_KEYS,
+  activeCharacterState,
+  getCharacterListItemByIndex,
+  refreshActiveCharacter,
+  selectChatById,
+} from "../../storage/sql/activeCharacter.svelte";
+import { getSqlStorage } from "../../storage/sql/sqlStorageFactory";
+import { persistNewChatMessages } from "../../storage/sql/messagePersistence";
+import { toLegacyChat } from "../../plugins/legacyObjects";
+import { materializeChatNote } from "../../authorNote";
+import { getUserName, selectSingleFile } from "../../util";
+import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
+import type { Message, loreBook } from "@risuai/protocol/domain/database.ts";
+import type { Chat as LegacyChat } from "@risuai/protocol/domain/legacy/chat.ts";
+
+interface ImportedChatPayload {
+  name?: string;
+  note?: string;
+  localLore?: loreBook[];
+  fmIndex?: number;
+  message?: Message[];
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function normalizeImportedMessages(raw: unknown): Message[] {
+  if (!Array.isArray(raw)) return [];
+  const result: Message[] = [];
+  for (const entry of raw) {
+    if (!isRecord(entry)) continue;
+    const role = entry.role === "user" ? "user" : "char";
+    const data = typeof entry.data === "string" ? entry.data : "";
+    result.push({
+      role,
+      data,
+      saying: typeof entry.saying === "string" ? entry.saying : undefined,
+      chatId: typeof entry.chatId === "string" ? entry.chatId : v4(),
+      time: typeof entry.time === "number" ? entry.time : undefined,
+    });
+  }
+  return result;
+}
+
+/**
+ * Imports one or more chats (JSONL, RisuChat JSON, or RisuAllChats JSON)
+ * into the currently selected character using SQL storage.
+ */
+export async function importChat(): Promise<void> {
+  const dat = await selectSingleFile(["json", "jsonl", "txt", "html"]);
+  if (!dat) return;
+
+  const activeChar = activeCharacterState.character;
+  if (!activeChar?.chaId) {
+    alertError(language.errors.noData);
+    return;
+  }
+
+  try {
+    const sql = await getSqlStorage();
+    const rawText = Buffer.from(dat.data).toString("utf-8");
+
+    if (dat.name.endsWith("jsonl")) {
+      const lines = rawText.split("\n").filter((line) => line.trim().length > 0);
+      const messages: Message[] = [];
+      let isFirst = true;
+      for (const line of lines) {
+        const parsed: unknown = JSON.parse(line);
+        if (isRecord(parsed) && typeof parsed.mes === "string") {
+          if (!isFirst) {
+            messages.push({
+              role: parsed.is_user ? "user" : "char",
+              data: formatTavernChat(parsed.mes, activeChar.name),
+              chatId: v4(),
+            });
+          }
+        }
+        isFirst = false;
+      }
+
+      if (messages.length === 0) {
+        alertError(language.errors.noData);
+        return;
+      }
+
+      const created = await sql.chat.create(activeChar.chaId, "Imported Chat");
+      await persistNewChatMessages(activeChar.chaId, created.id, messages);
+      await refreshActiveCharacter(activeChar.chaId);
+      await selectChatById(created.id);
+      alertNormal(language.successImport);
+      return;
+    }
+
+    if (dat.name.endsWith("json")) {
+      const parsed: unknown = JSON.parse(rawText);
+      if (!isRecord(parsed)) {
+        alertError(language.errors.noData);
+        return;
+      }
+
+      const chatsToImport: ImportedChatPayload[] = [];
+      if (parsed.type === "risuAllChats" && Array.isArray(parsed.data)) {
+        for (const item of parsed.data) {
+          if (isRecord(item)) {
+            chatsToImport.push({
+              name: typeof item.name === "string" ? item.name : "Imported Chat",
+              note: typeof item.note === "string" ? item.note : "",
+              localLore: Array.isArray(item.localLore) ? item.localLore : [],
+              fmIndex: typeof item.fmIndex === "number" ? item.fmIndex : -1,
+              message: normalizeImportedMessages(item.message),
+            });
+          }
+        }
+      } else if (parsed.type === "risuChat" && isRecord(parsed.data)) {
+        chatsToImport.push({
+          name:
+            typeof parsed.data.name === "string"
+              ? parsed.data.name
+              : "Imported Chat",
+          note: typeof parsed.data.note === "string" ? parsed.data.note : "",
+          localLore: Array.isArray(parsed.data.localLore)
+            ? parsed.data.localLore
+            : [],
+          fmIndex:
+            typeof parsed.data.fmIndex === "number" ? parsed.data.fmIndex : -1,
+          message: normalizeImportedMessages(parsed.data.message),
+        });
+      } else if (Array.isArray(parsed.message)) {
+        chatsToImport.push({
+          name: typeof parsed.name === "string" ? parsed.name : "Imported Chat",
+          note: typeof parsed.note === "string" ? parsed.note : "",
+          localLore: Array.isArray(parsed.localLore) ? parsed.localLore : [],
+          fmIndex: typeof parsed.fmIndex === "number" ? parsed.fmIndex : -1,
+          message: normalizeImportedMessages(parsed.message),
+        });
+      }
+
+      if (chatsToImport.length === 0) {
+        alertError(language.errors.noData);
+        return;
+      }
+
+      let lastChatId: string | null = null;
+      for (const chatData of chatsToImport) {
+        const created = await sql.chat.create(
+          activeChar.chaId,
+          chatData.name || "Imported Chat",
+        );
+        await sql.chat.update(created.id, {
+          note: chatData.note ?? "",
+          localLore: chatData.localLore ?? [],
+          fmIndex: chatData.fmIndex ?? -1,
+        });
+        await persistNewChatMessages(
+          activeChar.chaId,
+          created.id,
+          chatData.message ?? [],
+        );
+        lastChatId = created.id;
+      }
+
+      await refreshActiveCharacter(activeChar.chaId);
+      if (lastChatId) {
+        await selectChatById(lastChatId);
+      } else {
+        changeChatTo(0);
+      }
+      alertNormal(language.successImport);
+      return;
+    }
+
+    alertError(language.errors.noData);
+  } catch (error) {
+    alertError(error instanceof Error ? error : String(error));
+  }
+}
+
+/**
+ * Exports all chats belonging to the active character as a `risuAllChats` JSON file.
+ */
+export async function exportAllChats(): Promise<void> {
+  try {
+    const activeChar = activeCharacterState.character;
+    if (!activeChar?.chaId) return;
+
+    const sql = await getSqlStorage();
+    const refs: Array<{ id: string; position: number }> = [];
+    const pageSize = 500;
+    for (;;) {
+      const batch = await sql.chat.list(activeChar.chaId, {
+        offset: refs.length,
+        limit: pageSize,
+      });
+      refs.push(...batch);
+      if (batch.length < pageSize) break;
+    }
+
+    const allChats: LegacyChat[] = [];
+    for (const ref of refs) {
+      const fields = await sql.chat.read(ref.id, ...CHAT_READ_KEYS);
+      const messages = await sql.message.list(ref.id, { mode: "full" });
+      const legacyChat = toLegacyChat(fields, messages);
+      allChats.push(await materializeChatNote(legacyChat));
+    }
+
+    const date = new Date().toISOString().replace(/[:.]/g, "-");
+    const stringl = JSON.stringify({
+      type: "risuAllChats",
+      ver: 2,
+      data: allChats,
+      folders: [],
+    });
+    if (
+      !(await downloadFile(
+        `${activeChar.name}_all_chats_${date}`.replace(/[<>:"/\\|?*.,]/g, "") +
+          ".json",
+        stringl,
+      ))
+    ) {
+      throw new Error("Chat export could not be written to disk");
+    }
+    alertNormal(language.successExport);
+  } catch (error) {
+    alertError(error instanceof Error ? error : String(error));
+  }
+}
+
+function formatTavernChat(chat: string, charName: string): string {
+  return chat
+    .replace(/<([Uu]ser)>|\{\{([Uu]ser)\}\}/g, getUserName())
+    .replace(/((\{\{)|<)([Cc]har)(=.+)?((\}\})|>)/g, charName);
+}
+
+/**
+ * Duplicates a chat (including all messages and metadata) in SQL storage.
+ */
+export async function duplicateChat(
+  characterIndex: number,
+  chatIndex: number,
+  options: { selectNew?: boolean } = {},
+): Promise<ChatFields | null> {
+  const item = getCharacterListItemByIndex(characterIndex);
+  if (!item) return null;
+
+  const sql = await getSqlStorage();
+  const chatRefs = await sql.chat.list(item.chaId, {
+    offset: chatIndex,
+    limit: 1,
+  });
+  const sourceRef = chatRefs[0];
+  if (!sourceRef) return null;
+
+  const [sourceFields, sourceMessages] = await Promise.all([
+    sql.chat.read(sourceRef.id, ...CHAT_READ_KEYS),
+    sql.message.list(sourceRef.id, { mode: "full" }),
+  ]);
+
+  const created = await sql.chat.create(
+    item.chaId,
+    `${sourceFields.name || "Chat"} (Copy)`,
+  );
+  await sql.chat.update(created.id, {
+    note: sourceFields.note,
+    localLore: safeStructuredClone(sourceFields.localLore ?? []),
+    sdData: sourceFields.sdData,
+    supaMemoryData: sourceFields.supaMemoryData,
+    hypaV2Data: sourceFields.hypaV2Data
+      ? safeStructuredClone(sourceFields.hypaV2Data)
+      : undefined,
+    lastMemory: sourceFields.lastMemory,
+    suggestMessages: safeStructuredClone(sourceFields.suggestMessages ?? []),
+    scriptstate: sourceFields.scriptstate
+      ? safeStructuredClone(sourceFields.scriptstate)
+      : undefined,
+    modules: safeStructuredClone(sourceFields.modules ?? []),
+    bindedPersona: sourceFields.bindedPersona,
+    fmIndex: sourceFields.fmIndex,
+    hypaV3Data: sourceFields.hypaV3Data
+      ? safeStructuredClone(sourceFields.hypaV3Data)
+      : undefined,
+    folderId: sourceFields.folderId,
+  });
+
+  const clonedMessages: Message[] = sourceMessages.map((msg) => ({
+    ...safeStructuredClone(msg),
+    chatId: v4(),
+  }));
+  await persistNewChatMessages(item.chaId, created.id, clonedMessages);
+
+  if (activeCharacterState.character?.chaId === item.chaId) {
+    await refreshActiveCharacter(item.chaId);
+    if (options.selectNew) {
+      await selectChatById(created.id);
+    }
+  }
+
+  return await sql.chat.read(created.id, ...CHAT_READ_KEYS);
+}
