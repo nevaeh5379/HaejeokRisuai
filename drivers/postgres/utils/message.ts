@@ -279,10 +279,10 @@ export async function upsertMessageInTransaction(
   }
 
   const toggles = split.prompt?.toggles ?? [];
-  if (toggles.length > 0) {
+  for (let start = 0; start < toggles.length; start += 500) {
     await trx
       .insertInto("chat.message_prompt_toggles")
-      .values(toggles)
+      .values(toggles.slice(start, start + 500))
       .onConflict((oc) =>
         oc.columns(["chat_id", "message_id", "position"]).doUpdateSet((eb) => ({
           toggle_key: eb.ref("excluded.toggle_key"),

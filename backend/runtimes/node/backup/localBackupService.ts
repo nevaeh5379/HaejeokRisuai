@@ -1,5 +1,7 @@
+import { createHash } from "node:crypto";
 import * as fsSync from "node:fs";
 import * as path from "node:path";
+import { NO_AUTHOR_NOTE } from "../../../../shared/protocol/src/authorNotes.ts";
 import { RESTORE_APPLY_BATCH_RECORDS } from "../../../../drivers/common/restoreRecords.ts";
 import {
   LocalBackupDatabaseStreamError,
@@ -47,7 +49,10 @@ import {
 } from "../../../../shared/backup/src/portableBranches.ts";
 import { INLAY_BACKUP_PREFIX } from "../../../../shared/backup/src/entryPolicy.ts";
 import type { LocalBackupImportJobProgress } from "../../../../shared/backup/src/api.ts";
-import type { RestoreRecord } from "../../../../shared/storage/src/sqlStorage.ts";
+import type {
+  RestoreRecord,
+  SqlChatBranchSummary,
+} from "../../../../shared/storage/src/sqlStorage.ts";
 import type { PresetFields } from "../../../../shared/protocol/domain/preset.ts";
 import { PRESET_SETTING_KEYS } from "../../../../shared/protocol/domain/presetSchema.ts";
 import {
@@ -510,6 +515,40 @@ export function createLocalBackupService(
       await writer.emit({ type: "setting", key, value });
     }
 
+    const allowScriptWrite = await storageRuntime
+      .getStorage()
+      .authorNote.scriptWrite.get();
+    await writer.emit({
+      type: "author-note-settings",
+      allowScriptWrite,
+    });
+    for (let noteOffset = 0; ; noteOffset += pageSize) {
+      const noteSummaries = await storageRuntime
+        .getStorage()
+        .authorNote.list({ offset: noteOffset, limit: pageSize });
+      if (noteSummaries.length === 0) break;
+      for (const summary of noteSummaries) {
+        if (summary.id === NO_AUTHOR_NOTE) continue;
+        const note = await storageRuntime
+          .getStorage()
+          .authorNote.read(summary.id);
+        const contentHash = createHash("sha256")
+          .update(note.content, "utf8")
+          .digest("hex");
+        await writer.emit({
+          type: "author-note",
+          data: {
+            id: note.id,
+            name: note.name,
+            content: note.content,
+            contentHash,
+            updatedAt: note.updatedAt,
+          },
+        });
+      }
+      if (noteSummaries.length < pageSize) break;
+    }
+
     for (const [position, module] of (await readAllModuleRows()).entries()) {
       await writer.emit({
         type: "module",
@@ -569,29 +608,15 @@ export function createLocalBackupService(
         });
 
         let offset = 0;
-        let emittedMetadata = false;
+        let pendingBranches: SqlChatBranchSummary[] | null = null;
+        let pendingActiveBranchId: string | undefined;
         while (true) {
           const page = await storageRuntime
             .getStorage()
             .branch.graphPage(summary.id, offset, pageSize);
-          if (!emittedMetadata) {
-            for (const branch of page.branches) {
-              await writer.emit({
-                type: "branch",
-                chatId: summary.id,
-                data: branch,
-              });
-            }
-
-            if (page.activeBranchId) {
-              await writer.emit({
-                type: "active-branch",
-                chatId: summary.id,
-                branchId: page.activeBranchId,
-              });
-            }
-
-            emittedMetadata = true;
+          if (pendingBranches === null) {
+            pendingBranches = page.branches;
+            pendingActiveBranchId = page.activeBranchId;
           }
           const links = new Map(
             page.links.map((link) => [link.messageId, link]),
@@ -624,6 +649,23 @@ export function createLocalBackupService(
             );
           }
           offset = nextOffset;
+        }
+
+        if (pendingBranches) {
+          for (const branch of pendingBranches) {
+            await writer.emit({
+              type: "branch",
+              chatId: summary.id,
+              data: branch,
+            });
+          }
+          if (pendingActiveBranchId) {
+            await writer.emit({
+              type: "active-branch",
+              chatId: summary.id,
+              branchId: pendingActiveBranchId,
+            });
+          }
         }
       }
     }

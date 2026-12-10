@@ -283,23 +283,27 @@ async function writeCatalogRows(
 ): Promise<void> {
   if (entries.length === 0) return;
   const updatedAt = new Date();
+  const batchSize = 1000;
 
-  await trx
-    .insertInto(CATALOG_TABLE)
-    .values(
-      entries.map((entry) => ({
-        asset_key: entry.key,
-        size_bytes: entry.size ?? null,
-        etag: entry.etag ?? null,
-        updated_at: updatedAt,
-      })),
-    )
-    .onConflict((oc) =>
-      oc.column("asset_key").doUpdateSet((eb) => ({
-        size_bytes: eb.ref("excluded.size_bytes"),
-        etag: eb.ref("excluded.etag"),
-        updated_at: eb.ref("excluded.updated_at"),
-      })),
-    )
-    .execute();
+  for (let start = 0; start < entries.length; start += batchSize) {
+    const chunk = entries.slice(start, start + batchSize);
+    await trx
+      .insertInto(CATALOG_TABLE)
+      .values(
+        chunk.map((entry) => ({
+          asset_key: entry.key,
+          size_bytes: entry.size ?? null,
+          etag: entry.etag ?? null,
+          updated_at: updatedAt,
+        })),
+      )
+      .onConflict((oc) =>
+        oc.column("asset_key").doUpdateSet((eb) => ({
+          size_bytes: eb.ref("excluded.size_bytes"),
+          etag: eb.ref("excluded.etag"),
+          updated_at: eb.ref("excluded.updated_at"),
+        })),
+      )
+      .execute();
+  }
 }

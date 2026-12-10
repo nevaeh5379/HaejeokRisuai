@@ -2,6 +2,8 @@
 
 import {
   applyRestoreRecords,
+  type RestoreBranchRow,
+  type RestoreMessageBranchLink,
   type RestoreStagingBatch,
   type RestoreStagingPort,
 } from "../../common/restoreApply.ts";
@@ -81,14 +83,17 @@ export function createSqliteRestore(
   storage: () => ISqlStorage,
 ) {
   const staging: RestoreStagingPort = {
-    nextBatch: async (limit: number): Promise<RestoreStagingBatch | null> => {
+    readBatch: async (
+      afterSequence: number,
+      limit: number,
+    ): Promise<RestoreStagingBatch | null> => {
       const rows = await db.query<{ sequence_no: number; payload: string }>(
-        "SELECT sequence_no, payload FROM restore_records ORDER BY sequence_no ASC LIMIT ?",
-        [limit],
+        "SELECT sequence_no, payload FROM restore_records WHERE sequence_no > ? ORDER BY sequence_no ASC LIMIT ?",
+        [afterSequence, limit],
       );
       if (rows.length === 0) return null;
 
-      const lastSequence = rows[rows.length - 1].sequence_no;
+      const lastSequence = Number(rows[rows.length - 1].sequence_no);
       const records: RestoreRecord[] = rows.map((row) => {
         const parsed: unknown = JSON.parse(row.payload);
         if (!isRestoreRecord(parsed)) {
@@ -99,15 +104,7 @@ export function createSqliteRestore(
         return parsed;
       });
 
-      return {
-        records,
-        drop: async () => {
-          await db.execute(
-            "DELETE FROM restore_records WHERE sequence_no <= ?",
-            [lastSequence],
-          );
-        },
-      };
+      return { records, lastSequence };
     },
 
     remaining: async (): Promise<number> => {
@@ -115,6 +112,87 @@ export function createSqliteRestore(
         "SELECT COUNT(*) AS count FROM restore_records",
       );
       return Number(rows[0]?.count ?? 0);
+    },
+
+    replaceBranchGraphs: async (input: {
+      chatIds: readonly string[];
+      branches: readonly RestoreBranchRow[];
+      activeBranches: readonly { chatId: string; branchId: string }[];
+    }): Promise<void> => {
+      if (input.chatIds.length === 0) return;
+      await db.transaction(async (tx) => {
+        for (const chatId of input.chatIds) {
+          await tx.execute(
+            "DELETE FROM chat_active_branches WHERE chat_id = ?",
+            [chatId],
+          );
+          await tx.execute(
+            "DELETE FROM message_branch_links WHERE chat_id = ?",
+            [chatId],
+          );
+          await tx.execute("DELETE FROM chat_branches WHERE chat_id = ?", [
+            chatId,
+          ]);
+        }
+
+        for (const branch of input.branches) {
+          await tx.execute(
+            `INSERT INTO chat_branches (chat_id, id, parent_branch_id, fork_message_id, head_message_id, reason, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT(chat_id, id) DO UPDATE SET
+               parent_branch_id = excluded.parent_branch_id,
+               fork_message_id = excluded.fork_message_id,
+               head_message_id = excluded.head_message_id,
+               reason = excluded.reason,
+               created_at = excluded.created_at`,
+            [
+              branch.chatId,
+              branch.id,
+              branch.parentBranchId,
+              branch.forkMessageId,
+              branch.headMessageId,
+              branch.reason,
+              branch.createdAt,
+            ],
+          );
+        }
+
+        for (const active of input.activeBranches) {
+          await tx.execute(
+            `INSERT INTO chat_active_branches (chat_id, branch_id)
+             VALUES (?, ?)
+             ON CONFLICT(chat_id) DO UPDATE SET branch_id = excluded.branch_id`,
+            [active.chatId, active.branchId],
+          );
+        }
+      });
+    },
+
+    upsertMessageBranchLinks: async (
+      links: readonly RestoreMessageBranchLink[],
+    ): Promise<void> => {
+      if (links.length === 0) return;
+      await db.transaction(async (tx) => {
+        for (const link of links) {
+          await tx.execute(
+            `INSERT INTO message_branch_links (chat_id, message_id, parent_message_id, origin_branch_id)
+             VALUES (?, ?, ?, ?)
+             ON CONFLICT(chat_id, message_id) DO UPDATE SET
+               parent_message_id = excluded.parent_message_id,
+               origin_branch_id = excluded.origin_branch_id`,
+            [
+              link.chatId,
+              link.messageId,
+              link.parentMessageId,
+              link.originBranchId,
+            ],
+          );
+        }
+      });
+    },
+
+    clearAll: async (): Promise<void> => {
+      await db.execute("DELETE FROM restore_records");
     },
   };
 
@@ -139,7 +217,7 @@ export function createSqliteRestore(
       await db.transaction(async (tx) => {
         await tx.execute("DELETE FROM restore_records");
         await tx.execute(
-          "INSERT INTO restore_queue (singleton, source_revision, total_records, declared_at) VALUES (1, ?, ?, ?) ON CONFLICT (singleton) DO UPDATE SET source_revision = excluded.source_revision, total_records = excluded.total_records, declared_at = excluded.declared_at",
+          "INSERT INTO restore_queue (singleton, source_revision, total_records, appended_records, declared_at) VALUES (1, ?, ?, 0, ?) ON CONFLICT (singleton) DO UPDATE SET source_revision = excluded.source_revision, total_records = excluded.total_records, appended_records = 0, declared_at = excluded.declared_at",
           [input.sourceRevision, input.recordCount, Date.now()],
         );
       });

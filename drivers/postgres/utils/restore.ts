@@ -3,6 +3,8 @@
 import { sql, type Kysely } from "kysely";
 import {
   applyRestoreRecords,
+  type RestoreBranchRow,
+  type RestoreMessageBranchLink,
   type RestoreStagingBatch,
   type RestoreStagingPort,
 } from "../../common/restoreApply.ts";
@@ -92,24 +94,27 @@ export function createPostgresRestore(
   storage: () => ISqlStorage,
 ) {
   /**
-   * Reads the next staged batch without removing it.
-   * 다음 스테이징 배치를 제거하지 않고 읽습니다.
+   * Reads the next staged batch strictly after `afterSequence`.
+   * `afterSequence`보다 큰 시퀀스의 다음 스테이징 배치를 읽습니다.
    *
+   * @param afterSequence - Cursor sequence number. 시작 커서 시퀀스 번호입니다.
    * @param limit - Maximum records to read. 읽을 최대 레코드 수입니다.
-   * @returns The batch with its drop callback, or null when empty. 제거 콜백을 포함한 배치이거나, 비었으면 null입니다.
+   * @returns The batch with its last sequence, or null when empty. 마지막 시퀀스를 포함한 배치이거나, 비었으면 null입니다.
    */
-  const nextBatch = async (
+  const readBatch = async (
+    afterSequence: number,
     limit: number,
   ): Promise<RestoreStagingBatch | null> => {
     const rows = await db
       .selectFrom(RECORDS_TABLE)
       .select(["sequence_no", "payload"])
+      .where("sequence_no", ">", String(afterSequence))
       .orderBy("sequence_no", "asc")
       .limit(limit)
       .execute();
     if (rows.length === 0) return null;
 
-    const lastSequence = rows[rows.length - 1].sequence_no;
+    const lastSequence = Number(rows[rows.length - 1].sequence_no);
     const records: RestoreRecord[] = rows.map((row) => {
       const decoded = decodeJsonValue(row.payload);
       if (!isRestoreRecord(decoded)) {
@@ -120,25 +125,105 @@ export function createPostgresRestore(
       return decoded;
     });
 
-    return {
-      records,
-      drop: async () => {
-        await db
-          .deleteFrom(RECORDS_TABLE)
-          .where("sequence_no", "<=", lastSequence)
-          .execute();
-      },
-    };
+    return { records, lastSequence };
   };
 
   const staging: RestoreStagingPort = {
-    nextBatch,
+    readBatch,
     remaining: async () => {
       const row = await db
         .selectFrom(RECORDS_TABLE)
         .select((eb) => eb.fn.countAll<string>().as("count"))
         .executeTakeFirst();
       return Number(row?.count ?? 0);
+    },
+    replaceBranchGraphs: async (input: {
+      chatIds: readonly string[];
+      branches: readonly RestoreBranchRow[];
+      activeBranches: readonly { chatId: string; branchId: string }[];
+    }) => {
+      if (input.chatIds.length === 0) return;
+      const chatIds = [...input.chatIds];
+      await db.transaction().execute(async (trx) => {
+        await trx
+          .deleteFrom("chat.active_branches")
+          .where("chat_id", "in", chatIds)
+          .execute();
+        await trx
+          .deleteFrom("chat.message_branch_links")
+          .where("chat_id", "in", chatIds)
+          .execute();
+        await trx
+          .deleteFrom("chat.branches")
+          .where("chat_id", "in", chatIds)
+          .execute();
+
+        for (const branch of input.branches) {
+          await trx
+            .insertInto("chat.branches")
+            .values({
+              chat_id: branch.chatId,
+              id: branch.id,
+              parent_branch_id: branch.parentBranchId,
+              fork_message_id: branch.forkMessageId,
+              head_message_id: branch.headMessageId,
+              reason: branch.reason,
+              created_at: String(branch.createdAt),
+            })
+            .onConflict((oc) =>
+              oc.columns(["chat_id", "id"]).doUpdateSet({
+                parent_branch_id: branch.parentBranchId,
+                fork_message_id: branch.forkMessageId,
+                head_message_id: branch.headMessageId,
+                reason: branch.reason,
+                created_at: String(branch.createdAt),
+              }),
+            )
+            .execute();
+        }
+
+        for (const active of input.activeBranches) {
+          await trx
+            .insertInto("chat.active_branches")
+            .values({
+              chat_id: active.chatId,
+              branch_id: active.branchId,
+            })
+            .onConflict((oc) =>
+              oc.column("chat_id").doUpdateSet({
+                branch_id: active.branchId,
+              }),
+            )
+            .execute();
+        }
+      });
+    },
+    upsertMessageBranchLinks: async (
+      links: readonly RestoreMessageBranchLink[],
+    ) => {
+      if (links.length === 0) return;
+      await db.transaction().execute(async (trx) => {
+        for (const link of links) {
+          await trx
+            .insertInto("chat.message_branch_links")
+            .values({
+              chat_id: link.chatId,
+              message_id: link.messageId,
+              parent_message_id: link.parentMessageId,
+              origin_branch_id: link.originBranchId,
+            })
+            .onConflict((oc) =>
+              oc.columns(["chat_id", "message_id"]).doUpdateSet({
+                parent_message_id: link.parentMessageId,
+                origin_branch_id: link.originBranchId,
+              }),
+            )
+            .execute();
+        }
+      });
+    },
+    clearAll: async () => {
+      await db.deleteFrom(RECORDS_TABLE).execute();
     },
   };
 
@@ -164,12 +249,14 @@ export function createPostgresRestore(
           .values({
             source_revision: input.sourceRevision,
             total_records: input.recordCount,
+            appended_records: 0,
             declared_at: new Date(),
           })
           .onConflict((oc) =>
             oc.column("singleton").doUpdateSet({
               source_revision: input.sourceRevision,
               total_records: input.recordCount,
+              appended_records: 0,
               declared_at: new Date(),
             }),
           )
@@ -188,10 +275,13 @@ export function createPostgresRestore(
         JSON.stringify(encodeJsonValue(record)),
       );
       await db.transaction().execute(async (trx) => {
-        await trx
-          .insertInto(RECORDS_TABLE)
-          .values(payloads.map((payload) => ({ payload })))
-          .execute();
+        for (let i = 0; i < payloads.length; i += RESTORE_APPLY_BATCH_RECORDS) {
+          const chunk = payloads.slice(i, i + RESTORE_APPLY_BATCH_RECORDS);
+          await trx
+            .insertInto(RECORDS_TABLE)
+            .values(chunk.map((payload) => ({ payload })))
+            .execute();
+        }
         await trx
           .updateTable(QUEUE_TABLE)
           .set((eb) => ({

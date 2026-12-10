@@ -123,11 +123,9 @@ export function planRestoreBatch(
     allowScriptWrite: options.allowScriptWrite,
   };
 
-  const presetIds: string[] = [];
-  const moduleIds: string[] = [];
-  const pluginIds: string[] = [];
   const authorNoteRows: AuthorNoteRow[] = [];
   let allowScriptWrite = options.allowScriptWrite;
+  let authorNoteSettingsSeen = false;
 
   for (const record of records) {
     switch (record.type) {
@@ -168,41 +166,48 @@ export function planRestoreBatch(
         break;
       }
       case "preset": {
-        plan.commit.presets ??= { upserts: [], deletes: [], order: [] };
+        plan.commit.presets ??= { upserts: [], deletes: [] };
         plan.commit.presets.upserts.push({
           id: record.id,
           position: record.position,
           data: requirePresetData(record.data),
         });
-        presetIds.push(record.id);
         break;
       }
       case "module": {
-        plan.commit.modules ??= { upserts: [], deletes: [], order: [] };
+        plan.commit.modules ??= { upserts: [], deletes: [] };
         plan.commit.modules.upserts.push({
           id: record.id,
           position: record.position,
           data: requireObjectData(record.data, "module"),
         });
-        moduleIds.push(record.id);
         break;
       }
       case "plugin": {
+        const pluginData = requireObjectData(record.data, "plugin") as Record<
+          string,
+          unknown
+        >;
         plan.commit.plugins ??= {
           upserts: [],
           deletes: [],
-          order: [],
           scripts: [],
           enabled: [],
         };
         plan.commit.plugins.upserts.push({
           id: record.id,
           position: record.position,
-          data: requireObjectData(record.data, "plugin"),
+          data: pluginData,
         });
         plan.commit.plugins.scripts ??= [];
         plan.commit.plugins.scripts.push({ id: record.id, script: record.script });
-        pluginIds.push(record.id);
+        if (typeof pluginData.enabled === "boolean") {
+          plan.commit.plugins.enabled ??= [];
+          plan.commit.plugins.enabled.push({
+            id: record.id,
+            enabled: pluginData.enabled,
+          });
+        }
         break;
       }
       case "character": {
@@ -244,6 +249,7 @@ export function planRestoreBatch(
       }
       case "author-note-settings": {
         allowScriptWrite = record.allowScriptWrite;
+        authorNoteSettingsSeen = true;
         break;
       }
       case "author-note": {
@@ -269,17 +275,26 @@ export function planRestoreBatch(
   // 여기서는 계획에 실린 값만 사용합니다.
   plan.allowScriptWrite = allowScriptWrite;
 
-  if (authorNoteRows.length > 0) {
+  if (
+    authorNoteRows.length > 0 ||
+    authorNoteSettingsSeen ||
+    (options.clearDatabase && !options.authorNotesAlreadyCleared)
+  ) {
+    const clear = options.clearDatabase && !options.authorNotesAlreadyCleared;
     plan.authorNotes = {
       rows: authorNoteRows,
       allowScriptWrite,
-      clear: options.clearDatabase && !options.authorNotesAlreadyCleared,
+      clear,
     };
+    plan.commit.authorNotes = [
+      {
+        type: "restore",
+        rows: authorNoteRows,
+        allowScriptWrite,
+        clear,
+      },
+    ];
   }
-
-  if (plan.commit.presets) plan.commit.presets.order = presetIds;
-  if (plan.commit.modules) plan.commit.modules.order = moduleIds;
-  if (plan.commit.plugins) plan.commit.plugins.order = pluginIds;
 
   return plan;
 }

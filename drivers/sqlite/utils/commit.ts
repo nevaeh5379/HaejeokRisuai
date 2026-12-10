@@ -421,6 +421,33 @@ export async function commitChanges(
           await tx.execute("DELETE FROM global_author_notes WHERE id = ?", [
             op.id,
           ]);
+        } else if (op.type === "restore") {
+          if (op.clear) {
+            await tx.execute("DELETE FROM global_author_notes WHERE id != ?", [
+              NO_AUTHOR_NOTE,
+            ]);
+          }
+          for (const row of op.rows) {
+            if (row.id === NO_AUTHOR_NOTE) continue;
+            const contentHash =
+              row.contentHash || (await hashAuthorNote(row.content));
+            const updatedAt = row.updatedAt || now;
+            await tx.execute(
+              `INSERT INTO global_author_notes (id, name, content, content_hash, updated_at)
+               VALUES (?, ?, ?, ?, ?)
+               ON CONFLICT(id) DO UPDATE SET
+                 name = excluded.name,
+                 content = excluded.content,
+                 content_hash = excluded.content_hash,
+                 updated_at = excluded.updated_at`,
+              [row.id, row.name, row.content, contentHash, updatedAt],
+            );
+            authorNoteReceipts.push({ id: row.id, contentHash, updatedAt });
+          }
+          await tx.execute(
+            "UPDATE global_author_note_settings SET allow_script_write = ?, updated_at = ? WHERE singleton = 1",
+            [op.allowScriptWrite ? 1 : 0, now],
+          );
         }
       }
     }

@@ -1,6 +1,6 @@
 //TODO Files requiring code review
 import { createHash, randomUUID } from "node:crypto";
-import { sql, type Kysely, type Transaction } from "kysely";
+import { sql, type Insertable, type Kysely, type Transaction } from "kysely";
 import type { Database } from "../../../shared/protocol/domain/legacy/database.ts";
 import type { PluginMetadata } from "../../../shared/protocol/domain/pluginTypes.ts";
 import {
@@ -557,76 +557,84 @@ async function upsertCharacterInTrx(
   ]);
 
   if (split.attributes.length > 0) {
-    await trx
-      .insertInto("character.attributes")
-      .values(
-        split.attributes.map((r: { key: string; value: unknown }) => ({
-          character_id: id,
-          key: r.key,
-          value: JSON.stringify(r.value),
-        })),
-      )
-      .execute();
+    await insertBatchedInTrx(
+      trx,
+      "character.attributes",
+      split.attributes.map((r: { key: string; value: unknown }) => ({
+        character_id: id,
+        key: r.key,
+        value: JSON.stringify(r.value),
+      })),
+    );
   }
-  if (split.tags.length > 0) {
-    await trx.insertInto("character.tags").values(split.tags).execute();
-  }
-  if (split.greetings.length > 0) {
-    await trx.insertInto("character.greetings").values(split.greetings).execute();
-  }
-  if (split.biases.length > 0) {
-    await trx.insertInto("character.biases").values(split.biases).execute();
-  }
-  if (split.emotions.length > 0) {
-    await trx.insertInto("character.emotions").values(split.emotions).execute();
-  }
-  if (split.modules.length > 0) {
-    await trx.insertInto("character.modules").values(split.modules).execute();
-  }
-  if (split.groupMembers.length > 0) {
-    await trx
-      .insertInto("character.group_members")
-      .values(split.groupMembers)
-      .execute();
-  }
-  if (split.chatFolders.length > 0) {
-    await trx
-      .insertInto("character.chat_folders")
-      .values(split.chatFolders)
-      .execute();
-  }
+  await insertBatchedInTrx(trx, "character.tags", split.tags);
+  await insertBatchedInTrx(trx, "character.greetings", split.greetings);
+  await insertBatchedInTrx(trx, "character.biases", split.biases);
+  await insertBatchedInTrx(trx, "character.emotions", split.emotions);
+  await insertBatchedInTrx(trx, "character.modules", split.modules);
+  await insertBatchedInTrx(trx, "character.group_members", split.groupMembers);
+  await insertBatchedInTrx(trx, "character.chat_folders", split.chatFolders);
   if (split.scripts.length > 0) {
-    await trx
-      .insertInto("character.scripts")
-      .values(
-        split.scripts.map((r: Record<string, unknown>) => ({
-          ...r,
-          trigger_payload:
-            r.trigger_payload === null || r.trigger_payload === undefined
-              ? null
-              : JSON.stringify(r.trigger_payload),
-        })) as never,
-      )
-      .execute();
+    await insertBatchedInTrx(
+      trx,
+      "character.scripts",
+      split.scripts.map((r: Record<string, unknown>) => ({
+        ...r,
+        trigger_payload:
+          r.trigger_payload === null || r.trigger_payload === undefined
+            ? null
+            : JSON.stringify(r.trigger_payload),
+      })) as never,
+    );
   }
-  if (split.sdData.length > 0) {
-    await trx.insertInto("character.sd_data").values(split.sdData).execute();
-  }
-  if (split.assets.length > 0) {
-    await trx.insertInto("character.assets").values(split.assets).execute();
-  }
+  await insertBatchedInTrx(trx, "character.sd_data", split.sdData);
+  await insertBatchedInTrx(trx, "character.assets", split.assets);
   if (split.lore.length > 0) {
+    await insertBatchedInTrx(
+      trx,
+      "character.lore_entries",
+      split.lore.map((r: Record<string, unknown>) => ({
+        ...r,
+        cache_payload:
+          r.cache_payload === null || r.cache_payload === undefined
+            ? null
+            : JSON.stringify(r.cache_payload),
+      })) as never,
+    );
+  }
+}
+
+const MAX_PG_QUERY_PARAMS = 30000;
+const BULK_INSERT_BATCH_ROWS = 500;
+
+/**
+ * Inserts rows in bounded batches so PostgreSQL never exceeds its 65,535 bind
+ * parameter limit.
+ * PostgreSQL의 65,535 바인드 파라미터 제한을 넘지 않도록 행을 제한된 배치로
+ * 나누어 삽입합니다.
+ *
+ * @param trx - Active database transaction. 활성 데이터베이스 트랜잭션입니다.
+ * @param table - Target table name. 대상 테이블 이름입니다.
+ * @param rows - Rows to insert. 삽입할 행 목록입니다.
+ */
+async function insertBatchedInTrx<TB extends keyof PostgresDatabase & string>(
+  trx: Transaction<PostgresDatabase>,
+  table: TB,
+  rows: readonly Insertable<PostgresDatabase[TB]>[],
+): Promise<void> {
+  if (rows.length === 0) return;
+  const columns = Math.max(1, Object.keys(rows[0] ?? {}).length);
+  const batchRows = Math.max(
+    1,
+    Math.min(
+      BULK_INSERT_BATCH_ROWS,
+      Math.floor(MAX_PG_QUERY_PARAMS / columns),
+    ),
+  );
+  for (let start = 0; start < rows.length; start += batchRows) {
     await trx
-      .insertInto("character.lore_entries")
-      .values(
-        split.lore.map((r: Record<string, unknown>) => ({
-          ...r,
-          cache_payload:
-            r.cache_payload === null || r.cache_payload === undefined
-              ? null
-              : JSON.stringify(r.cache_payload),
-        })) as never,
-      )
+      .insertInto(table)
+      .values(rows.slice(start, start + batchRows))
       .execute();
   }
 }
@@ -675,59 +683,42 @@ async function upsertChatInTrx(
   ]);
 
   if (split.attributes.length > 0) {
-    await trx
-      .insertInto("chat.attributes")
-      .values(
-        split.attributes.map((r: { key: string; value: unknown }) => ({
-          chat_id: id,
-          key: r.key,
-          value: JSON.stringify(r.value),
-        })),
-      )
-      .execute();
+    await insertBatchedInTrx(
+      trx,
+      "chat.attributes",
+      split.attributes.map((r: { key: string; value: unknown }) => ({
+        chat_id: id,
+        key: r.key,
+        value: JSON.stringify(r.value),
+      })),
+    );
   }
-  if (split.suggestions.length > 0) {
-    await trx
-      .insertInto("chat.suggestions")
-      .values(split.suggestions)
-      .execute();
-  }
-  if (split.modules.length > 0) {
-    await trx.insertInto("chat.modules").values(split.modules).execute();
-  }
-  if (split.scriptState.length > 0) {
-    await trx
-      .insertInto("chat.script_state")
-      .values(split.scriptState)
-      .execute();
-  }
-  if (split.bookmarks.length > 0) {
-    await trx.insertInto("chat.bookmarks").values(split.bookmarks).execute();
-  }
+  await insertBatchedInTrx(trx, "chat.suggestions", split.suggestions);
+  await insertBatchedInTrx(trx, "chat.modules", split.modules);
+  await insertBatchedInTrx(trx, "chat.script_state", split.scriptState);
+  await insertBatchedInTrx(trx, "chat.bookmarks", split.bookmarks);
   if (split.memory.length > 0) {
-    await trx
-      .insertInto("chat.memory")
-      .values(
-        split.memory.map((r: Record<string, unknown>) => ({
-          ...r,
-          payload: JSON.stringify(r.payload),
-        })) as never,
-      )
-      .execute();
+    await insertBatchedInTrx(
+      trx,
+      "chat.memory",
+      split.memory.map((r: Record<string, unknown>) => ({
+        ...r,
+        payload: JSON.stringify(r.payload),
+      })) as never,
+    );
   }
   if (split.lore.length > 0) {
-    await trx
-      .insertInto("chat.lore_entries")
-      .values(
-        split.lore.map((r: Record<string, unknown>) => ({
-          ...r,
-          cache_payload:
-            r.cache_payload === null || r.cache_payload === undefined
-              ? null
-              : JSON.stringify(r.cache_payload),
-        })) as never,
-      )
-      .execute();
+    await insertBatchedInTrx(
+      trx,
+      "chat.lore_entries",
+      split.lore.map((r: Record<string, unknown>) => ({
+        ...r,
+        cache_payload:
+          r.cache_payload === null || r.cache_payload === undefined
+            ? null
+            : JSON.stringify(r.cache_payload),
+      })) as never,
+    );
   }
 }
 

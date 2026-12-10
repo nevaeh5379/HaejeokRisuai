@@ -240,6 +240,158 @@ export function runStorageConformanceSuite(
       assert.equal(await storage.restore.status(), null);
     });
 
+    it("restore: preserves root/child branches, message links, author notes, and plugin enabled state", async () => {
+      // Seed a stale author note to verify restore replaces author notes cleanly.
+      // 복원이 저자 노트를 깔끔히 교체하는지 확인하기 위해 이전 저자 노트를 심어 둡니다.
+      const staleNote = await storage.authorNote.create(
+        "Stale Note",
+        "must disappear",
+      );
+      await storage.authorNote.scriptWrite.set(false);
+
+      const records = [
+        { type: "meta" as const, formatVersion: 1 as const, revision: 12 },
+        { type: "author-note-settings" as const, allowScriptWrite: true },
+        {
+          type: "author-note" as const,
+          data: {
+            id: "restored-note-1",
+            name: "Restored Note",
+            content: "Restored author note body",
+            contentHash: "",
+            updatedAt: 1700000000000,
+          },
+        },
+        {
+          type: "plugin" as const,
+          position: 0,
+          id: "restored-disabled-plugin",
+          data: {
+            id: "restored-disabled-plugin",
+            name: "DisabledPlugin",
+            displayName: "Disabled Plugin",
+            version: "3.0",
+            enabled: false,
+            arguments: {},
+            realArg: {},
+            customLink: [],
+          },
+          script: "// disabled plugin script",
+        },
+        {
+          type: "character" as const,
+          position: 0,
+          id: "branch-char",
+          data: { name: "Branch Aria" },
+        },
+        {
+          type: "chat" as const,
+          characterId: "branch-char",
+          position: 0,
+          id: "branch-chat",
+          data: { name: "Branched Session", globalAuthorNoteId: "restored-note-1" },
+        },
+        // Emit branches and active-branch BEFORE messages (matching existing backups).
+        // 기존 백업 형식과 동일하게 메시지보다 분기·활성 분기 레코드를 먼저 배치합니다.
+        {
+          type: "branch" as const,
+          chatId: "branch-chat",
+          data: {
+            id: "branch-chat:root",
+            chatId: "branch-chat",
+            reason: "root",
+            headMessageId: "msg-2",
+            createdAt: 0,
+          },
+        },
+        {
+          type: "branch" as const,
+          chatId: "branch-chat",
+          data: {
+            id: "branch-manual-1",
+            chatId: "branch-chat",
+            parentBranchId: "branch-chat:root",
+            forkMessageId: "msg-1",
+            headMessageId: "msg-3",
+            reason: "manual",
+            createdAt: 12345,
+          },
+        },
+        {
+          type: "active-branch" as const,
+          chatId: "branch-chat",
+          branchId: "branch-manual-1",
+        },
+        {
+          type: "message" as const,
+          chatId: "branch-chat",
+          id: "msg-1",
+          position: 0,
+          originBranchId: "branch-chat:root",
+          data: { role: "user", data: "Hello", chatId: "msg-1", time: 1 },
+        },
+        {
+          type: "message" as const,
+          chatId: "branch-chat",
+          id: "msg-2",
+          position: 1,
+          parentMessageId: "msg-1",
+          originBranchId: "branch-chat:root",
+          data: { role: "char", data: "Root reply", chatId: "msg-2", time: 2 },
+        },
+        {
+          type: "message" as const,
+          chatId: "branch-chat",
+          id: "msg-3",
+          position: 2,
+          parentMessageId: "msg-1",
+          originBranchId: "branch-manual-1",
+          data: { role: "char", data: "Branched reply", chatId: "msg-3", time: 3 },
+        },
+      ];
+
+      await storage.restore.begin({
+        sourceRevision: 12,
+        recordCount: records.length,
+      });
+      await storage.restore.append(records);
+      const result = await storage.restore.apply();
+      assert.equal(result.applied, records.length);
+
+      const graph = await storage.branch.graph("branch-chat");
+      assert.equal(graph.activeBranchId, "branch-manual-1");
+      assert.equal(graph.branches.length, 2);
+      const rootBranch = graph.branches.find((b) => b.id === "branch-chat:root");
+      const childBranch = graph.branches.find((b) => b.id === "branch-manual-1");
+      assert.equal(rootBranch?.reason, "root");
+      assert.equal(rootBranch?.headMessageId, "msg-2");
+      assert.equal(childBranch?.reason, "manual");
+      assert.equal(childBranch?.parentBranchId, "branch-chat:root");
+      assert.equal(childBranch?.forkMessageId, "msg-1");
+      assert.equal(childBranch?.headMessageId, "msg-3");
+
+      const linkMap = new Map(graph.links.map((l) => [l.messageId, l]));
+      assert.equal(linkMap.get("msg-1")?.originBranchId, "branch-chat:root");
+      assert.equal(linkMap.get("msg-2")?.parentMessageId, "msg-1");
+      assert.equal(linkMap.get("msg-2")?.originBranchId, "branch-chat:root");
+      assert.equal(linkMap.get("msg-3")?.parentMessageId, "msg-1");
+      assert.equal(linkMap.get("msg-3")?.originBranchId, "branch-manual-1");
+
+      const restoredNote = await storage.authorNote.read("restored-note-1");
+      assert.equal(restoredNote.name, "Restored Note");
+      assert.equal(restoredNote.content, "Restored author note body");
+      assert.equal(await storage.authorNote.scriptWrite.get(), true);
+      await assert.rejects(() => storage.authorNote.load(staleNote.id));
+
+      const plugins = await storage.plugin.loadAll();
+      const restoredPlugin = plugins.find(
+        (p) => p.id === "restored-disabled-plugin",
+      );
+      assert.equal(restoredPlugin?.enabled, false);
+
+      await storage.restore.abort();
+    });
+
     it("assetCatalog: upsert, page, count, remove, replace, and replaceAll", async () => {
       // Start from a known state so the assertions do not depend on leftovers
       // from an earlier run against the same database.
