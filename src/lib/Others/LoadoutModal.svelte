@@ -139,7 +139,7 @@ import {
 {/snippet}
 
 <div
-    class="fixed inset-0 z-40 bg-black/60 flex justify-center items-center"
+    class="fixed inset-0 z-[920] bg-black/60 flex justify-center items-center"
     role="presentation"
     onclick={(e) => {
         if (e.target === e.currentTarget) close();

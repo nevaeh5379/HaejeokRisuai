@@ -291,7 +291,7 @@ import { fade, fly } from "svelte/transition";
 <svelte:window onkeydown={handleKey} />
 
 <div
-    class="fixed inset-0 z-50 flex items-end justify-center bg-black/60"
+    class="fixed inset-0 z-[920] flex items-end justify-center bg-black/60"
     transition:fade={{ duration: 300 }}
     role="presentation"
 >
