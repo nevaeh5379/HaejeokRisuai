@@ -182,25 +182,31 @@ import type { groupChat } from "@risuai/protocol/domain/database.ts";
     // Chat name edits bind to the resident summaries; persist changed names
     // with a debounce so typing coalesces into one SQL write per chat.
     let lastChatNamesJson = "";
+    let lastChatNamesCharId: string | null = null;
+    let lastChatNamesHydration = -1;
     $effect(() => {
+        const charId = activeCharacterState.id
+        const hydration = activeCharacterState.hydrationVersion
         const chats = activeCharacterState.chats
         const json = JSON.stringify(chats.map((c) => [c.id, c.name]))
+        if (charId !== lastChatNamesCharId || hydration !== lastChatNamesHydration) {
+            lastChatNamesCharId = charId
+            lastChatNamesHydration = hydration
+            lastChatNamesJson = json
+            return
+        }
         if (json === lastChatNamesJson) return
         const prevJson = lastChatNamesJson
         lastChatNamesJson = json
         if (!prevJson) return
         const timer = setTimeout(async () => {
             try {
-                const sql = await getSqlStorage()
                 const entries = JSON.parse(json) as Array<[string, string]>
                 const prev = JSON.parse(prevJson) as Array<[string, string]>
                 for (const [id, name] of entries) {
                     const oldEntry = prev.find((p) => p[0] === id)
-                    if (oldEntry && oldEntry[1] === name) continue
-                    if (id === activeCharacterState.activeChatId && activeCharacterState.activeChat) {
-                        activeCharacterState.activeChat.name = name
-                    }
-                    await sql.chat.update(id, { name })
+                    if (!oldEntry || oldEntry[1] === name) continue
+                    await updateActiveChat({ name }, id)
                 }
             } catch {}
         }, 500)

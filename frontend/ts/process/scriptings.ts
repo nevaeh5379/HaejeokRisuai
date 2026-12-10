@@ -2,6 +2,7 @@ import { AuthorNoteError } from "@risuai/protocol/src/authorNotes.ts";
 import type { AuthorNote } from "@risuai/protocol/domain/authorNote.ts";
 import { readNote, NoteSource } from "../authorNote";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
+import { getCachedAuthorNote } from "../storage/sql/activeCharacter.svelte";
 import { alertToast } from "../alert";
 import { language } from "../../lang";
 import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
@@ -188,25 +189,9 @@ export async function runScripted(
     ScriptingEngineState.authorNote = undefined;
     ScriptingEngineState.authorNoteRaw = undefined;
     if (chat && NoteSource.get(chat).mode === "global") {
-      const storage = await getSqlStorage();
-      let note: AuthorNote | null = null;
-      try {
-        note = await storage.authorNote.load(chat.globalAuthorNoteId!);
-      } catch (error) {
-        if (!(error instanceof AuthorNoteError && error.code === "missing")) {
-          throw error;
-        }
-      }
-      ScriptingEngineState.authorNote = note;
-      try {
-        ScriptingEngineState.authorNoteRaw = note
-          ? (await note.get()).content
-          : "";
-      } catch (error) {
-        if (error instanceof AuthorNoteError && error.code === "missing") {
-          ScriptingEngineState.authorNoteRaw = "";
-        } else throw error;
-      }
+      const cached = await getCachedAuthorNote(chat.globalAuthorNoteId!);
+      ScriptingEngineState.authorNote = cached.note;
+      ScriptingEngineState.authorNoteRaw = cached.fields?.content ?? "";
     }
     ScriptingEngineState.chatTarget = arg.chatTarget;
     ScriptingEngineState.triggerId = arg.triggerId;

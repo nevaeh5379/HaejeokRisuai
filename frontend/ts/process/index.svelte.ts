@@ -8,6 +8,7 @@ import {
 export { chatProcessStage, doingChat } from "./chat/runtimeState";
 import {
   activeCharacterState,
+  ensureActiveGenerationSlices,
   selectCharacterById,
   selectChatById,
 } from "src/ts/storage/sql/activeCharacter.svelte";
@@ -67,6 +68,7 @@ export async function sendChat(
   if (targetChatId && targetChatId !== activeCharacterState.activeChatId) {
     await selectChatById(targetChatId);
   }
+  await ensureActiveGenerationSlices();
   const locked =
     keepAlive && targetChatId ? beginChatGeneration(targetChatId) : false;
   if (keepAlive && targetChatId && !locked) return false;

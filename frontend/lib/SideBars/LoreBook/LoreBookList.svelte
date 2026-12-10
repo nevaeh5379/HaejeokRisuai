@@ -32,8 +32,18 @@ import { activeCharacterState, updateActiveCharacter, updateActiveChat } from "s
     // Two-way bound lorebook edits mutate the state mirror in place; persist
     // them with a debounce so rapid edits coalesce into a single SQL write.
     let lastGlobalLoreJson = JSON.stringify(globalLore);
+    let lastGlobalLoreCharId: string | null = activeCharacterState.id;
+    let lastGlobalLoreHydration = activeCharacterState.hydrationVersion;
     $effect(() => {
+        const charId = activeCharacterState.id;
+        const hydration = activeCharacterState.hydrationVersion;
         const json = JSON.stringify(globalLore);
+        if (charId !== lastGlobalLoreCharId || hydration !== lastGlobalLoreHydration) {
+            lastGlobalLoreCharId = charId;
+            lastGlobalLoreHydration = hydration;
+            lastGlobalLoreJson = json;
+            return;
+        }
         if (json === lastGlobalLoreJson) return;
         lastGlobalLoreJson = json;
         const timer = setTimeout(() => {
@@ -44,8 +54,18 @@ import { activeCharacterState, updateActiveCharacter, updateActiveChat } from "s
         return () => clearTimeout(timer);
     });
     let lastLocalLoreJson = JSON.stringify(localLore);
+    let lastLocalLoreChatId: string | null = activeCharacterState.activeChatId;
+    let lastLocalLoreHydration = activeCharacterState.hydrationVersion;
     $effect(() => {
+        const chatId = activeCharacterState.activeChatId;
+        const hydration = activeCharacterState.hydrationVersion;
         const json = JSON.stringify(localLore);
+        if (chatId !== lastLocalLoreChatId || hydration !== lastLocalLoreHydration) {
+            lastLocalLoreChatId = chatId;
+            lastLocalLoreHydration = hydration;
+            lastLocalLoreJson = json;
+            return;
+        }
         if (json === lastLocalLoreJson) return;
         lastLocalLoreJson = json;
         const timer = setTimeout(() => {

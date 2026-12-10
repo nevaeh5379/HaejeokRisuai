@@ -666,12 +666,10 @@ export async function changeChar(
     return;
   }
 
-  await selectCharacterById(item.chaId);
-  if (arg.chatId) {
-    await selectChatById(arg.chatId);
-  } else if (arg.chatIndex !== undefined) {
-    await selectChatByIndex(arg.chatIndex);
-  }
+  await selectCharacterById(item.chaId, {
+    chatId: arg.chatId,
+    chatIndex: arg.chatIndex,
+  });
 
   await characterFormatUpdate(index, { interactionTime: Date.now() });
   moduleUpdate(index);

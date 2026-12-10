@@ -6,9 +6,14 @@
 import type { groupChat } from "@risuai/protocol/domain/database.ts";
 
     import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import { activeCharacterState, updateActiveChat, updateActiveCharacter } from "src/ts/storage/sql/activeCharacter.svelte";
+import { activeCharacterState, ensureCharacterSlice, updateActiveChat, updateActiveCharacter } from "src/ts/storage/sql/activeCharacter.svelte";
     import { moduleState } from 'src/ts/storage/sql/moduleStorage.svelte';
     import { onDestroy } from 'svelte';
+    $effect(() => {
+        if (activeCharacterState.id) {
+            void ensureCharacterSlice("profile");
+        }
+    });
     import { CharConfigSubMenu, MobileGUI, ShowRealmFrameStore, selectedCharID, hypaV3ModalOpen } from "../../ts/stores.svelte";
     import { PlusIcon, SmileIcon, TrashIcon, UserIcon, ActivityIcon, BookIcon, User, Braces, Volume2Icon, DownloadIcon, HardDriveUploadIcon, Share2Icon, ImageIcon, ImageOffIcon, ArrowUp, ArrowDown } from '@lucide/svelte'
     import Check from "../UI/GUI/CheckInput.svelte";
@@ -242,7 +247,11 @@ import { activeCharacterState, updateActiveChat, updateActiveCharacter } from "s
     // Character config edits bind to the state mirror in place; persist the
     // changed top-level fields with a debounce so typing coalesces into SQL writes.
     let lastCharConfigJson = ""
+    let lastCharConfigId: string | null = null
+    let lastCharConfigHydration = -1
     $effect(() => {
+        const charId = activeCharacterState.id
+        const hydration = activeCharacterState.hydrationVersion
         const char = activeCharacterState.character
         if (!char) return
         const snapshot: Record<string, unknown> = {}
@@ -251,6 +260,12 @@ import { activeCharacterState, updateActiveChat, updateActiveCharacter } from "s
             snapshot[key] = (char as unknown as Record<string, unknown>)[key]
         }
         const json = JSON.stringify(snapshot)
+        if (charId !== lastCharConfigId || hydration !== lastCharConfigHydration) {
+            lastCharConfigId = charId
+            lastCharConfigHydration = hydration
+            lastCharConfigJson = json
+            return
+        }
         if (json === lastCharConfigJson) {
             return
         }

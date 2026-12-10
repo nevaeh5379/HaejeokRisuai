@@ -2,6 +2,7 @@ import { alertToast } from "../alert";
 import { language } from "../../lang";
 import { NoteSource } from "../authorNote";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
+import { getCachedAuthorNote } from "../storage/sql/activeCharacter.svelte";
 import type { AuthorNote } from "@risuai/protocol/domain/authorNote.ts";
 import { AuthorNoteError } from "@risuai/protocol/src/authorNotes.ts";
 import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
@@ -218,16 +219,9 @@ export async function runTrigger(
   let sharedNote: AuthorNote | null = null;
   let authorNoteContent = chat.note ?? "";
   if (noteSource.mode === "global") {
-    const storage = await getSqlStorage();
-    try {
-      sharedNote = await storage.authorNote.load(noteSource.noteId);
-      authorNoteContent = (await sharedNote.get()).content;
-    } catch (error) {
-      if (error instanceof AuthorNoteError && error.code === "missing") {
-        sharedNote = null;
-        authorNoteContent = "";
-      } else throw error;
-    }
+    const cached = await getCachedAuthorNote(noteSource.noteId);
+    sharedNote = cached.note;
+    authorNoteContent = cached.fields?.content ?? "";
   }
 
   const tempVars: Record<string, string> = arg.tempVars ?? {};

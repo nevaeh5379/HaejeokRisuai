@@ -20,9 +20,19 @@
     // Chat name edits bind to the resident summaries; persist changed names
     // with a debounce so typing coalesces into one SQL write per chat.
     let lastNamesJson = ""
+    let lastNamesCharId = null
+    let lastNamesHydration = -1
     $effect(() => {
+        const charId = activeCharacterState.id
+        const hydration = activeCharacterState.hydrationVersion
         const chats = activeCharacterState.chats
         const json = JSON.stringify(chats.map((c) => [c.id, c.name]))
+        if (charId !== lastNamesCharId || hydration !== lastNamesHydration) {
+            lastNamesCharId = charId
+            lastNamesHydration = hydration
+            lastNamesJson = json
+            return
+        }
         if (json === lastNamesJson) return
         const prevJson = lastNamesJson
         lastNamesJson = json
@@ -34,7 +44,7 @@
                 const prev = JSON.parse(prevJson)
                 for (const [id, name] of entries) {
                     const oldEntry = prev.find((p) => p[0] === id)
-                    if (oldEntry && oldEntry[1] === name) continue
+                    if (!oldEntry || oldEntry[1] === name) continue
                     if (id === activeCharacterState.activeChatId && activeCharacterState.activeChat) {
                         activeCharacterState.activeChat.name = name
                     }

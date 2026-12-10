@@ -751,12 +751,12 @@ async function parseAdditionalAssets(
     const chara = activeCharacterState.character;
     data = data.replace(
       /\uE9b4CHAR\uE9b4/g,
-      chara?.image ? await getFileSrc(chara.image) : "",
+      chara?.image ? await getFileSrcCached(chara.image) : "",
     );
 
     data = data.replace(
       /\uE9b4USER\uE9b4/g,
-      getUserIcon() ? await getFileSrc(getUserIcon()) : "",
+      getUserIcon() ? await getFileSrcCached(getUserIcon()) : "",
     );
   }
 

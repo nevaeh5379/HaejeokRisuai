@@ -1,5 +1,6 @@
 import {
   activeCharacterState,
+  isSyncingSelectedCharID,
   selectedCharID,
   selectCharacterById,
   updateActiveCharacter,
@@ -318,6 +319,7 @@ ReloadGUIPointer.subscribe(() => {
 
 $effect.root(() => {
   selectedCharID.subscribe((v) => {
+    if (isSyncingSelectedCharID()) return;
     void selectCharacterById(v).then(() => {
       if (
         activeCharacterState.character &&

@@ -1,11 +1,16 @@
 <script lang="ts">
   import { untrack } from "svelte";
+  $effect(() => {
+    if ($hypaV3ModalOpen && activeCharacterState.activeChatId) {
+      void ensureChatSlice("memory");
+    }
+  });
   import { ChevronUpIcon, ChevronDownIcon } from "@lucide/svelte";
 import { summarize } from "src/ts/process/memory/hypav3";
   import type { SerializableSummary } from "@risuai/protocol/domain/hypaV3Data.ts";
   import { alertNormalWait } from "src/ts/alert";
   import { hypaV3ModalOpen } from "src/ts/stores.svelte";
-  import { activeCharacterState, updateActiveChat } from "src/ts/storage/sql/activeCharacter.svelte";
+  import { activeCharacterState, ensureChatSlice, updateActiveChat } from "src/ts/storage/sql/activeCharacter.svelte";
   import { language } from "src/lang";
   import { translateHTML } from "src/ts/translator/translator";
   import { alertConfirmTwice } from "./HypaV3Modal/utils";
@@ -42,8 +47,18 @@ import { summarize } from "src/ts/process/memory/hypav3";
   // In-place hypaV3Data edits from child panels mutate the state mirror;
   // persist them with a debounce so rapid edits coalesce into one write.
   let lastHypaV3Json = JSON.stringify(hypaV3Data ?? null);
+  let lastHypaV3ChatId: string | null = activeCharacterState.activeChatId;
+  let lastHypaV3Hydration = activeCharacterState.hydrationVersion;
   $effect(() => {
+    const chatId = activeCharacterState.activeChatId;
+    const hydration = activeCharacterState.hydrationVersion;
     const json = JSON.stringify(hypaV3Data ?? null);
+    if (chatId !== lastHypaV3ChatId || hydration !== lastHypaV3Hydration) {
+      lastHypaV3ChatId = chatId;
+      lastHypaV3Hydration = hydration;
+      lastHypaV3Json = json;
+      return;
+    }
     if (json === lastHypaV3Json) return;
     lastHypaV3Json = json;
     const timer = setTimeout(() => {

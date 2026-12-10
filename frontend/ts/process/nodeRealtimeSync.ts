@@ -94,20 +94,47 @@ const PRESET_ROOT_KEYS = new Set<string>(PRESET_STORE_SETTING_KEYS);
 PRESET_ROOT_KEYS.add("activeBotPresetId");
 const EXCLUDED_SETTINGS_KEYS = new Set<string>(SETTINGS_STORE_EXCLUDED_KEYS);
 
+/**
+ * Prunes open chat tabs whose character or chat was deleted remotely.
+ *
+ * Only queries `sql.chat.list` for characters that actually have open tabs in
+ * `chatTabsStore`, instead of enumerating every character in the database.
+ * 원격에서 삭제된 캐릭터·채팅을 가리키는 열린 채팅 탭만 정리합니다. 전체
+ * 캐릭터를 순회하는 대신 `chatTabsStore`에 실제로 열려 있는 탭의 캐릭터만
+ * 조회합니다.
+ */
 async function pruneInvalidChatTabs(): Promise<void> {
+  const openTabs = chatTabsStore.tabs;
+  if (openTabs.length === 0) return;
+
+  const existingCharIds = new Set(
+    characterListState.items.map((item) => item.chaId).filter(Boolean),
+  );
+  const tabCharacterIds = [
+    ...new Set(
+      openTabs
+        .map((tab) => tab.characterId)
+        .filter((id): id is string => Boolean(id) && existingCharIds.has(id)),
+    ),
+  ];
+
   const validTargets = new Set<string>();
-  const sql = await getSqlStorage();
-  for (const item of characterListState.items) {
-    if (!item.chaId) continue;
-    try {
-      const chats = await sql.chat.list(item.chaId, { offset: 0, limit: 1000 });
-      for (const chat of chats) {
-        if (chat.id) validTargets.add(`${item.chaId}\0${chat.id}`);
-      }
-    } catch {
-      // Character may have been deleted concurrently; skip its chats.
-    }
+  if (tabCharacterIds.length > 0) {
+    const sql = await getSqlStorage();
+    await Promise.all(
+      tabCharacterIds.map(async (chaId) => {
+        try {
+          const chats = await sql.chat.list(chaId, { offset: 0, limit: 1000 });
+          for (const chat of chats) {
+            if (chat.id) validTargets.add(`${chaId}\0${chat.id}`);
+          }
+        } catch {
+          // Character may have been deleted concurrently; skip its chats.
+        }
+      }),
+    );
   }
+
   chatTabsStore.pruneInvalidTargets((characterId, chatId) =>
     validTargets.has(`${characterId}\0${chatId}`),
   );

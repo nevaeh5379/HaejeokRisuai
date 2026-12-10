@@ -1,7 +1,7 @@
 <script lang="ts">
     
     import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import { activeCharacterState, updateActiveCharacter, updateActiveChat } from "src/ts/storage/sql/activeCharacter.svelte";
+import { activeCharacterState, ensureCharacterSlice, ensureChatSlice, updateActiveCharacter, updateActiveChat } from "src/ts/storage/sql/activeCharacter.svelte";
     import { language } from "../../../lang";
     import { DownloadIcon, HardDriveUploadIcon, PlusIcon, SunIcon, LinkIcon, FolderPlusIcon } from "@lucide/svelte";
     import { addLorebook, addLorebookFolder, exportLoreBook, importLoreBook } from "../../../ts/process/lorebook.svelte";
@@ -10,12 +10,31 @@ import { activeCharacterState, updateActiveCharacter, updateActiveChat } from "s
     import LoreBookList from "./LoreBookList.svelte";
     import Help from "src/lib/Others/Help.svelte";
 
+    $effect(() => {
+        if (activeCharacterState.id) {
+            void ensureCharacterSlice("lore");
+        }
+        if (activeCharacterState.activeChatId) {
+            void ensureChatSlice("lore");
+        }
+    });
+
     // Two-way bound loreSettings edits mutate the state mirror in place;
     // persist them with a debounce so rapid edits coalesce into one write.
     let loreSettings = $derived(activeCharacterState.character?.loreSettings);
     let lastLoreSettingsJson = JSON.stringify(loreSettings ?? null);
+    let lastLoreSettingsCharId: string | null = activeCharacterState.id;
+    let lastLoreSettingsHydration = activeCharacterState.hydrationVersion;
     $effect(() => {
+        const charId = activeCharacterState.id;
+        const hydration = activeCharacterState.hydrationVersion;
         const json = JSON.stringify(loreSettings ?? null);
+        if (charId !== lastLoreSettingsCharId || hydration !== lastLoreSettingsHydration) {
+            lastLoreSettingsCharId = charId;
+            lastLoreSettingsHydration = hydration;
+            lastLoreSettingsJson = json;
+            return;
+        }
         if (json === lastLoreSettingsJson) return;
         lastLoreSettingsJson = json;
         const timer = setTimeout(() => {

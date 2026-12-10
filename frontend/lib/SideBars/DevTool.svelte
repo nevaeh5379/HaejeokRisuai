@@ -111,8 +111,18 @@ import { v4 } from "uuid";
     // are persisted with a debounce so rapid edits coalesce into one write.
     let scriptstate = $derived(activeCharacterState.activeChat?.scriptstate)
     let lastScriptStateJson = JSON.stringify(scriptstate ?? null)
+    let lastScriptStateChatId: string | null = activeCharacterState.activeChatId
+    let lastScriptStateHydration = activeCharacterState.hydrationVersion
     $effect(() => {
+        const chatId = activeCharacterState.activeChatId
+        const hydration = activeCharacterState.hydrationVersion
         const json = JSON.stringify(scriptstate ?? null)
+        if (chatId !== lastScriptStateChatId || hydration !== lastScriptStateHydration) {
+            lastScriptStateChatId = chatId
+            lastScriptStateHydration = hydration
+            lastScriptStateJson = json
+            return
+        }
         if (json === lastScriptStateJson) return
         lastScriptStateJson = json
         const timer = setTimeout(() => {
