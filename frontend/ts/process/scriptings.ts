@@ -1473,6 +1473,16 @@ export async function runScripted(
     ScriptingEditDisplayIds.delete(accessKey);
     ScriptingLowLevelIds.delete(accessKey);
     chat = ScriptingEngineState.chat;
+    if (chat?.id && activeCharacterState.activeChat?.id === chat.id) {
+      // Preserve live activeChat fields updated during execution (e.g. scriptstate /
+      // GLGlobalVariables via setChatVar/setGLChatVar) while keeping mutated messages.
+      // 실행 중 setChatVar/setGLChatVar 등으로 갱신된 최신 activeChat 필드
+      // (scriptstate, GLGlobalVariables 등)를 보존하면서 수정된 message를 유지합니다.
+      chat = {
+        ...activeCharacterState.activeChat,
+        message: chat.message,
+      };
+    }
 
     if (ScriptingEngineState.messagesMutated && chat?.id) {
       await commitChatMessages(
@@ -1947,9 +1957,13 @@ export async function runLuaInteractionTrigger(
           ? trigger.sandboxOwnerModuleIds
           : [undefined];
         for (const sandboxOwnerModuleId of sandboxOwners) {
+          const latestTargetChat =
+            !chatTarget || activeCharacterState.activeChat?.id === chatTarget.chatId
+              ? getActiveChatView()
+              : targetChat;
           runResult = await runScripted(trigger.effect[0].code, {
             char: char,
-            chat: targetChat,
+            chat: latestTargetChat,
             chatTarget,
             lowLevelAccess: trigger.lowLevelAccess,
             mode,
