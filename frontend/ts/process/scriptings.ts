@@ -1897,7 +1897,7 @@ export async function runLuaInteractionTrigger(
   triggerKey: string,
   meta?: object,
   chatTarget?: ChatExecutionTarget,
-): Promise<unknown> {
+): Promise<Awaited<ReturnType<typeof runScripted>> | undefined> {
   const mode = type === "button" ? "onButtonClick" : "onFormSubmit";
 
   let runResult;

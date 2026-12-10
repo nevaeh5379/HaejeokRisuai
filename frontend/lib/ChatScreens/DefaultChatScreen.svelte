@@ -502,9 +502,10 @@ import { activeCharacterState, loadOlderActiveMessages, updateActiveCharacter, u
                     target: executionTarget
                 })
                 if(triggerResult){
-                    messages = triggerResult.chat.message
+                    const { message: replacedMessages, ...chatPatch } = triggerResult.chat
+                    messages = replacedMessages
                     activeCharacterState.messages = messages
-                    void updateActiveChat(triggerResult.chat)
+                    void updateActiveChat(chatPatch)
                 }
 
                 appendedUserMessage = {

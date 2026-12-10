@@ -3,7 +3,11 @@ import type {
   CharacterFields,
   CharacterUpdate,
 } from "@risuai/protocol/domain/character.ts";
-import type { ChatFields, ChatUpdate } from "@risuai/protocol/domain/chat.ts";
+import type {
+  ChatFields,
+  ChatUpdate,
+  ExactChatUpdate,
+} from "@risuai/protocol/domain/chat.ts";
 import type { Message } from "@risuai/protocol/domain/database.ts";
 import type {
   ISqlStorage,
@@ -864,8 +868,8 @@ export async function updateActiveCharacter(
  * @param patch - Partial chat fields to persist.
  * @param chatIdOverride - Optional chat ID when updating a non-active chat.
  */
-export async function updateActiveChat(
-  patch: ChatUpdate,
+export async function updateActiveChat<T extends ExactChatUpdate<T>>(
+  patch: T,
   chatIdOverride?: string,
 ): Promise<void> {
   const chatId = chatIdOverride ?? activeCharacterState.activeChatId;

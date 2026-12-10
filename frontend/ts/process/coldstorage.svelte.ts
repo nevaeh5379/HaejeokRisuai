@@ -13,6 +13,7 @@ import {
   updateActiveChat,
 } from "src/ts/storage/sql/activeCharacter.svelte";
 import { getSqlStorage, hasSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+import type { ChatUpdate } from "@risuai/protocol/domain/chat.ts";
 import type { Message } from "@risuai/protocol/domain/database.ts";
 import { NodeStorage } from "../storage/files/nodeStorage";
 import {
@@ -406,7 +407,7 @@ export async function restoreColdStorageMessagesIfNeeded(
   _chatId: string,
 ): Promise<{
   messages: Message[];
-  chatPatch: Record<string, unknown> | null;
+  chatPatch: ChatUpdate | null;
 }> {
   const first = messages[0];
   if (!first?.data?.startsWith(coldStorageHeader)) {
@@ -416,7 +417,7 @@ export async function restoreColdStorageMessagesIfNeeded(
   const coldDataKey = first.data.slice(coldStorageHeader.length);
   const coldData = await getColdStorageItem(coldDataKey);
   let restored: Message[];
-  const chatPatch: Record<string, unknown> = { lastDate: Date.now() };
+  const chatPatch: ChatUpdate = { lastDate: Date.now() };
   if (coldData && Array.isArray(coldData)) {
     restored = coldData;
   } else if (coldData?.message) {

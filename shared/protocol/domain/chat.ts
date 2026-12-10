@@ -48,6 +48,17 @@ export interface ChatFields {
 
 export type ChatUpdate = Partial<ChatFields>;
 
+/**
+ * Constrains a chat patch type so that keys outside {@link ChatFields} are
+ * rejected at compile time even when passed through a variable.
+ *
+ * 변수로 전달될 때도 {@link ChatFields}에 없는 초과 키가 컴파일 타임에
+ * 거부되도록 채팅 패치 타입을 제약합니다.
+ */
+export type ExactChatUpdate<T> = ChatUpdate & {
+  [K in Exclude<keyof T, keyof ChatFields>]?: never;
+};
+
 type ChatRead = <K extends keyof ChatFields>(
   ...keys: [K, ...K[]]
 ) => Promise<Pick<ChatFields, K>>;
@@ -68,7 +79,7 @@ export class Chat {
   ): Promise<Pick<ChatFields, K>> {
     return this.#read(...keys);
   }
-  update(patch: ChatUpdate): Promise<void> {
+  update<T extends ExactChatUpdate<T>>(patch: T): Promise<void> {
     if (Object.keys(patch).length === 0) return Promise.resolve();
     return this.#write(patch);
   }

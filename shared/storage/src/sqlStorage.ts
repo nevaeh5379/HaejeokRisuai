@@ -2,6 +2,7 @@ import type {
   Chat,
   ChatFields,
   ChatUpdate,
+  ExactChatUpdate,
 } from "../../protocol/domain/chat.ts";
 import type {
   Message,
@@ -362,7 +363,7 @@ export interface ISqlStorage {
       id: string,
       ...keys: [K, ...K[]]
     ): Promise<Pick<ChatFields, K>>;
-    update(id: string, patch: ChatUpdate): Promise<void>;
+    update<T extends ExactChatUpdate<T>>(id: string, patch: T): Promise<void>;
     count(characterId: string): Promise<number>;
     list(
       characterId: string,

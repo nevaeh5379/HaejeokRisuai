@@ -462,7 +462,11 @@ import type { Message, MessageGenerationInfo, StreamingDisplayOptimizationMode }
                 : null
 
         if(triggerResult?.chat) {
-            void updateActiveChat(triggerResult.chat)
+            const { message: replacedMessages, ...chatPatch } = triggerResult.chat
+            if (Array.isArray(replacedMessages) && replacedMessages !== activeCharacterState.messages) {
+                activeCharacterState.messages = replacedMessages
+            }
+            void updateActiveChat(chatPatch)
             ReloadChatPointer.update((v) => {
                 v[scriptIdx] = (v[scriptIdx] ?? 0) + 1
                 return v
@@ -514,7 +518,11 @@ import type { Message, MessageGenerationInfo, StreamingDisplayOptimizationMode }
         })
 
         if(triggerResult?.chat) {
-            void updateActiveChat(triggerResult.chat)
+            const { message: replacedMessages, ...chatPatch } = triggerResult.chat
+            if (Array.isArray(replacedMessages) && replacedMessages !== activeCharacterState.messages) {
+                activeCharacterState.messages = replacedMessages
+            }
+            void updateActiveChat(chatPatch)
             ReloadChatPointer.update((v) => {
                 v[idx] = (v[idx] ?? 0) + 1
                 return v
