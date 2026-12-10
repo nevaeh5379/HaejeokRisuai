@@ -1,6 +1,7 @@
 "use strict";
 
 import * as crypto from "crypto";
+import type { Hono, MiddlewareHandler } from "hono";
 import {
   checkVectorIndexRevision,
   syncVectorIndex,
@@ -1893,63 +1894,62 @@ function createHypaMemoryExecutor(): any {
     if (session && session.scope === context.scope) sessions.delete(sessionId);
   }
 
-  function registerRoutes(app: any, { auth, limiter, getScope }: any): any {
-    const guards: any = limiter ? [limiter] : [];
-    app.post(
-      "/api/hypa-memory/start",
-      ...guards,
-      async (req?: any, res?: any, next?: any) => {
-        if (auth && !(await auth(req, res))) return;
-        try {
-          res.send(await start(req.body, { scope: await getScope(req) }));
-        } catch (error: any) {
-          if (error instanceof TypeError || error instanceof RangeError) {
-            return res.status(400).send({ error: error.message });
-          }
-          next(error);
+  function registerRoutes(
+    app: Hono,
+    {
+      auth,
+      limiter,
+      getScope,
+    }: {
+      auth?: MiddlewareHandler;
+      limiter?: MiddlewareHandler;
+      getScope: (request: Request) => Promise<string>;
+    },
+  ): void {
+    const guards = [limiter, auth].filter(Boolean) as MiddlewareHandler[];
+    if (guards.length) app.use("/api/hypa-memory/start", ...guards);
+    app.post("/api/hypa-memory/start", async (c) => {
+      try {
+        const body = await c.req.json().catch(() => undefined);
+        return c.json(await start(body, { scope: await getScope(c.req.raw) }));
+      } catch (error: any) {
+        if (error instanceof TypeError || error instanceof RangeError) {
+          return c.json({ error: error.message }, 400);
         }
-      },
-    );
-    app.post(
-      "/api/hypa-memory/:sessionId/continue",
-      ...guards,
-      async (req?: any, res?: any, next?: any) => {
-        if (auth && !(await auth(req, res))) return;
-        try {
-          res.send(
-            await resume(
-              req.params.sessionId,
-              req.body?.actionId,
-              req.body?.value,
-              { scope: await getScope(req) },
-            ),
-          );
-        } catch (error: any) {
-          if (error?.code === "hypa_session_missing") {
-            return res
-              .status(404)
-              .send({ error: error.message, code: error.code });
-          }
-          if (error instanceof TypeError || error instanceof RangeError) {
-            return res.status(400).send({ error: error.message });
-          }
-          next(error);
+        throw error;
+      }
+    });
+
+    if (guards.length) {
+      app.use("/api/hypa-memory/:sessionId/continue", ...guards);
+    }
+    app.post("/api/hypa-memory/:sessionId/continue", async (c) => {
+      try {
+        const body = (await c.req.json().catch(() => undefined)) as
+          { actionId?: unknown; value?: unknown } | undefined;
+        return c.json(
+          await resume(c.req.param("sessionId"), body?.actionId, body?.value, {
+            scope: await getScope(c.req.raw),
+          }),
+        );
+      } catch (error: any) {
+        if (error?.code === "hypa_session_missing") {
+          return c.json({ error: error.message, code: error.code }, 404);
         }
-      },
-    );
-    app.delete(
-      "/api/hypa-memory/:sessionId",
-      ...guards,
-      async (req?: any, res?: any, next?: any) => {
-        if (auth && !(await auth(req, res))) return;
-        try {
-          cancel(req.params.sessionId, { scope: await getScope(req) });
-          res.status(204).end();
-        } catch (error: any) {
-          next(error);
+        if (error instanceof TypeError || error instanceof RangeError) {
+          return c.json({ error: error.message }, 400);
         }
-      },
-    );
+        throw error;
+      }
+    });
+
+    if (guards.length) app.use("/api/hypa-memory/:sessionId", ...guards);
+    app.delete("/api/hypa-memory/:sessionId", async (c) => {
+      cancel(c.req.param("sessionId"), {
+        scope: await getScope(c.req.raw),
+      });
+      return c.body(null, 204);
+    });
   }
 
   return {

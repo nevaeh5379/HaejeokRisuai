@@ -1,4 +1,4 @@
-import { once } from "events";
+import type { ByteSink } from "../http/streamResponse.ts";
 
 const UINT16_MAX: any = 0xffff;
 const UINT32_MAX: any = 0xffffffffn;
@@ -50,14 +50,6 @@ function createZip64Extra(values?: any): any {
   return extra;
 }
 
-async function writeWithBackpressure(output?: any, chunk?: any): Promise<any> {
-  if (output.destroyed || output.writableEnded) {
-    throw new Error("ZIP output was closed");
-  }
-
-  if (!output.write(chunk)) await once(output, "drain");
-}
-
 function asAsyncIterable(source?: any): any {
   if (Buffer.isBuffer(source) || source instanceof Uint8Array) {
     return (async function* (): AsyncGenerator<any> {
@@ -72,11 +64,11 @@ function asAsyncIterable(source?: any): any {
 }
 
 /**
- * Streams an uncompressed ZIP/ZIP64 archive to a writable response.
+ * Streams an uncompressed ZIP/ZIP64 archive to a byte sink.
  * Only central-directory metadata is retained; entry bodies are never buffered.
  */
 async function streamZip(
-  output?: any,
+  sink: ByteSink,
   entries?: any,
   options: any = {},
 ): Promise<any> {
@@ -84,7 +76,7 @@ async function streamZip(
   const centralEntries: any = [];
 
   const write: any = async (chunk?: any) => {
-    await writeWithBackpressure(output, chunk);
+    await sink(chunk);
     offset += BigInt(chunk.length);
   };
 

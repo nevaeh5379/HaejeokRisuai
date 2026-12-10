@@ -13,11 +13,9 @@ export const tokenizeCountRequestSchema = z.object({
 
 /**
  * Body of `POST /api/lore-match-batch`: chat messages and lore scan
- * requests. Non-array values fall back to empty lists, like the express
- * route's Array.isArray guards.
+ * requests. Non-array values fall back to empty lists.
  * `POST /api/lore-match-batch`의 본문: 채팅 메시지들과 로어 스캔 요청들입니다.
- * 배열이 아닌 값은 express 라우트의 Array.isArray 가드처럼 빈 목록으로
- * 대체됩니다.
+ * 배열이 아닌 값은 빈 목록으로 대체됩니다.
  */
 export const loreMatchBatchRequestSchema = z.object({
   messages: z.array(z.unknown()).catch([]),

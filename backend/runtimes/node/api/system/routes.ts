@@ -4,16 +4,16 @@ import { readFile } from "fs/promises";
 import * as path from "path";
 import { promisify } from "util";
 import { gzip } from "zlib";
-import type { HonoBridgeBindings } from "../../http/honoBridge.ts";
+import { getClientAddress } from "../../http/clientAddress.ts";
 import type { PrimaryStorageRuntime } from "../../serverTypes.ts";
 
 const gzipAsync = promisify(gzip);
 
 /**
  * Server state the system routes reach through accessors. Neither route is
- * rate limited or authenticated in the express server, and neither changes.
+ * rate limited or authenticated.
  * 시스템 라우트가 접근기를 통해 도달하는 서버 상태입니다. 두 라우트 모두
- * express 서버에서 속도 제한도 인증도 없으며, 그것도 바뀌지 않습니다.
+ * 속도 제한과 인증이 없습니다.
  */
 export interface SystemRouteDependencies {
   /** Primary storage runtime snapshot. 프라이머리 저장소 런타임 스냅샷입니다. */
@@ -53,9 +53,7 @@ export function createSystemRoutes(deps: SystemRouteDependencies) {
         sqlStorage: true,
         assetStorage: true,
         dataChangeEvents: true,
-        storageSync: ["postgres", "oracle", "azure"].includes(
-          deps.getVendor(),
-        ),
+        storageSync: ["postgres", "oracle", "azure"].includes(deps.getVendor()),
         modelExecution: false,
         vectorSearch: false,
       },
@@ -68,24 +66,18 @@ export function createSystemRoutes(deps: SystemRouteDependencies) {
 export type SystemRoutes = ReturnType<typeof createSystemRoutes>;
 /**
  * Builds the root index route: serves dist/index.html with the injected
- * runtime flags, gzipped when the client accepts it, mirroring the express
- * handler byte for byte.
+ * runtime flags, gzipped when the client accepts it.
  * 루트 인덱스 라우트: 주입된 런타임 플래그와 함께 dist/index.html을
- * 서빙하고, 클라이언트가 gzip을 수용하면 압축한다. express 핸들러를 바이트
- * 단위로 미러링한다.
+ * 서빙하고, 클라이언트가 gzip을 수용하면 압축한다.
  *
  * @returns The route app to mount at `/`. `/`에 마운트할 라우트 앱입니다.
  */
 export function createSystemRootRoutes() {
-  const app = new Hono<{ Bindings: HonoBridgeBindings }>();
+  const app = new Hono();
 
   app.get("/", async (c) => {
-    const nodeReq = c.env.nodeRequest;
     const clientIP =
-      nodeReq.headers["x-forwarded-for"] ||
-      nodeReq.ip ||
-      nodeReq.socket.remoteAddress ||
-      "Unknown IP";
+      c.req.header("x-forwarded-for") || getClientAddress(c) || "Unknown IP";
     const timestamp = new Date().toISOString();
     console.log(`[Server] ${timestamp} | Connection from: ${clientIP}`);
 
@@ -96,8 +88,7 @@ export function createSystemRootRoutes() {
       const root = htmlparser.parse(mainIndex.toString("utf8"));
       const head = root.querySelector("head");
       const legalConfigured =
-        process.env.VITE_RISU_LEGAL_CONFIGURED?.trim().toUpperCase() ===
-        "TRUE";
+        process.env.VITE_RISU_LEGAL_CONFIGURED?.trim().toUpperCase() === "TRUE";
       if (!head) throw new Error("dist/index.html has no <head> element");
       head.innerHTML =
         `<script>globalThis.__NODE__ = true;globalThis.__HAEJEOK_SAFE_MODE__ = ${process.env.HAEJEOK_SAFE_MODE === "1"};globalThis.__RISU_LEGAL_CONFIGURED__ = ${legalConfigured}</script>` +
@@ -111,7 +102,7 @@ export function createSystemRootRoutes() {
         Vary: "Accept-Encoding",
       };
 
-      const acceptEncoding = String(nodeReq.headers["accept-encoding"] || "");
+      const acceptEncoding = c.req.header("accept-encoding") ?? "";
       if (
         bodyBuffer.length >= 1024 &&
         /(^|,|\s)gzip(\s|,|;|$)/i.test(acceptEncoding)

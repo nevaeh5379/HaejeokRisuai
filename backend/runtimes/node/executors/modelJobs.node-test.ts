@@ -6,7 +6,8 @@ import * as fs from "fs/promises";
 import * as os from "os";
 import * as path from "path";
 import * as http from "http";
-import express from "express";
+import { Hono } from "hono";
+import { getRequestListener } from "@hono/node-server";
 import { once } from "events";
 import { createModelJobManager } from "../executors/modelJobs.ts";
 
@@ -53,10 +54,9 @@ test("model job survives stream client disconnect and replays the full journal",
       }),
   });
   t.after(() => manager.close());
-  const app = express();
-  app.use(express.json({ limit: "10mb" }));
+  const app = new Hono();
   manager.registerRoutes(app);
-  const apiServer = http.createServer(app);
+  const apiServer = http.createServer(getRequestListener(app.fetch));
   const apiPort = await listen(apiServer);
   t.after(() => close(apiServer));
 

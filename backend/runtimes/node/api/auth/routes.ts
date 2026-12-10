@@ -1,7 +1,6 @@
 import { Hono, type Context } from "hono";
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import type { HonoBridgeBindings } from "../../http/honoBridge.ts";
 import {
   cryptoRequestSchema,
   loginRequestSchema,
@@ -17,7 +16,7 @@ import {
 export interface AuthRouteDependencies {
   /** Whether the request carries a valid auth token. 요청이 유효한 인증
    * 토큰을 갖췄는지 여부입니다. */
-  isAuthorized: (req: HonoBridgeBindings["nodeRequest"]) => Promise<boolean>;
+  isAuthorized: (request: Request) => Promise<boolean>;
   /** Current password, empty while unset. 현재 비밀번호이며, 미설정 시 빈
    * 문자열입니다. */
   getPassword: () => string;
@@ -45,23 +44,19 @@ async function readJson<S extends z.ZodType>(
 
 /**
  * Builds the core authentication routes with the node server's state bound
- * to them. Rate limiting stays on the express mount for these routes so the
- * limiter instances keep counting together with the not-yet-migrated
- * routes that share them.
- * 노드 서버의 상태를 연결해 핵심 인증 라우트를 만듭니다. 속도 제한은 이
- * 라우트들의 express 마운트에 남겨, 공유하는 아직 마이그레이션되지 않은
- * 라우트들과 카운터가 함께 유지됩니다.
+ * to them.
+ * 노드 서버의 상태를 연결해 핵심 인증 라우트를 만듭니다.
  *
  * @param deps - State accessors and helpers. 상태 접근기와 헬퍼입니다.
  * @returns The route app to mount under `/api`. `/api` 아래에 마운트할 라우트
  *   앱입니다.
  */
 export function createAuthRoutes(deps: AuthRouteDependencies) {
-  const app = new Hono<{ Bindings: HonoBridgeBindings }>();
+  const app = new Hono();
 
   app.get("/test_auth", async (c) => {
     if (!deps.getPassword()) return c.json({ status: "unset" });
-    const authorized = await deps.isAuthorized(c.env.nodeRequest);
+    const authorized = await deps.isAuthorized(c.req.raw);
     return c.json({ status: authorized ? "success" : "incorrect" });
   });
 

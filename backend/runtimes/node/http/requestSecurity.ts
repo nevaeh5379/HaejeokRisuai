@@ -31,10 +31,14 @@ function isLoopbackHostname(hostname?: any): any {
   return net.isIP(normalized) === 4 && normalized.startsWith("127.");
 }
 
-function isSecurePostgresConfigRequest(req?: any): any {
-  if (req.secure) return true;
+function isSecurePostgresConfigRequest(req?: any, remoteAddress?: string): any {
+  const webRequest = req instanceof Request ? req : null;
+  if (webRequest && new URL(webRequest.url).protocol === "https:") return true;
+  if (req?.secure) return true;
 
-  const headers: any = req.headers || {};
+  const headers: any = webRequest
+    ? Object.fromEntries(webRequest.headers.entries())
+    : req?.headers || {};
   const forwardedProto: any = firstHeaderValue(headers["x-forwarded-proto"]);
   if (forwardedProto.split(",")[0].trim().toLowerCase() === "https") {
     return true;
@@ -53,12 +57,12 @@ function isSecurePostgresConfigRequest(req?: any): any {
   }
   if (/proto=https/i.test(firstHeaderValue(headers.forwarded))) return true;
 
-  const remoteAddress: any = req.socket?.remoteAddress || "";
+  const socketAddress: any = remoteAddress || req?.socket?.remoteAddress || "";
   if (
-    remoteAddress === "127.0.0.1" ||
-    remoteAddress === "::1" ||
-    remoteAddress === "::ffff:127.0.0.1" ||
-    remoteAddress === "localhost"
+    socketAddress === "127.0.0.1" ||
+    socketAddress === "::1" ||
+    socketAddress === "::ffff:127.0.0.1" ||
+    socketAddress === "localhost"
   ) {
     return true;
   }

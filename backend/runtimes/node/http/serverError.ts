@@ -34,7 +34,8 @@ const FRIENDLY_ERROR_MESSAGES: Record<string, string> = {
   AccessDenied:
     "S3 access denied (AccessDenied). Check the bucket permissions for this key.",
   NoSuchBucket: "The specified bucket does not exist (NoSuchBucket).",
-  BucketAlreadyExists: "The specified bucket already exists (BucketAlreadyExists).",
+  BucketAlreadyExists:
+    "The specified bucket already exists (BucketAlreadyExists).",
   ENOENT: "File or directory not found (ENOENT).",
   ENOSPC: "Server disk is full (ENOSPC).",
   EACCES: "File permission denied (EACCES).",
@@ -48,8 +49,7 @@ const FRIENDLY_ERROR_MESSAGES: Record<string, string> = {
   ETIMEDOUT: "Connection to the remote service timed out (ETIMEDOUT).",
   EAI_AGAIN: "DNS lookup failed (EAI_AGAIN).",
   TimeoutError: "Request timed out (TimeoutError).",
-  ERR_STREAM_PREMATURE_CLOSE:
-    "The stream closed before the request completed.",
+  ERR_STREAM_PREMATURE_CLOSE: "The stream closed before the request completed.",
 };
 
 /**
@@ -62,12 +62,8 @@ export interface MappedServerError {
 }
 
 /**
- * Maps a thrown value into the error response shared by the express error
- * middleware and the hono app's `onError`, so migrated and unmigrated routes
- * keep one failure contract.
- * 발생 값을 express 에러 미들웨어와 hono 앱의 `onError`가 공유하는 에러 응답으로
- * 매핑합니다. 따라서 마이그레이션된 라우트와 되지 않은 라우트가 하나의 실패
- * 계약을 유지합니다.
+ * Maps a thrown value into the error response used by the root Hono app.
+ * 발생 값을 루트 Hono 앱이 사용하는 에러 응답으로 매핑합니다.
  *
  * @param error - Thrown value of any type. 임의 타입의 발생 값입니다.
  * @param context - Method and path used for the server-side log line.

@@ -24,31 +24,6 @@ export interface GenerationStateRecord extends RealtimeGenerationState {
 }
 
 /**
- * The minimal request contract needed to establish an SSE connection.
- * SSE 연결을 맺는 데 필요한 최소 요청 계약입니다.
- */
-export interface RealtimeSseRequest {
-  readonly headers: Readonly<
-    Record<string, string | readonly string[] | undefined>
-  >;
-  once(event: "close", listener: () => void): unknown;
-}
-
-/**
- * The minimal response contract needed to stream SSE records.
- * SSE 레코드를 스트리밍하는 데 필요한 최소 응답 계약입니다.
- */
-export interface RealtimeSseResponse {
-  readonly destroyed: boolean;
-  readonly writableEnded: boolean;
-  status(statusCode: number): RealtimeSseResponse;
-  set(field: string, value: string): RealtimeSseResponse;
-  flushHeaders(): void;
-  write(chunk: string): boolean;
-  once(event: "close", listener: () => void): unknown;
-}
-
-/**
  * The minimal WebSocket contract used by the realtime event hub.
  * 실시간 이벤트 허브가 사용하는 최소 WebSocket 계약입니다.
  */
@@ -97,7 +72,7 @@ export interface GenerationStateInput {
  * 이벤트 맵으로 형식화되어, 이벤트 이름별로 대응하는 페이로드만 허용합니다.
  */
 export interface RealtimeEventHub {
-  connect(req: RealtimeSseRequest, res: RealtimeSseResponse): void;
+  connect(request: Request): Response;
   connectWebSocket(
     ws: RealtimeWebSocket,
     options?: RealtimeWebSocketOptions,
@@ -136,8 +111,8 @@ interface BroadcastEventRecord extends RealtimeEventRecord {
 
 interface SseClient {
   readonly transport: "sse";
-  readonly res: RealtimeSseResponse;
   readonly clientId: string | null;
+  send(chunk: string): boolean;
 }
 
 interface WebSocketClient {
@@ -202,13 +177,12 @@ export function createRealtimeEventHub(
   let sequence: number = 0;
 
   /** Writes one event using the SSE wire format. / 이벤트 하나를 SSE 형식으로 기록합니다. */
-  function writeEvent(
-    res: RealtimeSseResponse,
-    record: RealtimeEventRecord,
-  ): void {
-    if (record.id !== undefined) res.write(`id: ${record.id}\n`);
-    res.write(`event: ${record.event}\n`);
-    res.write(`data: ${JSON.stringify(record.data)}\n\n`);
+  function writeEvent(client: SseClient, record: RealtimeEventRecord): boolean {
+    let frame = "";
+    if (record.id !== undefined) frame += `id: ${record.id}\n`;
+    frame += `event: ${record.event}\n`;
+    frame += `data: ${JSON.stringify(record.data)}\n\n`;
+    return client.send(frame);
   }
 
   /** Allocates the next shared event ID. / 다음 공용 이벤트 ID를 할당합니다. */
@@ -231,9 +205,7 @@ export function createRealtimeEventHub(
       client.ws.send(JSON.stringify(record));
       return true;
     }
-    if (client.res.destroyed || client.res.writableEnded) return false;
-    writeEvent(client.res, record);
-    return true;
+    return writeEvent(client, record);
   }
 
   /** Broadcasts and retains one replayable event. / 재생 가능한 이벤트 하나를 보관하고 전파합니다. */
@@ -380,40 +352,62 @@ export function createRealtimeEventHub(
   }
 
   /** Establishes an SSE client and starts its heartbeat. / SSE 클라이언트를 연결하고 하트비트를 시작합니다. */
-  function connect(req: RealtimeSseRequest, res: RealtimeSseResponse): void {
-    res.status(200);
-    res.set("content-type", "text/event-stream; charset=utf-8");
-    res.set("cache-control", "no-cache, no-transform");
-    res.set("connection", "keep-alive");
-    res.set("x-accel-buffering", "no");
-    res.flushHeaders();
-    const rawClientId: string | readonly string[] | undefined =
-      req.headers["x-risu-client-id"];
-    const client: SseClient = {
-      transport: "sse",
-      res,
-      clientId: normalizeClientId(rawClientId),
-    };
-    const rawLastEventId: string | readonly string[] | undefined =
-      req.headers["last-event-id"];
-    replayClient(
-      client,
-      Array.isArray(rawLastEventId) ? rawLastEventId[0] : rawLastEventId,
-    );
-    readyClient(client);
+  function connect(request: Request): Response {
+    const encoder = new TextEncoder();
+    let client: SseClient | null = null;
+    let closed = false;
+    let heartbeat: NodeJS.Timeout | null = null;
+    let streamController: ReadableStreamDefaultController<Uint8Array> | null =
+      null;
 
-    const heartbeat: NodeJS.Timeout = setInterval((): void => {
-      if (res.destroyed || res.writableEnded) return;
-      res.write(`: heartbeat ${Date.now()}\n\n`);
-    }, heartbeatMs);
-    heartbeat.unref();
-
-    const close: () => void = (): void => {
-      clearInterval(heartbeat);
-      clients.delete(client);
+    const close = (): void => {
+      if (closed) return;
+      closed = true;
+      if (heartbeat) clearInterval(heartbeat);
+      if (client) clients.delete(client);
+      try {
+        streamController?.close();
+      } catch {}
     };
-    req.once("close", close);
-    res.once("close", close);
+
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        streamController = controller;
+        client = {
+          transport: "sse",
+          clientId: normalizeClientId(request.headers.get("x-risu-client-id")),
+          send(chunk: string): boolean {
+            if (closed) return false;
+            try {
+              controller.enqueue(encoder.encode(chunk));
+              return true;
+            } catch {
+              return false;
+            }
+          },
+        };
+        replayClient(client, request.headers.get("last-event-id"));
+        readyClient(client);
+        heartbeat = setInterval((): void => {
+          if (closed || !client) return;
+          if (!client.send(`: heartbeat ${Date.now()}\n\n`)) close();
+        }, heartbeatMs);
+        heartbeat.unref?.();
+      },
+      cancel() {
+        close();
+      },
+    });
+
+    request.signal.addEventListener("abort", close, { once: true });
+    return new Response(stream, {
+      headers: {
+        "Content-Type": "text/event-stream; charset=utf-8",
+        "Cache-Control": "no-cache, no-transform",
+        Connection: "keep-alive",
+        "X-Accel-Buffering": "no",
+      },
+    });
   }
 
   /** Establishes a WebSocket client and starts its heartbeat. / WebSocket 클라이언트를 연결하고 하트비트를 시작합니다. */

@@ -53,11 +53,9 @@ export interface PostgresConfigRouteDependencies {
 
 /**
  * Builds the postgres-config routes with the node server's storage bound to
- * them. The body keeps the express validation flow verbatim: the manual
- * checks and the payload error class produce the original response bodies.
+ * them. The body keeps the existing validation flow and response bodies.
  * 노드 서버의 저장소를 연결해 postgres-config 라우트를 만듭니다. 본문은
- * express 검증 흐름을 그대로 유지합니다: 수동 검사와 페이로드 에러 클래스가
- * 원래 응답 본문을 만듭니다.
+ * 기존 검증 흐름과 응답 본문을 유지합니다.
  *
  * @param deps - Middleware and storage accessors. 미들웨어와 저장소
  *   접근기입니다.
@@ -69,102 +67,91 @@ export function createPostgresConfigRoutes(
 ) {
   const app = new Hono();
 
-  app.get(
-    "/postgres-config",
-    deps.limiter,
-    deps.requireAuth,
-    async (c) => c.json(await deps.getConfigResponse()),
+  app.get("/postgres-config", deps.limiter, deps.requireAuth, async (c) =>
+    c.json(await deps.getConfigResponse()),
   );
 
-  app.post(
-    "/postgres-config",
-    deps.limiter,
-    deps.requireAuth,
-    async (c) => {
-      if (deps.isManagedByEnvironment()) {
-        return c.json(
-          {
-            error: "PostgreSQL is managed by server environment variables",
-            code: "postgres_environment_managed",
-          },
-          403,
-        );
+  app.post("/postgres-config", deps.limiter, deps.requireAuth, async (c) => {
+    if (deps.isManagedByEnvironment()) {
+      return c.json(
+        {
+          error: "PostgreSQL is managed by server environment variables",
+          code: "postgres_environment_managed",
+        },
+        403,
+      );
+    }
+    if (!deps.isSecureConfigRequest(c)) {
+      return c.json(
+        {
+          error:
+            "PostgreSQL configuration changes require HTTPS or a localhost connection",
+          code: "postgres_secure_transport_required",
+        },
+        403,
+      );
+    }
+    if (deps.hasActiveLocalBackupImport()) {
+      return c.json(
+        {
+          error: "Database storage cannot change during a local backup import",
+          code: "local_backup_import_active",
+        },
+        409,
+      );
+    }
+
+    try {
+      const body = (await c.req.json().catch(() => undefined)) as
+        LegacyObject | undefined;
+      if (typeof body?.enabled !== "boolean") {
+        throw new PostgresPayloadError("enabled must be a boolean");
       }
-      if (!deps.isSecureConfigRequest(c)) {
+
+      if (!body.enabled) {
         return c.json(
           {
             error:
-              "PostgreSQL configuration changes require HTTPS or a localhost connection",
-            code: "postgres_secure_transport_required",
+              "SQL storage cannot be disabled because it is the application source of truth",
+            code: "storage_disable_not_supported",
           },
-          403,
+          400,
         );
       }
-      if (deps.hasActiveLocalBackupImport()) {
+      const connectionString =
+        typeof body?.connectionString === "string" &&
+        body.connectionString.trim()
+          ? body.connectionString.trim()
+          : deps.getConnectionString();
+      const poolMax = deps.normalizePoolMax(body.poolMax ?? deps.getPoolMax());
+      deps.validateConnectionString(connectionString);
+      await deps.replaceConfiguration({ connectionString, poolMax });
+      return c.json({
+        success: true,
+        ...(await deps.getConfigResponse()),
+      });
+    } catch (error) {
+      if (error instanceof PostgresPayloadError) {
         return c.json(
           {
-            error: "Database storage cannot change during a local backup import",
-            code: "local_backup_import_active",
+            error: toServerError(error).message,
+            code: "invalid_postgres_configuration",
           },
-          409,
+          400,
         );
       }
-
-      try {
-        const body = (await c.req
-          .json()
-          .catch(() => undefined)) as LegacyObject | undefined;
-        if (typeof body?.enabled !== "boolean") {
-          throw new PostgresPayloadError("enabled must be a boolean");
-        }
-
-        if (!body.enabled) {
-          return c.json(
-            {
-              error:
-                "SQL storage cannot be disabled because it is the application source of truth",
-              code: "storage_disable_not_supported",
-            },
-            400,
-          );
-        }
-        const connectionString =
-          typeof body?.connectionString === "string" &&
-          body.connectionString.trim()
-            ? body.connectionString.trim()
-            : deps.getConnectionString();
-        const poolMax = deps.normalizePoolMax(
-          body.poolMax ?? deps.getPoolMax(),
-        );
-        deps.validateConnectionString(connectionString);
-        await deps.replaceConfiguration({ connectionString, poolMax });
-        return c.json({
-          success: true,
-          ...(await deps.getConfigResponse()),
-        });
-      } catch (error) {
-        if (error instanceof PostgresPayloadError) {
-          return c.json(
-            {
-              error: toServerError(error).message,
-              code: "invalid_postgres_configuration",
-            },
-            400,
-          );
-        }
-        const failure = deps.createFailure(toServerError(error));
-        return c.json(
-          {
-            error: failure.message,
-            code: "storage_connection_failed",
-            failure,
-            runtime: deps.getRuntime(),
-          },
-          502,
-        );
-      }
-    },
-  );
+      const failure = deps.createFailure(toServerError(error));
+      return c.json(
+        {
+          error: failure.message,
+          code: "storage_connection_failed",
+          failure,
+          runtime: deps.getRuntime(),
+        },
+        502,
+      );
+    }
+  });
 
   return app;
 }

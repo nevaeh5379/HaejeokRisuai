@@ -1,10 +1,17 @@
-import cors from "cors";
+import { cors } from "hono/cors";
+import type { MiddlewareHandler } from "hono";
 
-function createRemoteCorsMiddleware() {
+/**
+ * Creates the CORS policy for the Node API routes.
+ * Node API 라우트용 CORS 정책을 만듭니다.
+ *
+ * @returns Hono CORS middleware. Hono CORS 미들웨어입니다.
+ */
+function createRemoteCorsMiddleware(): MiddlewareHandler {
   return cors({
-    origin: true,
-    methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allowedHeaders: [
+    origin: (origin) => origin,
+    allowMethods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allowHeaders: [
       "accept",
       "cache-control",
       "content-encoding",
@@ -16,7 +23,7 @@ function createRemoteCorsMiddleware() {
       "x-risu-backup-upload-token",
       "x-risu-client-id",
     ],
-    exposedHeaders: ["content-length", "content-type", "etag"],
+    exposeHeaders: ["content-length", "content-type", "etag"],
     maxAge: 600,
   });
 }

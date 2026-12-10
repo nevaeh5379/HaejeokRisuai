@@ -8,11 +8,10 @@
     "@aws-sdk/client-s3": "^3.1155.0",
     "@aws-sdk/lib-storage": "^3.1155.0",
     "@dqbd/tiktoken": "^1.0.22",
+    "@hono/node-server": "2.1.11",
     "@smithy/node-http-handler": "^4.12.1",
-    "cors": "^2.8.6",
-    "express": "^5.3.0",
-    "express-rate-limit": "^8.7.1",
     "fflate": "^0.8.3",
+    "hono": "^5.0.0",
     "kysely": "^0.29.7",
     "msgpackr": "2.1.2",
     "mssql": "^12.7.10",
@@ -20,10 +19,12 @@
     "openid-client": "^6.8.8",
     "oracledb": "^26.0.0",
     "pg": "^8.23.1",
+    "proxy-addr": "2.0.8",
     "sharp": "^0.35.5",
     "uuid": "^14.0.3",
     "web-push": "^3.6.7",
-    "ws": "^8.22.0"
+    "ws": "^8.22.0",
+    "zod": "^4.6.7"
   },
   "engines": {
     "node": ">=24.12.0"

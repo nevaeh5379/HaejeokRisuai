@@ -57,17 +57,13 @@ import {
   createProxyRoutes,
   type ProxyRouteDependencies,
 } from "../api/proxy/routes.ts";
-import type { HonoBridgeBindings } from "./honoBridge.ts";
+import {
+  createStorageRoutes,
+  type StorageRouteDependencies,
+} from "../api/storage/routes.ts";
 import { mapServerError } from "./serverError.ts";
 
-/**
- * State the root node server app is composed from. Each migrated route group
- * contributes one dependency bundle; groups still served by express are not
- * listed here yet.
- * 루트 노드 서버 앱이 조립되는 상태입니다. 이전된 각 라우트 그룹은 의존성
- * 번들 하나를 공헌하며, 아직 express가 서빙하는 그룹은 여기에 아직 나열되지
- * 않습니다.
- */
+/** Dependencies assembled by the Node process composition root. Node 프로세스 조립 루트가 조립하는 의존성입니다. */
 export interface NodeServerAppOptions {
   dbConfig: DbConfigRouteDependencies;
   auth: AuthRouteDependencies;
@@ -83,29 +79,25 @@ export interface NodeServerAppOptions {
   asset: AssetRouteDependencies;
   bulk: BulkRouteDependencies;
   proxy: ProxyRouteDependencies;
+  storage: StorageRouteDependencies;
+  /** Registers process-wide middleware before route groups. 라우트 그룹 전에
+   * 프로세스 전역 미들웨어를 등록합니다. */
+  configureMiddleware?: (app: Hono) => void;
+  /** Registers Hono-native route modules that are not sub-apps. 서브 앱이 아닌
+   * Hono 네이티브 라우트 모듈을 등록합니다. */
+  configureRoutes?: (app: Hono) => void;
 }
 
 /**
- * Builds the root Hono application of the node server.
+ * Builds the root Hono application of the Node server.
+ * Node 서버의 루트 Hono 애플리케이션을 만듭니다.
  *
- * Migrated route groups mount here as sub-apps under `/api`. Sub-app
- * middleware must stay scoped to its own paths: a sub-app `use("*")` leaks
- * into sibling mounts, so every group attaches middleware per route.
- * 이전된 라우트 그룹은 `/api` 아래 서브 앱으로 여기에 마운트됩니다. 서브 앱
- * 미들웨어는 자체 경로로 스코프해야 합니다: 서브 앱 `use("*")`는 형제 마운트로
- * 새어 나가므로, 모든 그룹은 라우트 단위로 미들웨어를 연결합니다.
- * 앱은 모든 그룹이 이동할 때까지 express 브릿지를 통해 디스패치됩니다.
- *
- * @param options - Dependency bundles of the migrated route groups.
- *   이전된 라우트 그룹들의 의존성 번들입니다.
+ * @param options - Dependency bundles and composition hooks.
+ *   의존성 번들과 조립 훅입니다.
  * @returns The root Hono application. 루트 Hono 애플리케이션입니다.
  */
 export function createNodeServerApp(options: NodeServerAppOptions) {
-  const app = new Hono<{ Bindings: HonoBridgeBindings }>();
-  // Thrown route errors take the same mapping the express error middleware
-  // applies, so migrated routes keep one failure contract.
-  // 발생한 라우트 에러는 express 에러 미들웨어가 적용하는 것과 동일한 매핑을
-  // 받아, 마이그레이션된 라우트가 하나의 실패 계약을 유지한다.
+  const app = new Hono();
   app.onError((error, c) => {
     const mapped = mapServerError(error, {
       method: c.req.method,
@@ -113,6 +105,10 @@ export function createNodeServerApp(options: NodeServerAppOptions) {
     });
     return c.json(mapped.body, mapped.status as ContentfulStatusCode);
   });
+
+  options.configureMiddleware?.(app);
+  options.configureRoutes?.(app);
+
   app.route("/api", createDbConfigRoutes(options.dbConfig));
   app.route("/api", createAuthRoutes(options.auth));
   app.route("/api", createOAuthRoutes(options.oauth));
@@ -128,5 +124,6 @@ export function createNodeServerApp(options: NodeServerAppOptions) {
   app.route("/api", createAssetRoutes(options.asset));
   app.route("/api", createBulkRoutes(options.bulk));
   app.route("/", createProxyRoutes(options.proxy));
+  app.route("/", createStorageRoutes(options.storage));
   return app;
 }

@@ -25,6 +25,7 @@ import {
   STABLE_HORDE_TEXT_ASYNC_URL,
   buildStableHordeStatusUrl,
 } from "../../../../shared/chat/hordeProvider.ts";
+import type { Hono, MiddlewareHandler } from "hono";
 import { LLM_FORMATS } from "../../../../shared/protocol/modelFormat.ts";
 import {
   normalizeNodeProviderExecutionRequest,
@@ -437,82 +438,58 @@ function createNodeProviderExecutor({
     };
   }
 
-  function registerRoutes(app?: any, { auth, limiter }: any = {}): any {
-    const guards: any = limiter ? [limiter] : [];
-    app.get(
-      "/api/chat-executor/providers",
-      ...guards,
-      async (req?: any, res?: any) => {
-        if (auth && !(await auth(req, res))) return;
-        res.send({ formats, routes, transportFormats });
-      },
+  function registerRoutes(
+    app?: Hono,
+    {
+      auth,
+      limiter,
+    }: { auth?: MiddlewareHandler; limiter?: MiddlewareHandler } = {},
+  ): void {
+    if (!app) return;
+    const guards = [limiter, auth].filter(Boolean) as MiddlewareHandler[];
+
+    if (guards.length) app.use("/api/chat-executor/providers", ...guards);
+    app.get("/api/chat-executor/providers", async (c) =>
+      c.json({ formats, routes, transportFormats }),
     );
 
-    app.post(
-      "/api/chat-executor/provider",
-      ...guards,
-      async (req?: any, res?: any, next?: any) => {
-        if (auth && !(await auth(req, res))) return;
-        const controller: any = new AbortController();
-        const abort: any = () => controller.abort();
-        const abortOnClose: any = () => {
-          if (!res.writableEnded) controller.abort();
-        };
-        req.once("aborted", abort);
-        res.once("close", abortOnClose);
-        try {
-          res.send(await execute(req.body, { signal: controller.signal }));
-        } catch (error: any) {
-          if (
-            error?.code === "invalid_provider_execution" ||
-            error instanceof TypeError ||
-            error instanceof RangeError
-          ) {
-            res.status(400).send({ error: error.message });
-            return;
-          }
-          if (error?.name === "AbortError" && controller.signal.aborted) return;
-          next(error);
-        } finally {
-          req.off("aborted", abort);
-          res.off("close", abortOnClose);
+    if (guards.length) app.use("/api/chat-executor/provider", ...guards);
+    app.post("/api/chat-executor/provider", async (c) => {
+      try {
+        const body = await c.req.json().catch(() => undefined);
+        return c.json(await execute(body, { signal: c.req.raw.signal }));
+      } catch (error: any) {
+        if (
+          error?.code === "invalid_provider_execution" ||
+          error instanceof TypeError ||
+          error instanceof RangeError
+        ) {
+          return c.json({ error: error.message }, 400);
         }
-      },
-    );
+        if (error?.name === "AbortError") return c.body(null, 204);
+        throw error;
+      }
+    });
 
-    app.post(
-      "/api/chat-executor/transport",
-      ...guards,
-      async (req?: any, res?: any, next?: any) => {
-        if (auth && !(await auth(req, res))) return;
-        const controller: any = new AbortController();
-        const abort: any = () => controller.abort();
-        const abortOnClose: any = () => {
-          if (!res.writableEnded) controller.abort();
-        };
-        req.once("aborted", abort);
-        res.once("close", abortOnClose);
-        try {
-          res.send(
-            await executeTransport(req.body, { signal: controller.signal }),
-          );
-        } catch (error: any) {
-          if (
-            error?.code === "invalid_provider_transport" ||
-            error instanceof TypeError ||
-            error instanceof RangeError
-          ) {
-            res.status(400).send({ error: error.message });
-            return;
-          }
-          if (error?.name === "AbortError" && controller.signal.aborted) return;
-          next(error);
-        } finally {
-          req.off("aborted", abort);
-          res.off("close", abortOnClose);
+    if (guards.length) app.use("/api/chat-executor/transport", ...guards);
+    app.post("/api/chat-executor/transport", async (c) => {
+      try {
+        const body = await c.req.json().catch(() => undefined);
+        return c.json(
+          await executeTransport(body, { signal: c.req.raw.signal }),
+        );
+      } catch (error: any) {
+        if (
+          error?.code === "invalid_provider_transport" ||
+          error instanceof TypeError ||
+          error instanceof RangeError
+        ) {
+          return c.json({ error: error.message }, 400);
         }
-      },
-    );
+        if (error?.name === "AbortError") return c.body(null, 204);
+        throw error;
+      }
+    });
   }
 
   return {

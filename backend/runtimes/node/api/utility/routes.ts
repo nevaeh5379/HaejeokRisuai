@@ -1,6 +1,5 @@
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { z } from "zod";
-import type { HonoBridgeBindings } from "../../http/honoBridge.ts";
 import { toServerError } from "../../http/serverError.ts";
 import { countTokensBatch } from "../../util/tokenizeCount.ts";
 import { matchLoreBatch } from "../../util/loreMatch.ts";
@@ -33,7 +32,7 @@ export interface UtilityRouteDependencies {
   requireAuth: MiddlewareHandler;
   /** Hash of the caller's public key, used as the index scope. 호출자의
    * 공개키 해시로, 인덱스 스코프로 쓰입니다. */
-  getIndexScope: (req: HonoBridgeBindings["nodeRequest"]) => Promise<string>;
+  getIndexScope: (request: Request) => Promise<string>;
   /** Query cache statistics for one scope. 한 스코프의 쿼리 캐시 통계입니다. */
   getQueryCacheStats: (scope: string) => unknown;
   /** Clears the query cache for one scope. 한 스코프의 쿼리 캐시를 지웁니다. */
@@ -55,10 +54,10 @@ async function readJson<S extends z.ZodType>(
 }
 
 /**
- * Runs a route body, mapping type errors to 400 like the express routes
- * did, and rethrowing everything else for the root app's error mapping.
- * express 라우트처럼 타입 오류를 400으로 매핑하고, 나머지는 루트 앱의 에러
- * 매핑용으로 다시 던지는 라우트 본문을 실행합니다.
+ * Runs a route body, mapping type errors to 400 and rethrowing everything
+ * else for the root app's error mapping.
+ * 타입 오류를 400으로 매핑하고 나머지는 루트 앱의 에러 매핑용으로 다시
+ * 던지는 라우트 본문을 실행합니다.
  */
 async function runGuarded(
   c: Context,
@@ -85,145 +84,108 @@ async function runGuarded(
  *   앱입니다.
  */
 export function createUtilityRoutes(deps: UtilityRouteDependencies) {
-  const app = new Hono<{ Bindings: HonoBridgeBindings }>();
+  const app = new Hono();
 
-  app.post(
-    "/tokenize-count",
-    deps.limiter,
-    deps.requireAuth,
-    async (c) =>
-      runGuarded(c, async () => {
-        const body = await readJson(c, tokenizeCountRequestSchema);
-        if (body instanceof Response) return body;
-        const counts = await countTokensBatch(body.texts, body.encoding);
-        return c.json({ counts });
-      }),
+  app.post("/tokenize-count", deps.limiter, deps.requireAuth, async (c) =>
+    runGuarded(c, async () => {
+      const body = await readJson(c, tokenizeCountRequestSchema);
+      if (body instanceof Response) return body;
+      const counts = await countTokensBatch(body.texts, body.encoding);
+      return c.json({ counts });
+    }),
   );
 
-  app.post(
-    "/lore-match-batch",
-    deps.limiter,
-    deps.requireAuth,
-    async (c) =>
-      runGuarded(c, async () => {
-        const body = await readJson(c, loreMatchBatchRequestSchema);
-        if (body instanceof Response) return body;
-        const messages = body.messages;
-        if (messages.length > 10000) {
-          return c.json({ error: "Too many lore scan messages" }, 400);
-        }
-        const results = matchLoreBatch(messages, body.requests, {
-          username: body.username,
-          charName: body.charName,
-        });
-        return c.json({ results });
-      }),
-  );
-
-  app.post(
-    "/lore-resolve",
-    deps.limiter,
-    deps.requireAuth,
-    async (c) =>
-      runGuarded(c, async () => {
-        const body = await readJson(c, loreResolveRequestSchema);
-        if (body instanceof Response) return body;
-        const result = resolveLoreEntries(body.messages, body.entries, {
-          username: body.username,
-          charName: body.charName,
-        });
-        return c.json(result);
-      }),
-  );
-
-  app.post(
-    "/vector-index/status",
-    deps.limiter,
-    deps.requireAuth,
-    async (c) =>
-      runGuarded(c, async () => {
-        const scope = await deps.getIndexScope(c.env.nodeRequest);
-        const body = await readJson(c, vectorIndexRequestSchema);
-        if (body instanceof Response) return body;
-        const scopedIndexId = `${scope}:${body.indexId}`;
-        if (body.descriptors === undefined) {
-          return c.json(
-            checkVectorIndexRevision(scopedIndexId, body.revision),
-          );
-        }
-        return c.json(
-          syncVectorIndex(
-            scopedIndexId,
-            body.descriptors,
-            body.revision ?? null,
-          ),
-        );
-      }),
-  );
-
-  app.post(
-    "/vector-index/upsert",
-    deps.limiter,
-    deps.requireAuth,
-    async (c) =>
-      runGuarded(c, async () => {
-        const scope = await deps.getIndexScope(c.env.nodeRequest);
-        const body = await readJson(c, vectorIndexRequestSchema);
-        if (body instanceof Response) return body;
-        return c.json(
-          upsertVectorIndex(`${scope}:${body.indexId}`, body.entries),
-        );
-      }),
-  );
-
-  app.post(
-    "/vector-index/search",
-    deps.limiter,
-    deps.requireAuth,
-    async (c) =>
-      runGuarded(c, async () => {
-        const scope = await deps.getIndexScope(c.env.nodeRequest);
-        const body = await readJson(c, vectorIndexRequestSchema);
-        if (body instanceof Response) return body;
-        const results = searchVectorIndex(
-          `${scope}:${body.indexId}`,
-          body.queries,
-          body.metric,
-          body.topK ?? null,
-        );
-        if (results === null) {
-          return c.json(
-            { error: "Vector index not found", code: "vector_index_missing" },
-            404,
-          );
-        }
-        return c.json({ results });
-      }),
-  );
-
-  // The cache routes keep the express behavior of forwarding every error to
-  // the root mapping, without the type-error branch the POST routes had.
-  // 캐시 라우트는 POST 라우트가 갖던 타입 오류 분기 없이 모든 에러를 루트
-  // 매핑으로 넘기는 express 동작을 유지한다.
-  app.get(
-    "/vector-index/cache",
-    deps.limiter,
-    deps.requireAuth,
-    async (c) => {
-      const scope = await deps.getIndexScope(c.env.nodeRequest);
-      return c.json({
-        vector: await getVectorIndexCacheStats(`${scope}:`),
-        query: deps.getQueryCacheStats(scope),
+  app.post("/lore-match-batch", deps.limiter, deps.requireAuth, async (c) =>
+    runGuarded(c, async () => {
+      const body = await readJson(c, loreMatchBatchRequestSchema);
+      if (body instanceof Response) return body;
+      const messages = body.messages;
+      if (messages.length > 10000) {
+        return c.json({ error: "Too many lore scan messages" }, 400);
+      }
+      const results = matchLoreBatch(messages, body.requests, {
+        username: body.username,
+        charName: body.charName,
       });
-    },
+      return c.json({ results });
+    }),
   );
+
+  app.post("/lore-resolve", deps.limiter, deps.requireAuth, async (c) =>
+    runGuarded(c, async () => {
+      const body = await readJson(c, loreResolveRequestSchema);
+      if (body instanceof Response) return body;
+      const result = resolveLoreEntries(body.messages, body.entries, {
+        username: body.username,
+        charName: body.charName,
+      });
+      return c.json(result);
+    }),
+  );
+
+  app.post("/vector-index/status", deps.limiter, deps.requireAuth, async (c) =>
+    runGuarded(c, async () => {
+      const scope = await deps.getIndexScope(c.req.raw);
+      const body = await readJson(c, vectorIndexRequestSchema);
+      if (body instanceof Response) return body;
+      const scopedIndexId = `${scope}:${body.indexId}`;
+      if (body.descriptors === undefined) {
+        return c.json(checkVectorIndexRevision(scopedIndexId, body.revision));
+      }
+      return c.json(
+        syncVectorIndex(scopedIndexId, body.descriptors, body.revision ?? null),
+      );
+    }),
+  );
+
+  app.post("/vector-index/upsert", deps.limiter, deps.requireAuth, async (c) =>
+    runGuarded(c, async () => {
+      const scope = await deps.getIndexScope(c.req.raw);
+      const body = await readJson(c, vectorIndexRequestSchema);
+      if (body instanceof Response) return body;
+      return c.json(
+        upsertVectorIndex(`${scope}:${body.indexId}`, body.entries),
+      );
+    }),
+  );
+
+  app.post("/vector-index/search", deps.limiter, deps.requireAuth, async (c) =>
+    runGuarded(c, async () => {
+      const scope = await deps.getIndexScope(c.req.raw);
+      const body = await readJson(c, vectorIndexRequestSchema);
+      if (body instanceof Response) return body;
+      const results = searchVectorIndex(
+        `${scope}:${body.indexId}`,
+        body.queries,
+        body.metric,
+        body.topK ?? null,
+      );
+      if (results === null) {
+        return c.json(
+          { error: "Vector index not found", code: "vector_index_missing" },
+          404,
+        );
+      }
+      return c.json({ results });
+    }),
+  );
+
+  // Cache routes forward every error to the root mapping.
+  // 캐시 라우트는 모든 에러를 루트 매핑으로 넘긴다.
+  app.get("/vector-index/cache", deps.limiter, deps.requireAuth, async (c) => {
+    const scope = await deps.getIndexScope(c.req.raw);
+    return c.json({
+      vector: await getVectorIndexCacheStats(`${scope}:`),
+      query: deps.getQueryCacheStats(scope),
+    });
+  });
 
   app.delete(
     "/vector-index/cache",
     deps.limiter,
     deps.requireAuth,
     async (c) => {
-      const scope = await deps.getIndexScope(c.env.nodeRequest);
+      const scope = await deps.getIndexScope(c.req.raw);
       return c.json({
         vector: await clearVectorIndexCache(`${scope}:`),
         query: deps.clearQueryCache(scope),

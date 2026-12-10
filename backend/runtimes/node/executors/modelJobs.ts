@@ -10,6 +10,8 @@ import https from "node:https";
 import crypto from "node:crypto";
 import { once } from "node:events";
 import type { Readable } from "node:stream";
+import type { Hono, MiddlewareHandler } from "hono";
+import { streamResponse } from "../http/streamResponse.ts";
 import {
   MODEL_JOB_TERMINAL_STATUSES,
   normalizeModelJobCreateRequest,
@@ -76,52 +78,10 @@ type MutationJobResult =
   | { success: true; aborted?: boolean; deleted?: boolean }
   | { error: string; httpStatus: number };
 
-/**
- * Minimal express app contract needed to register model-job routes.
- * 모델 잡 라우트 등록에 필요한 최소 express 앱 계약입니다.
- */
-interface RouteRegistrationApp {
-  post(path: string, ...handlers: RouteHandlerStack): unknown;
-  get(path: string, ...handlers: RouteHandlerStack): unknown;
-  delete(path: string, ...handlers: RouteHandlerStack): unknown;
-}
-
-/** Middleware chain where every handler may call the next guard. / 각 핸들러가 다음 가드를 호출할 수 있는 미들웨어 체인입니다. */
-type RouteHandlerStack = Array<
-  (req: RouteRequest, res: RouteResponse, next: () => void) => unknown
->;
-
-/**
- * Minimal request contract for the model-job HTTP routes.
- * 모델 잡 HTTP 라우트에 필요한 최소 요청 계약입니다.
- */
-interface RouteRequest {
-  body?: unknown;
-  query: Record<string, unknown>;
-  params: Record<string, string>;
-  headers: Record<string, string | string[] | undefined>;
-}
-
-/**
- * Minimal response contract for the model-job HTTP routes.
- * 모델 잡 HTTP 라우트에 필요한 최소 응답 계약입니다.
- */
-interface RouteResponse {
-  status(statusCode: number): RouteResponse;
-  send(body?: unknown): unknown;
-  on(event: "close", listener: () => void): unknown;
-  once(event: "drain" | "close", listener: () => void): unknown;
-  off?(event: "drain" | "close", listener: () => void): unknown;
-  set(field: string, value: string): unknown;
-  flushHeaders(): void;
-  write(chunk: Buffer): boolean;
-  end(chunk?: unknown): unknown;
-}
-
 /** Route registration options. / 라우트 등록 옵션입니다. */
 interface RouteOptions {
-  auth?: (req: RouteRequest, res: RouteResponse) => Promise<boolean>;
-  limiter?: (req: RouteRequest, res: RouteResponse, next: () => void) => void;
+  auth?: MiddlewareHandler;
+  limiter?: MiddlewareHandler;
 }
 
 /** Options accepted by createModelJobManager. / 관리자 생성 옵션입니다. */
@@ -139,7 +99,7 @@ export interface ModelJobManagerOptions {
 
 /** Public manager surface. / 관리자의 공개 인터페이스입니다. */
 export interface ModelJobManager {
-  registerRoutes(app: RouteRegistrationApp, options?: RouteOptions): void;
+  registerRoutes(app: Hono, options?: RouteOptions): void;
   createJob(
     arg: unknown,
     eventContext?: { sourceClientId?: unknown },
@@ -150,7 +110,7 @@ export interface ModelJobManager {
   ): DurableModelJobRecord[] | null;
   claimJob(jobId: string): Promise<MutationJobResult>;
   deleteJob(jobId: string): Promise<MutationJobResult>;
-  streamJob(jobId: string, res: RouteResponse): Promise<void>;
+  streamJob(jobId: string, signal: AbortSignal): Promise<Response>;
   cleanup(): void;
   journalPath(jobId: string): string;
   close(): Promise<void>;
@@ -606,158 +566,147 @@ export function createModelJobManager({
     return { success: true, deleted: true };
   }
 
-  async function streamJob(jobId: string, res: RouteResponse): Promise<void> {
+  async function streamJob(
+    jobId: string,
+    signal: AbortSignal,
+  ): Promise<Response> {
     let record = findRecord(jobId);
     if (!record) {
-      res.status(404).send({ error: "Job not found" });
-      return;
+      return Response.json({ error: "Job not found" }, { status: 404 });
     }
-    let clientGone = false;
-    res.on("close", () => {
-      clientGone = true;
-    });
 
     while (
-      !clientGone &&
+      !signal.aborted &&
       record.status === "running" &&
       record.upstreamStatus == null &&
       activeJobs.has(jobId)
     ) {
       await new Promise((resolve) => setTimeout(resolve, 25));
       record = findRecord(jobId);
-      if (!record) return;
-    }
-    if (clientGone) return;
-    res.status(200);
-    res.set("content-type", record.contentType || "application/octet-stream");
-    res.set("cache-control", "no-cache, no-transform");
-    res.set("x-accel-buffering", "no");
-    res.set("x-model-job-id", record.id);
-    res.set("x-model-job-status", record.status);
-    if (record.upstreamStatus != null) {
-      res.set("x-model-job-upstream-status", String(record.upstreamStatus));
-    }
-
-    res.flushHeaders();
-
-    let handle: fsp.FileHandle;
-    try {
-      handle = await fsp.open(journalPath(jobId), "r");
-    } catch {
-      res.end();
-      return;
-    }
-    try {
-      let offset = 0;
-      let sawTerminal = false;
-      while (!clientGone) {
-        const buffer = Buffer.allocUnsafe(64 * 1024);
-        const { bytesRead } = await handle.read(
-          buffer,
-          0,
-          buffer.length,
-          offset,
-        );
-        if (bytesRead > 0) {
-          offset += bytesRead;
-          const ok = res.write(buffer.subarray(0, bytesRead));
-          if (!ok && !clientGone) {
-            await new Promise<void>((resolve) => {
-              const settle = () => {
-                res.off?.("drain", settle);
-                res.off?.("close", settle);
-                resolve();
-              };
-              res.once("drain", settle);
-              res.once("close", settle);
-            });
-          }
-
-          continue;
-        }
-        if (sawTerminal) break;
-        if (!activeJobs.has(jobId)) {
-          sawTerminal = true;
-          continue;
-        }
-        await waitForEvent(jobId);
+      if (!record) {
+        return Response.json({ error: "Job not found" }, { status: 404 });
       }
-    } finally {
-      await handle.close();
     }
-    if (!clientGone) res.end();
+
+    const headers = new Headers({
+      "content-type": record.contentType || "application/octet-stream",
+      "cache-control": "no-cache, no-transform",
+      "x-accel-buffering": "no",
+      "x-model-job-id": record.id,
+      "x-model-job-status": record.status,
+    });
+    if (record.upstreamStatus != null) {
+      headers.set("x-model-job-upstream-status", String(record.upstreamStatus));
+    }
+
+    return streamResponse(
+      async (sink) => {
+        let handle: fsp.FileHandle;
+        try {
+          handle = await fsp.open(journalPath(jobId), "r");
+        } catch {
+          return;
+        }
+        try {
+          let offset = 0;
+          let sawTerminal = false;
+          while (!signal.aborted) {
+            const buffer = Buffer.allocUnsafe(64 * 1024);
+            const { bytesRead } = await handle.read(
+              buffer,
+              0,
+              buffer.length,
+              offset,
+            );
+            if (bytesRead > 0) {
+              offset += bytesRead;
+              await sink(buffer.subarray(0, bytesRead));
+              continue;
+            }
+            if (sawTerminal) break;
+            if (!activeJobs.has(jobId)) {
+              sawTerminal = true;
+              continue;
+            }
+            await waitForEvent(jobId);
+          }
+        } finally {
+          await handle.close();
+        }
+      },
+      { headers },
+    );
   }
 
   function registerRoutes(
-    app: RouteRegistrationApp,
+    app: Hono,
     { auth, limiter }: RouteOptions = {},
-  ) {
-    const guards = limiter ? [limiter] : [];
-    const ensureAuth = async (req: RouteRequest, res: RouteResponse) =>
-      !auth || (await auth(req, res));
+  ): void {
+    const guards = [limiter, auth].filter(Boolean) as MiddlewareHandler[];
 
-    app.post("/api/model-jobs", ...guards, async (req, res) => {
-      if (!(await ensureAuth(req, res))) return;
-      const result = createJob(req.body, {
-        sourceClientId: req.headers["x-risu-client-id"],
+    if (guards.length) app.use("/api/model-jobs", ...guards);
+    app.post("/api/model-jobs", async (c) => {
+      const body = await c.req.json().catch(() => undefined);
+      const result = createJob(body, {
+        sourceClientId: c.req.header("x-risu-client-id"),
       });
       if ("error" in result && result.error) {
-        res
-          .status(result.httpStatus || 400)
-          .send({ error: result.error, jobId: result.jobId });
-        return;
+        return c.json(
+          { error: result.error, jobId: result.jobId },
+          (result.httpStatus || 400) as 400,
+        );
       }
-      res.send({ jobId: result.jobId });
+      return c.json({ jobId: result.jobId });
     });
 
-    app.get("/api/model-jobs", ...guards, async (req, res) => {
-      if (!(await ensureAuth(req, res))) return;
-      const filter = req.query.active
+    app.get("/api/model-jobs", async (c) => {
+      const filter = c.req.query("active")
         ? "active"
-        : req.query.unclaimed
+        : c.req.query("unclaimed")
           ? "unclaimed"
           : null;
       const jobs = filter ? listJobs(filter) : null;
       if (!jobs) {
-        return res
-          .status(400)
-          .send({ error: "active=1 or unclaimed=1 is required" });
+        return c.json({ error: "active=1 or unclaimed=1 is required" }, 400);
       }
-      res.send({ jobs });
+      return c.json({ jobs });
     });
 
-    app.get("/api/model-jobs/:id/stream", ...guards, async (req, res) => {
-      if (!(await ensureAuth(req, res))) return;
-      await streamJob(req.params.id, res);
+    if (guards.length) app.use("/api/model-jobs/:id/stream", ...guards);
+    app.get(
+      "/api/model-jobs/:id/stream",
+      async (c) => await streamJob(c.req.param("id"), c.req.raw.signal),
+    );
+
+    if (guards.length) app.use("/api/model-jobs/:id", ...guards);
+    app.get("/api/model-jobs/:id", async (c) => {
+      const job = getJob(c.req.param("id"));
+      if (!job) return c.json({ error: "Job not found" }, 404);
+      return c.json(job);
     });
 
-    app.get("/api/model-jobs/:id", ...guards, async (req, res) => {
-      if (!(await ensureAuth(req, res))) return;
-      const job = getJob(req.params.id);
-      if (!job) return res.status(404).send({ error: "Job not found" });
-      res.send(job);
-    });
-
-    app.post("/api/model-jobs/:id/claim", ...guards, async (req, res) => {
-      if (!(await ensureAuth(req, res))) return;
-      const result = await claimJob(req.params.id);
+    if (guards.length) app.use("/api/model-jobs/:id/claim", ...guards);
+    app.post("/api/model-jobs/:id/claim", async (c) => {
+      const result = await claimJob(c.req.param("id"));
       if ("error" in result) {
-        return res
-          .status(result.httpStatus || 400)
-          .send({ error: result.error });
+        return c.json(
+          { error: result.error },
+          (result.httpStatus || 400) as 400,
+        );
       }
-      res.send(result);
+      return c.json(result);
     });
 
-    app.delete("/api/model-jobs/:id", ...guards, async (req, res) => {
-      if (!(await ensureAuth(req, res))) return;
-      const result = await deleteJob(req.params.id);
+    if (guards.length) app.use("/api/model-jobs/:id", ...guards);
+    app.delete("/api/model-jobs/:id", async (c) => {
+      const result = await deleteJob(c.req.param("id"));
       if ("error" in result) {
-        return res
-          .status(result.httpStatus || 400)
-          .send({ error: result.error });
+        return c.json(
+          { error: result.error },
+          (result.httpStatus || 400) as 400,
+        );
       }
-      res.send(result);
+      return c.json(result);
     });
   }
 

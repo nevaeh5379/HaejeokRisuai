@@ -1,6 +1,5 @@
 import type { ISqlStorage } from "../../../shared/storage/src/sqlStorage.ts";
-import type { Request as ExpressRequest } from "express";
-import type { IncomingHttpHeaders, IncomingMessage } from "node:http";
+import type { IncomingMessage } from "node:http";
 import type { WebSocket } from "ws";
 
 // Legacy SQL settings, character cards and provider payloads have extensible
@@ -37,14 +36,11 @@ export interface PrimaryStorageRuntime {
   readyAt: string | null;
 }
 /**
- * Outcome of one authentication evaluation, so both the express routes and
- * the hono bridge can report the same failure shape.
- * 한 번의 인증 평가의 결과입니다. express 라우트와 hono 브릿지가 같은
- * 실패 형태를 보고할 수 있게 합니다.
+ * Outcome of one authentication evaluation shared by all Hono routes.
+ * 모든 Hono 라우트가 공유하는 한 번의 인증 평가 결과입니다.
  */
 export type AuthEvaluation =
-  | { ok: true }
-  | { ok: false; status: number; error: string };
+  { ok: true } | { ok: false; status: number; error: string };
 export type { BackupConfig, BackupRuntime } from "./api/db/backup/routes.ts";
 export interface AssetEntry {
   key: string;
@@ -87,9 +83,6 @@ export interface CharxExportJob {
   resolveCompletion: (() => void) | null;
   expiresAt: number;
 }
-export type Request = ExpressRequest<Record<string, string>> & {
-  charxExportJob?: CharxExportJob;
-};
 export interface ProxyStreamArgs {
   targetUrl: string;
   method: string;
@@ -125,11 +118,6 @@ export interface ProxyStreamJob {
   heartbeatSec: number;
   timeoutMs: number;
 }
-export type AuthRequest = {
-  headers: IncomingHttpHeaders;
-  query?: Record<string, unknown>;
-};
-
 /**
  * Driver-specific members the server reads across every SQL vendor: pool
  * shutdown and the connection fields used to identify the storage target.

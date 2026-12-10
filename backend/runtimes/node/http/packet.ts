@@ -1,4 +1,4 @@
-import { once } from "node:events";
+import type { ByteSink } from "./streamResponse.ts";
 
 /**
  * 대량 에셋 전송에 쓰이는 바이너리 패킷을 만들고 스트림에 기록합니다.
@@ -122,27 +122,25 @@ export const Packet = {
 
   /**
    * 패킷을 출력 스트림에 기록하고 배압이 풀릴 때까지 기다립니다.
-   * Writes a packet to an output stream and waits for backpressure to clear.
+   * Writes a packet to a byte sink and waits for backpressure to clear.
    *
    * @remarks
-   * `output.write()`가 `false`를 반환하면 내부 버퍼가 가득 찬 상태이므로
-   * `drain` 이벤트를 기다립니다. 이를 `await`하면 호출자가 다음 청크를
-   * 너무 빨리 만들거나 읽어 메모리를 늘리는 일을 줄일 수 있습니다.
-   * If `output.write()` returns `false`, the writable buffer is full, so this
-   * method waits for `drain`. Awaiting it lets the caller avoid producing or
-   * reading more chunks before the stream can accept them.
+   * 싱크의 Promise를 `await`하면 호출자가 다음 청크를 너무 빨리 만들거나
+   * 읽어 메모리를 늘리는 일을 줄일 수 있습니다.
+   * Awaiting the sink lets the caller avoid producing or reading more chunks
+   * before the response stream can accept them.
    *
    * 반환된 Promise는 전송 완료를 보장하지 않으며 스트림을 종료하지도 않습니다.
    * The returned promise does not guarantee delivery or end the stream.
    *
-   * @param output - 패킷을 받을 Node 쓰기 스트림.
-   *   Node writable stream receiving the packet.
+   * @param sink - 패킷을 받을 Web Streams 싱크. Web Streams sink receiving the
+   *   packet.
    * @param packet - 기록할 완전한 패킷 버퍼.
    *   Complete packet buffer to write.
-   * @returns 쓰기가 즉시 수락되거나 `drain`이 발생하면 완료되는 Promise.
-   *   A promise that resolves when the write is accepted immediately or `drain` fires.
+   * @returns 싱크가 청크를 수락하면 완료되는 Promise.
+   *   A promise that resolves when the sink accepts the chunk.
    */
-  async write(output: NodeJS.WritableStream, packet: Buffer): Promise<void> {
-    if (!output.write(packet)) await once(output, "drain");
+  async write(sink: ByteSink, packet: Buffer): Promise<void> {
+    await sink(packet);
   },
 };

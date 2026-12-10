@@ -1,6 +1,5 @@
 import { Hono } from "hono";
 import type { Configuration } from "openid-client";
-import type { HonoBridgeBindings } from "../../http/honoBridge.ts";
 import { loadOpenid } from "../../util/runtimeModules.ts";
 
 /**
@@ -27,31 +26,29 @@ export interface OAuthRouteDependencies {
   getOAuthData: () => OAuthDataState;
   /** Absolute request URL used for redirect and token endpoints. 리다이렉트
    * 및 토큰 엔드포인트에 쓰이는 절대 요청 URL입니다. */
-  getRequestUrl: (req: HonoBridgeBindings["nodeRequest"]) => URL;
+  getRequestUrl: (request: Request) => URL;
   /** Persists the exchanged access token. 교환된 액세스 토큰을 영속화합니다. */
   commitAccessToken: (accessToken: string) => void;
 }
 
 /**
  * Builds the OAuth2 login routes with the node server's state bound to them.
- * Thrown errors propagate to the root app's error mapping, exactly like the
- * express error middleware applied to these routes before the migration.
+ * Thrown errors propagate to the root app's error mapping.
  * 노드 서버의 상태를 연결해 OAuth2 로그인 라우트를 만듭니다. 발생한 에러는
- * 루트 앱의 에러 매핑으로 전파되며, 마이그레이션 전 이 라우트에 적용되던
- * express 에러 미들웨어와 정확히 동일합니다.
+ * 루트 앱의 에러 매핑으로 전파됩니다.
  *
  * @param deps - State accessors and helpers. 상태 접근기와 헬퍼입니다.
  * @returns The route app to mount under `/api`. `/api` 아래에 마운트할 라우트
  *   앱입니다.
  */
 export function createOAuthRoutes(deps: OAuthRouteDependencies) {
-  const app = new Hono<{ Bindings: HonoBridgeBindings }>();
+  const app = new Hono();
 
   app.get("/oauth_login", async (c) => {
     const oauthData = deps.getOAuthData();
     const redirect_uri = new URL(
       "/api/oauth_callback",
-      deps.getRequestUrl(c.env.nodeRequest),
+      deps.getRequestUrl(c.req.raw),
     ).toString();
 
     if (!redirect_uri) {
@@ -160,7 +157,7 @@ export function createOAuthRoutes(deps: OAuthRouteDependencies) {
     }
     const tokens = await (
       await loadOpenid()
-    ).authorizationCodeGrant(oauthConfig, deps.getRequestUrl(c.env.nodeRequest), {
+    ).authorizationCodeGrant(oauthConfig, deps.getRequestUrl(c.req.raw), {
       pkceCodeVerifier: oauthData.code_verifier,
     });
 

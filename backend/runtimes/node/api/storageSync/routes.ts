@@ -1,6 +1,5 @@
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
-import type { Request as BaseRequest } from "express";
 import {
   StorageSyncRevisionConflictError,
   StorageSyncValidationError,
@@ -10,7 +9,7 @@ import { StorageSyncSqlError } from "../../sync/storageSyncSqlStaging.ts";
 import { StorageSyncFinalizeError } from "../../sync/storageSyncFinalize.ts";
 import { StorageSyncRecoveryError } from "../../sync/storageSyncRecovery.ts";
 import { toServerError } from "../../http/serverError.ts";
-import type { HonoBridgeBindings } from "../../http/honoBridge.ts";
+import { requestChunks } from "../../http/requestStream.ts";
 import type { LegacyObject, ServerError } from "../../serverTypes.ts";
 
 /**
@@ -38,7 +37,9 @@ export interface StorageSyncRouteDependencies {
   }) => LegacyObject;
   /** Hydrates and returns one session. 하나의 세션을 하이드레이션하여
    * 반환합니다. */
-  getSyncSession: (sessionId: string) => Promise<LegacyObject | null | undefined>;
+  getSyncSession: (
+    sessionId: string,
+  ) => Promise<LegacyObject | null | undefined>;
   /** Returns one raw session without hydration. 하이드레이션 없이 하나의
    * 원본 세션을 반환합니다. */
   getRawSession: (sessionId: string) => LegacyObject | undefined;
@@ -79,9 +80,9 @@ export interface StorageSyncRouteDependencies {
 
 /**
  * Maps one storage-sync asset error to its response, keeping the status
- * table the express helper used.
- * express 헬퍼가 쓰던 상태 표를 유지하며 하나의 저장소 동기화 자산 에러를
- * 응답으로 매핑합니다.
+ * table used by the storage sync API.
+ * 저장소 동기화 API가 쓰는 상태 표를 유지하며 하나의 자산 에러를 응답으로
+ * 매핑합니다.
  */
 function respondAssetError(c: Context, error: ServerError): Response {
   const code = error.code || "storage_sync_asset_error";
@@ -101,9 +102,9 @@ function respondAssetError(c: Context, error: ServerError): Response {
 
 /**
  * Maps one storage-sync SQL error to its response, keeping the status table
- * and the optional record index the express helper produced.
- * express 헬퍼가 만들던 상태 표와 선택적 레코드 인덱스를 유지하며 하나의
- * 저장소 동기화 SQL 에러를 응답으로 매핑합니다.
+ * and the optional record index produced by the API.
+ * API가 만들던 상태 표와 선택적 레코드 인덱스를 유지하며 하나의 저장소
+ * 동기화 SQL 에러를 응답으로 매핑합니다.
  */
 function respondSqlError(c: Context, error: ServerError): Response {
   const code = error.code || "storage_sync_sql_error";
@@ -116,9 +117,9 @@ function respondSqlError(c: Context, error: ServerError): Response {
     code === "sql_source_revision_mismatch";
   const status =
     code === "offset_mismatch" ||
-      code === "sql_upload_in_progress" ||
-      code === "assets_not_ready" ||
-      code === "sql_not_ready"
+    code === "sql_upload_in_progress" ||
+    code === "assets_not_ready" ||
+    code === "sql_not_ready"
       ? 409
       : code === "sql_checksum_mismatch" || validationError
         ? 422
@@ -140,9 +141,9 @@ function respondSqlError(c: Context, error: ServerError): Response {
 
 /**
  * Maps one storage-sync finalize error to its response, keeping the status
- * table and the optional current revision the express helper produced.
- * express 헬퍼가 만들던 상태 표와 선택적 현재 리비전을 유지하며 하나의
- * 저장소 동기화 finalize 에러를 응답으로 매핑합니다.
+ * table and the optional current revision produced by the API.
+ * API가 만들던 상태 표와 선택적 현재 리비전을 유지하며 하나의 저장소
+ * 동기화 finalize 에러를 응답으로 매핑합니다.
  */
 function respondFinalizeError(c: Context, error: ServerError): Response {
   const code = error.code || "storage_sync_finalize_error";
@@ -169,39 +170,35 @@ function respondFinalizeError(c: Context, error: ServerError): Response {
 
 /**
  * Collects the raw request body up to the configured chunk limit, throwing
- * the express payload-too-large error type when it overflows.
- * 설정된 청크 한도까지 원본 요청 본문을 수집하며, 초과하면 express
- * 페이로드-너무- 큼 에러 타입을 던집니다.
+ * the payload-too-large error type when it overflows.
+ * 설정된 청크 한도까지 원본 요청 본문을 수집하며, 초과하면 페이로드-너무-큼
+ * 에러 타입을 던집니다.
  */
 async function collectChunkBody(
-  req: BaseRequest,
+  request: Request,
   limitBytes: number,
 ): Promise<Buffer> {
   const chunks: Buffer[] = [];
   let total = 0;
-  for await (const chunk of req) {
-    const buf = Buffer.isBuffer(chunk)
-      ? chunk
-      : Buffer.from(chunk as Uint8Array);
+  for await (const chunk of requestChunks(request)) {
+    const buf = Buffer.from(chunk);
     total += buf.length;
     if (total > limitBytes) {
       const error = new Error("request entity too large") as ServerError;
       error.type = "entity.too.large";
+      error.status = 413;
       throw error;
     }
     chunks.push(buf);
   }
   return Buffer.concat(chunks);
 }
-
 /**
  * Builds the storage-sync routes (summary, sessions, asset and SQL staging,
  * finalize) with the node server's stores bound to them. Raw chunk uploads
- * read the bridged Node request stream directly, mirroring the express
- * chunk parser without buffering it twice.
+ * read the Web request stream directly.
  * 노드 서버의 저장소를 연결해 저장소 동기화 라우트(요약, 세션, 자산 및 SQL
- * 스테이징, finalize)를 만듭니다. 원본 청크 업로드는 express 청크 파서를
- * 미러링하되 본문을 두 번 버퍼링하지 않고, 브리지된 원본 Node 요청 스트림을
+ * 스테이징, finalize)를 만듭니다. 원본 청크 업로드는 Web 요청 스트림을
  * 직접 읽습니다.
  *
  * @param deps - Middleware and store accessors. 미들웨어와 저장소
@@ -210,13 +207,10 @@ async function collectChunkBody(
  *   앱입니다.
  */
 export function createStorageSyncRoutes(deps: StorageSyncRouteDependencies) {
-  const app = new Hono<{ Bindings: HonoBridgeBindings }>();
+  const app = new Hono();
 
-  app.get(
-    "/storage-sync/summary",
-    deps.limiter,
-    deps.requireAuth,
-    async (c) => c.json(await deps.getSummary()),
+  app.get("/storage-sync/summary", deps.limiter, deps.requireAuth, async (c) =>
+    c.json(await deps.getSummary()),
   );
 
   app.post(
@@ -226,9 +220,8 @@ export function createStorageSyncRoutes(deps: StorageSyncRouteDependencies) {
     async (c) => {
       try {
         const summary = await deps.getSummary();
-        const body = (await c.req
-          .json()
-          .catch(() => undefined)) as LegacyObject | undefined;
+        const body = (await c.req.json().catch(() => undefined)) as
+          LegacyObject | undefined;
         const session = deps.createSession({
           direction: body?.direction,
           expectedRevision: body?.expectedRevision,
@@ -290,12 +283,9 @@ export function createStorageSyncRoutes(deps: StorageSyncRouteDependencies) {
         );
       }
       try {
-        const body = (await c.req
-          .json()
-          .catch(() => undefined)) as LegacyObject | undefined;
-        return c.json(
-          await deps.planAssets(session, body?.assets),
-        );
+        const body = (await c.req.json().catch(() => undefined)) as
+          LegacyObject | undefined;
+        return c.json(await deps.planAssets(session, body?.assets));
       } catch (error) {
         if (error instanceof StorageSyncAssetError) {
           return respondAssetError(c, toServerError(error));
@@ -328,10 +318,8 @@ export function createStorageSyncRoutes(deps: StorageSyncRouteDependencies) {
     },
   );
 
-  // Raw asset chunks mirror the express chunk parser: the content type must
-  // be application/octet-stream and the body stays under the chunk limit.
-  // 원본 자산 청크는 express 청크 파서를 미러링한다: content-type은
-  // application/octet-stream여야 하고 본문은 청크 한도 이하여야 한다.
+  // Raw asset chunks enforce the content type and chunk limit while streaming.
+  // 원본 자산 청크는 스트리밍하면서 content-type과 청크 한도를 검증한다.
   app.put(
     "/storage-sync/sessions/:sessionId/assets/:assetId",
     deps.limiter,
@@ -356,7 +344,7 @@ export function createStorageSyncRoutes(deps: StorageSyncRouteDependencies) {
       }
       let body: Buffer;
       try {
-        body = await collectChunkBody(c.env.nodeRequest, deps.chunkSizeBytes);
+        body = await collectChunkBody(c.req.raw, deps.chunkSizeBytes);
       } catch (error) {
         if ((error as ServerError).type === "entity.too.large") {
           return c.json(
@@ -462,7 +450,7 @@ export function createStorageSyncRoutes(deps: StorageSyncRouteDependencies) {
       }
       let body: Buffer;
       try {
-        body = await collectChunkBody(c.env.nodeRequest, deps.chunkSizeBytes);
+        body = await collectChunkBody(c.req.raw, deps.chunkSizeBytes);
       } catch (error) {
         if ((error as ServerError).type === "entity.too.large") {
           return c.json(
@@ -601,8 +589,8 @@ export function createStorageSyncRoutes(deps: StorageSyncRouteDependencies) {
         );
       }
       // Cleanup errors propagate to the root error mapping, like the
-      // express next(error) did.
-      // 정리 에러는 express의 next(error)와 마찬가지로 루트 에러 매핑으로
+      // the root error mapping.
+      // 정리 에러는 루트 에러 매핑으로
       // 전달된다.
       deps.cancelSession(session.id);
       return c.body(null, 204);

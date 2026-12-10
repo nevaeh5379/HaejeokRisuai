@@ -11,6 +11,7 @@ import {
   normalizeChatPlanRequest,
   normalizeChatContinuationRequest,
 } from "../../../../shared/protocol/chatExecutor.ts";
+import type { Hono, MiddlewareHandler } from "hono";
 import { countTokensBatch as defaultCountTokensBatch } from "../util/tokenizeCount.ts";
 
 function createNodeChatExecutor({
@@ -85,47 +86,45 @@ function createNodeChatExecutor({
     });
   }
 
-  function registerRoutes(app?: any, { auth, limiter }: any = {}): any {
-    const guards: any = limiter ? [limiter] : [];
-    app.post(
-      "/api/chat-executor/plan",
-      ...guards,
-      async (req?: any, res?: any, next?: any) => {
-        if (auth && !(await auth(req, res))) return;
-        try {
-          res.send({ plan: await planGeneration(req.body) });
-        } catch (error: any) {
-          if (
-            error?.code === "invalid_chat_plan" ||
-            error instanceof RangeError
-          ) {
-            res.status(400).send({ error: error.message });
-            return;
-          }
-          next(error);
+  function registerRoutes(
+    app: Hono,
+    {
+      auth,
+      limiter,
+    }: { auth?: MiddlewareHandler; limiter?: MiddlewareHandler } = {},
+  ): void {
+    const guards = [limiter, auth].filter(Boolean) as MiddlewareHandler[];
+    if (guards.length) app.use("/api/chat-executor/plan", ...guards);
+    app.post("/api/chat-executor/plan", async (c) => {
+      try {
+        const body = await c.req.json().catch(() => undefined);
+        return c.json({ plan: await planGeneration(body) });
+      } catch (error: any) {
+        if (
+          error?.code === "invalid_chat_plan" ||
+          error instanceof RangeError
+        ) {
+          return c.json({ error: error.message }, 400);
         }
-      },
-    );
+        throw error;
+      }
+    });
 
-    app.post(
-      "/api/chat-executor/continuation",
-      ...guards,
-      async (req?: any, res?: any, next?: any) => {
-        if (auth && !(await auth(req, res))) return;
-        try {
-          res.send({ decision: await planContinuation(req.body) });
-        } catch (error: any) {
-          if (
-            error?.code === "invalid_chat_continuation" ||
-            error instanceof RangeError
-          ) {
-            res.status(400).send({ error: error.message });
-            return;
-          }
-          next(error);
+    if (guards.length) app.use("/api/chat-executor/continuation", ...guards);
+    app.post("/api/chat-executor/continuation", async (c) => {
+      try {
+        const body = await c.req.json().catch(() => undefined);
+        return c.json({ decision: await planContinuation(body) });
+      } catch (error: any) {
+        if (
+          error?.code === "invalid_chat_continuation" ||
+          error instanceof RangeError
+        ) {
+          return c.json({ error: error.message }, 400);
         }
-      },
-    );
+        throw error;
+      }
+    });
   }
 
   return { planGeneration, planContinuation, registerRoutes };

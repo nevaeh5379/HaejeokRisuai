@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { Hono, MiddlewareHandler } from "hono";
 import {
   isIllustrationBusy,
   needsIllustrationTags,
@@ -113,9 +114,7 @@ type Storage = IllustrationStorageReader & {
  * @param storage - Active SQL storage. 활성 SQL 저장소입니다.
  * @returns The narrowed storage view. 좁혀진 저장소 뷰입니다.
  */
-export function createIllustrationStorageView(
-  storage: ISqlStorage,
-): Storage {
+export function createIllustrationStorageView(storage: ISqlStorage): Storage {
   return {
     loadChat: async (chatId: string, options?: { messageLimit?: number }) => {
       const chat = await storage.chat.read(chatId, "activeBranchId");
@@ -767,7 +766,7 @@ export function createNodeIllustrationExecutor(deps: Dependencies) {
    *
    * 한국어: 전달받은 요청 보호 미들웨어와 인증으로 삽화 생성·재시도·조회 라우트를 등록하는 함수.
    *
-   * @param app - Express-compatible HTTP application. / Express 호환 HTTP 앱.
+   * @param app - Hono application receiving the routes. / 라우트를 등록할 Hono 앱.
    * @remarks
    * Uses the supplied authentication, optional limiter and JSON parser. Accepted POST requests
    * return HTTP 202; untrusted internal errors are replaced by safe messages.
@@ -775,68 +774,61 @@ export function createNodeIllustrationExecutor(deps: Dependencies) {
    * 접수된 POST 요청은 HTTP 202를 반환하고 내부 오류 내용은 안전한 안내로 대체.
    */
   function registerRoutes(
-    app: any,
+    app: Hono,
     {
       auth,
       limiter,
-      jsonParser,
     }: {
-      auth: (req: any, res: any) => Promise<boolean>;
-      limiter?: any;
-      jsonParser?: any;
+      auth?: MiddlewareHandler;
+      limiter?: MiddlewareHandler;
+      jsonParser?: unknown;
     },
-  ) {
-    const guards = [limiter, jsonParser].filter(Boolean);
+  ): void {
+    const guards = [limiter, auth].filter(Boolean) as MiddlewareHandler[];
     for (const route of [
       "/api/illustrations/jobs",
       "/api/illustrations/jobs/retry",
     ]) {
-      app.post(route, ...guards, async (req: any, res: any) => {
-        if (!(await auth(req, res))) return;
+      if (guards.length) app.use(route, ...guards);
+      app.post(route, async (c) => {
         try {
-          res
-            .status(202)
-            .send(
-              await accept(
-                route.endsWith("/retry")
-                  ? { ...req.body, action: req.body?.action ?? "retry" }
-                  : req.body,
-              ),
-            );
+          const body = (await c.req.json().catch(() => undefined)) as
+            Record<string, unknown> | undefined;
+          const input = route.endsWith("/retry")
+            ? { ...body, action: body?.action ?? "retry" }
+            : body;
+          return c.json(await accept((input ?? {}) as any), 202);
         } catch (error) {
-          res
-            .status(
-              error instanceof IllustrationQueueFullError
-                ? 429
-                : error instanceof TypeError
-                  ? 400
-                  : 500,
-            )
-            .send({
+          return c.json(
+            {
               error:
                 error instanceof TypeError ||
                 error instanceof IllustrationQueueFullError
                   ? error.message
                   : "Unable to start the illustration",
-            });
+            },
+            error instanceof IllustrationQueueFullError
+              ? 429
+              : error instanceof TypeError
+                ? 400
+                : 500,
+          );
         }
       });
     }
 
-    app.get(
-      "/api/illustrations/jobs",
-      ...(limiter ? [limiter] : []),
-      async (req: any, res: any) => {
-        if (!(await auth(req, res))) return;
-        try {
-          res.send(await get(normalizeTarget(req.query)));
-        } catch (error) {
-          res
-            .status(error instanceof TypeError ? 404 : 500)
-            .send({ error: "Illustration not found or unavailable" });
-        }
-      },
-    );
+    if (guards.length) app.use("/api/illustrations/jobs", ...guards);
+    app.get("/api/illustrations/jobs", async (c) => {
+      try {
+        return c.json(await get(normalizeTarget(c.req.query())));
+      } catch (error) {
+        return c.json(
+          { error: "Illustration not found or unavailable" },
+          error instanceof TypeError ? 404 : 500,
+        );
+      }
+    });
   }
+
   return { accept, get, registerRoutes, runId, has: runner.has };
 }
