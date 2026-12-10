@@ -1,5 +1,5 @@
 import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import { hubURL } from "../characterCards";
+import { hubURL } from "../hub";
 
 export function keiServerURL() {
   const db = appSettings;

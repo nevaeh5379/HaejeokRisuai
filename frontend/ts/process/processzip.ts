@@ -9,7 +9,7 @@ import * as fflate from "fflate";
 import { asBuffer, Semaphore, sleep } from "../util";
 import { alertStore } from "../alert";
 import { hasher } from "../hash";
-import { hubURL } from "../characterCards";
+import { hubURL } from "../hub";
 import { NodeStorage } from "../storage/files/nodeStorage";
 import { v4 as uuidv4 } from "uuid";
 

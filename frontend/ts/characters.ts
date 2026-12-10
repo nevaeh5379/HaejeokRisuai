@@ -497,23 +497,6 @@ export async function characterFormatUpdate(
 }
 
 /**
- * Normalizes lorebook entries to ensure required defaults are present.
- */
-export function updateLorebooks(book: loreBook[]): loreBook[] {
-  return book.map((entry) => ({
-    ...entry,
-    key: entry.key ?? "",
-    comment: entry.comment ?? "",
-    content: entry.content ?? "",
-    mode: entry.mode ?? "normal",
-    insertorder: entry.insertorder ?? 100,
-    alwaysActive: entry.alwaysActive ?? false,
-    secondkey: entry.secondkey ?? "",
-    selective: entry.selective ?? false,
-  }));
-}
-
-/**
  * Generates a composite avatar image for the active character when applicable.
  */
 export async function makeGroupImage(): Promise<void> {

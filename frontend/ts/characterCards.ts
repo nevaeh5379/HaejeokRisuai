@@ -83,8 +83,6 @@ import {
 import type { hubType } from "./hubCatalog";
 import { normalizeOnboarding } from "./onboarding";
 
-export { hubURL };
-
 export async function importCharacter() {
   try {
     const files = await selectFileByDom(["*"], "multiple");

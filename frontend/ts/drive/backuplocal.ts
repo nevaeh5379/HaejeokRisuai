@@ -29,7 +29,7 @@ import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { decryptBuffer, encryptBuffer, sleep } from "../util";
-import { hubURL } from "../characterCards";
+import { hubURL } from "../hub";
 import { language } from "src/lang";
 import {
   collectColdStorageBackupPayloads,

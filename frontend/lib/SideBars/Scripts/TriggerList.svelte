@@ -5,7 +5,7 @@ import type { triggerscript } from "@risuai/protocol/domain/database.ts";
     import TextAreaInput from "src/lib/UI/GUI/TextAreaInput.svelte";
     import Button from "src/lib/UI/GUI/Button.svelte";
     import { openURL } from "src/ts/globalApi.svelte";
-    import { hubURL } from "src/ts/characterCards";
+    import { hubURL } from "src/ts/hub";
     import TriggerV2List from "./TriggerV2List.svelte";
     import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 

@@ -22,7 +22,7 @@ import {
 import { language } from "../../lang";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { sleep } from "../util";
-import { hubURL } from "../characterCards";
+import { hubURL } from "../hub";
 import {
   decodeRisuSave,
   encodeRisuSaveLegacyAsync,

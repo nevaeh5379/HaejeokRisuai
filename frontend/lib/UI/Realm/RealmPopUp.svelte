@@ -2,7 +2,9 @@
     import { BanIcon, BookIcon, FlagIcon, ImageIcon, PaperclipIcon, SmileIcon } from "@lucide/svelte";
     import { language } from "src/lang";
     import { alertConfirm, alertInput, alertNormal } from "src/ts/alert";
-    import { hubURL, type hubType, downloadRisuHub, getRealmInfo } from "src/ts/characterCards";
+    import { hubURL } from "src/ts/hub";
+    import { type hubType } from "src/ts/hubCatalog";
+    import { downloadRisuHub, getRealmInfo } from "src/ts/characterCards";
     
     import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
     import RealmLicense from "./RealmLicense.svelte";
