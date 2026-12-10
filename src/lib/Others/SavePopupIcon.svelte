@@ -41,7 +41,7 @@
 {#if settingsStore.state?.showSavingIcon && (saving.state || savedVisible)}
   <div
     data-save-indicator={saving.state ? "saving" : "saved"}
-    class="absolute top-3 right-3 z-50 text-white p-2 rounded-sm pointer-events-none opacity-15 transition-all duration-300 {saving.state
+    class="absolute top-3 right-3 z-[970] text-white p-2 rounded-sm pointer-events-none opacity-15 transition-all duration-300 {saving.state
       ? 'bg-linear-to-br from-blue-500 to-purple-800 saving-animation'
       : 'bg-linear-to-br from-emerald-500 to-teal-700'}"
   >
@@ -53,7 +53,7 @@
   </div>
 {:else if $AccountWarning}
   <button
-    class="absolute top-3 right-3 z-50 text-white bg-red-800 hover:bg-red-600 p-2 rounded-sm"
+    class="absolute top-3 right-3 z-[970] text-white bg-red-800 hover:bg-red-600 p-2 rounded-sm"
     onclick={() => {
       alertMd($AccountWarning);
       $AccountWarning = "";

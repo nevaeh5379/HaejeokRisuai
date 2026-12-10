@@ -222,7 +222,7 @@
 {/snippet}
 
 <div
-    class="fixed inset-0 z-50 bg-black/60 flex justify-center items-center p-4"
+    class="fixed inset-0 z-[920] bg-black/60 flex justify-center items-center p-4"
     role="presentation"
     onclick={(e) => {
         if (e.target === e.currentTarget) close();

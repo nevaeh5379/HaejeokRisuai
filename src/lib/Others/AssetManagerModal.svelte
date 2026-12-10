@@ -1012,7 +1012,7 @@
 <!-- svelte-ignore a11y_click_events_have_key_events -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
-    class="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-md p-2 sm:p-4 md:p-6 animate-in fade-in duration-200 select-none"
+    class="fixed inset-0 z-[920] flex items-center justify-center bg-black/75 backdrop-blur-md p-2 sm:p-4 md:p-6 animate-in fade-in duration-200 select-none"
     onclick={closeModal}
 >
     <!-- Modal Dialog Window -->
@@ -1810,7 +1810,7 @@
     <!-- svelte-ignore a11y_click_events_have_key_events -->
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div
-        class="fixed inset-0 z-60 flex flex-col items-center justify-between bg-black/90 backdrop-blur-xl p-3 sm:p-5 animate-in fade-in duration-150 select-none"
+        class="fixed inset-0 z-[930] flex flex-col items-center justify-between bg-black/90 backdrop-blur-xl p-3 sm:p-5 animate-in fade-in duration-150 select-none"
         onclick={() => { inspectingIndex = null; }}
     >
         <!-- Lightbox Top Navigation & Info Bar -->
