@@ -4,6 +4,9 @@ import type {
   groupChat,
 } from "@risuai/protocol/domain/legacy/character.ts";
 import type { Chat as LegacyChat } from "@risuai/protocol/domain/legacy/chat.ts";
+import { getLogger } from "@logtape/logtape";
+
+const logger = getLogger(["haejeok", "plugin", "api"]);
 
 export type LegacyCharacter = character | groupChat;
 
@@ -76,6 +79,7 @@ export type ReplacerRegistration =
 export function addPluginReplacer(
   ...[name, callback]: ReplacerRegistration
 ): void {
+  logger.debug("adding plugin replacer: {name}", { name });
   if (name === "beforeRequest") pluginHooks.replacerbeforeRequest.add(callback);
   else if (name === "afterRequest") {
     pluginHooks.replacerafterRequest.add(callback);
@@ -85,6 +89,7 @@ export function addPluginReplacer(
 export function removePluginReplacer(
   ...[name, callback]: ReplacerRegistration
 ): void {
+  logger.debug("removing plugin replacer: {name}", { name });
   if (name === "beforeRequest") {
     pluginHooks.replacerbeforeRequest.delete(callback);
   } else if (name === "afterRequest") {
@@ -97,6 +102,7 @@ export function addScriptHandler(
   mode: ScriptMode,
   callback: EditFunction,
 ): void {
+  logger.debug("adding script handler: {mode}", { mode });
   const handlers = pluginHooks[`edit${mode}`];
   if (!handlers) throw new Error(`script handler named ${mode} not found`);
   handlers.add(callback);
@@ -105,6 +111,7 @@ export function removeScriptHandler(
   mode: ScriptMode,
   callback: EditFunction,
 ): void {
+  logger.debug("removing script handler: {mode}", { mode });
   const handlers = pluginHooks[`edit${mode}`];
   if (!handlers) throw new Error(`script handler named ${mode} not found`);
   handlers.delete(callback);
@@ -113,6 +120,7 @@ export function addChatListener(
   mode: "output",
   callback: ChatOutputListener,
 ): void {
+  logger.debug("adding chat listener: {mode}", { mode });
   if (mode !== "output") {
     throw new Error(`chat listener mode ${mode} not found`);
   }
@@ -122,6 +130,7 @@ export function removeChatListener(
   mode: "output",
   callback: ChatOutputListener,
 ): void {
+  logger.debug("removing chat listener: {mode}", { mode });
   if (mode !== "output") {
     throw new Error(`chat listener mode ${mode} not found`);
   }

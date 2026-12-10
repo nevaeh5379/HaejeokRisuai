@@ -65,8 +65,11 @@ import {
   type AfterTTSResult,
   type TTSHookFn,
 } from "src/ts/process/ttsHooks";
+import { getLogger } from "@logtape/logtape";
 
 export { customV3ProviderMetaStore } from "./providerStore";
+
+const logger = getLogger(["haejeok", "plugin", "api"]);
 
 /*
     V3 API for RisuAI Plugins
@@ -239,6 +242,7 @@ const makeRisuaiAPIV3 = (iframe: HTMLIFrameElement, plugin: PluginMetadata) => {
       url: string,
       options?: Parameters<typeof services.risuFetch>[1],
     ) => {
+      logger.debug("risuFetch called: {url}", { url });
       console.error(
         `[DEPRECATION WARNING] risuFetch is deprecated and will be removed in future versions. Please use nativeFetch instead.`,
       );
@@ -266,6 +270,7 @@ const makeRisuaiAPIV3 = (iframe: HTMLIFrameElement, plugin: PluginMetadata) => {
       url: string,
       options?: Parameters<typeof services.nativeFetch>[1],
     ) => {
+      logger.debug("nativeFetch called: {url}", { url });
       for (const blocked of urlBlacklist) {
         if (url.toLowerCase().includes(blocked)) {
           throw new Error(
@@ -292,6 +297,7 @@ const makeRisuaiAPIV3 = (iframe: HTMLIFrameElement, plugin: PluginMetadata) => {
     addTTSPreprocessor: async (
       func: TTSHookFn<BeforeTTSContext, BeforeTTSResult>,
     ) => {
+      logger.debug("adding TTS preprocessor");
       registerTTSPreprocessor(func);
       addPluginUnloadCallback(plugin.name, () =>
         unregisterTTSPreprocessor(func),
@@ -300,6 +306,7 @@ const makeRisuaiAPIV3 = (iframe: HTMLIFrameElement, plugin: PluginMetadata) => {
     addTTSPostprocessor: async (
       func: TTSHookFn<AfterTTSContext, AfterTTSResult>,
     ) => {
+      logger.debug("adding TTS postprocessor");
       registerTTSPostprocessor(func);
       addPluginUnloadCallback(plugin.name, () =>
         unregisterTTSPostprocessor(func),
@@ -308,6 +315,7 @@ const makeRisuaiAPIV3 = (iframe: HTMLIFrameElement, plugin: PluginMetadata) => {
     addRisuScriptHandler: services.addRisuScriptHandler,
     removeRisuScriptHandler: services.removeRisuScriptHandler,
     addRisuReplacer: async (...registration: ReplacerRegistration) => {
+      logger.debug("adding risu replacer: {name}", { name: registration[0] });
       //permission check for replacer
       const conf = await getPermission("replacer", "periodically");
       if (!conf) return;
@@ -316,6 +324,7 @@ const makeRisuaiAPIV3 = (iframe: HTMLIFrameElement, plugin: PluginMetadata) => {
     },
     removeRisuReplacer: services.removeRisuReplacer,
     addRisuChatListener: async (mode: "output", func: ChatOutputListener) => {
+      logger.debug("adding risu chat listener: {mode}", { mode });
       //permission check, lets use same as replacer
       const conf = await getPermission("replacer", "periodically");
       if (!conf) return;
@@ -328,9 +337,13 @@ const makeRisuaiAPIV3 = (iframe: HTMLIFrameElement, plugin: PluginMetadata) => {
     removeRisuChatListener: services.removeRisuChatListener,
     setDatabaseLite: services.setDatabaseLite,
     setDatabase: services.setDatabase,
-    loadPlugins: services.loadPlugins,
+    loadPlugins: (...args: Parameters<typeof services.loadPlugins>) => {
+      logger.debug("loadPlugins called");
+      return services.loadPlugins(...args);
+    },
     readImage: services.readImage,
     readInlay: async (id: string) => {
+      logger.debug("reading inlay: {id}", { id });
       const conf = await getPermission("inlay", "periodically");
       if (!conf) return null;
 
@@ -339,13 +352,19 @@ const makeRisuaiAPIV3 = (iframe: HTMLIFrameElement, plugin: PluginMetadata) => {
     saveAsset: services.saveAsset,
     //Same functionality, but new implementation
     getDatabase: async (includeOnly: string[] | "all" = "all") => {
+      logger.debug("getting plugin database: {includeOnly}", { includeOnly });
       const conf = await getPermission("db", "periodically");
       if (!conf) return null;
 
       return getPluginDatabase(includeOnly);
     },
 
-    installPlugin: handlePluginInstallViaPlugin,
+    installPlugin: (
+      ...args: Parameters<typeof handlePluginInstallViaPlugin>
+    ) => {
+      logger.debug("installPlugin called");
+      return handlePluginInstallViaPlugin(...args);
+    },
     ...appearanceApi,
 
     //Deprecated APIs from v2.1
@@ -355,14 +374,17 @@ const makeRisuaiAPIV3 = (iframe: HTMLIFrameElement, plugin: PluginMetadata) => {
 
     //New APIs for v3
     getArgument: async (key: string) => {
+      logger.debug("getting plugin argument: {key}", { key });
       return getPluginArgument(plugin.name, key);
     },
     setArgument: async (key: string, value: string) => {
+      logger.debug("setting plugin argument: {key}", { key });
       setPluginArgument(plugin.name, key, value);
     },
     parseRisuChat: pluginChat.parseRisuChat,
     getCurrentLorebookEntries: pluginChat.getCurrentLorebookEntries,
     sendChat: async (message: string) => {
+      logger.debug("sendChat requested");
       if (!(await getPermission("sendChat"))) return false;
       return pluginChat.sendChat(message);
     },
@@ -380,6 +402,7 @@ const makeRisuaiAPIV3 = (iframe: HTMLIFrameElement, plugin: PluginMetadata) => {
       //more types may be added in future
       type: "fullscreen" = "fullscreen",
     ) => {
+      logger.debug("showing plugin container: {type}", { type });
       iframe.style.display = "block";
 
       switch (type) {
@@ -405,9 +428,11 @@ const makeRisuaiAPIV3 = (iframe: HTMLIFrameElement, plugin: PluginMetadata) => {
       }
     },
     hideContainer: () => {
+      logger.debug("hiding plugin container");
       iframe.style.display = "none";
     },
     getRootDocument: async () => {
+      logger.debug("getting root document");
       const conf = await getPermission("mainDom");
       if (!conf) return null;
 
@@ -418,14 +443,22 @@ const makeRisuaiAPIV3 = (iframe: HTMLIFrameElement, plugin: PluginMetadata) => {
       (callback) => addPluginUnloadCallback(plugin.name, callback),
       getPermission,
     ),
-    registerMCP: registerMCPModule,
-    unregisterMCP: unregisterMCPModule,
+    registerMCP: (...args: Parameters<typeof registerMCPModule>) => {
+      logger.debug("registerMCP called");
+      return registerMCPModule(...args);
+    },
+    unregisterMCP: (identifier: string) => {
+      logger.debug("unregisterMCP called: {identifier}", { identifier });
+      return unregisterMCPModule(identifier);
+    },
     log: (message: string) => {
+      logger.debug("plugin log: {message}", { message });
       console.log(`[RisuAI Plugin: ${plugin.name}] ${message}`);
     },
     createMutationObserver(
       callback: SafeMutationCallback,
     ): SafeMutationObserver {
+      logger.debug("creating safe mutation observer");
       const observer = new SafeMutationObserver(callback);
       addPluginUnloadCallback(plugin.name, () => {
         observer.disconnect();
@@ -433,9 +466,11 @@ const makeRisuaiAPIV3 = (iframe: HTMLIFrameElement, plugin: PluginMetadata) => {
       return observer;
     },
     onUnload: (callback: () => void) => {
+      logger.debug("registering unload callback");
       addPluginUnloadCallback(plugin.name, callback);
     },
     getFetchLogs: async () => {
+      logger.debug("getting fetch logs");
       const unsafeFetchLog = getFetchLogs();
       const conf = await getPermission("fetchLogs");
       if (!conf) return null;
@@ -452,15 +487,19 @@ const makeRisuaiAPIV3 = (iframe: HTMLIFrameElement, plugin: PluginMetadata) => {
     },
 
     alert: (msg: string) => {
+      logger.debug("alert: {msg}", { msg });
       return alertNormal(msg);
     },
     alertConfirm: (msg: string) => {
+      logger.debug("alertConfirm: {msg}", { msg });
       return alertConfirm(msg);
     },
     alertError: (msg: string) => {
+      logger.debug("alertError: {msg}", { msg });
       return alertError(msg);
     },
     getRuntimeInfo: () => {
+      logger.debug("getting runtime info");
       return {
         apiVersion: "3.0",
         platform: isNodeServer ? "node" : isTauri ? "tauri" : "web",
@@ -472,10 +511,17 @@ const makeRisuaiAPIV3 = (iframe: HTMLIFrameElement, plugin: PluginMetadata) => {
       };
     },
     getLocalPluginStorage: () => {
+      logger.debug("getting local plugin storage");
       return new SafeLocalPluginStorage();
     },
-    checkCharOrder: checkCharOrder,
+    checkCharOrder: (...args: Parameters<typeof checkCharOrder>) => {
+      logger.debug("checkCharOrder called");
+      return checkCharOrder(...args);
+    },
     requestPluginPermission: (permission: string) => {
+      logger.debug("requesting plugin permission: {permission}", {
+        permission,
+      });
       if (
         permission !== "fetchLogs" &&
         permission !== "db" &&
@@ -519,9 +565,13 @@ const makeRisuaiAPIV3 = (iframe: HTMLIFrameElement, plugin: PluginMetadata) => {
       return services.safeLocalStorage.length;
     },
     searchTranslationCache: async (partialKey: string) => {
+      logger.debug("searching translation cache: {partialKey}", {
+        partialKey,
+      });
       return searchLLMCache(partialKey);
     },
     getTranslationCache: async (key: string) => {
+      logger.debug("getting translation cache: {key}", { key });
       return getLLMCache(key);
     },
     _getAliases: () => {
@@ -552,6 +602,7 @@ const makeRisuaiAPIV3 = (iframe: HTMLIFrameElement, plugin: PluginMetadata) => {
       staticModel?: string;
       allowPlugins?: boolean;
     }) => {
+      logger.debug("running LLM model: {mode}", { mode: options.mode });
       return requestChatDataMain(
         {
           formated: options.messages,
@@ -574,6 +625,9 @@ const makeRisuaiAPIV3 = (iframe: HTMLIFrameElement, plugin: PluginMetadata) => {
       channelName: string,
       callback: PluginChannelCallback,
     ) => {
+      logger.debug("adding plugin channel listener: {channelName}", {
+        channelName,
+      });
       pluginChannel.set(plugin.name + channelName, callback);
       addPluginUnloadCallback(plugin.name, () => {
         pluginChannel.delete(plugin.name + channelName);
@@ -584,6 +638,9 @@ const makeRisuaiAPIV3 = (iframe: HTMLIFrameElement, plugin: PluginMetadata) => {
       channelName: string,
       message: unknown,
     ) => {
+      logger.debug("posting plugin channel message: {target}", {
+        target: `${pluginName}/${channelName}`,
+      });
       const currentPluginName = plugin.name;
       const receiverPlugin = getRuntimePlugin(pluginName);
 
@@ -617,6 +674,7 @@ const makeRisuaiAPIV3 = (iframe: HTMLIFrameElement, plugin: PluginMetadata) => {
       }
     },
     saveSecretHeader: async (key: string, value: string | string[]) => {
+      logger.debug("saveSecretHeader called (not implemented)");
       void key;
       void value;
       //TODO: Implement server-side secret storage with write-only access for plugins, to enhance security when handling sensitive information like API keys.

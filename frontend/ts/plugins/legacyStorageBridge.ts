@@ -30,6 +30,7 @@ let inFlightLegacySnapshot: Promise<Partial<Database> | null> | null = null;
  * 플러그인 V3 API가 사용하는 레거시 통합 스냅샷 캐시를 비웁니다.
  */
 export function invalidateLegacySnapshotCache(): void {
+  logger.debug("invalidating Legacy Snapshot cache");
   cachedLegacySnapshot = null;
   inFlightLegacySnapshot = null;
 }
@@ -130,6 +131,7 @@ async function resolveCharacterId(
   target: SnapshotTarget,
   sql: ISqlStorage,
 ): Promise<string | null> {
+  logger.debug("resolving Character ID: {target}", { target });
   if (typeof target === "string") return target || null;
   if (target < 0) return null;
   const cached = characterListState.items[target]?.chaId;
@@ -143,6 +145,7 @@ async function resolveChatId(
   chat: SnapshotTarget,
   sql: ISqlStorage,
 ): Promise<string | null> {
+  logger.debug("resolving Chat ID: {character}/{chat}", { character, chat });
   if (typeof chat === "string") return chat || null;
   if (chat < 0) return null;
   const chaId = await resolveCharacterId(character, sql);
@@ -168,7 +171,7 @@ export async function loadChatSnapshot(
   const sql = storage ?? (await getSqlStorage());
   const chatId = await resolveChatId(character, chat, sql);
   if (!chatId) {
-    logger.debug`not found by chat id: ${chatId}`;
+    logger.debug("Chat not found: {character}/{chat}", { character, chat });
     return null;
   }
   try {
@@ -178,7 +181,7 @@ export async function loadChatSnapshot(
     ]);
     return { ...fields, message: messages };
   } catch (error) {
-    logger.error`Failed to load Chat Snapshot: ${error}`
+    logger.error("Failed to load Chat Snapshot: {error}", { error });
     return null;
   }
 }
@@ -194,6 +197,7 @@ export async function loadCharacterSnapshot(
   target: SnapshotTarget,
   storage?: ISqlStorage,
 ): Promise<LegacyCharacter | null> {
+  logger.debug("loading Character Snapshot: {target}", { target });
   if (cachedLegacySnapshot && Array.isArray(cachedLegacySnapshot.characters)) {
     const chars = cachedLegacySnapshot.characters as LegacyCharacter[];
     const hit =
@@ -205,7 +209,10 @@ export async function loadCharacterSnapshot(
 
   const sql = storage ?? (await getSqlStorage());
   const chaId = await resolveCharacterId(target, sql);
-  if (!chaId) return null;
+  if (!chaId) {
+    logger.debug("Character not found: {target}", { target });
+    return null;
+  }
   try {
     const [fields, chatRows] = await Promise.all([
       sql.character.read(chaId, ...CHARACTER_READ_KEYS),
@@ -221,7 +228,8 @@ export async function loadCharacterSnapshot(
       }),
     );
     return toLegacyCharacter(fields, legacyChats, [], 0);
-  } catch {
+  } catch (error) {
+    logger.error("Failed to load Character Snapshot: {error}", { error });
     return null;
   }
 }
@@ -240,6 +248,7 @@ export async function saveChatSnapshot(
   legacy: LegacyChat | DomainChatSnapshot,
   storage?: ISqlStorage,
 ): Promise<void> {
+  logger.debug("saving Chat Snapshot: {characterId}/{chatId}", { characterId, chatId });
   const sql = storage ?? (await getSqlStorage());
   const current = await loadChatSnapshot(characterId, chatId, sql);
   const converted =
@@ -298,7 +307,11 @@ export async function saveCharacterSnapshot(
   value: LegacyCharacter,
   storage?: ISqlStorage,
 ): Promise<void> {
-  if (value.type === "group") return;
+  logger.debug("saving Character Snapshot: {chaId}", { chaId });
+  if (value.type === "group") {
+    logger.debug("skipping group character save: {chaId}", { chaId });
+    return;
+  }
   const sql = storage ?? (await getSqlStorage());
   const patch: CharacterUpdate = {
     name: value.name,

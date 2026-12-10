@@ -18,6 +18,9 @@ import {
   type LLMModel,
 } from "src/ts/model/types";
 import { customV3ProviderMetaStore } from "../providerStore";
+import { getLogger } from "@logtape/logtape";
+
+const logger = getLogger(["haejeok", "plugin", "api"]);
 
 type PluginV3ProviderOptions = PluginV2ProviderOptions & { model?: LLMModel };
 export function createProviderApi(
@@ -38,6 +41,7 @@ export function createProviderApi(
       }>,
       options?: PluginV3ProviderOptions,
     ) => {
+      logger.debug("adding provider: {name}", { name });
       console.warn(
         `[WARN] addProvider is a powerful API that can potentially be unsafe if used incorrectly. addProvider's functionality might be limited or changed in future updates to ensure security. please use other APIs if possible.`,
       );

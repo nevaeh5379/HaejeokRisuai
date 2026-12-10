@@ -14,6 +14,9 @@ import { processScriptFull } from "src/ts/process/scripts";
 import { getModelInfo } from "src/ts/model/modellist";
 import { getModuleLorebooks } from "src/ts/process/modules";
 import type { Message } from "@risuai/protocol/domain/database.ts";
+import { getLogger } from "@logtape/logtape";
+
+const logger = getLogger(["haejeok", "plugin", "api"]);
 
 export const pluginChat = {
   parseRisuChat: async (
@@ -28,6 +31,7 @@ export const pluginChat = {
       cbsConditions?: CbsConditions;
     },
   ) => {
+    logger.debug("parsing risu chat");
     const char = activeCharacterState.character;
     if (!char) throw new Error("No character selected");
 
@@ -77,6 +81,7 @@ export const pluginChat = {
     ).data;
   },
   getCurrentLorebookEntries: () => {
+    logger.debug("getting current lorebook entries");
     const char = activeCharacterState.character;
     if (!char) return [];
 
@@ -88,6 +93,7 @@ export const pluginChat = {
       .map(toLegacyLorebook);
   },
   sendChat: async (message: string) => {
+    logger.debug("sending chat via plugin API");
     if (typeof message !== "string") {
       throw new Error("Message must be a string");
     }

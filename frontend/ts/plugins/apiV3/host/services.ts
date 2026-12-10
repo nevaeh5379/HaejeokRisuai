@@ -24,6 +24,9 @@ import {
   pluginStorage,
   getPluginDatabaseView,
 } from "./data.svelte";
+import { getLogger } from "@logtape/logtape";
+
+const logger = getLogger(["haejeok", "plugin", "api"]);
 
 export function createPluginServices() {
   return {
@@ -33,10 +36,12 @@ export function createPluginServices() {
     getChar: getPluginCharacter,
     setChar: setPluginCharacter,
     getArg: (argument: string) => {
+      logger.debug("getting argument: {argument}", { argument });
       const [name, key] = argument.split("::");
       return getPluginArgument(name, key);
     },
     setArg: (argument: string, value: string | number) => {
+      logger.debug("setting argument: {argument}", { argument });
       const [name, key] = argument.split("::");
       setPluginArgument(name, key, value);
     },
@@ -47,10 +52,13 @@ export function createPluginServices() {
     addRisuChatListener: addChatListener,
     removeRisuChatListener: removeChatListener,
     setDatabase: setPluginDatabase,
-    setDatabaseLite: (value: PluginDatabaseLite) =>
-      setPluginDatabase(value, true),
+    setDatabaseLite: (value: PluginDatabaseLite) => {
+      logger.debug("setting lite plugin database");
+      return setPluginDatabase(value, true);
+    },
     loadPlugins,
     readImage: (path: string) => {
+      logger.debug("reading image: {path}", { path });
       if (path.startsWith("assets/")) path = path.slice(7);
       if (path.includes("/") || path.includes("\\")) {
         throw new Error(
@@ -59,7 +67,10 @@ export function createPluginServices() {
       }
       return readImage("assets/" + path);
     },
-    saveAsset: (data: Uint8Array) => saveAsset(data),
+    saveAsset: (data: Uint8Array) => {
+      logger.debug("saving asset");
+      return saveAsset(data);
+    },
     pluginStorage,
     safeLocalStorage: new SafeLocalStorage(),
   };

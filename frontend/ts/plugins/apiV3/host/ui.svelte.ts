@@ -10,6 +10,9 @@ import {
   type MenuDef,
 } from "src/ts/stores.svelte";
 import { v4 } from "uuid";
+import { getLogger } from "@logtape/logtape";
+
+const logger = getLogger(["haejeok", "plugin", "api"]);
 
 const makeMenuUnloadCallback = (menuId: string, menuStore: MenuDef[]) => {
   return () => {
@@ -44,6 +47,7 @@ export function createPluginUi(
       iconType: "html" | "img" | "none" = "none",
       id?: string,
     ) => {
+      logger.debug("registering setting: {name}", { name });
       if (iconType !== "html" && iconType !== "img" && iconType !== "none") {
         throw new Error("iconType must be 'html', 'img' or 'none'");
       }
@@ -78,6 +82,7 @@ export function createPluginUi(
         type: string,
       ) => unknown | Promise<unknown>,
     ) => {
+      logger.debug("registering body intercepter");
       if ((await getPermission("replacer")) === false) return null;
 
       const id = v4();
@@ -92,6 +97,7 @@ export function createPluginUi(
       return { id: id };
     },
     unregisterBodyIntercepter: (id: string) => {
+      logger.debug("unregistering body intercepter: {id}", { id });
       const index = bodyIntercepterStore.findIndex((item) => item.id === id);
       if (index !== -1) bodyIntercepterStore.splice(index, 1);
     },
@@ -106,6 +112,7 @@ export function createPluginUi(
       callback: () => void,
     ) => {
       const { name, icon, iconType, id: providedId } = arg;
+      logger.debug("registering button: {name}", { name });
       const location = arg.location || "action";
       if (iconType !== "html" && iconType !== "img" && iconType !== "none") {
         throw new Error("iconType must be 'html', 'img' or 'none'");
@@ -171,6 +178,7 @@ export function createPluginUi(
         className?: string;
       } = {},
     ) => {
+      logger.debug("setting chat panel");
       const id = options.id || `${pluginName}:default`;
 
       if (content === null || content === "") {
@@ -203,6 +211,7 @@ export function createPluginUi(
       return { id };
     },
     unregisterUIPart: (id: string) => {
+      logger.debug("unregistering UI part: {id}", { id });
       const removeFromMenuStore = (menuStore: MenuDef[]) => {
         const index = menuStore.findIndex((item) => item.id === id);
         if (index !== -1) menuStore.splice(index, 1);

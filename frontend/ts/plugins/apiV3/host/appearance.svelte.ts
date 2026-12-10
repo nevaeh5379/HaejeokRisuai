@@ -5,12 +5,17 @@ import {
   updateTextThemeAndCSS,
   type ColorScheme,
 } from "src/ts/gui/colorscheme";
+import { getLogger } from "@logtape/logtape";
+
+const logger = getLogger(["haejeok", "plugin", "api"]);
 
 export const appearanceApi = {
   changeColorScheme: (name: string) => {
+    logger.debug("changing color scheme: {name}", { name });
     changeColorScheme(name);
   },
   setColorScheme: (scheme: ColorScheme) => {
+    logger.debug("setting color scheme");
     const requiredKeys = [
       "bgcolor",
       "darkbg",
@@ -39,12 +44,14 @@ export const appearanceApi = {
     updateColorScheme();
   },
   getColorScheme: () => {
+    logger.debug("getting color scheme");
     return {
       name: appSettings.colorSchemeName,
       scheme: $state.snapshot(appSettings.colorScheme),
     };
   },
   changeTextTheme: (name: string) => {
+    logger.debug("changing text theme: {name}", { name });
     if (!["standard", "highcontrast"].includes(name)) {
       throw new Error(`Invalid text theme: ${name}`);
     }
@@ -60,6 +67,7 @@ export const appearanceApi = {
     FontColorQuote1: string;
     FontColorQuote2: string;
   }) => {
+    logger.debug("setting custom text theme");
     const requiredKeys = [
       "FontColorStandard",
       "FontColorBold",
@@ -79,6 +87,7 @@ export const appearanceApi = {
     updateTextThemeAndCSS();
   },
   getTextTheme: () => {
+    logger.debug("getting text theme");
     return {
       name: appSettings.textTheme,
       customTheme: $state.snapshot(appSettings.customTextTheme),

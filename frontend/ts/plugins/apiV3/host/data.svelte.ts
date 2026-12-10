@@ -62,12 +62,16 @@ import {
   handlePluginInstallViaPlugin,
   getRuntimePlugin,
 } from "../../plugins.svelte";
+import { getLogger } from "@logtape/logtape";
+
+const logger = getLogger(["haejeok", "plugin", "api"]);
 
 type SnapshotTarget = number | string;
 
 export async function loadPluginCharacter(
   target: SnapshotTarget,
 ): Promise<LegacyCharacter | null> {
+  logger.debug("loading plugin character: {target}", { target });
   const value = await loadCharacterSnapshot(target);
   return value ? toLegacyCharacterSnapshot(value) : null;
 }
@@ -75,6 +79,7 @@ export async function savePluginCharacter(
   target: SnapshotTarget,
   value: LegacyCharacter,
 ): Promise<void> {
+  logger.debug("saving plugin character: {target}", { target });
   const current = await loadCharacterSnapshot(target);
   if (!current) return;
   await saveCharacterSnapshot(
@@ -86,6 +91,10 @@ export async function loadPluginChat(
   character: SnapshotTarget,
   chat: SnapshotTarget,
 ): Promise<Chat | null> {
+  logger.debug("loading plugin chat: {character}/{chat}", {
+    character,
+    chat,
+  });
   const value = await loadChatSnapshot(character, chat);
   return value ? toLegacyChatSnapshot(value) : null;
 }
@@ -94,6 +103,10 @@ export async function savePluginChat(
   chat: SnapshotTarget,
   value: Chat,
 ): Promise<void> {
+  logger.debug("saving plugin chat: {character}/{chat}", {
+    character,
+    chat,
+  });
   const characterId =
     typeof character === "string"
       ? character
@@ -108,11 +121,15 @@ export async function savePluginChat(
   );
 }
 export async function loadPluginCharacters(): Promise<LegacyCharacter[]> {
+  logger.debug("loading plugin characters");
   return await loadAllCharacterSnapshots();
 }
 export async function savePluginCharacters(
   values: LegacyCharacter[],
 ): Promise<void> {
+  logger.debug("saving plugin characters: {count}", {
+    count: values.length,
+  });
   const existing = await loadAllCharacterSnapshots();
   const byId = new Map(existing.map((c) => [c.chaId, c]));
   const result: CharacterSnapshot[] = values.map((value) =>
@@ -121,6 +138,7 @@ export async function savePluginCharacters(
   await saveAllCharacterSnapshots(result);
 }
 export async function loadPluginRecords(): Promise<RisuPlugin[]> {
+  logger.debug("loading plugin records");
   const fromSnapshot = await loadAllPluginSnapshots();
   if (fromSnapshot) return fromSnapshot;
 
@@ -136,6 +154,9 @@ export async function loadPluginRecords(): Promise<RisuPlugin[]> {
 export async function replacePluginRecords(
   values: RisuPlugin[],
 ): Promise<void> {
+  logger.debug("replacing plugin records: {count}", {
+    count: values.length,
+  });
   const storage = await getSqlStorage();
   const existing = await storage.plugin.loadAll();
   const existingByName = new Map(existing.map((p) => [p.name, p]));
@@ -177,17 +198,21 @@ export async function replacePluginRecords(
 }
 
 export function getCurrentCharacterIndex(): number {
+  logger.debug("getting current character index");
   return get(selectedCharID);
 }
 export function getCurrentChatIndex(): number {
+  logger.debug("getting current chat index");
   return activeCharacterState.activeChatIndex;
 }
 export async function getPluginCharacter(): Promise<
   LegacyCharacter | undefined
 > {
+  logger.debug("getting current plugin character");
   return (await loadPluginCharacter(getCurrentCharacterIndex())) ?? undefined;
 }
 export function setPluginCharacter(value: LegacyCharacter): Promise<void> {
+  logger.debug("setting current plugin character");
   return savePluginCharacter(getCurrentCharacterIndex(), value);
 }
 export async function loadPluginScript(id: string): Promise<PluginScript> {
@@ -202,6 +227,7 @@ export function getPluginArgument(
   name: string,
   key: string,
 ): string | number | undefined {
+  logger.debug("getting plugin argument: {name}/{key}", { name, key });
   return getRuntimePlugin(name)?.realArg[key];
 }
 export function setPluginArgument(
@@ -209,6 +235,7 @@ export function setPluginArgument(
   key: string,
   value: string | number,
 ): void {
+  logger.debug("setting plugin argument: {name}/{key}", { name, key });
   const runtime = getRuntimePlugin(name);
   if (runtime) runtime.realArg[key] = value;
   void getSqlStorage().then(async (storage) => {
@@ -290,6 +317,7 @@ function requireArray(
 export function getPluginDatabase(
   includeOnly: string[] | "all" = "all",
 ): DatabaseSnapshotTransfer {
+  logger.debug("preparing plugin database snapshot");
   const reader = new Proxy<PluginDatabase>(
     {},
     {
@@ -313,6 +341,9 @@ export async function setPluginDatabase(
   lite = false,
 ): Promise<void> {
   if (!value || typeof value !== "object") return;
+  logger.debug("setting plugin database: {keys}", {
+    keys: Object.keys(value).join(", "),
+  });
   for (const key of Object.keys(value)) {
     switch (key) {
       case "characters": {
@@ -493,17 +524,34 @@ export async function setPluginDatabase(
 }
 export const pluginStorage = {
   getItem: async (key: string): Promise<PluginStorageValue> => {
+    logger.debug("pluginStorage.getItem: {key}", { key });
     const value = await loadPluginCustomStorageKey(key);
     return value === undefined ? null : $state.snapshot(value);
   },
-  setItem: (key: string, value: PluginStorageValue) =>
-    setPluginCustomStorageKey(key, value),
-  removeItem: (key: string) => removePluginCustomStorageKey(key),
-  clear: () => clearPluginCustomStorage(),
-  key: (index: number) =>
-    getPluginCustomStorageKeys()[index] ?? null,
-  keys: () => getPluginCustomStorageKeys(),
-  length: () => getPluginCustomStorageKeys().length,
+  setItem: (key: string, value: PluginStorageValue) => {
+    logger.debug("pluginStorage.setItem: {key}", { key });
+    return setPluginCustomStorageKey(key, value);
+  },
+  removeItem: (key: string) => {
+    logger.debug("pluginStorage.removeItem: {key}", { key });
+    return removePluginCustomStorageKey(key);
+  },
+  clear: () => {
+    logger.debug("pluginStorage.clear");
+    return clearPluginCustomStorage();
+  },
+  key: (index: number) => {
+    logger.debug("pluginStorage.key: {index}", { index });
+    return getPluginCustomStorageKeys()[index] ?? null;
+  },
+  keys: () => {
+    logger.debug("pluginStorage.keys");
+    return getPluginCustomStorageKeys();
+  },
+  length: () => {
+    logger.debug("pluginStorage.length");
+    return getPluginCustomStorageKeys().length;
+  },
 };
 
 export function getPluginDatabaseView(): PluginDatabase {
