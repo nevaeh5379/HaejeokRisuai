@@ -9,7 +9,8 @@ import type { groupChat, Message } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import { ParseMarkdown } from "src/ts/parser/parser.svelte";
 import { getFileSrc } from "src/ts/globalApi.svelte";
-import { findCharacterbyId, getUserName, getUserIcon } from "src/ts/util";
+import { getUserName, getUserIcon } from "src/ts/util";
+import { findCharacterbyId } from "src/ts/character/lookup";
 import type {
   CharInfo,
   LogExportData,

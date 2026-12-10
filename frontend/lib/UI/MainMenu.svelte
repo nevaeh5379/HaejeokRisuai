@@ -11,7 +11,7 @@ import { characterListState, getCharacterListItemByIndex } from "src/ts/storage/
         fullImageBlobCache,
         pinCharacterImageCache,
         unpinCharacterImageCache
-    } from "src/ts/characterImage";
+    } from "src/ts/character/image";
     import { changeChar } from "src/ts/characters";
     import { matchCharacterKorean } from "src/ts/util/koreanSearch";
     import Title from "./Title.svelte";

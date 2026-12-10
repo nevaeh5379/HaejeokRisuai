@@ -1,6 +1,6 @@
 <script>
-    import { CharEmotion } from '../../ts/stores.svelte';
-    import { getEmotion } from '../../ts/util';
+    import { CharEmotion } from '../../ts/character/stores.svelte';
+    import { getEmotion } from '../../ts/character/emotion';
 </script>
 
 {#await getEmotion($CharEmotion, 'contain') then images}

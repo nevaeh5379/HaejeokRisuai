@@ -2,8 +2,9 @@
 import type { Message, StreamingDisplayOptimizationMode } from "@risuai/protocol/domain/database.ts";
     import { mount, onDestroy, unmount } from 'svelte';
     import Chat from './Chat.svelte';
-    import { getCharImage } from 'src/ts/characters';
-    import { createSimpleCharacter, selectedCharID, ReloadChatPointer, ReloadGUIPointer } from 'src/ts/stores.svelte';
+    import { getCharImage } from 'src/ts/character/image';
+    import { createSimpleCharacter } from 'src/ts/character/convert';
+    import { selectedCharID, ReloadChatPointer, ReloadGUIPointer } from 'src/ts/stores.svelte';
     import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte";
     import { chatFoldedStateMessageIndex } from 'src/ts/globalApi.svelte';

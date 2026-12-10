@@ -5,7 +5,7 @@
   import TextAreaInput from "src/lib/UI/GUI/TextAreaInput.svelte";
   import TextInput from "src/lib/UI/GUI/TextInput.svelte";
   import { alertConfirm, alertSelect } from "src/ts/alert";
-  import { getCharImage } from "src/ts/characters";
+  import { getCharImage } from "src/ts/character/image";
   import {
     changeUserPersona,
     exportUserPersona,

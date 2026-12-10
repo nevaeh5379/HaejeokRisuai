@@ -39,10 +39,10 @@ import { sleep } from "src/ts/util";
 import { alertConfirm, alertError, alertNormal } from "src/ts/alert";
 import { language } from "src/lang";
 import {
-  checkCharOrder,
   forageStorage,
   getFetchLogs,
 } from "src/ts/globalApi.svelte";
+import { checkCharOrder } from "src/ts/character/order";
 import { isNodeServer, isTauri } from "src/ts/platform";
 import {
   registerMCPModule,

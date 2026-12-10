@@ -1,4 +1,4 @@
-import { getCharImage } from "../characterImage";
+import { getCharImage } from "../character/image";
 import type { RecentChat } from "@risuai/storage-core/sqlStorage";
 import { getSqlRuntime } from "../storage/sql/sqlRuntime";
 import {

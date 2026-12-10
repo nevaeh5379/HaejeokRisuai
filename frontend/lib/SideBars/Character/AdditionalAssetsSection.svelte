@@ -28,7 +28,7 @@ import { activeCharacterState, updateActiveChat, updateActiveCharacter } from "s
     import CheckInput from "src/lib/UI/GUI/CheckInput.svelte";
     import SelectInput from "src/lib/UI/GUI/SelectInput.svelte";
     import OptionInput from "src/lib/UI/GUI/OptionInput.svelte";
-    import { getAssetsBatch } from "src/ts/characterImage";
+    import { getAssetsBatch } from "src/ts/character/image";
     import {
         getAssetCategory,
         getDefaultMacroTag,

@@ -1,8 +1,9 @@
 <script>
-    import { CharEmotion, ViewBoxsize } from '../../ts/stores.svelte';
+    import { ViewBoxsize } from '../../ts/stores.svelte';
+    import { CharEmotion } from '../../ts/character/stores.svelte';
     import { onMount } from 'svelte';
     import TransitionImage from './TransitionImage.svelte';
-    import { getEmotion } from '../../ts/util';
+    import { getEmotion } from '../../ts/character/emotion';
 
     let box = $state();
     let isResizing = false;

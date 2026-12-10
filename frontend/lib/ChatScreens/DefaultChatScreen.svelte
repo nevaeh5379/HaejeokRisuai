@@ -3,7 +3,8 @@
     import Suggestion from './Suggestion.svelte';
     import { CameraIcon, DatabaseIcon, DicesIcon, ExternalLinkIcon, FileText, GlobeIcon, ImagePlusIcon, LanguagesIcon, Laugh, MenuIcon, MicOffIcon, PackageIcon, Plus, RefreshCcwIcon, ReplyIcon, Send, StepForwardIcon, XIcon, BrainIcon, ArrowDown, ArrowUp, SparkleIcon, CompassIcon, ChevronRightIcon } from "@lucide/svelte";
     import { isTauriWindows } from "src/ts/platform";
-    import { selectedCharID, PlaygroundStore, createSimpleCharacter, hypaV3ModalOpen, ScrollToMessageStore, additionalChatMenu, additionalFloatingActionButtons, easyPanelStore, chatPanelStore, startupPhase, onboardingModalStore } from "../../ts/stores.svelte";
+    import { selectedCharID, PlaygroundStore, hypaV3ModalOpen, ScrollToMessageStore, additionalChatMenu, additionalFloatingActionButtons, easyPanelStore, chatPanelStore, startupPhase, onboardingModalStore } from "../../ts/stores.svelte";
+    import { createSimpleCharacter } from "../../ts/character/convert";
     import { tick, untrack } from 'svelte';
     import { get } from 'svelte/store';
     import Chat from "./Chat.svelte";
@@ -13,7 +14,7 @@ import { activeCharacterState, loadOlderActiveMessages, updateActiveCharacter, u
     import { activePreset, presetMeta, refreshPresetsFromStorage } from 'src/ts/storage/sql/presetStorage.svelte';
     import { saveChatMessage } from 'src/ts/storage/sql/messagePersistence';
     import { activePersonaState, getCachedPersonaById } from 'src/ts/storage/sql/activePersona.svelte';
-    import { getCharImage } from "../../ts/characterImage";
+    import { getCharImage } from "../../ts/character/image";
     import { activeGenerationChatIds, chatProcessStages, getChatProcessStage } from "../../ts/process/chat/runtimeState";
     import { sleep } from "../../ts/util";
     import { language } from "../../lang";

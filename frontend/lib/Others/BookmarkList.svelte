@@ -2,9 +2,11 @@
     import { onMount, onDestroy } from "svelte";
     import { XIcon, TrashIcon, PencilIcon, BookOpenCheckIcon, BookLockIcon, ArrowRightIcon } from "@lucide/svelte";
     import Chat from "../ChatScreens/Chat.svelte";
-    import { getCharImage } from "src/ts/characters";
-    import { findCharacterbyId, getUserName, getUserIcon } from "src/ts/util";
-    import { createSimpleCharacter, bookmarkListOpen, ScrollToMessageStore } from "src/ts/stores.svelte";
+    import { getCharImage } from "src/ts/character/image";
+    import { getUserName, getUserIcon } from "src/ts/util";
+    import { findCharacterbyId } from "src/ts/character/lookup";
+    import { bookmarkListOpen, ScrollToMessageStore } from "src/ts/stores.svelte";
+    import { createSimpleCharacter } from "src/ts/character/convert";
     import {
       activeCharacterState,
       updateActiveChat,

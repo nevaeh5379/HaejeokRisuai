@@ -1,4 +1,4 @@
-import { checkCharOrder } from "../globalApi.svelte";
+import { checkCharOrder } from "../character/order";
 
 /**
  * Checks and updates the database format to the latest version.

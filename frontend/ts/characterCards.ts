@@ -37,7 +37,6 @@ import { changeChar, characterFormatUpdate } from "./characters";
 import {
   AppendableBuffer,
   BlankWriter,
-  checkCharOrder,
   downloadFile,
   forageStorage,
   loadAsset,
@@ -47,6 +46,7 @@ import {
   saveAsset,
   VirtualWriter,
 } from "./globalApi.svelte";
+import { checkCharOrder } from "./character/order";
 import { isTauri, isNodeServer } from "src/ts/platform";
 import { compressImage, getImageType } from "./media";
 import {

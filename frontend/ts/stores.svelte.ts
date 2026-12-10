@@ -5,6 +5,7 @@ import {
   selectCharacterById,
   updateActiveCharacter,
 } from "./storage/sql/activeCharacter.svelte";
+import { mobileSettingsReturnChar } from "./character/stores.svelte";
 import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
 import { writable } from "svelte/store";
 import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
@@ -64,11 +65,6 @@ type PluginSafetyError = {
     | "errorInVerification"
     | "storageAccess";
 };
-type Character =
-  import("@risuai/protocol/domain/character.ts").CharacterFields;
-type GroupChat = import("@risuai/protocol/domain/database.ts").groupChat;
-type SimpleCharacter = import("./parser/parser.svelte").simpleCharacterArgument;
-type HubType = import("./hubCatalog").hubType;
 
 export function isMobileGUIActive(
   betaEnabled = appSettings?.betaMobileGUI,
@@ -117,11 +113,7 @@ export const DynamicGUI = writable(false);
 export const sideBarClosing = writable(false);
 export const sideBarStore = writable(window.innerWidth > 1024);
 export { selectedCharID } from "./storage/sql/activeCharacter.svelte";
-export const pendingCharID = writable(-1);
 export const CurrentTriggerIdStore = writable<string | null>(null);
-export const CharEmotion = writable(
-  {} as { [key: string]: [string, string, number][] },
-);
 export const ViewBoxsize = writable({ width: 12 * 16, height: 12 * 16 }); // Default width and height in pixels
 export const settingsOpen = writable(false);
 export const botMakerMode = writable(false);
@@ -137,7 +129,6 @@ export const ReloadGUIPointer = writable(0);
 export const ReloadChatPointer = writable({} as Record<number, number>);
 export const ScrollToMessageStore = $state({ value: -1 });
 export const OpenRealmStore = writable(false);
-export const RealmInitialOpenChar = writable<null | HubType>(null);
 export const ShowRealmFrameStore = writable("");
 export const PlaygroundStore = writable(0);
 export const HideIconStore = writable(false);
@@ -145,7 +136,6 @@ export const CustomCSSStore = writable("");
 export const SafeModeStore = writable(false);
 export const MobileSearch = writable("");
 export const messageSearchOpen = writable(false);
-export const CharConfigSubMenu = writable(0);
 export const CustomGUISettingMenuStore = writable(false);
 export const alertStore = writable({
   type: "none",
@@ -169,24 +159,6 @@ CustomCSSStore.subscribe((css) => {
     document.body.appendChild(s);
   }
 });
-
-export function createSimpleCharacter(
-  char: Character | GroupChat | null,
-): SimpleCharacter | null {
-  if (!char || char.type === "group") return null;
-
-  const simpleChar: SimpleCharacter = {
-    type: "simple",
-    customscript: char.customscript,
-    chaId: char.chaId,
-    additionalAssets: char.additionalAssets,
-    virtualscript: char.virtualscript,
-    emotionImages: char.emotionImages,
-    triggerscript: char.triggerscript,
-  };
-
-  return simpleChar;
-}
 
 updateSize();
 window.addEventListener("resize", updateSize);
@@ -268,12 +240,6 @@ export const assetManagerModalStore = $state({
 
 //Set might be more ideal, however since Svelte doesn't support reactive Sets, using array for now
 export const hotReloading = $state<string[]>([]);
-
-export const mobileSettingsReturnChar = $state<{
-  value: { charId: number; sideBar?: number } | null;
-}>({
-  value: null,
-});
 
 export interface MobileBotTarget {
   submenu: number;

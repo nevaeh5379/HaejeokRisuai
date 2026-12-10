@@ -1,9 +1,10 @@
 <script lang="ts">
-    import { changeChar, getCharImage, removeChar } from "../../ts/characters";
+    import { changeChar, removeChar } from "../../ts/characters";
+    import { getCharImage } from "../../ts/character/image";
     import { characterListState, refreshCharacterList } from "src/ts/storage/sql/activeCharacter.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import type { SqlCharacterListItem } from "@risuai/storage-core/sqlStorage";
-    import { findCharacterIndexbyId } from "../../ts/util";
+    import { findCharacterIndexbyId } from "../../ts/character/lookup";
     import BarIcon from "../SideBars/BarIcon.svelte";
     import { ArrowLeft, User, Users, SquareMousePointer, TrashIcon, Undo2Icon } from "@lucide/svelte";
     import { selectedCharID } from "../../ts/stores.svelte";
@@ -11,7 +12,7 @@
     import Button from "../UI/GUI/Button.svelte";
     import { language } from "src/lang";
     import { parseMultilangString } from "src/ts/util";
-    import { checkCharOrder } from "src/ts/globalApi.svelte";
+    import { checkCharOrder } from "src/ts/character/order";
     import type { NodePostgresCharacterSearchResult } from "src/ts/storage/sql/nodeStorageTypes";
     import MobileCharacters from "../Mobile/MobileCharacters.svelte";
     interface Props {

@@ -1,6 +1,9 @@
 <script lang="ts">
   import {
     CharEmotion,
+    pendingCharID,
+  } from "../../ts/character/stores.svelte";
+  import {
     DynamicGUI,
     botMakerMode,
     selectedCharID,
@@ -12,7 +15,6 @@
     QuickSettings,
     additionalHamburgerMenu,
     messageSearchOpen,
-    pendingCharID,
   } from "../../ts/stores.svelte";
   import {
     Order,
@@ -37,18 +39,19 @@ import { getCharacterListItemByIndex } from "src/ts/storage/sql/activeCharacter.
     SearchIcon,
     PanelLeft,
   } from "@lucide/svelte";
-  import { getCharImage, preloadCharacterImage } from "../../ts/characterImage";
+  import { getCharImage, preloadCharacterImage } from "../../ts/character/image";
   import { language } from "../../lang";
   import isEqual from "lodash/isEqual";
   import SidebarAvatar from "./SidebarAvatar.svelte";
   import BaseRoundedButton from "../UI/BaseRoundedButton.svelte";
-  import { getCharacterIndexObject, selectSingleFile } from "src/ts/util";
+  import { getCharacterIndexObject } from "src/ts/character/lookup";
+  import { selectSingleFile } from "src/ts/util";
   import {
-    checkCharOrder,
     getFileSrc,
     getPreparedNativeThumbnailSrc,
     saveAsset,
   } from "src/ts/globalApi.svelte";
+  import { checkCharOrder } from "src/ts/character/order";
   import { alertInput, alertSelect } from "src/ts/alert";
   import {
     ConnectionIsHost,

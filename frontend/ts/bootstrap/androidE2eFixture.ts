@@ -1,4 +1,4 @@
-import { createBlankChar } from "../characterDefaults";
+import { createBlankChar } from "../character/defaults";
 import { updateColorScheme } from "../gui/colorscheme";
 import { applyUITheme } from "../gui/uiTheme";
 import type { RisuModule } from "@risuai/protocol/domain/modules.ts";

@@ -13,8 +13,8 @@
     SlidersHorizontal
   } from "@lucide/svelte";
   import { language } from "src/lang";
+  import { CharConfigSubMenu } from "src/ts/character/stores.svelte";
   import {
-    CharConfigSubMenu,
     MobileGUIStack,
     MobileSideBar,
     selectedCharID

@@ -1,4 +1,4 @@
-import { findCharacterbyId } from "../util";
+import { findCharacterbyId } from "../character/lookup";
 import { alertConfirm, alertError, alertSelectChar } from "../alert";
 import { language } from "src/lang";
 

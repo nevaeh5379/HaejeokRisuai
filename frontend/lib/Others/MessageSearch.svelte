@@ -10,7 +10,7 @@
     import type { NodePostgresMessageSearchResult } from "src/ts/storage/sql/nodeStorageTypes";
     import { changeChar } from "src/ts/characters";
     import { changeChatTo } from "src/ts/globalApi.svelte";
-    import { findCharacterIndexbyId } from "src/ts/util";
+    import { findCharacterIndexbyId } from "src/ts/character/lookup";
     import { preLoadChat, coldStorageHeader } from "src/ts/process/coldstorage.svelte";
 
     let query = $state('');

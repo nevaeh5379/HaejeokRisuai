@@ -1,9 +1,11 @@
 <script lang="ts">
-    import { getCustomBackground, getEmotion } from "../../ts/util";
+    import { getCustomBackground } from "../../ts/util";
+    import { getEmotion } from "../../ts/character/emotion";
     
     import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte";
-    import { CharEmotion, MobileGUI, selectedCharID } from "../../ts/stores.svelte";
+    import { MobileGUI, selectedCharID } from "../../ts/stores.svelte";
+    import { CharEmotion } from "../../ts/character/stores.svelte";
     import ResizeBox from './ResizeBox.svelte'
     import DefaultChatScreen from "./DefaultChatScreen.svelte";
     import defaultWallpaper from '../../etc/bg.jpg'

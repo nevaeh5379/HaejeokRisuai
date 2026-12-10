@@ -2,7 +2,7 @@ import { get } from "svelte/store";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte";
 import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import { CharEmotion } from "../../stores.svelte";
+import { CharEmotion } from "../../character/stores.svelte";
 import { tokenizeNum } from "../../tokenizer";
 import { language } from "../../../lang";
 import { requestChatData } from "../request/chatRequestOrchestrator";

@@ -36,8 +36,8 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
     import TextInput from "src/lib/UI/GUI/TextInput.svelte";
     import { onDestroy, tick } from "svelte";
     import { importMCPModule } from "src/ts/process/mcp/mcp";
-    import { convertModuleToCharacter } from "src/ts/interchangeability";
-    import { checkCharOrder } from "src/ts/globalApi.svelte";
+    import { convertModuleToCharacter } from "src/ts/character/convert";
+    import { checkCharOrder } from "src/ts/character/order";
     import { getModelInfo } from "src/ts/model/modellist";
     import { sortableOptions } from "src/ts/util";
 

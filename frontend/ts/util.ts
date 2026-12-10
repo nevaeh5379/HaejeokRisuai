@@ -5,10 +5,7 @@ import type { ChatExecutionTarget } from "src/ts/process/request/requestContract
 import type { Message } from "@risuai/protocol/domain/database.ts";
 
 import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import {
-  activeCharacterState,
-  characterListState,
-} from "src/ts/storage/sql/activeCharacter.svelte";
+import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte";
 import {
   activePersonaState,
   getCachedPersonaById,
@@ -16,7 +13,6 @@ import {
 import { open } from "@tauri-apps/plugin-dialog";
 import { readFile } from "@tauri-apps/plugin-fs";
 import { basename } from "@tauri-apps/api/path";
-import { createBlankChar } from "./characterDefaults";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { isIOS, isTauri } from "src/ts/platform";
 import { hasKnownMimeType } from "./media/mimeType";
@@ -270,126 +266,10 @@ export async function getCustomBackground(
 ) {
   if (!background || background.length < 2) return "";
   else {
-    const { getCharImage } = await import("./characterImage");
+    const { getCharImage } = await import("./character/image");
     const filesrc = await getCharImage(background, "plain");
     return `background: url("${filesrc}"); background-size: cover;`;
   }
-}
-
-export function findCharacterbyId(id: string) {
-  if (activeCharacterState.character?.chaId === id) {
-    return activeCharacterState.character;
-  }
-
-  const item = characterListState.items.find((char) => char.chaId === id);
-  const unknown = createBlankChar();
-  if (item) {
-    unknown.chaId = item.chaId;
-    unknown.name = item.name;
-    unknown.image = item.image ?? "";
-  } else {
-    unknown.name = "Unknown Character";
-  }
-  return unknown;
-}
-
-export function findCharacterIndexbyId(id: string) {
-  return characterListState.items.findIndex((char) => char.chaId === id);
-}
-
-export function getCharacterIndexObject() {
-  const result: { [key: string]: number } = {};
-  for (let i = 0; i < characterListState.items.length; i++) {
-    result[characterListState.items[i].chaId] = i;
-  }
-  return result;
-}
-
-export function defaultEmotion(em: [string, string][]) {
-  if (!em) return "";
-
-  for (const v of em) if (v[0] === "neutral") return v[1];
-
-  return "";
-}
-
-export async function getEmotion(
-  chaEmotion: { [key: string]: [string, string, number][] },
-  type: "contain" | "plain" | "css",
-) {
-  const { getCharImage } = await import("./characterImage");
-  const currentDat = activeCharacterState.character as unknown as {
-    chaId: string;
-    type: string;
-    characters: string[];
-    viewScreen: string;
-  } | null;
-  if (!currentDat) return [];
-
-  let charIdList: string[] = [];
-
-  if (currentDat.type === "group") {
-    if (currentDat.characters.length === 0) return [];
-
-    switch (currentDat.viewScreen) {
-      case "multiple":
-        charIdList = currentDat.characters;
-        break;
-      case "single": {
-        let newist: [string, string, number] = ["", "", 0];
-        let newistChar = currentDat.characters[0];
-        for (const currentChar of currentDat.characters) {
-          const cha = chaEmotion[currentChar];
-          if (cha) {
-            const latestEmotion = cha[cha.length - 1];
-            if (latestEmotion && latestEmotion[2] > newist[2]) {
-              newist = latestEmotion;
-              newistChar = currentChar;
-            }
-          }
-        }
-        charIdList = [newistChar];
-        break;
-      }
-      case "emp": {
-        charIdList = currentDat.characters;
-        break;
-      }
-    }
-  } else charIdList = [currentDat.chaId];
-
-  const datas: string[] = [
-    currentDat.viewScreen === "emp" ? "emp" : ("normal" as const),
-  ];
-  for (const chaid of charIdList) {
-    const currentChar = findCharacterbyId(chaid);
-    if (currentChar.viewScreen === "emotion") {
-      const currEmotion = chaEmotion[currentChar.chaId];
-      let im = "";
-      if (!currEmotion || currEmotion.length === 0) {
-        im =
-          (await getCharImage(
-            defaultEmotion(currentChar?.emotionImages),
-            type,
-          )) ?? "";
-      } else {
-        im =
-          (await getCharImage(
-            currEmotion[currEmotion.length - 1][1],
-            type,
-          )) ?? "";
-      }
-
-      if (im && im.length > 2) datas.push(im);
-    } else if (currentChar.viewScreen === "imggen") {
-      const currEmotion = chaEmotion[currentChar.chaId];
-      if (!currEmotion || currEmotion.length === 0) {
-        const img = await getCharImage(currentChar.image ?? "", "plain");
-        if (img) datas.push(img);
-      } else datas.push(currEmotion[currEmotion.length - 1][1]);
-    }
-  }
-  return datas;
 }
 
 export function getAuthorNoteDefaultText() {

@@ -1,4 +1,3 @@
-import { get, writable } from "svelte/store";
 import { v4 } from "uuid";
 import { language } from "src/lang";
 import {
@@ -7,7 +6,8 @@ import {
   alertError,
   alertNormal,
 } from "./alert";
-import { checkCharOrder, downloadFile } from "./globalApi.svelte";
+import { downloadFile } from "./globalApi.svelte";
+import { checkCharOrder } from "./character/order";
 import { saveImage } from "./storage/files/assetPersistence";
 import {
   MobileGUIStack,
@@ -40,17 +40,13 @@ import {
 import { toLegacyChat } from "src/ts/plugins/legacyObjects";
 import { materializeChatNote } from "./authorNote";
 import { defaultSdDataFunc } from "./storage/presets/presetDefaults";
-import { getCharImage, getCharImagesBatch } from "./characterImage";
+import { getCharImage } from "./character/image";
 import { importCharacter } from "./characterCards";
 import { chatTabsStore } from "./chatTabs.svelte";
 import { moduleUpdate } from "./process/modules";
 import { changeChatTo } from "./globalApi.svelte";
-import {
-  findCharacterIndexbyId,
-  getUserName,
-  selectMultipleFile,
-  selectSingleFile,
-} from "./util";
+import { getUserName, selectSingleFile } from "./util";
+import { findCharacterIndexbyId } from "./character/lookup";
 import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
 import type {
@@ -60,9 +56,6 @@ import type {
 } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import type { Chat as LegacyChat } from "@risuai/protocol/domain/legacy/chat.ts";
-
-export { createBlankChar } from "./characterDefaults";
-export { getCharImage, getCharImagesBatch } from "./characterImage";
 
 type CharacterFormatTarget =
   | number
@@ -177,67 +170,6 @@ export async function changeCharImage(
   await dumpCharImage(charIndex);
   await sql.character.update(item.chaId, { image: chosen.uri });
   await refreshCharacterList();
-  if (activeCharacterState.character?.chaId === item.chaId) {
-    await refreshActiveCharacter(item.chaId);
-  }
-}
-
-export const addingEmotion = writable(false);
-
-/**
- * Adds one or more emotion images to the character at `charId`.
- */
-export async function addCharEmotion(charId: number): Promise<void> {
-  const item = getCharacterListItemByIndex(charId);
-  if (!item) return;
-
-  addingEmotion.set(true);
-  try {
-    const files = await selectMultipleFile([
-      "png",
-      "webp",
-      "gif",
-      "jpg",
-      "jpeg",
-    ]);
-    if (!files || files.length === 0) return;
-
-    const sql = await getSqlStorage();
-    const fields = await sql.character.read(item.chaId, "emotionImages");
-    const emotions: [string, string][] = [...(fields.emotionImages ?? [])];
-
-    for (const file of files) {
-      const imgPath = await saveImage(file.data);
-      const baseName = file.name.replace(/\.[^/.]+$/, "");
-      emotions.push([baseName, imgPath]);
-    }
-
-    await sql.character.update(item.chaId, { emotionImages: emotions });
-    if (activeCharacterState.character?.chaId === item.chaId) {
-      await refreshActiveCharacter(item.chaId);
-    }
-  } finally {
-    addingEmotion.set(false);
-  }
-}
-
-/**
- * Removes an emotion image at `emotionId` from the character at `charId`.
- */
-export async function rmCharEmotion(
-  charId: number,
-  emotionId: number,
-): Promise<void> {
-  const item = getCharacterListItemByIndex(charId);
-  if (!item) return;
-
-  const sql = await getSqlStorage();
-  const fields = await sql.character.read(item.chaId, "emotionImages");
-  const emotions = [...(fields.emotionImages ?? [])];
-  if (emotionId < 0 || emotionId >= emotions.length) return;
-
-  emotions.splice(emotionId, 1);
-  await sql.character.update(item.chaId, { emotionImages: emotions });
   if (activeCharacterState.character?.chaId === item.chaId) {
     await refreshActiveCharacter(item.chaId);
   }

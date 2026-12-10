@@ -49,7 +49,7 @@ import { get } from "svelte/store";
 import {
   convertCharacterToModule,
   convertModuleToCharacter,
-} from "../interchangeability";
+} from "../character/convert";
 import { exportCharacterCard, importCharacterProcess } from "../characterCards";
 import {
   getModuleById as getStoredModuleById,

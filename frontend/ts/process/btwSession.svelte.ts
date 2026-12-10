@@ -31,7 +31,8 @@ import {
 import { preLoadChat } from "./coldstorage.svelte";
 import { getModules, getModuleToggles } from "./modules";
 import { getGlobalChatVar } from "../parser/chatVar.svelte";
-import { findCharacterbyId, parseToggleSyntax } from "../util";
+import { parseToggleSyntax } from "../util";
+import { findCharacterbyId } from "../character/lookup";
 import { ChatTokenizer } from "../tokenizer";
 import { buildGenerationPrompt } from "./chat/promptPipeline";
 import type { ChatGenerationOverrides } from "./chat/generationContext";

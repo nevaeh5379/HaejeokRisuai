@@ -43,14 +43,8 @@ import {
 } from "../gui/colorAdapt";
 import { ColorSchemeTypeStore } from "../gui/colorscheme";
 import { calcString } from "../process/infunctions";
-import {
-  findCharacterbyId,
-  getPersonaPrompt,
-  getUserIcon,
-  getUserName,
-  pickHashRand,
-  replaceAsync,
-} from "../util";
+import { getPersonaPrompt, getUserIcon, getUserName, pickHashRand, replaceAsync } from "../util";
+import { findCharacterbyId } from "../character/lookup";
 import { getInlayAssetBlob } from "../process/files/inlays";
 import {
   getModuleAssets,

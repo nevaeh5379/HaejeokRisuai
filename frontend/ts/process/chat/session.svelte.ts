@@ -21,7 +21,8 @@ import { activePreset, presetMeta } from "../../storage/sql/presetStorage.svelte
 import { alertToast } from "../../alert";
 import { language } from "../../../lang";
 import { ChatTokenizer } from "../../tokenizer";
-import { findCharacterbyId, parseToggleSyntax } from "../../util";
+import { parseToggleSyntax } from "../../util";
+import { findCharacterbyId } from "../../character/lookup";
 import { v4 } from "uuid";
 import { selectGroupGenerationOrder } from "@risuai/chat-core/group.ts";
 import { risuChatParser } from "../scripts";

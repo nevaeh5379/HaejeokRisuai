@@ -37,14 +37,14 @@ import { deleteChatMessages } from "src/ts/storage/sql/messagePersistence";
         bookmarkListOpen,
         alertStore,
         ReloadGUIPointer,
-        mobileSettingsReturnChar,
         openMobileSettingsPage,
         mobileBotTargetStore
     } from "src/ts/stores.svelte";
+    import { mobileSettingsReturnChar } from "src/ts/character/stores.svelte";
     import { isTauriMacOS, isTauriWindows } from "src/ts/platform";
     import { windowDragRegion } from "src/ts/nativeWindowChrome";
     import { preloadChatSidebarPanel } from '../SideBars/sidebarPanelLoaders';
-    import { getCharImage } from "src/ts/characters";
+    import { getCharImage } from "src/ts/character/image";
     import { changeChatTo } from "src/ts/globalApi.svelte";
     import { alertConfirm, alertNormal, alertInput } from "src/ts/alert";
     import { downloadRisuHub } from "src/ts/characterCards";

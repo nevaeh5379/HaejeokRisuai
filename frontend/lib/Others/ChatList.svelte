@@ -8,7 +8,7 @@
     import { ReloadGUIPointer } from "../../ts/stores.svelte";
     import { DownloadIcon, SquarePenIcon, HardDriveUploadIcon, PlusIcon, TrashIcon, XIcon } from "@lucide/svelte";
     import { importChat } from "../../ts/characters";
-    import { findCharacterbyId } from "../../ts/util";
+    import { findCharacterbyId } from "../../ts/character/lookup";
     import TextInput from "../UI/GUI/TextInput.svelte";
     import { changeChatTo } from "src/ts/globalApi.svelte";
     import { v4 } from "uuid";

@@ -32,7 +32,7 @@
     import { changeChatTo } from "src/ts/globalApi.svelte";
     import { pruneChatTargets } from "src/ts/chatTabs.svelte";
     import { importChat, exportAllChats, duplicateChat } from "src/ts/characters";
-    import { getCharImage } from "src/ts/characters";
+    import { getCharImage } from "src/ts/character/image";
 
     /** Group-only fields are not typed CharacterFields keys; cast on read. */
     let groupChar = $derived(

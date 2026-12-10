@@ -3,7 +3,7 @@
     import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { activeCharacterState, characterListState, getSelectedCharacterId } from "src/ts/storage/sql/activeCharacter.svelte";
     import { language } from 'src/lang';
-    import { getCharImage } from 'src/ts/characterImage';
+    import { getCharImage } from 'src/ts/character/image';
     import { getPreparedNativeThumbnailSrc, preloadThumbnails, preloadThumbnailsDecoded } from 'src/ts/globalApi.svelte';
     import { isCapacitor } from 'src/ts/platform';
     import { shouldEagerLoadRecentSessionThumbnails } from 'src/ts/gui/recentSessionThumbnails';

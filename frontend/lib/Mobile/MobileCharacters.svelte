@@ -5,7 +5,8 @@ import type { SqlCharacterListItem } from "@risuai/storage-core/sqlStorage";
 import { characterListState, refreshCharacterList } from "src/ts/storage/sql/activeCharacter.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import BarIcon from "../SideBars/BarIcon.svelte";
-    import { createNewCharacter, createNewGroup, changeChar, getCharImage, removeChar, duplicateCharacter } from "src/ts/characters";
+    import { createNewCharacter, createNewGroup, changeChar, removeChar, duplicateCharacter } from "src/ts/characters";
+    import { getCharImage } from "src/ts/character/image";
     import { exportChar, importCharacter } from "src/ts/characterCards";
     import { MobileSearch, selectedCharID, MobileGUIStack } from "src/ts/stores.svelte";
     import {
@@ -28,7 +29,7 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
         CheckIcon
     } from "@lucide/svelte";
     import { alertConfirm, alertNormal } from "src/ts/alert";
-    import { checkCharOrder } from "src/ts/globalApi.svelte";
+    import { checkCharOrder } from "src/ts/character/order";
     import { language } from "src/lang";
     import AirisuMascot from "../UI/AirisuMascot.svelte";
     import { getSafeNavigatorLanguages } from 'src/ts/locale';

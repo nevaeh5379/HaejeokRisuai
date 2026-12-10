@@ -1,9 +1,9 @@
 import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import { forageStorage, getFileSrc } from "./globalApi.svelte";
-import { NodeStorage } from "./storage/files/nodeStorage";
-import { getMimeType } from "./media/mimeType";
-import { isCapacitor, isTauri } from "./platform";
-import { getImageCacheLimit } from "./memory/imageCacheLimits";
+import { forageStorage, getFileSrc } from "../globalApi.svelte";
+import { NodeStorage } from "../storage/files/nodeStorage";
+import { getMimeType } from "../media/mimeType";
+import { isCapacitor, isTauri } from "../platform";
+import { getImageCacheLimit } from "../memory/imageCacheLimits";
 
 // Character images can be multi-megabyte blobs. Keep Map compatibility for the
 // existing UI while bounding the number of decoded/object-URL resources retained

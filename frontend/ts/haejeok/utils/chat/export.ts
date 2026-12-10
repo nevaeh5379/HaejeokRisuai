@@ -3,7 +3,8 @@ import { alert } from "src/ts/alert";
 import { downloadFile } from "src/ts/globalApi.svelte";
 import { language } from "src/lang";
 import { parseMarkdownSafe } from "src/ts/parser/parser.svelte";
-import { findCharacterbyId, getUserName } from "src/ts/util";
+import { getUserName } from "src/ts/util";
+import { findCharacterbyId } from "src/ts/character/lookup";
 import { CHAT_READ_KEYS } from "src/ts/storage/sql/activeCharacter.svelte";
 import {
   getSqlBranchStorage,

@@ -8,7 +8,7 @@
         refreshActiveChat,
     } from "src/ts/storage/sql/activeCharacter.svelte";
     import { activePreset, presetMeta } from 'src/ts/storage/sql/presetStorage.svelte';
-    import { getCharImage } from '../../ts/characters';
+    import { getCharImage } from '../../ts/character/image';
     import { ParseMarkdown } from '../../ts/parser/parser.svelte';
     import BarIcon from '../SideBars/BarIcon.svelte';
     import { ChevronRightIcon, User } from '@lucide/svelte';

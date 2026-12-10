@@ -3,7 +3,8 @@ import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
 import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte";
 import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { get } from "svelte/store";
-import { CharEmotion, scriptCacheRevision } from "../stores.svelte";
+import { scriptCacheRevision } from "../stores.svelte";
+import { CharEmotion } from "../character/stores.svelte";
 import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import type {
   customscript,

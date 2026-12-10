@@ -13,9 +13,11 @@ import Chats from "src/lib/ChatScreens/Chats.svelte";
 import {
   characterListState,
 } from "src/ts/storage/sql/activeCharacter.svelte";
-import { createSimpleCharacter, selectedCharID } from "src/ts/stores.svelte";
+import { selectedCharID } from "src/ts/stores.svelte";
+import { createSimpleCharacter } from "src/ts/character/convert";
 import { get } from "svelte/store";
-import { getUserIcon, getUserName, findCharacterbyId } from "src/ts/util";
+import { getUserIcon, getUserName } from "src/ts/util";
+import { findCharacterbyId } from "src/ts/character/lookup";
 import type { groupChat, Message } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 

@@ -10,8 +10,8 @@
   } from "@lucide/svelte";
   import { tick } from "svelte";
 import type { BtwSession } from "@risuai/protocol/domain/database.ts";
-  import { getCharImage } from "../../ts/characterImage";
-  import { createSimpleCharacter } from "../../ts/stores.svelte";
+  import { getCharImage } from "../../ts/character/image";
+  import { createSimpleCharacter } from "../../ts/character/convert";
   import {
     getUserIcon,
     getUserIconProtrait,

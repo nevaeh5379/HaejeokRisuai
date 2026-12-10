@@ -15,12 +15,8 @@ import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
 import { countTokenTexts } from "../tokenizer";
 import { risuChatParser } from "../parser/parser.svelte";
-import {
-  findCharacterbyId,
-  getUserName,
-  pickHashRand,
-  selectSingleFile,
-} from "../util";
+import { getUserName, pickHashRand, selectSingleFile } from "../util";
+import { findCharacterbyId } from "../character/lookup";
 import { alertError, alertNormal } from "../alert";
 import { language } from "../../lang";
 import { downloadFile, forageStorage } from "../globalApi.svelte";

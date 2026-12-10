@@ -5,7 +5,7 @@ import {
   activeCharacterState,
   characterListState,
 } from "src/ts/storage/sql/activeCharacter.svelte";
-import { findCharacterbyId } from "src/ts/util";
+import { findCharacterbyId } from "src/ts/character/lookup";
 
 export function getCharacter(id: string): character | groupChat {
   if (!id) {

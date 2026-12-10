@@ -14,14 +14,18 @@ import { activeCharacterState, ensureCharacterSlice, updateActiveChat, updateAct
             void ensureCharacterSlice("profile");
         }
     });
-    import { CharConfigSubMenu, MobileGUI, ShowRealmFrameStore, selectedCharID, hypaV3ModalOpen } from "../../ts/stores.svelte";
+    import { CharConfigSubMenu } from "../../ts/character/stores.svelte";
+    import { MobileGUI, ShowRealmFrameStore, selectedCharID, hypaV3ModalOpen } from "../../ts/stores.svelte";
     import { PlusIcon, SmileIcon, TrashIcon, UserIcon, ActivityIcon, BookIcon, User, Braces, Volume2Icon, DownloadIcon, HardDriveUploadIcon, Share2Icon, ImageIcon, ImageOffIcon, ArrowUp, ArrowDown } from '@lucide/svelte'
     import Check from "../UI/GUI/CheckInput.svelte";
-    import { addCharEmotion, addingEmotion, getCharImage, rmCharEmotion, selectCharImg, makeGroupImage, removeChar, changeCharImage } from "../../ts/characters";
+    import { addCharEmotion, addingEmotion, rmCharEmotion } from "../../ts/character/emotion";
+    import { getCharImage } from "../../ts/character/image";
+    import { selectCharImg, makeGroupImage, removeChar, changeCharImage } from "../../ts/characters";
     import LoreBook from "./LoreBook/LoreBookSetting.svelte";
     import { alertNormal, alertRisuServiceTOS, showHypaV2Alert } from "../../ts/alert";
     import BarIcon from "./BarIcon.svelte";
-    import { findCharacterbyId, getAuthorNoteDefaultText, selectMultipleFile, selectSingleFile } from "../../ts/util";
+    import { getAuthorNoteDefaultText, selectMultipleFile, selectSingleFile } from "../../ts/util";
+    import { findCharacterbyId } from "../../ts/character/lookup";
     import Help from "../Others/Help.svelte";
     import { exportChar } from "src/ts/characterCards";
     import { getElevenTTSVoices, getWebSpeechTTSVoices, getVOICEVOXVoices, oaiVoices, getNovelAIVoices } from "src/ts/process/tts";
@@ -41,7 +45,7 @@ import { activeCharacterState, ensureCharacterSlice, updateActiveChat, updateAct
     import { applyModule } from "src/ts/process/modules";
     import { exportRegex, importRegex } from "src/ts/process/scripts";
     import SliderInput from "../UI/GUI/SliderInput.svelte";
-    import { convertCharacterToModule } from "src/ts/interchangeability";
+    import { convertCharacterToModule } from "src/ts/character/convert";
     import { getMimeType } from "src/ts/media";
     import { createDeferredTokenCalculator } from "src/ts/deferredTokenCalculator";
     import AdditionalAssetsSection from "./Character/AdditionalAssetsSection.svelte";

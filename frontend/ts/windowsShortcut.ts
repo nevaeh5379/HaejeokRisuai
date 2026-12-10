@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { language } from "src/lang";
 import { alertError, alertNormal } from "./alert";
-import { getCharImage } from "./characterImage";
+import { getCharImage } from "./character/image";
 import { openChatTargetInTab } from "./chatTabs.svelte";
 import { isTauri, isTauriWindows } from "./platform";
 import {
