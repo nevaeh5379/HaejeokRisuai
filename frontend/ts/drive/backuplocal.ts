@@ -1543,8 +1543,8 @@ async function restoreNodeLocalBackupSourceUnlocked(
   }
 
   progressReporter.complete();
-  const storage = await getSqlStorage();
-  await storage.close?.();
+  // Do not close the shared Node server's SQL pool from a browser client;
+  // reloading the page resets client state cleanly.
   alertStore.set({
     type: "wait",
     msg: "Success, Refreshing your app.",

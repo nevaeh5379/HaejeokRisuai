@@ -232,9 +232,21 @@ export async function createNodeServices(): Promise<NodeServices> {
 
   const storageRpcRegistry = new StorageDriverRegistry();
   storageRpcRegistry.register(postgresDriver);
+  // Protect the shared server storage pool from remote client `root.close` RPCs.
+  // 원격 클라이언트의 `root.close` RPC가 공유 서버 저장소 풀을 닫지 못하도록 보호합니다.
+  const getRpcStorage = () => {
+    const active = storage.getStorage();
+    return new Proxy(active, {
+      get(target, prop, receiver) {
+        if (prop === "close") return async () => {};
+        const value = Reflect.get(target, prop, receiver);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+  };
   const storageRpcRouter = createStorageRouter({
     drivers: storageRpcRegistry,
-    getStorage: () => storage.getStorage(),
+    getStorage: getRpcStorage,
     setStorage: async (nextStorage) => storage.setStorage(nextStorage),
     onStorageRpc: (invocation) => storageObserver.onStorageRpc(invocation),
   });

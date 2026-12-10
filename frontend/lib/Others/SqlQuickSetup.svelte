@@ -181,8 +181,11 @@
                 }
             }
             if (config.runtime?.status === 'ready') {
-                sqlConfiguredStore.set(true)
-                location.reload()
+                const ok = await getNodeStorage().sql.init().catch(() => false)
+                if (ok) {
+                    sqlConfiguredStore.set(true)
+                    location.reload()
+                }
             }
         } catch (error) {
             alertError(error)

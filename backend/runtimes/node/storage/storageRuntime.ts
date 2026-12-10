@@ -199,8 +199,14 @@ export async function createStorageRuntime(
     });
   storageManagedByEnvironment = isStorageManagedByEnvironment(dbVendor);
 
+  const initialStoredConfig = readStoredDbConfig(savePath);
+  const initiallyConfigured =
+    postgresStorage.isEnabled() ||
+    Boolean(postgresServerConfig.enabled && postgresServerConfig.connectionString) ||
+    Boolean(initialStoredConfig.enabled && initialStoredConfig.vendor);
+
   let primaryStorageRuntime: PrimaryStorageRuntime = {
-    status: postgresStorage.isEnabled() ? "starting" : "unconfigured",
+    status: initiallyConfigured ? "starting" : "unconfigured",
     vendor: dbVendor,
     error: null,
     attemptStartedAt: null,
@@ -208,8 +214,8 @@ export async function createStorageRuntime(
   };
   let primaryStorageAttempt: {
     storage: ServerSqlStorage;
-    rawPromise: Promise<void>;
-    guardedPromise: Promise<void>;
+    rawPromise: Promise<boolean>;
+    guardedPromise: Promise<boolean>;
   } | null = null;
   let assetStorageInitialized = false;
 
@@ -258,21 +264,18 @@ export async function createStorageRuntime(
     vendor: SqlVendor = dbVendor,
     operation = `initialize ${vendor} storage`,
   ): Promise<boolean> {
-    if (!storage.isEnabled()) {
-      if (storage === postgresStorage) setPrimaryStorageRuntime("unconfigured");
-      return false;
-    }
     if (primaryStorageAttempt?.storage === storage) {
-      await primaryStorageAttempt.guardedPromise;
-      return true;
+      return await primaryStorageAttempt.guardedPromise;
     }
 
     if (storage === postgresStorage) setPrimaryStorageRuntime("starting");
     const rawPromise = Promise.resolve().then(async () => {
-      await storage.init();
+      const ok = await storage.init();
+      if (!ok) return false;
       if (storage === postgresStorage && assetStorageInitialized) {
         await postgresStorage.restore.abort();
       }
+      return true;
     });
     const guardedPromise = runStartupStage(
       {
@@ -289,7 +292,13 @@ export async function createStorageRuntime(
 
     rawPromise
       .then(
-        () => {
+        (ok) => {
+          if (!ok) {
+            if (storage === postgresStorage) {
+              setPrimaryStorageRuntime("unconfigured");
+            }
+            return;
+          }
           if (storage === postgresStorage) {
             setPrimaryStorageRuntime("ready");
             console.log(`[Server startup] ${vendor} storage became ready.`);
@@ -311,8 +320,7 @@ export async function createStorageRuntime(
       });
 
     try {
-      await guardedPromise;
-      return true;
+      return await guardedPromise;
     } catch (error) {
       if (storage === postgresStorage) {
         setPrimaryStorageRuntime(
