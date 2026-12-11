@@ -1,6 +1,7 @@
 export type PluginPermission =
   | "fetchLogs"
   | "db"
+  | "dbWrite"
   | "mainDom"
   | "replacer"
   | "provider"
@@ -53,5 +54,9 @@ export class PluginPermissionSessionCache {
     granted: boolean,
   ): void {
     this.decisions.set(getPluginPermissionKey(scriptHash, permission), granted);
+  }
+
+  delete(scriptHash: string, permission: PluginPermission): void {
+    this.decisions.delete(getPluginPermissionKey(scriptHash, permission));
   }
 }

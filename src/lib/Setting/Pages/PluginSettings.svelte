@@ -1,7 +1,8 @@
 <script lang="ts">
 
   import { presetStore } from "src/ts/stores/domain/presetStore.svelte";
-import { PlusIcon, TrashIcon, LinkIcon, CodeXmlIcon, PowerIcon, PowerOffIcon } from "@lucide/svelte";
+import { PlusIcon, TrashIcon, LinkIcon, CodeXmlIcon, PowerIcon, PowerOffIcon, ShieldIcon } from "@lucide/svelte";
+    import PluginPermissionPanel from "./PluginPermissionPanel.svelte";
     import { language } from "src/lang";
     import { alertConfirm, alertMd, alertSelect } from "src/ts/alert";
     import { TriangleAlert } from '@lucide/svelte';
@@ -21,6 +22,7 @@ import { PlusIcon, TrashIcon, LinkIcon, CodeXmlIcon, PowerIcon, PowerOffIcon } f
     import { downloadFile } from "src/ts/files/downloadFile";
 
     let showParams = $state([])
+    let showPermissions = $state<string[]>([])
     let isLoading = $state(!pluginStore.loaded)
     let loadFailed = $state(false)
 
@@ -128,6 +130,28 @@ import { PlusIcon, TrashIcon, LinkIcon, CodeXmlIcon, PowerIcon, PowerOffIcon } f
                 {/await}
             {/if}
 
+            {#if plugin.version === "3.0"}
+                <button
+                    class="hover:gray-200 cursor-pointer"
+                    class:text-textcolor={showPermissions.includes(plugin.id)}
+                    class:text-textcolor2={!showPermissions.includes(plugin.id)}
+                    title={language.pluginPermissions.title}
+                    aria-label={language.pluginPermissions.title}
+                    aria-expanded={showPermissions.includes(plugin.id)}
+                    onclick={(e) => {
+                        e.stopPropagation()
+                        if(showPermissions.includes(plugin.id)){
+                            showPermissions.splice(showPermissions.indexOf(plugin.id),1)
+                        }
+                        else{
+                            showPermissions.push(plugin.id)
+                        }
+                    }}
+                >
+                    <ShieldIcon />
+                </button>
+            {/if}
+
             <button
                 class="textcolor2 hover:gray-200 cursor-pointer"
                 onclick={async (e) => {
@@ -162,6 +186,9 @@ import { PlusIcon, TrashIcon, LinkIcon, CodeXmlIcon, PowerIcon, PowerOffIcon } f
                 <TrashIcon />
             </button>
         </div>
+        {#if plugin.version === "3.0" && showPermissions.includes(plugin.id)}
+            <PluginPermissionPanel {plugin} />
+        {/if}
         {#if plugin.version === 1}
             <span class="text-draculared text-xs">
                 {language.pluginVersionWarn
