@@ -201,7 +201,7 @@ import { ArrowLeft, PlusIcon, TrashIcon, ChevronsUpDown, ChevronDown } from "@lu
             {openedItemIndices.size === presetStore.state.promptTemplate.length ? 'Collapse All' : 'Expand All'}
         </button>
     </div>
-    <div class="contain w-full max-w-full flex flex-col p-3 rounded-md">
+    <div class="contain w-full max-w-full flex flex-col px-0 py-2 sm:p-2 rounded-md">
         {#if presetStore.state.promptTemplate.length === 0}
                 <div class="text-textcolor2">No Format</div>
         {/if}
