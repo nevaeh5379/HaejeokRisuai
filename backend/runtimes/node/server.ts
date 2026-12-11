@@ -15,6 +15,11 @@ import { attachWebSocketServer } from "./realtime/webSocketServer.ts";
 import { startProxyStreamJobGc } from "./proxy/proxyService.ts";
 import { createNodeAppOptions } from "./runtime/appOptions.ts";
 import { createNodeServices, type NodeServices } from "./runtime/services.ts";
+import { configureServerLogging } from "./logging/logtape.ts";
+
+// Configure logging before services or drivers create their loggers.
+// 서비스나 드라이버가 로거를 만들기 전에 로깅을 설정합니다.
+configureServerLogging();
 
 process.on("uncaughtException", (error: NodeJS.ErrnoException) => {
   if (

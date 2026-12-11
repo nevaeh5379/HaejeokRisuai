@@ -110,6 +110,7 @@ import {
   type Selectable,
 } from "kysely";
 import { Pool } from "pg";
+import { getLogger } from "@logtape/logtape";
 import { characterPatch } from "./patch/character/index.ts";
 import { chatPatch } from "./patch/chat/index.ts";
 import { CHAT_RELATIONS } from "./patch/chat/relation.ts";
@@ -187,6 +188,45 @@ import * as settingUtils from "./utils/setting.ts";
 const POSTGRES_DIR = path.dirname(fileURLToPath(import.meta.url));
 const POSTGRES_SCHEMA_VERSION = 4;
 const RELATIONAL_SCHEMA_LAYOUT = "relational-schema-v3";
+
+/**
+ * Root logger of the PostgreSQL driver; namespace loggers hang under it.
+ * PostgreSQL 드라이버의 루트 로거이며 네임스페이스 로거가 그 아래 붙습니다.
+ */
+const driverLog = getLogger(["haejeok", "storage", "postgres"]);
+
+/**
+ * Creates the logger of one storage namespace under the driver category.
+ * 드라이버 카테고리 아래 저장소 네임스페이스 하나의 로거를 만듭니다.
+ *
+ * @param namespace - Namespace name appended to the driver category.
+ *   드라이버 카테고리에 덧붙일 네임스페이스 이름입니다.
+ * @returns The namespace logger. 네임스페이스 로거입니다.
+ */
+function namespaceLogger(namespace: string) {
+  return getLogger(["haejeok", "storage", "postgres", namespace]);
+}
+
+const tableLog = namespaceLogger("table");
+const statsLog = namespaceLogger("stats");
+const revisionLog = namespaceLogger("revision");
+const chatLog = namespaceLogger("chat");
+const messageLog = namespaceLogger("message");
+const branchLog = namespaceLogger("branch");
+const pluginLog = namespaceLogger("plugin");
+const characterLog = namespaceLogger("character");
+const authorNoteLog = namespaceLogger("authorNote");
+const personaLog = namespaceLogger("persona");
+const presetLog = namespaceLogger("preset");
+const lorebookLog = namespaceLogger("lorebook");
+const moduleLog = namespaceLogger("module");
+const promptLog = namespaceLogger("prompt");
+const scriptLog = namespaceLogger("script");
+const pluginStorageLog = namespaceLogger("pluginCustomStorage");
+const settingLog = namespaceLogger("setting");
+const coldStorageLog = namespaceLogger("coldStorage");
+const restoreLog = namespaceLogger("restore");
+const assetCatalogLog = namespaceLogger("assetCatalog");
 
 /** Cold-storage value shape produced by the shared splitter. */
 
@@ -277,9 +317,12 @@ export class PostgresStorage implements ISqlStorage {
    * Release backend resources before a page reload or application shutdown
    */
   async close(): Promise<void> {
+    const startedAt = Date.now();
+    driverLog.debug("close start");
     this.enabled = false;
     this.initPromise = null;
     await this.db.destroy();
+    driverLog.debug("close done", { ms: Date.now() - startedAt });
   }
 
   /**
@@ -300,6 +343,8 @@ export class PostgresStorage implements ISqlStorage {
    * Reads authoritative metadata for initial loading and cross-query consistency checks
    */
   async getState(): Promise<State> {
+    const startedAt = Date.now();
+    driverLog.debug("getState start");
     const row = await this.db
       .selectFrom("system.storage_meta")
       .select(["revision", "initialized"])
@@ -308,6 +353,11 @@ export class PostgresStorage implements ISqlStorage {
 
     const revision = Number(row.revision ?? 0);
     this.setCurrentRevision(revision);
+    driverLog.debug("getState done", {
+      revision,
+      initialized: Boolean(row.initialized),
+      ms: Date.now() - startedAt,
+    });
     return {
       revision,
       initialized: Boolean(row.initialized),
@@ -323,6 +373,8 @@ export class PostgresStorage implements ISqlStorage {
     if (this.initPromise) return this.initPromise;
 
     this.initPromise = (async () => {
+      const startedAt = Date.now();
+      driverLog.debug("init start");
       const schemaSql = await fs.readFile(
         path.join(POSTGRES_DIR, "schema.sql"),
         "utf8",
@@ -344,6 +396,10 @@ export class PostgresStorage implements ISqlStorage {
             `expected ${POSTGRES_SCHEMA_VERSION}/${RELATIONAL_SCHEMA_LAYOUT}.`,
         );
       }
+      driverLog.debug("init schema checked", {
+        schemaVersion: Number(meta.schema_version),
+        schemaLayout: meta.schema_layout,
+      });
 
       const existingTrigger = await sql`
         SELECT 1 FROM pg_trigger
@@ -364,6 +420,7 @@ export class PostgresStorage implements ISqlStorage {
           ),
           updated_at = NOW()
         `.execute(this.db);
+        driverLog.debug("init messages trigger created");
       }
 
       const lastMessageTimeSql = await fs.readFile(
@@ -374,6 +431,10 @@ export class PostgresStorage implements ISqlStorage {
 
       this.setCurrentRevision(Number(meta.revision ?? 0));
       this.enabled = true;
+      driverLog.debug("init done", {
+        revision: this.currentRevision,
+        ms: Date.now() - startedAt,
+      });
       return true;
     })().finally(() => {
       this.initPromise = null;
@@ -386,6 +447,8 @@ export class PostgresStorage implements ISqlStorage {
    * Get summary of synchronized storage records and revision
    */
   async getStorageSyncSummary(): Promise<SqlStorageSyncSummary | null> {
+    const startedAt = Date.now();
+    driverLog.debug("getStorageSyncSummary start");
     const result = await sql<{
       revision: string;
       initialized: boolean;
@@ -405,7 +468,13 @@ export class PostgresStorage implements ISqlStorage {
     `.execute(this.db);
 
     const row = result.rows[0];
-    if (!row) return null;
+    if (!row) {
+      driverLog.debug("getStorageSyncSummary done", {
+        found: false,
+        ms: Date.now() - startedAt,
+      });
+      return null;
+    }
 
     const revision = Number(row.revision ?? 0);
     this.setCurrentRevision(revision);
@@ -414,7 +483,7 @@ export class PostgresStorage implements ISqlStorage {
     const chats = Number(row.chats_count ?? 0);
     const messages = Number(row.messages_count ?? 0);
 
-    return {
+    const summary: SqlStorageSyncSummary = {
       revision,
       initialized: Boolean(row.initialized),
       records: {
@@ -425,16 +494,28 @@ export class PostgresStorage implements ISqlStorage {
         total: settings + characters + chats + messages,
       },
     };
+    driverLog.debug("getStorageSyncSummary done", {
+      ...summary,
+      ms: Date.now() - startedAt,
+    });
+    return summary;
   }
 
   /**
    * Export aggregate database snapshot
    */
   async exportSnapshot(): Promise<SqlDatabaseSnapshotResult | null> {
+    const startedAt = Date.now();
+    driverLog.debug("exportSnapshot start");
     const snapshot = await commitUtils.exportDatabaseSnapshot(this.db);
     if (snapshot) {
       this.setCurrentRevision(snapshot.revision);
     }
+    driverLog.debug("exportSnapshot done", {
+      found: Boolean(snapshot),
+      revision: snapshot?.revision ?? null,
+      ms: Date.now() - startedAt,
+    });
     return snapshot;
   }
 
@@ -442,7 +523,25 @@ export class PostgresStorage implements ISqlStorage {
    * Commit atomic storage mutations
    */
   async commit(commit: SqlCommit): Promise<SqlCommitResult> {
-    return commitUtils.commitChanges(this.db, commit, this.setCurrentRevision);
+    const startedAt = Date.now();
+    driverLog.debug("commit start", {
+      baseRevision: commit.baseRevision,
+      action: commit.action ?? null,
+      replaceAll: commit.replaceAll ?? false,
+      characters: commit.characters.length,
+      chats: commit.chats.length,
+      messages: commit.messages.length,
+    });
+    const result = await commitUtils.commitChanges(
+      this.db,
+      commit,
+      this.setCurrentRevision,
+    );
+    driverLog.debug("commit done", {
+      revision: result.revision,
+      ms: Date.now() - startedAt,
+    });
+    return result;
   }
 
   /**
@@ -452,12 +551,19 @@ export class PostgresStorage implements ISqlStorage {
     database: Database,
     onProgress?: (status: string, progress?: number) => void,
   ): Promise<boolean> {
-    return commitUtils.replaceDatabase(
+    const startedAt = Date.now();
+    driverLog.debug("replace start");
+    const replaced = await commitUtils.replaceDatabase(
       this.db,
       database,
       onProgress,
       this.setCurrentRevision,
     );
+    driverLog.debug("replace done", {
+      replaced,
+      ms: Date.now() - startedAt,
+    });
+    return replaced;
   }
 
   /** Database explorer table metadata and rows */
@@ -466,7 +572,14 @@ export class PostgresStorage implements ISqlStorage {
      * List all database tables and column schemas
      */
     list: async (): Promise<NodePostgresTableInfo[]> => {
-      return explorerUtils.listExplorerTables(this.db);
+      const startedAt = Date.now();
+      tableLog.debug("table.list start");
+      const tables = await explorerUtils.listExplorerTables(this.db);
+      tableLog.debug("table.list done", {
+        count: tables.length,
+        ms: Date.now() - startedAt,
+      });
+      return tables;
     },
 
     /**
@@ -483,7 +596,28 @@ export class PostgresStorage implements ISqlStorage {
         columns?: string[];
       },
     ): Promise<NodePostgresTableData> => {
-      return explorerUtils.getExplorerTableData(this.db, table, options);
+      const startedAt = Date.now();
+      tableLog.debug("table.data start", {
+        table,
+        offset: options?.offset ?? null,
+        limit: options?.limit ?? null,
+        sortColumn: options?.sortColumn ?? null,
+        sortOrder: options?.sortOrder ?? null,
+        hasSearch: options?.search !== undefined,
+        columns: options?.columns ?? null,
+      });
+      const data = await explorerUtils.getExplorerTableData(
+        this.db,
+        table,
+        options,
+      );
+      tableLog.debug("table.data done", {
+        table,
+        rows: data.rows.length,
+        total: data.total,
+        ms: Date.now() - startedAt,
+      });
+      return data;
     },
   };
 
@@ -493,14 +627,28 @@ export class PostgresStorage implements ISqlStorage {
      * Aggregated token usage by model
      */
     tokenUsage: async (): Promise<NodePostgresTokenUsage[]> => {
-      return explorerUtils.getTokenUsageStats(this.db);
+      const startedAt = Date.now();
+      statsLog.debug("stats.tokenUsage start");
+      const usage = await explorerUtils.getTokenUsageStats(this.db);
+      statsLog.debug("stats.tokenUsage done", {
+        count: usage.length,
+        ms: Date.now() - startedAt,
+      });
+      return usage;
     },
 
     /**
      * Chat statistics per bot
      */
     botChats: async (): Promise<NodePostgresBotChatStats[]> => {
-      return explorerUtils.getBotChatStats(this.db);
+      const startedAt = Date.now();
+      statsLog.debug("stats.botChats start");
+      const bots = await explorerUtils.getBotChatStats(this.db);
+      statsLog.debug("stats.botChats done", {
+        count: bots.length,
+        ms: Date.now() - startedAt,
+      });
+      return bots;
     },
   };
 
@@ -510,7 +658,14 @@ export class PostgresStorage implements ISqlStorage {
      * List recent storage revisions
      */
     list: async (limit?: number): Promise<NodePostgresRevision[]> => {
-      return revisionUtils.listRevisions(this.db, limit);
+      const startedAt = Date.now();
+      revisionLog.debug("revision.list start", { limit: limit ?? null });
+      const revisions = await revisionUtils.listRevisions(this.db, limit);
+      revisionLog.debug("revision.list done", {
+        count: revisions.length,
+        ms: Date.now() - startedAt,
+      });
+      return revisions;
     },
 
     /**
@@ -519,7 +674,18 @@ export class PostgresStorage implements ISqlStorage {
     details: async (
       revisionId: number,
     ): Promise<NodePostgresRevisionDetails | null> => {
-      return revisionUtils.getRevisionDetails(this.db, revisionId);
+      const startedAt = Date.now();
+      revisionLog.debug("revision.details start", { revisionId });
+      const details = await revisionUtils.getRevisionDetails(
+        this.db,
+        revisionId,
+      );
+      revisionLog.debug("revision.details done", {
+        revisionId,
+        found: details !== null,
+        ms: Date.now() - startedAt,
+      });
+      return details;
     },
 
     /**
@@ -529,7 +695,21 @@ export class PostgresStorage implements ISqlStorage {
       baseId: number,
       targetId: number,
     ): Promise<NodePostgresRevisionDiff | null> => {
-      return revisionUtils.getRevisionDiff(this.db, baseId, targetId);
+      const startedAt = Date.now();
+      revisionLog.debug("revision.diff start", { baseId, targetId });
+      const diff = await revisionUtils.getRevisionDiff(
+        this.db,
+        baseId,
+        targetId,
+      );
+      revisionLog.debug("revision.diff done", {
+        baseId,
+        targetId,
+        found: diff !== null,
+        totalChanges: diff?.totalChanges ?? null,
+        ms: Date.now() - startedAt,
+      });
+      return diff;
     },
 
     /**
@@ -538,7 +718,18 @@ export class PostgresStorage implements ISqlStorage {
     previewRestore: async (
       revisionId: number,
     ): Promise<NodePostgresRestorePreview | null> => {
-      return revisionUtils.previewRestoreRevision(this.db, revisionId);
+      const startedAt = Date.now();
+      revisionLog.debug("revision.previewRestore start", { revisionId });
+      const preview = await revisionUtils.previewRestoreRevision(
+        this.db,
+        revisionId,
+      );
+      revisionLog.debug("revision.previewRestore done", {
+        revisionId,
+        found: preview !== null,
+        ms: Date.now() - startedAt,
+      });
+      return preview;
     },
 
     /**
@@ -547,8 +738,15 @@ export class PostgresStorage implements ISqlStorage {
     restore: async (
       revisionId: number,
     ): Promise<{ revision: number; revisionId: number }> => {
+      const startedAt = Date.now();
+      revisionLog.debug("revision.restore start", { revisionId });
       const result = await revisionUtils.restoreRevision(this.db, revisionId);
       this.setCurrentRevision(result.revision);
+      revisionLog.debug("revision.restore done", {
+        revisionId,
+        revision: result.revision,
+        ms: Date.now() - startedAt,
+      });
       return result;
     },
   };
@@ -570,6 +768,8 @@ export class PostgresStorage implements ISqlStorage {
      * Checks existence and returns a handle; rejects for a missing chat
      */
     load: async (id: string): Promise<Chat> => {
+      const startedAt = Date.now();
+      chatLog.debug("chat.load start", { id });
       const row = await this.db
         .selectFrom("chat.chats")
         .select("id")
@@ -578,6 +778,7 @@ export class PostgresStorage implements ISqlStorage {
       if (!row) {
         throw new Error(`Chat not found: ${id}`);
       }
+      chatLog.debug("chat.load done", { id, ms: Date.now() - startedAt });
       return this.chat.ref(id);
     },
 
@@ -589,6 +790,8 @@ export class PostgresStorage implements ISqlStorage {
       id: string,
       ...keys: [K, ...K[]]
     ): Promise<Pick<ChatFields, K>> => {
+      const startedAt = Date.now();
+      chatLog.debug("chat.read start", { id, keys });
       const plan = chat.planChatRead(keys);
 
       const row = await this.db
@@ -628,6 +831,11 @@ export class PostgresStorage implements ISqlStorage {
             ? storage.fallback()
             : undefined;
       }
+      chatLog.debug("chat.read done", {
+        id,
+        keys,
+        ms: Date.now() - startedAt,
+      });
       return result as Pick<ChatFields, K>;
     },
 
@@ -635,8 +843,16 @@ export class PostgresStorage implements ISqlStorage {
      * Atomic patch: omitted fields survive; supplied collections replace only that field
      */
     update: async (id: string, patch: ChatUpdate): Promise<void> => {
+      const startedAt = Date.now();
+      chatLog.debug("chat.update start", {
+        id,
+        patchKeys: Object.keys(patch),
+      });
       // undefined는 생략된 필드로 취급합니다. 모든 필드가 undefined인 경우 건너 뜁니다.
-      if (Object.values(patch).every((value) => value === undefined)) return;
+      if (Object.values(patch).every((value) => value === undefined)) {
+        chatLog.debug("chat.update skipped: empty patch", { id });
+        return;
+      }
 
       await this.db.transaction().execute(async (trx) => {
         await lockStorageRevision(trx);
@@ -694,18 +910,30 @@ export class PostgresStorage implements ISqlStorage {
             .execute();
         }
       });
+      chatLog.debug("chat.update done", {
+        id,
+        ms: Date.now() - startedAt,
+      });
     },
 
     /**
      * Count chats for a character
      */
     count: async (characterId: string): Promise<number> => {
+      const startedAt = Date.now();
+      chatLog.debug("chat.count start", { characterId });
       const result = await this.db
         .selectFrom("chat.chats")
         .select((eb) => eb.fn.countAll<string>().as("count"))
         .where("character_id", "=", characterId)
         .executeTakeFirstOrThrow();
-      return Number(result.count);
+      const count = Number(result.count);
+      chatLog.debug("chat.count done", {
+        characterId,
+        count,
+        ms: Date.now() - startedAt,
+      });
+      return count;
     },
 
     /**
@@ -716,6 +944,12 @@ export class PostgresStorage implements ISqlStorage {
       characterId: string,
       options?: { offset?: number; limit?: number },
     ): Promise<SqlChatListItem[]> => {
+      const startedAt = Date.now();
+      chatLog.debug("chat.list start", {
+        characterId,
+        offset: options?.offset ?? null,
+        limit: options?.limit ?? null,
+      });
       let sql = this.db
         .selectFrom("chat.chats")
         .select([
@@ -739,6 +973,11 @@ export class PostgresStorage implements ISqlStorage {
       }
 
       const rows = await sql.execute();
+      chatLog.debug("chat.list done", {
+        characterId,
+        count: rows.length,
+        ms: Date.now() - startedAt,
+      });
       return rows.map((row) => ({
         id: row.id,
         position: row.position,
@@ -759,6 +998,12 @@ export class PostgresStorage implements ISqlStorage {
       name: string,
       position?: number,
     ): Promise<Chat> => {
+      const startedAt = Date.now();
+      chatLog.debug("chat.create start", {
+        characterId,
+        name,
+        position: position ?? null,
+      });
       const id = randomUUID();
       await this.db.transaction().execute(async (trx) => {
         await beginRevision(trx, "chat:create");
@@ -800,6 +1045,11 @@ export class PostgresStorage implements ISqlStorage {
           .executeTakeFirstOrThrow();
       });
 
+      chatLog.debug("chat.create done", {
+        id,
+        characterId,
+        ms: Date.now() - startedAt,
+      });
       return this.chat.ref(id);
     },
 
@@ -807,6 +1057,8 @@ export class PostgresStorage implements ISqlStorage {
      * Deletes the chat and its owned records atomically; rejects for a missing chat
      */
     delete: async (id: string): Promise<void> => {
+      const startedAt = Date.now();
+      chatLog.debug("chat.delete start", { id });
       await this.db.transaction().execute(async (trx) => {
         await beginRevision(trx, "chat:delete");
 
@@ -819,6 +1071,7 @@ export class PostgresStorage implements ISqlStorage {
           throw new Error(`Chat not found: ${id}`);
         }
       });
+      chatLog.debug("chat.delete done", { id, ms: Date.now() - startedAt });
     },
 
     /**
@@ -828,6 +1081,8 @@ export class PostgresStorage implements ISqlStorage {
       if (!Number.isInteger(position) || position < 0) {
         throw new Error("Invalid position: must be a non-negative integer");
       }
+      const startedAt = Date.now();
+      chatLog.debug("chat.move start", { id, position });
 
       await this.db.transaction().execute(async (trx) => {
         await lockStorageRevision(trx);
@@ -844,8 +1099,9 @@ export class PostgresStorage implements ISqlStorage {
           throw new Error(`Invalid position: must not exceed ${maxPosition}`);
         }
         if (position === current.position) {
-          console.warn(
-            `PostgresStorage.chat.move: chat ${id} is already at position ${position}. Skipping move.`,
+          chatLog.warn(
+            "chat.move: chat is already at the requested position; skipping move.",
+            { id, position },
           );
           return;
         }
@@ -866,6 +1122,11 @@ export class PostgresStorage implements ISqlStorage {
           .where("position", "<=", Math.max(current.position, position))
           .execute();
       });
+      chatLog.debug("chat.move done", {
+        id,
+        position,
+        ms: Date.now() - startedAt,
+      });
     },
 
     /**
@@ -875,7 +1136,21 @@ export class PostgresStorage implements ISqlStorage {
       limit?: number,
       activeChatId?: string,
     ): Promise<RecentChat[]> => {
-      return messageUtils.listRecentChats(this.db, limit, activeChatId);
+      const startedAt = Date.now();
+      chatLog.debug("chat.listRecent start", {
+        limit: limit ?? null,
+        activeChatId: activeChatId ?? null,
+      });
+      const recent = await messageUtils.listRecentChats(
+        this.db,
+        limit,
+        activeChatId,
+      );
+      chatLog.debug("chat.listRecent done", {
+        count: recent.length,
+        ms: Date.now() - startedAt,
+      });
+      return recent;
     },
 
     position: {
@@ -884,9 +1159,17 @@ export class PostgresStorage implements ISqlStorage {
        * @return value max position. or -1 if character has no any chats.
        */
       max: async (id: string): Promise<number> => {
-        return this.db
+        const startedAt = Date.now();
+        chatLog.debug("chat.position.max start", { id });
+        const max = await this.db
           .transaction()
           .execute<number>((trx) => chat.position.max(id, trx));
+        chatLog.debug("chat.position.max done", {
+          id,
+          max,
+          ms: Date.now() - startedAt,
+        });
+        return max;
       },
     },
   };
@@ -900,12 +1183,26 @@ export class PostgresStorage implements ISqlStorage {
       chatId: string,
       message: Message & { position: number },
     ): Promise<SqlCommitResult> => {
-      return messageUtils.saveMessage(
+      const startedAt = Date.now();
+      messageLog.debug("message.save start", {
+        chatId,
+        position: message.position,
+        role: message.role,
+        dataLength: message.data?.length ?? 0,
+      });
+      const result = await messageUtils.saveMessage(
         this.db,
         chatId,
         message,
         this.setCurrentRevision,
       );
+      messageLog.debug("message.save done", {
+        chatId,
+        position: message.position,
+        revision: result.revision,
+        ms: Date.now() - startedAt,
+      });
+      return result;
     },
 
     /**
@@ -915,12 +1212,21 @@ export class PostgresStorage implements ISqlStorage {
       chatId: string,
       messageId: string,
     ): Promise<SqlCommitResult> => {
-      return messageUtils.deleteMessage(
+      const startedAt = Date.now();
+      messageLog.debug("message.delete start", { chatId, messageId });
+      const result = await messageUtils.deleteMessage(
         this.db,
         chatId,
         messageId,
         this.setCurrentRevision,
       );
+      messageLog.debug("message.delete done", {
+        chatId,
+        messageId,
+        revision: result.revision,
+        ms: Date.now() - startedAt,
+      });
+      return result;
     },
 
     /**
@@ -930,7 +1236,22 @@ export class PostgresStorage implements ISqlStorage {
       chatId: string,
       options?: { mode?: "full" | "generation" },
     ): Promise<Message[]> => {
-      return messageUtils.listMessages(this.db, chatId, options);
+      const startedAt = Date.now();
+      messageLog.debug("message.list start", {
+        chatId,
+        mode: options?.mode ?? null,
+      });
+      const messages = await messageUtils.listMessages(
+        this.db,
+        chatId,
+        options,
+      );
+      messageLog.debug("message.list done", {
+        chatId,
+        count: messages.length,
+        ms: Date.now() - startedAt,
+      });
+      return messages;
     },
 
     /**
@@ -941,7 +1262,26 @@ export class PostgresStorage implements ISqlStorage {
       before: number | undefined,
       limit: number,
     ): Promise<SqlMessagePage> => {
-      return messageUtils.pageMessages(this.db, chatId, before, limit);
+      const startedAt = Date.now();
+      messageLog.debug("message.page start", {
+        chatId,
+        before: before ?? null,
+        limit,
+      });
+      const page = await messageUtils.pageMessages(
+        this.db,
+        chatId,
+        before,
+        limit,
+      );
+      messageLog.debug("message.page done", {
+        chatId,
+        count: page.messages.length,
+        total: page.total,
+        hasMore: page.hasMore,
+        ms: Date.now() - startedAt,
+      });
+      return page;
     },
 
     /**
@@ -952,7 +1292,23 @@ export class PostgresStorage implements ISqlStorage {
       scope?: "all" | "active" | "cold",
       limit?: number,
     ): Promise<NodePostgresMessageSearchResult[]> => {
-      return messageUtils.searchMessages(this.db, query, scope, limit);
+      const startedAt = Date.now();
+      messageLog.debug("message.search start", {
+        queryLength: query?.length ?? 0,
+        scope: scope ?? null,
+        limit: limit ?? null,
+      });
+      const results = await messageUtils.searchMessages(
+        this.db,
+        query,
+        scope,
+        limit,
+      );
+      messageLog.debug("message.search done", {
+        count: results.length,
+        ms: Date.now() - startedAt,
+      });
+      return results;
     },
   };
 
@@ -962,14 +1318,31 @@ export class PostgresStorage implements ISqlStorage {
      * Lists all branches for a chat
      */
     list: async (chatId: string): Promise<SqlChatBranchSummary[]> => {
-      return branchUtils.listChatBranches(this.db, chatId);
+      const startedAt = Date.now();
+      branchLog.debug("branch.list start", { chatId });
+      const branches = await branchUtils.listChatBranches(this.db, chatId);
+      branchLog.debug("branch.list done", {
+        chatId,
+        count: branches.length,
+        ms: Date.now() - startedAt,
+      });
+      return branches;
     },
 
     /**
      * Retrieves branch graph data
      */
     graph: async (chatId: string): Promise<SqlChatBranchGraphData> => {
-      return branchUtils.loadChatBranchGraph(this.db, chatId);
+      const startedAt = Date.now();
+      branchLog.debug("branch.graph start", { chatId });
+      const graph = await branchUtils.loadChatBranchGraph(this.db, chatId);
+      branchLog.debug("branch.graph done", {
+        chatId,
+        branches: graph.branches.length,
+        messages: graph.messages.length,
+        ms: Date.now() - startedAt,
+      });
+      return graph;
     },
 
     /**
@@ -980,7 +1353,22 @@ export class PostgresStorage implements ISqlStorage {
       offset: number,
       limit: number,
     ): Promise<SqlChatBranchGraphPage> => {
-      return branchUtils.loadChatBranchGraphPage(this.db, chatId, offset, limit);
+      const startedAt = Date.now();
+      branchLog.debug("branch.graphPage start", { chatId, offset, limit });
+      const page = await branchUtils.loadChatBranchGraphPage(
+        this.db,
+        chatId,
+        offset,
+        limit,
+      );
+      branchLog.debug("branch.graphPage done", {
+        chatId,
+        count: page.messages.length,
+        total: page.total,
+        hasMore: page.hasMore,
+        ms: Date.now() - startedAt,
+      });
+      return page;
     },
 
     /**
@@ -994,7 +1382,26 @@ export class PostgresStorage implements ISqlStorage {
         mode?: "full" | "generation" | "graph";
       },
     ): Promise<Message[]> => {
-      return branchUtils.loadBranchMessages(this.db, chatId, branchId, options);
+      const startedAt = Date.now();
+      branchLog.debug("branch.messages start", {
+        chatId,
+        branchId,
+        messageLimit: options?.messageLimit ?? null,
+        mode: options?.mode ?? null,
+      });
+      const messages = await branchUtils.loadBranchMessages(
+        this.db,
+        chatId,
+        branchId,
+        options,
+      );
+      branchLog.debug("branch.messages done", {
+        chatId,
+        branchId,
+        count: messages.length,
+        ms: Date.now() - startedAt,
+      });
+      return messages;
     },
 
     /**
@@ -1003,23 +1410,44 @@ export class PostgresStorage implements ISqlStorage {
     create: async (
       input: SqlCreateChatBranchInput,
     ): Promise<SqlChatBranchSummary> => {
-      return branchUtils.createChatBranch(
+      const startedAt = Date.now();
+      branchLog.debug("branch.create start", {
+        chatId: input.chatId,
+        branchId: input.id,
+        parentBranchId: input.parentBranchId ?? null,
+        forkMessageId: input.forkMessageId ?? null,
+        reason: input.reason,
+      });
+      const summary = await branchUtils.createChatBranch(
         this.db,
         input,
         this.setCurrentRevision,
       );
+      branchLog.debug("branch.create done", {
+        chatId: input.chatId,
+        branchId: summary.id,
+        ms: Date.now() - startedAt,
+      });
+      return summary;
     },
 
     /**
      * Activates a branch for the chat
      */
     activate: async (chatId: string, branchId: string): Promise<void> => {
+      const startedAt = Date.now();
+      branchLog.debug("branch.activate start", { chatId, branchId });
       await branchUtils.activateChatBranch(
         this.db,
         chatId,
         branchId,
         this.setCurrentRevision,
       );
+      branchLog.debug("branch.activate done", {
+        chatId,
+        branchId,
+        ms: Date.now() - startedAt,
+      });
     },
   };
 
@@ -1030,29 +1458,55 @@ export class PostgresStorage implements ISqlStorage {
        * Load plugin script by ID
        */
       load: async (pluginId: string): Promise<PluginScript | null> => {
-        return pluginUtils.loadPluginScript(this.db, pluginId);
+        const startedAt = Date.now();
+        pluginLog.debug("plugin.script.load start", { pluginId });
+        const script = await pluginUtils.loadPluginScript(this.db, pluginId);
+        pluginLog.debug("plugin.script.load done", {
+          pluginId,
+          found: script !== null,
+          scriptLength: script?.script?.length ?? null,
+          ms: Date.now() - startedAt,
+        });
+        return script;
       },
 
       /**
        * Upsert plugin script
        */
       upsert: async (script: PluginScript): Promise<void> => {
+        const startedAt = Date.now();
+        pluginLog.debug("plugin.script.upsert start", {
+          pluginId: script.pluginId,
+          scriptLength: script.script?.length ?? 0,
+        });
         await pluginUtils.upsertPluginScript(
           this.db,
           script,
           this.setCurrentRevision,
         );
+        pluginLog.debug("plugin.script.upsert done", {
+          pluginId: script.pluginId,
+          ms: Date.now() - startedAt,
+        });
       },
 
       /**
        * Batch upsert plugin scripts
        */
       upsertMany: async (scripts: readonly PluginScript[]): Promise<void> => {
+        const startedAt = Date.now();
+        pluginLog.debug("plugin.script.upsertMany start", {
+          count: scripts.length,
+        });
         await pluginUtils.upsertManyPluginScripts(
           this.db,
           scripts,
           this.setCurrentRevision,
         );
+        pluginLog.debug("plugin.script.upsertMany done", {
+          count: scripts.length,
+          ms: Date.now() - startedAt,
+        });
       },
     },
 
@@ -1060,79 +1514,137 @@ export class PostgresStorage implements ISqlStorage {
      * Load plugin metadata by ID
      */
     load: async (pluginId: string): Promise<PluginMetadata | null> => {
-      return pluginUtils.loadPlugin(this.db, pluginId);
+      const startedAt = Date.now();
+      pluginLog.debug("plugin.load start", { pluginId });
+      const plugin = await pluginUtils.loadPlugin(this.db, pluginId);
+      pluginLog.debug("plugin.load done", {
+        pluginId,
+        found: plugin !== null,
+        ms: Date.now() - startedAt,
+      });
+      return plugin;
     },
 
     /**
      * Load all plugins
      */
     loadAll: async (options?: PluginLoadOptions): Promise<PluginMetadata[]> => {
-      return pluginUtils.loadAllPlugins(this.db, options);
+      const startedAt = Date.now();
+      pluginLog.debug("plugin.loadAll start", {
+        enabledOnly: options?.enabledOnly ?? null,
+      });
+      const plugins = await pluginUtils.loadAllPlugins(this.db, options);
+      pluginLog.debug("plugin.loadAll done", {
+        count: plugins.length,
+        ms: Date.now() - startedAt,
+      });
+      return plugins;
     },
 
     /**
      * Upsert plugin metadata
      */
     upsert: async (plugin: PluginMetadata): Promise<void> => {
+      const startedAt = Date.now();
+      pluginLog.debug("plugin.upsert start", {
+        id: plugin.id,
+        position: plugin.position,
+        enabled: plugin.enabled ?? null,
+      });
       await pluginUtils.upsertPlugin(this.db, plugin, this.setCurrentRevision);
+      pluginLog.debug("plugin.upsert done", {
+        id: plugin.id,
+        ms: Date.now() - startedAt,
+      });
     },
 
     /**
      * Batch upsert plugin metadata
      */
     upsertMany: async (plugins: readonly PluginMetadata[]): Promise<void> => {
+      const startedAt = Date.now();
+      pluginLog.debug("plugin.upsertMany start", { count: plugins.length });
       await pluginUtils.upsertManyPlugins(
         this.db,
         plugins,
         this.setCurrentRevision,
       );
+      pluginLog.debug("plugin.upsertMany done", {
+        count: plugins.length,
+        ms: Date.now() - startedAt,
+      });
     },
 
     /**
      * Delete plugin by ID
      */
     delete: async (pluginId: string): Promise<void> => {
+      const startedAt = Date.now();
+      pluginLog.debug("plugin.delete start", { pluginId });
       await pluginUtils.deletePlugins(
         this.db,
         [pluginId],
         "plugin:delete",
         this.setCurrentRevision,
       );
+      pluginLog.debug("plugin.delete done", {
+        pluginId,
+        ms: Date.now() - startedAt,
+      });
     },
 
     /**
      * Batch delete plugins by ID
      */
     deleteMany: async (pluginIds: readonly string[]): Promise<void> => {
+      const startedAt = Date.now();
+      pluginLog.debug("plugin.deleteMany start", { count: pluginIds.length });
       await pluginUtils.deletePlugins(
         this.db,
         pluginIds,
         "plugin:deleteMany",
         this.setCurrentRevision,
       );
+      pluginLog.debug("plugin.deleteMany done", {
+        count: pluginIds.length,
+        ms: Date.now() - startedAt,
+      });
     },
 
     /**
      * Set plugin enabled state
      */
     setEnabled: async (pluginId: string, enabled: boolean): Promise<void> => {
+      const startedAt = Date.now();
+      pluginLog.debug("plugin.setEnabled start", { pluginId, enabled });
       await pluginUtils.setPluginEnabled(
         this.db,
         pluginId,
         enabled,
         this.setCurrentRevision,
       );
+      pluginLog.debug("plugin.setEnabled done", {
+        pluginId,
+        enabled,
+        ms: Date.now() - startedAt,
+      });
     },
 
     /**
      * Reorder plugins by given ID sequence
      */
     reorder: async (pluginIds: readonly string[]): Promise<void> => {
+      const startedAt = Date.now();
+      pluginLog.debug("plugin.reorder start", { count: pluginIds.length });
       await pluginUtils.reorderPlugins(
         this.db,
         pluginIds,
         this.setCurrentRevision,
       );
+      pluginLog.debug("plugin.reorder done", {
+        count: pluginIds.length,
+        ms: Date.now() - startedAt,
+      });
     },
   };
 
@@ -1371,11 +1883,18 @@ export class PostgresStorage implements ISqlStorage {
      * Number of stored character and group rows, without hydrating documents
      */
     count: async (): Promise<number> => {
+      const startedAt = Date.now();
+      characterLog.debug("character.count start");
       const result = await this.db
         .selectFrom("character.characters")
         .select((eb) => eb.fn.countAll<string>().as("count"))
         .executeTakeFirstOrThrow();
-      return Number(result.count);
+      const count = Number(result.count);
+      characterLog.debug("character.count done", {
+        count,
+        ms: Date.now() - startedAt,
+      });
+      return count;
     },
 
     /**
@@ -1385,8 +1904,19 @@ export class PostgresStorage implements ISqlStorage {
       offset: number;
       limit: number;
     }): Promise<SqlCharacterListItem[]> => {
+      const startedAt = Date.now();
+      characterLog.debug("character.list start", {
+        offset: options.offset,
+        limit: options.limit,
+      });
       const { offset, limit } = characterUtils.validateListPagination(options);
-      if (limit === 0) return [];
+      if (limit === 0) {
+        characterLog.debug("character.list done", {
+          count: 0,
+          ms: Date.now() - startedAt,
+        });
+        return [];
+      }
 
       const rows = await this.db
         .selectFrom("character.characters as c")
@@ -1398,7 +1928,7 @@ export class PostgresStorage implements ISqlStorage {
         .limit(limit)
         .execute();
 
-      return rows.map((row) => {
+      const items = rows.map((row) => {
         const { name, image } = characterUtils.decodeSummaryFields(row);
         return {
           chaId: row.id,
@@ -1417,6 +1947,11 @@ export class PostgresStorage implements ISqlStorage {
               : Number(row.last_interaction_time),
         };
       });
+      characterLog.debug("character.list done", {
+        count: items.length,
+        ms: Date.now() - startedAt,
+      });
+      return items;
     },
 
     /**
@@ -1426,6 +1961,11 @@ export class PostgresStorage implements ISqlStorage {
       tag: string,
       limit?: number,
     ): Promise<NodePostgresCharacterSearchResult[]> => {
+      const startedAt = Date.now();
+      characterLog.debug("character.searchByTag start", {
+        tagLength: tag?.length ?? 0,
+        limit: limit ?? null,
+      });
       const normalized = characterUtils.normalizeSearchQuery(tag, "tag");
       const maxRows = characterUtils.normalizeSearchLimit(limit);
       if (normalized.includes("\0")) return [];
@@ -1449,7 +1989,7 @@ export class PostgresStorage implements ISqlStorage {
         .limit(maxRows)
         .execute();
 
-      return rows.map((row) => {
+      const results = rows.map((row) => {
         const { name, image } = characterUtils.decodeSummaryFields(row);
         return {
           id: row.id,
@@ -1458,6 +1998,11 @@ export class PostgresStorage implements ISqlStorage {
           kind: row.kind,
         };
       });
+      characterLog.debug("character.searchByTag done", {
+        count: results.length,
+        ms: Date.now() - startedAt,
+      });
+      return results;
     },
 
     /**
@@ -1467,6 +2012,11 @@ export class PostgresStorage implements ISqlStorage {
       name: string,
       limit?: number,
     ): Promise<NodePostgresCharacterSearchResult[]> => {
+      const startedAt = Date.now();
+      characterLog.debug("character.searchByName start", {
+        nameLength: name?.length ?? 0,
+        limit: limit ?? null,
+      });
       const normalized = characterUtils.normalizeSearchQuery(name, "name");
       const maxRows = characterUtils.normalizeSearchLimit(limit);
       if (normalized.includes("\0")) return [];
@@ -1482,7 +2032,7 @@ export class PostgresStorage implements ISqlStorage {
         .limit(maxRows)
         .execute();
 
-      return rows.map((row) => {
+      const results = rows.map((row) => {
         const { name: decodedName, image } =
           characterUtils.decodeSummaryFields(row);
         return {
@@ -1492,6 +2042,11 @@ export class PostgresStorage implements ISqlStorage {
           kind: row.kind,
         };
       });
+      characterLog.debug("character.searchByName done", {
+        count: results.length,
+        ms: Date.now() - startedAt,
+      });
+      return results;
     },
 
     ref: (id: string): Character => {
@@ -1502,6 +2057,8 @@ export class PostgresStorage implements ISqlStorage {
       );
     },
     load: async (id: string): Promise<Character> => {
+      const startedAt = Date.now();
+      characterLog.debug("character.load start", { id });
       const query = this.db
         .selectFrom("character.characters")
         .select(["id", "kind"])
@@ -1511,9 +2068,18 @@ export class PostgresStorage implements ISqlStorage {
       if ((await this.db.executeQuery(query)).rows[0]?.kind !== "character") {
         throw new Error(`Character not found: ${id}`);
       }
+      characterLog.debug("character.load done", {
+        id,
+        ms: Date.now() - startedAt,
+      });
       return this.character.ref(id);
     },
     create: async (name: string, chaId?: string): Promise<Character> => {
+      const startedAt = Date.now();
+      characterLog.debug("character.create start", {
+        name,
+        chaId: chaId ?? null,
+      });
       const query = this.db
         .selectFrom(
           sql<{ id: string; storage_revision: string }>`
@@ -1523,12 +2089,18 @@ export class PostgresStorage implements ISqlStorage {
         .selectAll()
         .compile();
       const { id } = (await this.db.executeQuery(query)).rows[0];
+      characterLog.debug("character.create done", {
+        id,
+        ms: Date.now() - startedAt,
+      });
       return this.character.ref(id);
     },
     read: async <K extends keyof CharacterFields>(
       id: string,
       ...keys: [K, ...K[]]
     ): Promise<Pick<CharacterFields, K>> => {
+      const startedAt = Date.now();
+      characterLog.debug("character.read start", { id, keys });
       const unique = validateCharacterKeys(keys) as K[];
       const result = await this.db.executeQuery(this.readStatement(unique, id));
       const row = result.rows[0];
@@ -1536,27 +2108,43 @@ export class PostgresStorage implements ISqlStorage {
         throw new Error(`Character not found: ${id}`);
       }
       const values = decodeCharacterReadRow(row, unique);
+      characterLog.debug("character.read done", {
+        id,
+        ms: Date.now() - startedAt,
+      });
       return structuredClone(values);
     },
     readMany: async <K extends keyof CharacterFields>(
       ids: readonly string[],
       keys: readonly K[],
     ): Promise<Array<Pick<CharacterFields, K> & { chaId: string }>> => {
+      const startedAt = Date.now();
+      characterLog.debug("character.readMany start", {
+        count: ids.length,
+        keys,
+      });
       const unique = validateCharacterKeys(keys) as K[];
       const result = await this.db.executeQuery(
         this.readStatement(unique, ids),
       );
-      return result.rows
+      const items = result.rows
         .filter((row) => row.kind === "character")
         .map((row) => {
           const values = decodeCharacterReadRow(row, unique);
           return structuredClone({ ...values, chaId: row.id });
         });
+      characterLog.debug("character.readMany done", {
+        count: items.length,
+        ms: Date.now() - startedAt,
+      });
+      return items;
     },
     exists: async (
       id: string,
       trx?: Transaction<PostgresDatabase>,
     ): Promise<boolean> => {
+      const startedAt = Date.now();
+      characterLog.debug("character.exists start", { id });
       let query = (trx ?? this.db)
         .selectFrom("character.characters")
         .select("id")
@@ -1565,13 +2153,23 @@ export class PostgresStorage implements ISqlStorage {
 
       if (trx) query = query.forUpdate();
 
-      return (await query.executeTakeFirst()) !== undefined;
+      const exists = (await query.executeTakeFirst()) !== undefined;
+      characterLog.debug("character.exists done", {
+        id,
+        exists,
+        ms: Date.now() - startedAt,
+      });
+      return exists;
     },
     update: async (id: string, patch: CharacterUpdate): Promise<void> => {
+      const startedAt = Date.now();
+      const patchKeys = Object.keys(patch);
+      characterLog.debug("character.update start", { id, patchKeys });
       validateCharacterUpdate(id, patch);
-      if (Object.keys(patch).length === 0) {
-        console.warn(
-          "PostgresStorage.character.update: Object.keys(patch).length is 0! We will not do character update.",
+      if (patchKeys.length === 0) {
+        characterLog.warn(
+          "character.update: patch has no keys; skipping character update.",
+          { id },
         );
         return;
       }
@@ -1641,16 +2239,27 @@ export class PostgresStorage implements ISqlStorage {
             .execute();
         }
       });
+      characterLog.debug("character.update done", {
+        id,
+        ms: Date.now() - startedAt,
+      });
     },
     position: {
       max: async (): Promise<number> => {
+        const startedAt = Date.now();
+        characterLog.debug("character.position.max start");
         const query = this.db
           .selectFrom("character.characters")
           .select((eb) =>
             eb.fn.coalesce(eb.fn.max<number>("position"), eb.lit(-1)).as("max"),
           )
           .compile();
-        return Number((await this.db.executeQuery(query)).rows[0].max);
+        const max = Number((await this.db.executeQuery(query)).rows[0].max);
+        characterLog.debug("character.position.max done", {
+          max,
+          ms: Date.now() - startedAt,
+        });
+        return max;
       },
     },
   };
@@ -1672,6 +2281,8 @@ export class PostgresStorage implements ISqlStorage {
      * Checks existence and returns a handle; rejects with AuthorNoteError("missing")
      */
     load: async (id: string): Promise<AuthorNote> => {
+      const startedAt = Date.now();
+      authorNoteLog.debug("authorNote.load start", { id });
       const row = await this.db
         .selectFrom("system.global_author_notes")
         .select("id")
@@ -1682,6 +2293,10 @@ export class PostgresStorage implements ISqlStorage {
         throw new AuthorNoteError("missing", id);
       }
 
+      authorNoteLog.debug("authorNote.load done", {
+        id,
+        ms: Date.now() - startedAt,
+      });
       return this.authorNote.ref(id);
     },
 
@@ -1689,6 +2304,8 @@ export class PostgresStorage implements ISqlStorage {
      * Reads all note fields, including content
      */
     read: async (id: string): Promise<AuthorNoteFields> => {
+      const startedAt = Date.now();
+      authorNoteLog.debug("authorNote.read start", { id });
       const row = await this.db
         .selectFrom("system.global_author_notes")
         .select(["id", "name", "content", "updated_at"])
@@ -1699,15 +2316,29 @@ export class PostgresStorage implements ISqlStorage {
         throw new AuthorNoteError("missing", id);
       }
 
-      return authorNoteUtils.toAuthorNoteFields(row);
+      const fields = authorNoteUtils.toAuthorNoteFields(row);
+      authorNoteLog.debug("authorNote.read done", {
+        id,
+        name: fields.name,
+        contentLength: fields.content?.length ?? 0,
+        ms: Date.now() - startedAt,
+      });
+      return fields;
     },
 
     /**
      * Atomic patch; unspecified fields are preserved
      */
     update: async (id: string, patch: AuthorNoteUpdate): Promise<void> => {
+      const startedAt = Date.now();
+      authorNoteLog.debug("authorNote.update start", {
+        id,
+        patchKeys: Object.keys(patch),
+        contentLength: patch.content?.length ?? null,
+      });
       authorNoteUtils.assertMutableAuthorNoteId(id);
       if (!authorNoteUtils.validateUpdatePatch(patch)) {
+        authorNoteLog.debug("authorNote.update skipped: empty patch", { id });
         return;
       }
 
@@ -1751,12 +2382,21 @@ export class PostgresStorage implements ISqlStorage {
           .where("id", "=", id)
           .execute();
       });
+      authorNoteLog.debug("authorNote.update done", {
+        id,
+        ms: Date.now() - startedAt,
+      });
     },
 
     /**
      * Creates a new author note
      */
     create: async (name: string, content = ""): Promise<AuthorNote> => {
+      const startedAt = Date.now();
+      authorNoteLog.debug("authorNote.create start", {
+        name,
+        contentLength: content?.length ?? 0,
+      });
       authorNoteUtils.validateCreateInput(name, content);
 
       const id = randomUUID();
@@ -1779,6 +2419,10 @@ export class PostgresStorage implements ISqlStorage {
           .execute();
       });
 
+      authorNoteLog.debug("authorNote.create done", {
+        id,
+        ms: Date.now() - startedAt,
+      });
       return this.authorNote.ref(id);
     },
 
@@ -1786,6 +2430,8 @@ export class PostgresStorage implements ISqlStorage {
      * Deletes author note by ID
      */
     delete: async (id: string): Promise<void> => {
+      const startedAt = Date.now();
+      authorNoteLog.debug("authorNote.delete start", { id });
       authorNoteUtils.assertMutableAuthorNoteId(id);
 
       await this.db.transaction().execute(async (trx) => {
@@ -1808,17 +2454,28 @@ export class PostgresStorage implements ISqlStorage {
           .where("id", "=", id)
           .execute();
       });
+      authorNoteLog.debug("authorNote.delete done", {
+        id,
+        ms: Date.now() - startedAt,
+      });
     },
 
     /**
      * Total number of author notes
      */
     count: async (): Promise<number> => {
+      const startedAt = Date.now();
+      authorNoteLog.debug("authorNote.count start");
       const result = await this.db
         .selectFrom("system.global_author_notes")
         .select((eb) => eb.fn.countAll<string>().as("count"))
         .executeTakeFirstOrThrow();
-      return Number(result.count);
+      const count = Number(result.count);
+      authorNoteLog.debug("authorNote.count done", {
+        count,
+        ms: Date.now() - startedAt,
+      });
+      return count;
     },
 
     /**
@@ -1828,9 +2485,21 @@ export class PostgresStorage implements ISqlStorage {
       options: { offset: number; limit: number },
       ...keys: K[]
     ): Promise<Array<Pick<AuthorNoteFields, K> & { id: string }>> => {
+      const startedAt = Date.now();
+      authorNoteLog.debug("authorNote.list start", {
+        offset: options.offset,
+        limit: options.limit,
+        keys,
+      });
       const { offset, limit } = authorNoteUtils.validateListPagination(options);
       const selection = authorNoteUtils.validateListKeys(keys);
-      if (limit === 0) return [];
+      if (limit === 0) {
+        authorNoteLog.debug("authorNote.list done", {
+          count: 0,
+          ms: Date.now() - startedAt,
+        });
+        return [];
+      }
 
       const columns: ("id" | "name" | "updated_at")[] = ["id"];
       if (selection.includeName) columns.push("name");
@@ -1845,9 +2514,14 @@ export class PostgresStorage implements ISqlStorage {
         .limit(limit)
         .execute();
 
-      return rows.map((row) =>
+      const items = rows.map((row) =>
         authorNoteUtils.toAuthorNoteListItem<K>(row, selection),
       );
+      authorNoteLog.debug("authorNote.list done", {
+        count: items.length,
+        ms: Date.now() - startedAt,
+      });
+      return items;
     },
 
     scriptWrite: {
@@ -1855,18 +2529,27 @@ export class PostgresStorage implements ISqlStorage {
        * Get script write permission for author notes
        */
       get: async (): Promise<boolean> => {
+        const startedAt = Date.now();
+        authorNoteLog.debug("authorNote.scriptWrite.get start");
         const row = await this.db
           .selectFrom("system.global_author_note_settings")
           .select("allow_script_write")
           .where("singleton", "=", 1)
           .executeTakeFirst();
-        return row?.allow_script_write === true;
+        const allowed = row?.allow_script_write === true;
+        authorNoteLog.debug("authorNote.scriptWrite.get done", {
+          allowed,
+          ms: Date.now() - startedAt,
+        });
+        return allowed;
       },
 
       /**
        * Set script write permission for author notes
        */
       set: async (enabled: boolean): Promise<void> => {
+        const startedAt = Date.now();
+        authorNoteLog.debug("authorNote.scriptWrite.set start", { enabled });
         if (typeof enabled !== "boolean") {
           throw new PostgresPayloadError("enabled must be a boolean");
         }
@@ -1891,6 +2574,10 @@ export class PostgresStorage implements ISqlStorage {
             )
             .execute();
         });
+        authorNoteLog.debug("authorNote.scriptWrite.set done", {
+          enabled,
+          ms: Date.now() - startedAt,
+        });
       },
     },
   };
@@ -1912,7 +2599,10 @@ export class PostgresStorage implements ISqlStorage {
      * Checks existence; rejects if missing
      */
     load: async (id: string): Promise<Persona> => {
+      const startedAt = Date.now();
+      personaLog.debug("persona.load start", { id });
       await settingUtils.assertPersonaExists(this.db, id);
+      personaLog.debug("persona.load done", { id, ms: Date.now() - startedAt });
       return this.persona.ref(id);
     },
 
@@ -1920,30 +2610,52 @@ export class PostgresStorage implements ISqlStorage {
      * Read all fields of a persona
      */
     read: async (id: string): Promise<PersonaFields> => {
-      return settingUtils.readPersona(this.db, id);
+      const startedAt = Date.now();
+      personaLog.debug("persona.read start", { id });
+      const fields = await settingUtils.readPersona(this.db, id);
+      personaLog.debug("persona.read done", {
+        id,
+        ms: Date.now() - startedAt,
+      });
+      return fields;
     },
 
     /**
      * Update persona fields
      */
     update: async (id: string, patch: PersonaUpdate): Promise<void> => {
+      const startedAt = Date.now();
+      personaLog.debug("persona.update start", {
+        id,
+        patchKeys: Object.keys(patch),
+      });
       await settingUtils.updatePersona(
         this.db,
         id,
         patch,
         this.setCurrentRevision,
       );
+      personaLog.debug("persona.update done", {
+        id,
+        ms: Date.now() - startedAt,
+      });
     },
 
     /**
      * Create a new persona
      */
     create: async (name: string): Promise<Persona> => {
+      const startedAt = Date.now();
+      personaLog.debug("persona.create start", { name });
       const id = await settingUtils.createPersona(
         this.db,
         name,
         this.setCurrentRevision,
       );
+      personaLog.debug("persona.create done", {
+        id,
+        ms: Date.now() - startedAt,
+      });
       return this.persona.ref(id);
     },
 
@@ -1951,14 +2663,27 @@ export class PostgresStorage implements ISqlStorage {
      * Delete a persona
      */
     delete: async (id: string): Promise<void> => {
+      const startedAt = Date.now();
+      personaLog.debug("persona.delete start", { id });
       await settingUtils.deletePersona(this.db, id, this.setCurrentRevision);
+      personaLog.debug("persona.delete done", {
+        id,
+        ms: Date.now() - startedAt,
+      });
     },
 
     /**
      * Count total personas
      */
     count: async (): Promise<number> => {
-      return settingUtils.countPersonas(this.db);
+      const startedAt = Date.now();
+      personaLog.debug("persona.count start");
+      const count = await settingUtils.countPersonas(this.db);
+      personaLog.debug("persona.count done", {
+        count,
+        ms: Date.now() - startedAt,
+      });
+      return count;
     },
 
     /**
@@ -1970,19 +2695,37 @@ export class PostgresStorage implements ISqlStorage {
     ): Promise<
       Array<Pick<PersonaFields, K> & { id: string; position: number }>
     > => {
-      return settingUtils.listPersonas(this.db, options, keys);
+      const startedAt = Date.now();
+      personaLog.debug("persona.list start", {
+        offset: options.offset,
+        limit: options.limit,
+        keys,
+      });
+      const items = await settingUtils.listPersonas(this.db, options, keys);
+      personaLog.debug("persona.list done", {
+        count: items.length,
+        ms: Date.now() - startedAt,
+      });
+      return items;
     },
 
     /**
      * Move persona to new position
      */
     move: async (id: string, position: number): Promise<void> => {
+      const startedAt = Date.now();
+      personaLog.debug("persona.move start", { id, position });
       await settingUtils.movePersona(
         this.db,
         id,
         position,
         this.setCurrentRevision,
       );
+      personaLog.debug("persona.move done", {
+        id,
+        position,
+        ms: Date.now() - startedAt,
+      });
     },
 
     active: {
@@ -1990,7 +2733,13 @@ export class PostgresStorage implements ISqlStorage {
        * Get currently selected active persona
        */
       get: async (): Promise<Persona | null> => {
+        const startedAt = Date.now();
+        personaLog.debug("persona.active.get start");
         const activeId = await settingUtils.getActivePersonaId(this.db);
+        personaLog.debug("persona.active.get done", {
+          id: activeId ?? null,
+          ms: Date.now() - startedAt,
+        });
         return activeId ? this.persona.ref(activeId) : null;
       },
 
@@ -1998,11 +2747,17 @@ export class PostgresStorage implements ISqlStorage {
        * Set currently selected active persona
        */
       set: async (id: string): Promise<void> => {
+        const startedAt = Date.now();
+        personaLog.debug("persona.active.set start", { id });
         await settingUtils.setActivePersonaId(
           this.db,
           id,
           this.setCurrentRevision,
         );
+        personaLog.debug("persona.active.set done", {
+          id,
+          ms: Date.now() - startedAt,
+        });
       },
     },
   };
@@ -2088,6 +2843,8 @@ export class PostgresStorage implements ISqlStorage {
      * Checks existence; rejects if missing
      */
     load: async (id: string): Promise<Preset> => {
+      const startedAt = Date.now();
+      presetLog.debug("preset.load start", { id });
       const row = await this.db
         .selectFrom("system.bot_presets")
         .select("preset_id")
@@ -2098,6 +2855,7 @@ export class PostgresStorage implements ISqlStorage {
         throw new Error(`Preset not found: ${id}`);
       }
 
+      presetLog.debug("preset.load done", { id, ms: Date.now() - startedAt });
       return this.preset.ref(id);
     },
 
@@ -2108,6 +2866,8 @@ export class PostgresStorage implements ISqlStorage {
       id: string,
       ...keys: [K, ...K[]]
     ): Promise<Pick<PresetFields, K>> => {
+      const startedAt = Date.now();
+      presetLog.debug("preset.read start", { id, keys });
       // const uniqueKeys = presetUtils.validateReadKeys(keys);
       if (keys.length === 0) {
         throw new PostgresPayloadError("At least one preset field is required");
@@ -2122,15 +2882,26 @@ export class PostgresStorage implements ISqlStorage {
         throw new Error(`Preset not found: ${id}`);
       }
 
-      return presetUtils.decodePresetRow(row, keys);
+      const fields = presetUtils.decodePresetRow(row, keys);
+      presetLog.debug("preset.read done", {
+        id,
+        ms: Date.now() - startedAt,
+      });
+      return fields;
     },
 
     /**
      * Update preset fields
      */
     update: async (id: string, patch: PresetUpdate): Promise<void> => {
+      const startedAt = Date.now();
+      presetLog.debug("preset.update start", {
+        id,
+        patchKeys: Object.keys(patch),
+      });
       const parsed = presetUtils.parseUpdatePatch(patch);
       if (parsed.setEntries.length === 0 && parsed.clearedKeys.length === 0) {
+        presetLog.debug("preset.update skipped: empty patch", { id });
         return;
       }
 
@@ -2163,12 +2934,18 @@ export class PostgresStorage implements ISqlStorage {
           .where("preset_id", "=", id)
           .execute();
       });
+      presetLog.debug("preset.update done", {
+        id,
+        ms: Date.now() - startedAt,
+      });
     },
 
     /**
      * Create new preset
      */
     create: async (name: string): Promise<Preset> => {
+      const startedAt = Date.now();
+      presetLog.debug("preset.create start", { name });
       presetUtils.validateCreateName(name);
 
       const id = randomUUID();
@@ -2201,6 +2978,10 @@ export class PostgresStorage implements ISqlStorage {
           .execute();
       });
 
+      presetLog.debug("preset.create done", {
+        id,
+        ms: Date.now() - startedAt,
+      });
       return this.preset.ref(id);
     },
 
@@ -2208,6 +2989,8 @@ export class PostgresStorage implements ISqlStorage {
      * Delete preset
      */
     delete: async (id: string): Promise<void> => {
+      const startedAt = Date.now();
+      presetLog.debug("preset.delete start", { id });
       await this.db.transaction().execute(async (trx) => {
         await lockStorageRevision(trx);
 
@@ -2258,17 +3041,28 @@ export class PostgresStorage implements ISqlStorage {
           await presetUtils.clearActivePresetId(trx);
         }
       });
+      presetLog.debug("preset.delete done", {
+        id,
+        ms: Date.now() - startedAt,
+      });
     },
 
     /**
      * Count total presets
      */
     count: async (): Promise<number> => {
+      const startedAt = Date.now();
+      presetLog.debug("preset.count start");
       const result = await this.db
         .selectFrom("system.bot_presets")
         .select((eb) => eb.fn.countAll<string>().as("count"))
         .executeTakeFirstOrThrow();
-      return Number(result.count);
+      const count = Number(result.count);
+      presetLog.debug("preset.count done", {
+        count,
+        ms: Date.now() - startedAt,
+      });
+      return count;
     },
 
     /**
@@ -2280,9 +3074,21 @@ export class PostgresStorage implements ISqlStorage {
     ): Promise<
       Array<Pick<PresetFields, K> & { id: string; position: number }>
     > => {
+      const startedAt = Date.now();
+      presetLog.debug("preset.list start", {
+        offset: options.offset,
+        limit: options.limit,
+        keys,
+      });
       const { offset, limit } = presetUtils.validateListPagination(options);
       const uniqueKeys = presetUtils.validateListKeys(keys);
-      if (limit === 0) return [];
+      if (limit === 0) {
+        presetLog.debug("preset.list done", {
+          count: 0,
+          ms: Date.now() - startedAt,
+        });
+        return [];
+      }
 
       const plan = presetUtils.planPresetRead(uniqueKeys, true);
       const rows = await this.selectPresets(plan)
@@ -2292,9 +3098,14 @@ export class PostgresStorage implements ISqlStorage {
         .limit(limit)
         .execute();
 
-      return rows.map((row) =>
+      const items = rows.map((row) =>
         presetUtils.decodePresetListRow(row, uniqueKeys),
       );
+      presetLog.debug("preset.list done", {
+        count: items.length,
+        ms: Date.now() - startedAt,
+      });
+      return items;
     },
 
     /**
@@ -2302,6 +3113,8 @@ export class PostgresStorage implements ISqlStorage {
      */
     move: async (id: string, position: number): Promise<void> => {
       presetUtils.validateMovePosition(position);
+      const startedAt = Date.now();
+      presetLog.debug("preset.move start", { id, position });
 
       await this.db.transaction().execute(async (trx) => {
         await lockStorageRevision(trx);
@@ -2361,6 +3174,11 @@ export class PostgresStorage implements ISqlStorage {
           .where("position", "<=", maxAffected + offset)
           .execute();
       });
+      presetLog.debug("preset.move done", {
+        id,
+        position,
+        ms: Date.now() - startedAt,
+      });
     },
 
     active: {
@@ -2368,8 +3186,16 @@ export class PostgresStorage implements ISqlStorage {
        * Get active preset
        */
       get: async (): Promise<Preset | null> => {
+        const startedAt = Date.now();
+        presetLog.debug("preset.active.get start");
         const activeId = await presetUtils.readActivePresetId(this.db);
-        if (activeId === null) return null;
+        if (activeId === null) {
+          presetLog.debug("preset.active.get done", {
+            id: null,
+            ms: Date.now() - startedAt,
+          });
+          return null;
+        }
 
         const row = await this.db
           .selectFrom("system.bot_presets")
@@ -2377,6 +3203,10 @@ export class PostgresStorage implements ISqlStorage {
           .where("preset_id", "=", activeId)
           .executeTakeFirst();
 
+        presetLog.debug("preset.active.get done", {
+          id: row?.preset_id ?? null,
+          ms: Date.now() - startedAt,
+        });
         return row ? this.preset.ref(row.preset_id) : null;
       },
 
@@ -2384,6 +3214,8 @@ export class PostgresStorage implements ISqlStorage {
        * Set active preset
        */
       set: async (id: string): Promise<void> => {
+        const startedAt = Date.now();
+        presetLog.debug("preset.active.set start", { id });
         await this.db.transaction().execute(async (trx) => {
           await lockStorageRevision(trx);
 
@@ -2400,6 +3232,10 @@ export class PostgresStorage implements ISqlStorage {
           await beginRevision(trx, "preset:active");
           await presetUtils.writeActivePresetId(trx, id);
         });
+        presetLog.debug("preset.active.set done", {
+          id,
+          ms: Date.now() - startedAt,
+        });
       },
     },
   };
@@ -2410,7 +3246,14 @@ export class PostgresStorage implements ISqlStorage {
      * Count total global lorebooks
      */
     count: async (): Promise<number> => {
-      return settingUtils.countLorebooks(this.db);
+      const startedAt = Date.now();
+      lorebookLog.debug("lorebook.count start");
+      const count = await settingUtils.countLorebooks(this.db);
+      lorebookLog.debug("lorebook.count done", {
+        count,
+        ms: Date.now() - startedAt,
+      });
+      return count;
     },
 
     /**
@@ -2420,60 +3263,106 @@ export class PostgresStorage implements ISqlStorage {
       offset: number;
       limit: number;
     }): Promise<Array<Pick<LorebookFields, "position" | "name">>> => {
-      return settingUtils.listLorebooks(this.db, options);
+      const startedAt = Date.now();
+      lorebookLog.debug("lorebook.list start", {
+        offset: options.offset,
+        limit: options.limit,
+      });
+      const books = await settingUtils.listLorebooks(this.db, options);
+      lorebookLog.debug("lorebook.list done", {
+        count: books.length,
+        ms: Date.now() - startedAt,
+      });
+      return books;
     },
 
     /**
      * Read full lorebook by position
      */
     read: async (position: number): Promise<LorebookFields> => {
-      return settingUtils.readLorebook(this.db, position);
+      const startedAt = Date.now();
+      lorebookLog.debug("lorebook.read start", { position });
+      const fields = await settingUtils.readLorebook(this.db, position);
+      lorebookLog.debug("lorebook.read done", {
+        position,
+        ms: Date.now() - startedAt,
+      });
+      return fields;
     },
 
     /**
      * Update lorebook by position
      */
     update: async (position: number, patch: LorebookUpdate): Promise<void> => {
+      const startedAt = Date.now();
+      lorebookLog.debug("lorebook.update start", {
+        position,
+        patchKeys: Object.keys(patch),
+      });
       await settingUtils.updateLorebook(
         this.db,
         position,
         patch,
         this.setCurrentRevision,
       );
+      lorebookLog.debug("lorebook.update done", {
+        position,
+        ms: Date.now() - startedAt,
+      });
     },
 
     /**
      * Appends an empty book and returns its position
      */
     create: async (name: string): Promise<number> => {
-      return settingUtils.createLorebook(
+      const startedAt = Date.now();
+      lorebookLog.debug("lorebook.create start", { name });
+      const position = await settingUtils.createLorebook(
         this.db,
         name,
         this.setCurrentRevision,
       );
+      lorebookLog.debug("lorebook.create done", {
+        position,
+        ms: Date.now() - startedAt,
+      });
+      return position;
     },
 
     /**
      * Delete lorebook at position
      */
     delete: async (position: number): Promise<void> => {
+      const startedAt = Date.now();
+      lorebookLog.debug("lorebook.delete start", { position });
       await settingUtils.deleteLorebook(
         this.db,
         position,
         this.setCurrentRevision,
       );
+      lorebookLog.debug("lorebook.delete done", {
+        position,
+        ms: Date.now() - startedAt,
+      });
     },
 
     /**
      * Move lorebook from one position to another
      */
     move: async (position: number, to: number): Promise<void> => {
+      const startedAt = Date.now();
+      lorebookLog.debug("lorebook.move start", { position, to });
       await settingUtils.moveLorebook(
         this.db,
         position,
         to,
         this.setCurrentRevision,
       );
+      lorebookLog.debug("lorebook.move done", {
+        position,
+        to,
+        ms: Date.now() - startedAt,
+      });
     },
   };
 
@@ -2494,7 +3383,10 @@ export class PostgresStorage implements ISqlStorage {
      * Checks existence; rejects if missing
      */
     load: async (id: string): Promise<Module> => {
+      const startedAt = Date.now();
+      moduleLog.debug("module.load start", { id });
       await moduleUtils.assertModuleExists(this.db, id);
+      moduleLog.debug("module.load done", { id, ms: Date.now() - startedAt });
       return this.module.ref(id);
     },
 
@@ -2502,30 +3394,52 @@ export class PostgresStorage implements ISqlStorage {
      * Read full module fields
      */
     read: async (id: string): Promise<ModuleFields> => {
-      return moduleUtils.readModule(this.db, id);
+      const startedAt = Date.now();
+      moduleLog.debug("module.read start", { id });
+      const fields = await moduleUtils.readModule(this.db, id);
+      moduleLog.debug("module.read done", {
+        id,
+        ms: Date.now() - startedAt,
+      });
+      return fields;
     },
 
     /**
      * Update module
      */
     update: async (id: string, patch: ModuleUpdate): Promise<void> => {
+      const startedAt = Date.now();
+      moduleLog.debug("module.update start", {
+        id,
+        patchKeys: Object.keys(patch),
+      });
       await moduleUtils.updateModule(
         this.db,
         id,
         patch,
         this.setCurrentRevision,
       );
+      moduleLog.debug("module.update done", {
+        id,
+        ms: Date.now() - startedAt,
+      });
     },
 
     /**
      * Create module
      */
     create: async (name: string): Promise<Module> => {
+      const startedAt = Date.now();
+      moduleLog.debug("module.create start", { name });
       const id = await moduleUtils.createModule(
         this.db,
         name,
         this.setCurrentRevision,
       );
+      moduleLog.debug("module.create done", {
+        id,
+        ms: Date.now() - startedAt,
+      });
       return this.module.ref(id);
     },
 
@@ -2533,14 +3447,27 @@ export class PostgresStorage implements ISqlStorage {
      * Delete module
      */
     delete: async (id: string): Promise<void> => {
+      const startedAt = Date.now();
+      moduleLog.debug("module.delete start", { id });
       await moduleUtils.deleteModule(this.db, id, this.setCurrentRevision);
+      moduleLog.debug("module.delete done", {
+        id,
+        ms: Date.now() - startedAt,
+      });
     },
 
     /**
      * Count total modules
      */
     count: async (): Promise<number> => {
-      return moduleUtils.countModules(this.db);
+      const startedAt = Date.now();
+      moduleLog.debug("module.count start");
+      const count = await moduleUtils.countModules(this.db);
+      moduleLog.debug("module.count done", {
+        count,
+        ms: Date.now() - startedAt,
+      });
+      return count;
     },
 
     /**
@@ -2552,19 +3479,37 @@ export class PostgresStorage implements ISqlStorage {
     ): Promise<
       Array<Pick<ModuleFields, K> & { id: string; position: number }>
     > => {
-      return moduleUtils.listModules(this.db, options, keys);
+      const startedAt = Date.now();
+      moduleLog.debug("module.list start", {
+        offset: options.offset,
+        limit: options.limit,
+        keys,
+      });
+      const items = await moduleUtils.listModules(this.db, options, keys);
+      moduleLog.debug("module.list done", {
+        count: items.length,
+        ms: Date.now() - startedAt,
+      });
+      return items;
     },
 
     /**
      * Move module to new position
      */
     move: async (id: string, position: number): Promise<void> => {
+      const startedAt = Date.now();
+      moduleLog.debug("module.move start", { id, position });
       await moduleUtils.moveModule(
         this.db,
         id,
         position,
         this.setCurrentRevision,
       );
+      moduleLog.debug("module.move done", {
+        id,
+        position,
+        ms: Date.now() - startedAt,
+      });
     },
   };
 
@@ -2574,18 +3519,27 @@ export class PostgresStorage implements ISqlStorage {
      * Read root prompt settings
      */
     read: async (): Promise<PromptFields> => {
-      return settingUtils.readPromptSettings(this.db);
+      const startedAt = Date.now();
+      promptLog.debug("prompt.read start");
+      const fields = await settingUtils.readPromptSettings(this.db);
+      promptLog.debug("prompt.read done", { ms: Date.now() - startedAt });
+      return fields;
     },
 
     /**
      * Update root prompt settings
      */
     update: async (patch: PromptUpdate): Promise<void> => {
+      const startedAt = Date.now();
+      promptLog.debug("prompt.update start", {
+        patchKeys: Object.keys(patch),
+      });
       await settingUtils.updatePromptSettings(
         this.db,
         patch,
         this.setCurrentRevision,
       );
+      promptLog.debug("prompt.update done", { ms: Date.now() - startedAt });
     },
   };
 
@@ -2595,7 +3549,14 @@ export class PostgresStorage implements ISqlStorage {
      * Count total global scripts
      */
     count: async (): Promise<number> => {
-      return settingUtils.countScripts(this.db);
+      const startedAt = Date.now();
+      scriptLog.debug("script.count start");
+      const count = await settingUtils.countScripts(this.db);
+      scriptLog.debug("script.count done", {
+        count,
+        ms: Date.now() - startedAt,
+      });
+      return count;
     },
 
     /**
@@ -2611,14 +3572,31 @@ export class PostgresStorage implements ISqlStorage {
         }
       >
     > => {
-      return settingUtils.listScripts(this.db, options);
+      const startedAt = Date.now();
+      scriptLog.debug("script.list start", {
+        offset: options.offset,
+        limit: options.limit,
+      });
+      const scripts = await settingUtils.listScripts(this.db, options);
+      scriptLog.debug("script.list done", {
+        count: scripts.length,
+        ms: Date.now() - startedAt,
+      });
+      return scripts;
     },
 
     /**
      * Read custom script by position
      */
     read: async (position: number): Promise<customscript> => {
-      return settingUtils.readScript(this.db, position);
+      const startedAt = Date.now();
+      scriptLog.debug("script.read start", { position });
+      const script = await settingUtils.readScript(this.db, position);
+      scriptLog.debug("script.read done", {
+        position,
+        ms: Date.now() - startedAt,
+      });
+      return script;
     },
 
     /**
@@ -2628,47 +3606,79 @@ export class PostgresStorage implements ISqlStorage {
       position: number,
       patch: Partial<customscript>,
     ): Promise<void> => {
+      const startedAt = Date.now();
+      scriptLog.debug("script.update start", {
+        position,
+        patchKeys: Object.keys(patch),
+      });
       await settingUtils.updateScript(
         this.db,
         position,
         patch,
         this.setCurrentRevision,
       );
+      scriptLog.debug("script.update done", {
+        position,
+        ms: Date.now() - startedAt,
+      });
     },
 
     /**
      * Appends when position is omitted and returns the inserted position
      */
     create: async (value: customscript, position?: number): Promise<number> => {
-      return settingUtils.createScript(
+      const startedAt = Date.now();
+      scriptLog.debug("script.create start", {
+        position: position ?? null,
+        valueKeys: Object.keys(value),
+      });
+      const created = await settingUtils.createScript(
         this.db,
         value,
         position,
         this.setCurrentRevision,
       );
+      scriptLog.debug("script.create done", {
+        position: created,
+        ms: Date.now() - startedAt,
+      });
+      return created;
     },
 
     /**
      * Delete script at position
      */
     delete: async (position: number): Promise<void> => {
+      const startedAt = Date.now();
+      scriptLog.debug("script.delete start", { position });
       await settingUtils.deleteScript(
         this.db,
         position,
         this.setCurrentRevision,
       );
+      scriptLog.debug("script.delete done", {
+        position,
+        ms: Date.now() - startedAt,
+      });
     },
 
     /**
      * Move script from one position to another
      */
     move: async (position: number, to: number): Promise<void> => {
+      const startedAt = Date.now();
+      scriptLog.debug("script.move start", { position, to });
       await settingUtils.moveScript(
         this.db,
         position,
         to,
         this.setCurrentRevision,
       );
+      scriptLog.debug("script.move done", {
+        position,
+        to,
+        ms: Date.now() - startedAt,
+      });
     },
   };
 
@@ -2678,7 +3688,14 @@ export class PostgresStorage implements ISqlStorage {
      * Total number of plugin custom storage keys
      */
     count: async (): Promise<number> => {
-      return pluginUtils.countPluginCustomStorage(this.db);
+      const startedAt = Date.now();
+      pluginStorageLog.debug("pluginCustomStorage.count start");
+      const count = await pluginUtils.countPluginCustomStorage(this.db);
+      pluginStorageLog.debug("pluginCustomStorage.count done", {
+        count,
+        ms: Date.now() - startedAt,
+      });
+      return count;
     },
 
     /**
@@ -2688,47 +3705,88 @@ export class PostgresStorage implements ISqlStorage {
       offset: number;
       limit: number;
     }): Promise<string[]> => {
-      return pluginUtils.listPluginCustomStorageKeys(this.db, options);
+      const startedAt = Date.now();
+      pluginStorageLog.debug("pluginCustomStorage.keys start", {
+        offset: options.offset,
+        limit: options.limit,
+      });
+      const keys = await pluginUtils.listPluginCustomStorageKeys(
+        this.db,
+        options,
+      );
+      pluginStorageLog.debug("pluginCustomStorage.keys done", {
+        count: keys.length,
+        ms: Date.now() - startedAt,
+      });
+      return keys;
     },
 
     /**
      * Missing keys return undefined
      */
     get: async (key: string): Promise<PluginStorageValue> => {
-      return pluginUtils.getPluginCustomStorageValue(this.db, key);
+      const startedAt = Date.now();
+      pluginStorageLog.debug("pluginCustomStorage.get start", { key });
+      const value = await pluginUtils.getPluginCustomStorageValue(
+        this.db,
+        key,
+      );
+      pluginStorageLog.debug("pluginCustomStorage.get done", {
+        key,
+        found: value !== undefined,
+        ms: Date.now() - startedAt,
+      });
+      return value;
     },
 
     /**
      * Set plugin custom storage value
      */
     set: async (key: string, value: PluginStorageValue): Promise<void> => {
+      const startedAt = Date.now();
+      pluginStorageLog.debug("pluginCustomStorage.set start", { key });
       await pluginUtils.setPluginCustomStorageValue(
         this.db,
         key,
         value,
         this.setCurrentRevision,
       );
+      pluginStorageLog.debug("pluginCustomStorage.set done", {
+        key,
+        ms: Date.now() - startedAt,
+      });
     },
 
     /**
      * Missing keys are a no-op
      */
     delete: async (key: string): Promise<void> => {
+      const startedAt = Date.now();
+      pluginStorageLog.debug("pluginCustomStorage.delete start", { key });
       await pluginUtils.deletePluginCustomStorageValue(
         this.db,
         key,
         this.setCurrentRevision,
       );
+      pluginStorageLog.debug("pluginCustomStorage.delete done", {
+        key,
+        ms: Date.now() - startedAt,
+      });
     },
 
     /**
      * Clear all plugin custom storage entries
      */
     clear: async (): Promise<void> => {
+      const startedAt = Date.now();
+      pluginStorageLog.debug("pluginCustomStorage.clear start");
       await pluginUtils.clearPluginCustomStorage(
         this.db,
         this.setCurrentRevision,
       );
+      pluginStorageLog.debug("pluginCustomStorage.clear done", {
+        ms: Date.now() - startedAt,
+      });
     },
   };
 
@@ -2738,40 +3796,71 @@ export class PostgresStorage implements ISqlStorage {
      * Missing keys return undefined
      */
     get: async (key: string): Promise<unknown> => {
-      return settingUtils.readSettingInTrx(this.db, key);
+      const startedAt = Date.now();
+      settingLog.debug("setting.get start", { key });
+      const value = await settingUtils.readSettingInTrx(this.db, key);
+      settingLog.debug("setting.get done", {
+        key,
+        found: value !== undefined,
+        ms: Date.now() - startedAt,
+      });
+      return value;
     },
 
     /**
      * Set root setting value
      */
     set: async (key: string, value: unknown): Promise<void> => {
+      const startedAt = Date.now();
+      settingLog.debug("setting.set start", { key });
       await settingUtils.setSetting(
         this.db,
         key,
         value,
         this.setCurrentRevision,
       );
+      settingLog.debug("setting.set done", { key, ms: Date.now() - startedAt });
     },
 
     /**
      * Missing keys are a no-op
      */
     delete: async (key: string): Promise<void> => {
+      const startedAt = Date.now();
+      settingLog.debug("setting.delete start", { key });
       await settingUtils.deleteSetting(this.db, key, this.setCurrentRevision);
+      settingLog.debug("setting.delete done", {
+        key,
+        ms: Date.now() - startedAt,
+      });
     },
 
     /**
      * Enumerates persisted root setting keys without hydrating values
      */
     keys: async (): Promise<string[]> => {
-      return settingUtils.listSettingKeys(this.db);
+      const startedAt = Date.now();
+      settingLog.debug("setting.keys start");
+      const keys = await settingUtils.listSettingKeys(this.db);
+      settingLog.debug("setting.keys done", {
+        count: keys.length,
+        ms: Date.now() - startedAt,
+      });
+      return keys;
     },
 
     /**
      * Reads only requested keys; absent keys are omitted from the result
      */
     getMany: async (keys: string[]): Promise<Map<string, unknown>> => {
-      return settingUtils.readSettingsManyInTrx(this.db, keys);
+      const startedAt = Date.now();
+      settingLog.debug("setting.getMany start", { count: keys.length });
+      const values = await settingUtils.readSettingsManyInTrx(this.db, keys);
+      settingLog.debug("setting.getMany done", {
+        found: values.size,
+        ms: Date.now() - startedAt,
+      });
+      return values;
     },
   };
 
@@ -2781,7 +3870,14 @@ export class PostgresStorage implements ISqlStorage {
      * Total number of cold storage archives
      */
     count: async (): Promise<number> => {
-      return coldStorageUtils.countColdStorage(this.db);
+      const startedAt = Date.now();
+      coldStorageLog.debug("coldStorage.count start");
+      const count = await coldStorageUtils.countColdStorage(this.db);
+      coldStorageLog.debug("coldStorage.count done", {
+        count,
+        ms: Date.now() - startedAt,
+      });
+      return count;
     },
 
     /**
@@ -2791,52 +3887,150 @@ export class PostgresStorage implements ISqlStorage {
       offset: number;
       limit: number;
     }): Promise<string[]> => {
-      return coldStorageUtils.listColdStorageKeys(this.db, options);
+      const startedAt = Date.now();
+      coldStorageLog.debug("coldStorage.keys start", {
+        offset: options.offset,
+        limit: options.limit,
+      });
+      const keys = await coldStorageUtils.listColdStorageKeys(
+        this.db,
+        options,
+      );
+      coldStorageLog.debug("coldStorage.keys done", {
+        count: keys.length,
+        ms: Date.now() - startedAt,
+      });
+      return keys;
     },
 
     /**
      * Missing archives return null
      */
     get: async (key: string): Promise<unknown | null> => {
-      return coldStorageUtils.getColdStorageItem(this.db, key);
+      const startedAt = Date.now();
+      coldStorageLog.debug("coldStorage.get start", { key });
+      const item = await coldStorageUtils.getColdStorageItem(this.db, key);
+      coldStorageLog.debug("coldStorage.get done", {
+        key,
+        found: item !== null,
+        ms: Date.now() - startedAt,
+      });
+      return item;
     },
 
     /**
      * Set cold storage payload
      */
     set: async (key: string, value: unknown): Promise<void> => {
+      const startedAt = Date.now();
+      coldStorageLog.debug("coldStorage.set start", { key });
       await coldStorageUtils.setColdStorageItem(this.db, key, value);
+      coldStorageLog.debug("coldStorage.set done", {
+        key,
+        ms: Date.now() - startedAt,
+      });
     },
 
     /**
      * Deletes specified archives and returns the number removed; duplicate keys count once
      */
     delete: async (keys: readonly string[]): Promise<number> => {
-      return coldStorageUtils.deleteColdStorageItems(this.db, keys);
+      const startedAt = Date.now();
+      coldStorageLog.debug("coldStorage.delete start", { count: keys.length });
+      const removed = await coldStorageUtils.deleteColdStorageItems(
+        this.db,
+        keys,
+      );
+      coldStorageLog.debug("coldStorage.delete done", {
+        removed,
+        ms: Date.now() - startedAt,
+      });
+      return removed;
     },
 
     /**
      * Prune archives not in the retained list
      */
     prune: async (retainedKeys: readonly string[]): Promise<number> => {
-      return coldStorageUtils.pruneColdStorageItems(this.db, retainedKeys);
+      const startedAt = Date.now();
+      coldStorageLog.debug("coldStorage.prune start", {
+        retained: retainedKeys.length,
+      });
+      const removed = await coldStorageUtils.pruneColdStorageItems(
+        this.db,
+        retainedKeys,
+      );
+      coldStorageLog.debug("coldStorage.prune done", {
+        removed,
+        ms: Date.now() - startedAt,
+      });
+      return removed;
     },
   };
 
   /** Durable queue for a portable backup restore */
   restore = {
-    begin: (input: {
+    begin: async (input: {
       sourceRevision: number;
       recordCount: number;
-    }): Promise<void> => this.restoreOps().begin(input),
-    append: (records: readonly RestoreRecord[]): Promise<void> =>
-      this.restoreOps().append(records),
-    apply: (options?: {
+    }): Promise<void> => {
+      const startedAt = Date.now();
+      restoreLog.debug("restore.begin start", {
+        sourceRevision: input.sourceRevision,
+        recordCount: input.recordCount,
+      });
+      await this.restoreOps().begin(input);
+      restoreLog.debug("restore.begin done", {
+        ms: Date.now() - startedAt,
+      });
+    },
+    append: async (records: readonly RestoreRecord[]): Promise<void> => {
+      // Append runs once per streamed batch, so it stays at trace level.
+      // append는 스트림 배치마다 호출되므로 trace 레벨로 둡니다.
+      const startedAt = Date.now();
+      restoreLog.trace("restore.append start", { count: records.length });
+      await this.restoreOps().append(records);
+      restoreLog.trace("restore.append done", {
+        count: records.length,
+        ms: Date.now() - startedAt,
+      });
+    },
+    apply: async (options?: {
       onProgress?: (progress: RestoreApplyProgress) => void;
-    }): Promise<RestoreApplyResult> => this.restoreOps().apply(options),
-    abort: (): Promise<void> => this.restoreOps().abort(),
-    status: (): Promise<RestoreStagingStatus | null> =>
-      this.restoreOps().status(),
+    }): Promise<RestoreApplyResult> => {
+      const startedAt = Date.now();
+      restoreLog.debug("restore.apply start", {
+        hasProgress: options?.onProgress !== undefined,
+      });
+      const result = await this.restoreOps().apply(options);
+      restoreLog.debug("restore.apply done", {
+        revision: result.revision,
+        applied: result.applied,
+        total: result.total,
+        ms: Date.now() - startedAt,
+      });
+      return result;
+    },
+    abort: async (): Promise<void> => {
+      const startedAt = Date.now();
+      restoreLog.debug("restore.abort start");
+      await this.restoreOps().abort();
+      restoreLog.debug("restore.abort done", { ms: Date.now() - startedAt });
+    },
+    status: async (): Promise<RestoreStagingStatus | null> => {
+      const startedAt = Date.now();
+      restoreLog.debug("restore.status start");
+      const status = await this.restoreOps().status();
+      restoreLog.debug("restore.status done", {
+        found: status !== null,
+        staged: status?.staged ?? null,
+        applied: status?.applied ?? null,
+        total: status?.total ?? null,
+        sourceRevision: status?.sourceRevision ?? null,
+        ms: Date.now() - startedAt,
+      });
+      return status;
+    },
   };
 
   /** SQL index of the external blob store */
@@ -2845,7 +4039,16 @@ export class PostgresStorage implements ISqlStorage {
      * Reads the catalog mirror state without touching catalog rows
      */
     state: async (): Promise<AssetCatalogState> => {
-      return assetCatalogUtils.readCatalogState(this.db);
+      const startedAt = Date.now();
+      assetCatalogLog.debug("assetCatalog.state start");
+      const state = await assetCatalogUtils.readCatalogState(this.db);
+      assetCatalogLog.debug("assetCatalog.state done", {
+        initialized: state.initialized,
+        sourceId: state.sourceId,
+        syncedAt: state.syncedAt,
+        ms: Date.now() - startedAt,
+      });
+      return state;
     },
 
     /**
@@ -2855,21 +4058,55 @@ export class PostgresStorage implements ISqlStorage {
       prefix: string,
       options: { offset: number; limit: number },
     ): Promise<AssetCatalogPage> => {
-      return assetCatalogUtils.listCatalogPage(this.db, prefix, options);
+      const startedAt = Date.now();
+      assetCatalogLog.debug("assetCatalog.page start", {
+        prefix,
+        offset: options.offset,
+        limit: options.limit,
+      });
+      const page = await assetCatalogUtils.listCatalogPage(
+        this.db,
+        prefix,
+        options,
+      );
+      assetCatalogLog.debug("assetCatalog.page done", {
+        prefix,
+        count: page.entries.length,
+        total: page.total,
+        hasMore: page.hasMore,
+        ms: Date.now() - startedAt,
+      });
+      return page;
     },
 
     /**
      * Counts catalog rows under a prefix without reading them
      */
     count: async (prefix = ""): Promise<number> => {
-      return assetCatalogUtils.countCatalogRows(this.db, prefix);
+      const startedAt = Date.now();
+      assetCatalogLog.debug("assetCatalog.count start", { prefix });
+      const count = await assetCatalogUtils.countCatalogRows(this.db, prefix);
+      assetCatalogLog.debug("assetCatalog.count done", {
+        prefix,
+        count,
+        ms: Date.now() - startedAt,
+      });
+      return count;
     },
 
     /**
      * Reports catalog object count and total byte size
      */
     stats: async (): Promise<AssetCatalogStats> => {
-      return assetCatalogUtils.readCatalogStats(this.db);
+      const startedAt = Date.now();
+      assetCatalogLog.debug("assetCatalog.stats start");
+      const stats = await assetCatalogUtils.readCatalogStats(this.db);
+      assetCatalogLog.debug("assetCatalog.stats done", {
+        totalObjects: stats.totalObjects,
+        totalSizeBytes: stats.totalSizeBytes,
+        ms: Date.now() - startedAt,
+      });
+      return stats;
     },
 
     /**
@@ -2878,14 +4115,35 @@ export class PostgresStorage implements ISqlStorage {
     upsert: async (
       entries: readonly AssetCatalogInput[],
     ): Promise<number> => {
-      return assetCatalogUtils.upsertCatalogEntries(this.db, entries);
+      const startedAt = Date.now();
+      assetCatalogLog.debug("assetCatalog.upsert start", {
+        count: entries.length,
+      });
+      const written = await assetCatalogUtils.upsertCatalogEntries(
+        this.db,
+        entries,
+      );
+      assetCatalogLog.debug("assetCatalog.upsert done", {
+        written,
+        ms: Date.now() - startedAt,
+      });
+      return written;
     },
 
     /**
      * Deletes the given keys and returns the number removed
      */
     remove: async (keys: readonly string[]): Promise<number> => {
-      return assetCatalogUtils.removeCatalogKeys(this.db, keys);
+      const startedAt = Date.now();
+      assetCatalogLog.debug("assetCatalog.remove start", {
+        count: keys.length,
+      });
+      const removed = await assetCatalogUtils.removeCatalogKeys(this.db, keys);
+      assetCatalogLog.debug("assetCatalog.remove done", {
+        removed,
+        ms: Date.now() - startedAt,
+      });
+      return removed;
     },
 
     /**
@@ -2895,7 +4153,22 @@ export class PostgresStorage implements ISqlStorage {
       prefix: string,
       entries: readonly AssetCatalogInput[],
     ): Promise<number> => {
-      return assetCatalogUtils.replaceCatalogPrefix(this.db, prefix, entries);
+      const startedAt = Date.now();
+      assetCatalogLog.debug("assetCatalog.replace start", {
+        prefix,
+        count: entries.length,
+      });
+      const written = await assetCatalogUtils.replaceCatalogPrefix(
+        this.db,
+        prefix,
+        entries,
+      );
+      assetCatalogLog.debug("assetCatalog.replace done", {
+        prefix,
+        written,
+        ms: Date.now() - startedAt,
+      });
+      return written;
     },
 
     /**
@@ -2905,11 +4178,21 @@ export class PostgresStorage implements ISqlStorage {
       entries: readonly AssetCatalogInput[],
       sourceId: string | null = null,
     ): Promise<number> => {
-      return assetCatalogUtils.replaceAllCatalogEntries(
+      const startedAt = Date.now();
+      assetCatalogLog.debug("assetCatalog.replaceAll start", {
+        count: entries.length,
+        sourceId,
+      });
+      const written = await assetCatalogUtils.replaceAllCatalogEntries(
         this.db,
         entries,
         sourceId,
       );
+      assetCatalogLog.debug("assetCatalog.replaceAll done", {
+        written,
+        ms: Date.now() - startedAt,
+      });
+      return written;
     },
   };
 }
