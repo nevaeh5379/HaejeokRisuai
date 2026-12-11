@@ -124,20 +124,37 @@ export function trimScriptingEngines() {
 }
 
 /**
- * Acquires or creates a pooled Lua engine state keyed by mode and sandbox scope.
- * 실행 모드와 샌드박스 범위를 키로 사용하여 풀링된 Lua 엔진 상태를 가져오거나 생성합니다.
+ * Computes a fast, lightweight FNV-1a 32-bit fingerprint for a Lua script.
+ * Lua 스크립트에 대한 빠르고 경량화된 FNV-1a 32비트 지문을 계산합니다.
+ */
+function hashLuaCode(code: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < code.length; i++) {
+    hash ^= code.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return `${code.length.toString(36)}:${(hash >>> 0).toString(36)}`;
+}
+
+/**
+ * Acquires or creates a pooled Lua engine state keyed by mode, sandbox/module scope, and script fingerprint.
+ * 실행 모드, 샌드박스/모듈 범위, 스크립트 지문을 키로 사용하여 풀링된 Lua 엔진 상태를 가져오거나 생성합니다.
  */
 export function acquireScriptingEngineState(
   mode: string,
+  code: string,
   sourceModuleId?: string,
   sandboxOwnerModuleId?: string,
   sandboxGroupId?: string,
 ): ScriptingEngineState {
+  const codeKey = hashLuaCode(code);
   const sandboxKey = sandboxGroupId
-    ? `${mode}:group:${sandboxGroupId}`
+    ? `${mode}:group:${sandboxGroupId}:${sourceModuleId ?? "unknown"}:${codeKey}`
     : sandboxOwnerModuleId
-      ? `${mode}:module:${sourceModuleId ?? "unknown"}:${sandboxOwnerModuleId}`
-      : mode;
+      ? `${mode}:module:${sourceModuleId ?? "unknown"}:${sandboxOwnerModuleId}:${codeKey}`
+      : sourceModuleId
+        ? `${mode}:module:${sourceModuleId}:${codeKey}`
+        : `${mode}:${codeKey}`;
   const key = `lua:${sandboxKey}`;
   const existingState = ScriptingEngines.get(key);
   let engineState: ScriptingEngineState;

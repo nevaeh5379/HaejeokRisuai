@@ -59,6 +59,7 @@ export async function runScripted(code: string, arg: RunScriptedArg) {
 
   const engineState = acquireScriptingEngineState(
     mode,
+    code,
     arg.sourceModuleId,
     arg.sandboxOwnerModuleId,
     arg.sandboxGroupId,
