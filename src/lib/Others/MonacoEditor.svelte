@@ -38,6 +38,8 @@
     registerCBSMonaco()
     registerLuaMonaco()
 
+    let suggestDocsInitialized = false;
+
     interface Props {
         value: string;
         language?: string;
@@ -67,17 +69,39 @@
             minimap: { enabled: false },
             wordWrap: 'on',
             lineNumbers: 'on',
+            folding: true,
+            showFoldingControls: 'always',
             scrollBeyondLastLine: false,
             fontSize: 14,
             fontFamily: "'JetBrains Mono', 'Fira Code', 'Cascadia Code', monospace",
             padding: { top: 8, bottom: 8 },
             renderLineHighlight: 'gutter',
             overviewRulerBorder: false,
+            suggest: {
+                showInlineDetails: true,
+                showStatusBar: true,
+            },
+            parameterHints: {
+                enabled: true,
+            },
             scrollbar: {
                 verticalScrollbarSize: 6,
                 horizontalScrollbarSize: 6,
             },
         });
+
+        if (!suggestDocsInitialized) {
+            suggestDocsInitialized = true;
+            try {
+                const suggestController = editor.getContribution('editor.contrib.suggestController') as any;
+                const suggestWidget = suggestController?.widget?.value;
+                if (suggestWidget && typeof suggestWidget._setDetailsVisible === 'function' && !suggestWidget._isDetailsVisible?.()) {
+                    suggestWidget._setDetailsVisible(true);
+                }
+            } catch {
+                // Ignore if Monaco internal suggest widget API changes
+            }
+        }
 
         editor.onDidChangeModelContent(() => {
             const newValue = editor.getValue();
@@ -105,6 +129,23 @@
                     () => null
                 );
             }
+        }
+    });
+
+    $effect(() => {
+        const nextLanguage = language;
+        if (editor) {
+            const model = editor.getModel();
+            if (model && model.getLanguageId() !== nextLanguage) {
+                monaco.editor.setModelLanguage(model, nextLanguage);
+            }
+        }
+    });
+
+    $effect(() => {
+        const nextTheme = theme;
+        if (editor) {
+            monaco.editor.setTheme(nextTheme);
         }
     });
 </script>

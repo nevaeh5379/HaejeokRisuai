@@ -10,7 +10,11 @@ import { onMount } from 'svelte';
     import Toggles from '../SideBars/Toggles.svelte';
     
 
-    let languageMode = $state(popUpEditorStore.language || 'markdown');
+    let languageMode = $state(
+        !popUpEditorStore.language || popUpEditorStore.language === 'markdown'
+            ? 'cbs'
+            : popUpEditorStore.language
+    );
     let previewing = $state(false);
     let tokens = $state(0);
     let MonacoComponent: (typeof MonacoEditorType)|null = $state(null)
@@ -63,15 +67,7 @@ import { onMount } from 'svelte';
             <h2 class="text-xl font-bold">Popup Editor</h2>
             <div class="flex items-center gap-2">
                 {#if ['markdown', 'cbs'].includes(languageMode)}
-                    {#if !previewing}
-                        <select
-                            bind:value={languageMode}
-                            class="risu-select bg-bgcolor border-none rounded px-2 py-1 text-sm"
-                        >
-                            <option value="markdown">Markdown</option>
-                            <option value="cbs" disabled>CBS</option>
-                        </select>
-                    {/if}
+                    <span class="bg-bgcolor border-none rounded px-2 py-1 text-sm">Markdown + CBS</span>
                     <button
                         class="bg-blue-500 text-white px-3 py-1 rounded hover:bg-blue-600 transition"
                         onclick={() => (previewing = !previewing)}
@@ -118,7 +114,11 @@ import { onMount } from 'svelte';
                     {/if}
                 </div>
             {:else if MonacoComponent}
-                <MonacoComponent bind:value={popUpEditorStore.value} language={languageMode} theme="vs-dark" />
+                <MonacoComponent
+                    bind:value={popUpEditorStore.value}
+                    language={languageMode}
+                    theme={languageMode === 'cbs' ? 'cbs-dark' : 'vs-dark'}
+                />
             {:else}
                 <div class="flex items-center justify-center h-full text-gray-500">{language.loading}</div>
             {/if}
