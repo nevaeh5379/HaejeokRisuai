@@ -185,7 +185,7 @@ export async function runTrigger(
       }
 
       if (v && typeof v === "object") {
-        v.lowLevelAccess = CharacterlowLevelAccess;
+        return { ...v, lowLevelAccess: CharacterlowLevelAccess };
       }
 
       return v;

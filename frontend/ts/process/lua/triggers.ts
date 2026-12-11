@@ -66,7 +66,9 @@ export async function runLuaEditTrigger<T extends string | OpenAIChat[]>(
                 } catch (e) {}
               }
 
-              if (v && typeof v === "object") v.lowLevelAccess = false;
+              if (v && typeof v === "object") {
+                return { ...v, lowLevelAccess: false };
+              }
 
               return v;
             })
