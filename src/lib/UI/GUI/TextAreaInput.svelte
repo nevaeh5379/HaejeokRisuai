@@ -44,7 +44,9 @@ bind:this={textareaInput}
     {#if !highlight || $disableHighlight}
         <textarea
             class="w-full h-full bg-transparent focus-within:outline-hidden resize-none absolute top-0 left-0 z-50 overflow-y-auto"
-            class:px-4={padding}
+            class:pl-4={padding}
+            class:pr-4={padding && !showPopupEditorButton}
+            class:pr-10={padding && showPopupEditorButton}
             class:py-2={padding}
             {autocomplete}
             {placeholder}
@@ -70,55 +72,46 @@ bind:this={textareaInput}
                 }
                 onchange(e)
             }}
-            onkeydown={async (e) => {
-                if(
-                    (e.ctrlKey || e.shiftKey || e.altKey)    
-                    && hotkeyMatches(settingsStore.state.hotkeys?.find(hk => hk.action === 'popupEditor'), e)
-                ){
-                    e.preventDefault()
-                    popUpEditorStore.value = value
-                    popUpEditorStore.mode = 'default'
-                    popUpEditorStore.language = popupLanguage
-                    popUpEditorStore.open = true
-
-                    //lazy wait
-                    while(popUpEditorStore.open){
-                        await sleep(100)
-                    }
-
-                    value = popUpEditorStore.value
-                    onInput()
-                }
+            onkeydown={(e) => {
+                handlePopupEditorHotkey(e)
             }}
-
             oncontextmenu={(e) => {
-                if(settingsStore.state.longPressToPopupEditor){
-                    e.preventDefault()
-                    popUpEditorStore.value = value
-                    popUpEditorStore.mode = 'default'
-                    popUpEditorStore.language = popupLanguage
-                    popUpEditorStore.open = true
-
-                    //lazy wait
-                    const checkInterval = setInterval(() => {
-                        if(!popUpEditorStore.open){
-                            value = popUpEditorStore.value
-                            onInput()
-                            clearInterval(checkInterval)
-                        }
-                    }, 100)
-                }
+                handlePopupEditorContextMenu(e)
             }}
+            ontouchstart={(e) => {
+                handleTouchStart(e)
+            }}
+            ontouchmove={(e) => {
+                handleTouchMove(e)
+            }}
+            ontouchend={clearLongPressTimer}
+            ontouchcancel={clearLongPressTimer}
 ></textarea>
 {:else}
     <div
-        class="w-full h-full bg-transparent focus-within:outline-hidden resize-none absolute top-0 left-0 z-50 overflow-y-auto px-4 py-2 wrap-break-word whitespace-pre-wrap"
+        class="w-full h-full bg-transparent focus-within:outline-hidden resize-none absolute top-0 left-0 z-50 overflow-y-auto pl-4 py-2 wrap-break-word whitespace-pre-wrap"
+        class:pr-4={!showPopupEditorButton}
+        class:pr-10={showPopupEditorButton}
         contenteditable="true"
         bind:textContent={value}
         onkeydown={(e) => {
+            if (handlePopupEditorHotkey(e)) {
+                return
+            }
             handleKeyDown(e)
             onInput()
         }}
+        oncontextmenu={(e) => {
+            handlePopupEditorContextMenu(e)
+        }}
+        ontouchstart={(e) => {
+            handleTouchStart(e)
+        }}
+        ontouchmove={(e) => {
+            handleTouchMove(e)
+        }}
+        ontouchend={clearLongPressTimer}
+        ontouchcancel={clearLongPressTimer}
         role="textbox"
         tabindex="0"
         oninput={(e) => {
@@ -131,6 +124,22 @@ bind:this={textareaInput}
         translate="no"
     >{value ?? ''}</div>
 {/if}
+    {#if showPopupEditorButton}
+        <button
+            type="button"
+            class="absolute top-1.5 right-1.5 z-60 flex items-center justify-center w-7 h-7 rounded-md bg-darkbg/80 border border-darkborderc/70 text-textcolor2 hover:text-textcolor active:scale-95 backdrop-blur-xs opacity-70 focus:opacity-100 hover:opacity-100 transition-opacity touch-manipulation"
+            title={language.hotkeyDesc.popupEditor}
+            aria-label={language.hotkeyDesc.popupEditor}
+            onpointerdown={(e) => e.stopPropagation()}
+            onclick={(e) => {
+                e.preventDefault()
+                e.stopPropagation()
+                openPopupEditor()
+            }}
+        >
+            <Maximize2 size={14} />
+        </button>
+    {/if}
     <div class="hidden absolute z-100 bg-bgcolor border border-darkborderc p-2 flex-col" bind:this={autoCompleteDom}>
         {#each autocompleteContents as content, i}
             <button class="w-full text-left py-1 px-2 bg-bgcolor" class:text-blue-500={selectingAutoComplete === i} onclick={() => {
@@ -145,14 +154,16 @@ bind:this={textareaInput}
     {/if}
 </div>
 <script lang="ts">
+    import { Maximize2 } from '@lucide/svelte';
     import { textAreaSize, textAreaTextSize } from 'src/ts/gui/guisize'
     import { highlighter, getNewHighlightId, removeHighlight, AllCBS } from 'src/ts/gui/highlight'
     import { sleep } from 'src/ts/util';
     import { onDestroy, onMount } from 'svelte';
-    import { disableHighlight, popUpEditorStore } from 'src/ts/stores.svelte';
+    import { disableHighlight, MobileGUI, popUpEditorStore } from 'src/ts/stores.svelte';
     import { settingsStore } from 'src/ts/stores/domain';
-    import { isMobile } from 'src/ts/platform'
+    import { isMobile, isMobileOrTablet } from 'src/ts/platform'
     import { hotkeyMatches } from 'src/ts/hotkey';
+    import { language } from 'src/lang';
   import resizeIcon from 'src/etc/resizeIcon.svg?raw'
     interface Props {
         size?: 'xs'|'sm'|'md'|'lg'|'xl'|'default';
@@ -201,6 +212,84 @@ bind:this={textareaInput}
     let inputDom: HTMLDivElement = $state()
     let textareaInput = $state<HTMLDivElement>()
     let resizeHandle = $state<HTMLDivElement>()
+    let isPopupEditing = $state(false)
+    let longPressTimer: ReturnType<typeof setTimeout> | null = null
+    let touchStartX = 0
+    let touchStartY = 0
+    const showPopupEditorButton = $derived(isMobileOrTablet() || $MobileGUI)
+
+    function openPopupEditor() {
+        if (isPopupEditing) return
+        clearLongPressTimer()
+        if (document.activeElement instanceof HTMLElement) {
+            document.activeElement.blur()
+        }
+        isPopupEditing = true
+        popUpEditorStore.value = value ?? ''
+        popUpEditorStore.mode = 'default'
+        popUpEditorStore.language = popupLanguage
+        popUpEditorStore.open = true
+    }
+
+    function handlePopupEditorHotkey(e: KeyboardEvent): boolean {
+        if (
+            (e.ctrlKey || e.shiftKey || e.altKey)
+            && hotkeyMatches(settingsStore.state.hotkeys?.find(hk => hk.action === 'popupEditor'), e)
+        ) {
+            e.preventDefault()
+            openPopupEditor()
+            return true
+        }
+        return false
+    }
+
+    function handlePopupEditorContextMenu(e: MouseEvent) {
+        if (settingsStore.state.longPressToPopupEditor) {
+            e.preventDefault()
+            openPopupEditor()
+        }
+    }
+
+    function clearLongPressTimer() {
+        if (longPressTimer !== null) {
+            clearTimeout(longPressTimer)
+            longPressTimer = null
+        }
+    }
+
+    function handleTouchStart(e: TouchEvent) {
+        if (!settingsStore.state.longPressToPopupEditor || e.touches.length !== 1) {
+            clearLongPressTimer()
+            return
+        }
+        const touch = e.touches[0]
+        touchStartX = touch.clientX
+        touchStartY = touch.clientY
+        clearLongPressTimer()
+        longPressTimer = setTimeout(() => {
+            longPressTimer = null
+            openPopupEditor()
+        }, 550)
+    }
+
+    function handleTouchMove(e: TouchEvent) {
+        if (longPressTimer === null || e.touches.length !== 1) {
+            clearLongPressTimer()
+            return
+        }
+        const touch = e.touches[0]
+        if (Math.abs(touch.clientX - touchStartX) > 10 || Math.abs(touch.clientY - touchStartY) > 10) {
+            clearLongPressTimer()
+        }
+    }
+
+    $effect(() => {
+        if (isPopupEditing && !popUpEditorStore.open) {
+            isPopupEditing = false
+            value = popUpEditorStore.value
+            onInput()
+        }
+    })
 
     const autoComplete = () => {
         if(isMobile){
@@ -293,6 +382,7 @@ bind:this={textareaInput}
     })
 
     onDestroy(() => {
+        clearLongPressTimer()
         removeHighlight(highlightId)
     })
 

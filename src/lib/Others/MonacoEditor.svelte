@@ -3,6 +3,7 @@
     import * as monaco from 'monaco-editor';
     import { registerCBSMonaco } from 'src/ts/gui/codearea/cbsMonaco';
     import { registerLuaMonaco } from 'src/ts/gui/codearea/luaMonaco';
+    import { isMobileOrTablet } from 'src/ts/platform';
     import JsonWorker from 'monaco-editor/language/json/json.worker.js?worker';
     import CssWorker from 'monaco-editor/language/css/css.worker.js?worker';
     import HtmlWorker from 'monaco-editor/language/html/html.worker.js?worker';
@@ -58,6 +59,9 @@
     let editor: monaco.editor.IStandaloneCodeEditor;
 
     onMount(() => {
+        const isTouch = isMobileOrTablet();
+        const isNarrowScreen = typeof window !== 'undefined' && window.innerWidth < 640;
+
         editor = monaco.editor.create(container, {
             value,
             language,
@@ -65,17 +69,21 @@
             readOnly: readonly,
             automaticLayout: true,
             minimap: { enabled: false },
+            glyphMargin: false,
             wordWrap: 'on',
             lineNumbers: 'on',
+            lineNumbersMinChars: isNarrowScreen ? 3 : 5,
+            lineDecorationsWidth: isNarrowScreen ? 4 : 10,
             scrollBeyondLastLine: false,
-            fontSize: 14,
+            fontSize: isTouch ? 16 : 14,
             fontFamily: "'JetBrains Mono', 'Fira Code', 'Cascadia Code', monospace",
             padding: { top: 8, bottom: 8 },
             renderLineHighlight: 'gutter',
             overviewRulerBorder: false,
+            dragAndDrop: !isTouch,
             scrollbar: {
-                verticalScrollbarSize: 6,
-                horizontalScrollbarSize: 6,
+                verticalScrollbarSize: isTouch ? 10 : 6,
+                horizontalScrollbarSize: isTouch ? 10 : 6,
             },
         });
 
@@ -85,7 +93,14 @@
             onchange?.(newValue);
         });
 
+        const vv = isTouch ? window.visualViewport : null;
+        const handleViewportResize = () => {
+            editor?.layout();
+        };
+        vv?.addEventListener('resize', handleViewportResize);
+
         return () => {
+            vv?.removeEventListener('resize', handleViewportResize);
             editor?.dispose();
         };
     });

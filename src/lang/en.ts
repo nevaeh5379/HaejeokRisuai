@@ -1955,6 +1955,7 @@ export const languageEnglish = {
   enableBlockPartialEdit:
     "Enable Block Partial Edit (Hover to edit individual blocks)",
   enableDragPartialEdit: "Enable Drag Partial Edit (Select text to edit)",
+  longPressToPopupEditor: "Long Press to Open Popup Editor",
   setNodePassword: "Set your password to security",
   inputNodePassword:
     "Input your password. if you can't remember, remove save/__password.txt in your server files and restart the server.",

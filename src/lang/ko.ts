@@ -1861,6 +1861,7 @@ export const languageKorean = {
   enableBlockPartialEdit:
     "블록 부분 수정 활성화 (블록에 마우스를 올려 개별 수정)",
   enableDragPartialEdit: "드래그 부분 수정 활성화 (텍스트 선택 후 수정)",
+  longPressToPopupEditor: "길게 눌러 팝업 에디터 열기",
   setNodePassword: "보안을 위해 비밀번호를 정해주세요",
   inputNodePassword:
     "비밀번호를 입력해주세요. 기억이 안나신다면, save/__password를 지우고 서버를 재시작해주세요.",
@@ -2624,6 +2625,7 @@ export const languageKorean = {
     webcam: "웹캠 토글",
     focusInput: "입력창 포커스",
     scrollToActiveChar: "활성 캐릭터로 스크롤",
+    popupEditor: "팝업 에디터",
   },
   screenTooSmall: "화면이 너무 작아서 인터페이스를 표시할 수 없습니다.",
   advancedModelSettings: "고급 모델 설정",
