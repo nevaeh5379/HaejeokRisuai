@@ -1,0 +1,75 @@
+import { updateActiveChat } from "src/ts/storage/sql/activeCharacter.svelte";
+import type { ScriptingApiDefinition } from "../../types";
+
+type upsertLoreBookOptions = {
+  alwaysActive?: boolean;
+  insertOrder?: number;
+  key?: string;
+  secondKey?: string;
+  regex?: boolean;
+};
+
+/**
+ * Scripting API definition for `upsertLocalLoreBook`.
+ * Adds or replaces a local lorebook with the given name on the current chat
+ * when the id is a safe id and the selected character is a character with an
+ * active chat, then persists the updated local lorebooks. An existing
+ * lorebook with the same name is removed first.
+ *
+ * `upsertLocalLoreBook` 스크립팅 API 정의입니다.
+ * id가 안전한 id이고 선택된 캐릭터가 활성 채팅을 가진 캐릭터인 경우, 현재
+ * 채팅에 주어진 이름의 로컬 로어북을 추가하거나 교체한 뒤 업데이트된 로컬
+ * 로어북을 저장합니다. 같은 이름의 기존 로어북은 먼저 제거됩니다.
+ */
+export const upsertLocalLoreBookApi: ScriptingApiDefinition = {
+  name: "upsertLocalLoreBook",
+  /**
+   * Creates the `upsertLocalLoreBook` handler bound to the given scripting context.
+   * 주어진 스크립팅 컨텍스트에 바인딩된 `upsertLocalLoreBook` 핸들러를 생성합니다.
+   */
+  create: (ctx) => {
+    return (
+      id: string,
+      name: string,
+      content: string,
+      options: upsertLoreBookOptions,
+    ) => {
+      if (!ctx.safeIds.has(id)) return;
+
+      const scriptingChar = ctx.getScriptingCharacter();
+      const currentChat = ctx.state.chat;
+      if (
+        !scriptingChar ||
+        scriptingChar.type !== "character" ||
+        !currentChat
+      ) {
+        return;
+      }
+
+      const {
+        alwaysActive = false,
+        insertOrder = 100,
+        key = "",
+        regex = false,
+        secondKey = "",
+      } = options;
+
+      const newLocalLoreBooks = currentChat.localLore.filter(
+        (book) => book.comment !== name,
+      );
+      newLocalLoreBooks.push({
+        alwaysActive,
+        comment: name,
+        content: content,
+        insertorder: insertOrder,
+        mode: "normal",
+        key,
+        secondkey: secondKey,
+        selective: !!secondKey,
+        useRegex: regex,
+      });
+      currentChat.localLore = newLocalLoreBooks;
+      void updateActiveChat({ localLore: newLocalLoreBooks });
+    };
+  },
+};

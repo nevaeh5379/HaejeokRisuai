@@ -38,7 +38,7 @@ import { HypaProcesser } from "./memory/hypamemory";
 import { requestChatData } from "./request/chatRequestOrchestrator";
 import { generateAIImage } from "./stableDiff";
 import { writeInlayImage } from "./files/inlays";
-import { runScripted } from "./scriptings";
+import { runScripted } from "./lua";
 import { calcString } from "./infunctions";
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
 

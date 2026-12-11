@@ -1,0 +1,69 @@
+import { loadLoreBookV3Prompt } from "../../../lorebook.svelte";
+import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
+import { risuChatParser } from "../../../../parser/parser.svelte";
+import { tokenize } from "../../../../tokenizer";
+import type { ScriptingApiDefinition } from "../../types";
+
+/**
+ * Scripting API definition for `loadLoreBooksMain`.
+ * Loads the active lorebook prompts for the current chat target, parses
+ * their macros, and returns them as a JSON string of `{ data, role }`
+ * entries until the reserved token budget (`maxContext - reserve`) is
+ * exceeded. Returns `undefined` when the id is not a low-level id or the
+ * selected character is not a character, and an empty JSON array when the
+ * remaining context is negative.
+ *
+ * `loadLoreBooksMain` 스크립팅 API 정의입니다.
+ * 현재 채팅 타겟에 대한 활성 로어북 프롬프트를 로드하고 매크로를
+ * 해석한 뒤, 예약된 토큰 예산(`maxContext - reserve`)을 초과할 때까지
+ * `{ data, role }` 항목의 JSON 문자열로 반환합니다. id가 low-level id가
+ * 아니거나 선택된 캐릭터가 캐릭터가 아닌 경우 `undefined`를 반환하고,
+ * 남은 컨텍스트가 음수인 경우 빈 JSON 배열을 반환합니다.
+ */
+export const loadLoreBooksMainApi: ScriptingApiDefinition = {
+  name: "loadLoreBooksMain",
+  /**
+   * Creates the `loadLoreBooksMain` handler bound to the given scripting context.
+   * 주어진 스크립팅 컨텍스트에 바인딩된 `loadLoreBooksMain` 핸들러를 생성합니다.
+   */
+  create: (ctx) => {
+    return async (id: string, reserve: number) => {
+      if (!ctx.lowLevelIds.has(id)) return;
+
+      const db = appSettings;
+      const selectedChar = ctx.getScriptingCharacter();
+
+      if (!selectedChar || selectedChar.type !== "character") return;
+
+      const fullLoreBooks = (
+        await loadLoreBookV3Prompt(ctx.state.chatTarget)
+      ).actives;
+      const maxContext = activePreset.maxContext - reserve;
+      if (maxContext < 0) return JSON.stringify([]);
+
+      let totalTokens = 0;
+      const loreBooks = [];
+
+      for (const book of fullLoreBooks) {
+        const parsed = risuChatParser(book.prompt, {
+          chara: selectedChar,
+          chatTarget: ctx.state.chatTarget,
+        }).trim();
+        if (parsed.length === 0) continue;
+
+        const tokens = await tokenize(parsed);
+
+        if (totalTokens + tokens > maxContext) break;
+
+        totalTokens += tokens;
+        loreBooks.push({
+          data: parsed,
+          role: book.role === "assistant" ? "char" : book.role,
+        });
+      }
+
+      return JSON.stringify(loreBooks);
+    };
+  },
+};

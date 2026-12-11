@@ -1,0 +1,30 @@
+import type { ScriptingApiDefinition } from "../../types";
+
+/**
+ * Scripting API definition for `setChatRole`.
+ * Sets the role of the chat message at the given index to `user` or `char`
+ * when the id is a safe id and the message exists, marking the messages as
+ * mutated.
+ *
+ * `setChatRole` 스크립팅 API 정의입니다.
+ * id가 안전한 id이고 메시지가 존재하는 경우 주어진 인덱스의 채팅 메시지 역할을
+ * `user` 또는 `char`로 설정하며, 메시지가 변경되었음을 표시합니다.
+ */
+export const setChatRoleApi: ScriptingApiDefinition = {
+  name: "setChatRole",
+  /**
+   * Creates the `setChatRole` handler bound to the given scripting context.
+   * 주어진 스크립팅 컨텍스트에 바인딩된 `setChatRole` 핸들러를 생성합니다.
+   */
+  create: (ctx) => {
+    return (id: string, index: number, value: string) => {
+      if (!ctx.safeIds.has(id)) return;
+
+      const message = ctx.state.chat?.message?.at(index);
+      if (message) {
+        message.role = value === "user" ? "user" : "char";
+        ctx.state.messagesMutated = true;
+      }
+    };
+  },
+};

@@ -1,0 +1,31 @@
+import type { ScriptingApiDefinition } from "../../types";
+
+/**
+ * Scripting API definition for `getChatMain`.
+ * Returns the chat message at the given index as a JSON string containing
+ * the `role`, `data`, and `time` fields, or `null` when the index is missing.
+ *
+ * `getChatMain` 스크립팅 API 정의입니다.
+ * 주어진 인덱스의 채팅 메시지를 `role`, `data`, `time` 필드를 담은
+ * JSON 문자열로 반환하며, 인덱스가 없으면 `null`을 반환합니다.
+ */
+export const getChatMainApi: ScriptingApiDefinition = {
+  name: "getChatMain",
+  /**
+   * Creates the `getChatMain` handler bound to the given scripting context.
+   * 주어진 스크립팅 컨텍스트에 바인딩된 `getChatMain` 핸들러를 생성합니다.
+   */
+  create: (ctx) => {
+    return (id: string, index: number) => {
+      const chat = ctx.state.chat?.message.at(index);
+      if (!chat) return JSON.stringify(null);
+
+      const data = {
+        role: chat.role,
+        data: chat.data,
+        time: chat.time ?? 0,
+      };
+      return JSON.stringify(data);
+    };
+  },
+};

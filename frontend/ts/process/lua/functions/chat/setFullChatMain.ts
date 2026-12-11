@@ -1,0 +1,39 @@
+import type { ScriptingApiDefinition } from "../../types";
+
+/**
+ * Scripting API definition for `setFullChatMain`.
+ * Replaces the entire current chat message list with the parsed JSON array,
+ * preserving extra fields from the previous messages, when the id is a safe
+ * id and a chat exists, marking the messages as mutated.
+ *
+ * `setFullChatMain` 스크립팅 API 정의입니다.
+ * id가 안전한 id이고 채팅이 존재하는 경우 파싱된 JSON 배열로 현재 채팅 메시지
+ * 목록 전체를 교체하며, 이전 메시지의 추가 필드를 보존하고 메시지가
+ * 변경되었음을 표시합니다.
+ */
+export const setFullChatMainApi: ScriptingApiDefinition = {
+  name: "setFullChatMain",
+  /**
+   * Creates the `setFullChatMain` handler bound to the given scripting context.
+   * 주어진 스크립팅 컨텍스트에 바인딩된 `setFullChatMain` 핸들러를 생성합니다.
+   */
+  create: (ctx) => {
+    return (id: string, value: string) => {
+      if (!ctx.safeIds.has(id) || !ctx.state.chat) return;
+
+      const realValue: Array<{ role: "user" | "char"; data: string }> =
+        JSON.parse(value);
+      const previousMessages = ctx.state.chat.message ?? [];
+
+      ctx.state.chat.message = realValue.map((v, index) => {
+        const previous = previousMessages[index];
+        return {
+          ...(previous ?? {}),
+          role: v.role,
+          data: v.data,
+        };
+      });
+      ctx.state.messagesMutated = true;
+    };
+  },
+};

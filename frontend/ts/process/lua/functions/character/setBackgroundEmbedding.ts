@@ -1,0 +1,30 @@
+import { updateActiveCharacter } from "src/ts/storage/sql/activeCharacter.svelte";
+import type { ScriptingApiDefinition } from "../../types";
+
+/**
+ * Scripting API definition for `setBackgroundEmbedding`.
+ * Sets the character's background HTML embedding when the id is a safe id,
+ * returning false for invalid data types or missing characters.
+ *
+ * `setBackgroundEmbedding` 스크립팅 API 정의입니다.
+ * id가 안전한 id인 경우 캐릭터의 배경 HTML 임베딩을 설정하며, 잘못된 데이터
+ * 타입이거나 캐릭터가 없는 경우 false를 반환합니다.
+ */
+export const setBackgroundEmbeddingApi: ScriptingApiDefinition = {
+  name: "setBackgroundEmbedding",
+  /**
+   * Creates the `setBackgroundEmbedding` handler bound to the given scripting context.
+   * 주어진 스크립팅 컨텍스트에 바인딩된 `setBackgroundEmbedding` 핸들러를 생성합니다.
+   */
+  create: (ctx) => {
+    return (id: string, data: string) => {
+      if (!ctx.safeIds.has(id)) return;
+      if (typeof data !== "string") return false;
+      const scriptingChar = ctx.getStoredScriptingCharacter();
+      if (!scriptingChar) return false;
+      scriptingChar.backgroundHTML = data;
+      void updateActiveCharacter({ backgroundHTML: data });
+      return true;
+    };
+  },
+};

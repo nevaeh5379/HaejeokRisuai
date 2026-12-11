@@ -15,7 +15,7 @@ import type {
   PromptRole,
 } from "@risuai/protocol/domain/promptTypes.ts";
 import { risuChatParser } from "../scripts";
-import { runLuaEditTrigger } from "../scriptings";
+import { runLuaEditTrigger } from "../lua";
 import {
   generationOverride,
   type ChatGenerationOverrides,

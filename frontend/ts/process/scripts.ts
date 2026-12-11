@@ -25,7 +25,7 @@ import {
 } from "../parser/parser.svelte";
 import { getModuleAssets, getModuleRegexScripts } from "./modules";
 import { HypaProcesser } from "./memory/hypamemory";
-import { runLuaEditTrigger } from "./scriptings";
+import { runLuaEditTrigger } from "./lua";
 import { pluginV2 } from "../plugins/plugins.svelte";
 import { runTrigger } from "./triggers";
 import { RegexCompileCache } from "./regexCompileCache";

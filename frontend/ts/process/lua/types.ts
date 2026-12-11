@@ -1,0 +1,96 @@
+import type { AuthorNote } from "@risuai/protocol/domain/authorNote.ts";
+import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
+import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
+import type {
+  groupChat,
+  Message,
+  triggerscript,
+} from "@risuai/protocol/domain/database.ts";
+import type { character } from "@risuai/protocol/domain/legacy/character.ts";
+import type { OpenAIChat } from "@risuai/chat-core/types.ts";
+import type { LuaEngine } from "wasmoon";
+import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
+import type { simpleCharacterArgument } from "../../parser/parser.svelte";
+import type { Mutex } from "../../mutex";
+
+export type Chat = ChatFields & { message: Message[] };
+
+export type ScriptingCharacterInput =
+  | CharacterFields
+  | character
+  | groupChat
+  | simpleCharacterArgument;
+
+export type ResolvedScriptingCharacter = CharacterFields | character | groupChat;
+
+export interface ScriptingEngineState {
+  code?: string;
+  mutex: Mutex;
+  activeRuns: number;
+  executionToken?: symbol;
+  engine?: LuaEngine;
+  char?: ScriptingCharacterInput;
+  chat?: Chat;
+  chatTarget?: ChatExecutionTarget;
+  authorNote?: AuthorNote | null;
+  authorNoteRaw?: string;
+  triggerId?: string;
+  setVar?: (key: string, value: string) => boolean | void;
+  getVar?: (key: string) => string;
+  messagesMutated?: boolean;
+  stopSending?: boolean;
+  subModel?: string;
+  sourceModuleId?: string;
+  sandboxOwnerModuleId?: string;
+  sandboxGroupId?: string;
+  sandboxInstanceId?: string;
+  sandboxModuleIds?: string[];
+}
+
+export interface RunScriptedArg {
+  char?: ScriptingCharacterInput;
+  chat?: Chat;
+  chatTarget?: ChatExecutionTarget;
+  triggerId?: string;
+  data?: string | OpenAIChat[];
+  setVar?: (key: string, value: string) => boolean | void;
+  getVar?: (key: string) => string;
+  lowLevelAccess?: boolean;
+  meta?: object;
+  mode?: string;
+  subModel?: string;
+  sourceModuleId?: string;
+  sandboxOwnerModuleId?: string;
+  sandboxGroupId?: string;
+  sandboxInstanceId?: string;
+  sandboxModuleIds?: string[];
+}
+
+export type DeclareApiFn = (name: string, func: Function) => void;
+
+export interface ScriptingApiContext {
+  readonly state: ScriptingEngineState;
+  readonly mode: string;
+  readonly safeIds: Set<string>;
+  readonly editDisplayIds: Set<string>;
+  readonly lowLevelIds: Set<string>;
+  getScriptingCharacter: () => ResolvedScriptingCharacter | undefined;
+  getStoredScriptingCharacter: () => ResolvedScriptingCharacter | undefined;
+  markStoredScriptingCharacterDirty: () => ResolvedScriptingCharacter | undefined;
+  getScriptingRequestCharacter: () => CharacterFields | character | undefined;
+}
+
+export interface ScriptingApiDefinition {
+  /**
+   * API name exposed to Lua.
+   * Lua에 노출되는 API 이름입니다.
+   */
+  name: string;
+  /**
+   * Creates the API handler bound to the given scripting context.
+   * 주어진 스크립팅 컨텍스트에 바인딩된 API 핸들러를 생성합니다.
+   */
+  create: (ctx: ScriptingApiContext) => (...args: any[]) => any;
+}
+
+export type { triggerscript };

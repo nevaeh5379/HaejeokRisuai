@@ -457,7 +457,7 @@ import type { Message, MessageGenerationInfo, StreamingDisplayOptimizationMode }
                     triggerId: triggerId || undefined,
                 }))
             : btnEvent
-                ? await import('src/ts/process/scriptings').then(({ runLuaButtonTrigger }) =>
+                ? await import('src/ts/process/lua').then(({ runLuaButtonTrigger }) =>
                     runLuaButtonTrigger(currentChar, btnEvent, executionTarget))
                 : null
 
@@ -511,7 +511,7 @@ import type { Message, MessageGenerationInfo, StreamingDisplayOptimizationMode }
             }
         }
 
-        const { runLuaInteractionTrigger } = await import('src/ts/process/scriptings')
+        const { runLuaInteractionTrigger } = await import('src/ts/process/lua')
         const triggerResult = await runLuaInteractionTrigger('form', currentChar, formEvent, { data }, {
             characterId: currentChar.chaId,
             chatId: activeCharacterState.activeChatId!,
