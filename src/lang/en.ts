@@ -2884,6 +2884,8 @@ export const languageEnglish = {
     "Plugin {} is requesting to fetch logs, which may expose sensitive information. Do you want to allow this?",
   getFullDatabaseConsent:
     "Plugin {} is requesting to access the full database, which may expose sensitive information. Do you want to allow this?",
+  dbWriteConsent:
+    "Plugin {} is requesting permission to modify your database, including characters, chats, modules and settings. Do you want to allow this?",
   mainDomAccessConsent:
     "Plugin {} is requesting to access the main Document, which may expose sensitive information. Do you want to allow this?",
   replacerPermissionConsent:
@@ -2942,7 +2944,9 @@ export const languageEnglish = {
   blockquoteStyling: "Blockquote Styling",
   dynamicModelRegistry: "Dynamic Model Registry",
   confirmInstallPluginViaPlugin:
-    "You are trying to install a plugin via another plugin. This can be dangerous if the source plugin is not trustworthy. Do you want to continue?",
+    'You are trying to install the plugin "{plugin}" via another plugin. This can be dangerous if the source plugin is not trustworthy. Do you want to continue?',
+  confirmReplacePluginViaPlugin:
+    'Another plugin is trying to replace the installed plugin "{plugin}" with a different script. This can be dangerous if the source plugin is not trustworthy. Do you want to continue?',
   risuaiProTools: "Risuai Pro Tools",
   enableRisuaiProTools: "Enable Risuai Pro Tools",
   easyPanel: "Easy Panel",

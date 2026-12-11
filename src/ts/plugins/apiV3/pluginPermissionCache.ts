@@ -1,6 +1,7 @@
 export type PluginPermission =
   | "fetchLogs"
   | "db"
+  | "dbWrite"
   | "mainDom"
   | "replacer"
   | "provider"

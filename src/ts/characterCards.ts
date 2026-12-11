@@ -71,7 +71,7 @@ import {
 import { readFile } from "@tauri-apps/plugin-fs";
 import { onOpenUrl } from "@tauri-apps/plugin-deep-link";
 import { NodeStorage } from "./storage/files/nodeStorage";
-import { hubURL } from "./hub";
+import { hubURL, isTrustedHubOrigin } from "./hub";
 import {
   filterBlockedRealmCards,
   isRealmCreatorBlocked,
@@ -79,7 +79,7 @@ import {
 import type { hubType } from "./hubCatalog";
 import { normalizeOnboarding } from "./onboarding";
 
-export { hubURL };
+export { hubURL, isTrustedHubOrigin };
 
 export async function importCharacter() {
   try {
@@ -521,6 +521,7 @@ export async function characterURLImport() {
       Buffer.from(decodeURIComponent(data), "base64").toString("utf-8"),
     );
     importData.id = v4();
+    delete importData.mcp;
 
     if (importData.lowLevelAccess) {
       const conf = await alertConfirm(language.lowLevelAccessConfirm);

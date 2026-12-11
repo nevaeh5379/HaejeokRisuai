@@ -497,6 +497,7 @@ type SafeMutationRecordObject = {
   type: string;
   target: SafeElement;
   addedNodes: SafeElement[];
+  removedNodes: SafeElement[];
 };
 
 class SafeClassArray<T> {
@@ -521,10 +522,17 @@ class SafeMutationRecord {
   #type: string;
   #target: SafeElement;
   #addedNodes: SafeClassArray<SafeElement>;
-  constructor(type: string, target: SafeElement, addedNodes: SafeElement[]) {
+  #removedNodes: SafeClassArray<SafeElement>;
+  constructor(
+    type: string,
+    target: SafeElement,
+    addedNodes: SafeElement[],
+    removedNodes: SafeElement[],
+  ) {
     this.#type = type;
     this.#target = target;
     this.#addedNodes = new SafeClassArray<SafeElement>(addedNodes);
+    this.#removedNodes = new SafeClassArray<SafeElement>(removedNodes);
   }
   getType(): string {
     return this.#type;
@@ -534,6 +542,9 @@ class SafeMutationRecord {
   }
   getAddedNodes(): SafeClassArray<SafeElement> {
     return this.#addedNodes;
+  }
+  getRemovedNodes(): SafeClassArray<SafeElement> {
+    return this.#removedNodes;
   }
 }
 
@@ -570,7 +581,12 @@ class SafeMutationObserver {
       const safeClassed = new SafeClassArray<SafeMutationRecord>([]);
       for (const record of safeMutations) {
         safeClassed.push(
-          new SafeMutationRecord(record.type, record.target, record.addedNodes),
+          new SafeMutationRecord(
+            record.type,
+            record.target,
+            record.addedNodes,
+            record.removedNodes,
+          ),
         );
       }
       callback(safeClassed);
@@ -668,6 +684,18 @@ type PluginV3ProviderOptions = PluginV2ProviderOptions & {
   model?: LLMModel;
 };
 
+// Read at prompt time so the current UI language is used
+const permissionConsentTexts: Record<PluginPermission, () => string> = {
+  fetchLogs: () => language.fetchLogConsent,
+  db: () => language.getFullDatabaseConsent,
+  dbWrite: () => language.dbWriteConsent,
+  mainDom: () => language.mainDomAccessConsent,
+  replacer: () => language.replacerPermissionConsent,
+  provider: () => language.providerPermissionConsent,
+  sendChat: () => language.sendChatConsent,
+  inlay: () => language.inlayPermissionConsent,
+};
+
 const getPluginPermission = async (
   pluginName: string,
   scriptHash: string,
@@ -704,26 +732,11 @@ const getPluginPermission = async (
     return true;
   }
 
-  let alertTitle =
-    permissionDesc === "fetchLogs"
-      ? language.fetchLogConsent.replace("{}", pluginName)
-      : permissionDesc === "db"
-        ? language.getFullDatabaseConsent.replace("{}", pluginName)
-        : permissionDesc === "mainDom"
-          ? language.mainDomAccessConsent.replace("{}", pluginName)
-          : permissionDesc === "replacer"
-            ? language.replacerPermissionConsent.replace("{}", pluginName)
-            : permissionDesc === "provider"
-              ? language.providerPermissionConsent.replace("{}", pluginName)
-              : permissionDesc === "sendChat"
-                ? language.sendChatConsent.replace("{}", pluginName)
-                : permissionDesc === "inlay"
-                  ? language.inlayPermissionConsent.replace("{}", pluginName)
-                  : `Error`;
-  if (alertTitle === "Error") {
+  if (!Object.hasOwn(permissionConsentTexts, permissionDesc)) {
     return false;
   }
-  const conf = await alertConfirm(alertTitle);
+  const consentText = permissionConsentTexts[permissionDesc];
+  const conf = await alertConfirm(consentText().replace("{}", pluginName));
   if (conf && permissionKey) {
     permissionSessionCache.set(scriptHash, permissionDesc, true);
     await permissionForage.setItem(permissionKey, true);
@@ -740,6 +753,38 @@ const getPluginPermission = async (
 };
 
 const urlBlacklist = ["risuai.xyz", "risuai.net", "sionyw.com"];
+
+const assertPluginUrlAllowed = (url: string) => {
+  if (typeof url !== "string") {
+    throw new Error("Invalid URL");
+  }
+  const hostnames: string[] = [];
+  const bases = [
+    undefined,
+    typeof location !== "undefined" ? location.href : undefined,
+  ];
+  for (const base of bases) {
+    try {
+      hostnames.push(
+        new URL(url, base).hostname.toLowerCase().replace(/\.+$/, ""),
+      );
+    } catch {}
+  }
+  if (hostnames.length === 0) {
+    throw new Error("Invalid URL");
+  }
+  for (const blocked of urlBlacklist) {
+    if (
+      hostnames.some(
+        (hostname) => hostname === blocked || hostname.endsWith("." + blocked),
+      )
+    ) {
+      throw new Error(
+        `Requests to ${blocked} are blocked for security reasons.`,
+      );
+    }
+  }
+};
 
 const authorizationHeaders = [
   "x-api-key",
@@ -765,19 +810,23 @@ const makeRisuaiAPIV3 = (iframe: HTMLIFrameElement, plugin: PluginMetadata) => {
       reconfirm,
     );
   };
+  const withDbWrite = <A extends any[]>(write: (...args: A) => unknown) => {
+    return (...args: A) =>
+      runWithPluginPermission(
+        () => getPermission("dbWrite", "periodically"),
+        async () => {
+          await write(...args);
+        },
+        undefined,
+      );
+  };
   return {
     //Old APIs from v2.1
     risuFetch: (url, options) => {
       console.error(
         `[DEPRECATION WARNING] risuFetch is deprecated and will be removed in future versions. Please use nativeFetch instead.`,
       );
-      for (const blocked of urlBlacklist) {
-        if (url.toLowerCase().includes(blocked)) {
-          throw new Error(
-            `Requests to ${blocked} are blocked for security reasons.`,
-          );
-        }
-      }
+      assertPluginUrlAllowed(url);
 
       //scan headers
       const headers = options?.headers || {};
@@ -791,13 +840,7 @@ const makeRisuaiAPIV3 = (iframe: HTMLIFrameElement, plugin: PluginMetadata) => {
       return oldApis.risuFetch(url, options);
     },
     nativeFetch: (url, options) => {
-      for (const blocked of urlBlacklist) {
-        if (url.toLowerCase().includes(blocked)) {
-          throw new Error(
-            `Requests to ${blocked} are blocked for security reasons.`,
-          );
-        }
-      }
+      assertPluginUrlAllowed(url);
 
       //scan headers
       const headers = options?.headers || {};
@@ -811,7 +854,7 @@ const makeRisuaiAPIV3 = (iframe: HTMLIFrameElement, plugin: PluginMetadata) => {
       return oldApis.nativeFetch(url, options);
     },
     getChar: oldApis.getChar,
-    setChar: oldApis.setChar,
+    setChar: withDbWrite(oldApis.setChar),
     addProvider: (
       name: string,
       func: (
@@ -895,6 +938,9 @@ const makeRisuaiAPIV3 = (iframe: HTMLIFrameElement, plugin: PluginMetadata) => {
         return;
       }
       oldApis.addRisuReplacer(name, func as any);
+      addPluginUnloadCallback(plugin.name, () =>
+        oldApis.removeRisuReplacer(name, func as any),
+      );
     },
     removeRisuReplacer: oldApis.removeRisuReplacer,
     addRisuChatListener: async (mode: "output", func: Function) => {
@@ -909,15 +955,17 @@ const makeRisuaiAPIV3 = (iframe: HTMLIFrameElement, plugin: PluginMetadata) => {
       );
     },
     removeRisuChatListener: oldApis.removeRisuChatListener,
-    setDatabaseLite: (newDb: Parameters<typeof oldApis.setDatabaseLite>[0]) => {
-      if (newDb && Object.hasOwn(newDb, "plugins")) {
-        const safeDb = { ...newDb };
-        delete safeDb.plugins;
-        return oldApis.setDatabaseLite(safeDb);
-      }
-      return oldApis.setDatabaseLite(newDb);
-    },
-    setDatabase: oldApis.setDatabase,
+    setDatabaseLite: withDbWrite(
+      (newDb: Parameters<typeof oldApis.setDatabaseLite>[0]) => {
+        if (newDb && Object.hasOwn(newDb, "plugins")) {
+          const safeDb = { ...newDb };
+          delete safeDb.plugins;
+          return oldApis.setDatabaseLite(safeDb);
+        }
+        return oldApis.setDatabaseLite(newDb);
+      },
+    ),
+    setDatabase: withDbWrite(oldApis.setDatabase),
     loadPlugins: oldApis.loadPlugins,
     readImage: oldApis.readImage,
     readInlay: async (id: string) => {
@@ -1101,9 +1149,9 @@ const makeRisuaiAPIV3 = (iframe: HTMLIFrameElement, plugin: PluginMetadata) => {
       ).data;
     },
     getCharacterFromIndex: characterStore.snapshot.load,
-    setCharacterToIndex: characterStore.snapshot.save,
+    setCharacterToIndex: withDbWrite(characterStore.snapshot.save),
     getChatFromIndex: characterStore.snapshot.chat.load,
-    setChatToIndex: characterStore.snapshot.chat.save,
+    setChatToIndex: withDbWrite(characterStore.snapshot.chat.save),
     getCurrentCharacterIndex: () => {
       return get(selectedCharID);
     },
@@ -1125,7 +1173,7 @@ const makeRisuaiAPIV3 = (iframe: HTMLIFrameElement, plugin: PluginMetadata) => {
     },
     //New names for character APIs, to match API naming conventions
     getCharacter: oldApis.getChar,
-    setCharacter: oldApis.setChar,
+    setCharacter: withDbWrite(oldApis.setChar),
 
     showContainer: (
       //more types may be added in future
@@ -1647,8 +1695,9 @@ const CRASH_GUARD_LEDGER_GRACE_MS = 10_000;
 let crashGuardLedgerClearTimer: ReturnType<typeof setTimeout> | null = null;
 
 export async function loadV3Plugins(plugins: PluginMetadata[]) {
+  // iterate over a copy: unloadV3Plugin removes the instance from v3PluginInstances
   await Promise.all(
-    v3PluginInstances.map(async (instance) => {
+    [...v3PluginInstances].map(async (instance) => {
       await unloadV3Plugin(instance.name);
     }),
   );

@@ -379,7 +379,21 @@ test.describe("domain store boundaries", () => {
     await expect(pluginFrame.getByTestId("plugin-status")).toHaveText("ready");
     await expect(moduleList).toContainText("Visible Existing Module");
     await pluginFrame.getByTestId("create-module").click();
-    await expect(pluginFrame.getByTestId("plugin-status")).toHaveText("ready");
+    await expect
+      .poll(
+        async () => {
+          if (await consentButton.isVisible()) {
+            await consentButton.click();
+          }
+          const status = (
+            await pluginFrame.getByTestId("plugin-status").textContent()
+          )?.trim();
+          const listText = (await moduleList.textContent()) ?? "";
+          return status === "ready" && listText.includes("Visible Created Module");
+        },
+        { timeout: 10000 },
+      )
+      .toBe(true);
     await expect(moduleList).toContainText("Visible Existing Module");
     await expect(moduleList).toContainText("Visible Created Module");
 

@@ -288,7 +288,7 @@
 
 
 {#if $alertStore.type !== 'none' &&  $alertStore.type !== 'toast' &&  $alertStore.type !== 'cardexport' && $alertStore.type !== 'branches' && $alertStore.type !== 'selectModule' && $alertStore.type !== 'pukmakkurit' && $alertStore.type !== 'requestlogs'}
-    <div class="fixed inset-0 z-[1000] bg-black/50 flex justify-center items-center p-3" class:vis={ $alertStore.type === 'wait2'}>
+    <div class="fixed inset-0 z-[1100] bg-black/50 flex justify-center items-center p-3" class:vis={ $alertStore.type === 'wait2'}>
         <div class="bg-darkbg p-4 break-any rounded-2xl flex flex-col {$alertStore.mascot === 'help' ? 'w-full max-w-lg shadow-2xl border border-darkborderc' : 'max-w-3xl max-h-full'} overflow-y-auto">
             {#if $alertStore.type === 'error'}
                 <div class="mb-3 flex items-center gap-3 border-b border-draculared/20 pb-3">
