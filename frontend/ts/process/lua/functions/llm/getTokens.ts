@@ -1,5 +1,8 @@
+import { getLogger } from "@logtape/logtape";
 import { tokenize } from "../../../../tokenizer";
 import type { ScriptingApiDefinition } from "../../types";
+
+const logger = getLogger(["haejeok", "lua", "llm"]);
 
 /**
  * Scripting API definition for `getTokens`.
@@ -18,7 +21,14 @@ export const getTokensApi: ScriptingApiDefinition = {
    */
   create: (ctx) => {
     return async (id: string, value: string) => {
-      if (!ctx.safeIds.has(id)) return;
+      logger.debug("getTokens called: valueLength={valueLength}", {
+        valueLength: value?.length ?? 0,
+        mode: ctx.mode,
+      });
+      if (!ctx.safeIds.has(id)) {
+        logger.debug("getTokens: permission denied");
+        return;
+      }
 
       return await tokenize(value);
     };

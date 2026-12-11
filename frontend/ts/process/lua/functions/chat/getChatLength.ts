@@ -1,4 +1,7 @@
+import { getLogger } from "@logtape/logtape";
 import type { ScriptingApiDefinition } from "../../types";
+
+const logger = getLogger(["haejeok", "lua", "chat"]);
 
 /**
  * Scripting API definition for `getChatLength`.
@@ -16,6 +19,7 @@ export const getChatLengthApi: ScriptingApiDefinition = {
    */
   create: (ctx) => {
     return (id: string) => {
+      logger.debug("getChatLength called", { mode: ctx.mode });
       return ctx.state.chat?.message.length ?? 0;
     };
   },

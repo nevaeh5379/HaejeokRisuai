@@ -1,4 +1,7 @@
+import { getLogger } from "@logtape/logtape";
 import type { ScriptingApiDefinition } from "../../types";
+
+const logger = getLogger(["haejeok", "lua", "chat"]);
 
 /**
  * Scripting API definition for `stopChat`.
@@ -15,7 +18,11 @@ export const stopChatApi: ScriptingApiDefinition = {
    */
   create: (ctx) => {
     return (id: string) => {
-      if (!ctx.safeIds.has(id)) return;
+      logger.debug("stopChat called", { mode: ctx.mode });
+      if (!ctx.safeIds.has(id)) {
+        logger.debug("stopChat: permission denied");
+        return;
+      }
 
       ctx.state.stopSending = true;
     };

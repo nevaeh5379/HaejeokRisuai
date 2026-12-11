@@ -1,9 +1,12 @@
+import { getLogger } from "@logtape/logtape";
 import { loadLoreBookV3Prompt } from "../../../lorebook.svelte";
 import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
 import { risuChatParser } from "../../../../parser/parser.svelte";
 import { tokenize } from "../../../../tokenizer";
 import type { ScriptingApiDefinition } from "../../types";
+
+const logger = getLogger(["haejeok", "lua", "lorebook"]);
 
 /**
  * Scripting API definition for `loadLoreBooksMain`.
@@ -29,7 +32,15 @@ export const loadLoreBooksMainApi: ScriptingApiDefinition = {
    */
   create: (ctx) => {
     return async (id: string, reserve: number) => {
-      if (!ctx.lowLevelIds.has(id)) return;
+      logger.debug("loadLoreBooksMain called: id={id}, reserve={reserve}", {
+        id,
+        reserve,
+        mode: ctx.mode,
+      });
+      if (!ctx.lowLevelIds.has(id)) {
+        logger.debug("loadLoreBooksMain: permission denied");
+        return;
+      }
 
       const db = appSettings;
       const selectedChar = ctx.getScriptingCharacter();

@@ -1,5 +1,8 @@
+import { getLogger } from "@logtape/logtape";
 import { updateActiveCharacter } from "src/ts/storage/sql/activeCharacter.svelte";
 import type { ScriptingApiDefinition } from "../../types";
+
+const logger = getLogger(["haejeok", "lua", "character"]);
 
 /**
  * Scripting API definition for `setCharacterFirstMessage`.
@@ -18,7 +21,14 @@ export const setCharacterFirstMessageApi: ScriptingApiDefinition = {
    */
   create: (ctx) => {
     return (id: string, data: string) => {
-      if (!ctx.safeIds.has(id)) return;
+      logger.debug("setCharacterFirstMessage called: length={length}", {
+        length: data?.length ?? 0,
+        mode: ctx.mode,
+      });
+      if (!ctx.safeIds.has(id)) {
+        logger.debug("setCharacterFirstMessage: permission denied");
+        return;
+      }
       if (typeof data !== "string") return false;
       const scriptingChar = ctx.getStoredScriptingCharacter();
       if (!scriptingChar) return false;

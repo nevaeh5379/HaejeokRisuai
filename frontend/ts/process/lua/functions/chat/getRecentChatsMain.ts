@@ -1,4 +1,7 @@
+import { getLogger } from "@logtape/logtape";
 import type { ScriptingApiDefinition } from "../../types";
+
+const logger = getLogger(["haejeok", "lua", "chat"]);
 
 /**
  * Scripting API definition for `getRecentChatsMain`.
@@ -17,6 +20,7 @@ export const getRecentChatsMainApi: ScriptingApiDefinition = {
    */
   create: (ctx) => {
     return (id: string, count: number) => {
+      logger.debug("getRecentChatsMain called: count={count}", { count, mode: ctx.mode });
       const chats = ctx.state.chat?.message ?? [];
       const safeCount = Math.max(0, Math.floor(count || 0));
       const start = Math.max(0, chats.length - safeCount);

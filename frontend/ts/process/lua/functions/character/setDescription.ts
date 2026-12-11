@@ -1,5 +1,8 @@
+import { getLogger } from "@logtape/logtape";
 import { updateActiveCharacter } from "src/ts/storage/sql/activeCharacter.svelte";
 import type { ScriptingApiDefinition } from "../../types";
+
+const logger = getLogger(["haejeok", "lua", "character"]);
 
 /**
  * Scripting API definition for `setDescription`.
@@ -18,7 +21,14 @@ export const setDescriptionApi: ScriptingApiDefinition = {
    */
   create: (ctx) => {
     return (id: string, desc: string) => {
-      if (!ctx.safeIds.has(id)) return;
+      logger.debug("setDescription called: length={length}", {
+        length: desc?.length ?? 0,
+        mode: ctx.mode,
+      });
+      if (!ctx.safeIds.has(id)) {
+        logger.debug("setDescription: permission denied");
+        return;
+      }
       if (typeof desc !== "string") throw "Invalid data type";
       const scriptingChar = ctx.getStoredScriptingCharacter();
       if (!scriptingChar || scriptingChar.type === "group") {

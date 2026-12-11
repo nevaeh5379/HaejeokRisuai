@@ -1,4 +1,7 @@
+import { getLogger } from "@logtape/logtape";
 import type { ScriptingApiDefinition } from "../../types";
+
+const logger = getLogger(["haejeok", "lua", "character"]);
 
 /**
  * Scripting API definition for `setName`.
@@ -17,7 +20,15 @@ export const setNameApi: ScriptingApiDefinition = {
    */
   create: (ctx) => {
     return (id: string, name: string) => {
-      if (!ctx.safeIds.has(id)) return;
+      logger.debug("setName called: id={id}, nameLength={nameLength}", {
+        id,
+        nameLength: name?.length ?? 0,
+        mode: ctx.mode,
+      });
+      if (!ctx.safeIds.has(id)) {
+        logger.debug("setName: permission denied");
+        return;
+      }
       if (typeof name !== "string") throw "Invalid data type";
       const scriptingChar = ctx.markStoredScriptingCharacterDirty();
       if (scriptingChar) scriptingChar.name = name;

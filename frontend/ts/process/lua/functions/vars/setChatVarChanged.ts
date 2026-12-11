@@ -1,4 +1,7 @@
+import { getLogger } from "@logtape/logtape";
 import type { ScriptingApiDefinition } from "../../types";
+
+const logger = getLogger(["haejeok", "lua", "vars"]);
 
 /**
  * Sets a chat variable value and returns true only if the value actually
@@ -11,7 +14,18 @@ import type { ScriptingApiDefinition } from "../../types";
 export const setChatVarChangedApi: ScriptingApiDefinition = {
   name: "setChatVarChanged",
   create: (ctx) => (id: string, key: string, value: string) => {
+    logger.debug("setChatVarChanged called: {key}", {
+      key,
+      valueLength: value.length,
+      mode: ctx.mode,
+    });
+
     if (!ctx.safeIds.has(id) && !ctx.editDisplayIds.has(id)) {
+      logger.debug("setChatVarChanged denied: id not allowed: {id}", {
+        id,
+        key,
+        mode: ctx.mode,
+      });
       return;
     }
 

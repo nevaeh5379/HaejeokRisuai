@@ -1,4 +1,7 @@
+import { getLogger } from "@logtape/logtape";
 import type { ScriptingApiDefinition } from "../../types";
+
+const logger = getLogger(["haejeok", "lua", "character"]);
 
 /**
  * Scripting API definition for `getBackgroundEmbedding`.
@@ -17,7 +20,14 @@ export const getBackgroundEmbeddingApi: ScriptingApiDefinition = {
    */
   create: (ctx) => {
     return (id: string) => {
-      if (!ctx.safeIds.has(id)) return;
+      logger.debug("getBackgroundEmbedding called: id={id}", {
+        id,
+        mode: ctx.mode,
+      });
+      if (!ctx.safeIds.has(id)) {
+        logger.debug("getBackgroundEmbedding: permission denied");
+        return;
+      }
       return ctx.getScriptingCharacter()?.backgroundHTML ?? "";
     };
   },

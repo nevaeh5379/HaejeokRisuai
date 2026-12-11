@@ -1,3 +1,4 @@
+import { getLogger } from "@logtape/logtape";
 import { AuthorNoteError } from "@risuai/protocol/src/authorNotes.ts";
 import { updateActiveChat } from "src/ts/storage/sql/activeCharacter.svelte";
 import { alertToast } from "../../../../alert";
@@ -5,6 +6,8 @@ import { NoteSource } from "../../../../authorNote";
 import { getSqlStorage } from "../../../../storage/sql/sqlStorageFactory";
 import { language } from "../../../../../lang";
 import type { ScriptingApiDefinition } from "../../types";
+
+const logger = getLogger(["haejeok", "lua", "character"]);
 
 /**
  * Scripting API definition for the author's note setter (`setAuthorsNoteMain`).
@@ -23,7 +26,12 @@ export const setAuthorsNoteMainApi: ScriptingApiDefinition = {
    */
   create: (ctx) => {
     return async (id: string, content: string) => {
+      logger.debug("setAuthorsNoteMain called: length={length}", {
+        length: content?.length ?? 0,
+        mode: ctx.mode,
+      });
       if (!ctx.safeIds.has(id) || typeof content !== "string") {
+        logger.debug("setAuthorsNoteMain: permission denied or invalid input");
         return false;
       }
       const chat = ctx.state.chat;
@@ -34,9 +42,13 @@ export const setAuthorsNoteMainApi: ScriptingApiDefinition = {
         void updateActiveChat({ note: content });
         return true;
       }
-      if (ctx.editDisplayIds.has(id)) return false;
+      if (ctx.editDisplayIds.has(id)) {
+        logger.debug("setAuthorsNoteMain: edit display id denied");
+        return false;
+      }
       const storage = await getSqlStorage();
       if (!(await storage.authorNote.scriptWrite.get())) {
+        logger.debug("setAuthorsNoteMain: script write permission denied");
         alertToast(language.globalAuthorNote.scriptBlocked);
         return false;
       }

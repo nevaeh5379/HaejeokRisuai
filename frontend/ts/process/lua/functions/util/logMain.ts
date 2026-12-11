@@ -1,4 +1,7 @@
+import { getLogger } from "@logtape/logtape";
 import type { ScriptingApiDefinition } from "../../types";
+
+const logger = getLogger(["haejeok", "lua", "util"]);
 
 /**
  * Scripting API definition for `logMain`.
@@ -13,8 +16,13 @@ export const logMainApi: ScriptingApiDefinition = {
    * Creates the `logMain` handler bound to the given scripting context.
    * 주어진 스크립팅 컨텍스트에 바인딩된 `logMain` 핸들러를 생성합니다.
    */
-  create: () => {
+  create: (ctx) => {
     return (value: string) => {
+      logger.debug("logMain called: length={length}, mode={mode}", {
+        length: value?.length ?? 0,
+        mode: ctx.mode,
+      });
+
       console.log(JSON.parse(value));
     };
   },

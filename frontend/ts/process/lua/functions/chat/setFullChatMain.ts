@@ -1,4 +1,7 @@
+import { getLogger } from "@logtape/logtape";
 import type { ScriptingApiDefinition } from "../../types";
+
+const logger = getLogger(["haejeok", "lua", "chat"]);
 
 /**
  * Scripting API definition for `setFullChatMain`.
@@ -19,7 +22,15 @@ export const setFullChatMainApi: ScriptingApiDefinition = {
    */
   create: (ctx) => {
     return (id: string, value: string) => {
-      if (!ctx.safeIds.has(id) || !ctx.state.chat) return;
+      logger.debug("setFullChatMain called: length={length}, count={count}", {
+        length: value?.length ?? 0,
+        count: ctx.state.chat?.message?.length ?? 0,
+        mode: ctx.mode,
+      });
+      if (!ctx.safeIds.has(id) || !ctx.state.chat) {
+        logger.debug("setFullChatMain: permission denied or no chat available");
+        return;
+      }
 
       const realValue: Array<{ role: "user" | "char"; data: string }> =
         JSON.parse(value);

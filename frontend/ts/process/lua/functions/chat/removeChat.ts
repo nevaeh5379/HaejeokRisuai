@@ -1,4 +1,7 @@
+import { getLogger } from "@logtape/logtape";
 import type { ScriptingApiDefinition } from "../../types";
+
+const logger = getLogger(["haejeok", "lua", "chat"]);
 
 /**
  * Scripting API definition for `removeChat`.
@@ -18,7 +21,15 @@ export const removeChatApi: ScriptingApiDefinition = {
    */
   create: (ctx) => {
     return (id: string, index: number) => {
-      if (!ctx.safeIds.has(id) || !ctx.state.chat) return;
+      logger.debug("removeChat called: index={index}, length={length}", {
+        index,
+        length: ctx.state.chat?.message?.length ?? 0,
+        mode: ctx.mode,
+      });
+      if (!ctx.safeIds.has(id) || !ctx.state.chat) {
+        logger.debug("removeChat: permission denied or no chat available");
+        return;
+      }
 
       if (ctx.state.chat.message.splice(index, 1).length > 0) {
         ctx.state.messagesMutated = true;

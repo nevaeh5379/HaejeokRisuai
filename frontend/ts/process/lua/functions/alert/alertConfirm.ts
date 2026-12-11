@@ -1,5 +1,8 @@
+import { getLogger } from "@logtape/logtape";
 import { alertConfirm } from "../../../../alert";
 import type { ScriptingApiDefinition } from "../../types";
+
+const logger = getLogger(["haejeok", "lua", "alert"]);
 
 /**
  * Scripting API definition for `alertConfirm`.
@@ -18,7 +21,19 @@ export const alertConfirmApi: ScriptingApiDefinition = {
    */
   create: (ctx) => {
     return (id: string, value: string) => {
-      if (!ctx.safeIds.has(id)) return;
+      logger.debug("alertConfirm called: {id}", {
+        id,
+        length: value.length,
+        mode: ctx.mode,
+      });
+
+      if (!ctx.safeIds.has(id)) {
+        logger.debug("alertConfirm denied: id not allowed: {id}", {
+          id,
+          mode: ctx.mode,
+        });
+        return;
+      }
 
       return alertConfirm(value).then((res) => (res ? true : false));
     };

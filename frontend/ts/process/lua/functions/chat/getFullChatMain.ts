@@ -1,4 +1,7 @@
+import { getLogger } from "@logtape/logtape";
 import type { ScriptingApiDefinition } from "../../types";
+
+const logger = getLogger(["haejeok", "lua", "chat"]);
 
 /**
  * Scripting API definition for `getFullChatMain`.
@@ -17,6 +20,10 @@ export const getFullChatMainApi: ScriptingApiDefinition = {
    */
   create: (ctx) => {
     return (id: string) => {
+      logger.debug("getFullChatMain called: length={length}", {
+        length: ctx.state.chat?.message.length ?? 0,
+        mode: ctx.mode,
+      });
       const data = JSON.stringify(
         (ctx.state.chat?.message ?? []).map((v) => {
           return {

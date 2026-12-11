@@ -1,5 +1,8 @@
+import { getLogger } from "@logtape/logtape";
 import { NoteSource } from "../../../../authorNote";
 import type { ScriptingApiDefinition } from "../../types";
+
+const logger = getLogger(["haejeok", "lua", "character"]);
 
 /**
  * Scripting API definition for `getAuthorsNote`.
@@ -18,6 +21,7 @@ export const getAuthorsNoteApi: ScriptingApiDefinition = {
    */
   create: (ctx) => {
     return (id: string) => {
+      logger.debug("getAuthorsNote called: id={id}", { id, mode: ctx.mode });
       const chat = ctx.state.chat;
       if (!chat) return "";
       return NoteSource.get(chat).mode === "local"

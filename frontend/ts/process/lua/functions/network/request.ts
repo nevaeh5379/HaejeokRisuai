@@ -1,5 +1,8 @@
+import { getLogger } from "@logtape/logtape";
 import { fetchNative } from "../../../../globalApi.svelte";
 import type { ScriptingApiDefinition } from "../../types";
+
+const logger = getLogger(["haejeok", "lua", "network"]);
 
 let lastRequestResetTime = 0;
 let lastRequestsCount = 0;
@@ -26,7 +29,15 @@ export const requestApi: ScriptingApiDefinition = {
    */
   create: (ctx) => {
     return async (id: string, url: string) => {
-      if (!ctx.lowLevelIds.has(id)) return;
+      logger.debug("request called: url={url}", { url, mode: ctx.mode });
+
+      if (!ctx.lowLevelIds.has(id)) {
+        logger.debug("request denied: id not allowed: {id}", {
+          id,
+          mode: ctx.mode,
+        });
+        return;
+      }
 
       if (lastRequestResetTime + 60000 < Date.now()) {
         lastRequestsCount = 0;
@@ -34,6 +45,10 @@ export const requestApi: ScriptingApiDefinition = {
       }
 
       if (lastRequestsCount > 5) {
+        logger.debug("request rate-limited: url={url}", {
+          url,
+          mode: ctx.mode,
+        });
         return JSON.stringify({
           status: 429,
           data: "Too many requests. you can request 5 times per minute",

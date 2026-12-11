@@ -1,5 +1,8 @@
+import { getLogger } from "@logtape/logtape";
 import { alertNormal } from "../../../../alert";
 import type { ScriptingApiDefinition } from "../../types";
+
+const logger = getLogger(["haejeok", "lua", "alert"]);
 
 /**
  * Scripting API definition for `alertNormal`.
@@ -18,7 +21,19 @@ export const alertNormalApi: ScriptingApiDefinition = {
    */
   create: (ctx) => {
     return (id: string, value: string) => {
-      if (!ctx.safeIds.has(id)) return;
+      logger.debug("alertNormal called: {id}", {
+        id,
+        length: value.length,
+        mode: ctx.mode,
+      });
+
+      if (!ctx.safeIds.has(id)) {
+        logger.debug("alertNormal denied: id not allowed: {id}", {
+          id,
+          mode: ctx.mode,
+        });
+        return;
+      }
 
       alertNormal(value);
     };

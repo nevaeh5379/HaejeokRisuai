@@ -1,4 +1,7 @@
+import { getLogger } from "@logtape/logtape";
 import type { ScriptingApiDefinition } from "../../types";
+
+const logger = getLogger(["haejeok", "lua", "character"]);
 
 /**
  * Scripting API definition for `getName`.
@@ -15,6 +18,7 @@ export const getNameApi: ScriptingApiDefinition = {
    */
   create: (ctx) => {
     return (id: string) => {
+      logger.debug("getName called: id={id}", { id, mode: ctx.mode });
       return ctx.getScriptingCharacter()?.name ?? "";
     };
   },

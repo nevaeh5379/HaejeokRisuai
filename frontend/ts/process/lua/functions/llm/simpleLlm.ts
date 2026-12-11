@@ -1,5 +1,8 @@
+import { getLogger } from "@logtape/logtape";
 import { requestChatData } from "../../../request/chatRequestOrchestrator";
 import type { ScriptingApiDefinition } from "../../types";
+
+const logger = getLogger(["haejeok", "lua", "llm"]);
 
 /**
  * Scripting API definition for `simpleLLM`.
@@ -20,7 +23,14 @@ export const simpleLlmApi: ScriptingApiDefinition = {
    */
   create: (ctx) => {
     return async (id: string, prompt: string) => {
-      if (!ctx.lowLevelIds.has(id)) return;
+      logger.debug("simpleLLM called: promptLength={promptLength}", {
+        promptLength: prompt?.length ?? 0,
+        mode: ctx.mode,
+      });
+      if (!ctx.lowLevelIds.has(id)) {
+        logger.debug("simpleLLM: permission denied");
+        return;
+      }
 
       const result = await requestChatData(
         {

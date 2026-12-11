@@ -1,4 +1,7 @@
+import { getLogger } from "@logtape/logtape";
 import type { ScriptingApiDefinition } from "../../types";
+
+const logger = getLogger(["haejeok", "lua", "chat"]);
 
 /**
  * Scripting API definition for `addChat`.
@@ -18,7 +21,15 @@ export const addChatApi: ScriptingApiDefinition = {
    */
   create: (ctx) => {
     return (id: string, role: string, value: string) => {
-      if (!ctx.safeIds.has(id) || !ctx.state.chat) return;
+      logger.debug("addChat called: role={role}, length={length}", {
+        role,
+        length: ctx.state.chat?.message?.length ?? 0,
+        mode: ctx.mode,
+      });
+      if (!ctx.safeIds.has(id) || !ctx.state.chat) {
+        logger.debug("addChat: permission denied or no chat available");
+        return;
+      }
 
       const roleData: "user" | "char" = role === "user" ? "user" : "char";
       ctx.state.chat.message.push({

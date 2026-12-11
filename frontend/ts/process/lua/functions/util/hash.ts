@@ -1,5 +1,8 @@
+import { getLogger } from "@logtape/logtape";
 import { hasher } from "../../../../parser/parser.svelte";
 import type { ScriptingApiDefinition } from "../../types";
+
+const logger = getLogger(["haejeok", "lua", "util"]);
 
 /**
  * Scripting API definition for `hash`.
@@ -15,8 +18,13 @@ export const hashApi: ScriptingApiDefinition = {
    * Creates the `hash` handler bound to the given scripting context.
    * 주어진 스크립팅 컨텍스트에 바인딩된 `hash` 핸들러를 생성합니다.
    */
-  create: () => {
+  create: (ctx) => {
     return async (id: string, value: string) => {
+      logger.debug("hash called: length={length}, mode={mode}", {
+        length: value?.length ?? 0,
+        mode: ctx.mode,
+      });
+
       return await hasher(new TextEncoder().encode(value));
     };
   },

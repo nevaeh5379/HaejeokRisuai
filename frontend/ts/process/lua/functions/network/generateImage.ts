@@ -1,7 +1,10 @@
+import { getLogger } from "@logtape/logtape";
 import { writeInlayImage } from "../../../files/inlays";
 import { generateAIImage } from "../../../stableDiff";
 import type { ImageGenerationOptions } from "../../../stableDiff";
 import type { ScriptingApiDefinition } from "../../types";
+
+const logger = getLogger(["haejeok", "lua", "network"]);
 
 /**
  * Scripting API definition for `generateImage`.
@@ -30,7 +33,21 @@ export const generateImageApi: ScriptingApiDefinition = {
       negValue: string = "",
       options?: ImageGenerationOptions,
     ) => {
-      if (!ctx.lowLevelIds.has(id)) return;
+      logger.debug(
+        "generateImage called: promptLength={promptLength}, mode={mode}",
+        {
+          promptLength: value?.length ?? 0,
+          mode: ctx.mode,
+        },
+      );
+
+      if (!ctx.lowLevelIds.has(id)) {
+        logger.debug("generateImage denied: id not allowed: {id}", {
+          id,
+          mode: ctx.mode,
+        });
+        return;
+      }
 
       const orientation = options?.orientation;
       if (

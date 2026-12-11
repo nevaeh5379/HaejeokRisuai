@@ -1,5 +1,8 @@
+import { getLogger } from "@logtape/logtape";
 import { ReloadChatPointer } from "../../../../stores.svelte";
 import type { ScriptingApiDefinition } from "../../types";
+
+const logger = getLogger(["haejeok", "lua", "util"]);
 
 /**
  * Scripting API definition for `reloadChat`.
@@ -20,7 +23,18 @@ export const reloadChatApi: ScriptingApiDefinition = {
    */
   create: (ctx) => {
     return (id: string, index: number) => {
-      if (!ctx.safeIds.has(id)) return;
+      logger.debug("reloadChat called: index={index}, mode={mode}", {
+        index,
+        mode: ctx.mode,
+      });
+
+      if (!ctx.safeIds.has(id)) {
+        logger.debug("reloadChat denied: id not allowed: {id}", {
+          id,
+          mode: ctx.mode,
+        });
+        return;
+      }
 
       ReloadChatPointer.update((v) => {
         v[index] = (v[index] ?? 0) + 1;

@@ -1,5 +1,8 @@
+import { getLogger } from "@logtape/logtape";
 import { HypaProcesser } from "../../../memory/hypamemory";
 import type { ScriptingApiDefinition } from "../../types";
+
+const logger = getLogger(["haejeok", "lua", "llm"]);
 
 /**
  * Scripting API definition for `similarity`.
@@ -20,7 +23,15 @@ export const similarityApi: ScriptingApiDefinition = {
    */
   create: (ctx) => {
     return async (id: string, source: string, value: string[]) => {
-      if (!ctx.lowLevelIds.has(id)) return;
+      logger.debug("similarity called: sourceLength={sourceLength}, valueCount={valueCount}", {
+        sourceLength: source?.length ?? 0,
+        valueCount: value?.length ?? 0,
+        mode: ctx.mode,
+      });
+      if (!ctx.lowLevelIds.has(id)) {
+        logger.debug("similarity: permission denied");
+        return;
+      }
 
       const processer = new HypaProcesser();
       await processer.addText(value);

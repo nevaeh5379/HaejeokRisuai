@@ -1,5 +1,8 @@
+import { getLogger } from "@logtape/logtape";
 import { updateActiveChat } from "src/ts/storage/sql/activeCharacter.svelte";
 import type { ScriptingApiDefinition } from "../../types";
+
+const logger = getLogger(["haejeok", "lua", "lorebook"]);
 
 type upsertLoreBookOptions = {
   alwaysActive?: boolean;
@@ -34,7 +37,15 @@ export const upsertLocalLoreBookApi: ScriptingApiDefinition = {
       content: string,
       options: upsertLoreBookOptions,
     ) => {
-      if (!ctx.safeIds.has(id)) return;
+      logger.debug("upsertLocalLoreBook called: name={name}, key={key}", {
+        name,
+        key: options.key,
+        mode: ctx.mode,
+      });
+      if (!ctx.safeIds.has(id)) {
+        logger.debug("upsertLocalLoreBook: permission denied");
+        return;
+      }
 
       const scriptingChar = ctx.getScriptingCharacter();
       const currentChat = ctx.state.chat;

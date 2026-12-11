@@ -1,4 +1,7 @@
+import { getLogger } from "@logtape/logtape";
 import type { ScriptingApiDefinition } from "../../types";
+
+const logger = getLogger(["haejeok", "lua", "chat"]);
 
 /**
  * Scripting API definition for `getChatMain`.
@@ -17,8 +20,12 @@ export const getChatMainApi: ScriptingApiDefinition = {
    */
   create: (ctx) => {
     return (id: string, index: number) => {
+      logger.debug("getChatMain called: index={index}", { index, mode: ctx.mode });
       const chat = ctx.state.chat?.message.at(index);
-      if (!chat) return JSON.stringify(null);
+      if (!chat) {
+        logger.debug("getChatMain: index not found", { index });
+        return JSON.stringify(null);
+      }
 
       const data = {
         role: chat.role,

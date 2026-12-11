@@ -1,6 +1,9 @@
+import { getLogger } from "@logtape/logtape";
 import { readImage } from "../../../../globalApi.svelte";
 import { writeInlayImageFromBytes } from "../../../files/inlays";
 import type { ScriptingApiDefinition } from "../../types";
+
+const logger = getLogger(["haejeok", "lua", "character"]);
 
 /**
  * Scripting API definition for `getCharacterImageMain`.
@@ -21,6 +24,10 @@ export const getCharacterImageMainApi: ScriptingApiDefinition = {
    */
   create: (ctx) => {
     return async (id: string) => {
+      logger.debug("getCharacterImageMain called: id={id}", {
+        id,
+        mode: ctx.mode,
+      });
       try {
         const character = ctx.getScriptingCharacter();
         if (!character || character.type === "group" || !character.image) {

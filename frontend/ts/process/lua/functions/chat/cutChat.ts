@@ -1,4 +1,7 @@
+import { getLogger } from "@logtape/logtape";
 import type { ScriptingApiDefinition } from "../../types";
+
+const logger = getLogger(["haejeok", "lua", "chat"]);
 
 /**
  * Scripting API definition for `cutChat`.
@@ -18,7 +21,16 @@ export const cutChatApi: ScriptingApiDefinition = {
    */
   create: (ctx) => {
     return (id: string, start: number, end: number) => {
-      if (!ctx.safeIds.has(id) || !ctx.state.chat) return;
+      logger.debug("cutChat called: start={start}, end={end}, length={length}", {
+        start,
+        end,
+        length: ctx.state.chat?.message?.length ?? 0,
+        mode: ctx.mode,
+      });
+      if (!ctx.safeIds.has(id) || !ctx.state.chat) {
+        logger.debug("cutChat: permission denied or no chat available");
+        return;
+      }
 
       ctx.state.chat.message = ctx.state.chat.message.slice(start, end);
       ctx.state.messagesMutated = true;

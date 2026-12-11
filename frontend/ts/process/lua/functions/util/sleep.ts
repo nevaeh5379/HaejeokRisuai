@@ -1,4 +1,7 @@
+import { getLogger } from "@logtape/logtape";
 import type { ScriptingApiDefinition } from "../../types";
+
+const logger = getLogger(["haejeok", "lua", "util"]);
 
 /**
  * Scripting API definition for `sleep`.
@@ -19,7 +22,18 @@ export const sleepApi: ScriptingApiDefinition = {
    */
   create: (ctx) => {
     return (id: string, time: number) => {
-      if (!ctx.safeIds.has(id)) return;
+      logger.debug("sleep called: time={time}, mode={mode}", {
+        time,
+        mode: ctx.mode,
+      });
+
+      if (!ctx.safeIds.has(id)) {
+        logger.debug("sleep denied: id not allowed: {id}", {
+          id,
+          mode: ctx.mode,
+        });
+        return;
+      }
 
       return new Promise((resolve) => {
         setTimeout(() => {

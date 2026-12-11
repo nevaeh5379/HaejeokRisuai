@@ -1,6 +1,9 @@
+import { getLogger } from "@logtape/logtape";
 import { get } from "svelte/store";
 import { ReloadGUIPointer } from "../../../../stores.svelte";
 import type { ScriptingApiDefinition } from "../../types";
+
+const logger = getLogger(["haejeok", "lua", "util"]);
 
 /**
  * Scripting API definition for `reloadDisplay`.
@@ -21,7 +24,15 @@ export const reloadDisplayApi: ScriptingApiDefinition = {
    */
   create: (ctx) => {
     return (id: string) => {
-      if (!ctx.safeIds.has(id)) return;
+      logger.debug("reloadDisplay called: mode={mode}", { mode: ctx.mode });
+
+      if (!ctx.safeIds.has(id)) {
+        logger.debug("reloadDisplay denied: id not allowed: {id}", {
+          id,
+          mode: ctx.mode,
+        });
+        return;
+      }
 
       ReloadGUIPointer.set(get(ReloadGUIPointer) + 1);
     };

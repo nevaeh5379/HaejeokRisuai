@@ -1,4 +1,7 @@
+import { getLogger } from "@logtape/logtape";
 import type { ScriptingApiDefinition } from "../../types";
+
+const logger = getLogger(["haejeok", "lua", "character"]);
 
 /**
  * Scripting API definition for `getDescription`.
@@ -17,7 +20,11 @@ export const getDescriptionApi: ScriptingApiDefinition = {
    */
   create: (ctx) => {
     return (id: string) => {
-      if (!ctx.safeIds.has(id)) return;
+      logger.debug("getDescription called: id={id}", { id, mode: ctx.mode });
+      if (!ctx.safeIds.has(id)) {
+        logger.debug("getDescription: permission denied");
+        return;
+      }
       const scriptingChar = ctx.getScriptingCharacter();
       if (!scriptingChar || scriptingChar.type === "group") {
         throw "Character is a group";

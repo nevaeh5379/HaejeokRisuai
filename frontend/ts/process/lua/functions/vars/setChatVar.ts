@@ -1,4 +1,7 @@
+import { getLogger } from "@logtape/logtape";
 import type { ScriptingApiDefinition } from "../../types";
+
+const logger = getLogger(["haejeok", "lua", "vars"]);
 
 /**
  * Sets a chat variable value, but only when the character id is allowed
@@ -9,7 +12,18 @@ import type { ScriptingApiDefinition } from "../../types";
 export const setChatVarApi: ScriptingApiDefinition = {
   name: "setChatVar",
   create: (ctx) => (id: string, key: string, value: string) => {
+    logger.debug("setChatVar called: {key}", {
+      key,
+      valueLength: value.length,
+      mode: ctx.mode,
+    });
+
     if (!ctx.safeIds.has(id) && !ctx.editDisplayIds.has(id)) {
+      logger.debug("setChatVar denied: id not allowed: {id}", {
+        id,
+        key,
+        mode: ctx.mode,
+      });
       return;
     }
 

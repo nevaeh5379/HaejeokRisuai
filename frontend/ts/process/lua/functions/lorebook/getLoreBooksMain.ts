@@ -1,6 +1,9 @@
+import { getLogger } from "@logtape/logtape";
 import { getModuleLorebooksWithSource } from "../../../modules";
 import { risuChatParser } from "../../../../parser/parser.svelte";
 import type { ScriptingApiDefinition } from "../../types";
+
+const logger = getLogger(["haejeok", "lua", "lorebook"]);
 
 /**
  * Scripting API definition for `getLoreBooksMain`.
@@ -24,6 +27,10 @@ export const getLoreBooksMainApi: ScriptingApiDefinition = {
    */
   create: (ctx) => {
     return (id: string, search: string) => {
+      logger.debug("getLoreBooksMain called: search={search}", {
+        search,
+        mode: ctx.mode,
+      });
       const selectedChar = ctx.getScriptingCharacter();
       if (!selectedChar || selectedChar.type === "group") {
         return JSON.stringify([]);

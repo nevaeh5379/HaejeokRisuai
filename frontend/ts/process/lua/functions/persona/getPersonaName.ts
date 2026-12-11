@@ -1,5 +1,8 @@
+import { getLogger } from "@logtape/logtape";
 import { getUserName } from "../../../../util";
 import type { ScriptingApiDefinition } from "../../types";
+
+const logger = getLogger(["haejeok", "lua", "persona"]);
 
 /**
  * Scripting API definition for `getPersonaName`.
@@ -16,6 +19,7 @@ export const getPersonaNameApi: ScriptingApiDefinition = {
    */
   create: (ctx) => {
     return (id: string) => {
+      logger.debug("getPersonaName called: id={id}", { id, mode: ctx.mode });
       return getUserName(ctx.state.chatTarget);
     };
   },

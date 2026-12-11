@@ -1,5 +1,8 @@
+import { getLogger } from "@logtape/logtape";
 import { alertSelect } from "../../../../alert";
 import type { ScriptingApiDefinition } from "../../types";
+
+const logger = getLogger(["haejeok", "lua", "alert"]);
 
 /**
  * Scripting API definition for `alertSelect`.
@@ -18,7 +21,19 @@ export const alertSelectApi: ScriptingApiDefinition = {
    */
   create: (ctx) => {
     return (id: string, value: string[]) => {
-      if (!ctx.safeIds.has(id)) return;
+      logger.debug("alertSelect called: {id}", {
+        id,
+        count: value.length,
+        mode: ctx.mode,
+      });
+
+      if (!ctx.safeIds.has(id)) {
+        logger.debug("alertSelect denied: id not allowed: {id}", {
+          id,
+          mode: ctx.mode,
+        });
+        return;
+      }
 
       return alertSelect(value);
     };

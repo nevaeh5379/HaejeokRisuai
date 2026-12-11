@@ -1,7 +1,10 @@
+import { getLogger } from "@logtape/logtape";
 import { readImage } from "../../../../globalApi.svelte";
 import { writeInlayImageFromBytes } from "../../../files/inlays";
 import { getUserIcon } from "../../../../util";
 import type { ScriptingApiDefinition } from "../../types";
+
+const logger = getLogger(["haejeok", "lua", "persona"]);
 
 /**
  * Scripting API definition for `getPersonaImageMain`.
@@ -22,6 +25,10 @@ export const getPersonaImageMainApi: ScriptingApiDefinition = {
    */
   create: (ctx) => {
     return async (id: string) => {
+      logger.debug("getPersonaImageMain called: id={id}", {
+        id,
+        mode: ctx.mode,
+      });
       try {
         const icon = getUserIcon(ctx.state.chatTarget);
 

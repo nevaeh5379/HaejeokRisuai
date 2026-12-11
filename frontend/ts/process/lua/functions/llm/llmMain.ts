@@ -1,8 +1,11 @@
+import { getLogger } from "@logtape/logtape";
 import { getInlayAsset } from "../../../files/inlays";
 import { requestChatData } from "../../../request/chatRequestOrchestrator";
 import { collectLuaStreamText, parseLuaOptions } from "./shared";
 import type { MultiModal, OpenAIChat } from "@risuai/chat-core/types.ts";
 import type { ScriptingApiDefinition } from "../../types";
+
+const logger = getLogger(["haejeok", "lua", "llm"]);
 
 /**
  * Scripting API definition for `LLMMain`.
@@ -30,11 +33,19 @@ export const llmMainApi: ScriptingApiDefinition = {
       useMultimodal: boolean = false,
       optionsStr: string = "",
     ) => {
+      logger.debug("LLMMain called: useMultimodal={useMultimodal}, promptLength={promptLength}", {
+        useMultimodal,
+        promptLength: promptStr?.length ?? 0,
+        mode: ctx.mode,
+      });
       const prompt: {
         role: string;
         content: string;
       }[] = JSON.parse(promptStr);
-      if (!ctx.lowLevelIds.has(id)) return;
+      if (!ctx.lowLevelIds.has(id)) {
+        logger.debug("LLMMain: permission denied");
+        return;
+      }
 
       const promptbody: OpenAIChat[] = prompt.map((dict) => {
         let role: "system" | "user" | "assistant" = "assistant";

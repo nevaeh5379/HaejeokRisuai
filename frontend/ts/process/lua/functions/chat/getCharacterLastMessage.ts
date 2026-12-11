@@ -1,4 +1,7 @@
+import { getLogger } from "@logtape/logtape";
 import type { ScriptingApiDefinition } from "../../types";
+
+const logger = getLogger(["haejeok", "lua", "chat"]);
 
 /**
  * Scripting API definition for `getCharacterLastMessage`.
@@ -18,8 +21,12 @@ export const getCharacterLastMessageApi: ScriptingApiDefinition = {
    */
   create: (ctx) => {
     return (id: string) => {
+      logger.debug("getCharacterLastMessage called", { mode: ctx.mode });
       const chat = ctx.state.chat;
-      if (!chat) return "";
+      if (!chat) {
+        logger.debug("getCharacterLastMessage: no chat available");
+        return "";
+      }
 
       const selchar = ctx.getScriptingCharacter();
 

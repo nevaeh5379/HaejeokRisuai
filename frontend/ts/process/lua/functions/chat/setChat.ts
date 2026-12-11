@@ -1,4 +1,7 @@
+import { getLogger } from "@logtape/logtape";
 import type { ScriptingApiDefinition } from "../../types";
+
+const logger = getLogger(["haejeok", "lua", "chat"]);
 
 /**
  * Scripting API definition for `setChat`.
@@ -17,7 +20,15 @@ export const setChatApi: ScriptingApiDefinition = {
    */
   create: (ctx) => {
     return (id: string, index: number, value: string) => {
-      if (!ctx.safeIds.has(id)) return;
+      logger.debug("setChat called: index={index}, length={length}", {
+        index,
+        length: value?.length ?? 0,
+        mode: ctx.mode,
+      });
+      if (!ctx.safeIds.has(id)) {
+        logger.debug("setChat: permission denied");
+        return;
+      }
 
       const message = ctx.state.chat?.message?.at(index);
       if (message) {

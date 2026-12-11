@@ -1,4 +1,7 @@
+import { getLogger } from "@logtape/logtape";
 import type { ScriptingApiDefinition } from "../../types";
+
+const logger = getLogger(["haejeok", "lua", "character"]);
 
 /**
  * Scripting API definition for `getCharacterFirstMessage`.
@@ -17,6 +20,10 @@ export const getCharacterFirstMessageApi: ScriptingApiDefinition = {
    */
   create: (ctx) => {
     return (id: string) => {
+      logger.debug("getCharacterFirstMessage called: id={id}", {
+        id,
+        mode: ctx.mode,
+      });
       return ctx.getScriptingCharacter()?.firstMessage ?? "";
     };
   },

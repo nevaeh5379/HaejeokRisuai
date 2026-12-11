@@ -1,6 +1,9 @@
+import { getLogger } from "@logtape/logtape";
 import { getPersonaPrompt } from "../../../../util";
 import { risuChatParser } from "../../../../parser/parser.svelte";
 import type { ScriptingApiDefinition } from "../../types";
+
+const logger = getLogger(["haejeok", "lua", "persona"]);
 
 /**
  * Scripting API definition for `getPersonaDescription`.
@@ -19,6 +22,10 @@ export const getPersonaDescriptionApi: ScriptingApiDefinition = {
    */
   create: (ctx) => {
     return (id: string) => {
+      logger.debug("getPersonaDescription called: id={id}", {
+        id,
+        mode: ctx.mode,
+      });
       const scriptingChar = ctx.getScriptingCharacter();
       return risuChatParser(
         getPersonaPrompt(ctx.state.chatTarget),

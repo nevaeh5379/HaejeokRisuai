@@ -1,5 +1,8 @@
+import { getLogger } from "@logtape/logtape";
 import { risuChatParser } from "../../../../parser/parser.svelte";
 import type { ScriptingApiDefinition } from "../../types";
+
+const logger = getLogger(["haejeok", "lua", "util"]);
 
 /**
  * Scripting API definition for `cbs`.
@@ -20,6 +23,11 @@ export const cbsApi: ScriptingApiDefinition = {
    */
   create: (ctx) => {
     return (value: string) => {
+      logger.debug("cbs called: length={length}, mode={mode}", {
+        length: value?.length ?? 0,
+        mode: ctx.mode,
+      });
+
       return risuChatParser(value, {
         chara: ctx.getScriptingCharacter(),
         chatTarget: ctx.state.chatTarget,

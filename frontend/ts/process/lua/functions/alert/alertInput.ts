@@ -1,5 +1,8 @@
+import { getLogger } from "@logtape/logtape";
 import { alertInput } from "../../../../alert";
 import type { ScriptingApiDefinition } from "../../types";
+
+const logger = getLogger(["haejeok", "lua", "alert"]);
 
 /**
  * Scripting API definition for `alertInput`.
@@ -18,7 +21,19 @@ export const alertInputApi: ScriptingApiDefinition = {
    */
   create: (ctx) => {
     return (id: string, value: string) => {
-      if (!ctx.safeIds.has(id)) return;
+      logger.debug("alertInput called: {id}", {
+        id,
+        length: value.length,
+        mode: ctx.mode,
+      });
+
+      if (!ctx.safeIds.has(id)) {
+        logger.debug("alertInput denied: id not allowed: {id}", {
+          id,
+          mode: ctx.mode,
+        });
+        return;
+      }
 
       return alertInput(value);
     };
