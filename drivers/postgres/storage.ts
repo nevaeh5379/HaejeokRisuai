@@ -223,6 +223,63 @@ const moduleLog = namespaceLogger("module");
 const promptLog = namespaceLogger("prompt");
 const scriptLog = namespaceLogger("script");
 const pluginStorageLog = namespaceLogger("pluginCustomStorage");
+
+function canonicalizeRelationValue(value: unknown): unknown {
+  if (value === undefined || value === null) return null;
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (
+      (trimmed.startsWith("{") && trimmed.endsWith("}")) ||
+      (trimmed.startsWith("[") && trimmed.endsWith("]"))
+    ) {
+      try {
+        return canonicalizeRelationValue(JSON.parse(trimmed));
+      } catch {
+        return value;
+      }
+    }
+    return value;
+  }
+  if (Array.isArray(value)) return value.map(canonicalizeRelationValue);
+  if (typeof value === "object") {
+    const sorted: Record<string, unknown> = {};
+    for (const key of Object.keys(value as Record<string, unknown>).sort()) {
+      sorted[key] = canonicalizeRelationValue(
+        (value as Record<string, unknown>)[key],
+      );
+    }
+    return sorted;
+  }
+  return value;
+}
+
+/**
+ * Compares existing relation table rows with incoming insertable rows to skip
+ * no-op delete+insert cycles that would otherwise pollute `system.audit_log`.
+ * 기존 관계 테이블 행과 새로 들어온 삽입 대상 행을 비교하여, `system.audit_log`를
+ * 오염시키는 무변경 삭제+삽입 사이클을 건너뜁니다.
+ *
+ * @param existingRows - Rows currently stored in PostgreSQL. 현재 PostgreSQL에 저장된 행들입니다.
+ * @param nextRows - Candidate replacement rows. 교체 후보 행들입니다.
+ * @returns `true` when both row sets are equivalent. 두 행 집합이 동등하면 `true`입니다.
+ */
+function sameRelationRows(
+  existingRows: readonly Record<string, unknown>[],
+  nextRows: readonly Record<string, unknown>[],
+): boolean {
+  if (existingRows.length !== nextRows.length) return false;
+  if (existingRows.length === 0) return true;
+  const existingKeys = existingRows
+    .map((row) => JSON.stringify(canonicalizeRelationValue(row)))
+    .sort();
+  const nextKeys = nextRows
+    .map((row) => JSON.stringify(canonicalizeRelationValue(row)))
+    .sort();
+  for (let i = 0; i < existingKeys.length; i++) {
+    if (existingKeys[i] !== nextKeys[i]) return false;
+  }
+  return true;
+}
 const settingLog = namespaceLogger("setting");
 const coldStorageLog = namespaceLogger("coldStorage");
 const restoreLog = namespaceLogger("restore");
@@ -862,12 +919,13 @@ export class PostgresStorage implements ISqlStorage {
 
         const encoded = chatPatch(id, patch);
         await beginRevision(trx, "chat:update");
-        await chat.updateColumns(id, encoded.columns, trx);
+        if (Object.keys(encoded.columns).length > 0) {
+          await chat.updateColumns(id, encoded.columns, trx);
+        }
         const relationsKeys = Object.keys(
           encoded.relations,
         ) as (keyof typeof encoded.relations)[];
 
-        
         for (const key of relationsKeys) {
           if (key === "hypaV2Data" || key === "hypaV3Data") {
             const memoryRows = encoded.relations[key];
@@ -876,9 +934,18 @@ export class PostgresStorage implements ISqlStorage {
               .insertInto("chat.memory")
               .values(memoryRows)
               .onConflict((oc) =>
-                oc.columns(["chat_id", "memory_type"]).doUpdateSet((eb) => ({
-                  payload: eb.ref("excluded.payload"),
-                })),
+                oc
+                  .columns(["chat_id", "memory_type"])
+                  .doUpdateSet((eb) => ({
+                    payload: eb.ref("excluded.payload"),
+                  }))
+                  .where((eb) =>
+                    eb(
+                      eb.ref("chat.memory.payload"),
+                      "is distinct from",
+                      eb.ref("excluded.payload"),
+                    ),
+                  ),
               )
               .execute();
             continue;
@@ -888,8 +955,20 @@ export class PostgresStorage implements ISqlStorage {
           if (!rows) continue;
 
           const { table } = CHAT_RELATIONS[key];
-          await trx.deleteFrom(table).where("chat_id", "=", id).execute();
-          await insertBatched(trx, table, rows);
+          const existingRows = await trx
+            .selectFrom(table)
+            .selectAll()
+            .where("chat_id", "=", id)
+            .execute();
+          if (sameRelationRows(existingRows, rows)) {
+            continue;
+          }
+          if (existingRows.length > 0) {
+            await trx.deleteFrom(table).where("chat_id", "=", id).execute();
+          }
+          if (rows.length > 0) {
+            await insertBatched(trx, table, rows);
+          }
         }
         if (encoded.clearedAttributeKeys.length) {
           await trx
@@ -905,7 +984,14 @@ export class PostgresStorage implements ISqlStorage {
             .onConflict((oc) =>
               oc
                 .columns(["chat_id", "key"])
-                .doUpdateSet((eb) => ({ value: eb.ref("excluded.value") })),
+                .doUpdateSet((eb) => ({ value: eb.ref("excluded.value") }))
+                .where((eb) =>
+                  eb(
+                    eb.ref("chat.attributes.value"),
+                    "is distinct from",
+                    eb.ref("excluded.value"),
+                  ),
+                ),
             )
             .execute();
         }

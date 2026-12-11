@@ -13,10 +13,10 @@
 
 import type { groupChat } from "@risuai/protocol/domain/database.ts";
   import {
-    ReloadGUIPointer,
     selectedCharID,
     bookmarkListOpen,
   } from "src/ts/stores.svelte";
+  import { displayController } from "src/ts/chatRender";
   import {
     activeCharacterState,
     refreshActiveCharacter,
@@ -312,7 +312,7 @@ import type { groupChat } from "@risuai/protocol/domain/database.ts";
       pruneChatTargets(chat.id);
       await refreshActiveCharacter();
       changeChatTo(0);
-      $ReloadGUIPointer += 1;
+      displayController.reload();
     }
   };
 </script>
@@ -337,7 +337,7 @@ import type { groupChat } from "@risuai/protocol/domain/database.ts";
     onclick={() => {
       if (!editMode) {
         changeChatTo(chatIdx);
-        $ReloadGUIPointer += 1;
+        displayController.reload();
       }
     }}
     class="rs-sidechat-item flex items-center text-textcolor border-solid border-0 border-darkborderc p-2 cursor-pointer rounded-md [content-visibility:auto] [contain-intrinsic-size:40px]"
@@ -398,7 +398,7 @@ import type { groupChat } from "@risuai/protocol/domain/database.ts";
       }
       await refreshActiveCharacter();
       changeChatTo(0);
-      $ReloadGUIPointer += 1;
+      displayController.reload();
     }}
   >
     <PlusIcon size={16} />

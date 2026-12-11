@@ -4,7 +4,8 @@
     import Button from "src/lib/UI/GUI/Button.svelte";
     import TextInput from "src/lib/UI/GUI/TextInput.svelte";
     
-    import { ReloadGUIPointer, selectedCharID, SettingsMenuIndex, settingsOpen, MobileGUI, MobileSideBar, openMobileSettingsPage } from "src/ts/stores.svelte";
+    import { selectedCharID, SettingsMenuIndex, settingsOpen, MobileGUI, MobileSideBar, openMobileSettingsPage } from "src/ts/stores.svelte";
+    import { displayController } from "src/ts/chatRender";
     import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
     import { activeCharacterState, updateActiveCharacter, updateActiveChat } from "src/ts/storage/sql/activeCharacter.svelte";
     import { ensureModulesLoaded, getModuleRootItems, moduleState, type ModuleCatalogEntry, type ModuleRootItem } from "src/ts/storage/sql/moduleStorage.svelte";
@@ -194,7 +195,7 @@
                             ? [...modules, rmodule.id]
                             : modules.filter((id) => id !== rmodule.id),
                     })
-                    $ReloadGUIPointer += 1
+                    displayController.reload()
                 }}
                 oncontextmenu={async (e) => {
                     e.preventDefault()
@@ -210,7 +211,7 @@
                             ? [...modules, rmodule.id]
                             : modules.filter((id) => id !== rmodule.id),
                     })
-                    $ReloadGUIPointer += 1
+                    displayController.reload()
                 }}>
                     <CircleCheckIcon size={18}/>
                 </button>

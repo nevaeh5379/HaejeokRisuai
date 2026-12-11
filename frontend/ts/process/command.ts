@@ -7,6 +7,10 @@ import {
   updateActiveChat,
 } from "src/ts/storage/sql/activeCharacter.svelte";
 import {
+  diffChatUpdate,
+  snapshotChatFields,
+} from "src/ts/storage/sql/character/chatPatchDiff";
+import {
   commitTriggeredMessages,
   deleteChatMessages,
   saveChatMessage,
@@ -288,6 +292,7 @@ async function processCommand(
       if (!triggerChar || (triggerChar as { type?: string }).type === "group") return pipe;
 
       const triggeredChatId = activeCharacterState.activeChatId;
+      const beforeChat = snapshotChatFields(activeCharacterState.activeChat);
       const messageSnapshot = snapshotTriggeredMessages(
         activeCharacterState.messages,
       );
@@ -308,9 +313,10 @@ async function processCommand(
         ) {
           activeCharacterState.messages = replaced.message;
         }
-        const { message: _message, ...chatPatch } = replaced as Chat &
-          Record<string, unknown>;
-        void updateActiveChat(chatPatch);
+        const chatPatch = diffChatUpdate(beforeChat, replaced);
+        if (chatPatch) {
+          void updateActiveChat(chatPatch);
+        }
       }
       if (triggeredChatId) {
         await commitTriggeredMessages(

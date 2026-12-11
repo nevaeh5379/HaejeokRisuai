@@ -1,7 +1,7 @@
 <script lang="ts">
     import { XIcon } from "@lucide/svelte";
     import { language } from "src/lang";
-    import { ReloadGUIPointer } from "src/ts/stores.svelte";
+    import { displayController } from "src/ts/chatRender";
     import { alertConfirm } from "src/ts/alert";
 import type { customscript } from "@risuai/protocol/domain/database.ts";
     import Check from "../../UI/GUI/CheckInput.svelte";
@@ -110,11 +110,11 @@ interface Props {
         <div class="seperator p-2">
             <span class="text-textcolor mt-6">{language.name}</span>
             <TextInput size="sm" bind:value={value.comment} onchange={(e) => {
-                $ReloadGUIPointer += 1
+                displayController.reload()
             }} />
             <span class="text-textcolor mt-4">Modification Type</span>
             <SelectInput bind:value={value.type} onchange={(e) => {
-                $ReloadGUIPointer += 1
+                displayController.reload()
             }}>
                 <OptionInput value="editinput">{language.editInput}</OptionInput>
                 <OptionInput value="editoutput">{language.editOutput}</OptionInput>
@@ -127,7 +127,7 @@ interface Props {
             <TextInput size="sm" bind:value={value.in} />
             <span class="text-textcolor mt-6">OUT:</span>
             <TextAreaInput highlight autocomplete="off" size="sm" bind:value={value.out} onInput={(e) => {
-                $ReloadGUIPointer += 1
+                displayController.reload()
             }} />
             {#if value.ableFlag}
                 <!-- <span class="text-textcolor mt-6">FLAG:</span>

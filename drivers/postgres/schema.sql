@@ -82,6 +82,10 @@ BEGIN
         RETURN COALESCE(NEW, OLD);
     END IF;
 
+    IF TG_OP = 'UPDATE' AND to_jsonb(OLD) = to_jsonb(NEW) THEN
+        RETURN NEW;
+    END IF;
+
     qualified_table_name := TG_TABLE_SCHEMA || '.' || TG_TABLE_NAME;
 
     INSERT INTO system.audit_log (revision_id, table_name, operation, before_row, after_row)

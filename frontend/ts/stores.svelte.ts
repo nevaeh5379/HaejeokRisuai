@@ -125,8 +125,6 @@ export const MobileGUI = writable(false);
 export const MobileGUIStack = writable(1);
 export const MobileSideBar = writable(0);
 export const SettingsMenuIndex = writable(-1);
-export const ReloadGUIPointer = writable(0);
-export const ReloadChatPointer = writable({} as Record<number, number>);
 export const ScrollToMessageStore = $state({ value: -1 });
 export const OpenRealmStore = writable(false);
 export const ShowRealmFrameStore = writable("");
@@ -272,19 +270,6 @@ export function openMobileSettingsPage(
 // SQL 데이터베이스 설정 상태 (Node 서버 환경에서 사용)
 // - configured: DB vendor가 설정되어 활성화됨
 export const sqlConfiguredStore = writable<boolean | null>(null);
-
-export let scriptCacheRevision = 0;
-let reloadSubscriptionReady = false;
-ReloadGUIPointer.subscribe(() => {
-  ReloadChatPointer.set({});
-  if (reloadSubscriptionReady) {
-    scriptCacheRevision += 1;
-    void import("./process/scripts").then(({ resetScriptCache }) =>
-      resetScriptCache(),
-    );
-  }
-  reloadSubscriptionReady = true;
-});
 
 $effect.root(() => {
   selectedCharID.subscribe((v) => {

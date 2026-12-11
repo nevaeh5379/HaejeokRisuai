@@ -8,7 +8,10 @@ import {
   activeCharacterState,
   updateActiveChat,
 } from "src/ts/storage/sql/activeCharacter.svelte";
-import type { ChatUpdate } from "@risuai/protocol/domain/chat.ts";
+import {
+  diffChatUpdate,
+  snapshotChatFields,
+} from "src/ts/storage/sql/character/chatPatchDiff";
 import {
   commitTriggeredMessages,
   snapshotTriggeredMessages,
@@ -81,6 +84,7 @@ export async function applyOutputTrigger(
   const messageSnapshot = snapshotTriggeredMessages(
     activeCharacterState.messages,
   );
+  const beforeChat = snapshotChatFields(currentChat);
   runCurrentChatVariables(currentChat, currentChar, chatTarget);
   const triggerResult = await runTrigger(currentChar, "output", {
     chat: currentChat,
@@ -94,9 +98,10 @@ export async function applyOutputTrigger(
     ) {
       activeCharacterState.messages = replaced.message;
     }
-    const { message: _message, ...chatPatch } = replaced as Chat &
-      Record<string, unknown>;
-    void updateActiveChat(chatPatch as ChatUpdate);
+    const chatPatch = diffChatUpdate(beforeChat, replaced);
+    if (chatPatch) {
+      void updateActiveChat(chatPatch);
+    }
     currentChat = replaced;
   }
   // Chat variables and output triggers rewrite message bodies in memory only;

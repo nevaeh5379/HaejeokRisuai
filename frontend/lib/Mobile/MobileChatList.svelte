@@ -1,6 +1,7 @@
 <script lang="ts">
     import { v4 } from "uuid";
-    import { ReloadGUIPointer, selectedCharID, MobileSideBar, alertStore, openPersonaList, openPresetList } from 'src/ts/stores.svelte';
+    import { selectedCharID, MobileSideBar, alertStore, openPersonaList, openPresetList } from 'src/ts/stores.svelte';
+    import { displayController } from 'src/ts/chatRender';
 
     import {
         activeCharacterState,
@@ -95,7 +96,7 @@
 
         await refreshActiveCharacter();
         changeChatTo(0);
-        $ReloadGUIPointer += 1;
+        displayController.reload();
         $MobileSideBar = 0; // Return to chat immediately!
     }
 
@@ -116,7 +117,7 @@
         if (chat.id === activeCharacterState.activeChatId && activeCharacterState.activeChat) {
             activeCharacterState.activeChat.name = newName.trim();
         }
-        $ReloadGUIPointer += 1;
+        displayController.reload();
     }
 
     async function handleDuplicateChat(chatIndex: number) {
@@ -165,7 +166,7 @@
         if (isDeletingCurrent) {
             changeChatTo(Math.max(0, chatIndex - 1));
         }
-        $ReloadGUIPointer += 1;
+        displayController.reload();
     }
 </script>
 

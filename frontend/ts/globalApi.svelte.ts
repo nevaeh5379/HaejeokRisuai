@@ -26,10 +26,10 @@ import {
   selectedCharID,
   loadedStore,
   LoadingStatusState,
-  ReloadGUIPointer,
   bodyIntercepterStore,
   saving,
 } from "./stores.svelte";
+import { displayController } from "./chatRender";
 import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { moduleState } from "./storage/sql/moduleStorage.svelte";
 import { activeCharacterState, selectChatByIndex } from "src/ts/storage/sql/activeCharacter.svelte";
@@ -3326,7 +3326,7 @@ export function changeChatTo(IdOrIndex: string | number) {
 
   const nextChat = activeCharacterState.chats[index];
   void selectChatByIndex(index);
-  ReloadGUIPointer.set(Math.random());
+  displayController.reload();
   releaseInactiveChatMessages(() => getProtectedChatIds([nextChat?.id]));
 }
 

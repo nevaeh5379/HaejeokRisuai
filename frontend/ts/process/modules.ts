@@ -43,8 +43,8 @@ import { decodeRPack, encodeRPack } from "../rpack/rpack_js";
 import {
   HideIconStore,
   moduleBackgroundEmbedding,
-  ReloadGUIPointer,
 } from "../stores.svelte";
+import { displayController } from "../chatRender";
 import { get } from "svelte/store";
 import {
   convertCharacterToModule,
@@ -749,7 +749,7 @@ export function moduleUpdate(
 
   if (lastModuleIds !== ids) {
     if (options.reloadMessages !== false) {
-      ReloadGUIPointer.set(get(ReloadGUIPointer) + 1);
+      displayController.reload();
     }
 
     lastModuleIds = ids;

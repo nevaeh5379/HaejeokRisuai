@@ -36,10 +36,10 @@ import { deleteChatMessages } from "src/ts/storage/sql/messagePersistence";
         openPresetList,
         bookmarkListOpen,
         alertStore,
-        ReloadGUIPointer,
         openMobileSettingsPage,
         mobileBotTargetStore
     } from "src/ts/stores.svelte";
+    import { displayController } from "src/ts/chatRender";
     import { mobileSettingsReturnChar } from "src/ts/character/stores.svelte";
     import { isTauriMacOS, isTauriWindows } from "src/ts/platform";
     import { windowDragRegion } from "src/ts/nativeWindowChrome";
@@ -138,7 +138,7 @@ import { deleteChatMessages } from "src/ts/storage/sql/messagePersistence";
                     .map((m) => m.chatId)
                     .filter((id): id is string => Boolean(id)),
             );
-            $ReloadGUIPointer += 1;
+            displayController.reload();
         }
     }
 

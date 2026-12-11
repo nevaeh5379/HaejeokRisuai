@@ -1,6 +1,5 @@
 import { getLogger } from "@logtape/logtape";
-import { get } from "svelte/store";
-import { ReloadGUIPointer } from "../../../../stores.svelte";
+import { displayController } from "../../../../chatRender";
 import type { ScriptingApiDefinition } from "../../types";
 
 const logger = getLogger(["haejeok", "lua", "util"]);
@@ -34,7 +33,7 @@ export const reloadDisplayApi: ScriptingApiDefinition = {
         return;
       }
 
-      ReloadGUIPointer.set(get(ReloadGUIPointer) + 1);
+      displayController.reload();
     };
   },
 };

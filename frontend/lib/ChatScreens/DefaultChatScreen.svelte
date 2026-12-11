@@ -11,6 +11,7 @@
 import type { Message } from "@risuai/protocol/domain/database.ts";
     import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { activeCharacterState, loadOlderActiveMessages, updateActiveCharacter, updateActiveChat } from "src/ts/storage/sql/activeCharacter.svelte";
+import { diffChatUpdate, snapshotChatFields } from "src/ts/storage/sql/character/chatPatchDiff";
     import { activePreset, presetMeta, refreshPresetsFromStorage } from 'src/ts/storage/sql/presetStorage.svelte';
     import { saveChatMessage } from 'src/ts/storage/sql/messagePersistence';
     import { activePersonaState, getCachedPersonaById } from 'src/ts/storage/sql/activePersona.svelte';
@@ -498,15 +499,19 @@ import { activeCharacterState, loadOlderActiveMessages, updateActiveCharacter, u
                     chatId: activeCharacterState.activeChatId!,
                 }
                 const { runTrigger } = await import('src/ts/process/triggers')
+                const beforeChat = snapshotChatFields(activeChat)
                 const triggerResult = await runTrigger(char,'input', {
                     chat: { ...activeChat, message: messages },
                     target: executionTarget
                 })
                 if(triggerResult){
-                    const { message: replacedMessages, ...chatPatch } = triggerResult.chat
+                    const replacedMessages = triggerResult.chat.message
                     messages = replacedMessages
                     activeCharacterState.messages = messages
-                    void updateActiveChat(chatPatch)
+                    const chatPatch = diffChatUpdate(beforeChat, triggerResult.chat)
+                    if(chatPatch){
+                        void updateActiveChat(chatPatch)
+                    }
                 }
 
                 appendedUserMessage = {

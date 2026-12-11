@@ -33,10 +33,14 @@
   import { getModelInfo } from "src/ts/model/modellist";
   import { risuChatParser } from "src/ts/process/scripts";
   import {
-    ReloadChatPointer,
     CurrentTriggerIdStore,
     popupStore,
   } from "src/ts/stores.svelte";
+  import { displayController } from "src/ts/chatRender";
+  import {
+    diffChatUpdate,
+    snapshotChatFields,
+  } from "src/ts/storage/sql/character/chatPatchDiff";
   import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
   import {
     activeCharacterState,
@@ -71,7 +75,7 @@
     MessageGenerationInfo,
     StreamingDisplayOptimizationMode,
   } from "@risuai/protocol/domain/database.ts";
-  import { HideIconStore, ReloadGUIPointer } from "../../ts/stores.svelte";
+  import { HideIconStore } from "../../ts/stores.svelte";
   import AutoresizeArea from "../UI/GUI/TextAreaResizable.svelte";
   import ChatBody from "./ChatBody.svelte";
   import PopupButton from "../UI/PopupButton.svelte";
@@ -494,14 +498,8 @@
     JSON.stringify([name, scriptIdx, firstMessage, chatTargetKey]),
   );
 
-  function updateDisplayedMessage() {
-    if (renderRawStreaming) {
-      return;
-    }
-    displaya(displayMessage);
-  }
-
   $effect.pre(() => {
+    void displayController.revision;
     if (renderRawStreaming) return;
     // Read only stable display inputs here, while preserving the parser's
     // own reactive dependencies on script variables and settings.
@@ -514,20 +512,6 @@
       cbsConditions: { firstmsg: first, chatRole: null },
       chatTarget: JSON.parse(targetKey) ?? undefined,
     });
-  });
-
-  const unsubscribers: Unsubscriber[] = [];
-
-  onMount(() => {
-    unsubscribers.push(
-      ReloadGUIPointer.subscribe((v) => {
-        updateDisplayedMessage();
-      }),
-    );
-  });
-
-  onDestroy(() => {
-    unsubscribers.forEach((u) => u());
   });
 
   function RenderGUIHtml(html: string) {
@@ -576,6 +560,7 @@
       chatId: activeCharacterState.activeChatId!,
     };
 
+    const beforeChat = snapshotChatFields(currentChat);
     const triggerResult = triggerName
       ? await import("src/ts/process/triggers").then(({ runTrigger }) =>
           runTrigger(currentChar, "manual", {
@@ -592,18 +577,18 @@
         : null;
 
     if (triggerResult?.chat) {
-      const { message: replacedMessages, ...chatPatch } = triggerResult.chat;
+      const replacedMessages = triggerResult.chat.message;
       if (
         Array.isArray(replacedMessages) &&
         replacedMessages !== activeCharacterState.messages
       ) {
         activeCharacterState.messages = replacedMessages;
       }
-      void updateActiveChat(chatPatch);
-      ReloadChatPointer.update((v) => {
-        v[scriptIdx] = (v[scriptIdx] ?? 0) + 1;
-        return v;
-      });
+      const chatPatch = diffChatUpdate(beforeChat, triggerResult.chat);
+      if (chatPatch) {
+        void updateActiveChat(chatPatch);
+      }
+      displayController.reload();
     }
 
     if (triggerName && triggerId) {
@@ -645,6 +630,7 @@
       }
     }
 
+    const beforeChat = snapshotChatFields(activeCharacterState.activeChat);
     const { runLuaInteractionTrigger } = await import("src/ts/process/lua");
     const triggerResult = await runLuaInteractionTrigger(
       "form",
@@ -658,18 +644,18 @@
     );
 
     if (triggerResult?.chat) {
-      const { message: replacedMessages, ...chatPatch } = triggerResult.chat;
+      const replacedMessages = triggerResult.chat.message;
       if (
         Array.isArray(replacedMessages) &&
         replacedMessages !== activeCharacterState.messages
       ) {
         activeCharacterState.messages = replacedMessages;
       }
-      void updateActiveChat(chatPatch);
-      ReloadChatPointer.update((v) => {
-        v[idx] = (v[idx] ?? 0) + 1;
-        return v;
-      });
+      const chatPatch = diffChatUpdate(beforeChat, triggerResult.chat);
+      if (chatPatch) {
+        void updateActiveChat(chatPatch);
+      }
+      displayController.reload();
     }
   }
 
@@ -907,10 +893,7 @@
       {language.noMessage}
     </div>
   {:else}
-    {@const chatReloadPointer =
-      $ReloadGUIPointer +
-      ($ReloadChatPointer[idx] ?? 0) +
-      (scriptIdx !== idx ? ($ReloadChatPointer[scriptIdx] ?? 0) : 0)}
+    {@const chatReloadPointer = displayController.revision}
     {@const totalLengthPointer = idx > totalLength - 6 ? totalLength : 0}
     <!-- svelte-ignore a11y_click_events_have_key_events -->
     <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -2017,10 +2000,7 @@
                         void saveChatMessage(currentChat.id, currentMessage);
                       }
                     }
-                    ReloadChatPointer.update((v) => {
-                      v[scriptIdx] = (v[scriptIdx] ?? 0) + 1;
-                      return v;
-                    });
+                    displayController.reload();
                   }}
                 >
                   <ArrowLeftRightIcon size="18" />

@@ -10,6 +10,10 @@ import {
   activeCharacterState,
   updateActiveChat,
 } from "src/ts/storage/sql/activeCharacter.svelte";
+import {
+  diffChatUpdate,
+  snapshotChatFields,
+} from "src/ts/storage/sql/character/chatPatchDiff";
 import type { ChatUpdate } from "@risuai/protocol/domain/chat.ts";
 
 import { ChatTokenizer } from "../../tokenizer";
@@ -406,6 +410,7 @@ async function runStartTrigger(
     };
   }
 
+  const beforeChat = snapshotChatFields(currentChat);
   const triggerResult = await runTrigger(options.currentChar, "start", {
     chat: currentChat,
     target: options.chatTarget,
@@ -431,9 +436,10 @@ async function runStartTrigger(
     ) {
       activeCharacterState.messages = currentChat.message;
     }
-    const { message: _message, ...chatPatch } = currentChat as Chat &
-      Record<string, unknown>;
-    void updateActiveChat(chatPatch as ChatUpdate);
+    const chatPatch = diffChatUpdate(beforeChat, currentChat);
+    if (chatPatch) {
+      void updateActiveChat(chatPatch);
+    }
   }
   active = getActiveMessages(currentChat);
   currentTokens += triggerResult.tokens;

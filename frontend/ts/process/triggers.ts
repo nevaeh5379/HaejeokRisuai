@@ -18,11 +18,8 @@ type Chat = ChatFields & { message: Message[] };
 import { tokenize } from "../tokenizer";
 import { getModuleTriggers } from "./modules";
 import { get } from "svelte/store";
-import {
-  ReloadChatPointer,
-  ReloadGUIPointer,
-  selectedCharID,
-} from "../stores.svelte";
+import { selectedCharID } from "../stores.svelte";
+import { displayController } from "../chatRender";
 import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { activePersonaState } from "../storage/sql/activePersona.svelte";
 import {
@@ -1808,16 +1805,13 @@ export async function runTrigger(
           break;
         }
         case "v2UpdateGUI": {
-          ReloadGUIPointer.set(get(ReloadGUIPointer) + 1);
+          displayController.reload();
           break;
         }
         case "v2UpdateChatAt": {
           const idx = Number(effect.index);
           if (!Number.isNaN(idx)) {
-            ReloadChatPointer.update((v) => {
-              v[idx] = (v[idx] ?? 0) + 1;
-              return v;
-            });
+            displayController.reload();
           }
           break;
         }
@@ -2478,7 +2472,7 @@ export async function runTrigger(
 
   if (varChanged) {
     void updateActiveChat({ scriptstate: chat.scriptstate });
-    ReloadGUIPointer.set(get(ReloadGUIPointer) + 1);
+    displayController.reload();
   }
 
   return {

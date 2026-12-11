@@ -9,7 +9,8 @@ import { activeCharacterState, characterListState, getSelectedCharacterId } from
     import { shouldEagerLoadRecentSessionThumbnails } from 'src/ts/gui/recentSessionThumbnails';
     import { resolveRecentChatActiveTarget } from 'src/ts/recentChatActivity';
     import { getSafeNavigatorLanguages } from 'src/ts/locale';
-    import { sideBarStore, selectedCharID, ReloadGUIPointer } from 'src/ts/stores.svelte';
+    import { sideBarStore, selectedCharID } from 'src/ts/stores.svelte';
+    import { displayController } from 'src/ts/chatRender';
     import { getSqlRuntime } from 'src/ts/storage/sql/sqlRuntime';
     import SidebarAvatar from './SidebarAvatar.svelte';
     import {
@@ -197,7 +198,7 @@ import { activeCharacterState, characterListState, getSelectedCharacterId } from
         // changeChar and changeChatTo), so a session that was just opened
         // moves to the top even while the sidebar stays open.
         void $selectedCharID;
-        void $ReloadGUIPointer;
+        void displayController.revision;
         if (!$sideBarStore) return;
         const delayMs = Math.max(0, Number(appSettings.animationSpeed ?? 0.2) * 1000 + 32);
         const timer = window.setTimeout(() => void refreshSessions(), delayMs);

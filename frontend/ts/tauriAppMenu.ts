@@ -1,9 +1,9 @@
 import { get } from "svelte/store";
 import { isTauri } from "./platform";
+import { displayController } from "./chatRender";
 import {
   MobileGUI,
   MobileSideBar,
-  ReloadGUIPointer,
   SettingsMenuIndex,
   openMobileSettingsPage,
   selectedCharID,
@@ -447,7 +447,7 @@ export async function initializeTauriAppMenu(): Promise<void> {
 
   if (!mainRefreshSubscriptionsReady) {
     mainRefreshSubscriptionsReady = true;
-    ReloadGUIPointer.subscribe(() => scheduleTauriNavigationMenuRefresh());
+    displayController.onReload(() => scheduleTauriNavigationMenuRefresh());
     window.addEventListener(TAURI_APP_MENU_WORKSPACE_REFRESH_EVENT, () => {
       scheduleTauriNavigationMenuRefresh();
     });

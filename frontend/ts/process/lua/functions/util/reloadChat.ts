@@ -1,5 +1,5 @@
 import { getLogger } from "@logtape/logtape";
-import { ReloadChatPointer } from "../../../../stores.svelte";
+import { displayController } from "../../../../chatRender";
 import type { ScriptingApiDefinition } from "../../types";
 
 const logger = getLogger(["haejeok", "lua", "util"]);
@@ -36,10 +36,7 @@ export const reloadChatApi: ScriptingApiDefinition = {
         return;
       }
 
-      ReloadChatPointer.update((v) => {
-        v[index] = (v[index] ?? 0) + 1;
-        return v;
-      });
+      displayController.reload();
     };
   },
 };
