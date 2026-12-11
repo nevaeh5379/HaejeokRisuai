@@ -193,11 +193,21 @@ export async function runScripted(code: string, arg: RunScriptedArg) {
     chat = engineState.chat;
     if (chat?.id && activeCharacterState.activeChat?.id === chat.id) {
       // Preserve live activeChat fields updated during execution (e.g. scriptstate /
-      // GLGlobalVariables via setChatVar/setGLChatVar) while keeping mutated messages.
+      // GLGlobalVariables via setChatVar/setGLChatVar) while keeping mutated messages
+      // and any scriptstate updates written by a custom arg.setVar (e.g. runTrigger).
       // 실행 중 setChatVar/setGLChatVar 등으로 갱신된 최신 activeChat 필드
-      // (scriptstate, GLGlobalVariables 등)를 보존하면서 수정된 message를 유지합니다.
+      // (scriptstate, GLGlobalVariables 등)를 보존하면서 수정된 message와
+      // 커스텀 arg.setVar(예: runTrigger)가 기록한 scriptstate 변경분을 함께 유지합니다.
       chat = {
         ...activeCharacterState.activeChat,
+        ...(arg.setVar && chat.scriptstate
+          ? {
+              scriptstate: {
+                ...activeCharacterState.activeChat.scriptstate,
+                ...chat.scriptstate,
+              },
+            }
+          : {}),
         message: chat.message,
       };
     }
