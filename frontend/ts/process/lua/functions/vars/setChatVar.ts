@@ -27,6 +27,10 @@ export const setChatVarApi: ScriptingApiDefinition = {
       return;
     }
 
-    ctx.state.setVar?.(key, value);
+    if (ctx.state.setVar === undefined) {
+      logger.error("setVar not Found.")
+      return;
+    }
+    ctx.state.setVar(key, value);
   },
 };
