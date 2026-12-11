@@ -175,14 +175,26 @@ describe("Google provider core", () => {
           "top_p",
           "thinking_tokens",
           "reasoning_effort",
+          "reasoning_effort_xhigh",
           "min_p",
         ],
         { thinking: true },
       ),
-    ).toEqual(["temperature", "top_p", "thinking_tokens", "reasoning_effort"]);
+    ).toEqual([
+      "temperature",
+      "top_p",
+      "thinking_tokens",
+      "reasoning_effort",
+      "reasoning_effort_xhigh",
+    ]);
     expect(
       selectGoogleGenerationParameters(
-        ["temperature", "thinking_tokens", "reasoning_effort"],
+        [
+          "temperature",
+          "thinking_tokens",
+          "reasoning_effort",
+          "reasoning_effort_xhigh",
+        ],
         { thinking: false },
       ),
     ).toEqual(["temperature"]);

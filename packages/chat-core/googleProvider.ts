@@ -7,7 +7,8 @@ export type GoogleGenerationParameter =
   | "presence_penalty"
   | "frequency_penalty"
   | "thinking_tokens"
-  | "reasoning_effort";
+  | "reasoning_effort"
+  | "reasoning_effort_xhigh";
 
 export interface GoogleResponseTextPart {
   text: string;
@@ -127,7 +128,11 @@ function selectGoogleGenerationParameters(
     "frequency_penalty",
   ];
   if (options.thinking) {
-    candidates.push("thinking_tokens", "reasoning_effort");
+    candidates.push(
+      "thinking_tokens",
+      "reasoning_effort",
+      "reasoning_effort_xhigh",
+    );
   }
   return candidates.filter((parameter?: any) =>
     supportedParameters.includes(parameter),
