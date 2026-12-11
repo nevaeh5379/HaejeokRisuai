@@ -86,6 +86,10 @@ function wrapDomainProxy<T extends object>(
                   const finish = beginSave();
                   try {
                     const result = await subVal.apply(subObj, args);
+                    logger.debug("SQL mutation: {domain}.{method}", {
+                      domain,
+                      method: `${prop}.${subProp}`,
+                    });
                     notifyStorageChanged(domain);
                     return result;
                   } finally {
@@ -110,6 +114,10 @@ function wrapDomainProxy<T extends object>(
           const finish = beginSave();
           try {
             const result = await value.apply(obj, args);
+            logger.debug("SQL mutation: {domain}.{method}", {
+              domain,
+              method: prop,
+            });
             notifyStorageChanged(domain);
             return result;
           } finally {
