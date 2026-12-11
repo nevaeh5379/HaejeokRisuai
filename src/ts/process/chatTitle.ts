@@ -45,7 +45,8 @@ export async function renameChatWithAI(target: ChatTarget): Promise<void> {
         tools: [],
         noMultiGen: true,
       },
-      "submodel",
+      // Same mode as Lua axLLM, so the preset's otherAx fallbacks apply.
+      "otherAx",
     );
     if (response.type === "fail")
       throw new Error(response.result || language.aiChatTitleFailed);
