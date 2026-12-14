@@ -7,10 +7,8 @@ import { Relation } from "./relation.ts";
 
 export function getColumn(patch: ChatUpdate): Updateable<ChatsTable> {
   const columns: Updateable<ChatsTable> = {};
-  const keys = (Object.keys(patch) as (keyof ChatUpdate)[]).filter((v) =>
-    typeof patch[v] === "string"
-      ? !patch[v].includes("\0")
-      : patch[v] !== undefined,
+  const keys = (Object.keys(patch) as (keyof ChatUpdate)[]).filter(
+    (v) => patch[v] !== undefined,
   );
   for (const key of keys) {
     const storage = CHAT_FIELD_STORAGE[key];
@@ -24,6 +22,6 @@ export function getColumn(patch: ChatUpdate): Updateable<ChatsTable> {
 export function chatPatch(id: string, patch: ChatUpdate) {
   const columns = getColumn(patch);
   const relations = Relation.fromPatch(id, patch);
-  const { attributes, clearedAttributeKeys } = Attributes.fromPatch(id, patch);
-  return { columns, relations, attributes, clearedAttributeKeys };
+  const attributes = Attributes.fromPatch(id, patch);
+  return { columns, relations, attributes };
 }

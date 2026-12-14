@@ -10,6 +10,7 @@ import {
   CHARACTER_FIELD_COLUMNS,
   CHARACTER_RELATIONS,
   CHAT_FIELD_STORAGE,
+  containsNul,
   decodeCharacterReadRow,
   type CharacterReadRow,
   type ChatRelationKey,
@@ -176,6 +177,7 @@ import * as chat from "./utils/chat.ts";
 import * as coldStorageUtils from "./utils/coldStorage.ts";
 import * as commitUtils from "./utils/commit.ts";
 import * as explorerUtils from "./utils/explorer.ts";
+import { typedKeys } from "./utils/keys.ts";
 import * as messageUtils from "./utils/message.ts";
 import * as moduleUtils from "./utils/module.ts";
 import * as pluginUtils from "./utils/plugin.ts";
@@ -911,6 +913,9 @@ export class PostgresStorage implements ISqlStorage {
         return;
       }
 
+      if (containsNul(patch)) {
+        throw new Error("includes \\0.");
+      }
       await this.db.transaction().execute(async (trx) => {
         await lockStorageRevision(trx);
         if (!(await chat.exists(id, trx))) {
@@ -922,9 +927,7 @@ export class PostgresStorage implements ISqlStorage {
         if (Object.keys(encoded.columns).length > 0) {
           await chat.updateColumns(id, encoded.columns, trx);
         }
-        const relationsKeys = Object.keys(
-          encoded.relations,
-        ) as (keyof typeof encoded.relations)[];
+        const relationsKeys = typedKeys(encoded.relations);
 
         for (const key of relationsKeys) {
           if (key === "hypaV2Data" || key === "hypaV3Data") {
@@ -970,13 +973,7 @@ export class PostgresStorage implements ISqlStorage {
             await insertBatched(trx, table, rows);
           }
         }
-        if (encoded.clearedAttributeKeys.length) {
-          await trx
-            .deleteFrom("chat.attributes")
-            .where("chat_id", "=", id)
-            .where("key", "in", encoded.clearedAttributeKeys)
-            .execute();
-        }
+
         if (encoded.attributes.length) {
           await trx
             .insertInto("chat.attributes")
@@ -2006,7 +2003,15 @@ export class PostgresStorage implements ISqlStorage {
 
       const rows = await this.db
         .selectFrom("character.characters as c")
-        .select(["c.id", "c.position", "c.name", "c.image", "c.kind", "c.trash_time", "c.last_interaction_time"])
+        .select([
+          "c.id",
+          "c.position",
+          "c.name",
+          "c.image",
+          "c.kind",
+          "c.trash_time",
+          "c.last_interaction_time",
+        ])
         .select((eb) => this.attributeProjection(eb, ["name", "image"]))
         .orderBy("c.position", "asc")
         .orderBy("c.id", "asc")
@@ -2275,9 +2280,7 @@ export class PostgresStorage implements ISqlStorage {
           .execute();
 
         // Delete all patched relations first so asset kinds can share position keys.
-        for (const key of Object.keys(
-          encoded.relations,
-        ) as (keyof typeof encoded.relations)[]) {
+        for (const key of typedKeys(encoded.relations)) {
           const relation = CHARACTER_RELATIONS[key];
           let deletion = trx
             .deleteFrom(relation.table)
@@ -2291,9 +2294,7 @@ export class PostgresStorage implements ISqlStorage {
           }
           await deletion.execute();
         }
-        for (const key of Object.keys(
-          encoded.relations,
-        ) as (keyof typeof encoded.relations)[]) {
+        for (const key of typedKeys(encoded.relations)) {
           const relation = CHARACTER_RELATIONS[key];
           const rows = encoded.relations[key];
           if (!rows?.length) continue;
@@ -3813,10 +3814,7 @@ export class PostgresStorage implements ISqlStorage {
     get: async (key: string): Promise<PluginStorageValue> => {
       const startedAt = Date.now();
       pluginStorageLog.debug("pluginCustomStorage.get start", { key });
-      const value = await pluginUtils.getPluginCustomStorageValue(
-        this.db,
-        key,
-      );
+      const value = await pluginUtils.getPluginCustomStorageValue(this.db, key);
       pluginStorageLog.debug("pluginCustomStorage.get done", {
         key,
         found: value !== undefined,
@@ -3978,10 +3976,7 @@ export class PostgresStorage implements ISqlStorage {
         offset: options.offset,
         limit: options.limit,
       });
-      const keys = await coldStorageUtils.listColdStorageKeys(
-        this.db,
-        options,
-      );
+      const keys = await coldStorageUtils.listColdStorageKeys(this.db, options);
       coldStorageLog.debug("coldStorage.keys done", {
         count: keys.length,
         ms: Date.now() - startedAt,
@@ -4198,9 +4193,7 @@ export class PostgresStorage implements ISqlStorage {
     /**
      * Writes entries, overwriting rows with the same key
      */
-    upsert: async (
-      entries: readonly AssetCatalogInput[],
-    ): Promise<number> => {
+    upsert: async (entries: readonly AssetCatalogInput[]): Promise<number> => {
       const startedAt = Date.now();
       assetCatalogLog.debug("assetCatalog.upsert start", {
         count: entries.length,
