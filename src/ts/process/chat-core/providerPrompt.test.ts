@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { formatProviderMessages } from "@risuai/chat-core/providerPrompt.ts";
+import {
+  CONTINUE_PROMPT_CONTENT,
+  formatProviderMessages,
+  requiresUserTurnOnContinue,
+} from "@risuai/chat-core/providerPrompt.ts";
 import { LLM_FLAGS } from "../../../../packages/protocol/modelFlags.ts";
+import { LLM_FORMATS } from "../../../../packages/protocol/modelFormat.ts";
 
 describe("provider prompt formatting", () => {
   it("merges leading system prompts without crashing on system-only input", () => {
@@ -66,5 +71,128 @@ describe("provider prompt formatting", () => {
         [LLM_FLAGS.hasFullSystemPrompt, LLM_FLAGS.mustStartWithUserInput],
       )[0],
     ).toEqual({ role: "user", content: " " });
+  });
+
+  it("identifies non-prefill chat-turn formats that require a trailing user turn on continue", () => {
+    expect(
+      requiresUserTurnOnContinue(LLM_FORMATS.Anthropic, [
+        LLM_FLAGS.hasFirstSystemPrompt,
+      ]),
+    ).toBe(true);
+    expect(
+      requiresUserTurnOnContinue(LLM_FORMATS.GoogleCloud, [
+        LLM_FLAGS.hasFirstSystemPrompt,
+        LLM_FLAGS.requiresAlternateRole,
+      ]),
+    ).toBe(true);
+    expect(
+      requiresUserTurnOnContinue(LLM_FORMATS.OpenAICompatible, [
+        LLM_FLAGS.hasFullSystemPrompt,
+      ]),
+    ).toBe(true);
+    expect(
+      requiresUserTurnOnContinue(LLM_FORMATS.Anthropic, [
+        LLM_FLAGS.hasPrefill,
+        LLM_FLAGS.hasFirstSystemPrompt,
+      ]),
+    ).toBe(false);
+    expect(
+      requiresUserTurnOnContinue(LLM_FORMATS.NovelAI, [
+        LLM_FLAGS.hasFullSystemPrompt,
+      ]),
+    ).toBe(false);
+    expect(requiresUserTurnOnContinue(LLM_FORMATS.Kobold, [])).toBe(false);
+  });
+
+  it("appends a user continue prompt when continuing on non-prefill models ending in assistant turn", () => {
+    expect(
+      formatProviderMessages(
+        [
+          { role: "system", content: "sys" },
+          { role: "user", content: "hi" },
+          { role: "assistant", content: "incomplete" },
+        ],
+        [LLM_FLAGS.hasFirstSystemPrompt, LLM_FLAGS.requiresAlternateRole],
+        { ensureUserEndOnContinue: true },
+      ),
+    ).toEqual([
+      { role: "system", content: "sys" },
+      { role: "user", content: "hi" },
+      { role: "assistant", content: "incomplete" },
+      { role: "user", content: CONTINUE_PROMPT_CONTENT },
+    ]);
+  });
+
+  it("keeps trailing assistant turn on continue when model supports prefill", () => {
+    expect(
+      formatProviderMessages(
+        [
+          { role: "user", content: "hi" },
+          { role: "assistant", content: "incomplete" },
+        ],
+        [LLM_FLAGS.hasFirstSystemPrompt, LLM_FLAGS.hasPrefill],
+        { ensureUserEndOnContinue: true },
+      ),
+    ).toEqual([
+      { role: "user", content: "hi" },
+      { role: "assistant", content: "incomplete" },
+    ]);
+  });
+
+  it("does not duplicate the continue prompt if the conversation already ends with a user turn", () => {
+    expect(
+      formatProviderMessages(
+        [
+          { role: "user", content: "hi" },
+          { role: "assistant", content: "incomplete" },
+          { role: "user", content: CONTINUE_PROMPT_CONTENT },
+        ],
+        [LLM_FLAGS.hasFullSystemPrompt],
+        { ensureUserEndOnContinue: true },
+      ),
+    ).toEqual([
+      { role: "user", content: "hi" },
+      { role: "assistant", content: "incomplete" },
+      { role: "user", content: CONTINUE_PROMPT_CONTENT },
+    ]);
+  });
+
+  it("converts a trailing system continue prompt to user role for full-system-prompt non-prefill models", () => {
+    expect(
+      formatProviderMessages(
+        [
+          { role: "user", content: "hi" },
+          { role: "assistant", content: "incomplete" },
+          { role: "system", content: CONTINUE_PROMPT_CONTENT },
+        ],
+        [LLM_FLAGS.hasFullSystemPrompt],
+        { ensureUserEndOnContinue: true },
+      ),
+    ).toEqual([
+      { role: "user", content: "hi" },
+      { role: "assistant", content: "incomplete" },
+      { role: "user", content: CONTINUE_PROMPT_CONTENT },
+    ]);
+  });
+
+  it("ensures a trailing user turn even when systemRoleReplacement maps system messages to assistant", () => {
+    expect(
+      formatProviderMessages(
+        [
+          { role: "user", content: "hi" },
+          { role: "assistant", content: "incomplete" },
+          { role: "system", content: "post note" },
+        ],
+        [LLM_FLAGS.requiresAlternateRole],
+        {
+          systemRoleReplacement: "assistant",
+          ensureUserEndOnContinue: true,
+        },
+      ),
+    ).toEqual([
+      { role: "user", content: "hi" },
+      { role: "assistant", content: "incomplete\nsystem: post note" },
+      { role: "user", content: CONTINUE_PROMPT_CONTENT },
+    ]);
   });
 });

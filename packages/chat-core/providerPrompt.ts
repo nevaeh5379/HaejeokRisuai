@@ -1,14 +1,41 @@
 import type { OpenAIChat } from "./types.ts";
 
 import type { LLMFlagValue } from "../protocol/modelFlags.ts";
+import type { LLMFormatValue } from "../protocol/modelFormat.ts";
 
 export interface ProviderPromptFormatOptions {
   systemContentReplacement?: string;
   systemRoleReplacement?: string;
+  ensureUserEndOnContinue?: boolean;
 }
 ("use strict");
 
 import { LLM_FLAGS } from "../protocol/modelFlags.ts";
+import { LLM_FORMATS } from "../protocol/modelFormat.ts";
+
+const CONTINUE_PROMPT_CONTENT = "[Continue the last response]";
+
+const NON_CHAT_TURN_FORMATS: ReadonlySet<LLMFormatValue> = new Set([
+  LLM_FORMATS.OpenAILegacyInstruct,
+  LLM_FORMATS.AnthropicLegacy,
+  LLM_FORMATS.NovelList,
+  LLM_FORMATS.NovelAI,
+  LLM_FORMATS.OobaLegacy,
+  LLM_FORMATS.Ooba,
+  LLM_FORMATS.Kobold,
+  LLM_FORMATS.Horde,
+  LLM_FORMATS.Echo,
+  LLM_FORMATS.NanoGPTLegacy,
+]);
+
+function requiresUserTurnOnContinue(
+  format: LLMFormatValue,
+  flags: readonly LLMFlagValue[],
+): boolean {
+  return (
+    !NON_CHAT_TURN_FORMATS.has(format) && !flags.includes(LLM_FLAGS.hasPrefill)
+  );
+}
 
 function cloneMessage(message?: any): any {
   return {
@@ -84,8 +111,41 @@ function formatProviderMessages(
     }
   }
 
+  if (
+    options.ensureUserEndOnContinue &&
+    !flags.includes(LLM_FLAGS.hasPrefill) &&
+    messages.length > 0
+  ) {
+    const lastMessage = messages[messages.length - 1];
+    if (
+      lastMessage.role === "system" &&
+      typeof lastMessage.content === "string" &&
+      lastMessage.content.trim() === CONTINUE_PROMPT_CONTENT
+    ) {
+      if (
+        flags.includes(LLM_FLAGS.requiresAlternateRole) &&
+        messages.length >= 2 &&
+        messages[messages.length - 2].role === "user"
+      ) {
+        mergeMessage(messages[messages.length - 2], lastMessage);
+        messages.pop();
+      } else {
+        lastMessage.role = "user";
+      }
+    } else if (lastMessage.role !== "user") {
+      messages.push({
+        role: "user",
+        content: CONTINUE_PROMPT_CONTENT,
+      });
+    }
+  }
+
   if (systemPrompt) messages.unshift(systemPrompt);
   return messages;
 }
 
-export { formatProviderMessages };
+export {
+  CONTINUE_PROMPT_CONTENT,
+  formatProviderMessages,
+  requiresUserTurnOnContinue,
+};
