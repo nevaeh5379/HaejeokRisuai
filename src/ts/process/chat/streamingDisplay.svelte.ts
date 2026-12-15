@@ -256,6 +256,17 @@ async function finishStreamingDisplay(
   deferPostProcessing: boolean,
   flush: () => Promise<void>,
 ) {
+  const aborted = options.abortSignal.aborted || state.streamAborted;
+  if (aborted) {
+    if (state.pendingResult !== null) {
+      targetMessage(options).data = options.reformatContent(
+        options.prefix + state.pendingResult,
+      );
+      state.pendingResult = null;
+      characterStore.characters[options.selectedChar].reloadKeys += 1;
+    }
+    return;
+  }
   if (coalesceDisplay) {
     try {
       await flush();

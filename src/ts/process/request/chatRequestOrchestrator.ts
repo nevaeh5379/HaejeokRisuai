@@ -20,6 +20,35 @@ import { getModules } from "../modules";
 import { resolveModuleRequestRules } from "../moduleRequestRules";
 import { captureModuleRequest } from "../moduleRequestCapture";
 
+const ABORTED_SENTINEL = Symbol("chat-request-aborted");
+
+async function raceWithAbort<T>(
+  promise: Promise<T>,
+  abortSignal?: AbortSignal | null,
+): Promise<T | typeof ABORTED_SENTINEL> {
+  if (!abortSignal) return promise;
+  if (abortSignal.aborted) {
+    void promise.catch(() => {});
+    return ABORTED_SENTINEL;
+  }
+  let onAbort: (() => void) | null = null;
+  const abortPromise = new Promise<typeof ABORTED_SENTINEL>((resolve) => {
+    onAbort = () => resolve(ABORTED_SENTINEL);
+    abortSignal.addEventListener("abort", onAbort, { once: true });
+  });
+  try {
+    const result = await Promise.race([promise, abortPromise]);
+    if (result === ABORTED_SENTINEL) {
+      void promise.catch(() => {});
+    }
+    return result;
+  } finally {
+    if (onAbort) {
+      abortSignal.removeEventListener("abort", onAbort);
+    }
+  }
+}
+
 export async function requestChatData(
   arg: requestDataArgument,
   model: ModelModeExtended,
@@ -105,7 +134,14 @@ export async function requestChatData(
       executeAttempt: async ({ fallbackModel }) => {
         if (pluginV2.replacerbeforeRequest.size > 0) {
           for (const replacer of pluginV2.replacerbeforeRequest) {
-            arg.formated = await replacer(arg.formated, model);
+            const next = await raceWithAbort(
+              Promise.resolve(replacer(arg.formated, model)),
+              abortSignal,
+            );
+            if (next === ABORTED_SENTINEL) {
+              return { type: "fail", result: "Aborted" };
+            }
+            arg.formated = next;
           }
         }
 
@@ -116,12 +152,18 @@ export async function requestChatData(
             : characterStore.currentChat;
           if (currentChar?.type !== "group" && triggerChat) {
             const perf = performance.now();
-            const triggerResult = await runTrigger(currentChar, "request", {
-              chat: triggerChat,
-              target: arg.triggerTarget,
-              displayMode: true,
-              displayData: JSON.stringify(arg.formated),
-            });
+            const triggerResult = await raceWithAbort(
+              runTrigger(currentChar, "request", {
+                chat: triggerChat,
+                target: arg.triggerTarget,
+                displayMode: true,
+                displayData: JSON.stringify(arg.formated),
+              }),
+              abortSignal,
+            );
+            if (triggerResult === ABORTED_SENTINEL) {
+              return { type: "fail", result: "Aborted" };
+            }
 
             const formated = JSON.parse(
               triggerResult?.displayData ?? JSON.stringify(arg.formated),
@@ -173,7 +215,14 @@ export async function requestChatData(
           pluginV2.replacerafterRequest.size > 0
         ) {
           for (const replacer of pluginV2.replacerafterRequest) {
-            response.result = await replacer(response.result, model);
+            const next = await raceWithAbort(
+              Promise.resolve(replacer(response.result, model)),
+              abortSignal,
+            );
+            if (next === ABORTED_SENTINEL) {
+              return { type: "fail", result: "Aborted" };
+            }
+            response.result = next;
           }
         }
 
