@@ -28,7 +28,9 @@ export interface ProcessChatResponseOptions {
 
 export async function processChatResponse(options: ProcessChatResponseOptions) {
   if (options.req.type === "fail") {
-    options.throwError(options.req.result);
+    if (!options.abortSignal.aborted) {
+      options.throwError(options.req.result);
+    }
     return {
       ok: false as const,
       result: "",

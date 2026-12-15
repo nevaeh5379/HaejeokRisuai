@@ -701,8 +701,10 @@
                 targetChatId:targetChat.id,
             })
         } catch (error) {
-            console.error(error)
-            alertError(error)
+            if(!controller.signal.aborted){
+                console.error(error)
+                alertError(error)
+            }
         } finally {
             if(abortControllers.get(targetChat.id) === controller){
                 abortControllers.delete(targetChat.id)
