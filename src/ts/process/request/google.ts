@@ -30,7 +30,6 @@ import {
 import { extractJSON, getGeneralJSONSchema } from "../templates/jsonSchema";
 import { callTool, decodeToolCall, encodeToolCall } from "../mcp/mcp";
 import { alertError } from "src/ts/alert";
-import { addFetchLog } from "src/ts/globalApi.svelte";
 import type {
   RequestDataArgumentExtended,
   requestDataResponse,
@@ -1200,14 +1199,6 @@ function wrapToolStream(
               });
 
               if (resRec.status == 200) {
-                addFetchLog({
-                  body: body,
-                  response: "Streaming",
-                  success: true,
-                  url: url,
-                  status: resRec.status,
-                });
-
                 errorFlag = false;
                 break;
               }

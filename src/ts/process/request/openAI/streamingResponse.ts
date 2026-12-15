@@ -5,7 +5,7 @@ import {
   mergeOpenAIStreamingToolCallDeltas,
 } from "@risuai/chat-core/openAIProvider.ts";
 import { alertError } from "src/ts/alert";
-import { addFetchLog, fetchNative } from "src/ts/globalApi.svelte";
+import { fetchNative } from "src/ts/globalApi.svelte";
 import { LLMFlags } from "src/ts/model/modellist";
 
 import { callTool, encodeToolCall } from "../../mcp/mcp";
@@ -340,14 +340,6 @@ export function wrapToolStream(
                 resRec.status == 200 &&
                 resRec.headers.get("Content-Type").includes("text/event-stream")
               ) {
-                addFetchLog({
-                  body: body,
-                  response: "Streaming",
-                  success: true,
-                  url: replacerURL,
-                  status: resRec.status,
-                });
-
                 errorFlag = false;
                 break;
               }

@@ -6,7 +6,6 @@ import { alertError } from "src/ts/alert";
 import { LLMFlags, LLMFormat } from "src/ts/model/modellist";
 import { DEFAULT_OPENAI_RESPONSES_URL } from "@risuai/chat-core/openAIProvider.ts";
 import {
-  addFetchLog,
   fetchNative,
   globalFetch,
   textifyReadableStream,
@@ -1079,14 +1078,6 @@ function wrapResponsesToolStream(
           return;
         }
 
-        addFetchLog({
-          body: toExternalResponsesBody(body),
-          response: "Streaming",
-          success: true,
-          url: requestURL,
-          status: resRec.status,
-        });
-
         const transtream = getResponsesTranStream(arg);
         resRec.body.pipeTo(transtream.writable);
         reader = transtream.readable.getReader();
@@ -1163,14 +1154,6 @@ export async function requestOpenAIResponseAPI(
         result: await textifyReadableStream(response.body),
       };
     }
-
-    addFetchLog({
-      body: toExternalResponsesBody(body),
-      response: "Streaming",
-      success: true,
-      url: requestURL,
-      status: response.status,
-    });
 
     const transtream = getResponsesTranStream(arg);
     response.body.pipeTo(transtream.writable);
