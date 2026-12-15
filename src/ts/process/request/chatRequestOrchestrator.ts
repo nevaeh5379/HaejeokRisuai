@@ -100,7 +100,22 @@ export async function requestChatData(
       },
       isAborted: () => Boolean(abortSignal?.aborted),
       sleep: async (delayMs) => {
-        await sleep(delayMs);
+        if (abortSignal?.aborted) return;
+        if (!abortSignal) {
+          await sleep(delayMs);
+          return;
+        }
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(() => {
+            abortSignal.removeEventListener("abort", onAbort);
+            resolve();
+          }, delayMs);
+          const onAbort = () => {
+            clearTimeout(timer);
+            resolve();
+          };
+          abortSignal.addEventListener("abort", onAbort, { once: true });
+        });
       },
       executeAttempt: async ({ fallbackModel }) => {
         if (pluginV2.replacerbeforeRequest.size > 0) {
@@ -154,7 +169,13 @@ export async function requestChatData(
             selectedModel,
           });
         }
-        const response = await requestChatDataMain(
+        if (abortSignal?.aborted) {
+          return {
+            type: "fail",
+            result: "Aborted",
+          };
+        }
+        const requestPromise = requestChatDataMain(
           {
             ...arg,
             staticModel: selectedModel,
@@ -163,6 +184,44 @@ export async function requestChatData(
           model,
           abortSignal,
         );
+        let response: requestDataResponse;
+        if (abortSignal) {
+          let onAbort: (() => void) | null = null;
+          const abortedSentinel = Symbol("request-aborted");
+          const abortPromise = new Promise<typeof abortedSentinel>(
+            (resolve) => {
+              if (abortSignal.aborted) {
+                resolve(abortedSentinel);
+                return;
+              }
+              onAbort = () => resolve(abortedSentinel);
+              abortSignal.addEventListener("abort", onAbort, { once: true });
+            },
+          );
+          try {
+            const raced = await Promise.race([requestPromise, abortPromise]);
+            if (raced === abortedSentinel) {
+              void requestPromise
+                .then((late) => {
+                  if (late?.type === "streaming" && late.result) {
+                    void late.result.cancel().catch(() => {});
+                  }
+                })
+                .catch(() => {});
+              return {
+                type: "fail",
+                result: "Aborted",
+              };
+            }
+            response = raced;
+          } finally {
+            if (onAbort) {
+              abortSignal.removeEventListener("abort", onAbort);
+            }
+          }
+        } else {
+          response = await requestPromise;
+        }
 
         if (response.type === "success" && arg.escape) {
           response.result = risuEscape(response.result);

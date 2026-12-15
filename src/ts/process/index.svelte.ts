@@ -114,6 +114,7 @@ export async function sendChat(
     );
     return signal?.aborted ? false : result;
   } catch (error) {
+    if (signal?.aborted) return false;
     reportNodeGenerationFailure(targetChatId, error);
     throw error;
   } finally {

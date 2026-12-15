@@ -178,14 +178,41 @@ async function readNextStreamingChunk(
   options: StreamDisplayOptions,
   state: StreamDisplayState,
 ) {
+  if (options.abortSignal.aborted || state.streamAborted) {
+    state.streamAborted = true;
+    return null;
+  }
+
+  let onAbort: (() => void) | null = null;
+  const abortedSentinel = Symbol("stream-aborted");
+  const readPromise = options.reader.read();
+  const abortPromise = new Promise<typeof abortedSentinel>((resolve) => {
+    if (options.abortSignal.aborted) {
+      resolve(abortedSentinel);
+      return;
+    }
+    onAbort = () => resolve(abortedSentinel);
+    options.abortSignal.addEventListener("abort", onAbort, { once: true });
+  });
+
   try {
-    return await options.reader.read();
+    const raced = await Promise.race([readPromise, abortPromise]);
+    if (raced === abortedSentinel) {
+      state.streamAborted = true;
+      void readPromise.catch(() => {});
+      return null;
+    }
+    return raced;
   } catch (error) {
     if (options.abortSignal.aborted || state.streamAborted) {
       state.streamAborted = true;
       return null;
     }
     throw error;
+  } finally {
+    if (onAbort) {
+      options.abortSignal.removeEventListener("abort", onAbort);
+    }
   }
 }
 
@@ -263,7 +290,13 @@ async function finishStreamingDisplay(
       state.flushError ??= error;
     }
   }
-  if (state.flushError !== null) throw state.flushError;
+  if (
+    state.flushError !== null &&
+    !options.abortSignal.aborted &&
+    !state.streamAborted
+  ) {
+    throw state.flushError;
+  }
   if (deferPostProcessing && state.receivedResult) {
     await applyFinalPostProcessing(options, state);
   }
