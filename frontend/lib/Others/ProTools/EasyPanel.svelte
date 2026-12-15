@@ -35,7 +35,7 @@ import { language } from "src/lang";
 
 </script>
 
-<div class="fixed z-50 w-dvw h-dvh top-0 left-0 pointer-events-none flex justify-stretch items-stretch">
+<div class="fixed z-[920] w-dvw h-dvh top-0 left-0 pointer-events-none flex justify-stretch items-stretch">
     <div class="m-4 p-4 bg-bgcolor/80 backdrop-blur-sm rounded-lg shadow-lg pointer-events-auto flex-1 flex flex-col overflow-y-auto">
         <h2 class="text-lg font-bold mb-2 flex items-center">
             {language.easyPanel}

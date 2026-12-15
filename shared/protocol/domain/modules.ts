@@ -41,6 +41,11 @@ export interface ModuleSandboxMember {
   instanceId: string;
   moduleId: string;
   enabled?: boolean;
+  /**
+   * Only provides lorebooks to the other members of this bundle; the module's
+   * own triggers do not run here.
+   */
+  dependency?: boolean;
 }
 
 export interface ModuleSandboxGroup {

@@ -158,6 +158,11 @@ export const languageEnglish = {
     title: "Module bundles",
     missingModule: "Missing module",
     removeGroupConfirm: "Remove this module bundle?",
+    usage:
+      "A module in a bundle runs its Lua once per bundle, only while the module is enabled. If unbundled modules have lorebooks, it also runs once in the shared environment, where it sees only the unbundled modules. Inside a bundle, the lorebooks of unbundled modules are also readable, as dependency members. Its regex and lorebooks apply as usual.",
+    dependency: "Dependency",
+    dependencyHelp:
+      "In this bundle the module only provides its lorebooks to the other members; its Lua does not run.",
   },
   moduleRequestRules: {
     title: "Auxiliary model request rules",
@@ -204,7 +209,7 @@ export const languageEnglish = {
       "This request was truncated. Preview is unavailable; selected text can still be used to create a rule.",
     inactive: "This module was not enabled for this request.",
     fallbackHelp:
-      "Explicit error-fallback models retain priority. Matching rules do not change retry behavior.",
+      "The configured model (including a matched module model) runs first. Once its request retries are used up, the error-fallback models run in order.",
   },
   formating: {
     main: "Main Prompt",
@@ -2433,6 +2438,9 @@ export const languageEnglish = {
   createCopy: "Create a Copy",
   bindPersona: "Bind Persona",
   chatOptions: "Chat Options",
+  aiChatTitle: "Rename chat with AI",
+  aiChatTitleEmpty: "There are no recent messages to name this chat from.",
+  aiChatTitleFailed: "The auxiliary model did not return a chat title.",
   doYouWantToBindCurrentPersona:
     "Do you want to bind the current persona to this chat?",
   doYouWantToUnbindCurrentPersona:

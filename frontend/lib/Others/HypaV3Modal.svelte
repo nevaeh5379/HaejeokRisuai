@@ -690,7 +690,7 @@ import { summarize } from "src/ts/process/memory/hypav3";
 </script>
 
 <!-- Modal Backdrop -->
-<div class="fixed inset-0 z-40 p-1 sm:p-2 bg-black/50">
+<div class="fixed inset-0 z-[920] p-1 sm:p-2 bg-black/50">
   <!-- Modal Wrapper -->
   <div class="flex justify-center w-full h-full">
     <!-- Modal Window -->

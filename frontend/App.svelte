@@ -1,5 +1,6 @@
 <script lang="ts">
     import AuthorNoteDraftRecovery from "./lib/Others/AuthorNoteDraftRecovery.svelte";
+    import ModelRequestToasts from "./lib/Others/ModelRequestToasts.svelte";
     import { DynamicGUI, settingsOpen, sideBarStore, ShowRealmFrameStore, openPresetList, openPersonaList, MobileGUI, MobileGUIStack, MobileSideBar, SettingsMenuIndex, CustomGUISettingMenuStore, loadedStore, alertStore, LoadingStatusState, bookmarkListOpen, popupStore, easyPanelStore, popUpEditorStore, loadoutModalStore, onboardingModalStore, irisStore, customSideBarConfigDialogStore, assetManagerModalStore, messageSearchOpen, sqlConfiguredStore, pluginAlertModalStore, selectedCharID, PlaygroundStore } from './ts/stores.svelte';
     import { mobileSettingsReturnChar } from './ts/character/stores.svelte';
     import { appSettings, flushAllPendingSqlWrites, hasPendingSettingWrites } from './ts/storage/sql/settingsStorage.svelte';
@@ -546,3 +547,4 @@
 </style>
 
 <AuthorNoteDraftRecovery />
+<ModelRequestToasts />

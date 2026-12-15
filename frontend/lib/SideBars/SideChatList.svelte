@@ -286,6 +286,19 @@ import type { groupChat } from "@risuai/protocol/domain/database.ts";
         await createWindowsChatShortcut($selectedCharID, chatIdx);
         break;
       }
+      case 4: {
+        if (!chat.id || !activeCharacterState.characterId) break;
+        try {
+          const { renameChatWithAI } = await import("src/ts/process/chatTitle");
+          await renameChatWithAI({
+            characterId: activeCharacterState.characterId,
+            chatId: chat.id,
+          });
+        } catch (error) {
+          alertError(error instanceof Error ? error : String(error));
+        }
+        break;
+      }
     }
   };
 

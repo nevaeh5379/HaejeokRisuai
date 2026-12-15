@@ -522,7 +522,7 @@
 
 <svelte:window onkeydown={handleKeydown} />
 
-<div class="fixed inset-0 z-50 flex flex-col overflow-hidden bg-black/85">
+<div class="fixed inset-0 z-[1000] flex flex-col overflow-hidden bg-black/85">
     <header class="relative z-30 flex shrink-0 items-center gap-3 border-b border-darkborderc/70 bg-darkbg/95 px-3.5 py-2.5 pt-[max(env(safe-area-inset-top),0.625rem)] shadow-xl sm:px-5 sm:py-4">
         <div class="flex size-9 shrink-0 items-center justify-center rounded-xl border border-selected/60 bg-selected/20 text-textcolor shadow-inner sm:size-10">
             <GitBranch size={18} class="sm:hidden" />

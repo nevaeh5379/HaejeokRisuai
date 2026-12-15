@@ -1226,6 +1226,47 @@ export async function removeModuleFromSandbox(
   await applyActiveModuleSync(sql);
 }
 
+/**
+ * Sets whether a sandbox group member is marked as a dependency-only lorebook
+ * provider and persists the updated sandbox groups.
+ *
+ * 샌드박스 그룹 멤버의 의존성 전용(로어북 제공 전용) 여부를 설정하고
+ * 갱신된 샌드박스 그룹을 저장합니다.
+ *
+ * @param groupId - Sandbox group identifier. / 샌드박스 그룹 식별자.
+ * @param instanceId - Member instance identifier. / 멤버 인스턴스 식별자.
+ * @param dependency - Whether the member acts only as a dependency. / 의존성 전용 여부.
+ */
+export async function setSandboxMemberDependency(
+  groupId: string,
+  instanceId: string,
+  dependency: boolean,
+): Promise<void> {
+  const nextGroups = moduleState.sandboxGroups.map((g) => {
+    if (g.id !== groupId) {
+      return g;
+    }
+    return {
+      ...g,
+      members: g.members.map((m) => {
+        if (m.instanceId !== instanceId) {
+          return m;
+        }
+        if (dependency) {
+          return { ...m, dependency: true };
+        }
+        const { dependency: _removed, ...rest } = m;
+        return rest;
+      }),
+    };
+  });
+  const sql = await getSqlStorage();
+  syncGeneration += 1;
+  moduleState.sandboxGroups = nextGroups;
+  await sql.setting.set("moduleSandboxGroups", nextGroups);
+  await applyActiveModuleSync(sql);
+}
+
 onStorageChanged("module", () => {
   void refreshModulesFromStorage();
 });

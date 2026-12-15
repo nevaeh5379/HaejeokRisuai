@@ -217,7 +217,9 @@ export async function requestGoogleCloudVertex(
   });
 
   const para = selectGoogleGenerationParameters(arg.modelInfo.parameters, {
-    thinking: arg.modelInfo.flags.includes(LLMFlags.geminiThinking),
+    thinking:
+      arg.modelInfo.flags.includes(LLMFlags.geminiThinking) ||
+      arg.modelInfo.flags.includes(LLMFlags.geminiThinkingLevel),
   });
 
   let body: any = {
@@ -260,7 +262,9 @@ export async function requestGoogleCloudVertex(
   const finalizedGeneration = finalizeGoogleGenerationConfig(
     body.generation_config,
     {
-      thinking: arg.modelInfo.flags.includes(LLMFlags.geminiThinking),
+      thinking:
+        arg.modelInfo.flags.includes(LLMFlags.geminiThinking) ||
+        arg.modelInfo.flags.includes(LLMFlags.geminiThinkingLevel),
       thinkingNoMinimal: arg.modelInfo.flags.includes(
         LLMFlags.geminiThinkingNoMinimal,
       ),
@@ -494,35 +498,15 @@ async function requestGoogle(
 ): Promise<requestDataResponse> {
   const db = appSettings;
 
+  // Overloaded requests go back to the request loop, which waits, counts
+  // retries and moves on to fallback models.
   const fallBackGemini = async (
     originalError: string,
-  ): Promise<requestDataResponse> => {
-    if (!db.antiServerOverloads) {
-      return {
-        type: "fail",
-        result: originalError,
-        failByServerError: true,
-      };
-    }
-
-    if (arg?.abortSignal?.aborted) {
-      return {
-        type: "fail",
-        result: originalError,
-        failByServerError: true,
-      };
-    }
-
-    if (arg.modelInfo.format === LLMFormat.VertexAIGemini) {
-      return {
-        type: "fail",
-        result: originalError,
-        failByServerError: true,
-      };
-    }
-
-    return requestGoogle(url, body, headers, arg);
-  };
+  ): Promise<requestDataResponse> => ({
+    type: "fail",
+    result: originalError,
+    failByServerError: true,
+  });
 
   // process the text parts into a single text response
   const processTextResponse = (

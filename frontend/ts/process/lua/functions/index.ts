@@ -49,6 +49,7 @@ import { getPersonaNameApi } from "./persona/getPersonaName";
 import { getPersonaDescriptionApi } from "./persona/getPersonaDescription";
 
 import { getLoreBooksMainApi } from "./lorebook/getLoreBooksMain";
+import { getModuleSandboxMainApi } from "./lorebook/getModuleSandboxMain";
 import { upsertLocalLoreBookApi } from "./lorebook/upsertLocalLoreBook";
 import { loadLoreBooksMainApi } from "./lorebook/loadLoreBooksMain";
 
@@ -115,6 +116,7 @@ const SCRIPTING_API_DEFINITIONS: readonly ScriptingApiDefinition[] = [
   getPersonaDescriptionApi,
   // lorebook
   getLoreBooksMainApi,
+  getModuleSandboxMainApi,
   upsertLocalLoreBookApi,
   loadLoreBooksMainApi,
   // llm

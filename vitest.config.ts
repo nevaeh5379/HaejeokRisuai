@@ -9,12 +9,12 @@ export default defineConfig({
   },
   resolve: {
     alias: {
-      src: "/src",
-      "@risuai/chat-core": resolve(process.cwd(), "packages/chat-core"),
-      "@risuai/protocol": resolve(process.cwd(), "packages/protocol"),
+      src: resolve(process.cwd(), "frontend"),
+      "@risuai/chat-core": resolve(process.cwd(), "shared/chat"),
+      "@risuai/protocol": resolve(process.cwd(), "shared/protocol"),
       "@risuai/storage-core": resolve(
         process.cwd(),
-        "packages/storage-core/src",
+        "shared/storage-core/src",
       ),
       "@risuai/storage-remote": resolve(
         process.cwd(),
@@ -24,13 +24,14 @@ export default defineConfig({
         process.cwd(),
         "packages/storage-sqlite/src",
       ),
-      "@risuai/backup-core": resolve(process.cwd(), "packages/backup-core/src"),
+      "@risuai/backup-core": resolve(process.cwd(), "shared/backup/src"),
     },
     conditions: ["browser"],
   },
   test: {
     include: [
       "src/**/*.test.ts",
+      "frontend/**/*.test.ts",
       "server/**/*.test.ts",
       "packages/**/*.test.ts",
       "tests/**/*.test.ts",

@@ -30,6 +30,10 @@ function getLoreBooks(id, search)
     return json.decode(getLoreBooksMain(id, search))
 end
 
+function getModuleSandbox(id)
+    return json.decode(getModuleSandboxMain(id))
+end
+
 
 function loadLoreBooks(id)
     return json.decode(loadLoreBooksMain(id):await())

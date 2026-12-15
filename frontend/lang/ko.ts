@@ -158,6 +158,11 @@ export const languageKorean = {
     title: "모듈 묶음",
     missingModule: "누락된 모듈",
     removeGroupConfirm: "이 모듈 묶음을 삭제할까요?",
+    usage:
+      "묶음에 넣은 모듈은 모듈 목록에서 켜져 있을 때만 묶음마다 따로 Lua를 실행합니다. 묶지 않은 모듈에 로어북이 있으면 공유 환경에서도 한 번 더 실행하며, 이때는 묶지 않은 모듈만 봅니다. 묶음 안에서도 묶지 않은 모듈의 로어북을 의존성 멤버로 읽을 수 있습니다. 정규식과 로어북은 평소처럼 적용됩니다.",
+    dependency: "종속성",
+    dependencyHelp:
+      "이 묶음에서는 로어북만 다른 모듈에 제공하고, 이 모듈의 Lua는 실행하지 않습니다.",
   },
   moduleRequestRules: {
     title: "보조모델 요청 규칙",
@@ -203,7 +208,7 @@ export const languageKorean = {
       "길이 제한으로 요청 일부가 생략되었습니다. 미리보기는 제공하지 않으며 선택한 문구로 규칙을 만들 수는 있습니다.",
     inactive: "이 요청 당시에는 이 모듈이 활성화되어 있지 않았습니다.",
     fallbackHelp:
-      "별도로 지정된 오류 대체 모델은 우선 적용됩니다. 요청 규칙은 재시도 동작을 바꾸지 않습니다.",
+      "설정한 모델(규칙으로 정해진 모듈 모델 포함)을 먼저 실행하고, 실패 시 재요청 횟수를 다 쓰면 오류 대체 모델로 차례대로 넘어갑니다.",
   },
   formating: {
     main: "메인 프롬프트",
@@ -1743,6 +1748,7 @@ export const languageKorean = {
   editOrder: "캐릭터 순서 변경",
   autoMode: "오토 모드",
   submodel: "보조 모델",
+  mainModel: "메인 모델",
   moduleSubModel: "모듈 보조 모델",
   defaultSubModel: "기본값 (전역 보조 모델)",
   timeOutinSec: "타임아웃 (초)",
@@ -2332,6 +2338,9 @@ export const languageKorean = {
   createCopy: "복사본 생성",
   bindPersona: "페르소나 바인드",
   chatOptions: "채팅 옵션",
+  aiChatTitle: "AI로 채팅 이름 변경",
+  aiChatTitleEmpty: "채팅 이름을 지을 때 참고할 최근 메시지가 없어요.",
+  aiChatTitleFailed: "보조 모델이 채팅 이름을 반환하지 않았어요.",
   doYouWantToBindCurrentPersona:
     "현재 페르소나를 이 채팅에 바인드하시겠습니까?",
   doYouWantToUnbindCurrentPersona:
