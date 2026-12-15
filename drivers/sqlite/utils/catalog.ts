@@ -857,6 +857,8 @@ export async function listModules<K extends keyof ModuleFields = never>(
       id: r.module_id,
       position: Number(r.position),
       name: r.name,
+      description:
+        typeof data.description === "string" ? data.description : "",
     };
     const out: Record<string, unknown> = {
       id: r.module_id,

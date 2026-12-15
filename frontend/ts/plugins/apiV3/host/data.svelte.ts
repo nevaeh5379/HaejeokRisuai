@@ -37,6 +37,7 @@ import {
 import { selectedCharID } from "src/ts/stores.svelte";
 import type { RisuPlugin } from "@risuai/protocol/domain/legacy/plugin.ts";
 import type { RisuModule } from "@risuai/protocol/domain/legacy/module.ts";
+import type { ModuleFields } from "@risuai/protocol/domain/module.ts";
 import type { Chat } from "@risuai/protocol/domain/legacy/chat.ts";
 import type {
   PluginMetadata,
@@ -153,6 +154,23 @@ export async function loadPluginRecords(): Promise<RisuPlugin[]> {
     }),
   );
 }
+const PLUGIN_MODULE_KEYS = [
+  "name",
+  "description",
+  "lorebook",
+  "regex",
+  "cjs",
+  "trigger",
+  "lowLevelAccess",
+  "hideIcon",
+  "backgroundEmbedding",
+  "assets",
+  "namespace",
+  "customModuleToggle",
+  "mcp",
+  "icon",
+] as const satisfies readonly Exclude<keyof ModuleFields, "id" | "position">[];
+
 /**
  * Loads every installed module as a legacy object straight from SQL storage.
  * The plugin database keeps its historical "all modules" semantics even though
@@ -171,12 +189,12 @@ export async function loadPluginModules(): Promise<RisuModule[]> {
   const PAGE_SIZE = 50;
   const modules: RisuModule[] = [];
   for (let offset = 0; ; offset += PAGE_SIZE) {
-    const rows = await storage.module.list({ offset, limit: PAGE_SIZE });
-    if (rows.length === 0) break;
-    const fieldsList = await Promise.all(
-      rows.map((row) => storage.module.read(row.id)),
+    const rows = await storage.module.list(
+      { offset, limit: PAGE_SIZE },
+      ...PLUGIN_MODULE_KEYS,
     );
-    for (const fields of fieldsList) {
+    if (rows.length === 0) break;
+    for (const fields of rows) {
       modules.push(toLegacyModule(fields));
     }
     if (rows.length < PAGE_SIZE) break;
