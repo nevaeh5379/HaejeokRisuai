@@ -264,12 +264,13 @@
 
             <!-- Participants Filter Card -->
             {#if participants.length > 0}
+                {@const includedParticipantCount = participants.filter((name) => !excludedParticipants.includes(name)).length}
                 <div class="rounded-xl border border-darkborderc bg-darkbg p-4 space-y-3 shadow-sm">
                     <div class="flex items-center justify-between pb-2 border-b border-darkborderc/60">
                         <div class="flex items-center gap-1.5">
                             <span class="text-xs font-bold text-textcolor">참여자 필터</span>
                             <span class="text-[11px] px-2 py-0.2 rounded-full bg-selected/15 text-selected border border-selected/30 font-semibold tabular-nums">
-                                {participants.length - excludedParticipants.length}/{participants.length}
+                                {includedParticipantCount}/{participants.length}
                             </span>
                         </div>
                         <div class="flex items-center gap-1">
