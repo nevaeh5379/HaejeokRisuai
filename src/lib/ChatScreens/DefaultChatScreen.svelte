@@ -1,10 +1,12 @@
 <script lang="ts">
 
     import Suggestion from './Suggestion.svelte';
-    import { CameraIcon, DatabaseIcon, DicesIcon, ExternalLinkIcon, FileText, GlobeIcon, ImagePlusIcon, LanguagesIcon, Laugh, MenuIcon, MicOffIcon, PackageIcon, Plus, RefreshCcwIcon, ReplyIcon, Send, StepForwardIcon, XIcon, BrainIcon, ArrowDown, ArrowUp, SparkleIcon, CompassIcon, ChevronRightIcon } from "@lucide/svelte";
+    import { CameraIcon, DatabaseIcon, DicesIcon, ExternalLinkIcon, FileText, GlobeIcon, ImagePlusIcon, LanguagesIcon, Laugh, Maximize2, MenuIcon, MicOffIcon, PackageIcon, Plus, RefreshCcwIcon, ReplyIcon, Send, StepForwardIcon, XIcon, BrainIcon, ArrowDown, ArrowUp, SparkleIcon, CompassIcon, ChevronRightIcon } from "@lucide/svelte";
     import { isTauriWindows } from "src/ts/platform";
-    import { selectedCharID, PlaygroundStore, createSimpleCharacter, hypaV3ModalOpen, ScrollToMessageStore, additionalChatMenu, additionalFloatingActionButtons, easyPanelStore, chatPanelStore, startupPhase, onboardingModalStore } from "../../ts/stores.svelte";
-    import { tick, untrack } from 'svelte';
+    import { selectedCharID, PlaygroundStore, createSimpleCharacter, hypaV3ModalOpen, ScrollToMessageStore, additionalChatMenu, additionalFloatingActionButtons, easyPanelStore, chatPanelStore, startupPhase, onboardingModalStore, popUpEditorStore } from "../../ts/stores.svelte";
+    import { onDestroy, tick, untrack } from 'svelte';
+    import { hotkeyMatches } from 'src/ts/hotkey';
+    import { defaultHotkeys } from 'src/ts/defaulthotkeys';
     import { get } from 'svelte/store';
     import Chat from "./Chat.svelte";
     import type { Chat as ChatSession, Message } from "../../ts/storage/database/schema";
@@ -764,6 +766,112 @@
     let inputTranslateHeight = $state("44px")
     let inputTranslateEle:HTMLTextAreaElement = $state()
     let lastNativePrefillId = 0
+    let popupEditTarget: 'message' | 'translate' | null = $state(null)
+    let popupLongPressTimer: ReturnType<typeof setTimeout> | null = null
+    let popupTouchStartX = 0
+    let popupTouchStartY = 0
+
+    function clearPopupLongPressTimer() {
+        if (popupLongPressTimer !== null) {
+            clearTimeout(popupLongPressTimer)
+            popupLongPressTimer = null
+        }
+    }
+
+    function openChatPopupEditor(target: 'message' | 'translate' = 'message') {
+        if (popupEditTarget !== null) return
+        clearPopupLongPressTimer()
+        if (document.activeElement instanceof HTMLElement) {
+            document.activeElement.blur()
+        }
+        openMenu = false
+        popupEditTarget = target
+        popUpEditorStore.value = target === 'translate' ? messageInputTranslate : messageInput
+        popUpEditorStore.mode = 'default'
+        popUpEditorStore.language = 'markdown'
+        popUpEditorStore.open = true
+    }
+
+    function handleChatPopupHotkey(e: KeyboardEvent, target: 'message' | 'translate'): boolean {
+        if (!(e.ctrlKey || e.shiftKey || e.altKey)) {
+            return false
+        }
+        const popupHotkey = (settingsStore.state.hotkeys ?? defaultHotkeys).find(hk => hk.action === 'popupEditor')
+        if (!hotkeyMatches(popupHotkey, e)) {
+            return false
+        }
+        if (
+            popupHotkey
+            && popupHotkey.key.toLowerCase() === 'x'
+            && popupHotkey.ctrl
+            && !popupHotkey.shift
+            && !popupHotkey.alt
+            && e.currentTarget instanceof HTMLTextAreaElement
+            && e.currentTarget.selectionStart !== e.currentTarget.selectionEnd
+        ) {
+            return false
+        }
+        e.preventDefault()
+        openChatPopupEditor(target)
+        return true
+    }
+
+    function handleChatPopupContextMenu(e: MouseEvent, target: 'message' | 'translate') {
+        if (settingsStore.state.longPressToPopupEditor) {
+            e.preventDefault()
+            openChatPopupEditor(target)
+        }
+    }
+
+    function handleChatPopupTouchStart(e: TouchEvent, target: 'message' | 'translate') {
+        if (!settingsStore.state.longPressToPopupEditor || e.touches.length !== 1) {
+            clearPopupLongPressTimer()
+            return
+        }
+        const touch = e.touches[0]
+        popupTouchStartX = touch.clientX
+        popupTouchStartY = touch.clientY
+        clearPopupLongPressTimer()
+        popupLongPressTimer = setTimeout(() => {
+            popupLongPressTimer = null
+            openChatPopupEditor(target)
+        }, 550)
+    }
+
+    function handleChatPopupTouchMove(e: TouchEvent) {
+        if (popupLongPressTimer === null || e.touches.length !== 1) {
+            clearPopupLongPressTimer()
+            return
+        }
+        const touch = e.touches[0]
+        if (Math.abs(touch.clientX - popupTouchStartX) > 10 || Math.abs(touch.clientY - popupTouchStartY) > 10) {
+            clearPopupLongPressTimer()
+        }
+    }
+
+    $effect(() => {
+        if (popupEditTarget !== null && !popUpEditorStore.open) {
+            const target = popupEditTarget
+            popupEditTarget = null
+            if (target === 'translate') {
+                messageInputTranslate = popUpEditorStore.value
+                void tick().then(() => {
+                    updateInputSizeAll()
+                    updateInputTransateMessage(true)
+                })
+            } else {
+                messageInput = popUpEditorStore.value
+                void tick().then(() => {
+                    updateInputSizeAll()
+                    updateInputTransateMessage(false)
+                })
+            }
+        }
+    })
+
+    onDestroy(() => {
+        clearPopupLongPressTimer()
+    })
 
     $effect(() => {
         const prefill = $androidComposerPrefill
@@ -1085,6 +1193,9 @@
                               bind:value={messageInput}
                               bind:this={inputEle}
                               onkeydown={(e) => {
+                            if(handleChatPopupHotkey(e, 'message')){
+                                return
+                            }
                             if(e.key.toLocaleLowerCase() === "enter" && !e.isComposing){
                                 if(settingsStore.state.sendWithEnter && (!e.shiftKey)){
                                     send()
@@ -1099,6 +1210,11 @@
                                 e.preventDefault()
                             }
                         }}
+                              oncontextmenu={(e) => handleChatPopupContextMenu(e, 'message')}
+                              ontouchstart={(e) => handleChatPopupTouchStart(e, 'message')}
+                              ontouchmove={handleChatPopupTouchMove}
+                              ontouchend={clearPopupLongPressTimer}
+                              ontouchcancel={clearPopupLongPressTimer}
                               onpaste={(e) => {
                             const items = e.clipboardData?.items
                             if(!items){
@@ -1142,6 +1258,17 @@
                               oninput={()=>{updateInputSizeAll();updateInputTransateMessage(false)}}
                               style:height={inputHeight}
                     ></textarea>
+
+                    <button
+                            type="button"
+                            onclick={() => openChatPopupEditor('message')}
+                            title={language.hotkeyDesc.popupEditor}
+                            aria-label={language.hotkeyDesc.popupEditor}
+                            class="peer-focus:border-textcolor bg-bgcolor flex justify-center border-y border-darkborderc items-center text-textcolor2 hover:text-white p-2.5 sm:p-3 hover:bg-blue-500 transition-colors touch-manipulation rs-chat-popup-editor-btn"
+                            style:height={inputHeight}
+                    >
+                        <Maximize2 size={18} />
+                    </button>
 
 
                     {#if currentChatGenerating || doingChatInputTranslate}
@@ -1236,6 +1363,9 @@
                               bind:value={messageInputTranslate}
                               bind:this={inputTranslateEle}
                               onkeydown={(e) => {
+                            if(handleChatPopupHotkey(e, 'translate')){
+                                return
+                            }
                             if(e.key.toLocaleLowerCase() === "enter" && (!e.shiftKey)){
                                 if(settingsStore.state.sendWithEnter){
                                     send()
@@ -1247,6 +1377,11 @@
                                 e.preventDefault()
                             }
                         }}
+                              oncontextmenu={(e) => handleChatPopupContextMenu(e, 'translate')}
+                              ontouchstart={(e) => handleChatPopupTouchStart(e, 'translate')}
+                              ontouchmove={handleChatPopupTouchMove}
+                              ontouchend={clearPopupLongPressTimer}
+                              ontouchcancel={clearPopupLongPressTimer}
                               oninput={()=>{updateInputSizeAll();updateInputTransateMessage(true)}}
                               placeholder={language.enterMessageForTranslateToEnglish}
                               style:height={inputTranslateHeight}
