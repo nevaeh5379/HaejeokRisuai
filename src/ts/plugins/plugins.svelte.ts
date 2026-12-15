@@ -552,6 +552,7 @@ export const pluginV2 = {
     (
       arg: PluginV2ProviderArgument,
       abortSignal?: AbortSignal,
+      context?: { chatId?: string },
     ) => Promise<{ success: boolean; content: string | ReadableStream<string> }>
   >(),
   providerOptions: new Map<string, PluginV2ProviderOptions>(),
@@ -680,10 +681,66 @@ function hasAllowedDbValue(key: string): boolean {
   );
 }
 
+function wrapPluginStreamWithCleanup(
+  stream: ReadableStream<string>,
+  onDone: () => void,
+): ReadableStream<string> {
+  let cleaned = false;
+  const finish = () => {
+    if (cleaned) return;
+    cleaned = true;
+    onDone();
+  };
+  const reader = stream.getReader();
+  return new ReadableStream<string>({
+    async pull(controller) {
+      try {
+        const { done, value } = await reader.read();
+        if (done) {
+          finish();
+          controller.close();
+          return;
+        }
+        controller.enqueue(value);
+      } catch (err) {
+        finish();
+        controller.error(err);
+      }
+    },
+    async cancel(reason) {
+      finish();
+      await reader.cancel(reason).catch(() => {});
+    },
+  });
+}
+
 export const getV2PluginAPIs = () => {
+  const activeProviderChatIds: string[] = [];
+  const releaseChatId = (chatId: string) => {
+    const idx = activeProviderChatIds.lastIndexOf(chatId);
+    if (idx !== -1) activeProviderChatIds.splice(idx, 1);
+  };
+  const withActiveChatId = <T extends { chatId?: string } | undefined>(
+    options: T,
+  ): T => {
+    if (options?.chatId || activeProviderChatIds.length === 0) {
+      return options;
+    }
+    const activeChatId = activeProviderChatIds[activeProviderChatIds.length - 1];
+    return {
+      ...(options ?? {}),
+      chatId: activeChatId,
+    } as T;
+  };
   return {
-    risuFetch: globalFetch,
-    nativeFetch: fetchNative,
+    risuFetch: (
+      url: string,
+      options?: Parameters<typeof globalFetch>[1],
+    ) => globalFetch(url, withActiveChatId(options)),
+    nativeFetch: (
+      url: string,
+      options: Parameters<typeof fetchNative>[1],
+    ) => fetchNative(url, withActiveChatId(options)),
     getArg: (arg: string) => {
       const [name, realArg] = arg.split("::");
       for (const plugin of pluginStore.plugins) {
@@ -703,12 +760,33 @@ export const getV2PluginAPIs = () => {
       func: (
         arg: PluginV2ProviderArgument,
         abortSignal?: AbortSignal,
-      ) => Promise<{ success: boolean; content: string }>,
+      ) => Promise<{ success: boolean; content: string | ReadableStream<string> }>,
       options?: PluginV2ProviderOptions,
     ) => {
       let provs = get(customProviderStore);
       provs.push(name);
-      pluginV2.providers.set(name, func);
+      pluginV2.providers.set(name, async (arg, abortSignal, context) => {
+        const chatId = context?.chatId;
+        if (chatId) activeProviderChatIds.push(chatId);
+        let deferredRelease = false;
+        try {
+          const res = await func(arg, abortSignal);
+          if (chatId && res?.content instanceof ReadableStream) {
+            deferredRelease = true;
+            return {
+              ...res,
+              content: wrapPluginStreamWithCleanup(res.content, () =>
+                releaseChatId(chatId),
+              ),
+            };
+          }
+          return res;
+        } finally {
+          if (chatId && !deferredRelease) {
+            releaseChatId(chatId);
+          }
+        }
+      });
       pluginV2.providerOptions.set(name, options ?? {});
       customProviderStore.set(provs);
     },

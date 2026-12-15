@@ -749,6 +749,55 @@ const authorizationHeaders = [
 
 const makeRisuaiAPIV3 = (iframe: HTMLIFrameElement, plugin: PluginMetadata) => {
   const oldApis = getV2PluginAPIs();
+  const activeProviderChatIds: string[] = [];
+  const releaseProviderChatId = (chatId: string) => {
+    const idx = activeProviderChatIds.lastIndexOf(chatId);
+    if (idx !== -1) activeProviderChatIds.splice(idx, 1);
+  };
+  const withActiveProviderChatId = <T extends { chatId?: string } | undefined>(
+    options: T,
+  ): T => {
+    if (options?.chatId || activeProviderChatIds.length === 0) {
+      return options;
+    }
+    const activeChatId = activeProviderChatIds[activeProviderChatIds.length - 1];
+    return {
+      ...(options ?? {}),
+      chatId: activeChatId,
+    } as T;
+  };
+  const wrapProviderStreamWithCleanup = (
+    stream: ReadableStream<string>,
+    onDone: () => void,
+  ): ReadableStream<string> => {
+    let cleaned = false;
+    const finish = () => {
+      if (cleaned) return;
+      cleaned = true;
+      onDone();
+    };
+    const reader = stream.getReader();
+    return new ReadableStream<string>({
+      async pull(controller) {
+        try {
+          const { done, value } = await reader.read();
+          if (done) {
+            finish();
+            controller.close();
+            return;
+          }
+          controller.enqueue(value);
+        } catch (err) {
+          finish();
+          controller.error(err);
+        }
+      },
+      async cancel(reason) {
+        finish();
+        await reader.cancel(reason).catch(() => {});
+      },
+    });
+  };
   let scriptHash: Promise<string> | undefined;
   const getPluginScriptHash = () =>
     (scriptHash ??= pluginStore
@@ -788,7 +837,7 @@ const makeRisuaiAPIV3 = (iframe: HTMLIFrameElement, plugin: PluginMetadata) => {
           );
         }
       }
-      return oldApis.risuFetch(url, options);
+      return oldApis.risuFetch(url, withActiveProviderChatId(options));
     },
     nativeFetch: (url, options) => {
       for (const blocked of urlBlacklist) {
@@ -808,7 +857,7 @@ const makeRisuaiAPIV3 = (iframe: HTMLIFrameElement, plugin: PluginMetadata) => {
           );
         }
       }
-      return oldApis.nativeFetch(url, options);
+      return oldApis.nativeFetch(url, withActiveProviderChatId(options));
     },
     getChar: oldApis.getChar,
     setChar: oldApis.setChar,
@@ -828,14 +877,33 @@ const makeRisuaiAPIV3 = (iframe: HTMLIFrameElement, plugin: PluginMetadata) => {
       );
       let provs = get(customProviderStore);
       provs.push(name);
-      (pluginV2.providers.set(name, (arg, abortSignal) => {
+      (pluginV2.providers.set(name, (arg, abortSignal, context) => {
         return runWithPluginPermission(
           () => getPermission("provider", "periodically"),
           async () => {
             //mode is overridden to v3, due to vulnerabilities using mode.
             //Alternative to mode will be added in future
             arg.mode = "v3";
-            return func(arg, abortSignal);
+            const chatId = context?.chatId;
+            if (chatId) activeProviderChatIds.push(chatId);
+            let deferredRelease = false;
+            try {
+              const res = await func(arg, abortSignal);
+              if (chatId && res?.content instanceof ReadableStream) {
+                deferredRelease = true;
+                return {
+                  ...res,
+                  content: wrapProviderStreamWithCleanup(res.content, () =>
+                    releaseProviderChatId(chatId),
+                  ),
+                };
+              }
+              return res;
+            } finally {
+              if (chatId && !deferredRelease) {
+                releaseProviderChatId(chatId);
+              }
+            }
           },
           {
             success: false,
