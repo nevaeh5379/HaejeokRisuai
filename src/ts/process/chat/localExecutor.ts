@@ -305,7 +305,7 @@ export class LocalChatExecutor implements ChatExecutor {
       if (trackGeneration) cancelChatGenerationStats(generationId);
       throw error;
     }
-    if (!response.ok) {
+    if (!response.ok || abortSignal.aborted) {
       if (trackGeneration) cancelChatGenerationStats(generationId);
       return false;
     }
