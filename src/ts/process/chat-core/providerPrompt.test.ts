@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   CONTINUE_PROMPT_CONTENT,
+  buildContinuePromptContent,
   formatProviderMessages,
   requiresUserTurnOnContinue,
 } from "@risuai/chat-core/providerPrompt.ts";
@@ -104,23 +105,35 @@ describe("provider prompt formatting", () => {
     expect(requiresUserTurnOnContinue(LLM_FORMATS.Kobold, [])).toBe(false);
   });
 
-  it("appends a user continue prompt when continuing on non-prefill models ending in assistant turn", () => {
-    expect(
-      formatProviderMessages(
-        [
-          { role: "system", content: "sys" },
-          { role: "user", content: "hi" },
-          { role: "assistant", content: "incomplete" },
-        ],
-        [LLM_FLAGS.hasFirstSystemPrompt, LLM_FLAGS.requiresAlternateRole],
-        { ensureUserEndOnContinue: true },
-      ),
-    ).toEqual([
+  it("appends a user continue prompt with the cut-off tail when continuing on non-prefill models ending in assistant turn", () => {
+    const input = [
+      { role: "system" as const, content: "sys" },
+      { role: "user" as const, content: "hi" },
+      { role: "assistant" as const, content: "incomplete" },
+    ];
+    const result = formatProviderMessages(
+      input,
+      [LLM_FLAGS.hasFirstSystemPrompt, LLM_FLAGS.requiresAlternateRole],
+      { ensureUserEndOnContinue: true },
+    );
+    expect(result).toEqual([
       { role: "system", content: "sys" },
       { role: "user", content: "hi" },
       { role: "assistant", content: "incomplete" },
-      { role: "user", content: CONTINUE_PROMPT_CONTENT },
+      { role: "user", content: buildContinuePromptContent(input) },
     ]);
+    expect(result[3].content).toContain('"incomplete"');
+    expect(result[3].content).toContain("status bars");
+    expect(result[3].content).toContain("Do NOT repeat");
+  });
+
+  it("truncates long assistant tails to 120 characters in the continue prompt", () => {
+    const longContent = "a".repeat(200) + "ENDING_MARKER";
+    const prompt = buildContinuePromptContent([
+      { role: "assistant", content: longContent },
+    ]);
+    expect(prompt).toContain(`"...${longContent.slice(-120)}"`);
+    expect(prompt).not.toContain(`"${longContent}"`);
   });
 
   it("keeps trailing assistant turn on continue when model supports prefill", () => {
@@ -158,24 +171,24 @@ describe("provider prompt formatting", () => {
   });
 
   it("converts a trailing system continue prompt to user role for full-system-prompt non-prefill models", () => {
+    const input = [
+      { role: "user" as const, content: "hi" },
+      { role: "assistant" as const, content: "incomplete" },
+      { role: "system" as const, content: CONTINUE_PROMPT_CONTENT },
+    ];
     expect(
-      formatProviderMessages(
-        [
-          { role: "user", content: "hi" },
-          { role: "assistant", content: "incomplete" },
-          { role: "system", content: CONTINUE_PROMPT_CONTENT },
-        ],
-        [LLM_FLAGS.hasFullSystemPrompt],
-        { ensureUserEndOnContinue: true },
-      ),
+      formatProviderMessages(input, [LLM_FLAGS.hasFullSystemPrompt], {
+        ensureUserEndOnContinue: true,
+      }),
     ).toEqual([
       { role: "user", content: "hi" },
       { role: "assistant", content: "incomplete" },
-      { role: "user", content: CONTINUE_PROMPT_CONTENT },
+      { role: "user", content: buildContinuePromptContent(input) },
     ]);
   });
 
   it("ensures a trailing user turn even when systemRoleReplacement maps system messages to assistant", () => {
+    const expectedMergedAssistant = "incomplete\nsystem: post note";
     expect(
       formatProviderMessages(
         [
@@ -191,8 +204,13 @@ describe("provider prompt formatting", () => {
       ),
     ).toEqual([
       { role: "user", content: "hi" },
-      { role: "assistant", content: "incomplete\nsystem: post note" },
-      { role: "user", content: CONTINUE_PROMPT_CONTENT },
+      { role: "assistant", content: expectedMergedAssistant },
+      {
+        role: "user",
+        content: buildContinuePromptContent([
+          { role: "assistant", content: expectedMergedAssistant },
+        ]),
+      },
     ]);
   });
 });

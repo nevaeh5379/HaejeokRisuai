@@ -29,6 +29,7 @@ import {
 } from "./promptSections";
 import {
   CONTINUE_PROMPT_CONTENT,
+  buildContinuePromptContent,
   requiresUserTurnOnContinue,
 } from "@risuai/chat-core/providerPrompt.ts";
 import type { OpenAIChat } from "@risuai/chat-core/types.ts";
@@ -453,7 +454,7 @@ function appendUserContinuePrompt(formated: OpenAIChat[]) {
   if (formated[formated.length - 1].role !== "user") {
     formated.push({
       role: "user",
-      content: CONTINUE_PROMPT_CONTENT,
+      content: buildContinuePromptContent(formated),
     });
   }
 }
