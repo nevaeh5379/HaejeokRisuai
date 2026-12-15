@@ -58,6 +58,10 @@ import { updateColorScheme, updateTextThemeAndCSS } from "./gui/colorscheme";
 import { save } from "@tauri-apps/plugin-dialog";
 import { listen } from "@tauri-apps/api/event";
 import { language } from "src/lang";
+import {
+  attachFetchLogToResponse,
+  type FetchLogEntry,
+} from "./streamedFetchLog";
 import { startObserveDom } from "./observer.svelte";
 import { updateGuisize } from "./gui/guisize";
 import { initMobileGesture } from "./hotkey";
@@ -121,17 +125,7 @@ const nativeImage = isCapacitor
 
 const appWindow = isTauri ? getCurrentWebviewWindow() : null;
 
-interface fetchLog {
-  body: string;
-  header: string;
-  response: string;
-  success: boolean;
-  date: string;
-  url: string;
-  responseType?: string;
-  chatId?: string;
-  status?: number;
-}
+type fetchLog = FetchLogEntry;
 
 let fetchLog: fetchLog[] = [];
 
@@ -992,6 +986,9 @@ export function addFetchLog(arg: {
     chatId: arg.chatId,
     status: arg.status,
   });
+  if (fetchLog.length > 20) {
+    fetchLog.pop();
+  }
   return 0;
 }
 
@@ -2249,26 +2246,6 @@ export class AppendableBuffer {
   }
 }
 
-/**
- * Pipes the fetch log to a readable stream.
- * @param {number} fetchLogIndex - The index of the fetch log.
- * @param {ReadableStream<Uint8Array>} readableStream - The readable stream to pipe.
- * @returns {ReadableStream<Uint8Array>} - The new readable stream.
- */
-const pipeFetchLog = (
-  fetchLogIndex: number,
-  readableStream: ReadableStream<Uint8Array>,
-) => {
-  const splited = readableStream.tee();
-
-  (async () => {
-    const text = await new Response(splited[0]).text();
-    fetchLog[fetchLogIndex].response = text;
-  })();
-
-  return splited[1];
-};
-
 async function fetchViaProxyJobWs(
   url: string,
   arg: {
@@ -2278,7 +2255,6 @@ async function fetchViaProxyJobWs(
     signal?: AbortSignal;
     requestTimeoutMs?: number;
     chatId?: string;
-    fetchLogIndex?: number | null;
   },
 ): Promise<Response> {
   const auth = await getNodeServerProxyAuth();
@@ -2343,10 +2319,6 @@ async function fetchViaProxyJobWs(
       }
     },
   });
-  const pipedReadable =
-    arg.fetchLogIndex != null
-      ? pipeFetchLog(arg.fetchLogIndex, readable)
-      : readable;
 
   const ensureHeadersReady = () => {
     if (!headersReady) {
@@ -2456,7 +2428,7 @@ async function fetchViaProxyJobWs(
 
   await waitHeaders;
   requestSignal?.removeEventListener("abort", abortHandler);
-  return new Response(pipedReadable, {
+  return new Response(readable, {
     status,
     headers: new Headers(responseHeaders),
   });
@@ -2545,9 +2517,9 @@ export async function fetchNative(
     (useLocalNetworkRoute ||
       (!settingsStore.state.usePlainFetch && !window.userScriptFetch));
   const shouldLogFetch = arg.logFetch ?? true;
-  let fetchLogIndex: number | null = null;
+  let fetchLogEntry: fetchLog | null = null;
   if (shouldLogFetch) {
-    fetchLogIndex = addFetchLog({
+    const fetchLogIndex = addFetchLog({
       body: realBody ? new TextDecoder().decode(realBody) : "",
       headers: arg.headers,
       response: "Streamed Fetch",
@@ -2556,6 +2528,7 @@ export async function fetchNative(
       resType: "stream",
       chatId: arg.chatId,
     });
+    fetchLogEntry = fetchLog[fetchLogIndex] ?? null;
   }
 
   if (
@@ -2574,15 +2547,16 @@ export async function fetchNative(
         generationId: arg.chatId,
         interceptor: arg.interceptor,
       });
-      if (fetchLogIndex !== null && durableResponse.body) {
-        return new Response(pipeFetchLog(fetchLogIndex, durableResponse.body), {
-          headers: durableResponse.headers,
-          status: durableResponse.status,
-        });
-      }
-      return durableResponse;
+      return attachFetchLogToResponse(fetchLogEntry, durableResponse);
     } catch (error) {
-      if (!(error instanceof DurableModelJobUnavailableError)) throw error;
+      if (!(error instanceof DurableModelJobUnavailableError)) {
+        if (fetchLogEntry) {
+          fetchLogEntry.success = false;
+          fetchLogEntry.response =
+            error instanceof Error ? error.message : String(error);
+        }
+        throw error;
+      }
       console.warn(
         "[ModelJob] durable transport unavailable; using the existing request path",
         error,
@@ -2595,12 +2569,13 @@ export async function fetchNative(
   let cleanupTimeoutOnReturn = true;
   try {
     if (window.userScriptFetch && !throughProxy) {
-      return await window.userScriptFetch(url, {
+      const r = await window.userScriptFetch(url, {
         body: realBody as any,
         headers: headers,
         method: arg.method,
         signal: requestSignal,
       });
+      return attachFetchLogToResponse(fetchLogEntry, r);
     } else if (isTauri || isCapacitor) {
       fetchIndex++;
       if (requestSignal && requestSignal.aborted) {
@@ -2810,11 +2785,6 @@ export async function fetchNative(
           : undefined,
       });
 
-      let readableStream = tauriReadableStream;
-      if (shouldLogFetch && fetchLogIndex !== null) {
-        readableStream = pipeFetchLog(fetchLogIndex, tauriReadableStream);
-      }
-
       while (resHeaders === null && !resolved) {
         if (nativeFetchHead < (nativeFetchData[fetchId]?.length ?? 0)) {
           // The stream consumer processes queued data; yield to it instead
@@ -2852,16 +2822,22 @@ export async function fetchNative(
         if (error) throw new Error(error);
         delete nativeFetchData[fetchId];
         delete nativeFetchNotify[fetchId];
-        return new Response(null, {
-          headers: new Headers(resHeaders),
-          status,
-        });
+        return attachFetchLogToResponse(
+          fetchLogEntry,
+          new Response(null, {
+            headers: new Headers(resHeaders),
+            status,
+          }),
+        );
       }
 
-      return new Response(readableStream, {
-        headers: new Headers(resHeaders),
-        status: status,
-      });
+      return attachFetchLogToResponse(
+        fetchLogEntry,
+        new Response(tauriReadableStream, {
+          headers: new Headers(resHeaders),
+          status: status,
+        }),
+      );
     } else if (throughProxy) {
       const useProxyJobWs =
         isNodeServer &&
@@ -2874,15 +2850,15 @@ export async function fetchNative(
 
       if (useProxyJobWs) {
         try {
-          return await fetchViaProxyJobWs(url, {
+          const wsRes = await fetchViaProxyJobWs(url, {
             body: realBody,
             headers,
             method: arg.method,
             signal: requestSignal,
             requestTimeoutMs: arg.requestTimeoutMs,
             chatId: arg.chatId,
-            fetchLogIndex,
           });
+          return attachFetchLogToResponse(fetchLogEntry, wsRes);
         } catch (wsErr) {
           console.warn("[ProxyJobWS] fallback to /proxy2 due to error:", wsErr);
         }
@@ -2926,18 +2902,30 @@ export async function fetchNative(
         signal: requestSignal,
       });
 
-      return new Response(r.body, {
-        headers: r.headers,
-        status: r.status,
-      });
+      return attachFetchLogToResponse(
+        fetchLogEntry,
+        new Response(r.body, {
+          headers: r.headers,
+          status: r.status,
+          statusText: r.statusText,
+        }),
+      );
     } else {
-      return await fetch(url, {
+      const r = await fetch(url, {
         body: realBody as any,
         headers: headers,
         method: arg.method,
         signal: requestSignal,
       });
+      return attachFetchLogToResponse(fetchLogEntry, r);
     }
+  } catch (err) {
+    if (fetchLogEntry) {
+      fetchLogEntry.success = false;
+      fetchLogEntry.response =
+        err instanceof Error ? err.message : String(err);
+    }
+    throw err;
   } finally {
     if (cleanupTimeoutOnReturn) timeoutSignal.cleanup();
   }

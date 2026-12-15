@@ -45,7 +45,12 @@ vi.mock("@capacitor/core", async (importOriginal) => {
   };
 });
 
-import { fetchNative, globalFetch } from "./globalApi.svelte";
+import {
+  addFetchLog,
+  fetchNative,
+  getFetchLogs,
+  globalFetch,
+} from "./globalApi.svelte";
 import { processZip } from "./process/processzip";
 import { settingsStore } from "./stores/domain/settingsStore.svelte";
 import * as nodeStorage from "./storage/files/nodeStorage";
@@ -502,5 +507,58 @@ describe("plugin nativeFetch on Node", () => {
       "/proxy2",
       expect.objectContaining({ method: "GET" }),
     );
+  });
+
+  it("logs streamed SSE response details including cached_tokens for /proxy2 and plain fetch", async () => {
+    const sseBody =
+      'data: {"id":"chatcmpl-test","object":"chat.completion.chunk","model":"gpt-4o","choices":[{"index":0,"delta":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}\n\n' +
+      'data: {"id":"chatcmpl-test","object":"chat.completion.chunk","model":"gpt-4o","choices":[],"usage":{"prompt_tokens":1000,"completion_tokens":5,"prompt_tokens_details":{"cached_tokens":768}}}\n\n' +
+      "data: [DONE]\n\n";
+
+    // /proxy2 path
+    settingsStore.state.usePlainFetch = false;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(sseBody, {
+            status: 200,
+            headers: { "content-type": "text/event-stream" },
+          }),
+      ),
+    );
+    const proxyRes = await fetchNative("https://api.openai.com/v1/chat/completions", {
+      method: "POST",
+      body: JSON.stringify({ stream: true }),
+    });
+    const proxyLogEntry = getFetchLogs()[0];
+    // Simulate another request logging while the stream is still being consumed.
+    addFetchLog({
+      body: "{}",
+      response: "concurrent",
+      success: true,
+      url: "https://other.example.com",
+    });
+    await proxyRes.text();
+    for (let i = 0; i < 10; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    expect(proxyLogEntry.response).not.toBe("Streamed Fetch");
+    expect(JSON.parse(proxyLogEntry.response).usage.prompt_tokens_details.cached_tokens).toBe(768);
+    expect(getFetchLogs()[0].response).toBe("concurrent");
+
+    // Plain fetch path
+    settingsStore.state.usePlainFetch = true;
+    const plainRes = await fetchNative("https://api.openai.com/v1/chat/completions", {
+      method: "POST",
+      body: JSON.stringify({ stream: true }),
+    });
+    const plainLogEntry = getFetchLogs()[0];
+    await plainRes.text();
+    for (let i = 0; i < 10; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    expect(plainLogEntry.response).not.toBe("Streamed Fetch");
+    expect(JSON.parse(plainLogEntry.response).usage.prompt_tokens_details.cached_tokens).toBe(768);
   });
 });
