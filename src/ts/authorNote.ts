@@ -37,6 +37,7 @@ export const NoteSource = NoteSourceService.instance;
 export async function readNote(chat: Chat): Promise<string> {
   const source = NoteSource.get(chat);
   if (source.mode === "local") return chat.note ?? "";
+  if (source.noteId === NO_AUTHOR_NOTE) return "";
   const note = await globalAuthorNoteStore.get(source.noteId);
   if (!note) return "";
   try {

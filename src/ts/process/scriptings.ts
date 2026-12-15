@@ -1,4 +1,7 @@
-import { AuthorNoteError } from "@risuai/protocol/src/authorNotes.ts";
+import {
+  AuthorNoteError,
+  NO_AUTHOR_NOTE,
+} from "@risuai/protocol/src/authorNotes.ts";
 import { readNote, NoteSource } from "../authorNote";
 import { globalAuthorNoteStore } from "../stores/domain/globalAuthorNoteStore";
 import { alertToast } from "../alert";
@@ -173,17 +176,29 @@ export async function runScripted(
     ScriptingEngineState.chat = chat;
     ScriptingEngineState.authorNote = undefined;
     ScriptingEngineState.authorNoteRaw = undefined;
-    if (chat && NoteSource.get(chat).mode === "global") {
-      const note = await globalAuthorNoteStore.get(chat.globalAuthorNoteId!);
-      ScriptingEngineState.authorNote = note;
-      try {
-        ScriptingEngineState.authorNoteRaw = note
-          ? await note.getContent()
-          : "";
-      } catch (error) {
-        if (error instanceof AuthorNoteError && error.code === "missing")
-          ScriptingEngineState.authorNoteRaw = "";
-        else throw error;
+    const noteSource = chat ? NoteSource.get(chat) : null;
+    if (noteSource?.mode === "global") {
+      if (noteSource.noteId === NO_AUTHOR_NOTE) {
+        ScriptingEngineState.authorNote = null;
+        ScriptingEngineState.authorNoteRaw = "";
+      } else if (
+        mode === "editDisplay" &&
+        arg.chatTarget?.authorNoteContent !== undefined
+      ) {
+        ScriptingEngineState.authorNote = null;
+        ScriptingEngineState.authorNoteRaw = arg.chatTarget.authorNoteContent;
+      } else {
+        const note = await globalAuthorNoteStore.get(noteSource.noteId);
+        ScriptingEngineState.authorNote = note;
+        try {
+          ScriptingEngineState.authorNoteRaw = note
+            ? await note.getContent()
+            : "";
+        } catch (error) {
+          if (error instanceof AuthorNoteError && error.code === "missing")
+            ScriptingEngineState.authorNoteRaw = "";
+          else throw error;
+        }
       }
     }
     ScriptingEngineState.chatTarget = arg.chatTarget;
