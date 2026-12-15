@@ -5,6 +5,8 @@ import type {
   ThemeInfo,
 } from "./types";
 import { THEMES, COLORS } from "./constants";
+import { htmlToText } from "./chatData.svelte";
+import { applyRulesToString } from "./messageRenderer";
 
 /**
  * Markdown / plain-text log generators.
@@ -15,26 +17,23 @@ export interface GeneratorContext {
   settings: LogExporterSettings;
 }
 
-function applyRulesToText(text: string, settings: LogExporterSettings): string {
-  let result = text;
-  for (const rule of settings.replacementRules ?? []) {
-    if (rule.isEnabled === false || !rule.pattern) continue;
-    try {
-      if (rule.isRegex) {
-        let flags = rule.flags ?? "g";
-        if (!flags.includes("g")) flags += "g";
-        result = result.replace(
-          new RegExp(rule.pattern, flags),
-          rule.replacement,
-        );
-      } else {
-        result = result.split(rule.pattern).join(rule.replacement);
-      }
-    } catch {
-      // invalid pattern — skip
-    }
+function resolveMessageText(
+  msg: LogMessageData,
+  settings: LogExporterSettings,
+): string {
+  const rules = settings.replacementRules;
+  const hasActiveRules =
+    !!rules && rules.some((rule) => rule.isEnabled !== false && !!rule.pattern);
+
+  if (!hasActiveRules) {
+    return msg.text;
   }
-  return result;
+
+  if (msg.html) {
+    return htmlToText(applyRulesToString(msg.html, rules));
+  }
+
+  return applyRulesToString(msg.text, rules);
 }
 
 /** Generates a formatted markdown chat log. */
@@ -44,7 +43,7 @@ export function generateMarkdownLog(
 ): string {
   return messages
     .map((msg) => {
-      const text = applyRulesToText(msg.text, settings);
+      const text = resolveMessageText(msg, settings);
       const time = msg.time
         ? ` \`${new Date(msg.time).toLocaleString()}\``
         : "";
@@ -60,7 +59,7 @@ export function generateTextLog(
 ): string {
   return messages
     .map((msg) => {
-      const text = applyRulesToText(msg.text, settings);
+      const text = resolveMessageText(msg, settings);
       const time = msg.time ? ` [${new Date(msg.time).toLocaleString()}]` : "";
       return `${msg.name}${time}: ${text}\n\n`;
     })

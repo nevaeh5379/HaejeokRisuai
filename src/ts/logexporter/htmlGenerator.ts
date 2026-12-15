@@ -8,7 +8,11 @@ import type {
 } from "./types";
 import { generateMarkdownLog, generateTextLog } from "./logGenerator";
 import { escapeHtml, htmlToText } from "./chatData.svelte";
-import { applyRulesToString, imageUrlToDataUrl } from "./messageRenderer";
+import {
+  applyReplacements,
+  applyRulesToString,
+  imageUrlToDataUrl,
+} from "./messageRenderer";
 import Chats from "src/lib/ChatScreens/Chats.svelte";
 import { characterStore } from "src/ts/stores/domain/characterStore.svelte";
 import { createSimpleCharacter, selectedCharID } from "src/ts/stores.svelte";
@@ -307,10 +311,7 @@ export async function renderLogHtml(
       largePortrait: false,
     } as unknown as character);
 
-  const chatMessages = convertLogDataToMessages(
-    data,
-    settings.replacementRules,
-  );
+  const chatMessages = convertLogDataToMessages(data);
   const userIcon = getUserIcon();
   const currentUsername = getUserName();
   const largePortrait = (currentChar as character).largePortrait ?? false;
@@ -330,6 +331,12 @@ export async function renderLogHtml(
 
   try {
     await waitForChatsRenderReady(container, chatMessages.length);
+    if (settings.replacementRules && settings.replacementRules.length > 0) {
+      applyReplacements(container, settings.replacementRules);
+      if (!settings.allowHtmlRendering) {
+        container.querySelectorAll("script").forEach((s) => s.remove());
+      }
+    }
     if (settings.embedImages !== false) {
       await embedContainerImages(container);
     }
