@@ -1,5 +1,4 @@
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
-import { decodeJsonValue } from "../jsonCodec.ts";
 
 const MAX_SEARCH_LENGTH = 256;
 const DEFAULT_SEARCH_LIMIT = 100;
@@ -64,37 +63,4 @@ export function validateListPagination(options: {
     throw new PostgresPayloadError("limit must be a non-negative integer");
   }
   return { offset: options.offset, limit: options.limit };
-}
-
-/**
- * Resolves character `name` and `image` fields, applying any encoded attribute overrides.
- * Example usage:
- * const { name, image } = decodeSummaryFields(row);
- */
-export function decodeSummaryFields(row: {
-  name: string;
-  image: string | null;
-  __attributes?: unknown;
-}): { name: string; image: string | null } {
-  const attributes =
-    typeof row.__attributes === "string"
-      ? (JSON.parse(row.__attributes) as Record<string, unknown>)
-      : ((row.__attributes as Record<string, unknown> | null | undefined) ??
-        null);
-
-  let name = row.name;
-  let image = row.image;
-
-  if (attributes) {
-    if (Object.hasOwn(attributes, "name")) {
-      const decoded = decodeJsonValue(attributes.name);
-      if (typeof decoded === "string") name = decoded;
-    }
-    if (Object.hasOwn(attributes, "image")) {
-      const decoded = decodeJsonValue(attributes.image);
-      image = typeof decoded === "string" ? decoded : null;
-    }
-  }
-
-  return { name, image };
 }

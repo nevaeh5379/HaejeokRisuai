@@ -1080,6 +1080,27 @@ export function characterRelation(
     : undefined;
 }
 
+/**
+ * A true attribute field is one stored in `character.attributes`: it is
+ * neither a column in `CHARACTER_FIELD_COLUMNS` nor a relation in
+ * `CHARACTER_RELATIONS`, and it is not `chaId` or `type`, which are derived
+ * from the row itself.
+ * Example usage: if (isCharacterAttributeKey(key)) storeAsAttribute(key);
+ *
+ * 참 속성 필드란 `character.attributes`에 저장되는 필드를 말합니다.
+ * `CHARACTER_FIELD_COLUMNS`의 열도 `CHARACTER_RELATIONS`의 관계도 아니며,
+ * 행 자체에서 파생되는 `chaId`나 `type`도 아닙니다.
+ * 사용 예: if (isCharacterAttributeKey(key)) storeAsAttribute(key);
+ */
+export function isCharacterAttributeKey(key: keyof CharacterFields): boolean {
+  return (
+    key !== "chaId" &&
+    key !== "type" &&
+    !Object.hasOwn(CHARACTER_FIELD_COLUMNS, key) &&
+    !Object.hasOwn(CHARACTER_RELATIONS, key)
+  );
+}
+
 export type CharacterReadRow = Record<string, unknown> & {
   id: string;
   kind: string;
@@ -1114,7 +1135,7 @@ export function decodeCharacterReadRow<K extends keyof CharacterFields>(
         value = rebuildCharacter(row, { [relation.related]: rows })[key];
       }
     }
-    if (Object.hasOwn(attributes, key)) {
+    if (isCharacterAttributeKey(key) && Object.hasOwn(attributes, key)) {
       value = decodeJsonValue(attributes[key]);
     }
     if (key === "viewScreen" && value !== "emotion" && value !== "imggen") {
@@ -1144,7 +1165,11 @@ export interface EncodedCharacterPatch {
 }
 
 /**
- * Reuse the legacy relational mapping, with explicit empty/NUL overrides.
+ * Reuse the legacy relational mapping; only true attribute fields reach
+ * `character.attributes`, because NUL-containing values are rejected before
+ * the patch is encoded.
+ * 레거시 관계 매핑을 재사용합니다. NUL 문자열은 패치 인코딩 전에 거부되므로
+ * 참 속성 필드만 `character.attributes`에 도달합니다.
  * @deprecated Retained for legacy PostgresStorage; use typed table writes in NPostgresStorage.
  */
 export function encodeCharacterPatch(
@@ -1160,36 +1185,23 @@ export function encodeCharacterPatch(
   for (const key of Object.keys(patch) as (keyof CharacterFields)[]) {
     if (key === "chaId" || key === "type") continue;
     const value = patch[key];
+    if (value === undefined) continue;
     const column = characterColumn(key);
     const relation = characterRelation(key);
-    const unsafe = containsNul(value);
-    result.attributeKeys.push(key);
     if (column) {
-      result.columns[column] =
-        unsafe || value === undefined
-          ? column === "name" || column === "first_message"
-            ? ""
-            : null
-          : value;
+      result.columns[column] = value;
     }
 
     if (relation) {
-      const split =
-        value === undefined || unsafe
-          ? null
-          : splitCharacter({ id, position: 0, data: { [key]: value } });
+      const split = splitCharacter({ id, position: 0, data: { [key]: value } });
       result.relations.push({
         ...relation,
         key,
         rows: split?.[relation.related] ?? [],
       });
     }
-    if (
-      value !== undefined &&
-      (unsafe ||
-        (!column && !relation) ||
-        (Array.isArray(value) && value.length === 0))
-    ) {
+    if (isCharacterAttributeKey(key)) {
+      result.attributeKeys.push(key);
       result.attributes.push({
         character_id: id,
         key,

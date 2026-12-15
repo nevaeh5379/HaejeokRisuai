@@ -12,6 +12,7 @@ import {
   CHAT_FIELD_STORAGE,
   containsNul,
   decodeCharacterReadRow,
+  isCharacterAttributeKey,
   type CharacterReadRow,
   type ChatRelationKey,
 } from "./relationalCodec.ts";
@@ -1839,7 +1840,12 @@ export class PostgresStorage implements ISqlStorage {
     return this.db
       .selectFrom("character.characters as c")
       .select(["c.id", "c.kind"])
-      .select((eb) => this.attributeProjection(eb, keys));
+      .select((eb) =>
+        this.attributeProjection(
+          eb,
+          keys.filter((key) => isCharacterAttributeKey(key)),
+        ),
+      );
   }
 
   private attributeProjection(
@@ -1855,7 +1861,9 @@ export class PostgresStorage implements ISqlStorage {
         eb.fn.agg("jsonb_object_agg", ["a.key", "a.value"]).as("attributes"),
       )
       .whereRef("a.character_id", "=", "c.id")
-      .where("a.key", "in", keys)
+      .where((eb) =>
+        keys.length === 0 ? eb.lit(false) : eb("a.key", "in", keys),
+      )
       .as("__attributes");
   }
 
@@ -2012,7 +2020,6 @@ export class PostgresStorage implements ISqlStorage {
           "c.trash_time",
           "c.last_interaction_time",
         ])
-        .select((eb) => this.attributeProjection(eb, ["name", "image"]))
         .orderBy("c.position", "asc")
         .orderBy("c.id", "asc")
         .offset(offset)
@@ -2020,12 +2027,11 @@ export class PostgresStorage implements ISqlStorage {
         .execute();
 
       const items = rows.map((row) => {
-        const { name, image } = characterUtils.decodeSummaryFields(row);
         return {
           chaId: row.id,
           position: row.position,
-          name,
-          image,
+          name: row.name,
+          image: row.image,
           type: row.kind,
           // The contract keeps both timestamps optional; the row reports bigint
           // strings, so they are normalized to numbers here.
@@ -2065,7 +2071,6 @@ export class PostgresStorage implements ISqlStorage {
       const rows = await this.db
         .selectFrom("character.characters as c")
         .select(["c.id", "c.name", "c.image", "c.kind"])
-        .select((eb) => this.attributeProjection(eb, ["name", "image"]))
         .where((eb) =>
           eb.exists(
             eb
@@ -2081,11 +2086,10 @@ export class PostgresStorage implements ISqlStorage {
         .execute();
 
       const results = rows.map((row) => {
-        const { name, image } = characterUtils.decodeSummaryFields(row);
         return {
           id: row.id,
-          name,
-          image,
+          name: row.name,
+          image: row.image,
           kind: row.kind,
         };
       });
@@ -2116,7 +2120,6 @@ export class PostgresStorage implements ISqlStorage {
       const rows = await this.db
         .selectFrom("character.characters as c")
         .select(["c.id", "c.name", "c.image", "c.kind"])
-        .select((eb) => this.attributeProjection(eb, ["name", "image"]))
         .where(sql<boolean>`c.name ILIKE ${pattern} ESCAPE '\\'`)
         .orderBy("c.name", "asc")
         .orderBy("c.id", "asc")
@@ -2124,12 +2127,10 @@ export class PostgresStorage implements ISqlStorage {
         .execute();
 
       const results = rows.map((row) => {
-        const { name: decodedName, image } =
-          characterUtils.decodeSummaryFields(row);
         return {
           id: row.id,
-          name: decodedName,
-          image,
+          name: row.name,
+          image: row.image,
           kind: row.kind,
         };
       });
@@ -2265,6 +2266,10 @@ export class PostgresStorage implements ISqlStorage {
         return;
       }
 
+      if (containsNul(patch)) {
+        throw new Error("includes \\0.");
+      }
+
       const encoded = characterPatch(id, patch);
       await this.db.transaction().execute(async (trx) => {
         if (!(await this.character.exists(id, trx))) {
@@ -2312,17 +2317,22 @@ export class PostgresStorage implements ISqlStorage {
           }
           await insertBatched(trx, relation.table, rows);
         }
-        if (encoded.attributeKeys.length) {
-          await trx
-            .deleteFrom("character.attributes")
-            .where("character_id", "=", id)
-            .where("key", "in", encoded.attributeKeys)
-            .execute();
-        }
         if (encoded.attributes.length) {
           await trx
             .insertInto("character.attributes")
             .values(encoded.attributes)
+            .onConflict((oc) =>
+              oc
+                .columns(["character_id", "key"])
+                .doUpdateSet((eb) => ({ value: eb.ref("excluded.value") }))
+                .where((eb) =>
+                  eb(
+                    eb.ref("character.attributes.value"),
+                    "is distinct from",
+                    eb.ref("excluded.value"),
+                  ),
+                ),
+            )
             .execute();
         }
       });

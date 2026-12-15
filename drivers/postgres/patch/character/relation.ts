@@ -2,7 +2,7 @@ import { encodeJsonValue } from "../../jsonCodec.ts";
 import type { CharacterUpdate } from "../../../../shared/protocol/domain/character.ts";
 import type { Insertable } from "kysely";
 import type { CharacterTables } from "../../../../shared/protocol/tables/character.ts";
-import { CHARACTER_RELATIONS, containsNul } from "../../relationalCodec.ts";
+import { CHARACTER_RELATIONS } from "../../relationalCodec.ts";
 
 export type Key = keyof typeof CHARACTER_RELATIONS;
 export type Rows = {
@@ -105,10 +105,7 @@ const relationMappers: RelationMappers = {
 
 function getRows<K extends Key>(id: string, key: K, patch: CharacterUpdate) {
   const value = patch[key];
-  // Unsafe relational values are preserved as encoded attributes instead.
-  const items = (
-    containsNul(value) ? [] : (value ?? [])
-  ) as readonly RelationItem<K>[];
+  const items = (value ?? []) as readonly RelationItem<K>[];
   return items.map((item, position) => ({
     character_id: id,
     position,
@@ -120,6 +117,7 @@ export const Relation = {
     const relations: Rows = {};
     for (const key of Object.keys(patch) as Key[]) {
       if (!Object.hasOwn(relationMappers, key)) continue;
+      if (patch[key] === undefined) continue;
       Object.assign(relations, { [key]: getRows(id, key, patch) });
     }
     return relations;
