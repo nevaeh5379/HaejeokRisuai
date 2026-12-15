@@ -444,6 +444,64 @@ export async function readChat<K extends keyof ChatFields>(
 }
 
 /**
+ * Reads requested fields for multiple chats in batched SQLite queries; missing IDs are omitted.
+ * 여러 채팅의 요청 필드를 배치 SQLite 쿼리로 조회하며, 존재하지 않는 ID는 생략합니다.
+ *
+ * @param db - SQLite executor. SQLite 실행기입니다.
+ * @param ids - Chat IDs to read. 조회할 채팅 ID 목록입니다.
+ * @param keys - Chat fields to project. 조회할 채팅 필드 키 목록입니다.
+ * @returns Projected chat records ordered by requested IDs. 요청 ID 순서로 정렬된 채팅 필드 목록입니다.
+ */
+export async function readManyChats<K extends keyof ChatFields>(
+  db: ISqliteExecutor,
+  ids: readonly string[],
+  keys: readonly [K, ...K[]],
+): Promise<Array<Pick<ChatFields, K> & { id: string }>> {
+  const unique = [...new Set(ids.filter(Boolean))];
+  if (unique.length === 0) return [];
+
+  const CHUNK_SIZE = 500;
+  const byId = new Map<string, Pick<ChatFields, K> & { id: string }>();
+  for (let i = 0; i < unique.length; i += CHUNK_SIZE) {
+    const chunk = unique.slice(i, i + CHUNK_SIZE);
+    const placeholders = chunk.map(() => "?").join(", ");
+    const rows = await db.query<{
+      id: string;
+      character_id: string;
+      position: number;
+      name: string;
+      folder_id: string | null;
+      last_message_time: number | null;
+      data_json: string;
+    }>(`SELECT * FROM chats WHERE id IN (${placeholders})`, chunk);
+    for (const row of rows) {
+      const data = JSON.parse(row.data_json) as Record<string, unknown>;
+      const full: Record<string, unknown> = {
+        ...data,
+        id: row.id,
+        characterId: row.character_id,
+        position: Number(row.position),
+        name: row.name,
+        ...(row.folder_id ? { folderId: row.folder_id } : {}),
+        ...(row.last_message_time !== null
+          ? { lastDate: Number(row.last_message_time) }
+          : {}),
+      };
+      const out: Record<string, unknown> = { id: row.id };
+      for (const k of keys) out[k as string] = full[k as string];
+      byId.set(row.id, out as Pick<ChatFields, K> & { id: string });
+    }
+  }
+
+  const ordered: Array<Pick<ChatFields, K> & { id: string }> = [];
+  for (const id of unique) {
+    const item = byId.get(id);
+    if (item) ordered.push(item);
+  }
+  return ordered;
+}
+
+/**
  * Partially updates a chat atomically.
  *
  * @param db - SQLite executor.
@@ -1101,6 +1159,38 @@ export async function listMessages(
     if (!branchId) return [];
     const page = await loadBranchPathPage(tx, chatId, branchId);
     return page.messages;
+  });
+}
+
+/**
+ * Lists active-branch messages for multiple chats in a single SQLite transaction.
+ * 단일 SQLite 트랜잭션에서 여러 채팅의 활성 브랜치 메시지를 일괄 조회합니다.
+ *
+ * @param db - SQLite executor. SQLite 실행기입니다.
+ * @param chatIds - Chat IDs to query. 조회할 채팅 ID 목록입니다.
+ * @returns Map of chat ID to ordered active-branch messages. 채팅 ID별 활성 브랜치 메시지 배열 맵입니다.
+ */
+export async function listMessagesMany(
+  db: ISqliteExecutor,
+  chatIds: readonly string[],
+): Promise<Record<string, Message[]>> {
+  const uniqueIds = [
+    ...new Set(chatIds.filter((id) => typeof id === "string" && id.trim().length > 0)),
+  ];
+  const result: Record<string, Message[]> = {};
+  for (const id of uniqueIds) {
+    result[id] = [];
+  }
+  if (uniqueIds.length === 0) return result;
+
+  return db.transaction(async (tx) => {
+    for (const chatId of uniqueIds) {
+      const branchId = await ensureChatBranchGraph(tx, chatId);
+      if (!branchId) continue;
+      const page = await loadBranchPathPage(tx, chatId, branchId);
+      result[chatId] = page.messages;
+    }
+    return result;
   });
 }
 

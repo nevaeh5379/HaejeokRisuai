@@ -275,14 +275,14 @@ export async function detachMessagesFromBranchGraph(
   }
 }
 
-async function hydrateMessages(
+async function hydrateMessagesForChats(
   trx: DbOrTrx,
-  chatId: string,
+  chatIds: readonly string[],
   messageRows: readonly Record<string, unknown>[],
   mode: "full" | "generation" | "graph" = "full",
 ): Promise<Message[]> {
   const ids = messageRows.map((row) => String(row.id));
-  if (ids.length === 0) return [];
+  if (ids.length === 0 || chatIds.length === 0) return [];
 
   let attributes: Record<string, unknown>[] = [];
   let generations: Record<string, unknown>[] = [];
@@ -294,14 +294,14 @@ async function hydrateMessages(
     generations = (await trx
       .selectFrom("chat.message_generation")
       .selectAll()
-      .where("chat_id", "=", chatId)
+      .where("chat_id", "in", chatIds)
       .where("message_id", "in", ids)
       .execute()) as unknown as Record<string, unknown>[];
   } else {
     attributes = (await trx
       .selectFrom("chat.message_attributes")
       .selectAll()
-      .where("chat_id", "=", chatId)
+      .where("chat_id", "in", chatIds)
       .where("message_id", "in", ids)
       .orderBy("message_id", "asc")
       .orderBy("key", "asc")
@@ -312,19 +312,19 @@ async function hydrateMessages(
         trx
           .selectFrom("chat.message_generation")
           .selectAll()
-          .where("chat_id", "=", chatId)
+          .where("chat_id", "in", chatIds)
           .where("message_id", "in", ids)
           .execute(),
         trx
           .selectFrom("chat.message_prompt_info")
           .selectAll()
-          .where("chat_id", "=", chatId)
+          .where("chat_id", "in", chatIds)
           .where("message_id", "in", ids)
           .execute(),
         trx
           .selectFrom("chat.message_prompt_toggles")
           .selectAll()
-          .where("chat_id", "=", chatId)
+          .where("chat_id", "in", chatIds)
           .where("message_id", "in", ids)
           .orderBy("message_id", "asc")
           .orderBy("position", "asc")
@@ -332,7 +332,7 @@ async function hydrateMessages(
         trx
           .selectFrom("chat.message_prompt_items")
           .selectAll()
-          .where("chat_id", "=", chatId)
+          .where("chat_id", "in", chatIds)
           .where("message_id", "in", ids)
           .orderBy("message_id", "asc")
           .orderBy("position", "asc")
@@ -366,6 +366,83 @@ async function hydrateMessages(
       promptItems: promptItemsMap.get(key),
     }) as Message;
   });
+}
+
+async function hydrateMessages(
+  trx: DbOrTrx,
+  chatId: string,
+  messageRows: readonly Record<string, unknown>[],
+  mode: "full" | "generation" | "graph" = "full",
+): Promise<Message[]> {
+  return hydrateMessagesForChats(trx, [chatId], messageRows, mode);
+}
+
+/**
+ * Loads ordered active-branch messages for multiple chats in one batched pass.
+ * 여러 채팅의 활성 브랜치 메시지를 단일 배치 조회로 순서대로 불러옵니다.
+ *
+ * @param trx - Database or transaction handle. 데이터베이스 또는 트랜잭션 핸들입니다.
+ * @param chatIds - Chat IDs to load active-branch messages for. 활성 브랜치 메시지를 조회할 채팅 ID 목록입니다.
+ * @param mode - Hydration mode for returned messages. 반환할 메시지의 하이드레이션 모드입니다.
+ * @returns Record mapping each requested chat ID to its ordered active-branch messages. 요청한 각 채팅 ID별 활성 브랜치 메시지 배열 맵입니다.
+ */
+export async function loadActiveBranchMessagesMany(
+  trx: DbOrTrx,
+  chatIds: readonly string[],
+  mode: "full" | "generation" | "graph" = "full",
+): Promise<Record<string, Message[]>> {
+  const uniqueIds = [
+    ...new Set(chatIds.filter((id) => typeof id === "string" && id.trim().length > 0)),
+  ];
+  const result: Record<string, Message[]> = {};
+  for (const id of uniqueIds) {
+    result[id] = [];
+  }
+  if (uniqueIds.length === 0) return result;
+
+  await ensureChatBranchGraphs(trx, uniqueIds);
+
+  const messagesResult = await sql<Record<string, unknown>>`
+    WITH RECURSIVE branch_path(chat_id, message_id, depth) AS (
+      SELECT active.chat_id, branches.head_message_id, 0
+      FROM chat.active_branches active
+      JOIN chat.branches branches
+        ON branches.chat_id = active.chat_id AND branches.id = active.branch_id
+      WHERE active.chat_id = ANY(${uniqueIds}::text[])
+        AND branches.head_message_id IS NOT NULL
+      UNION ALL
+      SELECT path.chat_id, links.parent_message_id, path.depth + 1
+      FROM branch_path path
+      JOIN chat.message_branch_links links
+        ON links.chat_id = path.chat_id AND links.message_id = path.message_id
+      WHERE links.parent_message_id IS NOT NULL
+    )
+    SELECT messages.*, branch_path.depth
+    FROM branch_path
+    JOIN chat.messages messages
+      ON messages.chat_id = branch_path.chat_id AND messages.id = branch_path.message_id
+    ORDER BY messages.chat_id ASC, branch_path.depth DESC
+  `.execute(trx);
+
+  if (messagesResult.rows.length === 0) return result;
+
+  const activeChatIds = [
+    ...new Set(messagesResult.rows.map((row) => String(row.chat_id))),
+  ];
+  const hydrated = await hydrateMessagesForChats(
+    trx,
+    activeChatIds,
+    messagesResult.rows,
+    mode,
+  );
+  for (let i = 0; i < messagesResult.rows.length; i++) {
+    const cid = String(messagesResult.rows[i].chat_id);
+    if (!result[cid]) {
+      result[cid] = [];
+    }
+    result[cid].push(hydrated[i]);
+  }
+  return result;
 }
 
 /**

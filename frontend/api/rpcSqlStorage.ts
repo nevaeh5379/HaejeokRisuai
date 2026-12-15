@@ -338,6 +338,11 @@ export class RpcSqlStorage implements ISqlStorage {
       ...keys: [K, ...K[]]
     ): Promise<Pick<ChatFields, K>> =>
       this.rpc("chat", "read", [id, ...keys]),
+    readMany: <K extends keyof ChatFields>(
+      ids: readonly string[],
+      keys: readonly [K, ...K[]],
+    ): Promise<Array<Pick<ChatFields, K> & { id: string }>> =>
+      this.rpc("chat", "readMany", [ids, keys]),
     update: (id: string, patch: ChatUpdate): Promise<void> =>
       this.rpc("chat", "update", [id, patch]),
     count: (characterId: string): Promise<number> =>
@@ -397,6 +402,11 @@ export class RpcSqlStorage implements ISqlStorage {
       chatId: string,
       options?: { mode?: "full" | "generation" },
     ): Promise<Message[]> => this.rpc("message", "list", [chatId, options]),
+    listMany: (
+      chatIds: readonly string[],
+      options?: { mode?: "full" | "generation" },
+    ): Promise<Record<string, Message[]>> =>
+      this.rpc("message", "listMany", [chatIds, options]),
     page: (
       chatId: string,
       before: number | undefined,

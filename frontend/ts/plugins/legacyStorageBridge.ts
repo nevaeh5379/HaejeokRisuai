@@ -24,6 +24,10 @@ import { getLogger } from "@logtape/logtape";
 const logger = getLogger(["haejeok", "plugin"]);
 let cachedLegacySnapshot: Partial<Database> | null = null;
 let inFlightLegacySnapshot: Promise<Partial<Database> | null> | null = null;
+const inFlightCharacterSnapshots = new Map<
+  string,
+  Promise<LegacyCharacter | null>
+>();
 
 /**
  * Clears the cached legacy aggregate snapshot used by Plugin V3 APIs.
@@ -33,6 +37,7 @@ export function invalidateLegacySnapshotCache(): void {
   logger.debug("invalidating Legacy Snapshot cache");
   cachedLegacySnapshot = null;
   inFlightLegacySnapshot = null;
+  inFlightCharacterSnapshots.clear();
 }
 
 for (const domain of [
@@ -213,25 +218,69 @@ export async function loadCharacterSnapshot(
     logger.debug("Character not found: {target}", { target });
     return null;
   }
-  try {
-    const [fields, chatRows] = await Promise.all([
-      sql.character.read(chaId, ...CHARACTER_READ_KEYS),
-      sql.chat.list(chaId),
-    ]);
-    const legacyChats: LegacyChat[] = await Promise.all(
-      chatRows.map(async (row) => {
-        const [chatFields, messages] = await Promise.all([
-          sql.chat.read(row.id, ...CHAT_READ_KEYS),
-          sql.message.list(row.id, { mode: "full" }),
-        ]);
-        return toLegacyChat(chatFields, messages);
-      }),
-    );
-    return toLegacyCharacter(fields, legacyChats, [], 0);
-  } catch (error) {
-    logger.error("Failed to load Character Snapshot: {error}", { error });
-    return null;
+
+  if (!storage) {
+    const existing = inFlightCharacterSnapshots.get(chaId);
+    if (existing) {
+      const result = await existing;
+      return result ? structuredClone(result) : null;
+    }
   }
+
+  const task = (async (): Promise<LegacyCharacter | null> => {
+    try {
+      const [fields, chatRows] = await Promise.all([
+        sql.character.read(chaId, ...CHARACTER_READ_KEYS),
+        sql.chat.list(chaId),
+      ]);
+      const chatIds = chatRows.map((row) => row.id);
+      let legacyChats: LegacyChat[] = [];
+      if (chatIds.length > 0) {
+        const [chatFieldsList, messagesByChat] = await Promise.all([
+          sql.chat.readMany
+            ? sql.chat.readMany(chatIds, CHAT_READ_KEYS)
+            : Promise.all(
+                chatIds.map(async (id) => ({
+                  ...(await sql.chat.read(id, ...CHAT_READ_KEYS)),
+                  id,
+                })),
+              ),
+          sql.message.listMany
+            ? sql.message.listMany(chatIds, { mode: "full" })
+            : Promise.all(
+                chatIds.map(async (id) => [
+                  id,
+                  await sql.message.list(id, { mode: "full" }),
+                ] as const),
+              ).then((entries) => Object.fromEntries(entries)),
+        ]);
+        const chatFieldsById = new Map(
+          chatFieldsList.map((entry) => [entry.id, entry]),
+        );
+        legacyChats = chatIds.flatMap((id) => {
+          const chatFields = chatFieldsById.get(id);
+          if (!chatFields) return [];
+          return [toLegacyChat(chatFields, messagesByChat[id] ?? [])];
+        });
+      }
+      return toLegacyCharacter(fields, legacyChats, [], 0);
+    } catch (error) {
+      logger.error("Failed to load Character Snapshot: {error}", { error });
+      return null;
+    }
+  })();
+
+  if (!storage) {
+    inFlightCharacterSnapshots.set(chaId, task);
+    void task.finally(() => {
+      if (inFlightCharacterSnapshots.get(chaId) === task) {
+        inFlightCharacterSnapshots.delete(chaId);
+      }
+    });
+  }
+
+  const result = await task;
+  return result ? structuredClone(result) : null;
 }
 
 /**

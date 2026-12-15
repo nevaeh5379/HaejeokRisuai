@@ -900,6 +900,97 @@ export class PostgresStorage implements ISqlStorage {
     },
 
     /**
+     * Reads requested fields for multiple chats in batched queries; missing IDs are omitted.
+     * 여러 채팅의 요청 필드를 배치 쿼리로 조회하며, 존재하지 않는 ID는 생략합니다.
+     *
+     * @param ids - Chat IDs to read. 조회할 채팅 ID 목록입니다.
+     * @param keys - Chat fields to project. 조회할 채팅 필드 키 목록입니다.
+     * @returns Projected chat records ordered by requested IDs. 요청 ID 순서의 채팅 필드 목록입니다.
+     */
+    readMany: async <K extends keyof ChatFields>(
+      ids: readonly string[],
+      keys: readonly [K, ...K[]],
+    ): Promise<Array<Pick<ChatFields, K> & { id: string }>> => {
+      const startedAt = Date.now();
+      const uniqueIds = [
+        ...new Set(ids.filter((id) => typeof id === "string" && id.length > 0)),
+      ];
+      chatLog.debug("chat.readMany start", {
+        count: uniqueIds.length,
+        keys,
+      });
+      if (uniqueIds.length === 0) {
+        chatLog.debug("chat.readMany done", { count: 0, ms: 0 });
+        return [];
+      }
+
+      const plan = chat.planChatRead(keys);
+      const rows = await this.db
+        .selectFrom("chat.chats")
+        .select(plan.columns)
+        .where("chat.chats.id", "in", uniqueIds)
+        .execute();
+
+      if (rows.length === 0) {
+        chatLog.debug("chat.readMany done", {
+          count: 0,
+          ms: Date.now() - startedAt,
+        });
+        return [];
+      }
+
+      const foundIds = rows.map((row) => String(row.id));
+      const [attributesByChat, relationsByChat, activeBranchByChat] =
+        await Promise.all([
+          this.readChatAttributesMany(foundIds, plan.attributeKeys),
+          this.readChatRelationsMany(foundIds, plan.relationKeys),
+          plan.needsActiveBranch
+            ? this.readChatActiveBranchesMany(foundIds)
+            : Promise.resolve(new Map<string, string>()),
+        ]);
+
+      const byId = new Map<string, Pick<ChatFields, K> & { id: string }>();
+      for (const row of rows) {
+        const chatId = String(row.id);
+        const rebuilt = chat.rebuild(row, {
+          ...relationsByChat.get(chatId),
+          attributes: attributesByChat.get(chatId) ?? [],
+        });
+        const activeBranchId = activeBranchByChat.get(chatId);
+        if (activeBranchId !== undefined) {
+          rebuilt.activeBranchId = activeBranchId;
+        }
+
+        const projected: Record<string, unknown> = { id: chatId };
+        for (const key of keys) {
+          const value = rebuilt[key];
+          if (value !== undefined && value !== null) {
+            projected[key] = structuredClone(value);
+            continue;
+          }
+          const fieldStorage = CHAT_FIELD_STORAGE[key];
+          projected[key] =
+            "fallback" in fieldStorage && fieldStorage.fallback
+              ? fieldStorage.fallback()
+              : undefined;
+        }
+        byId.set(chatId, projected as Pick<ChatFields, K> & { id: string });
+      }
+
+      const ordered: Array<Pick<ChatFields, K> & { id: string }> = [];
+      for (const id of uniqueIds) {
+        const item = byId.get(id);
+        if (item) ordered.push(item);
+      }
+
+      chatLog.debug("chat.readMany done", {
+        count: ordered.length,
+        ms: Date.now() - startedAt,
+      });
+      return ordered;
+    },
+
+    /**
      * Atomic patch: omitted fields survive; supplied collections replace only that field
      */
     update: async (id: string, patch: ChatUpdate): Promise<void> => {
@@ -1336,6 +1427,40 @@ export class PostgresStorage implements ISqlStorage {
         ms: Date.now() - startedAt,
       });
       return messages;
+    },
+
+    /**
+     * Lists active-branch messages for multiple chats in a single batched pass.
+     * 여러 채팅의 활성 브랜치 메시지를 단일 배치 조회로 불러옵니다.
+     *
+     * @param chatIds - Chat IDs to load messages for. 메시지를 조회할 채팅 ID 목록입니다.
+     * @param options - Optional hydration mode. 선택적 하이드레이션 모드입니다.
+     * @returns Record mapping each chat ID to its ordered active-branch messages. 채팅 ID별 활성 브랜치 메시지 배열 맵입니다.
+     */
+    listMany: async (
+      chatIds: readonly string[],
+      options?: { mode?: "full" | "generation" },
+    ): Promise<Record<string, Message[]>> => {
+      const startedAt = Date.now();
+      messageLog.debug("message.listMany start", {
+        chatCount: chatIds.length,
+        mode: options?.mode ?? null,
+      });
+      const messagesByChat = await messageUtils.listMessagesMany(
+        this.db,
+        chatIds,
+        options,
+      );
+      let totalMessages = 0;
+      for (const list of Object.values(messagesByChat)) {
+        totalMessages += list.length;
+      }
+      messageLog.debug("message.listMany done", {
+        chatCount: chatIds.length,
+        totalMessages,
+        ms: Date.now() - startedAt,
+      });
+      return messagesByChat;
     },
 
     /**
@@ -1834,6 +1959,148 @@ export class PostgresStorage implements ISqlStorage {
       .select("branch_id")
       .where("chat_id", "=", id)
       .executeTakeFirst();
+  }
+
+  /**
+   * Batch loader of chat attributes grouped by `chat_id`.
+   * `chat_id`별로 그룹화된 채팅 속성 배치 로더입니다.
+   */
+  private async readChatAttributesMany(
+    ids: readonly string[],
+    keys: readonly string[],
+  ): Promise<Map<string, Selectable<Pick<AttributesTable, "key" | "value">>[]>> {
+    const map = new Map<
+      string,
+      Selectable<Pick<AttributesTable, "key" | "value">>[]
+    >();
+    if (ids.length === 0 || keys.length === 0) return map;
+    const rows = await this.db
+      .selectFrom("chat.attributes")
+      .select(["chat_id", "key", "value"])
+      .where("chat_id", "in", ids)
+      .where("key", "in", keys)
+      .execute();
+    for (const row of rows) {
+      const list = map.get(row.chat_id) ?? [];
+      list.push({ key: row.key, value: row.value });
+      map.set(row.chat_id, list);
+    }
+    return map;
+  }
+
+  /**
+   * Batch loader of requested chat relations grouped by `chat_id`.
+   * 요청된 채팅 관계 테이블을 `chat_id`별로 묶어 배치 조회합니다.
+   */
+  private async readChatRelationsMany<K extends ChatRelationKey>(
+    ids: readonly string[],
+    keys: readonly K[],
+  ): Promise<
+    Map<
+      string,
+      Partial<{
+        [P in K]: Awaited<ReturnType<(typeof this.chatRelationReaders)[P]>>;
+      }>
+    >
+  > {
+    const result = new Map<
+      string,
+      Partial<{
+        [P in K]: Awaited<ReturnType<(typeof this.chatRelationReaders)[P]>>;
+      }>
+    >();
+    if (ids.length === 0 || keys.length === 0) return result;
+
+    const batchReaders = {
+      lore: () =>
+        this.db
+          .selectFrom("chat.lore_entries")
+          .selectAll()
+          .where("chat_id", "in", ids)
+          .orderBy("chat_id", "asc")
+          .orderBy("position", "asc")
+          .execute(),
+      suggestions: () =>
+        this.db
+          .selectFrom("chat.suggestions")
+          .selectAll()
+          .where("chat_id", "in", ids)
+          .orderBy("chat_id", "asc")
+          .orderBy("position", "asc")
+          .execute(),
+      modules: () =>
+        this.db
+          .selectFrom("chat.modules")
+          .selectAll()
+          .where("chat_id", "in", ids)
+          .orderBy("chat_id", "asc")
+          .orderBy("position", "asc")
+          .execute(),
+      scriptState: () =>
+        this.db
+          .selectFrom("chat.script_state")
+          .selectAll()
+          .where("chat_id", "in", ids)
+          .execute(),
+      bookmarks: () =>
+        this.db
+          .selectFrom("chat.bookmarks")
+          .selectAll()
+          .where("chat_id", "in", ids)
+          .orderBy("chat_id", "asc")
+          .orderBy("position", "asc")
+          .execute(),
+      memory: () =>
+        this.db
+          .selectFrom("chat.memory")
+          .selectAll()
+          .where("chat_id", "in", ids)
+          .where("memory_type", "in", ["hypa-v2", "hypa-v3"])
+          .execute(),
+    } satisfies Record<ChatRelationKey, () => Promise<Array<{ chat_id: string }>>>;
+
+    const entries = await Promise.all(
+      keys.map(async (key) => [key, await batchReaders[key]()] as const),
+    );
+
+    for (const [key, rows] of entries) {
+      for (const row of rows) {
+        const entry = (result.get(row.chat_id) ?? {}) as Record<
+          string,
+          unknown[]
+        >;
+        const list = entry[key] ?? [];
+        list.push(row);
+        entry[key] = list;
+        result.set(
+          row.chat_id,
+          entry as Partial<{
+            [P in K]: Awaited<ReturnType<(typeof this.chatRelationReaders)[P]>>;
+          }>,
+        );
+      }
+    }
+    return result;
+  }
+
+  /**
+   * Batch loader of active branch IDs keyed by `chat_id`.
+   * `chat_id`별 활성 브랜치 ID를 배치 조회합니다.
+   */
+  private async readChatActiveBranchesMany(
+    ids: readonly string[],
+  ): Promise<Map<string, string>> {
+    const map = new Map<string, string>();
+    if (ids.length === 0) return map;
+    const rows = await this.db
+      .selectFrom("chat.active_branches")
+      .select(["chat_id", "branch_id"])
+      .where("chat_id", "in", ids)
+      .execute();
+    for (const row of rows) {
+      map.set(row.chat_id, row.branch_id);
+    }
+    return map;
   }
 
   private readBase(keys: readonly (keyof CharacterFields)[]) {

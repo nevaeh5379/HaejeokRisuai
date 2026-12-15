@@ -14,6 +14,7 @@ import {
   detachMessagesFromBranchGraph,
   ensureChatBranchGraph,
   linkIncomingMessagesToActiveBranches,
+  loadActiveBranchMessagesMany,
   loadBranchPage,
 } from "./branch.ts";
 import { beginRevision, lockStorageRevision } from "./revision.ts";
@@ -433,6 +434,26 @@ export async function listMessages(
     });
     return page.messages;
   });
+}
+
+/**
+ * Lists active-branch messages for multiple chats in a single transaction.
+ * 단일 트랜잭션에서 여러 채팅의 활성 브랜치 메시지를 일괄 조회합니다.
+ *
+ * @param db - Kysely database instance. Kysely 데이터베이스 인스턴스입니다.
+ * @param chatIds - Chat IDs to query. 조회할 채팅 ID 목록입니다.
+ * @param options - Optional hydration mode (`"full"` or `"generation"`). 선택적 하이드레이션 모드(`"full"` 또는 `"generation"`)입니다.
+ * @returns Map of chat ID to ordered active-branch messages. 채팅 ID별 활성 브랜치 메시지 배열 맵입니다.
+ */
+export async function listMessagesMany(
+  db: Kysely<PostgresDatabase>,
+  chatIds: readonly string[],
+  options?: { mode?: "full" | "generation" },
+): Promise<Record<string, Message[]>> {
+  if (chatIds.length === 0) return {};
+  return db.transaction().execute((trx) =>
+    loadActiveBranchMessagesMany(trx, chatIds, options?.mode ?? "full"),
+  );
 }
 
 /**

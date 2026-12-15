@@ -426,6 +426,11 @@ export class SqliteStorage implements ISqlStorage {
       ...keys: [K, ...K[]]
     ): Promise<Pick<ChatFields, K>> =>
       conversationUtils.readChat(this.executor, id, keys),
+    readMany: async <K extends keyof ChatFields>(
+      ids: readonly string[],
+      keys: readonly [K, ...K[]],
+    ): Promise<Array<Pick<ChatFields, K> & { id: string }>> =>
+      conversationUtils.readManyChats(this.executor, ids, keys),
     update: async (id: string, patch: ChatUpdate): Promise<void> =>
       conversationUtils.updateChat(
         this.executor,
@@ -500,6 +505,10 @@ export class SqliteStorage implements ISqlStorage {
       _options?: { mode?: "full" | "generation" },
     ): Promise<Message[]> =>
       conversationUtils.listMessages(this.executor, chatId),
+    listMany: async (
+      chatIds: readonly string[],
+    ): Promise<Record<string, Message[]>> =>
+      conversationUtils.listMessagesMany(this.executor, chatIds),
     page: async (
       chatId: string,
       before: number | undefined,

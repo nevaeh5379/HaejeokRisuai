@@ -363,6 +363,18 @@ export interface ISqlStorage {
       id: string,
       ...keys: [K, ...K[]]
     ): Promise<Pick<ChatFields, K>>;
+    /**
+     * Reads the requested fields for multiple chats in a batched query; missing IDs are omitted.
+     * 여러 채팅의 요청 필드를 배치 쿼리로 한 번에 조회합니다. 존재하지 않는 ID는 생략됩니다.
+     *
+     * @param ids - Chat IDs to read. 조회할 채팅 ID 목록입니다.
+     * @param keys - Chat fields to project. 조회할 채팅 필드 키 목록입니다.
+     * @returns Projected chat records ordered by requested IDs. 요청 ID 순서로 정렬된 채팅 필드 목록입니다.
+     */
+    readMany?<K extends keyof ChatFields>(
+      ids: readonly string[],
+      keys: readonly [K, ...K[]],
+    ): Promise<Array<Pick<ChatFields, K> & { id: string }>>;
     update<T extends ExactChatUpdate<T>>(id: string, patch: T): Promise<void>;
     count(characterId: string): Promise<number>;
     list(
@@ -394,6 +406,18 @@ export interface ISqlStorage {
       chatId: string,
       options?: { mode?: "full" | "generation" },
     ): Promise<Message[]>;
+    /**
+     * Lists active-branch messages for multiple chats in a single batched call.
+     * 여러 채팅의 활성 브랜치 메시지를 단일 배치 호출로 한 번에 조회합니다.
+     *
+     * @param chatIds - Chat IDs to load messages for. 메시지를 불러올 채팅 ID 목록입니다.
+     * @param options - Optional message hydration mode. 선택적 메시지 하이드레이션 모드입니다.
+     * @returns Map of chat ID to ordered messages on its active branch. 채팅 ID별 활성 브랜치 메시지 배열 맵입니다.
+     */
+    listMany?(
+      chatIds: readonly string[],
+      options?: { mode?: "full" | "generation" },
+    ): Promise<Record<string, Message[]>>;
     page(
       chatId: string,
       before: number | undefined,
