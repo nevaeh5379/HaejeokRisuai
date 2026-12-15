@@ -42,8 +42,16 @@ export async function requestPlugin(
       };
     }
 
-    const d = v2Function
-      ? await v2Function(
+    if (arg.abortSignal?.aborted) {
+      return {
+        type: "fail",
+        result: "Aborted",
+        model: responseModel,
+      };
+    }
+
+    const pluginPromise = v2Function
+      ? v2Function(
           applyParameters(
             {
               prompt_chat: formated,
@@ -68,7 +76,7 @@ export async function requestPlugin(
           ) as any,
           arg.abortSignal,
         )
-      : await pluginProcess({
+      : pluginProcess({
           bias: bias,
           prompt_chat: formated,
           temperature: presetStore.state.temperature / 100,
@@ -76,6 +84,45 @@ export async function requestPlugin(
           presence_penalty: presetStore.state.PresensePenalty / 100,
           frequency_penalty: presetStore.state.frequencyPenalty / 100,
         });
+
+    let d: Awaited<typeof pluginPromise> | undefined;
+    if (arg.abortSignal) {
+      let onAbort: (() => void) | null = null;
+      const abortedSentinel = Symbol("aborted");
+      const abortPromise = new Promise<typeof abortedSentinel>((resolve) => {
+        if (arg.abortSignal!.aborted) {
+          resolve(abortedSentinel);
+          return;
+        }
+        onAbort = () => resolve(abortedSentinel);
+        arg.abortSignal!.addEventListener("abort", onAbort, { once: true });
+      });
+      try {
+        const raced = await Promise.race([pluginPromise, abortPromise]);
+        if (raced === abortedSentinel) {
+          // Ensure a late-resolving plugin stream is cancelled and rejections do not go unhandled.
+          void pluginPromise
+            .then((late) => {
+              if (late?.content instanceof ReadableStream) {
+                void late.content.cancel().catch(() => {});
+              }
+            })
+            .catch(() => {});
+          return {
+            type: "fail",
+            result: "Aborted",
+            model: responseModel,
+          };
+        }
+        d = raced;
+      } finally {
+        if (onAbort) {
+          arg.abortSignal.removeEventListener("abort", onAbort);
+        }
+      }
+    } else {
+      d = await pluginPromise;
+    }
 
     if (!d) {
       return {

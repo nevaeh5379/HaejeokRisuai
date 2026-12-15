@@ -721,6 +721,10 @@
             controller.abort()
             return
         }
+        const { localGenerationController } = await import('../../ts/process/chat/generationCancellation')
+        if(localGenerationController.abort(chatId)){
+            return
+        }
         const { cancelNodeChatGeneration } = await import('../../ts/process/nodeRealtimeSync')
         await cancelNodeChatGeneration(chatId)
     }

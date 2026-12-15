@@ -61,4 +61,18 @@ describe("cross-device generation cancellation", () => {
     expect(current.signal.aborted).toBe(true);
     generations.unregister("chat-a", current);
   });
+
+  it("aborts a locally registered generation directly by chatId", () => {
+    const generations = new LocalGenerationController();
+    const controller = new AbortController();
+    generations.register("chat-local", {
+      controller,
+      lifecycleId: () => undefined,
+    });
+
+    expect(generations.abort("chat-missing")).toBe(false);
+    expect(generations.abort("chat-local")).toBe(true);
+    expect(controller.signal.aborted).toBe(true);
+    generations.unregister("chat-local", controller);
+  });
 });

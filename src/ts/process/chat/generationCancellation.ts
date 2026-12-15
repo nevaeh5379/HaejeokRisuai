@@ -44,6 +44,20 @@ export class LocalGenerationController {
   }
 
   /**
+   * Aborts the active local request registered for a chat regardless of who started it.
+   * 누가 시작했는지와 무관하게 채팅에 등록된 활성 로컬 요청을 중단합니다.
+   *
+   * @param chatId - Chat whose local generation should be aborted. / 중단할 로컬 생성 작업의 채팅 ID.
+   * @returns Whether an active local request was found and aborted. / 활성 로컬 요청을 찾아 중단했는지 여부.
+   */
+  abort(chatId: string): boolean {
+    const generation = this.localGenerations.get(chatId);
+    if (!generation) return false;
+    generation.controller.abort();
+    return true;
+  }
+
+  /**
    * Aborts the local request only if the requested lifecycle is still active for the chat.
    * 요청한 생명주기가 해당 채팅에서 여전히 활성 상태일 때만 로컬 요청을 중단합니다.
    *
