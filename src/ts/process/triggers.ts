@@ -2,7 +2,10 @@ import { alertToast } from "../alert";
 import { language } from "../../lang";
 import { NoteSource } from "../authorNote";
 import { globalAuthorNoteStore } from "../stores/domain/globalAuthorNoteStore";
-import { AuthorNoteError } from "@risuai/protocol/src/authorNotes.ts";
+import {
+  AuthorNoteError,
+  NO_AUTHOR_NOTE,
+} from "@risuai/protocol/src/authorNotes.ts";
 import { presetStore } from "src/ts/stores/domain/presetStore.svelte";
 import { parseChatML } from "../parser/chatML";
 import { risuChatParser } from "../parser/parser.svelte";
@@ -1283,18 +1286,25 @@ export async function runTrigger(
   }
 
   const noteSource = NoteSource.get(chat);
-  const sharedNote =
-    noteSource.mode === "global"
-      ? await globalAuthorNoteStore.get(noteSource.noteId)
-      : null;
+  let sharedNote: Awaited<ReturnType<typeof globalAuthorNoteStore.get>> = null;
   let authorNoteContent = chat.note ?? "";
   if (noteSource.mode === "global") {
-    try {
-      authorNoteContent = sharedNote ? await sharedNote.getContent() : "";
-    } catch (error) {
-      if (error instanceof AuthorNoteError && error.code === "missing")
-        authorNoteContent = "";
-      else throw error;
+    if (noteSource.noteId === NO_AUTHOR_NOTE) {
+      authorNoteContent = "";
+    } else if (
+      arg.displayMode &&
+      arg.target?.authorNoteContent !== undefined
+    ) {
+      authorNoteContent = arg.target.authorNoteContent;
+    } else {
+      sharedNote = await globalAuthorNoteStore.get(noteSource.noteId);
+      try {
+        authorNoteContent = sharedNote ? await sharedNote.getContent() : "";
+      } catch (error) {
+        if (error instanceof AuthorNoteError && error.code === "missing")
+          authorNoteContent = "";
+        else throw error;
+      }
     }
   }
 

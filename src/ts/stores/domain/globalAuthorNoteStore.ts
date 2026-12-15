@@ -6,6 +6,7 @@ import {
   AuthorNoteError,
   type AuthorNoteMetadata,
   type AuthorNoteOperation,
+  type AuthorNoteRow,
 } from "@risuai/protocol/src/authorNotes.ts";
 import { LRUCache } from "lru-cache";
 
@@ -65,7 +66,11 @@ class NoteObject implements GlobalAuthorNote {
   }
   getContent(): Promise<string> {
     return this.run(async () => {
-      const row = await this.storage.readGlobalAuthorNote(this.id);
+      const row = await this.store.readContent(
+        this.storage,
+        this.generation,
+        this.id,
+      );
       this.store.assertCurrent(this.storage, this.generation);
       if (!row) throw new AuthorNoteError("missing", this.id);
       this.hash = row.contentHash;
@@ -98,7 +103,7 @@ class NoteObject implements GlobalAuthorNote {
     );
   }
 }
-/** Only metadata is cached; content and permissions always come from SQL. */
+/** Metadata and bounded content caches are invalidated whenever storage revision advances; permissions always come from SQL. */
 export class SqlGlobalAuthorNoteStore implements GlobalAuthorNoteStore {
   private storage: ISqlStorage | null = null;
   private generation = 0;
@@ -107,12 +112,17 @@ export class SqlGlobalAuthorNoteStore implements GlobalAuthorNoteStore {
     revision: number;
     entries: LRUCache<string, AuthorNoteMetadata>;
   } | null = null;
+  private contentCache: {
+    revision: number;
+    entries: LRUCache<string, AuthorNoteRow>;
+  } | null = null;
   async init(storage: ISqlStorage): Promise<void> {
     if (this.storage === storage) return;
     await this.waitForPendingWrites();
     this.storage = storage;
     this.generation++;
     this.metadataCache = null;
+    this.contentCache = null;
   }
   assertCurrent(storage: ISqlStorage, generation: number) {
     if (storage !== this.storage || generation !== this.generation)
@@ -177,6 +187,40 @@ export class SqlGlobalAuthorNoteStore implements GlobalAuthorNoteStore {
         : null;
     }
   }
+  async readContent(
+    storage: ISqlStorage,
+    generation: number,
+    id: string,
+  ): Promise<AuthorNoteRow | null> {
+    while (true) {
+      this.assertCurrent(storage, generation);
+      const revision = storage.getRevision();
+      if (this.contentCache?.revision !== revision) {
+        // Local commits and server change events both advance the revision.
+        // Replace the cache so old in-flight reads cannot refill the new one.
+        this.contentCache = {
+          revision,
+          entries: new LRUCache<string, AuthorNoteRow>({
+            max: 32,
+            maxSize: 1024 * 1024,
+            sizeCalculation: (row) => Math.max(1, row.content.length * 2),
+            ttl: 1000 * 60 * 5,
+            // Capacity eviction must not fail an already requested SQL read.
+            ignoreFetchAbort: true,
+            fetchMethod: async (key) => {
+              const row = await storage.readGlobalAuthorNote(key);
+              this.assertCurrent(storage, generation);
+              return row ?? undefined;
+            },
+          }),
+        };
+      }
+      const row = await this.contentCache.entries.fetch(id);
+      this.assertCurrent(storage, generation);
+      if (revision !== storage.getRevision()) continue;
+      return row ?? null;
+    }
+  }
   create(name: string, content = ""): Promise<GlobalAuthorNote> {
     const storage = this.requireStorage();
     const generation = this.generation;
@@ -236,6 +280,7 @@ export class SqlGlobalAuthorNoteStore implements GlobalAuthorNoteStore {
     this.storage = null;
     this.generation++;
     this.metadataCache = null;
+    this.contentCache = null;
   }
 }
 export const globalAuthorNoteStore = new SqlGlobalAuthorNoteStore();

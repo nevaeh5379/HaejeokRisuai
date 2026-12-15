@@ -59,6 +59,26 @@ describe.each([
     );
     return { started, finishRead };
   }
+  function blockContentRead(storage: ISqlStorage) {
+    const readContent = storage.readGlobalAuthorNote.bind(storage);
+    let finishRead!: () => void;
+    let readStarted!: () => void;
+    const blocked = new Promise<void>((resolve) => {
+      finishRead = resolve;
+    });
+    const started = new Promise<void>((resolve) => {
+      readStarted = resolve;
+    });
+    vi.spyOn(storage, "readGlobalAuthorNote").mockImplementationOnce(
+      async (id) => {
+        const row = await readContent(id);
+        readStarted();
+        await blocked;
+        return row;
+      },
+    );
+    return { started, finishRead };
+  }
   it("queries metadata without content, keeps content uncached, and waits for committed writes", async () => {
     const { store, storage, queryLog: log } = await setup();
     const note = await store.create("same", " \n\ud55c\uae00\ud83d\ude80\n ");
@@ -104,6 +124,79 @@ describe.each([
     await other.remove(note.id);
     expect(await store.get(note.id)).toBeNull();
     expect(reads).toHaveBeenCalledTimes(3);
+  });
+  it("caches and deduplicates content reads within a revision and invalidates on updates or removal", async () => {
+    const { store, storage } = await setup();
+    const other = new SqlGlobalAuthorNoteStore();
+    await other.init(storage);
+    const note = await store.create("cached", "v1");
+    const a = (await store.get(note.id))!;
+    const b = (await store.get(note.id))!;
+    const reads = vi.spyOn(storage, "readGlobalAuthorNote");
+
+    const [first, second] = await Promise.all([
+      a.getContent(),
+      b.getContent(),
+    ]);
+    expect(first).toBe("v1");
+    expect(second).toBe("v1");
+    expect(await a.getContent()).toBe("v1");
+    expect(reads).toHaveBeenCalledTimes(1);
+
+    const otherNote = (await other.get(note.id))!;
+    await otherNote.getContent();
+    await otherNote.setContent("v2");
+    expect(await a.getContent()).toBe("v2");
+    expect(await b.getContent()).toBe("v2");
+    expect(reads).toHaveBeenCalledTimes(3);
+
+    await other.remove(note.id);
+    await expect(a.getContent()).rejects.toMatchObject({ code: "missing" });
+  });
+  it.each(["update", "remove"])(
+    "discards an old in-flight content read after another client's %s",
+    async (operation) => {
+      const { store, storage } = await setup();
+      const other = new SqlGlobalAuthorNoteStore();
+      await other.init(storage);
+      const note = await store.create("stale-content", "before");
+      const reader = (await store.get(note.id))!;
+      const { started, finishRead } = blockContentRead(storage);
+      const pending = reader.getContent();
+      await started;
+      if (operation === "update") {
+        const writer = (await other.get(note.id))!;
+        await writer.getContent();
+        await writer.setContent("after");
+      } else {
+        await other.remove(note.id);
+      }
+      finishRead();
+      if (operation === "update") {
+        expect(await pending).toBe("after");
+        expect(await reader.getContent()).toBe("after");
+      } else {
+        await expect(pending).rejects.toMatchObject({ code: "missing" });
+      }
+    },
+  );
+  it("short-circuits NO_AUTHOR_NOTE in readNote without querying storage", async () => {
+    const { storage } = await setup();
+    await globalAuthorNoteStore.init(storage);
+    const getSpy = vi.spyOn(storage, "getGlobalAuthorNote");
+    const readSpy = vi.spyOn(storage, "readGlobalAuthorNote");
+    expect(
+      await readNote({
+        message: [],
+        note: "local",
+        name: "chat",
+        localLore: [],
+        globalAuthorNoteId: NO_AUTHOR_NOTE,
+      }),
+    ).toBe("");
+    expect(getSpy).not.toHaveBeenCalled();
+    expect(readSpy).not.toHaveBeenCalled();
+    await globalAuthorNoteStore.dispose();
   });
   it.each(["rename", "remove"])(
     "discards an old in-flight result after another client's %s",

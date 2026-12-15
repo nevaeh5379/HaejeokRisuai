@@ -906,6 +906,28 @@ test("Lua author notes read the shared source and respect permission, conflicts 
       (await runScripted(code, { char: {} as never, chat, mode: "start" })).res,
     ).toBe("shared raw:false");
     write.mockClear();
+    lookup.mockClear();
+    note.getContent.mockClear();
+    const prefetchedDisplayCode = `listenEdit("editDisplay", function(id, text)
+      return text .. ":" .. getAuthorsNote(id)
+    end)`;
+    expect(
+      (
+        await runScripted(prefetchedDisplayCode, {
+          char: {} as never,
+          chat,
+          chatTarget: {
+            characterId: "c1",
+            chatId: "chat1",
+            authorNoteContent: "prefetched raw",
+          },
+          mode: "editDisplay",
+          data: "preview",
+        })
+      ).res,
+    ).toBe("preview:prefetched raw");
+    expect(lookup).not.toHaveBeenCalled();
+    expect(note.getContent).not.toHaveBeenCalled();
     await runScripted(code, {
       char: {} as never,
       chat,
@@ -989,6 +1011,21 @@ test("author note triggers read raw text and gate shared writes, including previ
     expect(preview?.tempVars.read).toBe("shared raw");
     expect(write).not.toHaveBeenCalled();
     character.triggerscript![0].type = "display";
+    lookup.mockClear();
+    note.getContent.mockClear();
+    const prefetchedDisplay = await runTrigger(character, "display", {
+      chat: makeChat(),
+      target: {
+        characterId: "c1",
+        chatId: "chat1",
+        authorNoteContent: "prefetched trigger note",
+      },
+      displayMode: true,
+      tempVars: {},
+    });
+    expect(prefetchedDisplay?.tempVars.read).toBe("prefetched trigger note");
+    expect(lookup).not.toHaveBeenCalled();
+    expect(note.getContent).not.toHaveBeenCalled();
     const display = await runTrigger(character, "display", {
       chat: makeChat(),
       displayMode: true,
