@@ -1,14 +1,79 @@
 import type { OpenAIChat } from "./types.ts";
 
 import type { LLMFlagValue } from "../protocol/modelFlags.ts";
+import type { LLMFormatValue } from "../protocol/modelFormat.ts";
 
 export interface ProviderPromptFormatOptions {
   systemContentReplacement?: string;
   systemRoleReplacement?: string;
+  ensureUserEndOnContinue?: boolean;
 }
 ("use strict");
 
 import { LLM_FLAGS } from "../protocol/modelFlags.ts";
+import { LLM_FORMATS } from "../protocol/modelFormat.ts";
+
+const CONTINUE_PROMPT_CONTENT = "[Continue the last response]";
+const CONTINUE_TAIL_MAX_CHARS = 120;
+
+const NON_CHAT_TURN_FORMATS: ReadonlySet<LLMFormatValue> = new Set([
+  LLM_FORMATS.OpenAILegacyInstruct,
+  LLM_FORMATS.AnthropicLegacy,
+  LLM_FORMATS.NovelList,
+  LLM_FORMATS.NovelAI,
+  LLM_FORMATS.OobaLegacy,
+  LLM_FORMATS.Ooba,
+  LLM_FORMATS.Kobold,
+  LLM_FORMATS.Horde,
+  LLM_FORMATS.Echo,
+  LLM_FORMATS.NanoGPTLegacy,
+]);
+
+function requiresUserTurnOnContinue(
+  format: LLMFormatValue,
+  flags: readonly LLMFlagValue[],
+): boolean {
+  return (
+    !NON_CHAT_TURN_FORMATS.has(format) && !flags.includes(LLM_FLAGS.hasPrefill)
+  );
+}
+
+function extractLastAssistantTail(
+  messages: readonly OpenAIChat[],
+): string | null {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i];
+    if (message.role !== "assistant" || typeof message.content !== "string") {
+      continue;
+    }
+    const trimmed = message.content.trimEnd();
+    if (!trimmed) continue;
+    if (trimmed.length > CONTINUE_TAIL_MAX_CHARS) {
+      return `...${trimmed.slice(-CONTINUE_TAIL_MAX_CHARS)}`;
+    }
+    return trimmed;
+  }
+  return null;
+}
+
+function buildContinuePromptContent(messages: readonly OpenAIChat[]): string {
+  const tail = extractLastAssistantTail(messages);
+  const lines = [
+    "[System Note: Your previous assistant message was cut off mid-response and your next output will be appended directly to its end.",
+    "Continue seamlessly from the exact point where it stopped.",
+    "- Do NOT repeat, paraphrase, or restart any already-written text.",
+    "- Do NOT start a new turn or new scene, and do NOT re-output any turn-start headers, status bars, timestamps, metadata, or format prefixes/wrappers.",
+    "- Output ONLY the remaining continuation text immediately following the cut-off point.]",
+  ];
+  if (tail) {
+    lines.splice(
+      2,
+      0,
+      `Cut-off ending (do NOT repeat this text; resume immediately after it): "${tail}"`,
+    );
+  }
+  return lines.join("\n");
+}
 
 function cloneMessage(message?: any): any {
   return {
@@ -84,8 +149,47 @@ function formatProviderMessages(
     }
   }
 
+  if (
+    options.ensureUserEndOnContinue &&
+    !flags.includes(LLM_FLAGS.hasPrefill) &&
+    messages.length > 0
+  ) {
+    const lastMessage = messages[messages.length - 1];
+    if (
+      lastMessage.role === "system" &&
+      typeof lastMessage.content === "string" &&
+      lastMessage.content.trim() === CONTINUE_PROMPT_CONTENT
+    ) {
+      const continueContent = buildContinuePromptContent(messages);
+      if (
+        flags.includes(LLM_FLAGS.requiresAlternateRole) &&
+        messages.length >= 2 &&
+        messages[messages.length - 2].role === "user"
+      ) {
+        mergeMessage(messages[messages.length - 2], {
+          ...lastMessage,
+          content: continueContent,
+        });
+        messages.pop();
+      } else {
+        lastMessage.role = "user";
+        lastMessage.content = continueContent;
+      }
+    } else if (lastMessage.role !== "user") {
+      messages.push({
+        role: "user",
+        content: buildContinuePromptContent(messages),
+      });
+    }
+  }
+
   if (systemPrompt) messages.unshift(systemPrompt);
   return messages;
 }
 
-export { formatProviderMessages };
+export {
+  CONTINUE_PROMPT_CONTENT,
+  buildContinuePromptContent,
+  formatProviderMessages,
+  requiresUserTurnOnContinue,
+};
