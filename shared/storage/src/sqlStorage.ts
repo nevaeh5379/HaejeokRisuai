@@ -40,7 +40,10 @@ import type {
 } from "../../protocol/domain/prompt.ts";
 import type { PluginStorageValue } from "../../protocol/domain/pluginTypes.ts";
 import type { IPluginStorage } from "../../protocol/domain/pluginStorage.ts";
-import type { SqlCommit, SqlCommitResult } from "../../protocol/src/sqlCommit.ts";
+import type {
+  SqlCommit,
+  SqlCommitResult,
+} from "../../protocol/src/sqlCommit.ts";
 import type { LegacyBackupSqlRecord } from "../../backup/src/legacyRecords.ts";
 
 export type {
@@ -204,8 +207,7 @@ export interface BotPresetSummary {
  * 파일 없이도 레코드를 적용할 수 있습니다.
  */
 export type RestoreRecord =
-  | LegacyBackupSqlRecord
-  | { type: "cold-storage"; key: string; value: string };
+  LegacyBackupSqlRecord | { type: "cold-storage"; key: string; value: string };
 
 /**
  * Progress reported while staged restore records are applied.
@@ -371,7 +373,7 @@ export interface ISqlStorage {
      * @param keys - Chat fields to project. 조회할 채팅 필드 키 목록입니다.
      * @returns Projected chat records ordered by requested IDs. 요청 ID 순서로 정렬된 채팅 필드 목록입니다.
      */
-    readMany?<K extends keyof ChatFields>(
+    readMany<K extends keyof ChatFields>(
       ids: readonly string[],
       keys: readonly [K, ...K[]],
     ): Promise<Array<Pick<ChatFields, K> & { id: string }>>;
@@ -414,7 +416,7 @@ export interface ISqlStorage {
      * @param options - Optional message hydration mode. 선택적 메시지 하이드레이션 모드입니다.
      * @returns Map of chat ID to ordered messages on its active branch. 채팅 ID별 활성 브랜치 메시지 배열 맵입니다.
      */
-    listMany?(
+    listMany(
       chatIds: readonly string[],
       options?: { mode?: "full" | "generation" },
     ): Promise<Record<string, Message[]>>;
@@ -509,7 +511,7 @@ export interface ISqlStorage {
       ...keys: [K, ...K[]]
     ): Promise<Pick<CharacterFields, K>>;
     /** One statement; missing IDs and non-character IDs are omitted. */
-    readMany?<K extends keyof CharacterFields>(
+    readMany<K extends keyof CharacterFields>(
       ids: readonly string[],
       keys: readonly K[],
     ): Promise<Array<Pick<CharacterFields, K> & { chaId: string }>>;

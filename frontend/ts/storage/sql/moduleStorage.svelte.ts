@@ -7,7 +7,10 @@ import type {
 import type { ModuleUpdate } from "@risuai/protocol/domain/module.ts";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import { getSqlStorage, hasSqlStorage } from "./sqlStorageFactory";
-import { onStorageChanged } from "./storageEvents.svelte";
+import {
+  batchStorageNotifications,
+  onStorageChanged,
+} from "./storageEvents.svelte";
 
 /**
  * Display-only projection of an installed module for management UI listings.
@@ -792,18 +795,20 @@ export async function installModule(module: RisuModule): Promise<void> {
  * @param modules - Modules to upsert. upsert할 모듈 목록입니다.
  */
 export async function upsertModules(modules: RisuModule[]): Promise<void> {
+  if (modules.length === 0) return;
   const sql = await getSqlStorage();
   const existingIds = new Set(moduleState.catalog.map((m) => m.id));
-  for (const mod of modules) {
-    if (existingIds.has(mod.id)) {
-      await sql.module.update(mod.id, toModuleUpdate(mod));
-    } else {
-      const created = await sql.module.create(mod.name);
-      mod.id = created.id;
-      await created.update(toModuleUpdate(mod));
+  await batchStorageNotifications(async () => {
+    for (const mod of modules) {
+      if (existingIds.has(mod.id)) {
+        await sql.module.update(mod.id, toModuleUpdate(mod));
+      } else {
+        const created = await sql.module.create(mod.name);
+        mod.id = created.id;
+        await created.update(toModuleUpdate(mod));
+      }
     }
-  }
-  await refreshModulesFromStorage(sql);
+  });
 }
 
 /**
@@ -1268,5 +1273,5 @@ export async function setSandboxMemberDependency(
 }
 
 onStorageChanged("module", () => {
-  void refreshModulesFromStorage();
+  return refreshModulesFromStorage();
 });

@@ -369,6 +369,6 @@ export async function deletePresetFromStorage(id: string): Promise<void> {
 
 onStorageChanged("preset", () => {
   if (!saveTimer) {
-    void refreshPresetsFromStorage();
+    return refreshPresetsFromStorage();
   }
 });

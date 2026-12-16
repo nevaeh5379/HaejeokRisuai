@@ -112,5 +112,5 @@ export function getCachedPersonaById(
 }
 
 onStorageChanged("persona", () => {
-  void refreshActivePersona();
+  return refreshActivePersona();
 });

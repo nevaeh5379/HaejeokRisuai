@@ -10,8 +10,8 @@ import {
 } from "src/ts/storage/sql/activeCharacter.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { onStorageChanged } from "src/ts/storage/sql/storageEvents.svelte";
-import type { Database } from "@risuai/protocol/domain/database.ts";
-import type { RisuPlugin } from "@risuai/protocol/domain/plugin.ts";
+import type { Database } from "@risuai/protocol/domain/legacy/database";
+import type { RisuPlugin } from "@risuai/protocol/domain/legacy/plugin";
 import {
   fromLegacyChat,
   toLegacyCharacter,
@@ -203,8 +203,15 @@ export async function loadCharacterSnapshot(
   storage?: ISqlStorage,
 ): Promise<LegacyCharacter | null> {
   logger.debug("loading Character Snapshot: {target}", { target });
-  if (cachedLegacySnapshot && Array.isArray(cachedLegacySnapshot.characters)) {
-    const chars = cachedLegacySnapshot.characters as LegacyCharacter[];
+
+  // 캐시에 찾는 캐릭터 객체가 있을 경우
+  if (cachedLegacySnapshot) {
+    const chars = cachedLegacySnapshot.characters;
+
+    if (!chars) {
+      logger.error("cachedLegacySnapshot.characters is null or undefined");
+      return null;
+    }
     const hit =
       typeof target === "number"
         ? chars[target]
@@ -212,6 +219,7 @@ export async function loadCharacterSnapshot(
     if (hit) return structuredClone(hit);
   }
 
+  // 없을 경우
   const sql = storage ?? (await getSqlStorage());
   const chaId = await resolveCharacterId(target, sql);
   if (!chaId) {
@@ -235,35 +243,25 @@ export async function loadCharacterSnapshot(
       ]);
       const chatIds = chatRows.map((row) => row.id);
       let legacyChats: LegacyChat[] = [];
-      if (chatIds.length > 0) {
-        const [chatFieldsList, messagesByChat] = await Promise.all([
-          sql.chat.readMany
-            ? sql.chat.readMany(chatIds, CHAT_READ_KEYS)
-            : Promise.all(
-                chatIds.map(async (id) => ({
-                  ...(await sql.chat.read(id, ...CHAT_READ_KEYS)),
-                  id,
-                })),
-              ),
-          sql.message.listMany
-            ? sql.message.listMany(chatIds, { mode: "full" })
-            : Promise.all(
-                chatIds.map(async (id) => [
-                  id,
-                  await sql.message.list(id, { mode: "full" }),
-                ] as const),
-              ).then((entries) => Object.fromEntries(entries)),
-        ]);
-        const chatFieldsById = new Map(
-          chatFieldsList.map((entry) => [entry.id, entry]),
-        );
-        legacyChats = chatIds.flatMap((id) => {
-          const chatFields = chatFieldsById.get(id);
-          if (!chatFields) return [];
-          return [toLegacyChat(chatFields, messagesByChat[id] ?? [])];
-        });
-      }
-      return toLegacyCharacter(fields, legacyChats, [], 0);
+      if (chatIds.length === 0)
+        return toLegacyCharacter(fields, legacyChats, [], 0);
+
+      const [chatList, messageList] = await Promise.all([
+        sql.chat.readMany(chatIds, CHAT_READ_KEYS),
+        sql.message.listMany(chatIds, { mode: "full" }),
+      ]);
+
+      legacyChats = chatList.map((chat) => {
+        const message = messageList[chat.id] ?? [];
+        if (message) logger.warn("message is empty.");
+        return toLegacyChat(chat, message);
+      });
+
+      //@TODO 함수 완성하기
+
+      throw new Error(
+        "The developer said they would do it later while creating the function, but then forgot.",
+      );
     } catch (error) {
       logger.error("Failed to load Character Snapshot: {error}", { error });
       return null;
@@ -297,7 +295,10 @@ export async function saveChatSnapshot(
   legacy: LegacyChat | DomainChatSnapshot,
   storage?: ISqlStorage,
 ): Promise<void> {
-  logger.debug("saving Chat Snapshot: {characterId}/{chatId}", { characterId, chatId });
+  logger.debug("saving Chat Snapshot: {characterId}/{chatId}", {
+    characterId,
+    chatId,
+  });
   const sql = storage ?? (await getSqlStorage());
   const current = await loadChatSnapshot(characterId, chatId, sql);
   const converted =
@@ -332,7 +333,9 @@ export async function saveChatSnapshot(
 
   const existingMessages = current?.message ?? [];
   const nextIds = new Set(
-    converted.message.map((m) => m.chatId).filter((id): id is string => Boolean(id)),
+    converted.message
+      .map((m) => m.chatId)
+      .filter((id): id is string => Boolean(id)),
   );
   for (const oldMsg of existingMessages) {
     if (oldMsg.chatId && !nextIds.has(oldMsg.chatId)) {
@@ -475,7 +478,12 @@ export async function createCharacterFromLegacy(
     await saveCharacterSnapshot(chaId, withoutChats, sql);
     for (const chat of value.chats ?? []) {
       const createdChat = await sql.chat.create(chaId, chat.name || "New Chat");
-      await saveChatSnapshot(chaId, createdChat.id, { ...chat, id: createdChat.id }, sql);
+      await saveChatSnapshot(
+        chaId,
+        createdChat.id,
+        { ...chat, id: createdChat.id },
+        sql,
+      );
     }
   }
 
@@ -499,7 +507,9 @@ export async function saveAllCharacterSnapshots(
     if (char.chaId) {
       await saveCharacterSnapshot(char.chaId, char, sql);
     } else {
-      logger.warn("Character has no chaId, ignoring: {name}", { name: char.name });
+      logger.warn("Character has no chaId, ignoring: {name}", {
+        name: char.name,
+      });
     }
   }
 }

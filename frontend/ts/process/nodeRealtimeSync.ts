@@ -32,10 +32,10 @@ import {
   isDeferredSettingLoaded,
   refreshLoadedDeferredSettings,
 } from "../storage/sql/settingsStorage.svelte";
-import { refreshModulesFromStorage } from "../storage/sql/moduleStorage.svelte";
-import { refreshPresetsFromStorage } from "../storage/sql/presetStorage.svelte";
-import { notifyStorageChanged } from "../storage/sql/storageEvents.svelte";
-import { refreshActivePersona } from "../storage/sql/activePersona.svelte";
+import {
+  notifyStorageChanged,
+  notifyStorageChangedAsync,
+} from "../storage/sql/storageEvents.svelte";
 import {
   PRESET_STORE_SETTING_KEYS,
   SETTINGS_STORE_EXCLUDED_KEYS,
@@ -309,16 +309,13 @@ async function applyDatabaseChange(
   // Domain refreshes stay sequential so large persona/module/preset documents
   // are never decoded at the same time on low-memory Android devices.
   if (personaChanged) {
-    notifyStorageChanged("persona");
-    await refreshActivePersona();
+    await notifyStorageChangedAsync("persona");
   }
   if (modulesChanged) {
-    notifyStorageChanged("module");
-    await refreshModulesFromStorage();
+    await notifyStorageChangedAsync("module");
   }
   if (presetsChanged) {
-    notifyStorageChanged("preset");
-    await refreshPresetsFromStorage();
+    await notifyStorageChangedAsync("preset");
   }
 
   if (
