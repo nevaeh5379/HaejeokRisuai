@@ -25,7 +25,10 @@ import {
   appendChatSnapshotChanges,
   diffSnapshotIds,
   keepResidentWindow,
+  snapshotEqual,
 } from "./characterSnapshot";
+
+const SNAPSHOT_READ_CACHE_TTL_MS = 5_000;
 
 type SnapshotCharacter = character | groupChat;
 type SnapshotTarget = number | string;
@@ -258,6 +261,38 @@ class CharacterStore
   private characterDetailPromises = new Map<string, Promise<void>>();
   private chatDetailPromises = new Map<string, Promise<void>>();
   private olderChatPromises = new Map<string, Promise<number>>();
+  private snapshotReadCache: {
+    storage: ISqlStorage;
+    id: string;
+    activeChatOnly: boolean;
+    revision: number;
+    snapshot: SnapshotCharacter;
+    timer: ReturnType<typeof setTimeout> | null;
+  } | null = null;
+  private snapshotReadInFlight = new Map<
+    string,
+    {
+      storage: ISqlStorage;
+      revision: number;
+      promise: Promise<SnapshotCharacter>;
+    }
+  >();
+  private snapshotChatReadCache: {
+    storage: ISqlStorage;
+    characterId: string;
+    chatKey: string;
+    revision: number;
+    chat: Chat | null;
+    timer: ReturnType<typeof setTimeout> | null;
+  } | null = null;
+  private snapshotChatReadInFlight = new Map<
+    string,
+    {
+      storage: ISqlStorage;
+      revision: number;
+      promise: Promise<Chat | null>;
+    }
+  >();
   // Full history can be loaded without expensive historical generation/prompt metadata.
   private generationOnlyMetadataChats = new Set<string>();
   private hydratedCharacterLru: string[] = [];
@@ -284,6 +319,7 @@ class CharacterStore
 
   init(characters: (character | groupChat)[], storage: ISqlStorage): void {
     this.storage = storage;
+    this.clearSnapshotReadCache();
     this.cancelScheduledTouchCommit();
     this.disposeCharacterObservers();
     this.dirtyCharacters.clear();
@@ -732,14 +768,134 @@ class CharacterStore
     );
   }
 
+  private clearSnapshotReadCache(): void {
+    if (this.snapshotReadCache?.timer) {
+      clearTimeout(this.snapshotReadCache.timer);
+    }
+    this.snapshotReadCache = null;
+    this.snapshotReadInFlight.clear();
+    if (this.snapshotChatReadCache?.timer) {
+      clearTimeout(this.snapshotChatReadCache.timer);
+    }
+    this.snapshotChatReadCache = null;
+    this.snapshotChatReadInFlight.clear();
+  }
+
+  private setSnapshotChatReadCache(
+    storage: ISqlStorage,
+    characterId: string,
+    chatKey: string,
+    revision: number,
+    chat: Chat | null,
+  ): void {
+    if (this.snapshotChatReadCache?.timer) {
+      clearTimeout(this.snapshotChatReadCache.timer);
+    }
+    const timer = setTimeout(() => {
+      if (this.snapshotChatReadCache?.timer === timer) {
+        this.snapshotChatReadCache = null;
+      }
+    }, SNAPSHOT_READ_CACHE_TTL_MS);
+    if (typeof timer === "object" && timer !== null && "unref" in timer) {
+      (timer as { unref?: () => void }).unref?.();
+    }
+    this.snapshotChatReadCache = {
+      storage,
+      characterId,
+      chatKey,
+      revision,
+      chat,
+      timer,
+    };
+  }
+
+  private setSnapshotReadCache(
+    storage: ISqlStorage,
+    id: string,
+    activeChatOnly: boolean,
+    revision: number,
+    snapshot: SnapshotCharacter,
+  ): void {
+    if (this.snapshotReadCache?.timer) {
+      clearTimeout(this.snapshotReadCache.timer);
+    }
+    const timer = setTimeout(() => {
+      if (this.snapshotReadCache?.timer === timer) {
+        this.snapshotReadCache = null;
+      }
+    }, SNAPSHOT_READ_CACHE_TTL_MS);
+    if (typeof timer === "object" && timer !== null && "unref" in timer) {
+      (timer as { unref?: () => void }).unref?.();
+    }
+    this.snapshotReadCache = {
+      storage,
+      id,
+      activeChatOnly,
+      revision,
+      snapshot,
+      timer,
+    };
+  }
+
   /** Detached, durable snapshots. Arrow functions remain bound in plugin APIs. */
   readonly snapshot = {
-    load: async (target: SnapshotTarget): Promise<SnapshotCharacter | null> => {
+    load: async (
+      target: SnapshotTarget,
+      options?: { activeChatOnly?: boolean },
+    ): Promise<SnapshotCharacter | null> => {
       const id = this.snapshotCharacterId(target);
       if (!id) return null;
       await this.flushSnapshotPredecessors();
       const storage = this.storage || (await getSqlStorage());
-      return this.loadCharacterSnapshot(storage, id);
+      const activeChatOnly = Boolean(options?.activeChatOnly);
+      const revision = storage.getRevision();
+
+      const cached = this.snapshotReadCache;
+      if (
+        cached &&
+        cached.storage === storage &&
+        cached.id === id &&
+        cached.activeChatOnly === activeChatOnly &&
+        cached.revision === revision
+      ) {
+        return safeStructuredClone(cached.snapshot);
+      }
+
+      const inFlightKey = `${id}:${activeChatOnly ? "active" : "full"}`;
+      const existing = this.snapshotReadInFlight.get(inFlightKey);
+      if (
+        existing &&
+        existing.storage === storage &&
+        existing.revision === revision
+      ) {
+        return safeStructuredClone(await existing.promise);
+      }
+
+      const promise = this.loadCharacterSnapshot(storage, id, options);
+      const entry = { storage, revision, promise };
+      this.snapshotReadInFlight.set(inFlightKey, entry);
+      try {
+        const loaded = await promise;
+        if (
+          storage.getRevision() === revision &&
+          !this.hasPendingWrites() &&
+          !messageStore.hasUnsavedWrites()
+        ) {
+          this.setSnapshotReadCache(
+            storage,
+            id,
+            activeChatOnly,
+            revision,
+            loaded,
+          );
+          return safeStructuredClone(loaded);
+        }
+        return loaded;
+      } finally {
+        if (this.snapshotReadInFlight.get(inFlightKey) === entry) {
+          this.snapshotReadInFlight.delete(inFlightKey);
+        }
+      }
     },
     loadAll: async (): Promise<SnapshotCharacter[]> => {
       const ids = this.characters.map((character) => character.chaId);
@@ -834,10 +990,92 @@ class CharacterStore
         if (!target) return null;
         await this.flushSnapshotPredecessors();
         const storage = this.storage || (await getSqlStorage());
-        const resolved = await this.resolveStoredSnapshotChat(storage, target);
-        return resolved
-          ? this.loadStoredChatSnapshot(storage, resolved.chatId)
-          : null;
+        const revision = storage.getRevision();
+        const chatKey = target.chatId
+          ? `id:${target.chatId}`
+          : `idx:${String(target.chat)}`;
+
+        const cachedCharacter = this.snapshotReadCache;
+        if (
+          cachedCharacter &&
+          cachedCharacter.storage === storage &&
+          cachedCharacter.id === target.characterId &&
+          cachedCharacter.revision === revision
+        ) {
+          const matchedChat = target.chatId
+            ? cachedCharacter.snapshot.chats.find(
+                (item) => item.id === target.chatId,
+              )
+            : typeof target.chat === "number"
+              ? cachedCharacter.snapshot.chats[target.chat]
+              : cachedCharacter.snapshot.chats.find(
+                  (item) => item.id === target.chat,
+                );
+          if (
+            matchedChat &&
+            matchedChat.detailsLoaded !== false &&
+            matchedChat.messagesLoaded !== false &&
+            matchedChat.messagesFullyLoaded !== false
+          ) {
+            return safeStructuredClone(matchedChat);
+          }
+        }
+
+        const cachedChat = this.snapshotChatReadCache;
+        if (
+          cachedChat &&
+          cachedChat.storage === storage &&
+          cachedChat.characterId === target.characterId &&
+          cachedChat.chatKey === chatKey &&
+          cachedChat.revision === revision
+        ) {
+          return cachedChat.chat ? safeStructuredClone(cachedChat.chat) : null;
+        }
+
+        const inFlightKey = `${target.characterId}:${chatKey}`;
+        const existing = this.snapshotChatReadInFlight.get(inFlightKey);
+        if (
+          existing &&
+          existing.storage === storage &&
+          existing.revision === revision
+        ) {
+          const result = await existing.promise;
+          return result ? safeStructuredClone(result) : null;
+        }
+
+        const promise = (async (): Promise<Chat | null> => {
+          const resolved = await this.resolveStoredSnapshotChat(
+            storage,
+            target,
+          );
+          return resolved
+            ? this.loadStoredChatSnapshot(storage, resolved.chatId)
+            : null;
+        })();
+        const entry = { storage, revision, promise };
+        this.snapshotChatReadInFlight.set(inFlightKey, entry);
+        try {
+          const loaded = await promise;
+          if (
+            storage.getRevision() === revision &&
+            !this.hasPendingWrites() &&
+            !messageStore.hasUnsavedWrites()
+          ) {
+            this.setSnapshotChatReadCache(
+              storage,
+              target.characterId,
+              chatKey,
+              revision,
+              loaded,
+            );
+            return loaded ? safeStructuredClone(loaded) : null;
+          }
+          return loaded;
+        } finally {
+          if (this.snapshotChatReadInFlight.get(inFlightKey) === entry) {
+            this.snapshotChatReadInFlight.delete(inFlightKey);
+          }
+        }
       },
       save: async (
         character: SnapshotTarget,
@@ -941,6 +1179,7 @@ class CharacterStore
   private async loadCharacterSnapshot(
     storage: ISqlStorage,
     id: string,
+    options?: { activeChatOnly?: boolean },
   ): Promise<SnapshotCharacter> {
     const stored = await storage.loadCharacter(id);
     if (!stored || stored.detailsLoaded === false)
@@ -951,6 +1190,18 @@ class CharacterStore
       Math.max(Math.trunc(Number(snapshot.chatPage)) || 0, 0),
       Math.max(0, snapshot.chats.length - 1),
     );
+    if (options?.activeChatOnly) {
+      const activeChat = snapshot.chats[snapshot.chatPage];
+      if (activeChat) {
+        const chatId = activeChat.id;
+        if (!chatId) throw new Error(`Character chat requires an ID: ${id}`);
+        snapshot.chats[snapshot.chatPage] = await this.loadStoredChatSnapshot(
+          storage,
+          chatId,
+        );
+      }
+      return snapshot;
+    }
     for (let index = 0; index < snapshot.chats.length; index++) {
       const chatId = snapshot.chats[index].id;
       if (!chatId) throw new Error(`Character chat requires an ID: ${id}`);
@@ -1060,7 +1311,10 @@ class CharacterStore
   ): Promise<T> {
     const commit = createEmptySqlCommit(storage.getRevision(), action);
     const next = await prepare(commit);
-    if (hasSqlCommitChanges(commit)) await commitSqlChanges(storage, commit);
+    if (hasSqlCommitChanges(commit)) {
+      await commitSqlChanges(storage, commit);
+      this.clearSnapshotReadCache();
+    }
     return next;
   }
 
@@ -1140,17 +1394,26 @@ class CharacterStore
       position,
       data: sqlCharacterData(next),
     });
-    const previousChatIds = new Set(
-      (current?.chats ?? [])
-        .map((chat) => chat.id)
-        .filter((id): id is string => Boolean(id)),
-    );
+    const previousChatsById = new Map<string, { chat: Chat; index: number }>();
+    for (const [index, chat] of (current?.chats ?? []).entries()) {
+      if (chat.id) previousChatsById.set(chat.id, { chat, index });
+    }
     const completeChats: Chat[] = [];
     for (const [index, chat] of (next.chats ?? []).entries()) {
-      const old =
-        chat.id && previousChatIds.has(chat.id)
-          ? await this.loadStoredChatSnapshot(storage, chat.id)
-          : undefined;
+      const previous = chat.id ? previousChatsById.get(chat.id) : undefined;
+      if (
+        previous &&
+        previous.index === index &&
+        (chat.messagesLoaded === false || chat.messagesFullyLoaded === false) &&
+        (!chat.message || chat.message.length === 0) &&
+        snapshotEqual(chat, previous.chat)
+      ) {
+        completeChats.push(chat);
+        continue;
+      }
+      const old = previous
+        ? await this.loadStoredChatSnapshot(storage, chat.id!)
+        : undefined;
       completeChats.push(
         this.prepareChatSnapshot(commit, next.chaId, index, chat, old),
       );
@@ -1260,6 +1523,9 @@ class CharacterStore
   select(index: number): void {
     this.selectedId = index;
     const char = this.characters[index];
+    if (this.snapshotReadCache && this.snapshotReadCache.id !== char?.chaId) {
+      this.clearSnapshotReadCache();
+    }
     if (char?.chaId && char.detailsLoaded !== false) {
       this.touchHydratedCharacter(char.chaId);
     }
@@ -1402,6 +1668,7 @@ class CharacterStore
    * characters are re-hydrated; cold characters remain summaries.
    */
   async refreshRemoteCharacters(changedIds: readonly string[]): Promise<void> {
+    this.clearSnapshotReadCache();
     const storage = this.storage || (await getSqlStorage());
     await this.flush();
     if (this.hasPendingWrites()) {
@@ -1724,6 +1991,7 @@ class CharacterStore
   }
 
   dispose(): void {
+    this.clearSnapshotReadCache();
     this.cancelScheduledTouchCommit();
     if (this.debounceTimer) {
       clearTimeout(this.debounceTimer);

@@ -1100,7 +1100,8 @@ const makeRisuaiAPIV3 = (iframe: HTMLIFrameElement, plugin: PluginMetadata) => {
         )
       ).data;
     },
-    getCharacterFromIndex: characterStore.snapshot.load,
+    getCharacterFromIndex: (index: number) =>
+      characterStore.snapshot.load(index, { activeChatOnly: true }),
     setCharacterToIndex: characterStore.snapshot.save,
     getChatFromIndex: characterStore.snapshot.chat.load,
     setChatToIndex: characterStore.snapshot.chat.save,

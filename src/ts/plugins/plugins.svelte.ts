@@ -693,7 +693,9 @@ export const getV2PluginAPIs = () => {
       }
     },
     getChar: async () =>
-      (await characterStore.snapshot.load(get(selectedCharID))) ?? undefined,
+      (await characterStore.snapshot.load(get(selectedCharID), {
+        activeChatOnly: true,
+      })) ?? undefined,
     setChar: (char: any) => {
       const charid = get(selectedCharID);
       return characterStore.snapshot.save(charid, char);
