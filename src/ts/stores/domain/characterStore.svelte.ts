@@ -25,6 +25,7 @@ import {
   appendChatSnapshotChanges,
   diffSnapshotIds,
   keepResidentWindow,
+  snapshotEqual,
 } from "./characterSnapshot";
 
 type SnapshotCharacter = character | groupChat;
@@ -734,12 +735,15 @@ class CharacterStore
 
   /** Detached, durable snapshots. Arrow functions remain bound in plugin APIs. */
   readonly snapshot = {
-    load: async (target: SnapshotTarget): Promise<SnapshotCharacter | null> => {
+    load: async (
+      target: SnapshotTarget,
+      options?: { activeChatOnly?: boolean },
+    ): Promise<SnapshotCharacter | null> => {
       const id = this.snapshotCharacterId(target);
       if (!id) return null;
       await this.flushSnapshotPredecessors();
       const storage = this.storage || (await getSqlStorage());
-      return this.loadCharacterSnapshot(storage, id);
+      return this.loadCharacterSnapshot(storage, id, options);
     },
     loadAll: async (): Promise<SnapshotCharacter[]> => {
       const ids = this.characters.map((character) => character.chaId);
@@ -941,6 +945,7 @@ class CharacterStore
   private async loadCharacterSnapshot(
     storage: ISqlStorage,
     id: string,
+    options?: { activeChatOnly?: boolean },
   ): Promise<SnapshotCharacter> {
     const stored = await storage.loadCharacter(id);
     if (!stored || stored.detailsLoaded === false)
@@ -951,6 +956,18 @@ class CharacterStore
       Math.max(Math.trunc(Number(snapshot.chatPage)) || 0, 0),
       Math.max(0, snapshot.chats.length - 1),
     );
+    if (options?.activeChatOnly) {
+      const activeChat = snapshot.chats[snapshot.chatPage];
+      if (activeChat) {
+        const chatId = activeChat.id;
+        if (!chatId) throw new Error(`Character chat requires an ID: ${id}`);
+        snapshot.chats[snapshot.chatPage] = await this.loadStoredChatSnapshot(
+          storage,
+          chatId,
+        );
+      }
+      return snapshot;
+    }
     for (let index = 0; index < snapshot.chats.length; index++) {
       const chatId = snapshot.chats[index].id;
       if (!chatId) throw new Error(`Character chat requires an ID: ${id}`);
@@ -1140,17 +1157,26 @@ class CharacterStore
       position,
       data: sqlCharacterData(next),
     });
-    const previousChatIds = new Set(
-      (current?.chats ?? [])
-        .map((chat) => chat.id)
-        .filter((id): id is string => Boolean(id)),
-    );
+    const previousChatsById = new Map<string, { chat: Chat; index: number }>();
+    for (const [index, chat] of (current?.chats ?? []).entries()) {
+      if (chat.id) previousChatsById.set(chat.id, { chat, index });
+    }
     const completeChats: Chat[] = [];
     for (const [index, chat] of (next.chats ?? []).entries()) {
-      const old =
-        chat.id && previousChatIds.has(chat.id)
-          ? await this.loadStoredChatSnapshot(storage, chat.id)
-          : undefined;
+      const previous = chat.id ? previousChatsById.get(chat.id) : undefined;
+      if (
+        previous &&
+        previous.index === index &&
+        (chat.messagesLoaded === false || chat.messagesFullyLoaded === false) &&
+        (!chat.message || chat.message.length === 0) &&
+        snapshotEqual(chat, previous.chat)
+      ) {
+        completeChats.push(chat);
+        continue;
+      }
+      const old = previous
+        ? await this.loadStoredChatSnapshot(storage, chat.id!)
+        : undefined;
       completeChats.push(
         this.prepareChatSnapshot(commit, next.chaId, index, chat, old),
       );

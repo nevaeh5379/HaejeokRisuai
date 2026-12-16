@@ -1050,4 +1050,29 @@ describe.each([
       );
     },
   );
+  it("loads only the active chat via getChar and skips untouched inactive chats on setChar", async () => {
+    const apis = getV2PluginAPIs();
+    const loadChatSpy = vi.spyOn(storage, "loadChat");
+    const snapshot = await apis.getChar();
+    expect(loadChatSpy).toHaveBeenCalledTimes(1);
+    expect(loadChatSpy).toHaveBeenCalledWith("chat-1");
+    expect(snapshot!.chats[0].message).toHaveLength(14);
+    expect(snapshot!.chats[1].messagesLoaded).toBe(false);
+    expect(snapshot!.chats[1].message).toEqual([]);
+
+    loadChatSpy.mockClear();
+    snapshot!.chats[0].scriptstate!.$plugin = "active-only-edit";
+    await apis.setChar(snapshot!);
+    expect(loadChatSpy).toHaveBeenCalledTimes(1);
+    expect(loadChatSpy).toHaveBeenCalledWith("chat-1");
+
+    loadChatSpy.mockRestore();
+    expect((await storage.loadChat("chat-1"))!.scriptstate!.$plugin).toBe(
+      "active-only-edit",
+    );
+    expect((await storage.loadChat("chat-2"))!.message[0].data).toBe("three");
+    expect((await storage.loadChat("chat-2"))!.scriptstate!.$plugin).toBe(
+      "second-before",
+    );
+  });
 });
