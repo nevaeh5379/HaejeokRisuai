@@ -237,31 +237,30 @@ export async function loadCharacterSnapshot(
 
   const task = (async (): Promise<LegacyCharacter | null> => {
     try {
-      const [fields, chatRows] = await Promise.all([
+      const [fields, chatRows, chatFolders] = await Promise.all([
         sql.character.read(chaId, ...CHARACTER_READ_KEYS),
         sql.chat.list(chaId),
+        sql.chat.folder.list(chaId),
       ]);
       const chatIds = chatRows.map((row) => row.id);
-      let legacyChats: LegacyChat[] = [];
-      if (chatIds.length === 0)
-        return toLegacyCharacter(fields, legacyChats, [], 0);
+      if (chatIds.length === 0) {
+        return toLegacyCharacter(fields, [], chatFolders, 0);
+      }
 
       const [chatList, messageList] = await Promise.all([
         sql.chat.readMany(chatIds, CHAT_READ_KEYS),
         sql.message.listMany(chatIds, { mode: "full" }),
       ]);
 
-      legacyChats = chatList.map((chat) => {
-        const message = messageList[chat.id] ?? [];
-        if (message) logger.warn("message is empty.");
-        return toLegacyChat(chat, message);
+      const legacyChats = chatList.map((chat) => {
+        const messages = messageList[chat.id] ?? [];
+        if (messages.length === 0) {
+          logger.debug("Chat has no messages: {chatId}", { chatId: chat.id });
+        }
+        return toLegacyChat(chat, messages);
       });
 
-      //@TODO 함수 완성하기
-
-      throw new Error(
-        "The developer said they would do it later while creating the function, but then forgot.",
-      );
+      return toLegacyCharacter(fields, legacyChats, chatFolders, 0);
     } catch (error) {
       logger.error("Failed to load Character Snapshot: {error}", { error });
       return null;
