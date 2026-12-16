@@ -1075,4 +1075,36 @@ describe.each([
       "second-before",
     );
   });
+  it("reuses and deduplicates unchanged getChar reads within the same storage revision", async () => {
+    const apis = getV2PluginAPIs();
+    const loadCharSpy = vi.spyOn(storage, "loadCharacter");
+    const loadChatSpy = vi.spyOn(storage, "loadChat");
+
+    const [first, second] = await Promise.all([apis.getChar(), apis.getChar()]);
+    const third = await apis.getChar();
+
+    expect(loadCharSpy).toHaveBeenCalledTimes(1);
+    expect(loadChatSpy).toHaveBeenCalledTimes(1);
+
+    first!.name = "mutated-local-only";
+    expect(second!.name).not.toBe("mutated-local-only");
+    expect(third!.name).not.toBe("mutated-local-only");
+
+    const fourth = await apis.getChar();
+    expect(fourth!.name).not.toBe("mutated-local-only");
+    expect(loadCharSpy).toHaveBeenCalledTimes(1);
+    expect(loadChatSpy).toHaveBeenCalledTimes(1);
+
+    second!.chats[0].scriptstate!.$plugin = "after-cache-invalidation";
+    await apis.setChar(second!);
+
+    loadCharSpy.mockClear();
+    loadChatSpy.mockClear();
+    const fifth = await apis.getChar();
+    expect(loadCharSpy).toHaveBeenCalledTimes(1);
+    expect(loadChatSpy).toHaveBeenCalledTimes(1);
+    expect(fifth!.chats[0].scriptstate!.$plugin).toBe(
+      "after-cache-invalidation",
+    );
+  });
 });
