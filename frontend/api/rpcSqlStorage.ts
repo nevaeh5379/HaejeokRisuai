@@ -24,6 +24,8 @@ import {
 import {
   Chat,
   type ChatFields,
+  type ChatFolder,
+  type ChatFolderUpdate,
   type ChatUpdate,
 } from "../../shared/protocol/domain/chat.ts";
 import type {
@@ -372,6 +374,30 @@ export class RpcSqlStorage implements ISqlStorage {
     position: {
       max: (id: string): Promise<number> =>
         this.rpc("chat.position", "max", [id]),
+    },
+    folder: {
+      list: (characterId: string): Promise<ChatFolder[]> =>
+        this.rpc("chat.folder", "list", [characterId]),
+      create: (
+        characterId: string,
+        name: string,
+        position?: number,
+      ): Promise<ChatFolder> =>
+        this.rpc("chat.folder", "create", [characterId, name, position]),
+      update: (
+        characterId: string,
+        folderId: string,
+        patch: ChatFolderUpdate,
+      ): Promise<void> =>
+        this.rpc("chat.folder", "update", [characterId, folderId, patch]),
+      delete: (characterId: string, folderId: string): Promise<void> =>
+        this.rpc("chat.folder", "delete", [characterId, folderId]),
+      move: (
+        characterId: string,
+        folderId: string,
+        position: number,
+      ): Promise<void> =>
+        this.rpc("chat.folder", "move", [characterId, folderId, position]),
     },
   };
 

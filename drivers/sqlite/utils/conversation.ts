@@ -7,7 +7,12 @@ import type {
   CharacterFields,
   CharacterUpdate,
 } from "../../../shared/protocol/domain/character.ts";
-import type { ChatFields, ChatUpdate } from "../../../shared/protocol/domain/chat.ts";
+import type {
+  ChatFields,
+  ChatFolder,
+  ChatFolderUpdate,
+  ChatUpdate,
+} from "../../../shared/protocol/domain/chat.ts";
 import type { Message } from "../../../shared/protocol/domain/database.ts";
 import type { SqlCommitResult } from "../../../shared/protocol/src/sqlCommit.ts";
 import type {
@@ -753,6 +758,300 @@ export async function maxChatPosition(
     [characterId],
   );
   return rows[0]?.maxPos ?? -1;
+}
+
+/**
+ * Normalizes a raw `chatFolders` JSON array into valid {@link ChatFolder} entries.
+ * 원시 `chatFolders` JSON 배열을 유효한 {@link ChatFolder} 항목 목록으로 정규화합니다.
+ *
+ * @param raw - Raw `chatFolders` value from `characters.data_json`. `characters.data_json`의 원시 `chatFolders` 값입니다.
+ * @returns Normalized folder list. 정규화된 폴더 목록입니다.
+ */
+function normalizeChatFolders(raw: unknown): ChatFolder[] {
+  if (!Array.isArray(raw)) return [];
+  const folders: ChatFolder[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const entry = item as Record<string, unknown>;
+    if (typeof entry.id !== "string" || entry.id.length === 0) continue;
+    folders.push({
+      id: entry.id,
+      ...(typeof entry.name === "string" ? { name: entry.name } : {}),
+      ...(typeof entry.color === "string" ? { color: entry.color } : {}),
+      folded: Boolean(entry.folded),
+    });
+  }
+  return folders;
+}
+
+/**
+ * Lists chat folders belonging to a character in stored order.
+ * 캐릭터에 속한 채팅 폴더 목록을 저장된 순서대로 조회합니다.
+ *
+ * @param db - SQLite executor. SQLite 실행기입니다.
+ * @param characterId - Owning character ID. 소유 캐릭터 ID입니다.
+ * @returns Ordered chat folders. 정렬된 채팅 폴더 목록입니다.
+ */
+export async function listChatFolders(
+  db: ISqliteExecutor,
+  characterId: string,
+): Promise<ChatFolder[]> {
+  const rows = await db.query<{ data_json: string }>(
+    "SELECT data_json FROM characters WHERE id = ?",
+    [characterId],
+  );
+  if (rows.length === 0) return [];
+  const data = JSON.parse(rows[0].data_json) as Record<string, unknown>;
+  return normalizeChatFolders(data.chatFolders);
+}
+
+/**
+ * Creates a chat folder on a character and returns it.
+ * 캐릭터에 채팅 폴더를 생성하고 반환합니다.
+ *
+ * @param db - SQLite executor. SQLite 실행기입니다.
+ * @param characterId - Owning character ID. 소유 캐릭터 ID입니다.
+ * @param name - Display name of the folder. 폴더 표시 이름입니다.
+ * @param position - Optional zero-based insertion index. 선택적 0-기반 삽입 위치입니다.
+ * @param onRevision - Optional callback invoked with the new storage revision. 새 저장소 리비전으로 호출되는 선택적 콜백입니다.
+ * @returns Created chat folder. 생성된 채팅 폴더입니다.
+ */
+export async function createChatFolder(
+  db: ISqliteExecutor,
+  characterId: string,
+  name: string,
+  position?: number,
+  onRevision?: (rev: number) => void,
+): Promise<ChatFolder> {
+  if (
+    position !== undefined &&
+    (!Number.isInteger(position) || position < 0)
+  ) {
+    throw new Error("Invalid position: must be a non-negative integer");
+  }
+  const created: ChatFolder = {
+    id: crypto.randomUUID(),
+    name,
+    folded: false,
+  };
+
+  await db.transaction(async (tx) => {
+    const rows = await tx.query<{ data_json: string }>(
+      "SELECT data_json FROM characters WHERE id = ?",
+      [characterId],
+    );
+    if (rows.length === 0) {
+      throw new Error(`Character not found: ${characterId}`);
+    }
+    const data = JSON.parse(rows[0].data_json) as Record<string, unknown>;
+    const folders = normalizeChatFolders(data.chatFolders);
+    if (position !== undefined && position > folders.length) {
+      throw new Error(`Invalid position: must not exceed ${folders.length}`);
+    }
+    folders.splice(position ?? folders.length, 0, created);
+    data.chatFolders = folders;
+
+    const rev = await beginSqliteRevision(tx, "chat:folder:create");
+    onRevision?.(rev.storageRevision);
+    await tx.execute(
+      "UPDATE characters SET data_json = ?, updated_at = ? WHERE id = ?",
+      [JSON.stringify(data), Date.now(), characterId],
+    );
+  });
+
+  return created;
+}
+
+/**
+ * Updates fields on an existing chat folder and cascades ID renames to chats.
+ * 기존 채팅 폴더의 필드를 수정하고 ID 변경 시 채팅 참조에도 반영합니다.
+ *
+ * @param db - SQLite executor. SQLite 실행기입니다.
+ * @param characterId - Owning character ID. 소유 캐릭터 ID입니다.
+ * @param folderId - Target folder ID. 대상 폴더 ID입니다.
+ * @param patch - Partial folder fields to update. 수정할 폴더 필드입니다.
+ * @param onRevision - Optional callback invoked with the new storage revision. 새 저장소 리비전으로 호출되는 선택적 콜백입니다.
+ */
+export async function updateChatFolder(
+  db: ISqliteExecutor,
+  characterId: string,
+  folderId: string,
+  patch: ChatFolderUpdate,
+  onRevision?: (rev: number) => void,
+): Promise<void> {
+  if (!patch || Object.keys(patch).length === 0) return;
+
+  await db.transaction(async (tx) => {
+    const rows = await tx.query<{ data_json: string }>(
+      "SELECT data_json FROM characters WHERE id = ?",
+      [characterId],
+    );
+    if (rows.length === 0) {
+      throw new Error(`Chat folder not found: ${characterId}/${folderId}`);
+    }
+    const data = JSON.parse(rows[0].data_json) as Record<string, unknown>;
+    const folders = normalizeChatFolders(data.chatFolders);
+    const idx = folders.findIndex((f) => f.id === folderId);
+    if (idx === -1) {
+      throw new Error(`Chat folder not found: ${characterId}/${folderId}`);
+    }
+    if (
+      patch.id !== undefined &&
+      patch.id !== folderId &&
+      folders.some((f) => f.id === patch.id)
+    ) {
+      throw new Error(`Chat folder already exists: ${characterId}/${patch.id}`);
+    }
+
+    const prev = folders[idx];
+    const next: ChatFolder = {
+      id: patch.id ?? prev.id,
+      folded: patch.folded ?? prev.folded,
+    };
+    const nextName = "name" in patch ? patch.name : prev.name;
+    if (nextName !== undefined) next.name = nextName;
+    const nextColor = "color" in patch ? patch.color : prev.color;
+    if (nextColor !== undefined) next.color = nextColor;
+
+    folders[idx] = next;
+    data.chatFolders = folders;
+
+    const now = Date.now();
+    const rev = await beginSqliteRevision(tx, "chat:folder:update");
+    onRevision?.(rev.storageRevision);
+    await tx.execute(
+      "UPDATE characters SET data_json = ?, updated_at = ? WHERE id = ?",
+      [JSON.stringify(data), now, characterId],
+    );
+
+    if (patch.id !== undefined && patch.id !== folderId) {
+      const affectedChats = await tx.query<{ id: string; data_json: string }>(
+        "SELECT id, data_json FROM chats WHERE character_id = ? AND folder_id = ?",
+        [characterId, folderId],
+      );
+      for (const chatRow of affectedChats) {
+        const chatData = JSON.parse(chatRow.data_json) as Record<
+          string,
+          unknown
+        >;
+        chatData.folderId = patch.id;
+        await tx.execute(
+          "UPDATE chats SET folder_id = ?, data_json = ?, updated_at = ? WHERE id = ?",
+          [patch.id, JSON.stringify(chatData), now, chatRow.id],
+        );
+      }
+    }
+  });
+}
+
+/**
+ * Deletes a chat folder and clears `folderId` on chats belonging to it.
+ * 채팅 폴더를 삭제하고 해당 폴더에 속한 채팅의 `folderId`를 비웁니다.
+ *
+ * @param db - SQLite executor. SQLite 실행기입니다.
+ * @param characterId - Owning character ID. 소유 캐릭터 ID입니다.
+ * @param folderId - Target folder ID. 대상 폴더 ID입니다.
+ * @param onRevision - Optional callback invoked with the new storage revision. 새 저장소 리비전으로 호출되는 선택적 콜백입니다.
+ */
+export async function deleteChatFolder(
+  db: ISqliteExecutor,
+  characterId: string,
+  folderId: string,
+  onRevision?: (rev: number) => void,
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    const rows = await tx.query<{ data_json: string }>(
+      "SELECT data_json FROM characters WHERE id = ?",
+      [characterId],
+    );
+    if (rows.length === 0) {
+      throw new Error(`Chat folder not found: ${characterId}/${folderId}`);
+    }
+    const data = JSON.parse(rows[0].data_json) as Record<string, unknown>;
+    const folders = normalizeChatFolders(data.chatFolders);
+    const idx = folders.findIndex((f) => f.id === folderId);
+    if (idx === -1) {
+      throw new Error(`Chat folder not found: ${characterId}/${folderId}`);
+    }
+    folders.splice(idx, 1);
+    data.chatFolders = folders;
+
+    const now = Date.now();
+    const rev = await beginSqliteRevision(tx, "chat:folder:delete");
+    onRevision?.(rev.storageRevision);
+    await tx.execute(
+      "UPDATE characters SET data_json = ?, updated_at = ? WHERE id = ?",
+      [JSON.stringify(data), now, characterId],
+    );
+
+    const affectedChats = await tx.query<{ id: string; data_json: string }>(
+      "SELECT id, data_json FROM chats WHERE character_id = ? AND folder_id = ?",
+      [characterId, folderId],
+    );
+    for (const chatRow of affectedChats) {
+      const chatData = JSON.parse(chatRow.data_json) as Record<string, unknown>;
+      delete chatData.folderId;
+      await tx.execute(
+        "UPDATE chats SET folder_id = NULL, data_json = ?, updated_at = ? WHERE id = ?",
+        [JSON.stringify(chatData), now, chatRow.id],
+      );
+    }
+  });
+}
+
+/**
+ * Moves a chat folder to a new zero-based position within its owning character.
+ * 소유 캐릭터 내에서 채팅 폴더를 새 0-기반 위치로 이동합니다.
+ *
+ * @param db - SQLite executor. SQLite 실행기입니다.
+ * @param characterId - Owning character ID. 소유 캐릭터 ID입니다.
+ * @param folderId - Target folder ID. 대상 폴더 ID입니다.
+ * @param position - Target zero-based position. 목표 0-기반 위치입니다.
+ * @param onRevision - Optional callback invoked with the new storage revision. 새 저장소 리비전으로 호출되는 선택적 콜백입니다.
+ */
+export async function moveChatFolder(
+  db: ISqliteExecutor,
+  characterId: string,
+  folderId: string,
+  position: number,
+  onRevision?: (rev: number) => void,
+): Promise<void> {
+  if (!Number.isInteger(position) || position < 0) {
+    throw new Error("Invalid position: must be a non-negative integer");
+  }
+
+  await db.transaction(async (tx) => {
+    const rows = await tx.query<{ data_json: string }>(
+      "SELECT data_json FROM characters WHERE id = ?",
+      [characterId],
+    );
+    if (rows.length === 0) {
+      throw new Error(`Chat folder not found: ${characterId}/${folderId}`);
+    }
+    const data = JSON.parse(rows[0].data_json) as Record<string, unknown>;
+    const folders = normalizeChatFolders(data.chatFolders);
+    const idx = folders.findIndex((f) => f.id === folderId);
+    if (idx === -1) {
+      throw new Error(`Chat folder not found: ${characterId}/${folderId}`);
+    }
+    if (position >= folders.length) {
+      throw new Error(
+        `Invalid position: must not exceed ${folders.length - 1}`,
+      );
+    }
+    if (idx === position) return;
+
+    const [moved] = folders.splice(idx, 1);
+    folders.splice(position, 0, moved);
+    data.chatFolders = folders;
+
+    const rev = await beginSqliteRevision(tx, "chat:folder:move");
+    onRevision?.(rev.storageRevision);
+    await tx.execute(
+      "UPDATE characters SET data_json = ?, updated_at = ? WHERE id = ?",
+      [JSON.stringify(data), Date.now(), characterId],
+    );
+  });
 }
 
 /**

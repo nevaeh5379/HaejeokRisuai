@@ -1,6 +1,8 @@
 import type {
   Chat,
   ChatFields,
+  ChatFolder,
+  ChatFolderUpdate,
   ChatUpdate,
   ExactChatUpdate,
 } from "../../protocol/domain/chat.ts";
@@ -394,6 +396,61 @@ export interface ISqlStorage {
        * @param id character id
        */
       max(id: string): Promise<number>;
+    };
+
+    folder: {
+      /**
+       * Lists chat folders belonging to a character in position order.
+       * 캐릭터에 속한 채팅 폴더 목록을 위치 순으로 조회합니다.
+       *
+       * @param characterId - Owning character ID. 소유 캐릭터 ID입니다.
+       * @returns Ordered chat folders. 정렬된 채팅 폴더 목록입니다.
+       */
+      list(characterId: string): Promise<ChatFolder[]>;
+      /**
+       * Creates a chat folder for a character and returns it.
+       * 캐릭터의 채팅 폴더를 생성하고 반환합니다.
+       *
+       * @param characterId - Owning character ID. 소유 캐릭터 ID입니다.
+       * @param name - Display name of the folder. 폴더 표시 이름입니다.
+       * @param position - Optional zero-based insertion index. 선택적 0-기반 삽입 위치입니다.
+       * @returns Created chat folder. 생성된 채팅 폴더입니다.
+       */
+      create(
+        characterId: string,
+        name: string,
+        position?: number,
+      ): Promise<ChatFolder>;
+      /**
+       * Updates fields on an existing chat folder.
+       * 기존 채팅 폴더의 필드를 수정합니다.
+       *
+       * @param characterId - Owning character ID. 소유 캐릭터 ID입니다.
+       * @param folderId - Target folder ID. 대상 폴더 ID입니다.
+       * @param patch - Partial folder fields to update. 수정할 폴더 필드입니다.
+       */
+      update(
+        characterId: string,
+        folderId: string,
+        patch: ChatFolderUpdate,
+      ): Promise<void>;
+      /**
+       * Deletes a chat folder and clears `folderId` on chats belonging to it.
+       * 채팅 폴더를 삭제하고 해당 폴더에 속한 채팅의 `folderId`를 비웁니다.
+       *
+       * @param characterId - Owning character ID. 소유 캐릭터 ID입니다.
+       * @param folderId - Target folder ID. 대상 폴더 ID입니다.
+       */
+      delete(characterId: string, folderId: string): Promise<void>;
+      /**
+       * Moves a chat folder to a new zero-based position within the character.
+       * 캐릭터 내에서 채팅 폴더를 새 0-기반 위치로 이동합니다.
+       *
+       * @param characterId - Owning character ID. 소유 캐릭터 ID입니다.
+       * @param folderId - Target folder ID. 대상 폴더 ID입니다.
+       * @param position - Target zero-based position. 목표 0-기반 위치입니다.
+       */
+      move(characterId: string, folderId: string, position: number): Promise<void>;
     };
   };
 

@@ -1,8 +1,11 @@
 import type {
   BtwSession,
+  ChatFolder,
   loreBook,
   StreamingDisplayOptimizationMode,
 } from "./database.ts";
+
+export type { ChatFolder };
 import type { SerializableHypaV2Data } from "./hypaV2Data.ts";
 import type { SerializableHypaV3Data } from "./hypaV3Data.ts";
 
@@ -47,6 +50,12 @@ export interface ChatFields {
 }
 
 export type ChatUpdate = Partial<ChatFields>;
+
+/**
+ * Partial update payload for a chat folder.
+ * 채팅 폴더 부분 수정 페이로드입니다.
+ */
+export type ChatFolderUpdate = Partial<ChatFolder>;
 
 /**
  * Constrains a chat patch type so that keys outside {@link ChatFields} are

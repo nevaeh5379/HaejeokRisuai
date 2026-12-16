@@ -110,6 +110,14 @@ const DESCRIBERS: Readonly<Record<string, MutationDescriber>> = {
   "chat.update": (call) => chat(idAt(call, 0), "chat-update"),
   "chat.delete": (call) => chat(idAt(call, 0), "chat-delete"),
   "chat.move": (call) => chat(idAt(call, 0), "chat-move"),
+  "chat.folder.create": (call) =>
+    character(idAt(call, 0), "chat-folder-create"),
+  "chat.folder.update": (call) =>
+    character(idAt(call, 0), "chat-folder-update"),
+  "chat.folder.delete": (call) =>
+    character(idAt(call, 0), "chat-folder-delete"),
+  "chat.folder.move": (call) =>
+    character(idAt(call, 0), "chat-folder-move"),
 
   "message.save": (call) => chat(idAt(call, 0), "message-save"),
   "message.delete": (call) => chat(idAt(call, 0), "message-delete"),

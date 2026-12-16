@@ -54,6 +54,7 @@ const NESTED_MUTATION_SUBDOMAINS: Partial<
   Record<StorageDomain, Readonly<Record<string, ReadonlySet<string>>>>
 > = {
   authorNote: { scriptWrite: new Set(["set"]) },
+  chat: { folder: new Set(["create", "update", "delete", "move"]) },
   persona: { active: new Set(["set"]) },
   plugin: { script: new Set(["upsert", "upsertMany"]) },
   preset: { active: new Set(["set"]) },

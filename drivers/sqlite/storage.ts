@@ -24,6 +24,8 @@ import {
 import {
   Chat,
   type ChatFields,
+  type ChatFolder,
+  type ChatFolderUpdate,
   type ChatUpdate,
 } from "../../shared/protocol/domain/chat.ts";
 import type {
@@ -476,6 +478,53 @@ export class SqliteStorage implements ISqlStorage {
     position: {
       max: async (characterId: string): Promise<number> =>
         conversationUtils.maxChatPosition(this.executor, characterId),
+    },
+    folder: {
+      list: async (characterId: string): Promise<ChatFolder[]> =>
+        conversationUtils.listChatFolders(this.executor, characterId),
+      create: async (
+        characterId: string,
+        name: string,
+        position?: number,
+      ): Promise<ChatFolder> =>
+        conversationUtils.createChatFolder(
+          this.executor,
+          characterId,
+          name,
+          position,
+          this.setCurrentRevision,
+        ),
+      update: async (
+        characterId: string,
+        folderId: string,
+        patch: ChatFolderUpdate,
+      ): Promise<void> =>
+        conversationUtils.updateChatFolder(
+          this.executor,
+          characterId,
+          folderId,
+          patch,
+          this.setCurrentRevision,
+        ),
+      delete: async (characterId: string, folderId: string): Promise<void> =>
+        conversationUtils.deleteChatFolder(
+          this.executor,
+          characterId,
+          folderId,
+          this.setCurrentRevision,
+        ),
+      move: async (
+        characterId: string,
+        folderId: string,
+        position: number,
+      ): Promise<void> =>
+        conversationUtils.moveChatFolder(
+          this.executor,
+          characterId,
+          folderId,
+          position,
+          this.setCurrentRevision,
+        ),
     },
   };
 

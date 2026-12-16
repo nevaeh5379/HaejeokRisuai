@@ -49,6 +49,8 @@ import type {
 import {
   Chat,
   type ChatFields,
+  type ChatFolder,
+  type ChatFolderUpdate,
   type ChatUpdate,
 } from "../../shared/protocol/domain/chat.ts";
 import {
@@ -1345,6 +1347,302 @@ export class PostgresStorage implements ISqlStorage {
           ms: Date.now() - startedAt,
         });
         return max;
+      },
+    },
+
+    folder: {
+      list: async (characterId: string): Promise<ChatFolder[]> => {
+        const startedAt = Date.now();
+        chatLog.debug("chat.folder.list start", { characterId });
+        const rows = await this.db
+          .selectFrom("character.chat_folders")
+          .select(["folder_id", "name", "color", "folded"])
+          .where("character_id", "=", characterId)
+          .orderBy("position", "asc")
+          .execute();
+        const folders: ChatFolder[] = rows.map((row) => ({
+          id: row.folder_id,
+          ...(row.name === null ? {} : { name: row.name }),
+          ...(row.color === null ? {} : { color: row.color }),
+          folded: row.folded,
+        }));
+        chatLog.debug("chat.folder.list done", {
+          characterId,
+          count: folders.length,
+          ms: Date.now() - startedAt,
+        });
+        return folders;
+      },
+
+      create: async (
+        characterId: string,
+        name: string,
+        position?: number,
+      ): Promise<ChatFolder> => {
+        if (
+          position !== undefined &&
+          (!Number.isInteger(position) || position < 0)
+        ) {
+          throw new Error("Invalid position: must be a non-negative integer");
+        }
+        if (containsNul(name)) {
+          throw new Error("includes \\0.");
+        }
+        const startedAt = Date.now();
+        chatLog.debug("chat.folder.create start", {
+          characterId,
+          name,
+          position: position ?? null,
+        });
+        const id = randomUUID();
+        const created: ChatFolder = {
+          id,
+          name,
+          folded: false,
+        };
+
+        await this.db.transaction().execute(async (trx) => {
+          await lockStorageRevision(trx);
+          const existing = await trx
+            .selectFrom("character.chat_folders")
+            .select(["folder_id", "name", "color", "folded"])
+            .where("character_id", "=", characterId)
+            .orderBy("position", "asc")
+            .execute();
+
+          if (position !== undefined && position > existing.length) {
+            throw new Error(
+              `Invalid position: must not exceed ${existing.length}`,
+            );
+          }
+
+          await beginRevision(trx, "chat:folder:create");
+          const insertAt = position ?? existing.length;
+          if (insertAt === existing.length) {
+            await trx
+              .insertInto("character.chat_folders")
+              .values({
+                character_id: characterId,
+                position: insertAt,
+                folder_id: id,
+                name,
+                color: null,
+                folded: false,
+              })
+              .executeTakeFirstOrThrow();
+          } else {
+            const next = [...existing];
+            next.splice(insertAt, 0, {
+              folder_id: id,
+              name,
+              color: null,
+              folded: false,
+            });
+            await trx
+              .deleteFrom("character.chat_folders")
+              .where("character_id", "=", characterId)
+              .execute();
+            await trx
+              .insertInto("character.chat_folders")
+              .values(
+                next.map((row, idx) => ({
+                  character_id: characterId,
+                  position: idx,
+                  folder_id: row.folder_id,
+                  name: row.name,
+                  color: row.color,
+                  folded: row.folded,
+                })),
+              )
+              .execute();
+          }
+        });
+
+        chatLog.debug("chat.folder.create done", {
+          characterId,
+          id,
+          ms: Date.now() - startedAt,
+        });
+        return created;
+      },
+
+      update: async (
+        characterId: string,
+        folderId: string,
+        patch: ChatFolderUpdate,
+      ): Promise<void> => {
+        if (containsNul(patch)) {
+          throw new Error("includes \\0.");
+        }
+        const updates: {
+          folder_id?: string;
+          name?: string | null;
+          color?: string | null;
+          folded?: boolean;
+        } = {};
+        if (patch.id !== undefined) updates.folder_id = patch.id;
+        if ("name" in patch) updates.name = patch.name ?? null;
+        if ("color" in patch) updates.color = patch.color ?? null;
+        if (patch.folded !== undefined) updates.folded = patch.folded;
+        if (Object.keys(updates).length === 0) return;
+
+        const startedAt = Date.now();
+        chatLog.debug("chat.folder.update start", { characterId, folderId });
+
+        await this.db.transaction().execute(async (trx) => {
+          await lockStorageRevision(trx);
+          await beginRevision(trx, "chat:folder:update");
+          const result = await trx
+            .updateTable("character.chat_folders")
+            .set(updates)
+            .where("character_id", "=", characterId)
+            .where("folder_id", "=", folderId)
+            .executeTakeFirst();
+          if (result.numUpdatedRows === 0n) {
+            throw new Error(`Chat folder not found: ${characterId}/${folderId}`);
+          }
+          if (patch.id !== undefined && patch.id !== folderId) {
+            await trx
+              .updateTable("chat.chats")
+              .set({ folder_id: patch.id, updated_at: sql`now()` })
+              .where("character_id", "=", characterId)
+              .where("folder_id", "=", folderId)
+              .execute();
+          }
+        });
+
+        chatLog.debug("chat.folder.update done", {
+          characterId,
+          folderId,
+          ms: Date.now() - startedAt,
+        });
+      },
+
+      delete: async (characterId: string, folderId: string): Promise<void> => {
+        const startedAt = Date.now();
+        chatLog.debug("chat.folder.delete start", { characterId, folderId });
+
+        await this.db.transaction().execute(async (trx) => {
+          await lockStorageRevision(trx);
+          const existing = await trx
+            .selectFrom("character.chat_folders")
+            .select(["folder_id", "name", "color", "folded"])
+            .where("character_id", "=", characterId)
+            .orderBy("position", "asc")
+            .execute();
+
+          const targetIdx = existing.findIndex(
+            (row) => row.folder_id === folderId,
+          );
+          if (targetIdx === -1) {
+            throw new Error(`Chat folder not found: ${characterId}/${folderId}`);
+          }
+
+          await beginRevision(trx, "chat:folder:delete");
+          const remaining = existing.filter((row) => row.folder_id !== folderId);
+          await trx
+            .deleteFrom("character.chat_folders")
+            .where("character_id", "=", characterId)
+            .execute();
+          if (remaining.length > 0) {
+            await trx
+              .insertInto("character.chat_folders")
+              .values(
+                remaining.map((row, idx) => ({
+                  character_id: characterId,
+                  position: idx,
+                  folder_id: row.folder_id,
+                  name: row.name,
+                  color: row.color,
+                  folded: row.folded,
+                })),
+              )
+              .execute();
+          }
+          await trx
+            .updateTable("chat.chats")
+            .set({ folder_id: null, updated_at: sql`now()` })
+            .where("character_id", "=", characterId)
+            .where("folder_id", "=", folderId)
+            .execute();
+        });
+
+        chatLog.debug("chat.folder.delete done", {
+          characterId,
+          folderId,
+          ms: Date.now() - startedAt,
+        });
+      },
+
+      move: async (
+        characterId: string,
+        folderId: string,
+        position: number,
+      ): Promise<void> => {
+        if (!Number.isInteger(position) || position < 0) {
+          throw new Error("Invalid position: must be a non-negative integer");
+        }
+        const startedAt = Date.now();
+        chatLog.debug("chat.folder.move start", {
+          characterId,
+          folderId,
+          position,
+        });
+
+        await this.db.transaction().execute(async (trx) => {
+          await lockStorageRevision(trx);
+          const existing = await trx
+            .selectFrom("character.chat_folders")
+            .select(["folder_id", "name", "color", "folded"])
+            .where("character_id", "=", characterId)
+            .orderBy("position", "asc")
+            .execute();
+
+          const currentIndex = existing.findIndex(
+            (row) => row.folder_id === folderId,
+          );
+          if (currentIndex === -1) {
+            throw new Error(`Chat folder not found: ${characterId}/${folderId}`);
+          }
+          if (position >= existing.length) {
+            throw new Error(
+              `Invalid position: must not exceed ${existing.length - 1}`,
+            );
+          }
+          if (position === currentIndex) {
+            return;
+          }
+
+          await beginRevision(trx, "chat:folder:move");
+          const next = [...existing];
+          const [moved] = next.splice(currentIndex, 1);
+          next.splice(position, 0, moved);
+
+          await trx
+            .deleteFrom("character.chat_folders")
+            .where("character_id", "=", characterId)
+            .execute();
+          await trx
+            .insertInto("character.chat_folders")
+            .values(
+              next.map((row, idx) => ({
+                character_id: characterId,
+                position: idx,
+                folder_id: row.folder_id,
+                name: row.name,
+                color: row.color,
+                folded: row.folded,
+              })),
+            )
+            .execute();
+        });
+
+        chatLog.debug("chat.folder.move done", {
+          characterId,
+          folderId,
+          position,
+          ms: Date.now() - startedAt,
+        });
       },
     },
   };
