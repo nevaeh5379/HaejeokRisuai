@@ -8,6 +8,7 @@ import {
   characterListState,
   refreshCharacterList,
 } from "src/ts/storage/sql/activeCharacter.svelte";
+import { InFlightGroup } from "src/ts/storage/sql/inFlight";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { onStorageChanged } from "src/ts/storage/sql/storageEvents.svelte";
 import type { Database } from "@risuai/protocol/domain/legacy/database";
@@ -23,10 +24,13 @@ import { getLogger } from "@logtape/logtape";
 
 const logger = getLogger(["haejeok", "plugin"]);
 let cachedLegacySnapshot: Partial<Database> | null = null;
-let inFlightLegacySnapshot: Promise<Partial<Database> | null> | null = null;
-const inFlightCharacterSnapshots = new Map<
+const inFlightLegacySnapshot = new InFlightGroup<
+  "snapshot",
+  Partial<Database> | null
+>();
+const inFlightCharacterSnapshots = new InFlightGroup<
   string,
-  Promise<LegacyCharacter | null>
+  LegacyCharacter | null
 >();
 
 /**
@@ -36,7 +40,7 @@ const inFlightCharacterSnapshots = new Map<
 export function invalidateLegacySnapshotCache(): void {
   logger.debug("invalidating Legacy Snapshot cache");
   cachedLegacySnapshot = null;
-  inFlightLegacySnapshot = null;
+  inFlightLegacySnapshot.clear();
   inFlightCharacterSnapshots.clear();
 }
 
@@ -72,9 +76,8 @@ export async function loadLegacyDatabaseSnapshot(
 ): Promise<Partial<Database> | null> {
   logger.debug("loading Legacy Database Snapshot....");
   if (cachedLegacySnapshot) return cachedLegacySnapshot;
-  if (inFlightLegacySnapshot) return inFlightLegacySnapshot;
 
-  const task = (async () => {
+  return inFlightLegacySnapshot.run("snapshot", async () => {
     const sql = storage ?? (await getSqlStorage());
     const result = await sql.exportSnapshot();
     const db = result?.database ?? null;
@@ -82,12 +85,7 @@ export async function loadLegacyDatabaseSnapshot(
       cachedLegacySnapshot = db;
     }
     return db;
-  })().finally(() => {
-    inFlightLegacySnapshot = null;
   });
-
-  inFlightLegacySnapshot = task;
-  return task;
 }
 
 /**
@@ -227,15 +225,7 @@ export async function loadCharacterSnapshot(
     return null;
   }
 
-  if (!storage) {
-    const existing = inFlightCharacterSnapshots.get(chaId);
-    if (existing) {
-      const result = await existing;
-      return result ? structuredClone(result) : null;
-    }
-  }
-
-  const task = (async (): Promise<LegacyCharacter | null> => {
+  const load = async (): Promise<LegacyCharacter | null> => {
     try {
       const [fields, chatRows, chatFolders] = await Promise.all([
         sql.character.read(chaId, ...CHARACTER_READ_KEYS),
@@ -265,18 +255,11 @@ export async function loadCharacterSnapshot(
       logger.error("Failed to load Character Snapshot: {error}", { error });
       return null;
     }
-  })();
+  };
 
-  if (!storage) {
-    inFlightCharacterSnapshots.set(chaId, task);
-    void task.finally(() => {
-      if (inFlightCharacterSnapshots.get(chaId) === task) {
-        inFlightCharacterSnapshots.delete(chaId);
-      }
-    });
-  }
-
-  const result = await task;
+  const result = storage
+    ? await load()
+    : await inFlightCharacterSnapshots.run(chaId, load);
   return result ? structuredClone(result) : null;
 }
 

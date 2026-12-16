@@ -1,6 +1,7 @@
 import { AuthorNote, type AuthorNoteFields } from "@risuai/protocol/domain/authorNote.ts";
 import { AuthorNoteError } from "@risuai/protocol/src/authorNotes.ts";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
+import { InFlightGroup } from "../inFlight";
 import { getSqlStorage } from "../sqlStorageFactory";
 import { onStorageChanged } from "../storageEvents.svelte";
 
@@ -10,7 +11,7 @@ interface CachedAuthorNoteEntry {
 }
 
 const authorNoteCache = new Map<string, CachedAuthorNoteEntry>();
-const inFlightReads = new Map<string, Promise<CachedAuthorNoteEntry>>();
+const inFlightReads = new InFlightGroup<string, CachedAuthorNoteEntry>();
 
 /**
  * Clears the in-memory author note read cache.
@@ -42,10 +43,7 @@ export async function getCachedAuthorNote(
   const cached = authorNoteCache.get(noteId);
   if (cached) return cached;
 
-  const existing = inFlightReads.get(noteId);
-  if (existing) return existing;
-
-  const task = (async (): Promise<CachedAuthorNoteEntry> => {
+  return inFlightReads.run(noteId, async (): Promise<CachedAuthorNoteEntry> => {
     const sql = storage ?? (await getSqlStorage());
     try {
       const fields = await sql.authorNote.read(noteId);
@@ -67,11 +65,6 @@ export async function getCachedAuthorNote(
         return missing;
       }
       throw error;
-    } finally {
-      inFlightReads.delete(noteId);
     }
-  })();
-
-  inFlightReads.set(noteId, task);
-  return task;
+  });
 }

@@ -14,6 +14,7 @@ import type {
   SqlCharacterListItem,
   SqlChatListItem,
 } from "@risuai/storage-core/sqlStorage";
+import { InFlightGroup } from "../inFlight";
 import { getSqlStorage, hasSqlStorage } from "../sqlStorageFactory";
 import { onStorageChanged } from "../storageEvents.svelte";
 import {
@@ -125,10 +126,10 @@ let inFlightChatLoad: {
 } | null = null;
 
 const loadedCharacterSlices = new Set<CharacterSliceName>();
-const inFlightCharacterSlices = new Map<CharacterSliceName, Promise<void>>();
+const inFlightCharacterSlices = new InFlightGroup<CharacterSliceName, void>();
 
 const loadedChatSlices = new Set<ChatSliceName>();
-const inFlightChatSlices = new Map<ChatSliceName, Promise<void>>();
+const inFlightChatSlices = new InFlightGroup<ChatSliceName, void>();
 
 const suppressedSelfWrites = {
   character: 0,
@@ -361,10 +362,7 @@ export async function ensureCharacterSlice(
   if (!chaId || !activeCharacterState.character) return;
   if (loadedCharacterSlices.has(slice)) return;
 
-  const existing = inFlightCharacterSlices.get(slice);
-  if (existing) return existing;
-
-  const task = (async () => {
+  return inFlightCharacterSlices.run(slice, async () => {
     const sql = storage ?? (hasSqlStorage() ? await getSqlStorage() : null);
     if (!sql) return;
     const keys = CHARACTER_SLICE_KEYS[slice];
@@ -375,12 +373,7 @@ export async function ensureCharacterSlice(
     Object.assign(activeCharacterState.character, partial);
     loadedCharacterSlices.add(slice);
     activeCharacterState.hydrationVersion += 1;
-  })().finally(() => {
-    inFlightCharacterSlices.delete(slice);
   });
-
-  inFlightCharacterSlices.set(slice, task);
-  return task;
 }
 
 /**
@@ -400,10 +393,7 @@ export async function ensureChatSlice(
   if (!chatId || !activeCharacterState.activeChat) return;
   if (loadedChatSlices.has(slice)) return;
 
-  const existing = inFlightChatSlices.get(slice);
-  if (existing) return existing;
-
-  const task = (async () => {
+  return inFlightChatSlices.run(slice, async () => {
     const sql = storage ?? (hasSqlStorage() ? await getSqlStorage() : null);
     if (!sql) return;
     const keys = CHAT_SLICE_KEYS[slice];
@@ -417,12 +407,7 @@ export async function ensureChatSlice(
     Object.assign(activeCharacterState.activeChat, partial);
     loadedChatSlices.add(slice);
     activeCharacterState.hydrationVersion += 1;
-  })().finally(() => {
-    inFlightChatSlices.delete(slice);
   });
-
-  inFlightChatSlices.set(slice, task);
-  return task;
 }
 
 /**
