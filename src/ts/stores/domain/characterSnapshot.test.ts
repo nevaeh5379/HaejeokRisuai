@@ -1107,4 +1107,44 @@ describe.each([
       "after-cache-invalidation",
     );
   });
+  it("reuses and deduplicates unchanged snapshot.chat.load reads within the same revision", async () => {
+    const loadCharSpy = vi.spyOn(storage, "loadCharacter");
+    const loadChatSpy = vi.spyOn(storage, "loadChat");
+
+    const [first, second] = await Promise.all([
+      getPluginChat(0, 0),
+      getPluginChat(0, 0),
+    ]);
+    const third = await getPluginChat(0, 0);
+
+    expect(loadCharSpy).toHaveBeenCalledTimes(1);
+    expect(loadChatSpy).toHaveBeenCalledTimes(1);
+
+    first!.scriptstate!.$plugin = "mutated-local-only";
+    expect(second!.scriptstate!.$plugin).toBe("before");
+    expect(third!.scriptstate!.$plugin).toBe("before");
+
+    second!.scriptstate!.$plugin = "chat-cache-invalidated";
+    await setPluginChat(0, 0, second!);
+
+    loadCharSpy.mockClear();
+    loadChatSpy.mockClear();
+    const fourth = await getPluginChat(0, 0);
+    expect(loadCharSpy).toHaveBeenCalledTimes(1);
+    expect(loadChatSpy).toHaveBeenCalledTimes(1);
+    expect(fourth!.scriptstate!.$plugin).toBe("chat-cache-invalidated");
+
+    // Also reuses the active chat already cached by getChar()
+    loadCharSpy.mockClear();
+    loadChatSpy.mockClear();
+    const apis = getV2PluginAPIs();
+    await apis.getChar();
+    expect(loadCharSpy).toHaveBeenCalledTimes(1);
+    expect(loadChatSpy).toHaveBeenCalledTimes(1);
+
+    const fromCharCache = await getPluginChat(0, 0);
+    expect(fromCharCache!.scriptstate!.$plugin).toBe("chat-cache-invalidated");
+    expect(loadCharSpy).toHaveBeenCalledTimes(1);
+    expect(loadChatSpy).toHaveBeenCalledTimes(1);
+  });
 });

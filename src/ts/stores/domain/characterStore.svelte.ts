@@ -277,6 +277,22 @@ class CharacterStore
       promise: Promise<SnapshotCharacter>;
     }
   >();
+  private snapshotChatReadCache: {
+    storage: ISqlStorage;
+    characterId: string;
+    chatKey: string;
+    revision: number;
+    chat: Chat | null;
+    timer: ReturnType<typeof setTimeout> | null;
+  } | null = null;
+  private snapshotChatReadInFlight = new Map<
+    string,
+    {
+      storage: ISqlStorage;
+      revision: number;
+      promise: Promise<Chat | null>;
+    }
+  >();
   // Full history can be loaded without expensive historical generation/prompt metadata.
   private generationOnlyMetadataChats = new Set<string>();
   private hydratedCharacterLru: string[] = [];
@@ -758,6 +774,39 @@ class CharacterStore
     }
     this.snapshotReadCache = null;
     this.snapshotReadInFlight.clear();
+    if (this.snapshotChatReadCache?.timer) {
+      clearTimeout(this.snapshotChatReadCache.timer);
+    }
+    this.snapshotChatReadCache = null;
+    this.snapshotChatReadInFlight.clear();
+  }
+
+  private setSnapshotChatReadCache(
+    storage: ISqlStorage,
+    characterId: string,
+    chatKey: string,
+    revision: number,
+    chat: Chat | null,
+  ): void {
+    if (this.snapshotChatReadCache?.timer) {
+      clearTimeout(this.snapshotChatReadCache.timer);
+    }
+    const timer = setTimeout(() => {
+      if (this.snapshotChatReadCache?.timer === timer) {
+        this.snapshotChatReadCache = null;
+      }
+    }, SNAPSHOT_READ_CACHE_TTL_MS);
+    if (typeof timer === "object" && timer !== null && "unref" in timer) {
+      (timer as { unref?: () => void }).unref?.();
+    }
+    this.snapshotChatReadCache = {
+      storage,
+      characterId,
+      chatKey,
+      revision,
+      chat,
+      timer,
+    };
   }
 
   private setSnapshotReadCache(
@@ -941,10 +990,92 @@ class CharacterStore
         if (!target) return null;
         await this.flushSnapshotPredecessors();
         const storage = this.storage || (await getSqlStorage());
-        const resolved = await this.resolveStoredSnapshotChat(storage, target);
-        return resolved
-          ? this.loadStoredChatSnapshot(storage, resolved.chatId)
-          : null;
+        const revision = storage.getRevision();
+        const chatKey = target.chatId
+          ? `id:${target.chatId}`
+          : `idx:${String(target.chat)}`;
+
+        const cachedCharacter = this.snapshotReadCache;
+        if (
+          cachedCharacter &&
+          cachedCharacter.storage === storage &&
+          cachedCharacter.id === target.characterId &&
+          cachedCharacter.revision === revision
+        ) {
+          const matchedChat = target.chatId
+            ? cachedCharacter.snapshot.chats.find(
+                (item) => item.id === target.chatId,
+              )
+            : typeof target.chat === "number"
+              ? cachedCharacter.snapshot.chats[target.chat]
+              : cachedCharacter.snapshot.chats.find(
+                  (item) => item.id === target.chat,
+                );
+          if (
+            matchedChat &&
+            matchedChat.detailsLoaded !== false &&
+            matchedChat.messagesLoaded !== false &&
+            matchedChat.messagesFullyLoaded !== false
+          ) {
+            return safeStructuredClone(matchedChat);
+          }
+        }
+
+        const cachedChat = this.snapshotChatReadCache;
+        if (
+          cachedChat &&
+          cachedChat.storage === storage &&
+          cachedChat.characterId === target.characterId &&
+          cachedChat.chatKey === chatKey &&
+          cachedChat.revision === revision
+        ) {
+          return cachedChat.chat ? safeStructuredClone(cachedChat.chat) : null;
+        }
+
+        const inFlightKey = `${target.characterId}:${chatKey}`;
+        const existing = this.snapshotChatReadInFlight.get(inFlightKey);
+        if (
+          existing &&
+          existing.storage === storage &&
+          existing.revision === revision
+        ) {
+          const result = await existing.promise;
+          return result ? safeStructuredClone(result) : null;
+        }
+
+        const promise = (async (): Promise<Chat | null> => {
+          const resolved = await this.resolveStoredSnapshotChat(
+            storage,
+            target,
+          );
+          return resolved
+            ? this.loadStoredChatSnapshot(storage, resolved.chatId)
+            : null;
+        })();
+        const entry = { storage, revision, promise };
+        this.snapshotChatReadInFlight.set(inFlightKey, entry);
+        try {
+          const loaded = await promise;
+          if (
+            storage.getRevision() === revision &&
+            !this.hasPendingWrites() &&
+            !messageStore.hasUnsavedWrites()
+          ) {
+            this.setSnapshotChatReadCache(
+              storage,
+              target.characterId,
+              chatKey,
+              revision,
+              loaded,
+            );
+            return loaded ? safeStructuredClone(loaded) : null;
+          }
+          return loaded;
+        } finally {
+          if (this.snapshotChatReadInFlight.get(inFlightKey) === entry) {
+            this.snapshotChatReadInFlight.delete(inFlightKey);
+          }
+        }
       },
       save: async (
         character: SnapshotTarget,
