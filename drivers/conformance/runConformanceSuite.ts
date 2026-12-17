@@ -39,21 +39,28 @@ export function runStorageConformanceSuite(
 
     it("setting: set, get, getMany, keys, delete", async () => {
       await storage.setting.set("theme", "dark");
-      await storage.setting.set("fontSize", 16);
-      await storage.setting.set("nestedObj", { a: [1, 2], b: "ok" });
+      await storage.setting.set("useChatIllustrations", true);
+      await storage.setting.set("loadoutApplyOptions", {
+        modules: true,
+        globalVariables: false,
+        preset: true,
+        persona: false,
+      });
 
       assert.equal(await storage.setting.get("theme"), "dark");
-      assert.equal(await storage.setting.get("fontSize"), 16);
-      assert.deepEqual(await storage.setting.get("nestedObj"), {
-        a: [1, 2],
-        b: "ok",
+      assert.equal(await storage.setting.get("useChatIllustrations"), true);
+      assert.deepEqual(await storage.setting.get("loadoutApplyOptions"), {
+        modules: true,
+        globalVariables: false,
+        preset: true,
+        persona: false,
       });
-      assert.equal(await storage.setting.get("nonexistent"), undefined);
+      assert.equal(await storage.setting.get("openAIKey"), undefined);
 
       const many = await storage.setting.getMany([
         "theme",
-        "fontSize",
-        "nonexistent",
+        "useChatIllustrations",
+        "openAIKey",
       ]);
       assert.equal(many.size, 2);
       assert.equal(many.get("theme"), "dark");
@@ -61,8 +68,8 @@ export function runStorageConformanceSuite(
       const keys = await storage.setting.keys();
       assert.ok(keys.includes("theme"));
 
-      await storage.setting.delete("nestedObj");
-      assert.equal(await storage.setting.get("nestedObj"), undefined);
+      await storage.setting.delete("loadoutApplyOptions");
+      assert.equal(await storage.setting.get("loadoutApplyOptions"), undefined);
     });
 
     it("prompt: read and update", async () => {
@@ -161,7 +168,7 @@ export function runStorageConformanceSuite(
       // A restore replaces the database, so seed a row that must disappear.
       // 복원은 데이터베이스를 교체하므로, 사라져야 하는 행을 하나 심어 둡니다.
       const stale = await storage.character.create("Stale before restore");
-      await storage.setting.set("restoreLeftover", "must disappear");
+      await storage.setting.set("additionalPrompt", "must disappear");
 
       await storage.restore.begin({ sourceRevision: 7, recordCount: 5 });
       assert.deepEqual(await storage.restore.status(), {
@@ -173,7 +180,7 @@ export function runStorageConformanceSuite(
 
       await storage.restore.append([
         { type: "meta", formatVersion: 1, revision: 7 },
-        { type: "setting", key: "restoreGreeting", value: "restored" },
+        { type: "setting", key: "openAIKey", value: "restored" },
         {
           type: "character",
           position: 0,
@@ -216,8 +223,8 @@ export function runStorageConformanceSuite(
       assert.equal(drained?.staged, 0);
       assert.equal((await storage.restore.apply()).applied, 0);
 
-      assert.equal(await storage.setting.get("restoreGreeting"), "restored");
-      assert.equal(await storage.setting.get("restoreLeftover"), undefined);
+      assert.equal(await storage.setting.get("openAIKey"), "restored");
+      assert.equal(await storage.setting.get("additionalPrompt"), undefined);
       assert.equal(await storage.character.count(), 1);
       assert.equal((await storage.character.load("restore-char")).id, "restore-char");
 

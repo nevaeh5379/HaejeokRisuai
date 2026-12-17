@@ -3,6 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { sql, type Insertable, type Kysely, type Transaction } from "kysely";
 import type { Database } from "../../../shared/protocol/domain/legacy/database.ts";
 import type { PluginMetadata } from "../../../shared/protocol/domain/pluginTypes.ts";
+import type { SettingFields } from "../../../shared/protocol/domain/setting.ts";
 import {
   AuthorNoteError,
   NO_AUTHOR_NOTE,
@@ -806,10 +807,14 @@ export async function commitChanges(
     }
 
     for (const key of commit.rootDeletes) {
-      await deleteSettingInTrx(trx, key);
+      await deleteSettingInTrx(trx, key as keyof SettingFields);
     }
     for (const item of commit.rootUpserts) {
-      await writeSettingInTrx(trx, item.key, item.value);
+      await writeSettingInTrx(
+        trx,
+        item.key as keyof SettingFields,
+        item.value as SettingFields[keyof SettingFields],
+      );
     }
 
     if (commit.pluginStorageClear) {

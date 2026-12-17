@@ -1,5 +1,6 @@
 //TODO Files requiring code review
 import type { Database } from "../../../shared/protocol/domain/legacy/database.ts";
+import type { SettingFields } from "../../../shared/protocol/domain/setting.ts";
 import {
   AuthorNoteError,
   hashAuthorNote,
@@ -199,10 +200,19 @@ export async function commitChanges(
     }
 
     for (const key of commit.rootDeletes) {
-      await deleteSettingInTrx(tx, rev.revisionId, key);
+      await deleteSettingInTrx(
+        tx,
+        rev.revisionId,
+        key as keyof SettingFields,
+      );
     }
     for (const item of commit.rootUpserts) {
-      await writeSettingInTrx(tx, rev.revisionId, item.key, item.value);
+      await writeSettingInTrx(
+        tx,
+        rev.revisionId,
+        item.key as keyof SettingFields,
+        item.value as SettingFields[keyof SettingFields],
+      );
     }
 
     if (commit.pluginStorageClear) {

@@ -1,4 +1,5 @@
 import type { DatabaseSettings } from "@risuai/protocol/domain/database.ts";
+import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
 import type { ISqlStorage, State } from "@risuai/storage-core/sqlStorage";
 import {
   DEFERRED_STARTUP_SETTING_KEYS,
@@ -37,7 +38,7 @@ export async function loadInitialData(
         storage.character.count(),
       ]);
       const keys = [...new Set(rawKeys)];
-      const initialKeys: string[] = [];
+      const initialKeys: Array<keyof SettingFields> = [];
       for (const key of keys) {
         if (EXCLUDED_KEYS.has(key)) continue;
         if (!DEFERRED_KEYS.has(key)) initialKeys.push(key);
@@ -52,6 +53,7 @@ export async function loadInitialData(
         for (const key of batch) {
           if (values.has(key)) settings[key] = values.get(key);
         }
+
       }
       characterCount = count;
       if (!Number.isSafeInteger(characterCount) || characterCount < 0) {

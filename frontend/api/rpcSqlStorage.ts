@@ -61,6 +61,7 @@ import type {
   PromptFields,
   PromptUpdate,
 } from "../../shared/protocol/domain/prompt.ts";
+import type { SettingFields } from "../../shared/protocol/domain/setting.ts";
 import type {
   SqlCommit,
   SqlCommitResult,
@@ -717,13 +718,21 @@ export class RpcSqlStorage implements ISqlStorage {
   };
 
   setting = {
-    get: (key: string): Promise<unknown> => this.rpc("setting", "get", [key]),
-    set: (key: string, value: unknown): Promise<void> =>
-      this.rpc("setting", "set", [key, value]),
-    delete: (key: string): Promise<void> =>
+    get: <K extends keyof SettingFields>(
+      key: K,
+    ): Promise<SettingFields[K] | undefined> =>
+      this.rpc("setting", "get", [key]),
+    set: <K extends keyof SettingFields>(
+      key: K,
+      value: SettingFields[K],
+    ): Promise<void> => this.rpc("setting", "set", [key, value]),
+    delete: <K extends keyof SettingFields>(key: K): Promise<void> =>
       this.rpc("setting", "delete", [key]),
-    keys: (): Promise<string[]> => this.rpc("setting", "keys"),
-    getMany: (keys: string[]): Promise<Map<string, unknown>> =>
+    keys: (): Promise<Array<keyof SettingFields>> =>
+      this.rpc("setting", "keys"),
+    getMany: <K extends keyof SettingFields>(
+      keys: readonly K[],
+    ): Promise<Map<K, SettingFields[K]>> =>
       this.rpc("setting", "getMany", [keys]),
   };
 

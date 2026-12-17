@@ -40,6 +40,7 @@ import type {
   PromptFields,
   PromptUpdate,
 } from "../../protocol/domain/prompt.ts";
+import type { SettingFields } from "../../protocol/domain/setting.ts";
 import type { PluginStorageValue } from "../../protocol/domain/pluginTypes.ts";
 import type { IPluginStorage } from "../../protocol/domain/pluginStorage.ts";
 import type {
@@ -721,17 +722,53 @@ export interface ISqlStorage {
     clear(): Promise<void>;
   };
 
-  /** Root setting values. Unknown is intentional for migration and extension keys. */
+  /** Root setting values keyed by {@link SettingFields}. {@link SettingFields} 키로 저장되는 루트 설정 값입니다. */
   setting: {
-    /** Missing keys return undefined. */
-    get(key: string): Promise<unknown>;
-    set(key: string, value: unknown): Promise<void>;
-    /** Missing keys are a no-op. */
-    delete(key: string): Promise<void>;
-    /** Enumerates persisted root setting keys without hydrating values. */
-    keys(): Promise<string[]>;
-    /** Reads only requested keys; absent keys are omitted from the result. */
-    getMany(keys: string[]): Promise<Map<string, unknown>>;
+    /**
+     * Missing keys return undefined.
+     * 없는 키는 undefined를 반환합니다.
+     *
+     * @param key - Setting key. 설정 키입니다.
+     * @returns Stored value, or undefined when absent. 저장된 값 또는 없는 경우 undefined입니다.
+     */
+    get<K extends keyof SettingFields>(
+      key: K,
+    ): Promise<SettingFields[K] | undefined>;
+    /**
+     * Writes one root setting value.
+     * 루트 설정 값 하나를 저장합니다.
+     *
+     * @param key - Setting key. 설정 키입니다.
+     * @param value - Value to persist. 저장할 값입니다.
+     */
+    set<K extends keyof SettingFields>(
+      key: K,
+      value: SettingFields[K],
+    ): Promise<void>;
+    /**
+     * Deletes one root setting value; missing keys are a no-op.
+     * 루트 설정 값 하나를 삭제합니다. 없는 키는 아무 동작도 하지 않습니다.
+     *
+     * @param key - Setting key. 설정 키입니다.
+     */
+    delete<K extends keyof SettingFields>(key: K): Promise<void>;
+    /**
+     * Enumerates persisted root setting keys without hydrating values.
+     * 값을 읽지 않고 저장된 루트 설정 키를 열거합니다.
+     *
+     * @returns Persisted setting keys. 저장된 설정 키입니다.
+     */
+    keys(): Promise<Array<keyof SettingFields>>;
+    /**
+     * Reads only requested keys; absent keys are omitted from the result.
+     * 요청한 키만 읽으며 없는 키는 결과에서 생략됩니다.
+     *
+     * @param keys - Keys to read. 읽을 키입니다.
+     * @returns Map of found keys to their values. 찾은 키와 값의 맵입니다.
+     */
+    getMany<K extends keyof SettingFields>(
+      keys: readonly K[],
+    ): Promise<Map<K, SettingFields[K]>>;
   };
 
   /** Archive payloads are read one key at a time, never through an aggregate loader. */

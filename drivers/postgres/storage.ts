@@ -82,6 +82,7 @@ import type {
   PromptFields,
   PromptUpdate,
 } from "../../shared/protocol/domain/prompt.ts";
+import type { SettingFields } from "../../shared/protocol/domain/setting.ts";
 import type {
   PluginMetadata,
   PluginScript,
@@ -1499,7 +1500,9 @@ export class PostgresStorage implements ISqlStorage {
             .where("folder_id", "=", folderId)
             .executeTakeFirst();
           if (result.numUpdatedRows === 0n) {
-            throw new Error(`Chat folder not found: ${characterId}/${folderId}`);
+            throw new Error(
+              `Chat folder not found: ${characterId}/${folderId}`,
+            );
           }
           if (patch.id !== undefined && patch.id !== folderId) {
             await trx
@@ -1535,11 +1538,15 @@ export class PostgresStorage implements ISqlStorage {
             (row) => row.folder_id === folderId,
           );
           if (targetIdx === -1) {
-            throw new Error(`Chat folder not found: ${characterId}/${folderId}`);
+            throw new Error(
+              `Chat folder not found: ${characterId}/${folderId}`,
+            );
           }
 
           await beginRevision(trx, "chat:folder:delete");
-          const remaining = existing.filter((row) => row.folder_id !== folderId);
+          const remaining = existing.filter(
+            (row) => row.folder_id !== folderId,
+          );
           await trx
             .deleteFrom("character.chat_folders")
             .where("character_id", "=", characterId)
@@ -1602,7 +1609,9 @@ export class PostgresStorage implements ISqlStorage {
             (row) => row.folder_id === folderId,
           );
           if (currentIndex === -1) {
-            throw new Error(`Chat folder not found: ${characterId}/${folderId}`);
+            throw new Error(
+              `Chat folder not found: ${characterId}/${folderId}`,
+            );
           }
           if (position >= existing.length) {
             throw new Error(
@@ -2266,7 +2275,9 @@ export class PostgresStorage implements ISqlStorage {
   private async readChatAttributesMany(
     ids: readonly string[],
     keys: readonly string[],
-  ): Promise<Map<string, Selectable<Pick<AttributesTable, "key" | "value">>[]>> {
+  ): Promise<
+    Map<string, Selectable<Pick<AttributesTable, "key" | "value">>[]>
+  > {
     const map = new Map<
       string,
       Selectable<Pick<AttributesTable, "key" | "value">>[]
@@ -2355,7 +2366,10 @@ export class PostgresStorage implements ISqlStorage {
           .where("chat_id", "in", ids)
           .where("memory_type", "in", ["hypa-v2", "hypa-v3"])
           .execute(),
-    } satisfies Record<ChatRelationKey, () => Promise<Array<{ chat_id: string }>>>;
+    } satisfies Record<
+      ChatRelationKey,
+      () => Promise<Array<{ chat_id: string }>>
+    >;
 
     const entries = await Promise.all(
       keys.map(async (key) => [key, await batchReaders[key]()] as const),
@@ -4454,22 +4468,22 @@ export class PostgresStorage implements ISqlStorage {
     /**
      * Missing keys return undefined
      */
-    get: async (key: string): Promise<unknown> => {
+    get: async <K extends keyof SettingFields>(
+      key: K,
+    ): Promise<SettingFields[K] | undefined> => {
       const startedAt = Date.now();
-      settingLog.debug("setting.get start", { key });
+      settingLog.debug("setting.get: ", { key });
       const value = await settingUtils.readSettingInTrx(this.db, key);
-      settingLog.debug("setting.get done", {
-        key,
-        found: value !== undefined,
-        ms: Date.now() - startedAt,
-      });
+      if (value === undefined) {
+        settingLog.error("settings.get: value is undefined.");
+      }
       return value;
     },
 
-    /**
-     * Set root setting value
-     */
-    set: async (key: string, value: unknown): Promise<void> => {
+    set: async <K extends keyof SettingFields>(
+      key: K,
+      value: SettingFields[K],
+    ): Promise<void> => {
       const startedAt = Date.now();
       settingLog.debug("setting.set start", { key });
       await settingUtils.setSetting(
@@ -4481,10 +4495,7 @@ export class PostgresStorage implements ISqlStorage {
       settingLog.debug("setting.set done", { key, ms: Date.now() - startedAt });
     },
 
-    /**
-     * Missing keys are a no-op
-     */
-    delete: async (key: string): Promise<void> => {
+    delete: async <K extends keyof SettingFields>(key: K): Promise<void> => {
       const startedAt = Date.now();
       settingLog.debug("setting.delete start", { key });
       await settingUtils.deleteSetting(this.db, key, this.setCurrentRevision);
@@ -4494,10 +4505,7 @@ export class PostgresStorage implements ISqlStorage {
       });
     },
 
-    /**
-     * Enumerates persisted root setting keys without hydrating values
-     */
-    keys: async (): Promise<string[]> => {
+    keys: async (): Promise<Array<keyof SettingFields>> => {
       const startedAt = Date.now();
       settingLog.debug("setting.keys start");
       const keys = await settingUtils.listSettingKeys(this.db);
@@ -4508,10 +4516,9 @@ export class PostgresStorage implements ISqlStorage {
       return keys;
     },
 
-    /**
-     * Reads only requested keys; absent keys are omitted from the result
-     */
-    getMany: async (keys: string[]): Promise<Map<string, unknown>> => {
+    getMany: async <K extends keyof SettingFields>(
+      keys: readonly K[],
+    ): Promise<Map<K, SettingFields[K]>> => {
       const startedAt = Date.now();
       settingLog.debug("setting.getMany start", { count: keys.length });
       const values = await settingUtils.readSettingsManyInTrx(this.db, keys);

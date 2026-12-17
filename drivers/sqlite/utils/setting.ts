@@ -16,6 +16,7 @@ import type {
   PromptFields,
   PromptUpdate,
 } from "../../../shared/protocol/domain/prompt.ts";
+import type { SettingFields } from "../../../shared/protocol/domain/setting.ts";
 import protocolSettings from "../../../shared/protocol/settings.ts";
 import { StoragePayloadError } from "../../common/storageErrors.ts";
 import type { ISqliteExecutor } from "../adapters/executor.ts";
@@ -59,16 +60,16 @@ function assertValidIndex(position: number, length: number, label: string): void
  * @param key - Setting key.
  * @returns Decoded value, or `undefined` if absent.
  */
-export async function readSetting(
+export async function readSetting<K extends keyof SettingFields>(
   db: ISqliteExecutor,
-  key: string,
-): Promise<unknown> {
+  key: K,
+): Promise<SettingFields[K] | undefined> {
   const rows = await db.query<{ value_json: string }>(
     "SELECT value_json FROM settings WHERE key = ?",
     [key],
   );
   if (rows.length === 0) return undefined;
-  return JSON.parse(rows[0].value_json);
+  return JSON.parse(rows[0].value_json) as SettingFields[K];
 }
 
 /**
@@ -78,11 +79,11 @@ export async function readSetting(
  * @param keys - Setting keys to fetch.
  * @returns Map of found keys to their decoded values.
  */
-export async function readSettingsMany(
+export async function readSettingsMany<K extends keyof SettingFields>(
   db: ISqliteExecutor,
-  keys: readonly string[],
-): Promise<Map<string, unknown>> {
-  const map = new Map<string, unknown>();
+  keys: readonly K[],
+): Promise<Map<K, SettingFields[K]>> {
+  const map = new Map<K, SettingFields[K]>();
   const unique = [...new Set(keys)];
   if (unique.length === 0) return map;
 
@@ -92,7 +93,7 @@ export async function readSettingsMany(
     unique,
   );
   for (const row of rows) {
-    map.set(row.key, JSON.parse(row.value_json));
+    map.set(row.key as K, JSON.parse(row.value_json) as SettingFields[K]);
   }
   return map;
 }
@@ -105,11 +106,11 @@ export async function readSettingsMany(
  * @param key - Setting key.
  * @param value - Value to store, or `undefined` to delete.
  */
-export async function writeSettingInTrx(
+export async function writeSettingInTrx<K extends keyof SettingFields>(
   tx: ISqliteExecutor,
   revisionId: number,
-  key: string,
-  value: unknown,
+  key: K,
+  value: SettingFields[K] | undefined,
 ): Promise<void> {
   if (value === undefined) {
     await deleteSettingInTrx(tx, revisionId, key);
@@ -144,10 +145,10 @@ export async function writeSettingInTrx(
  * @param revisionId - Current audit revision ID.
  * @param key - Setting key to delete.
  */
-export async function deleteSettingInTrx(
+export async function deleteSettingInTrx<K extends keyof SettingFields>(
   tx: ISqliteExecutor,
   revisionId: number,
-  key: string,
+  key: K,
 ): Promise<void> {
   const prevRows = await tx.query<Record<string, unknown>>(
     "SELECT * FROM settings WHERE key = ?",
@@ -164,11 +165,13 @@ export async function deleteSettingInTrx(
  * @param db - SQLite executor.
  * @returns Ordered list of setting keys.
  */
-export async function listSettingKeys(db: ISqliteExecutor): Promise<string[]> {
+export async function listSettingKeys(
+  db: ISqliteExecutor,
+): Promise<Array<keyof SettingFields>> {
   const rows = await db.query<{ key: string }>(
     "SELECT key FROM settings ORDER BY key ASC",
   );
-  return rows.map((r) => r.key);
+  return rows.map((r) => r.key as keyof SettingFields);
 }
 
 /**
@@ -179,10 +182,10 @@ export async function listSettingKeys(db: ISqliteExecutor): Promise<string[]> {
  * @param value - Value to store.
  * @param onRevision - Optional callback invoked with the new storage revision.
  */
-export async function setSetting(
+export async function setSetting<K extends keyof SettingFields>(
   db: ISqliteExecutor,
-  key: string,
-  value: unknown,
+  key: K,
+  value: SettingFields[K],
   onRevision?: (rev: number) => void,
 ): Promise<void> {
   await db.transaction(async (tx) => {
@@ -199,9 +202,9 @@ export async function setSetting(
  * @param key - Setting key.
  * @param onRevision - Optional callback invoked with the new storage revision.
  */
-export async function deleteSetting(
+export async function deleteSetting<K extends keyof SettingFields>(
   db: ISqliteExecutor,
-  key: string,
+  key: K,
   onRevision?: (rev: number) => void,
 ): Promise<void> {
   await db.transaction(async (tx) => {
@@ -242,16 +245,16 @@ export async function updatePromptSettings(
   patch: PromptUpdate,
   onRevision?: (rev: number) => void,
 ): Promise<void> {
-  const entries = Object.entries(patch ?? {}).filter(
-    ([key, value]) => PROMPT_KEY_SET.has(key) && value !== undefined,
+  const keys = (Object.keys(patch ?? {}) as Array<keyof PromptFields>).filter(
+    (key) => PROMPT_KEY_SET.has(key) && patch[key] !== undefined,
   );
-  if (entries.length === 0) return;
+  if (keys.length === 0) return;
 
   await db.transaction(async (tx) => {
     const rev = await beginSqliteRevision(tx, "prompt:update");
     onRevision?.(rev.storageRevision);
-    for (const [key, value] of entries) {
-      await writeSettingInTrx(tx, rev.revisionId, key, value);
+    for (const key of keys) {
+      await writeSettingInTrx(tx, rev.revisionId, key, patch[key]);
     }
   });
 }

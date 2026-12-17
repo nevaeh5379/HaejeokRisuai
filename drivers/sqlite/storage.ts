@@ -61,6 +61,7 @@ import type {
   PromptFields,
   PromptUpdate,
 } from "../../shared/protocol/domain/prompt.ts";
+import type { SettingFields } from "../../shared/protocol/domain/setting.ts";
 import type {
   SqlCommit,
   SqlCommitResult,
@@ -1025,20 +1026,27 @@ export class SqliteStorage implements ISqlStorage {
   };
 
   setting = {
-    get: async (key: string): Promise<unknown> =>
+    get: <K extends keyof SettingFields>(
+      key: K,
+    ): Promise<SettingFields[K] | undefined> =>
       settingUtils.readSetting(this.executor, key),
-    set: async (key: string, value: unknown): Promise<void> =>
+    set: <K extends keyof SettingFields>(
+      key: K,
+      value: SettingFields[K],
+    ): Promise<void> =>
       settingUtils.setSetting(
         this.executor,
         key,
         value,
         this.setCurrentRevision,
       ),
-    delete: async (key: string): Promise<void> =>
+    delete: <K extends keyof SettingFields>(key: K): Promise<void> =>
       settingUtils.deleteSetting(this.executor, key, this.setCurrentRevision),
-    keys: async (): Promise<string[]> =>
+    keys: (): Promise<Array<keyof SettingFields>> =>
       settingUtils.listSettingKeys(this.executor),
-    getMany: async (keys: string[]): Promise<Map<string, unknown>> =>
+    getMany: <K extends keyof SettingFields>(
+      keys: readonly K[],
+    ): Promise<Map<K, SettingFields[K]>> =>
       settingUtils.readSettingsMany(this.executor, keys),
   };
 

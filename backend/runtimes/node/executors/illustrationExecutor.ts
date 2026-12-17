@@ -17,6 +17,7 @@ import {
   type IllustrationSettings,
   type IllustrationTarget,
 } from "../../../../shared/protocol/src/illustration.ts";
+import type { SettingFields } from "../../../../shared/protocol/domain/setting.ts";
 import type { ISqlStorage } from "../../../../shared/storage/src/sqlStorage.ts";
 import type {
   SqlCommit,
@@ -93,7 +94,9 @@ type Storage = IllustrationStorageReader & {
    *
    * 한국어: 앱 데이터베이스 전체를 보관하지 않고 설정 한 항목을 읽는 함수.
    */
-  loadSettingKey(key: string): Promise<unknown>;
+  loadSettingKey<K extends keyof SettingFields>(
+    key: K,
+  ): Promise<SettingFields[K] | undefined>;
   /**
    * Reads the SQL revision used to reject stale message commits.
    *
@@ -150,7 +153,8 @@ export function createIllustrationStorageView(storage: ISqlStorage): Storage {
         hasMore: page.hasMore,
       };
     },
-    loadSettingKey: (key: string) => storage.setting.get(key),
+    loadSettingKey: <K extends keyof SettingFields>(key: K) =>
+      storage.setting.get(key),
     loadCharacter: async (id: string) => {
       const fields = await storage.character.read(
         id,

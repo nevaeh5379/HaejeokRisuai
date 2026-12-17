@@ -18,6 +18,7 @@ import type {
   PromptFields,
   PromptUpdate,
 } from "../../../shared/protocol/domain/prompt.ts";
+import type { SettingFields } from "../../../shared/protocol/domain/setting.ts";
 import {
   createSettingColumnMappers,
   PROMPT_SETTING_KEYS,
@@ -84,10 +85,10 @@ interface SettingRelationDef {
  * @param key - Root setting key.
  * @returns Stored value, or `undefined` if the key does not exist.
  */
-export async function readSettingInTrx(
+export async function readSettingInTrx<K extends keyof SettingFields>(
   db: DbOrTrx,
-  key: string,
-): Promise<unknown> {
+  key: K,
+): Promise<SettingFields[K] | undefined> {
   const map = await readSettingsManyInTrx(db, [key]);
   return map.has(key) ? map.get(key) : undefined;
 }
@@ -99,11 +100,11 @@ export async function readSettingInTrx(
  * @param keys - Setting keys to read.
  * @returns Map of found setting keys to their decoded values.
  */
-export async function readSettingsManyInTrx(
+export async function readSettingsManyInTrx<K extends keyof SettingFields>(
   db: DbOrTrx,
-  keys: readonly string[],
-): Promise<Map<string, unknown>> {
-  const result = new Map<string, unknown>();
+  keys: readonly K[],
+): Promise<Map<K, SettingFields[K]>> {
+  const result = new Map<K, SettingFields[K]>();
   const uniqueKeys = [...new Set(keys)];
   if (uniqueKeys.length === 0) return result;
 
@@ -116,16 +117,17 @@ export async function readSettingsManyInTrx(
 
   if (settingsRows.length === 0) return result;
 
-  const complexKeys: string[] = [];
+  const complexKeys: K[] = [];
   for (const row of settingsRows) {
+    const key = row.key as K;
     if (
       row.text_val !== null ||
       row.num_val !== null ||
       row.bool_val !== null
     ) {
-      result.set(row.key, scalarSettingValue(row));
+      result.set(key, scalarSettingValue(row) as SettingFields[K]);
     } else {
-      complexKeys.push(row.key);
+      complexKeys.push(key);
     }
   }
 
@@ -146,12 +148,12 @@ export async function readSettingsManyInTrx(
         valueRows as unknown as Parameters<typeof rebuildSettings>[1],
       );
       for (const k of keysWithValues) {
-        result.set(k, rebuilt[k]);
+        result.set(k, rebuilt[k] as SettingFields[K]);
       }
     }
     for (const k of complexKeys) {
       if (!result.has(k)) {
-        result.set(k, null);
+        result.set(k, null as SettingFields[K]);
       }
     }
   }
@@ -166,10 +168,10 @@ export async function readSettingsManyInTrx(
  * @param key - Root setting key.
  * @param value - Value to persist, or `undefined` to delete the key.
  */
-export async function writeSettingInTrx(
+export async function writeSettingInTrx<K extends keyof SettingFields>(
   trx: Transaction<PostgresDatabase>,
-  key: string,
-  value: unknown,
+  key: K,
+  value: SettingFields[K] | undefined,
 ): Promise<void> {
   if (value === undefined) {
     await deleteSettingInTrx(trx, key);
@@ -262,9 +264,9 @@ export async function writeSettingInTrx(
  * @param trx - Active database transaction.
  * @param key - Root setting key to delete.
  */
-export async function deleteSettingInTrx(
+export async function deleteSettingInTrx<K extends keyof SettingFields>(
   trx: Transaction<PostgresDatabase>,
-  key: string,
+  key: K,
 ): Promise<void> {
   await trx.deleteFrom("system.settings").where("key", "=", key).execute();
 }
@@ -275,13 +277,15 @@ export async function deleteSettingInTrx(
  * @param db - Database or transaction handle.
  * @returns Lexically ordered setting keys.
  */
-export async function listSettingKeys(db: DbOrTrx): Promise<string[]> {
+export async function listSettingKeys(
+  db: DbOrTrx,
+): Promise<Array<keyof SettingFields>> {
   const rows = await db
     .selectFrom("system.settings")
     .select("key")
     .orderBy("key", "asc")
     .execute();
-  return rows.map((r) => r.key);
+  return rows.map((r) => r.key as keyof SettingFields);
 }
 
 /**
@@ -292,10 +296,10 @@ export async function listSettingKeys(db: DbOrTrx): Promise<string[]> {
  * @param value - Value to persist.
  * @param onRevision - Optional callback invoked with the new storage revision.
  */
-export async function setSetting(
+export async function setSetting<K extends keyof SettingFields>(
   db: Kysely<PostgresDatabase>,
-  key: string,
-  value: unknown,
+  key: K,
+  value: SettingFields[K],
   onRevision?: (rev: number) => void,
 ): Promise<void> {
   await db.transaction().execute(async (trx) => {
@@ -313,9 +317,9 @@ export async function setSetting(
  * @param key - Root setting key to delete.
  * @param onRevision - Optional callback invoked with the new storage revision.
  */
-export async function deleteSetting(
+export async function deleteSetting<K extends keyof SettingFields>(
   db: Kysely<PostgresDatabase>,
-  key: string,
+  key: K,
   onRevision?: (rev: number) => void,
 ): Promise<void> {
   await db.transaction().execute(async (trx) => {
@@ -360,17 +364,17 @@ export async function updatePromptSettings(
   onRevision?: (rev: number) => void,
 ): Promise<void> {
   if (!patch) return;
-  const entries = Object.entries(patch).filter(
-    ([key, value]) => PROMPT_KEY_SET.has(key) && value !== undefined,
+  const keys = (Object.keys(patch) as Array<keyof PromptFields>).filter(
+    (key) => PROMPT_KEY_SET.has(key) && patch[key] !== undefined,
   );
-  if (entries.length === 0) return;
+  if (keys.length === 0) return;
 
   await db.transaction().execute(async (trx) => {
     await lockStorageRevision(trx);
     const rev = await beginRevision(trx, "prompt:update");
     onRevision?.(rev);
-    for (const [key, value] of entries) {
-      await writeSettingInTrx(trx, key, value);
+    for (const key of keys) {
+      await writeSettingInTrx(trx, key, patch[key]);
     }
   });
 }

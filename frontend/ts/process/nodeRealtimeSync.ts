@@ -9,6 +9,7 @@ import { initRuntimeSettings } from "../bootstrap/runtimeSettings";
 import { isCapacitor, isNodeServer, isTauri } from "../platform";
 import { installStartupData } from "../storage/database/databaseLifecycle";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
+import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import { getNodeServerProxyAuth } from "../storage/files/nodeStorage";
 import {
@@ -197,9 +198,9 @@ function uniqueStrings(
 
 async function loadSettingValues(
   storage: ISqlStorage,
-  keys: readonly string[],
-): Promise<Map<string, unknown>> {
-  const values = new Map<string, unknown>();
+  keys: readonly (keyof SettingFields)[],
+): Promise<Map<keyof SettingFields, unknown>> {
+  const values = new Map<keyof SettingFields, unknown>();
   for (let offset = 0; offset < keys.length; offset += 4) {
     const end = Math.min(keys.length, offset + 4);
     const promises: Promise<void>[] = [];
@@ -271,7 +272,10 @@ async function applyDatabaseChange(
     return;
   }
 
-  const rootValues = await loadSettingValues(storage, regularUpsertKeys);
+  const rootValues = await loadSettingValues(
+    storage,
+    regularUpsertKeys as Array<keyof SettingFields>,
+  );
   for (const [key, value] of rootValues) {
     applyRemoteSettingKey(key, value, value !== undefined);
   }
