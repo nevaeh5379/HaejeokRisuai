@@ -16,7 +16,7 @@ import { startObserveDom } from "../observer.svelte";
 import {
   LoadingStatusState,
   botMakerMode,
-  loadedStore,
+  appShellReady,
   selectedCharID,
   startupPhase,
 } from "../stores.svelte";
@@ -147,7 +147,7 @@ async function resolveBootstrapStorageProfile(): Promise<StorageProfile | null> 
  * ordering (and early returns) of its steps.
  */
 export async function loadData() {
-  const loaded = get(loadedStore);
+  const loaded = get(appShellReady);
   if (!loaded) {
     let storageProfile: StorageProfile | null = null;
     try {

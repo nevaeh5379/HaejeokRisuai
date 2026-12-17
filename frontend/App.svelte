@@ -13,7 +13,7 @@
     MobileSideBar,
     SettingsMenuIndex,
     CustomGUISettingMenuStore,
-    loadedStore,
+    appShellReady,
     alertStore,
     LoadingStatusState,
     bookmarkListOpen,
@@ -32,12 +32,12 @@
     PlaygroundStore,
   } from "./ts/stores.svelte";
   import { mobileSettingsReturnChar } from "./ts/character/stores.svelte";
-  import {
-    appSettings,
-    flushAllPendingSqlWrites,
-    hasPendingSettingWrites,
-  } from "./ts/storage/sql/settingsStorage.svelte";
-  import { installModule } from "./ts/storage/sql/moduleStorage.svelte";
+  // import {
+  //   appSettings,
+  //   flushAllPendingSqlWrites,
+  //   hasPendingSettingWrites,
+  // } from "./ts/storage/sql/settingsStorage.svelte";
+  // import { installModule } from "./ts/storage/sql/moduleStorage.svelte";
   import { showRealmInfoStore } from "./ts/realmStore";
   import {
     isCapacitor,
@@ -81,13 +81,17 @@
   import { shouldHideAndroidNavigationBar } from "./ts/android/androidNavigationBar";
   import { routeAndroidNativeEntry } from "./ts/android/androidNativeEntryRouter";
   import { refreshAndroidNativeSurfaces } from "./ts/android/androidNativeSurfaces";
+  import { getSqlStorage } from "./ts/storage/sql/sqlStorageFactory";
 
   const auxiliaryChatLaunch = isTauri
     ? parseTauriChatWorkspaceLaunch(location.search)
     : null;
   const detachedChatWindow = auxiliaryChatLaunch !== null;
   const detachedChatPresentation = auxiliaryChatLaunch?.presentation ?? {};
-  let didFirstSetup: boolean = $derived(appSettings.didFirstSetup);
+  // let didFirstSetup: boolean = $derived(appSettings.didFirstSetup);
+  let didFirstSetup: boolean = $derived(
+    (await getSqlStorage()).setting.get("didFirstSetup"),
+  );
   let gridOpen = $state(false);
   let aprilFools = $state(
     new Date().getMonth() === 3 && new Date().getDate() === 1,
@@ -104,7 +108,7 @@
   $effect(() => {
     // A newly opened window must not broadcast its unhydrated default to
     // windows that already use the saved material preference.
-    if (!isTauriMacOS || !$loadedStore) return;
+    if (!isTauriMacOS || !$appShellReady) return;
     void applyMacOSNativeSidebarBlur(
       appSettings.macosNativeSidebarBlur ?? false,
     ).catch((error) =>
@@ -155,7 +159,7 @@
       },
     );
     let nativeSurfacesReady = false;
-    const unsubscribeNativeSurfaces = loadedStore.subscribe((loaded) => {
+    const unsubscribeNativeSurfaces = appShellReady.subscribe((loaded) => {
       if (!loaded || nativeSurfacesReady) return;
       nativeSurfacesReady = true;
       void refreshAndroidNativeSurfaces();
@@ -566,7 +570,7 @@
         RisyGTP 9+ Mytho Ultra Free
       </span>
     </div>
-  {:else if detachedChatWindow && !$loadedStore}
+  {:else if detachedChatWindow && !$appShellReady}
     <div class="w-full h-full min-w-0 flex flex-col bg-bgcolor text-textcolor">
       <div
         class="h-9 shrink-0 border-b border-darkborderc bg-darkbg/90 px-2 pt-1"
@@ -594,7 +598,7 @@
         </div>
       </div>
     </div>
-  {:else if !$loadedStore}
+  {:else if !$appShellReady}
     {#if $storageProfileGate.status !== "idle"}
       <LazyComponent loader={storageProfileSetupLoader} />
     {:else if isNodeServer && $sqlConfiguredStore === false}

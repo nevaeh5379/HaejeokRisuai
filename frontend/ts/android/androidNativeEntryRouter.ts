@@ -1,16 +1,16 @@
 import { get } from "svelte/store";
 import type { AndroidNativeEntry } from "./androidNativeIntegration";
 import { queueAndroidComposerPrefill } from "./androidNativeEntryState";
-import { loadedStore, MobileSideBar, settingsOpen } from "../stores.svelte";
+import { appShellReady, MobileSideBar, settingsOpen } from "../stores.svelte";
 import { characterListState } from "src/ts/storage/sql/activeCharacter.svelte";
 import { changeChar } from "../character/operations";
 import { findChatTarget } from "../chatTabs.svelte";
 
 async function waitForAppData(): Promise<void> {
-  if (get(loadedStore)) return;
+  if (get(appShellReady)) return;
   await new Promise<void>((resolve) => {
     let unsubscribe = () => {};
-    unsubscribe = loadedStore.subscribe((loaded) => {
+    unsubscribe = appShellReady.subscribe((loaded) => {
       if (!loaded) return;
       unsubscribe();
       resolve();

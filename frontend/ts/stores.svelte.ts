@@ -103,7 +103,7 @@ export const SizeStore = writable({
   h: 0,
 });
 
-export const loadedStore = writable(false);
+export const appShellReady = writable(false);
 export const startupPhase = writable<
   "core-loading" | "shell-ready" | "chat-ready"
 >("core-loading");

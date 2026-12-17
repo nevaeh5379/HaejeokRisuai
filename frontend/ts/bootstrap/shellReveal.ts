@@ -1,4 +1,4 @@
-import { loadedStore, startupPhase } from "../stores.svelte";
+import { appShellReady, startupPhase } from "../stores.svelte";
 import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 
 /**
@@ -15,7 +15,7 @@ export function createShellRevealer(forceDeferred = false): () => void {
   const revealShell = () => {
     if (shellReady) return;
     shellReady = true;
-    loadedStore.set(true);
+    appShellReady.set(true);
     startupPhase.set("shell-ready");
     performance.mark("shell-ready");
   };

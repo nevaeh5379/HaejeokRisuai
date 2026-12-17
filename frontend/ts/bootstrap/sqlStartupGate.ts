@@ -45,9 +45,9 @@ async function probeNodeSqlRuntime(
 /**
  * Stops startup on the SQL setup/recovery gate.
  *
- * `loadedStore` stays false, so the app renders `SqlQuickSetup` (which reads
+ * `appShellReady` stays false, so the app renders `SqlQuickSetup` (which reads
  * the same `/api/db-config` snapshot) instead of the shell.
- * SQL 설정/복구 게이트에서 시작을 멈춥니다. `loadedStore`가 false로 남으므로,
+ * SQL 설정/복구 게이트에서 시작을 멈춥니다. `appShellReady`가 false로 남으므로,
  * 앱은 셸 대신 `SqlQuickSetup`을 렌더합니다(같은 `/api/db-config` 스냅샷을
  * 읽습니다).
  *
