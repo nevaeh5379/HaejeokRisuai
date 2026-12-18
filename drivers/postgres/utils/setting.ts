@@ -89,24 +89,24 @@ export async function readSettingInTrx<K extends keyof SettingFields>(
   db: DbOrTrx,
   key: K,
 ): Promise<SettingFields[K] | undefined> {
-  const map = await readSettingsManyInTrx(db, [key]);
-  return map.has(key) ? map.get(key) : undefined;
+  const values = await readSettingsManyInTrx(db, [key]);
+  return values[key];
 }
 
 /**
- * Batch-reads requested root settings; absent keys are omitted from the returned map.
+ * Batch-reads requested root settings; absent keys are omitted from the returned record.
  *
  * @param db - Database or transaction handle.
  * @param keys - Setting keys to read.
- * @returns Map of found setting keys to their decoded values.
+ * @returns Partial record of found setting keys to their decoded values.
  */
 export async function readSettingsManyInTrx<K extends keyof SettingFields>(
   db: DbOrTrx,
   keys: readonly K[],
-): Promise<Map<K, SettingFields[K]>> {
-  const result = new Map<K, SettingFields[K]>();
+): Promise<Partial<Pick<SettingFields, K>>> {
+  const result: Record<string, unknown> = {};
   const uniqueKeys = [...new Set(keys)];
-  if (uniqueKeys.length === 0) return result;
+  if (uniqueKeys.length === 0) return result as Partial<Pick<SettingFields, K>>;
 
   const settingsRows = await db
     .selectFrom("system.settings")
@@ -115,7 +115,8 @@ export async function readSettingsManyInTrx<K extends keyof SettingFields>(
     .orderBy("key", "asc")
     .execute();
 
-  if (settingsRows.length === 0) return result;
+  if (settingsRows.length === 0)
+    return result as Partial<Pick<SettingFields, K>>;
 
   const complexKeys: K[] = [];
   for (const row of settingsRows) {
@@ -125,7 +126,7 @@ export async function readSettingsManyInTrx<K extends keyof SettingFields>(
       row.num_val !== null ||
       row.bool_val !== null
     ) {
-      result.set(key, scalarSettingValue(row) as SettingFields[K]);
+      result[row.key] = scalarSettingValue(row);
     } else {
       complexKeys.push(key);
     }
@@ -148,17 +149,17 @@ export async function readSettingsManyInTrx<K extends keyof SettingFields>(
         valueRows as unknown as Parameters<typeof rebuildSettings>[1],
       );
       for (const k of keysWithValues) {
-        result.set(k, rebuilt[k] as SettingFields[K]);
+        result[String(k)] = rebuilt[k];
       }
     }
     for (const k of complexKeys) {
-      if (!result.has(k)) {
-        result.set(k, null as SettingFields[K]);
+      if (!(String(k) in result)) {
+        result[String(k)] = null;
       }
     }
   }
 
-  return result;
+  return result as Partial<Pick<SettingFields, K>>;
 }
 
 /**
@@ -344,8 +345,8 @@ export async function readPromptSettings(
   const values = await readSettingsManyInTrx(db, PROMPT_SETTING_KEYS);
   const result: Record<string, unknown> = {};
   for (const key of PROMPT_SETTING_KEYS) {
-    if (values.has(key)) {
-      result[key] = values.get(key);
+    if (values[key] !== undefined) {
+      result[key] = values[key];
     }
   }
   return result as unknown as PromptFields;
@@ -663,12 +664,12 @@ export async function getActivePersonaId(
     PERSONAS_SETTING_KEY,
     "selectedPersona",
   ]);
-  const personas = normalizePersonaList(settings.get(PERSONAS_SETTING_KEY));
-  const activeId = settings.get(ACTIVE_PERSONA_SETTING_KEY);
+  const personas = normalizePersonaList(settings[PERSONAS_SETTING_KEY]);
+  const activeId = settings[ACTIVE_PERSONA_SETTING_KEY];
   if (typeof activeId === "string" && personas.some((p) => p.id === activeId)) {
     return activeId;
   }
-  const selectedIndex = settings.get("selectedPersona");
+  const selectedIndex = settings.selectedPersona;
   if (
     typeof selectedIndex === "number" &&
     Number.isInteger(selectedIndex) &&

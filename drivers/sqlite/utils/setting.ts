@@ -73,19 +73,19 @@ export async function readSetting<K extends keyof SettingFields>(
 }
 
 /**
- * Batch-reads requested root settings; absent keys are omitted from the returned map.
+ * Batch-reads requested root settings; absent keys are omitted from the returned record.
  *
  * @param db - SQLite executor.
  * @param keys - Setting keys to fetch.
- * @returns Map of found keys to their decoded values.
+ * @returns Partial record of found keys to their decoded values.
  */
 export async function readSettingsMany<K extends keyof SettingFields>(
   db: ISqliteExecutor,
   keys: readonly K[],
-): Promise<Map<K, SettingFields[K]>> {
-  const map = new Map<K, SettingFields[K]>();
+): Promise<Partial<Pick<SettingFields, K>>> {
+  const result: Record<string, unknown> = {};
   const unique = [...new Set(keys)];
-  if (unique.length === 0) return map;
+  if (unique.length === 0) return result as Partial<Pick<SettingFields, K>>;
 
   const placeholders = unique.map(() => "?").join(", ");
   const rows = await db.query<{ key: string; value_json: string }>(
@@ -93,9 +93,9 @@ export async function readSettingsMany<K extends keyof SettingFields>(
     unique,
   );
   for (const row of rows) {
-    map.set(row.key as K, JSON.parse(row.value_json) as SettingFields[K]);
+    result[row.key] = JSON.parse(row.value_json);
   }
-  return map;
+  return result as Partial<Pick<SettingFields, K>>;
 }
 
 /**
@@ -225,10 +225,10 @@ export async function deleteSetting<K extends keyof SettingFields>(
 export async function readPromptSettings(
   db: ISqliteExecutor,
 ): Promise<PromptFields> {
-  const map = await readSettingsMany(db, PROMPT_SETTING_KEYS);
+  const values = await readSettingsMany(db, PROMPT_SETTING_KEYS);
   const result: Record<string, unknown> = {};
   for (const key of PROMPT_SETTING_KEYS) {
-    if (map.has(key)) result[key] = map.get(key);
+    if (values[key] !== undefined) result[key] = values[key];
   }
   return result as unknown as PromptFields;
 }
@@ -464,17 +464,17 @@ export async function movePersona(
 export async function getActivePersonaId(
   db: ISqliteExecutor,
 ): Promise<string | null> {
-  const map = await readSettingsMany(db, [
+  const values = await readSettingsMany(db, [
     ACTIVE_PERSONA_KEY,
     PERSONAS_KEY,
     "selectedPersona",
   ]);
-  const list = normalizePersonas(map.get(PERSONAS_KEY));
-  const activeId = map.get(ACTIVE_PERSONA_KEY);
+  const list = normalizePersonas(values[PERSONAS_KEY]);
+  const activeId = values[ACTIVE_PERSONA_KEY];
   if (typeof activeId === "string" && list.some((p) => p.id === activeId)) {
     return activeId;
   }
-  const sel = map.get("selectedPersona");
+  const sel = values.selectedPersona;
   if (typeof sel === "number" && Number.isInteger(sel) && sel >= 0 && sel < list.length) {
     return list[sel].id ?? null;
   }

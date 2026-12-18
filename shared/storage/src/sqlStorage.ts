@@ -764,11 +764,11 @@ export interface ISqlStorage {
      * 요청한 키만 읽으며 없는 키는 결과에서 생략됩니다.
      *
      * @param keys - Keys to read. 읽을 키입니다.
-     * @returns Map of found keys to their values. 찾은 키와 값의 맵입니다.
+     * @returns Partial record of found keys to their values. 찾은 키와 값을 매핑한 부분 레코드입니다.
      */
     getMany<K extends keyof SettingFields>(
       keys: readonly K[],
-    ): Promise<Map<K, SettingFields[K]>>;
+    ): Promise<Partial<Pick<SettingFields, K>>>;
   };
 
   /** Archive payloads are read one key at a time, never through an aggregate loader. */

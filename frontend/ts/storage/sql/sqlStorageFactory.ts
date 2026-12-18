@@ -2,6 +2,7 @@ import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import { beginSave } from "./saveActivity.svelte";
 import {
   notifyAllStorageChanged,
+  notifySettingChanged,
   notifyStorageChanged,
   type StorageDomain,
 } from "./storageEvents.svelte";
@@ -119,7 +120,15 @@ function wrapDomainProxy<T extends object>(
               domain,
               method: prop,
             });
-            notifyStorageChanged(domain);
+            if (
+              domain === "setting" &&
+              (prop === "set" || prop === "delete") &&
+              typeof args[0] === "string"
+            ) {
+              notifySettingChanged(args[0]);
+            } else {
+              notifyStorageChanged(domain);
+            }
             return result;
           } finally {
             finish();

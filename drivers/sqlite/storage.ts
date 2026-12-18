@@ -1046,7 +1046,7 @@ export class SqliteStorage implements ISqlStorage {
       settingUtils.listSettingKeys(this.executor),
     getMany: <K extends keyof SettingFields>(
       keys: readonly K[],
-    ): Promise<Map<K, SettingFields[K]>> =>
+    ): Promise<Partial<Pick<SettingFields, K>>> =>
       settingUtils.readSettingsMany(this.executor, keys),
   };
 

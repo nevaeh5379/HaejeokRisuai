@@ -51,9 +51,8 @@ export async function loadInitialData(
         const batch = initialKeys.slice(offset, offset + SETTINGS_BATCH_SIZE);
         const values = await storage.setting.getMany(batch);
         for (const key of batch) {
-          if (values.has(key)) settings[key] = values.get(key);
+          if (values[key] !== undefined) settings[key] = values[key];
         }
-
       }
       characterCount = count;
       if (!Number.isSafeInteger(characterCount) || characterCount < 0) {

@@ -732,7 +732,7 @@ export class RpcSqlStorage implements ISqlStorage {
       this.rpc("setting", "keys"),
     getMany: <K extends keyof SettingFields>(
       keys: readonly K[],
-    ): Promise<Map<K, SettingFields[K]>> =>
+    ): Promise<Partial<Pick<SettingFields, K>>> =>
       this.rpc("setting", "getMany", [keys]),
   };
 

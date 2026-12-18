@@ -32,12 +32,6 @@
     PlaygroundStore,
   } from "./ts/stores.svelte";
   import { mobileSettingsReturnChar } from "./ts/character/stores.svelte";
-  // import {
-  //   appSettings,
-  //   flushAllPendingSqlWrites,
-  //   hasPendingSettingWrites,
-  // } from "./ts/storage/sql/settingsStorage.svelte";
-  // import { installModule } from "./ts/storage/sql/moduleStorage.svelte";
   import { showRealmInfoStore } from "./ts/realmStore";
   import {
     isCapacitor,
@@ -82,16 +76,55 @@
   import { routeAndroidNativeEntry } from "./ts/android/androidNativeEntryRouter";
   import { refreshAndroidNativeSurfaces } from "./ts/android/androidNativeSurfaces";
   import { getSqlStorage } from "./ts/storage/sql/sqlStorageFactory";
+  import { createSqlQuery } from "./ts/storage/sql/sqlQuery.svelte";
+  import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
 
   const auxiliaryChatLaunch = isTauri
     ? parseTauriChatWorkspaceLaunch(location.search)
     : null;
   const detachedChatWindow = auxiliaryChatLaunch !== null;
   const detachedChatPresentation = auxiliaryChatLaunch?.presentation ?? {};
-  // let didFirstSetup: boolean = $derived(appSettings.didFirstSetup);
-  let didFirstSetup: boolean = $derived(
-    (await getSqlStorage()).setting.get("didFirstSetup"),
-  );
+
+  const appSettingsKeys = [
+    "didFirstSetup",
+    "keepSessionAlive",
+    "linuxCsdSidebarOpacity",
+    "macosSidebarTransparency",
+    "macosNativeSidebarBlur",
+    "macosSidebarOpacity",
+    "autoHideAndroidNavigationBar",
+    "autoHideAndroidNavigationBarInSidebar",
+  ] as const satisfies readonly (keyof SettingFields)[];
+
+  type AppSettingsKey = (typeof appSettingsKeys)[number];
+  type AppSettings = Pick<SettingFields, AppSettingsKey>;
+  const appSettingsDefaults: AppSettings = {
+    didFirstSetup: false,
+    keepSessionAlive: "off",
+    linuxCsdSidebarOpacity: 94,
+    macosSidebarTransparency: true,
+    macosNativeSidebarBlur: false,
+    macosSidebarOpacity: 0,
+    autoHideAndroidNavigationBar: false,
+    autoHideAndroidNavigationBarInSidebar: false,
+  };
+
+  const appSettingsQuery = createSqlQuery({
+    domains: ["setting"],
+    query: async () => {
+      if (!$appShellReady) return null;
+
+      const sql = await getSqlStorage();
+      return sql.setting.getMany(appSettingsKeys);
+    },
+  });
+
+  const settingsLoaded = $derived(appSettingsQuery.data != null);
+  const appSettings = $derived({
+    ...appSettingsDefaults,
+    ...(appSettingsQuery.data ?? {}),
+  } satisfies AppSettings);
+
   let gridOpen = $state(false);
   let aprilFools = $state(
     new Date().getMonth() === 3 && new Date().getDate() === 1,
@@ -106,31 +139,29 @@
   onMount(installMacOSHeaderDrag);
 
   $effect(() => {
-    // A newly opened window must not broadcast its unhydrated default to
-    // windows that already use the saved material preference.
-    if (!isTauriMacOS || !$appShellReady) return;
-    void applyMacOSNativeSidebarBlur(
-      appSettings.macosNativeSidebarBlur ?? false,
-    ).catch((error) =>
-      console.error("[macOS sidebar] Failed to change blur effect", error),
-    );
+    if (isTauriMacOS) {
+      // A newly opened window must not broadcast its unhydrated default to
+      // windows that already use the saved material preference.
+      if (!$appShellReady || !settingsLoaded) return;
+      void applyMacOSNativeSidebarBlur(
+        appSettings.macosNativeSidebarBlur,
+      ).catch((error) =>
+        console.error("[macOS sidebar] Failed to change blur effect", error),
+      );
+      applyMacOSSidebarTransparency(
+        appSettings.macosSidebarTransparency,
+        appSettings.macosSidebarOpacity,
+      );
+      return;
+    }
+    if (isTauriLinux) {
+      if (!settingsLoaded) return;
+      applyLinuxCsdSidebarOpacity(appSettings.linuxCsdSidebarOpacity);
+    }
   });
 
   $effect(() => {
-    if (!isTauriLinux) return;
-    applyLinuxCsdSidebarOpacity(appSettings.linuxCsdSidebarOpacity ?? 94);
-  });
-
-  $effect(() => {
-    if (!isTauriMacOS) return;
-    applyMacOSSidebarTransparency(
-      appSettings.macosSidebarTransparency ?? true,
-      appSettings.macosSidebarOpacity ?? 0,
-    );
-  });
-
-  $effect(() => {
-    if (!isCapacitorAndroid) return;
+    if (!isCapacitorAndroid || !settingsLoaded) return;
     void setAndroidNavigationBarHidden(
       shouldHideAndroidNavigationBar({
         chatEnabled: appSettings.autoHideAndroidNavigationBar,
@@ -450,7 +481,7 @@
       return;
     }
 
-    const aliveMode = appSettings?.keepSessionAlive;
+    const aliveMode = appSettings.keepSessionAlive;
     switch (aliveMode) {
       case "pip": {
         break;
@@ -637,7 +668,14 @@
     <LazyComponent loader={chatScreenLoader} props={{ detached: true }} />
   {:else if $CustomGUISettingMenuStore}
     <LazyComponent loader={customGUISettingMenuLoader} />
-  {:else if !didFirstSetup}
+  {:else if !settingsLoaded}
+    <div
+      class="relative w-full h-full flex justify-center items-center text-textcolor bg-bgcolor"
+      aria-live="polite"
+    >
+      <span>{LoadingStatusState.text}</span>
+    </div>
+  {:else if !appSettings.didFirstSetup}
     <LazyComponent loader={welcomeLoader} />
   {:else if isNodeServer && $sqlConfiguredStore === false}
     <LazyComponent loader={sqlQuickSetupLoader} />

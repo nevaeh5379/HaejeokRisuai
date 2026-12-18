@@ -86,7 +86,7 @@ async function* iterateSettings(
     if (storage.setting.getMany) {
       const values = await storage.setting.getMany(batch);
       for (const key of batch) {
-        yield { type: "setting", key, value: values.get(key) };
+        yield { type: "setting", key, value: values[key] };
       }
 
       continue;

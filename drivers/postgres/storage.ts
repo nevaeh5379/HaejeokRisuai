@@ -4518,12 +4518,12 @@ export class PostgresStorage implements ISqlStorage {
 
     getMany: async <K extends keyof SettingFields>(
       keys: readonly K[],
-    ): Promise<Map<K, SettingFields[K]>> => {
+    ): Promise<Partial<Pick<SettingFields, K>>> => {
       const startedAt = Date.now();
       settingLog.debug("setting.getMany start", { count: keys.length });
       const values = await settingUtils.readSettingsManyInTrx(this.db, keys);
       settingLog.debug("setting.getMany done", {
-        found: values.size,
+        found: Object.keys(values).length,
         ms: Date.now() - startedAt,
       });
       return values;
