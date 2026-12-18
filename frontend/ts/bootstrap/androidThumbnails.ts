@@ -4,10 +4,8 @@ import {
   getPreparedNativeThumbnailSrc,
   prepareNativeThumbnails,
 } from "../globalApi.svelte";
-import {
-  characterListState,
-} from "src/ts/storage/sql/activeCharacter.svelte";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import type { SqlCharacterListItem } from "@risuai/storage-core/sqlStorage";
+import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 
 const startupThumbnailWarmers: HTMLImageElement[] = [];
 
@@ -18,6 +16,16 @@ const startupThumbnailWarmers: HTMLImageElement[] = [];
  */
 export async function prepareAndroidCharacterThumbnails() {
   if (!isCapacitor) return;
+
+  const sql = await getSqlStorage();
+  const [characterCount, characterOrder] = await Promise.all([
+    sql.character.count(),
+    sql.setting.get("characterOrder"),
+  ]);
+  const characters: SqlCharacterListItem[] =
+    characterCount > 0
+      ? await sql.character.list({ offset: 0, limit: characterCount })
+      : [];
 
   const keys = new Set<string>();
   const addImage = (value: unknown) => {
@@ -30,21 +38,21 @@ export async function prepareAndroidCharacterThumbnails() {
   };
 
   const imageByCharacterId = new Map(
-    characterListState.items.map(
+    characters.map(
       (character) => [character.chaId, character.image] as const,
     ),
   );
-  for (const item of appSettings.characterOrder ?? []) {
+  for (const item of characterOrder ?? []) {
     if (typeof item === "string") addImage(imageByCharacterId.get(item));
     else if (item && typeof item === "object") {
-      addImage((item as any).imgFile);
-      for (const id of (item as any).data ?? []) {
+      addImage(item.imgFile);
+      for (const id of item.data ?? []) {
         addImage(imageByCharacterId.get(id));
       }
     }
   }
 
-  for (const character of characterListState.items) {
+  for (const character of characters) {
     addImage(character.image);
   }
 

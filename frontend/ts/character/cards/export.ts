@@ -23,7 +23,7 @@ import { isKnownUri, sleep } from "../../util";
 import { compressImage, getImageType } from "../../media";
 import { isNodeServer } from "../../platform";
 import { ShowRealmFrameStore } from "../../stores.svelte";
-import { getCharacterListItemByIndex } from "../../storage/sql/activeCharacter.svelte";
+import { getSqlStorage } from "../../storage/sql/sqlStorageFactory";
 import { loadCharacterSnapshot } from "../../plugins/legacyStorageBridge";
 import { NodeStorage } from "../../storage/files/nodeStorage";
 import { reencodeImage } from "../../process/files/inlays";
@@ -36,9 +36,26 @@ import type {
   LorebookEntry,
 } from "@risuai/ccardlib";
 import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
-import type { groupChat } from "@risuai/protocol/domain/database.ts";
-import type { character } from "@risuai/protocol/domain/legacy/character.ts";
+import type {
+  character,
+  groupChat,
+} from "@risuai/protocol/domain/legacy/character.ts";
 import type { charBookEntry, CharacterCardV2Risu } from "./types";
+
+type RisuaiV2Extensions = NonNullable<
+  CharacterCardV2Risu["data"]["extensions"]["risuai"]
+> & { vits: Record<string, string> };
+
+type CharacterCardV2RisuWithExtensions = Omit<CharacterCardV2Risu, "data"> & {
+  data: Omit<CharacterCardV2Risu["data"], "extensions"> & {
+    extensions: Omit<
+      CharacterCardV2Risu["data"]["extensions"],
+      "risuai"
+    > & {
+      risuai: RisuaiV2Extensions;
+    };
+  };
+};
 
 export async function hydrateCharacterForExport(
   char: character | groupChat,
@@ -58,7 +75,9 @@ export async function hydrateCharacterForExport(
 }
 
 export async function exportChar(charaID: number): Promise<string> {
-  const item = getCharacterListItemByIndex(charaID);
+  if (charaID < 0) return "";
+  const sql = await getSqlStorage();
+  const [item] = await sql.character.list({ offset: charaID, limit: 1 });
   if (!item) return "";
 
   const char = await loadCharacterSnapshot(item.chaId);
@@ -160,7 +179,7 @@ export function createBaseV2(char: character) {
   char.loreExt.risu_fullWordMatching =
     char.loreSettings?.fullWordMatching ?? false;
 
-  const card: CharacterCardV2Risu = {
+  const card: CharacterCardV2RisuWithExtensions = {
     spec: "chara_card_v2",
     spec_version: "2.0",
     data: {
@@ -213,7 +232,8 @@ export function createBaseV2(char: character) {
     for (const key in char.extentions) {
       if (key === "risuai" || key === "depth_prompt") continue;
 
-      card.data.extensions[key] = char.extentions[key];
+      (card.data.extensions as Record<string, unknown>)[key] =
+        char.extentions[key];
     }
   }
 
@@ -243,8 +263,9 @@ export async function exportCharacterCardNodeStream(
   const seenMetaPaths = new Set<string>();
   const sourcePaths = new Map<string, string>();
 
-  for (let index = 0; index < (card.data.assets?.length ?? 0); index++) {
-    const asset = card.data.assets[index];
+  const assets = card.data.assets ?? [];
+  for (let index = 0; index < assets.length; index++) {
+    const asset = assets[index];
     let source = asset.uri;
     if (source === "ccdefault:") source = imageSource;
     else if (isKnownUri(source)) continue;
@@ -543,10 +564,9 @@ export async function exportCharacterCard(
             msg: "Loading... (Adding Assets)",
             submsg: ((i / card.data.assets.length) * 100).toFixed(2),
           });
-          let key = card.data.assets[i].uri;
+          const key = card.data.assets[i].uri;
           let rData: Uint8Array;
           if (key === "ccdefault:" && type !== "png") {
-            key = char.image;
             rData = img;
           } else if (isKnownUri(key)) continue;
           else rData = await readImage(key);

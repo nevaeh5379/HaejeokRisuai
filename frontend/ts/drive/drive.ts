@@ -1,4 +1,3 @@
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import {
   alertError,
   alertInput,
@@ -139,7 +138,7 @@ async function backupDrive(ACCESS_TOKEN: string) {
     return d.name;
   });
 
-  const databaseSnapshot = createDatabaseSnapshot();
+  const databaseSnapshot = await createDatabaseSnapshot();
   const coldStoragePayloads =
     await collectColdStorageBackupPayloads(databaseSnapshot);
   const unavailableColdStorageKeys = [
@@ -265,10 +264,12 @@ async function loadDrive(
   const files: DriveFile[] = await getFilesInFolder(ACCESS_TOKEN);
   let foragekeys: string[] = [];
   let loadedForageKeys = false;
-  const db = appSettings;
+  const sql = await getSqlStorage();
+  const account = await sql.setting.get("account");
+  const useAccountSync = account?.useSync === true;
 
   async function checkImageExists(images: string) {
-    if (db?.account?.useSync) return false;
+    if (useAccountSync) return false;
 
     if (isTauri) {
       return await exists(`assets/` + images, {
@@ -428,7 +429,7 @@ async function loadDrive(
     db.didFirstSetup = true;
     db.pluginCustomStorage ??= {};
     const storage = await getSqlStorage();
-    await storage.replaceDatabase(db);
+    await storage.replace(db);
     lastSaved = Date.now();
     localStorage.setItem("risu_lastsaved", `${lastSaved}`);
 

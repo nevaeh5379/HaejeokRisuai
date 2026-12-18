@@ -1,13 +1,14 @@
-import type { CharacterUpdate } from "@risuai/protocol/domain/character.ts";
-import type { ChatUpdate } from "@risuai/protocol/domain/chat.ts";
+import {
+  CHARACTER_KEYS,
+  type CharacterFields,
+  type CharacterUpdate,
+} from "@risuai/protocol/domain/character.ts";
+import type {
+  ChatFields,
+  ChatUpdate,
+} from "@risuai/protocol/domain/chat.ts";
 import type { Chat as LegacyChat } from "@risuai/protocol/domain/legacy/chat.ts";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
-import {
-  CHARACTER_READ_KEYS,
-  CHAT_READ_KEYS,
-  characterListState,
-  refreshCharacterList,
-} from "src/ts/storage/sql/activeCharacter.svelte";
 import { InFlightGroup } from "src/ts/storage/sql/inFlight";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { onStorageChanged } from "src/ts/storage/sql/storageEvents.svelte";
@@ -23,6 +24,40 @@ import {
 import { getLogger } from "@logtape/logtape";
 
 const logger = getLogger(["haejeok", "plugin"]);
+const CHARACTER_READ_KEYS = CHARACTER_KEYS as [
+  keyof CharacterFields,
+  ...(keyof CharacterFields)[],
+];
+const CHAT_READ_KEYS: [keyof ChatFields, ...(keyof ChatFields)[]] = [
+  "id",
+  "characterId",
+  "position",
+  "lastDate",
+  "activeBranchId",
+  "note",
+  "globalAuthorNoteId",
+  "name",
+  "localLore",
+  "sdData",
+  "supaMemoryData",
+  "hypaV2Data",
+  "lastMemory",
+  "suggestMessages",
+  "isStreaming",
+  "activeStreamingDisplayOptimizationMode",
+  "scriptstate",
+  "modules",
+  "bindedPersona",
+  "fmIndex",
+  "hypaV3Data",
+  "folderId",
+  "bookmarks",
+  "useLocallySetGlobalVariables",
+  "GLGlobalVariables",
+  "onboardingDone",
+  "btwSessions",
+  "activeBtwSessionId",
+];
 let cachedLegacySnapshot: Partial<Database> | null = null;
 const inFlightLegacySnapshot = new InFlightGroup<
   "snapshot",
@@ -137,8 +172,6 @@ async function resolveCharacterId(
   logger.debug("resolving Character ID: {target}", { target });
   if (typeof target === "string") return target || null;
   if (target < 0) return null;
-  const cached = characterListState.items[target]?.chaId;
-  if (cached) return cached;
   const rows = await sql.character.list({ offset: target, limit: 1 });
   return rows[0]?.chaId ?? null;
 }
@@ -469,7 +502,6 @@ export async function createCharacterFromLegacy(
     }
   }
 
-  await refreshCharacterList();
   return chaId;
 }
 

@@ -1,15 +1,71 @@
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 import { forageStorage, getFileSrc } from "../globalApi.svelte";
 import { NodeStorage } from "../storage/files/nodeStorage";
 import { getMimeType } from "../media/mimeType";
 import { isCapacitor, isTauri } from "../platform";
-import { getImageCacheLimit } from "../memory/imageCacheLimits";
+import {
+  getImageCacheLimit,
+  type ImageCacheSettings,
+} from "../memory/imageCacheLimits";
+
+/**
+ * Reads the character image cache and visibility settings from SQL storage.
+ * SQL 저장소에서 캐릭터 이미지 캐시 및 표시 설정을 조회합니다.
+ *
+ * @returns Current image settings. 현재 이미지 설정입니다.
+ */
+async function readCharacterImageSettings(): Promise<{
+  hideAllImages: boolean;
+  lowSpecMode: boolean;
+  characterImageCacheEntries?: number;
+  fullResolutionImageCacheEntries?: number;
+}> {
+  const sql = await getSqlStorage();
+  const settings = await sql.setting.getMany([
+    "hideAllImages",
+    "lowSpecMode",
+    "characterImageCacheEntries",
+    "fullResolutionImageCacheEntries",
+  ]);
+  return {
+    hideAllImages: settings.hideAllImages ?? false,
+    lowSpecMode: settings.lowSpecMode ?? false,
+    characterImageCacheEntries: settings.characterImageCacheEntries,
+    fullResolutionImageCacheEntries: settings.fullResolutionImageCacheEntries,
+  };
+}
 
 // Character images can be multi-megabyte blobs. Keep Map compatibility for the
 // existing UI while bounding the number of decoded/object-URL resources retained
 // as users browse through many characters.
 class CharacterImageCache extends Map<string, string> {
   private pinnedKeys = new Map<string, number>();
+  private maxEntries = getImageCacheLimit({}, "characterImageCacheEntries", isCapacitor);
+  private maxFullResolution = getImageCacheLimit(
+    {},
+    "fullResolutionImageCacheEntries",
+    isCapacitor,
+  );
+
+  /**
+   * Applies cache limit settings and trims excess entries.
+   * 캐시 제한 설정을 적용하고 초과 항목을 정리합니다.
+   *
+   * @param settings - Image cache settings from SQL storage. SQL 저장소의 이미지 캐시 설정입니다.
+   */
+  configure(settings: ImageCacheSettings): void {
+    this.maxEntries = getImageCacheLimit(
+      settings,
+      "characterImageCacheEntries",
+      isCapacitor,
+    );
+    this.maxFullResolution = getImageCacheLimit(
+      settings,
+      "fullResolutionImageCacheEntries",
+      isCapacitor,
+    );
+    this.trim();
+  }
 
   private isFullResolutionKey(key: string): boolean {
     return !key.startsWith("thumb_") && !key.startsWith("display_");
@@ -87,16 +143,8 @@ class CharacterImageCache extends Map<string, string> {
   }
 
   private trim(): void {
-    const maxEntries = getImageCacheLimit(
-      appSettings,
-      "characterImageCacheEntries",
-      isCapacitor,
-    );
-    const maxFullResolution = getImageCacheLimit(
-      appSettings,
-      "fullResolutionImageCacheEntries",
-      isCapacitor,
-    );
+    const maxEntries = this.maxEntries;
+    const maxFullResolution = this.maxFullResolution;
     // Pinned entries are the currently rendered working set. They must not consume
     // the disposable full-resolution LRU budget, otherwise any newly loaded preview
     // can be inserted and immediately revoked while the UI is still using its URL.
@@ -148,13 +196,11 @@ export function releaseCharacterImageCache(prefix: string): void {
  * Keeping the Image instance inside the promise ensures the browser can reuse
  * the in-flight request when the same URL is applied to the chat avatar.
  */
-export function preloadCharacterImage(loc: string): Promise<void> {
-  if (
-    !loc ||
-    appSettings.hideAllImages ||
-    typeof Image === "undefined"
-  ) {
-    return Promise.resolve();
+export async function preloadCharacterImage(loc: string): Promise<void> {
+  const imageSettings = await readCharacterImageSettings();
+  fullImageBlobCache.configure(imageSettings);
+  if (!loc || imageSettings.hideAllImages || typeof Image === "undefined") {
+    return;
   }
 
   const existing = characterImagePreloads.get(loc);
@@ -165,7 +211,7 @@ export function preloadCharacterImage(loc: string): Promise<void> {
     // become interactive and then monopolize image decoding on older
     // mobile CPUs. Low-spec mode uses the same bounded thumbnail as the
     // chat message avatar, so warm that resource instead.
-    const imageOptions = appSettings.lowSpecMode
+    const imageOptions = imageSettings.lowSpecMode
       ? { thumbnail: true }
       : undefined;
     const source = await getCharImage(loc, "plain", imageOptions);
@@ -196,7 +242,9 @@ export async function getCharImage(
   type: "plain" | "css" | "contain" | "lgcss",
   options?: { thumbnail?: boolean },
 ) {
-  if (appSettings.hideAllImages) {
+  const imageSettings = await readCharacterImageSettings();
+  fullImageBlobCache.configure(imageSettings);
+  if (imageSettings.hideAllImages) {
     return type === "plain" ? "/none.webp" : "";
   }
   if (!loc) return type === "css" ? "" : null;
@@ -276,11 +324,13 @@ export async function getAssetsBatch(
 
   if (!wantsOriginal) return getCharImagesBatch(locs, options);
 
+  const imageSettings = await readCharacterImageSettings();
+  fullImageBlobCache.configure(imageSettings);
   const result = new Map<string, string>();
   await Promise.all(
     locs.map(async (loc) => {
       if (!loc) return;
-      if (appSettings.hideAllImages) {
+      if (imageSettings.hideAllImages) {
         result.set(loc, "/none.webp");
         return;
       }
@@ -306,7 +356,9 @@ export async function getCharImagesBatch(
 ): Promise<Map<string, string>> {
   const result = new Map<string, string>();
   if (!locs || locs.length === 0) return result;
-  if (appSettings.hideAllImages) {
+  const imageSettings = await readCharacterImageSettings();
+  fullImageBlobCache.configure(imageSettings);
+  if (imageSettings.hideAllImages) {
     for (const loc of locs) result.set(loc, "/none.webp");
 
     return result;

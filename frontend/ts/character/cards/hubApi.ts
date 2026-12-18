@@ -1,6 +1,6 @@
 import { language } from "src/lang";
 import { alertNormal } from "../../alert";
-import { appSettings } from "../../storage/sql/settingsStorage.svelte";
+import { getSqlStorage } from "../../storage/sql/sqlStorageFactory";
 import { isRealmCreatorBlocked } from "../../realmBlocking";
 import { hubURL } from "../../hub";
 import type { hubType } from "../../hubCatalog";
@@ -12,13 +12,13 @@ export async function fetchRealmInfo(realmPath: string): Promise<hubType> {
   return await res.json();
 }
 
-export function canAccessRealmCreator(creator?: string): boolean {
-  if (
-    isRealmCreatorBlocked(
-      appSettings.blockedRealmCreators ?? [],
-      creator,
-    )
-  ) {
+export async function canAccessRealmCreator(
+  creator?: string,
+): Promise<boolean> {
+  const sql = await getSqlStorage();
+  const blockedCreators =
+    (await sql.setting.get("blockedRealmCreators")) ?? [];
+  if (isRealmCreatorBlocked(blockedCreators, creator)) {
     alertNormal(language.realmCreatorBlocked);
     return false;
   }

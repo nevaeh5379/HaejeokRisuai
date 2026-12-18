@@ -1,9 +1,9 @@
 import { mount, unmount } from "svelte";
 import Chat from "src/lib/ChatScreens/Chat.svelte";
 import { getCharImage } from "src/ts/character/image";
-import { createSimpleCharacter } from "src/ts/character/convert";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte";
+import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+import type { simpleCharacterArgument } from "src/ts/parser/parser.svelte";
 import { chatFoldedStateMessageIndex } from "src/ts/globalApi.svelte";
 import { getAbsoluteChatMessageIndex } from "src/ts/chatLoadPages";
 import { illustrationDisplayLayout } from "src/ts/process/illustration/illustrationDisplay";
@@ -33,6 +33,7 @@ import type {
 export class ChatListRenderer {
   private container: HTMLDivElement | null = null;
   private readonly entries = new Map<string, RenderEntry>();
+  private syncSequence = 0;
 
   /**
    * Binds the target DOM container element that hosts rendered message nodes.
@@ -64,11 +65,16 @@ export class ChatListRenderer {
 
   /**
    * Synchronizes the mounted `Chat` instances against the latest message list.
+   * Reads the active selection, character, chat, and streaming settings directly
+   * from SQL storage before mounting message components.
+   *
    * 최신 메시지 목록에 맞추어 마운트된 `Chat` 인스턴스들을 동기화합니다.
+   * 메시지 컴포넌트를 마운트하기 전에 활성 선택, 캐릭터, 채팅, 스트리밍 설정을
+   * SQL 저장소에서 직접 읽습니다.
    *
    * @param input - Current chat list render parameters. 현재 채팅 목록 렌더링 매개변수입니다.
    */
-  sync(input: ChatListSyncInput): void {
+  async sync(input: ChatListSyncInput): Promise<void> {
     const chatBody = this.container;
     if (!chatBody) return;
 
@@ -84,29 +90,70 @@ export class ChatListRenderer {
       unReroll,
     } = input;
 
+    const sequence = ++this.syncSequence;
+    const chaId = activeSelection.chaId;
+    const chatId = activeSelection.chatId;
+    const sql = await getSqlStorage();
+    const [settings, characterFields, chatFields] = await Promise.all([
+      sql.setting.getMany(["streamingDisplayOptimizationMode"]),
+      chaId
+        ? sql.character.read(
+            chaId,
+            "type",
+            "image",
+            "largePortrait",
+            "name",
+            "customscript",
+            "chaId",
+            "additionalAssets",
+            "virtualscript",
+            "emotionImages",
+            "triggerscript",
+          )
+        : Promise.resolve(null),
+      chatId
+        ? sql.chat.read(
+            chatId,
+            "isStreaming",
+            "activeStreamingDisplayOptimizationMode",
+          )
+        : Promise.resolve(null),
+    ]);
+    if (sequence !== this.syncSequence || this.container !== chatBody) return;
+
     let nextKey: string | null = null;
     const currentKeys = new Set<string>();
     const charImage = getCharImage(
-      activeCharacterState.character?.image ?? "",
+      characterFields?.image ?? "",
       "css",
       { thumbnail: true },
     ).then((v) => v ?? "");
     const userImage = getCharImage(userIcon, "css", { thumbnail: true }).then(
       (v) => v ?? "",
     );
-    const simpleChar = createSimpleCharacter(activeCharacterState.character);
+    const characterType: string = characterFields?.type ?? "";
+    const simpleChar: simpleCharacterArgument | null =
+      characterFields && characterType === "character"
+        ? {
+            type: "simple",
+            customscript: characterFields.customscript,
+            chaId: characterFields.chaId,
+            additionalAssets: characterFields.additionalAssets,
+            virtualscript: characterFields.virtualscript,
+            emotionImages: characterFields.emotionImages,
+            triggerscript: characterFields.triggerscript,
+          }
+        : null;
 
-    const currentChat = activeCharacterState.activeChat;
+    const isStreaming = chatFields?.isStreaming ?? false;
     const configuredPerformanceMode =
-      appSettings.streamingDisplayOptimizationMode ?? "off";
-    const performanceMode = currentChat?.isStreaming
-      ? (currentChat.activeStreamingDisplayOptimizationMode ??
+      settings.streamingDisplayOptimizationMode ?? "off";
+    const performanceMode = isStreaming
+      ? (chatFields?.activeStreamingDisplayOptimizationMode ??
         configuredPerformanceMode)
       : configuredPerformanceMode;
     const activeStreamingIndex =
-      performanceMode !== "off" && currentChat?.isStreaming
-        ? messages.length - 1
-        : -1;
+      performanceMode !== "off" && isStreaming ? messages.length - 1 : -1;
 
     const { loadStart, loadEnd } = resolveLoadWindow(
       messages.length,
@@ -119,17 +166,14 @@ export class ChatListRenderer {
     for (let i = loadStart; i >= loadEnd; i--) {
       if (i < 0) break;
       const message = messages[i];
-      const scriptIdx = getAbsoluteChatMessageIndex(
-        i,
-        activeCharacterState.messageOffset,
-      );
+      const scriptIdx = getAbsoluteChatMessageIndex(i, 0);
       const key = messageRenderKey(message, i);
       currentKeys.add(key);
 
       const messageLargePortrait =
         message.role === "user"
           ? (userIconPortrait ?? false)
-          : (activeCharacterState.character?.largePortrait ?? false);
+          : (characterFields?.largePortrait ?? false);
       const activeStreamingMessage =
         i === activeStreamingIndex && message.role === "char";
       const rerollIcon = message.role === "char" || message.role === "user";
@@ -146,7 +190,7 @@ export class ChatListRenderer {
         name:
           message.role === "user"
             ? currentUsername
-            : message.name || activeCharacterState.character?.name || "",
+            : message.name || characterFields?.name || "",
         largePortrait: messageLargePortrait,
         disabled: message.disabled,
         hideButtons,

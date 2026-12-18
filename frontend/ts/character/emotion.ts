@@ -1,13 +1,10 @@
 import { writable } from "svelte/store";
-import {
-  activeCharacterState,
-  getCharacterListItemByIndex,
-  refreshActiveCharacter,
-} from "../storage/sql/activeCharacter.svelte";
+import { activeSelection } from "../storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 import { saveImage } from "../storage/files/assetPersistence";
+import { loadCharacterSnapshot } from "../plugins/legacyStorageBridge";
 import { selectMultipleFile } from "../util";
-import { findCharacterbyId } from "./lookup";
+import { findCharacterbyId, getCharacterListItemByIndex } from "./lookup";
 
 export const addingEmotion = writable(false);
 
@@ -17,7 +14,7 @@ export const addingEmotion = writable(false);
  * `charId` 캐릭터에 감정 이미지 1개 이상을 추가합니다.
  */
 export async function addCharEmotion(charId: number): Promise<void> {
-  const item = getCharacterListItemByIndex(charId);
+  const item = await getCharacterListItemByIndex(charId);
   if (!item) return;
 
   addingEmotion.set(true);
@@ -42,9 +39,6 @@ export async function addCharEmotion(charId: number): Promise<void> {
     }
 
     await sql.character.update(item.chaId, { emotionImages: emotions });
-    if (activeCharacterState.character?.chaId === item.chaId) {
-      await refreshActiveCharacter(item.chaId);
-    }
   } finally {
     addingEmotion.set(false);
   }
@@ -59,7 +53,7 @@ export async function rmCharEmotion(
   charId: number,
   emotionId: number,
 ): Promise<void> {
-  const item = getCharacterListItemByIndex(charId);
+  const item = await getCharacterListItemByIndex(charId);
   if (!item) return;
 
   const sql = await getSqlStorage();
@@ -69,9 +63,6 @@ export async function rmCharEmotion(
 
   emotions.splice(emotionId, 1);
   await sql.character.update(item.chaId, { emotionImages: emotions });
-  if (activeCharacterState.character?.chaId === item.chaId) {
-    await refreshActiveCharacter(item.chaId);
-  }
 }
 
 export function defaultEmotion(em: [string, string][]) {
@@ -87,12 +78,9 @@ export async function getEmotion(
   type: "contain" | "plain" | "css",
 ) {
   const { getCharImage } = await import("./image");
-  const currentDat = activeCharacterState.character as unknown as {
-    chaId: string;
-    type: string;
-    characters: string[];
-    viewScreen: string;
-  } | null;
+  const activeChaId = activeSelection.chaId;
+  if (!activeChaId) return [];
+  const currentDat = await loadCharacterSnapshot(activeChaId);
   if (!currentDat) return [];
 
   let charIdList: string[] = [];
@@ -131,7 +119,7 @@ export async function getEmotion(
     currentDat.viewScreen === "emp" ? "emp" : ("normal" as const),
   ];
   for (const chaid of charIdList) {
-    const currentChar = findCharacterbyId(chaid);
+    const currentChar = await findCharacterbyId(chaid);
     if (currentChar.viewScreen === "emotion") {
       const currEmotion = chaEmotion[currentChar.chaId];
       let im = "";

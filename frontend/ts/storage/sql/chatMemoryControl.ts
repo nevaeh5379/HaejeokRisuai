@@ -1,6 +1,4 @@
-import { activeCharacterState } from "./activeCharacter.svelte";
-import { appSettings } from "./settingsStorage.svelte";
-import { getInitialChatLoadPages } from "../../chatLoadPages";
+import { activeSelection } from "./activeSelection.svelte";
 
 let inactiveReleaseGeneration = 0;
 
@@ -26,11 +24,9 @@ export function releaseInactiveChatMessages(
   const generation = ++inactiveReleaseGeneration;
   if (generation !== inactiveReleaseGeneration) return;
   const protectedIds = new Set(getProtectedChatIds());
-  if (
-    activeCharacterState.activeChatId &&
-    !protectedIds.has(activeCharacterState.activeChatId)
-  ) {
-    compactChatMessages(activeCharacterState.activeChatId);
+  const activeChatId = activeSelection.chatId;
+  if (activeChatId && !protectedIds.has(activeChatId)) {
+    compactChatMessages(activeChatId);
   }
 }
 
@@ -40,14 +36,7 @@ export function releaseInactiveChatMessages(
  * @param chatId - Chat identifier to compact.
  */
 export function compactChatMessages(chatId: string): void {
-  if (!chatId || activeCharacterState.activeChatId !== chatId) return;
-  const maxResident = Math.max(60, getInitialChatLoadPages(appSettings) * 30);
-  if (activeCharacterState.messages.length <= maxResident) return;
-  const trimCount = activeCharacterState.messages.length - maxResident;
-  activeCharacterState.messages =
-    activeCharacterState.messages.slice(trimCount);
-  activeCharacterState.messageOffset += trimCount;
-  activeCharacterState.messagesFullyLoaded = false;
+  if (!chatId || activeSelection.chatId !== chatId) return;
 }
 
 /**

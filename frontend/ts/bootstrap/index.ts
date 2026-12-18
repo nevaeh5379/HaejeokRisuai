@@ -20,8 +20,6 @@ import {
   selectedCharID,
   startupPhase,
 } from "../stores.svelte";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import { presetMeta } from "../storage/sql/presetStorage.svelte";
 import { prepareAndroidCharacterThumbnails } from "./androidThumbnails";
 import { applyStartupAppearance } from "./appAppearance";
 import { cleanChunks } from "./assetCleanup";
@@ -220,9 +218,16 @@ export async function loadData() {
 
       await androidDiagnosticCheckpoint("startup:install-domains");
       await installStartupData(startup, storage);
+      const startupSettings = await storage.setting.getMany([
+        "linuxWindowDecoration",
+        "language",
+        "botSettingAtStart",
+        "didFirstSetup",
+        "lowSpecMode",
+      ]);
       if (isTauriLinux) {
         await setLinuxWindowDecorationPreference(
-          appSettings.linuxWindowDecoration ?? "ssd",
+          startupSettings.linuxWindowDecoration ?? "ssd",
         ).catch((error) => {
           console.warn(
             "[Linux Wayland] Failed to sync the native decoration preference:",
@@ -232,12 +237,12 @@ export async function loadData() {
       }
 
       await androidDiagnosticCheckpoint("startup:presets");
-      await initPresetDomain(storage);
+      const presetReady = await initPresetDomain(storage);
 
       // Non-English dictionaries are separate chunks. Resolve the one
       // selected by this database before mounting the application so
       // every component sees the final language on its first render.
-      await changeLanguage(appSettings.language);
+      await changeLanguage(startupSettings.language ?? "en");
       performance.mark("core-ready");
 
       // ── Node server: update SQL config state ──────────────────────
@@ -253,8 +258,8 @@ export async function loadData() {
       await androidDiagnosticCheckpoint("startup:thumbnails");
       await prepareAndroidCharacterThumbnails();
 
-      applyStartupAppearance();
-      if (appSettings.botSettingAtStart) botMakerMode.set(true);
+      await applyStartupAppearance();
+      if (startupSettings.botSettingAtStart) botMakerMode.set(true);
 
       // Reset the initial selection before the shell becomes interactive.
       // Doing this later can overwrite a character the user selected while
@@ -269,11 +274,14 @@ export async function loadData() {
             params.get("workspaceWindowId")?.startsWith("chat-window-")
           );
         })();
-      const revealShell = createShellRevealer(Boolean(auxiliaryChatWindow));
+      const revealShell = createShellRevealer(
+        Boolean(auxiliaryChatWindow),
+        startupSettings.lowSpecMode === true,
+      );
 
       // ── Step 6: Service worker (web only) ─────────────────────────
       const serviceWorkerReady = startServiceWorker();
-      if (appSettings.didFirstSetup) {
+      if (startupSettings.didFirstSetup) {
         const urlParams = new URLSearchParams(location.search);
         if (urlParams.has("realm") || urlParams.has("charahub")) {
           const { characterURLImport } = await import("../character/cards/import");
@@ -337,7 +345,7 @@ export async function loadData() {
       }
       await androidDiagnosticCheckpoint("startup:ready");
       revealShell();
-      if (presetMeta.status === "ready") {
+      if (presetReady) {
         startupPhase.set("chat-ready");
         performance.mark("chat-ready");
       }

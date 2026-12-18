@@ -1,19 +1,34 @@
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { writable } from "svelte/store";
+import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 
 export const textAreaSize = writable(0);
 export const sideBarSize = writable(0);
 export const textAreaTextSize = writable(0);
 
-export function updateGuisize() {
-  const db = appSettings;
+/**
+ * Applies persisted GUI size settings to stores and CSS variables.
+ * 저장된 GUI 크기 설정을 스토어와 CSS 변수에 적용합니다.
+ */
+export async function updateGuisize(): Promise<void> {
+  const sql = await getSqlStorage();
+  const settings = await sql.setting.getMany([
+    "textAreaSize",
+    "sideBarSize",
+    "textAreaTextSize",
+  ]);
   const root = document.querySelector(":root") as HTMLElement;
   if (!root) return;
 
-  textAreaSize.set(db.textAreaSize);
-  sideBarSize.set(db.sideBarSize);
-  textAreaTextSize.set(db.textAreaTextSize);
-  root.style.setProperty("--sidebar-size", 24 + 4 * db.sideBarSize + "rem");
+  const resolvedTextAreaSize = settings.textAreaSize ?? 0;
+  const resolvedSideBarSize = settings.sideBarSize ?? 0;
+  const resolvedTextAreaTextSize = settings.textAreaTextSize ?? 0;
+  textAreaSize.set(resolvedTextAreaSize);
+  sideBarSize.set(resolvedSideBarSize);
+  textAreaTextSize.set(resolvedTextAreaTextSize);
+  root.style.setProperty(
+    "--sidebar-size",
+    24 + 4 * resolvedSideBarSize + "rem",
+  );
 }
 
 export function guiSizeText(num: number) {

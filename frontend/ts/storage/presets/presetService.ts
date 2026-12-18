@@ -5,14 +5,14 @@ import { language } from "../../../lang";
 import { alertNormal } from "../../alert";
 import { prebuiltPresets } from "../../process/templates/templates";
 import { safeStructuredClone } from "../../polyfill";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { getSqlStorage } from "../sql/sqlStorageFactory";
 import {
   activatePresetById,
-  applyPresetValues,
+  listPresetSummaries,
   loadPresetById,
-  presetMeta,
   savePresetToStorage,
-} from "../sql/presetStorage.svelte";
+  updateActivePreset,
+} from "../sql/presetActions";
 import {
   encode as encodeMsgpack,
   decode as decodeMsgpack,
@@ -21,22 +21,28 @@ import * as fflate from "fflate";
 import { decodeRPack, encodeRPack } from "../../rpack/rpack_js";
 import type { botPreset } from "@risuai/protocol/domain/database.ts";
 import { presetTemplate } from "./presetDefaults";
-import type { PresetApplyPolicy } from "./presetState";
+import { createPresetSettingsState, type PresetApplyPolicy } from "./presetState";
 export {
   createActivePresetSnapshot,
   createPresetSettingsState,
 } from "./presetState";
 
 export async function copyPreset(id: number) {
-  const source = await loadPresetById(presetMeta.summaries[id].id);
+  const summaries = await listPresetSummaries();
+  const source = await loadPresetById(summaries[id].id);
   const newPres = safeStructuredClone(source);
   delete (newPres as any).id;
   newPres.name += " Copy";
-  await savePresetToStorage(newPres, presetMeta.summaries.length);
+  await savePresetToStorage(newPres, summaries.length);
 }
 
-export function getPresetApplyPolicy(): PresetApplyPolicy {
-  const settings = appSettings;
+export async function getPresetApplyPolicy(): Promise<PresetApplyPolicy> {
+  const sql = await getSqlStorage();
+  const settings = await sql.setting.getMany([
+    "doNotChangeSeperateModels",
+    "doNotChangeFallbackModels",
+    "disableSeperateParameterChangeOnPresetChange",
+  ]);
   return {
     doNotChangeSeperateModels: settings.doNotChangeSeperateModels ?? false,
     doNotChangeFallbackModels: settings.doNotChangeFallbackModels ?? false,
@@ -46,20 +52,24 @@ export function getPresetApplyPolicy(): PresetApplyPolicy {
 }
 
 export async function changeToPreset(id = 0) {
-  const summary = presetMeta.summaries[id];
+  const summaries = await listPresetSummaries();
+  const summary = summaries[id];
   if (summary) await activatePresetById(summary.id);
 }
 
-export function applyPresetToCurrentState(preset: botPreset): void {
-  applyPresetValues(preset);
+export async function applyPresetToCurrentState(
+  preset: botPreset,
+): Promise<void> {
+  await updateActivePreset(createPresetSettingsState(preset));
 }
 
 export async function downloadPreset(
   id: number,
   type: "json" | "risupreset" | "return" = "json",
 ) {
+  const summaries = await listPresetSummaries();
   const pres = safeStructuredClone(
-    await loadPresetById(presetMeta.summaries[id].id),
+    await loadPresetById(summaries[id].id),
   );
   delete (pres as any).id;
   pres.openAIKey = "";
@@ -169,9 +179,10 @@ export async function importPreset(
     pr.NAISettings.mirostat_lr = pre.parameters.mirostat_lr;
     pr.NAISettings.mirostat_tau = pre.parameters.mirostat_tau;
     pr.name = pre.name ?? "Imported";
+    const summaries = await listPresetSummaries();
     await savePresetToStorage(
       pr as unknown as import("@risuai/protocol/domain/database.ts").botPreset,
-      presetMeta.summaries.length,
+      summaries.length,
     );
     return;
   }
@@ -276,12 +287,14 @@ export async function importPreset(
     }
     pr.promptTemplate = normalizePromptTemplate(pr.promptTemplate);
     pr.name = "Imported ST Preset";
+    const summaries = await listPresetSummaries();
     await savePresetToStorage(
       pr as unknown as import("@risuai/protocol/domain/database.ts").botPreset,
-      presetMeta.summaries.length,
+      summaries.length,
     );
     return;
   }
   pre.name ??= "Imported";
-  await savePresetToStorage(pre, presetMeta.summaries.length);
+  const summaries = await listPresetSummaries();
+  await savePresetToStorage(pre, summaries.length);
 }

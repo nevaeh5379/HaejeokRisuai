@@ -1,10 +1,6 @@
 import { v4 as uuidv4 } from "uuid";
 import type { Message } from "@risuai/protocol/domain/database.ts";
 import { getSqlStorage } from "./sqlStorageFactory";
-import {
-  activeCharacterState,
-  flushPendingCharacterWrites,
-} from "./activeCharacter.svelte";
 
 /**
  * Persists messages for a newly created chat directly through {@link ISqlStorage.message}.
@@ -32,8 +28,6 @@ export async function persistNewChatsMessages(
   chats: Array<{ chatId: string; messages: Message[] }>,
 ): Promise<void> {
   if (chats.length === 0) return;
-
-  await flushPendingCharacterWrites();
 
   const nonEmptyChats = chats.filter(({ messages }) => messages.length > 0);
   if (nonEmptyChats.length === 0) return;
@@ -66,33 +60,15 @@ export async function saveChatMessage(
   message: Message,
 ): Promise<void> {
   message.chatId ||= uuidv4();
-  const isActive = activeCharacterState.activeChatId === chatId;
   let position = 0;
 
-  if (isActive) {
-    const existingIndex = activeCharacterState.messages.findIndex(
-      (m) => m.chatId === message.chatId,
-    );
-    if (existingIndex >= 0) {
-      activeCharacterState.messages[existingIndex] = message;
-      position = activeCharacterState.messageOffset + existingIndex;
-    } else {
-      activeCharacterState.messages.push(message);
-      activeCharacterState.messageTotal += 1;
-      position =
-        activeCharacterState.messageOffset +
-        activeCharacterState.messages.length -
-        1;
-    }
-  } else {
-    try {
-      const storage = await getSqlStorage();
-      const existing = await storage.message.list(chatId, { mode: "full" });
-      const idx = existing.findIndex((m) => m.chatId === message.chatId);
-      position = idx >= 0 ? idx : existing.length;
-    } catch {
-      position = 0;
-    }
+  try {
+    const storage = await getSqlStorage();
+    const existing = await storage.message.list(chatId, { mode: "full" });
+    const idx = existing.findIndex((m) => m.chatId === message.chatId);
+    position = idx >= 0 ? idx : existing.length;
+  } catch {
+    position = 0;
   }
 
   try {
@@ -117,25 +93,46 @@ export async function commitChatMessages(
   previousMessageIds: string[] = [],
   requireDurable = false,
 ): Promise<void> {
-  const isActive = activeCharacterState.activeChatId === chatId;
-  const allMessages = isActive ? activeCharacterState.messages : msgs;
-  const baseOffset =
-    isActive && !activeCharacterState.messagesFullyLoaded
-      ? activeCharacterState.messageOffset
-      : 0;
-
   const currentIds = new Set<string>();
-  const upserts = msgs.map((m, fallbackIdx) => {
-    m.chatId ||= uuidv4();
-    currentIds.add(m.chatId);
-    const idx = allMessages.findIndex((item) => item.chatId === m.chatId);
-    const position = baseOffset + (idx >= 0 ? idx : fallbackIdx);
-    return { message: m, position };
-  });
-  const removedIds = previousMessageIds.filter((id) => !currentIds.has(id));
-
+  for (const message of msgs) {
+    const id = (message.chatId ||= uuidv4());
+    currentIds.add(id);
+  }
   try {
     const storage = await getSqlStorage();
+    const existing = await storage.message.list(chatId, { mode: "full" });
+    const positionById = new Map<string, number>();
+    const coversExisting =
+      existing.length > 0 &&
+      existing.every(
+        (item) =>
+          typeof item.chatId === "string" &&
+          item.chatId.length > 0 &&
+          currentIds.has(item.chatId),
+      );
+    if (coversExisting) {
+      for (let index = 0; index < msgs.length; index++) {
+        const id = msgs[index].chatId;
+        if (id) positionById.set(id, index);
+      }
+    } else {
+      for (let index = 0; index < existing.length; index++) {
+        const id = existing[index].chatId;
+        if (id) positionById.set(id, index);
+      }
+    }
+    let nextPosition = existing.length;
+    const upserts = msgs.map((m) => {
+      const id = (m.chatId ||= uuidv4());
+      let position = positionById.get(id);
+      if (position === undefined) {
+        position = nextPosition++;
+        positionById.set(id, position);
+      }
+      return { message: m, position };
+    });
+    const removedIds = previousMessageIds.filter((id) => !currentIds.has(id));
+
     for (const { message, position } of upserts) {
       await storage.message.save(chatId, { ...message, position });
     }
@@ -201,19 +198,6 @@ export async function deleteChatMessage(
   chatId: string,
   messageId: string,
 ): Promise<void> {
-  if (activeCharacterState.activeChatId === chatId) {
-    const beforeLen = activeCharacterState.messages.length;
-    activeCharacterState.messages = activeCharacterState.messages.filter(
-      (m) => m.chatId !== messageId,
-    );
-    const deletedCount = beforeLen - activeCharacterState.messages.length;
-    if (deletedCount > 0) {
-      activeCharacterState.messageTotal = Math.max(
-        0,
-        activeCharacterState.messageTotal - deletedCount,
-      );
-    }
-  }
   try {
     const storage = await getSqlStorage();
     await storage.message.delete(chatId, messageId);
@@ -233,20 +217,6 @@ export async function deleteChatMessages(
   messageIds: string[],
 ): Promise<void> {
   if (!messageIds || messageIds.length === 0) return;
-  const idSet = new Set(messageIds);
-  if (activeCharacterState.activeChatId === chatId) {
-    const beforeLen = activeCharacterState.messages.length;
-    activeCharacterState.messages = activeCharacterState.messages.filter(
-      (m) => !m.chatId || !idSet.has(m.chatId),
-    );
-    const deletedCount = beforeLen - activeCharacterState.messages.length;
-    if (deletedCount > 0) {
-      activeCharacterState.messageTotal = Math.max(
-        0,
-        activeCharacterState.messageTotal - deletedCount,
-      );
-    }
-  }
   try {
     const storage = await getSqlStorage();
     for (const id of messageIds) {

@@ -7,7 +7,6 @@ import { language } from "src/lang";
 import { reencodeImage } from "./process/files/inlays";
 import { PngChunk } from "./pngChunk";
 import { getSqlStorage } from "./storage/sql/sqlStorageFactory";
-import { refreshActivePersona } from "./storage/sql/activePersona.svelte";
 
 export async function selectUserImg() {
   const selected = await selectSingleFile(["png"]);
@@ -30,7 +29,6 @@ export async function changeUserPersona(idOrIndex: string | number) {
       await storage.persona.active.set(list[0].id);
     }
   }
-  await refreshActivePersona(storage);
 }
 
 interface PersonaCard {
@@ -59,6 +57,10 @@ export async function exportUserPersona() {
     canvas.width = 256;
     canvas.height = 256;
     const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      alertError("Canvas is not available");
+      return;
+    }
     ctx.fillStyle = "rgb(100, 116, 139)";
     ctx.fillRect(0, 0, 256, 256);
     const dataUrl = canvas.toDataURL("image/png");

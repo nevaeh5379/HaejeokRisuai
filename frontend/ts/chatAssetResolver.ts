@@ -1,5 +1,3 @@
-import { getModuleAssets } from "./process/modules";
-
 export type ChatAssetTuple = [string, string, string];
 
 type NormalizedAsset = {
@@ -102,7 +100,7 @@ export function resolveCurrentChatAsset(
     cached.additionalAssetCount !== additionalAssetCount ||
     cached.expiresAt <= now
   ) {
-    const assets = getModuleAssets().concat(additionalAssets ?? []);
+    const assets = additionalAssets ?? [];
     cached = {
       additionalAssets,
       additionalAssetCount,

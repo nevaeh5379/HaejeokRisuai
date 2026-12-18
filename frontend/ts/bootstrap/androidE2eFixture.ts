@@ -4,15 +4,12 @@ import { applyUITheme } from "../gui/uiTheme";
 import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
 import { createCharacterFromLegacy } from "../plugins/legacyStorageBridge";
 import {
-  characterListState,
-} from "src/ts/storage/sql/activeCharacter.svelte";
-import {
   installModule,
-  moduleState,
+  listModuleCatalog,
   setEnabledModules,
-} from "../storage/sql/moduleStorage.svelte";
-import { setActivePresetSetting } from "../storage/sql/presetStorage.svelte";
-import { flushPendingSettingWrites, setSetting } from "src/ts/storage/sql/settingsStorage.svelte";
+} from "../storage/sql/moduleActions";
+import { setActivePresetSetting } from "../storage/sql/presetActions";
+import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 
 const fixtureReadyKey = "risu_android_e2e_module_rendering_fixture_ready_v5";
 const tosAcceptanceKey = "haejeok_tos_2026_08_23";
@@ -62,65 +59,69 @@ const promptFixtureModule: RisuModule = {
 };
 
 export async function prepareAndroidE2eFixture(): Promise<"ready" | "reload"> {
-  if (!moduleState.loaded) {
-    throw new Error(
-      "Android E2E fixture cannot seed modules before ModuleStore hydration",
-    );
-  }
+  const sql = await getSqlStorage();
 
   localStorage.setItem(tosAcceptanceKey, "true");
 
   // Exercise the Android-specific appearance path in every packaged E2E run.
   // This intentionally goes through the same theme/color functions used by
   // Display Settings so Material You colors and immersive system bars are covered.
-  setSetting("uiTheme", "android");
+  await sql.setting.set("uiTheme", "android");
   applyUITheme("android");
   updateColorScheme();
 
-  const existingCharacter = characterListState.items.find(
+  const characterCount = await sql.character.count();
+  const characters =
+    characterCount > 0
+      ? await sql.character.list({ offset: 0, limit: characterCount })
+      : [];
+  const existingCharacter = characters.find(
     (character) => character.name === fixtureCharacterName,
   );
+  const moduleCatalog = await listModuleCatalog(sql);
   // The active list only holds activated modules, so installation checks must
   // consult the full catalog instead.
   // 활성 목록에는 활성화된 모듈만 있으므로, 설치 여부는 전체 카탈로그로
   // 확인해야 합니다.
   const isInstalled = (id: string) =>
-    moduleState.catalog.some((module) => module.id === id);
+    moduleCatalog.some((module) => module.id === id);
   if (existingCharacter && isInstalled(moduleId) && isInstalled(promptModuleId)) {
     localStorage.setItem(fixtureReadyKey, "true");
     return "ready";
   }
 
-  setSetting("didFirstSetup", true);
+  await sql.setting.set("didFirstSetup", true);
 
   if (!isInstalled(moduleId)) {
-    await installModule(fixtureModule);
+    await installModule(fixtureModule, sql);
   }
 
   if (!isInstalled(promptModuleId)) {
-    await installModule(promptFixtureModule);
+    await installModule(promptFixtureModule, sql);
   }
 
-  const enabledModules = moduleState.enabledModules.filter(
+  const currentEnabledModules =
+    (await sql.setting.get("enabledModules")) ?? [];
+  const enabledModules = currentEnabledModules.filter(
     (id) => id !== promptModuleId,
   );
   if (!enabledModules.includes(moduleId)) enabledModules.push(moduleId);
 
   if (
-    enabledModules.length !== moduleState.enabledModules.length ||
-    enabledModules.some((id, index) => id !== moduleState.enabledModules[index])
+    enabledModules.length !== currentEnabledModules.length ||
+    enabledModules.some((id, index) => id !== currentEnabledModules[index])
   ) {
-    await setEnabledModules(enabledModules);
+    await setEnabledModules(enabledModules, sql);
   }
 
-  setActivePresetSetting("moduleIntergration", promptModuleNamespace);
+  await setActivePresetSetting("moduleIntergration", promptModuleNamespace, sql);
 
   if (!existingCharacter) {
     const character = createBlankChar();
     character.name = fixtureCharacterName;
-    delete character.globalLore;
-    delete character.customscript;
-    delete character.triggerscript;
+    character.globalLore = [];
+    character.customscript = [];
+    character.triggerscript = [];
     character.chats[0].modules = [];
     character.chats[0].message = [
       {
@@ -130,10 +131,8 @@ export async function prepareAndroidE2eFixture(): Promise<"ready" | "reload"> {
       },
     ];
     // Persists the character together with its chat and messages in one pass.
-    await createCharacterFromLegacy(character);
+    await createCharacterFromLegacy(character, sql);
   }
-
-  await flushPendingSettingWrites();
 
   localStorage.setItem(fixtureReadyKey, "true");
   return "ready";

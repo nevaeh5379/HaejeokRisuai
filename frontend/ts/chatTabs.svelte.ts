@@ -1,8 +1,4 @@
-import {
-  activeCharacterState,
-  characterListState,
-  getSelectedCharacterId,
-} from "src/ts/storage/sql/activeCharacter.svelte";
+import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 
 export interface ChatTab {
@@ -57,15 +53,25 @@ export async function findChatTarget(
 ): Promise<ChatTarget | null> {
   if (!chatId) return null;
   if (
-    chatId === activeCharacterState.activeChatId &&
-    activeCharacterState.id
+    chatId === activeSelection.chatId &&
+    activeSelection.chaId
   ) {
-    return {
-      characterId: activeCharacterState.id,
-      chatId,
-      characterName: activeCharacterState.character?.name || "RisuAI",
-      chatName: activeCharacterState.activeChat?.name || "Chat",
-    };
+    const characterId = activeSelection.chaId;
+    try {
+      const sql = await getSqlStorage();
+      const [character, chat] = await Promise.all([
+        sql.character.read(characterId, "name"),
+        sql.chat.read(chatId, "name"),
+      ]);
+      return {
+        characterId,
+        chatId,
+        characterName: character.name || "RisuAI",
+        chatName: chat.name || "Chat",
+      };
+    } catch {
+      return null;
+    }
   }
   try {
     const sql = await getSqlStorage();
@@ -199,9 +205,8 @@ export class ChatTabsStore {
     const active = this.activeTabForGroup(groupId);
     if (!active) {
       const tab = this.createTab(characterId, chatId, groupId);
-      if (characterId === activeCharacterState.id) {
-        tab.characterName = activeCharacterState.character?.name;
-        tab.chatName = activeCharacterState.activeChat?.name;
+      if (characterId === activeSelection.chaId) {
+        void this.loadActiveTargetNames(tab, characterId);
       }
       this.tabs.push(tab);
       group.activeTabId = tab.id;
@@ -210,9 +215,42 @@ export class ChatTabsStore {
     active.characterId = characterId;
     active.chatId = chatId;
     active.unread = false;
-    if (characterId === activeCharacterState.id) {
-      active.characterName = activeCharacterState.character?.name;
-      active.chatName = activeCharacterState.activeChat?.name;
+    if (characterId === activeSelection.chaId) {
+      void this.loadActiveTargetNames(active, characterId);
+    }
+  }
+
+  /**
+   * Fetches display names for a tab targeting the active character/chat.
+   * 활성 캐릭터/채팅을 대상으로 하는 탭의 표시 이름을 조회합니다.
+   *
+   * @param tab - Tab whose display names should be refreshed. 표시 이름을 갱신할 탭입니다.
+   * @param characterId - Character ID currently targeted by the tab. 탭이 대상으로 하는 캐릭터 ID입니다.
+   */
+  private async loadActiveTargetNames(
+    tab: ChatTab,
+    characterId: string,
+  ): Promise<void> {
+    const activeChaId = activeSelection.chaId;
+    const activeChatId = activeSelection.chatId;
+    if (activeChaId !== characterId || activeChatId !== tab.chatId) return;
+    try {
+      const sql = await getSqlStorage();
+      const [character, chat] = await Promise.all([
+        sql.character.read(characterId, "name"),
+        sql.chat.read(tab.chatId, "name"),
+      ]);
+      if (
+        tab.characterId !== characterId ||
+        tab.chatId !== activeChatId ||
+        activeSelection.chatId !== activeChatId
+      ) {
+        return;
+      }
+      tab.characterName = character.name;
+      tab.chatName = chat.name;
+    } catch {
+      // Best-effort metadata refresh; IDs remain valid.
     }
   }
 
@@ -231,17 +269,13 @@ export class ChatTabsStore {
       return tab;
     }
 
-    if (
-      !activeCharacterState.id ||
-      !activeCharacterState.activeChatId
-    ) {
+    const chaId = activeSelection.chaId;
+    const chatId = activeSelection.chatId;
+    if (!chaId || !chatId) {
       return null;
     }
-    const tab = this.createTab(
-      activeCharacterState.id,
-      activeCharacterState.activeChatId,
-      groupId,
-    );
+    const tab = this.createTab(chaId, chatId, groupId);
+    void this.loadActiveTargetNames(tab, chaId);
     this.tabs.push(tab);
     group.activeTabId = tab.id;
     this.focusedGroupId = groupId;
@@ -647,17 +681,29 @@ export async function navigateToChatTab(tabId: string): Promise<boolean> {
   // Validate the target BEFORE activating the tab. Activating first would
   // leave a stale tab (deleted character/chat) as the active one, which
   // deadlocks the chat screen on its "loading chat data" gate.
-  const characterIndex = characterListState.items.findIndex(
-    (character) => character.chaId === tab.characterId,
-  );
+  let characterIndex = -1;
+  let chatIndex = -1;
+  let sql: Awaited<ReturnType<typeof getSqlStorage>>;
+  try {
+    sql = await getSqlStorage();
+    const characterCount = await sql.character.count();
+    const characters =
+      characterCount > 0
+        ? await sql.character.list({ offset: 0, limit: characterCount })
+        : [];
+    characterIndex = characters.findIndex(
+      (character) => character.chaId === tab.characterId,
+    );
+  } catch (error) {
+    console.error("[ChatTabs] Failed to load character list:", error);
+    return false;
+  }
   if (characterIndex < 0) {
     chatTabsStore.pruneCharacter(tab.characterId);
     return false;
   }
 
-  let chatIndex = -1;
   try {
-    const sql = await getSqlStorage();
     const chats = await sql.chat.list(tab.characterId);
     chatIndex = chats.findIndex((chat) => chat.id === tab.chatId);
   } catch (error) {
@@ -673,7 +719,7 @@ export async function navigateToChatTab(tabId: string): Promise<boolean> {
   chatTabsStore.navigating = true;
   try {
     chatTabsStore.setActive(tabId);
-    if (getSelectedCharacterId() !== tab.characterId) {
+    if (activeSelection.chaId !== tab.characterId) {
       const { changeChar } = await import("./character/operations");
       await changeChar(characterIndex, { chatId: tab.chatId });
     }
@@ -686,8 +732,8 @@ export async function navigateToChatTab(tabId: string): Promise<boolean> {
     // Re-verify after changeChar: realtime sync may have removed the chat
     // while the character was activating.
     if (
-      activeCharacterState.id !== tab.characterId ||
-      activeCharacterState.activeChatId !== tab.chatId
+      activeSelection.chaId !== tab.characterId ||
+      activeSelection.chatId !== tab.chatId
     ) {
       if (sequence === navigationSequence) chatTabsStore.pruneChat(tab.chatId);
 

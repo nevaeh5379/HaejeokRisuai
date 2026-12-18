@@ -18,11 +18,8 @@ import {
   getRemoteSavePayloadName,
 } from "../storage/backup/remoteSaveCleanup";
 import { getSqlRuntime } from "../storage/sql/sqlRuntime";
-import {
-  characterListState,
-} from "src/ts/storage/sql/activeCharacter.svelte";
+import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 import type { character, groupChat } from "@risuai/protocol/domain/legacy/character.ts";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 
 /**
  * Minimal file operations the startup asset sweep needs. Lets the cleanup
@@ -165,24 +162,53 @@ async function cleanupRemoteSaves(
  * Purges chunks of data that are not needed.
  */
 export async function cleanChunks(): Promise<void> {
-  const db = appSettings;
   // SQL startup intentionally keeps character details lazy. A destructive
   // asset sweep cannot prove that images referenced by unhydrated fields
   // (emotionImages/additionalAssets/VITS/etc.) are unused, so never delete
   // local assets from a partial SQL snapshot.
   if (isNodeServer || getSqlRuntime().isSql) return;
 
-  if (db.coldstorage) return;
+  const sql = await getSqlStorage();
+  const settings = await sql.setting.getMany([
+    "coldstorage",
+    "customBackground",
+    "characterOrder",
+  ]);
+  if (settings.coldstorage) return;
 
   // Character documents live exclusively in SQL storage. Without an active
   // SQL runtime there is no authoritative character list, so a destructive
   // sweep cannot identify protected assets and is skipped entirely.
-  if (characterListState.items.length === 0) return;
+  const characterCount = await sql.character.count();
+  if (characterCount === 0) return;
+  const characters = await sql.character.list({
+    offset: 0,
+    limit: characterCount,
+  });
+  const personaCount = await sql.persona.count();
+  const personas =
+    personaCount > 0
+      ? await sql.persona.list(
+          { offset: 0, limit: personaCount },
+          "name",
+          "icon",
+          "personaPrompt",
+          "embeddedModule",
+        )
+      : [];
 
   const uncleanable = new Set(
-    await getUncleanables(db, "basename", {
-      chars: characterListState.items as unknown as (character | groupChat)[],
-    }),
+    await getUncleanables(
+      {
+        customBackground: settings.customBackground,
+        characterOrder: settings.characterOrder,
+        personas,
+      },
+      "basename",
+      {
+        chars: characters as unknown as (character | groupChat)[],
+      },
+    ),
   );
 
   const fs: StartupFs = isTauri
@@ -191,6 +217,6 @@ export async function cleanChunks(): Promise<void> {
   await sweepUncleanableAssets(fs, "assets", uncleanable);
   await cleanupRemoteSaves(
     fs,
-    new Set(characterListState.items.map((v) => v.chaId)),
+    new Set(characters.map((v) => v.chaId)),
   );
 }

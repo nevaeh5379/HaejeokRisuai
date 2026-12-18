@@ -1,13 +1,9 @@
 import type { SettingItem, SettingContext, SettingKey } from "./types";
-import {
-  appSettings,
-  setSetting as setAppSetting,
-} from "src/ts/storage/sql/settingsStorage.svelte";
-import {
-  activePreset,
-  setActivePresetSetting,
-} from "../storage/sql/presetStorage.svelte";
+import type { PresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
+import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
+import { setActivePresetSetting } from "../storage/sql/presetActions";
 import { isPresetStoreSettingKey } from "../storage/sql/sqlDeferredSettings";
+import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 import { language } from "src/lang";
 import { accessibilitySettingsItems } from "./accessibilitySettingsData";
 import { advancedSettingsItems } from "./advancedSettingsData";
@@ -28,15 +24,39 @@ import { displaySettingsItems } from "./displaySettingsData.svelte";
  */
 export const UNINITIALIZED = Symbol("uninitialized");
 
-function getSetting(key: SettingKey) {
-  return isPresetStoreSettingKey(key)
-    ? activePreset[key]
-    : appSettings[key];
+/**
+ * Reads a setting value from the provided settings/preset snapshot.
+ * 제공된 설정/프리셋 스냅샷에서 설정 값을 읽습니다.
+ *
+ * @param key - Root setting or preset key to read. 읽을 루트 설정 또는 프리셋 키입니다.
+ * @param ctx - Current settings context snapshot. 현재 설정 컨텍스트 스냅샷입니다.
+ * @returns The current value from the owning snapshot. 소유 스냅샷의 현재 값입니다.
+ */
+function getSetting(key: SettingKey, ctx: SettingContext) {
+  if (isPresetStoreSettingKey(key)) return ctx.preset[key];
+  return ctx.db[key];
 }
 
-function setSetting(key: SettingKey, value: any): void {
-  if (isPresetStoreSettingKey(key)) setActivePresetSetting(key, value);
-  else void setAppSetting(key, value);
+/**
+ * Persists a setting value directly through SQL storage.
+ * SQL 저장소를 통해 설정 값을 직접 저장합니다.
+ *
+ * @param key - Root setting or preset key to write. 저장할 루트 설정 또는 프리셋 키입니다.
+ * @param value - Value to persist. 저장할 값입니다.
+ */
+async function setSetting(
+  key: SettingKey,
+  value: unknown,
+): Promise<void> {
+  if (isPresetStoreSettingKey(key)) {
+    await setActivePresetSetting(
+      key,
+      value as PresetSettings[typeof key],
+    );
+    return;
+  }
+  const sql = await getSqlStorage();
+  await sql.setting.set(key, value as SettingFields[typeof key]);
 }
 
 export function getLabel(item: SettingItem): string {
@@ -53,12 +73,12 @@ export function getSettingValue(item: SettingItem, ctx: SettingContext): any {
   if (item.bindPath) {
     const parts = item.bindPath.split(".");
     // SettingPath checks the root and nested key when the item is defined.
-    let value: any = getSetting(parts.shift() as SettingKey);
+    let value: any = getSetting(parts.shift() as SettingKey, ctx);
     for (const part of parts) value = value?.[part];
 
     return value;
   }
-  if (item.bindKey) return getSetting(item.bindKey);
+  if (item.bindKey) return getSetting(item.bindKey, ctx);
 
   return undefined;
 }
@@ -70,17 +90,21 @@ export function setSettingValue(
 ): void {
   if (item.setValue) {
     item.setValue(ctx, newValue);
-    if (item.bindKey) setSetting(item.bindKey, getSetting(item.bindKey));
+    if (item.bindKey) {
+      void setSetting(item.bindKey, getSetting(item.bindKey, ctx));
+    }
   } else if (item.bindPath) {
     const parts = item.bindPath.split(".");
     const root = parts.shift() as SettingKey;
-    const state: any = getSetting(root) ?? {};
+    const state: any = getSetting(root, ctx) ?? {};
     let obj: any = state;
     for (let i = 0; i < parts.length - 1; i++) obj = obj[parts[i]] ??= {};
 
     obj[parts[parts.length - 1]] = newValue;
-    setSetting(root, state);
-  } else if (item.bindKey) setSetting(item.bindKey, newValue);
+    void setSetting(root, state);
+  } else if (item.bindKey) {
+    void setSetting(item.bindKey, newValue);
+  }
 
   if (item.onChange) item.onChange(newValue, ctx);
 }

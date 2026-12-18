@@ -1,11 +1,8 @@
 import { getCharImage } from "../character/image";
 import type { RecentChat } from "@risuai/storage-core/sqlStorage";
 import { getSqlRuntime } from "../storage/sql/sqlRuntime";
-import {
-  activeCharacterState,
-} from "src/ts/storage/sql/activeCharacter.svelte";
+import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import {
   updateAndroidRecentChatWidget,
   updateAndroidShortcuts,
@@ -19,8 +16,15 @@ export const MAX_WIDGET_BOT_COUNT = 36;
 const RECENT_SCAN_LIMIT = 32;
 const WIDGET_ARTWORK_CACHE_MAX_ENTRIES = MAX_WIDGET_BOT_COUNT + SHORTCUT_LIMIT;
 
-export function getAndroidWidgetBotCount(): number {
-  const configured = appSettings?.androidWidgetBotCount;
+/**
+ * Returns the clamped number of bots displayed in Android widgets.
+ * Android 위젯에 표시할 봇 개수를 보정해 반환합니다.
+ *
+ * @returns Configured bot count clamped to the supported range. 지원 범위로 보정된 설정 봇 개수입니다.
+ */
+export async function getAndroidWidgetBotCount(): Promise<number> {
+  const sql = await getSqlStorage();
+  const configured = await sql.setting.get("androidWidgetBotCount");
   if (typeof configured !== "number" || !Number.isFinite(configured)) {
     return DEFAULT_WIDGET_BOT_COUNT;
   }
@@ -103,13 +107,11 @@ async function loadWidgetArtwork(
 }
 
 async function localRecentChats(limit: number): Promise<RecentChat[]> {
+  const activeChatId = activeSelection.chatId ?? undefined;
   try {
     const sql = await getSqlStorage();
     if (!sql.chat.listRecent) return [];
-    return await sql.chat.listRecent(
-      limit,
-      activeCharacterState.activeChatId ?? undefined,
-    );
+    return await sql.chat.listRecent(limit, activeChatId);
   } catch (error) {
     console.warn("[NativeIntegration] Local recent chat query failed:", error);
     return [];
@@ -121,8 +123,8 @@ export async function loadAndroidRecentChats(
 ): Promise<RecentChat[]> {
   const storage = getSqlRuntime().storage;
   if (!storage?.chat.listRecent) return localRecentChats(limit);
+  const activeChatId = activeSelection.chatId ?? undefined;
   try {
-    const activeChatId = activeCharacterState.activeChatId ?? undefined;
     const recent = await storage.chat.listRecent(limit, activeChatId);
     return recent.length > 0 ? recent : await localRecentChats(limit);
   } catch (error) {
@@ -137,7 +139,7 @@ export function refreshAndroidNativeSurfaces(): Promise<void> {
   if (!usesAndroidNativeIntegration()) return Promise.resolve();
   if (refreshPromise) return refreshPromise;
   refreshPromise = (async () => {
-    const widgetLimit = getAndroidWidgetBotCount();
+    const widgetLimit = await getAndroidWidgetBotCount();
     const scanLimit = Math.max(RECENT_SCAN_LIMIT, widgetLimit * 2);
     const recent = await loadAndroidRecentChats(scanLimit);
     const widgetChats: RecentChat[] = [];

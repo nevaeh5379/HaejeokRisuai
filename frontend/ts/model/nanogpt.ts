@@ -1,4 +1,4 @@
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 
 import {
   NANOGPT_PERSONALIZED_MODELS_ENDPOINT,
@@ -177,8 +177,8 @@ export async function getNanoGPTSubscriptionModels(
 
 export async function getNanoGPTModels(): Promise<NanoGPTModelInfo[]> {
   try {
-    const db = appSettings;
-    const key = db.nanogptKey;
+    const sql = await getSqlStorage();
+    const key = (await sql.setting.get("nanogptKey")) ?? "";
 
     const endpoint =
       (key ? NANOGPT_PERSONALIZED_MODELS_ENDPOINT : NANOGPT_MODELS_ENDPOINT) +

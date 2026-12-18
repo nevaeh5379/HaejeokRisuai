@@ -1,4 +1,4 @@
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { get, writable } from "svelte/store";
 import { sleep } from "./util";
 import { language } from "../lang";
@@ -184,9 +184,8 @@ export const alert = {
   },
 
   /** Show an error alert. Accepts an Error and keeps its stack trace. */
-  error(msg: unknown) {
+  async error(msg: unknown) {
     console.error(msg);
-    const db = appSettings;
 
     let stackTrace: string | undefined = undefined;
     let text: string;
@@ -219,10 +218,17 @@ export const alert = {
       text.includes("Failed to fetch") ||
       text.includes("NetworkError when attempting to fetch resource.")
     ) {
+      let usePlainFetch = false;
+      try {
+        const sql = await getSqlStorage();
+        usePlainFetch = (await sql.setting.get("usePlainFetch")) ?? false;
+      } catch {
+        // Fall back to the standard network error message.
+      }
       submsg =
         !isTauri && !isNodeServer
           ? language.errors.networkFetchWeb
-          : db.usePlainFetch
+          : usePlainFetch
             ? language.errors.networkFetchPlain
             : language.errors.networkFetch;
     }

@@ -7,7 +7,6 @@
 
 import type { SettingItem } from "./types";
 import { LLMFlags, resolveClaudeThinkingType } from "../model/types";
-import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
 
 /**
  * Basic parameter settings that are always visible
@@ -39,10 +38,10 @@ export const seedSetting: SettingItem = {
   type: "number",
   labelKey: "seed",
   bindKey: "generationSeed",
-  condition: () =>
-    activePreset.aiModel.startsWith("gpt") ||
-    activePreset.aiModel === "reverse_proxy" ||
-    activePreset.aiModel === "openrouter",
+  condition: (ctx) =>
+    ctx.preset.aiModel.startsWith("gpt") ||
+    ctx.preset.aiModel === "reverse_proxy" ||
+    ctx.preset.aiModel === "openrouter",
   keywords: ["seed", "random", "deterministic"],
 };
 
@@ -175,7 +174,7 @@ export const modelSpecificParameterItems: SettingItem[] = [
       ctx.modelInfo.parameters.includes("thinking_tokens") &&
       resolveClaudeThinkingType(
         ctx.modelInfo.flags,
-        activePreset.thinkingType,
+        ctx.preset.thinkingType,
       ) === "budget",
     options: {
       min: -1,
@@ -194,7 +193,7 @@ export const modelSpecificParameterItems: SettingItem[] = [
       ctx.modelInfo.flags.includes(LLMFlags.claudeAdaptiveThinking) &&
       resolveClaudeThinkingType(
         ctx.modelInfo.flags,
-        activePreset.thinkingType,
+        ctx.preset.thinkingType,
       ) === "adaptive",
     options: {
       segmentOptions: [
@@ -219,7 +218,7 @@ export const modelSpecificParameterItems: SettingItem[] = [
     bindKey: "deepseekReasoningEffort",
     condition: (ctx) =>
       ctx.modelInfo.flags.includes(LLMFlags.deepSeekThinkingToggle) &&
-      activePreset.deepseekThinkingType === "enabled",
+      ctx.preset.deepseekThinkingType === "enabled",
     options: {
       segmentOptions: [
         { value: "high", label: "High" },

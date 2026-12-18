@@ -1,9 +1,4 @@
 import { changeLanguage } from "../../../lang";
-import { installCharacterSummaries } from "../sql/activeCharacter.svelte";
-import {
-  appSettings,
-  installInitialSettings,
-} from "../sql/settingsStorage.svelte";
 import type {
   ISqlStorage,
   SqlCharacterListItem,
@@ -41,29 +36,19 @@ export async function loadCharacterSummaries(
 }
 
 /**
- * Installs initial domain state into the frontend reactive stores using
- * {@link InitialData} composed from domain-scoped SQL reads.
+ * Normalizes and applies startup data without hydrating global domain caches.
  *
  * @param initial - Initial settings, revision state, and deferred key list.
- * @param storage - Active SQL storage backend.
+ * @param _storage - Active SQL storage backend (kept for caller compatibility).
  */
 export async function installStartupData(
   initial: InitialData,
-  storage: ISqlStorage,
+  _storage: ISqlStorage,
 ): Promise<void> {
   normalizeSettingsDefaults(initial.settings as SettingsInput);
 
   const language = initial.settings.language;
   if (language) {
-    void changeLanguage(language).then(() => {
-      if (appSettings.language === language) {
-        appSettings.language = language;
-      }
-    });
+    await changeLanguage(language);
   }
-
-  const characters =
-    initial.characterCount > 0 ? await loadCharacterSummaries(storage) : [];
-  installCharacterSummaries(characters);
-  installInitialSettings(initial.settings, initial.deferredSettingKeys ?? []);
 }

@@ -1,6 +1,5 @@
 import type { SettingItem } from "./types";
 import { isCapacitor, isNodeServer, isTauri } from "../platform";
-import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
 import {
   IMAGE_CACHE_LIMITS,
   IMAGE_CACHE_LIMIT_KEYS,
@@ -295,7 +294,7 @@ export const advancedSettingsItems: SettingItem[] = [
     type: "number",
     fallbackLabel: "Local Network Timeout (sec)",
     bindKey: "localNetworkTimeoutSec",
-    condition: () => activePreset.localNetworkMode,
+    condition: (ctx) => ctx.preset.localNetworkMode,
     classes: "block mb-1",
     containerClasses: "pl-7",
     options: {

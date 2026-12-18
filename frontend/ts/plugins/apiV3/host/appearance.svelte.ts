@@ -1,20 +1,30 @@
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { defaultColorScheme } from "@risuai/protocol/domain/colorScheme.ts";
 import {
   changeColorScheme,
   updateColorScheme,
   updateTextThemeAndCSS,
   type ColorScheme,
 } from "src/ts/gui/colorscheme";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { getLogger } from "@logtape/logtape";
 
 const logger = getLogger(["haejeok", "plugin", "api"]);
 
+const fallbackCustomTextTheme = {
+  FontColorStandard: "",
+  FontColorBold: "",
+  FontColorItalic: "",
+  FontColorItalicBold: "",
+  FontColorQuote1: "",
+  FontColorQuote2: "",
+};
+
 export const appearanceApi = {
-  changeColorScheme: (name: string) => {
+  changeColorScheme: async (name: string) => {
     logger.debug("changing color scheme: {name}", { name });
     changeColorScheme(name);
   },
-  setColorScheme: (scheme: ColorScheme) => {
+  setColorScheme: async (scheme: ColorScheme) => {
     logger.debug("setting color scheme");
     const requiredKeys = [
       "bgcolor",
@@ -38,28 +48,35 @@ export const appearanceApi = {
       throw new Error('Invalid color scheme type: must be "light" or "dark"');
     }
 
-    appSettings.colorSchemeName = "custom";
-    appSettings.customColorScheme = scheme;
-    appSettings.colorScheme = scheme;
+    const sql = await getSqlStorage();
+    await sql.setting.set("colorSchemeName", "custom");
+    await sql.setting.set("customColorScheme", scheme);
+    await sql.setting.set("colorScheme", scheme);
     updateColorScheme();
   },
-  getColorScheme: () => {
+  getColorScheme: async () => {
     logger.debug("getting color scheme");
+    const sql = await getSqlStorage();
+    const values = await sql.setting.getMany([
+      "colorSchemeName",
+      "colorScheme",
+    ]);
     return {
-      name: appSettings.colorSchemeName,
-      scheme: $state.snapshot(appSettings.colorScheme),
+      name: values.colorSchemeName ?? "",
+      scheme: $state.snapshot(values.colorScheme ?? defaultColorScheme),
     };
   },
-  changeTextTheme: (name: string) => {
+  changeTextTheme: async (name: string) => {
     logger.debug("changing text theme: {name}", { name });
     if (!["standard", "highcontrast"].includes(name)) {
       throw new Error(`Invalid text theme: ${name}`);
     }
 
-    appSettings.textTheme = name;
+    const sql = await getSqlStorage();
+    await sql.setting.set("textTheme", name);
     updateTextThemeAndCSS();
   },
-  setCustomTextTheme: (theme: {
+  setCustomTextTheme: async (theme: {
     FontColorStandard: string;
     FontColorBold: string;
     FontColorItalic: string;
@@ -82,15 +99,23 @@ export const appearanceApi = {
       }
     }
 
-    appSettings.textTheme = "custom";
-    appSettings.customTextTheme = theme;
+    const sql = await getSqlStorage();
+    await sql.setting.set("textTheme", "custom");
+    await sql.setting.set("customTextTheme", theme);
     updateTextThemeAndCSS();
   },
-  getTextTheme: () => {
+  getTextTheme: async () => {
     logger.debug("getting text theme");
+    const sql = await getSqlStorage();
+    const values = await sql.setting.getMany([
+      "textTheme",
+      "customTextTheme",
+    ]);
     return {
-      name: appSettings.textTheme,
-      customTheme: $state.snapshot(appSettings.customTextTheme),
+      name: values.textTheme ?? "",
+      customTheme: $state.snapshot(
+        values.customTextTheme ?? fallbackCustomTextTheme,
+      ),
     };
   },
 };

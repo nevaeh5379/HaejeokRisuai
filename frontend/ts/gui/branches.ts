@@ -1,9 +1,11 @@
-import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte";
+import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import type {
-  ChatState as Chat,
   ChatBranchReason,
   Message,
 } from "@risuai/protocol/domain/database.ts";
+
+type Chat = { message?: Message[] };
 import type { SqlChatBranchGraphData } from "@risuai/storage-core/sqlStorage";
 
 export interface ChatGraphTerminal {
@@ -115,8 +117,9 @@ export function buildChatGraphPackedLanes(
       const flow = flowOf(nodeById.get(currentId)!);
       chain.start = Math.min(chain.start, flow);
       chain.end = Math.max(chain.end, flow);
-      const childEdges = children.get(currentId) ?? [];
-      const primary = childEdges.find((child) => child.active) ?? childEdges[0];
+      const childEdges: Array<{ id: string; active: boolean }> = children.get(currentId) ?? [];
+      const primary: { id: string; active: boolean } | undefined =
+        childEdges.find((child) => child.active) ?? childEdges[0];
       for (const child of childEdges) {
         if (child.id === primary?.id) continue;
         if (!chainIdByNodeId.has(child.id)) chain.forkChildren.push(child.id);
@@ -974,27 +977,35 @@ export function getChatBranchesFromPersistentGraph(
   );
 }
 
-export function getChatBranches(
+/**
+ * Builds a chat branch graph from a supplied chat or the active chat in SQL storage.
+ * 전달된 채팅 또는 SQL 저장소의 활성 채팅으로 채팅 브랜치 그래프를 생성합니다.
+ *
+ * @param targetChat - Explicit chat to render; `undefined` loads the active chat. 렌더링할 명시적 채팅이며 `undefined`이면 활성 채팅을 불러옵니다.
+ * @param options - Graph build options. 그래프 생성 옵션입니다.
+ * @returns The rendered chat branch graph. 렌더링된 채팅 브랜치 그래프입니다.
+ */
+export async function getChatBranches(
   targetChat?: Chat | null,
   options: ChatGraphBuildOptions = {},
-): ChatBranchGraph {
-  const chat =
-    targetChat === undefined
-      ? activeCharacterState.activeChat
-        ? ({
-            ...activeCharacterState.activeChat,
-            message: activeCharacterState.messages,
-          } as Chat)
-        : null
-      : targetChat;
-  if (!chat) return buildChatMessageGraph([], options);
+): Promise<ChatBranchGraph> {
+  let messages: Message[];
+  if (targetChat === undefined) {
+    const chatId = activeSelection.chatId;
+    if (!chatId) return buildChatMessageGraph([], options);
+    const sql = await getSqlStorage();
+    messages = await sql.message.list(chatId, { mode: "full" });
+  } else {
+    if (!targetChat) return buildChatMessageGraph([], options);
+    messages = targetChat.message ?? [];
+  }
   return buildChatMessageGraph(
     [
       {
         branchId: "__current__",
         reason: "root",
         active: true,
-        messages: chat.message ?? [],
+        messages,
       },
     ],
     options,

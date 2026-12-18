@@ -8,12 +8,49 @@ import type {
   SqlStorageSyncSummary,
 } from "@risuai/storage-core/sqlStorage";
 import { sqlMessageData } from "../sql/sqlCommit";
-import {
-  CHARACTER_READ_KEYS,
-  CHAT_READ_KEYS,
-} from "../sql/activeCharacter.svelte";
+import { CHARACTER_KEYS } from "@risuai/protocol/domain/character.ts";
+import type {
+  CharacterFields,
+} from "@risuai/protocol/domain/character.ts";
+import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
 import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
 import { PRESET_SETTING_KEYS } from "@risuai/protocol/domain/presetSchema.ts";
+
+const CHARACTER_READ_KEYS: [
+  keyof CharacterFields,
+  ...(keyof CharacterFields)[],
+] = ["chaId", ...CHARACTER_KEYS.filter((key) => key !== "chaId")];
+
+const CHAT_READ_KEYS: [keyof ChatFields, ...(keyof ChatFields)[]] = [
+  "id",
+  "characterId",
+  "position",
+  "lastDate",
+  "activeBranchId",
+  "note",
+  "globalAuthorNoteId",
+  "name",
+  "localLore",
+  "sdData",
+  "supaMemoryData",
+  "hypaV2Data",
+  "lastMemory",
+  "suggestMessages",
+  "isStreaming",
+  "activeStreamingDisplayOptimizationMode",
+  "scriptstate",
+  "modules",
+  "bindedPersona",
+  "fmIndex",
+  "hypaV3Data",
+  "folderId",
+  "bookmarks",
+  "useLocallySetGlobalVariables",
+  "GLGlobalVariables",
+  "onboardingDone",
+  "btwSessions",
+  "activeBtwSessionId",
+];
 
 const ALL_PRESET_READ_KEYS: [keyof PresetFields, ...(keyof PresetFields)[]] = [
   "id",

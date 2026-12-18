@@ -1,15 +1,15 @@
-import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
 import { endsWithCompletionPunctuation } from "@risuai/chat-core/finalization.ts";
 import { writable, type Writable } from "svelte/store";
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
 import type { Message } from "@risuai/protocol/domain/database.ts";
 
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte";
+import { activeSelection } from "./storage/sql/activeSelection.svelte";
+import { getSqlStorage } from "./storage/sql/sqlStorageFactory";
 import {
-  activePersonaState,
-  getCachedPersonaById,
-} from "./storage/sql/activePersona.svelte";
+  loadActivePersona,
+  loadPersonaById,
+} from "./storage/sql/personaActions";
+import { readActivePresetFields } from "./storage/sql/presetActions";
 import { open } from "@tauri-apps/plugin-dialog";
 import { readFile } from "@tauri-apps/plugin-fs";
 import { basename } from "@tauri-apps/api/path";
@@ -112,73 +112,79 @@ export async function selectMultipleFile(ext: string[]) {
   }
 }
 
-export const replacePlaceholders = (
+export const replacePlaceholders = async (
   msg: string,
   name: string,
   target?: ChatExecutionTarget,
 ) => {
+  const userName = await getUserName(target);
   return msg
     .replace(/({{char}})|({{Char}})|(<Char>)|(<char>)/gi, name)
-    .replace(/({{user}})|({{User}})|(<User>)|(<user>)/gi, getUserName(target))
+    .replace(/({{user}})|({{User}})|(<User>)|(<user>)/gi, userName)
     .replace(/(\{\{((set)|(get))var::.+?\}\})/gu, "");
 };
 
-export function checkPersonaBinded(target?: ChatExecutionTarget) {
+export async function checkPersonaBinded(target?: ChatExecutionTarget) {
   try {
-    const chat =
-      !target || target.chatId === activeCharacterState.activeChatId
-        ? activeCharacterState.activeChat
-        : null;
-    if (!chat?.bindedPersona) return null;
+    const activeChatId = activeSelection.chatId;
+    if (target && target.chatId !== activeChatId) return null;
+    const chatId = target?.chatId ?? activeChatId;
+    if (!chatId) return null;
+    const sql = await getSqlStorage();
+    const chat = await sql.chat.read(chatId, "bindedPersona");
+    if (!chat.bindedPersona) return null;
 
-    return getCachedPersonaById(chat.bindedPersona);
+    return await loadPersonaById(chat.bindedPersona, sql);
   } catch {
     return null;
   }
 }
 
-export function getUserName(target?: ChatExecutionTarget) {
-  const bindedPersona = checkPersonaBinded(target);
+export async function getUserName(target?: ChatExecutionTarget) {
+  const bindedPersona = await checkPersonaBinded(target);
   if (bindedPersona) return bindedPersona.name;
 
-  return activePersonaState.active?.name ?? "User";
+  return (await loadActivePersona())?.name ?? "User";
 }
 
-export function getUserIcon(target?: ChatExecutionTarget) {
-  const bindedPersona = checkPersonaBinded(target);
+export async function getUserIcon(target?: ChatExecutionTarget) {
+  const bindedPersona = await checkPersonaBinded(target);
   if (bindedPersona) return bindedPersona.icon;
 
-  return activePersonaState.active?.icon ?? "";
+  return (await loadActivePersona())?.icon ?? "";
 }
 
-export function getPersonaPrompt(target?: ChatExecutionTarget) {
-  const bindedPersona = checkPersonaBinded(target);
+export async function getPersonaPrompt(target?: ChatExecutionTarget) {
+  const bindedPersona = await checkPersonaBinded(target);
   if (bindedPersona) return bindedPersona.personaPrompt;
 
-  return activePersonaState.active?.personaPrompt ?? "";
+  return (await loadActivePersona())?.personaPrompt ?? "";
 }
 
-export function getUserIconProtrait(target?: ChatExecutionTarget) {
+export async function getUserIconProtrait(target?: ChatExecutionTarget) {
   try {
-    const bindedPersona = checkPersonaBinded(target);
+    const bindedPersona = await checkPersonaBinded(target);
     if (bindedPersona) return bindedPersona.largePortrait;
 
-    return activePersonaState.active?.largePortrait ?? false;
-  } catch (error) {
+    return (await loadActivePersona())?.largePortrait ?? false;
+  } catch {
     return false;
   }
 }
 
-export function selectFileByDom(
+export async function selectFileByDom(
   allowedExtensions: string[],
   multiple: "multiple" | "single" = "single",
 ) {
+  const sql = await getSqlStorage();
+  const allowAllExtensionFiles =
+    (await sql.setting.get("allowAllExtentionFiles")) ?? false;
   return new Promise<null | File[]>((resolve) => {
     const fileInput = document.createElement("input");
     fileInput.type = "file";
     fileInput.multiple = multiple === "multiple";
     const acceptAll =
-      appSettings.allowAllExtentionFiles ||
+      allowAllExtensionFiles ||
       isIOS() ||
       allowedExtensions[0] === "*";
     if (!acceptAll) {
@@ -254,11 +260,12 @@ function readFileAsUint8Array(file: File) {
 
 export async function changeFullscreen() {
   if (!appWindow) return;
-  const db = appSettings;
+  const sql = await getSqlStorage();
+  const fullScreen = (await sql.setting.get("fullScreen")) ?? false;
   const isFull = await appWindow.isFullscreen();
-  if (db.fullScreen && !isFull) await appWindow.setFullscreen(true);
+  if (fullScreen && !isFull) await appWindow.setFullscreen(true);
 
-  if (!db.fullScreen && isFull) await appWindow.setFullscreen(false);
+  if (!fullScreen && isFull) await appWindow.setFullscreen(false);
 }
 
 export async function getCustomBackground(
@@ -272,9 +279,9 @@ export async function getCustomBackground(
   }
 }
 
-export function getAuthorNoteDefaultText() {
-  const db = appSettings;
-  const template = activePreset.promptTemplate;
+export async function getAuthorNoteDefaultText() {
+  const preset = await readActivePresetFields(["promptTemplate"]);
+  const template = preset?.promptTemplate;
   if (!template) return "";
 
   for (const v of template) {

@@ -1,16 +1,16 @@
-import {
-  activeCharacterState,
-  characterListState,
-} from "src/ts/storage/sql/activeCharacter.svelte";
+import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { loadCharacterSnapshot } from "../plugins/legacyStorageBridge";
 import { get } from "svelte/store";
 import { selectedCharID } from "src/ts/stores.svelte";
 import type { groupChat, Message } from "@risuai/protocol/domain/database.ts";
-import type { character } from "@risuai/protocol/domain/legacy/character.ts";
+import type { character, groupChat as LegacyGroupChat } from "@risuai/protocol/domain/legacy/character.ts";
 import { ParseMarkdown } from "src/ts/parser/parser.svelte";
 import { getFileSrc } from "src/ts/globalApi.svelte";
 import { getUserName, getUserIcon } from "src/ts/util";
-import { findCharacterbyId } from "src/ts/character/lookup";
+import {
+  findCharacterbyId,
+  getCharacterListItemByIndex,
+} from "src/ts/character/lookup";
 import type {
   CharInfo,
   LogExportData,
@@ -27,17 +27,29 @@ import type {
  * formats all resolve identically to what the user sees.
  */
 
-function isGroup(char: character | groupChat | undefined): char is groupChat {
+type LogCharacter = character | LegacyGroupChat;
+
+function isGroup(char: LogCharacter | undefined): char is LegacyGroupChat {
   return char?.type === "group";
 }
 
+function toParserCharacter(char: LogCharacter): character | groupChat {
+  if (isGroup(char)) {
+    return char as unknown as groupChat;
+  }
+  return char;
+}
+
 /** Resolves the display name of a message's author. */
-function resolveSpeakerName(msg: Message, char: character | groupChat): string {
+async function resolveSpeakerName(
+  msg: Message,
+  char: LogCharacter,
+): Promise<string> {
   if (msg.role === "user") return msg.name || getUserName();
 
   if (msg.saying) {
     try {
-      return findCharacterbyId(msg.saying)?.name || char.name;
+      return (await findCharacterbyId(msg.saying)).name || char.name;
     } catch {
       return char.name;
     }
@@ -56,7 +68,7 @@ async function resolveAvatar(url: string | undefined): Promise<string> {
 }
 
 function getFirstMessageText(
-  char: character | groupChat,
+  char: LogCharacter,
   chat: { fmIndex?: number },
 ): string {
   if (isGroup(char)) return "";
@@ -91,7 +103,7 @@ export async function collectLogData(
   const cancelled = options.isCancelled;
 
   const selId = options.characterIndex ?? get(selectedCharID);
-  const item = characterListState.items[selId];
+  const item = await getCharacterListItemByIndex(selId);
   if (!item) throw new Error("No character selected");
 
   // Hydrate a detached snapshot; exporting must never switch the active
@@ -100,16 +112,21 @@ export async function collectLogData(
   if (!char) throw new Error("No character selected");
   if (cancelled?.value) throw new Error("cancelled");
 
-  const chatPage =
-    options.chatIndex ??
-    (item.chaId === activeCharacterState.id
-      ? activeCharacterState.activeChatIndex
-      : 0);
+  let chatPage = options.chatIndex;
+  if (chatPage === undefined) {
+    if (item.chaId === activeSelection.chaId && activeSelection.chatId) {
+      const activeIndex =
+        char.chats?.findIndex((c) => c.id === activeSelection.chatId) ?? -1;
+      chatPage = activeIndex >= 0 ? activeIndex : 0;
+    } else {
+      chatPage = 0;
+    }
+  }
   const chat = char.chats?.[chatPage];
   if (!chat) throw new Error("No chat available");
 
   const charAvatarUrl = await resolveAvatar(char.image);
-  const userIconUrl = await resolveAvatar(getUserIcon());
+  const userIconUrl = await resolveAvatar(await getUserIcon());
 
   const avatarCache = new Map<string, string>();
 
@@ -205,7 +222,7 @@ export async function collectLogData(
       chatRole: msg.role,
     };
 
-    const name = resolveSpeakerName(msg, char);
+    const name = await resolveSpeakerName(msg, char);
     participants.add(name);
 
     // Avatar resolution (per speaker)
@@ -216,7 +233,7 @@ export async function collectLogData(
       if (sayingId && avatarCache.has(sayingId)) {
         avatarUrl = avatarCache.get(sayingId)!;
       } else if (sayingId) {
-        const said = findCharacterbyId(sayingId);
+        const said = await findCharacterbyId(sayingId);
         avatarUrl = await resolveAvatar(said?.image);
         avatarCache.set(sayingId, avatarUrl);
       } else if (isGroup(char)) avatarUrl = await resolveAvatar(char.image);
@@ -228,7 +245,7 @@ export async function collectLogData(
     try {
       html = await ParseMarkdown(
         msg.data ?? "",
-        char,
+        toParserCharacter(char),
         "notrim",
         chatID,
         cbsConditions,
@@ -269,7 +286,7 @@ export async function collectLogData(
     messages,
     participants,
     characterId: char.chaId ?? "",
-    character: char,
+    character: toParserCharacter(char),
   };
 }
 

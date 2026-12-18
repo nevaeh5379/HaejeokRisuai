@@ -1,13 +1,15 @@
-import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
+import { createPresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
+import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
+import { readActivePresetFields } from "../storage/sql/presetActions";
+import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 import { language } from "src/lang";
 import { languageEnglish } from "src/lang/en";
 import { get, writable } from "svelte/store";
 import { getModelInfo } from "../model/modellist";
 import { isLite } from "../lite";
 import { isTauri } from "../platform";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { checkCondition, getLabel } from "./utils";
-import type { SettingItem, SettingContext } from "./types";
+import type { SettingItem, SettingContext, SettingsState } from "./types";
 import { accessibilitySettingsItems } from "./accessibilitySettingsData";
 import { advancedSettingsItems } from "./advancedSettingsData";
 import { allBasicParameterItems } from "./botSettingsParamsData";
@@ -403,12 +405,63 @@ manualEntries.push(
   },
 );
 
-function currentContext(): SettingContext {
+const SETTING_CONTEXT_KEYS = [
+  "translator",
+  "translatorType",
+  "fixedChatTextarea",
+  "autoScrollToNewMessage",
+  "alwaysScrollToNewMessage",
+  "theme",
+  "colorSchemeName",
+  "textTheme",
+  "font",
+  "autoColorAdapt",
+  "macosSidebarTransparency",
+  "showMemoryLimit",
+  "chatEdgeFade",
+  "customQuotes",
+  "showUnrecommended",
+  "useExperimental",
+  "promptInfoInsideChat",
+  "dynamicAssets",
+] as const;
+
+const PRESET_CONTEXT_KEYS = [
+  "localNetworkMode",
+  "aiModel",
+  "thinkingType",
+  "deepseekThinkingType",
+  "instructChatTemplate",
+] as const;
+
+/**
+ * Loads the active settings and preset fields needed to evaluate search visibility.
+ * 검색 표시 여부를 평가하는 데 필요한 활성 설정 및 프리셋 필드를 로드합니다.
+ *
+ * @returns A settings context snapshot assembled directly from SQL storage. SQL 저장소에서 직접 조합한 설정 컨텍스트 스냅샷입니다.
+ */
+async function currentContext(): Promise<SettingContext> {
+  const sql = await getSqlStorage();
+  const [settingValues, presetFields] = await Promise.all([
+    sql.setting.getMany(SETTING_CONTEXT_KEYS),
+    readActivePresetFields(PRESET_CONTEXT_KEYS, sql),
+  ]);
+  const preset: PresetFields = {
+    ...createPresetSettings(),
+    ...(presetFields ?? {}),
+    id: presetFields?.id ?? "",
+    position: 0,
+    name: "",
+  };
+  const db = {
+    ...createPresetSettings(),
+    ...settingValues,
+  } as unknown as SettingsState;
   return {
-    db: appSettings,
-    preset: activePreset,
-    modelInfo: getModelInfo(activePreset.aiModel),
-    subModelInfo: getModelInfo(activePreset.subModel),
+    db,
+    preset,
+    modelInfo: getModelInfo(preset.aiModel),
+    subModelInfo: getModelInfo(preset.subModel),
   };
 }
 
@@ -513,12 +566,14 @@ function rankMatch(
   return 4;
 }
 
-export function searchSettings(rawQuery: string): SettingSearchResult[] {
+export async function searchSettings(
+  rawQuery: string,
+): Promise<SettingSearchResult[]> {
   const query = rawQuery.trim().toLowerCase();
   if (!query) return [];
   const terms = query.split(/\s+/).filter(Boolean);
   if (terms.length === 0) return [];
-  const ctx = currentContext();
+  const ctx = await currentContext();
   const results: SettingSearchResult[] = [];
   const visibleItems: SettingItem[] = [];
 

@@ -1,9 +1,8 @@
 import { toLegacyLorebook } from "../../legacyObjects";
-import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
-import {
-  activeCharacterState,
-  saveActiveMessage,
-} from "src/ts/storage/sql/activeCharacter.svelte";
+import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
+import { saveActiveMessage } from "src/ts/storage/sql/characterActions";
+import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { v4 } from "uuid";
 import {
   risuChatParser,
@@ -14,9 +13,17 @@ import { processScriptFull } from "src/ts/process/scripts";
 import { getModelInfo } from "src/ts/model/modellist";
 import { getModuleLorebooks } from "src/ts/process/modules";
 import type { Message } from "@risuai/protocol/domain/database.ts";
+import {
+  CHARACTER_KEYS,
+  type CharacterFields,
+} from "@risuai/protocol/domain/character.ts";
 import { getLogger } from "@logtape/logtape";
 
 const logger = getLogger(["haejeok", "plugin", "api"]);
+const CHARACTER_READ_KEYS = CHARACTER_KEYS as [
+  keyof CharacterFields,
+  ...(keyof CharacterFields)[],
+];
 
 export const pluginChat = {
   parseRisuChat: async (
@@ -32,21 +39,28 @@ export const pluginChat = {
     },
   ) => {
     logger.debug("parsing risu chat");
-    const char = activeCharacterState.character;
-    if (!char) throw new Error("No character selected");
+    const chaId = activeSelection.chaId;
+    if (!chaId) throw new Error("No character selected");
 
-    const chat = activeCharacterState.activeChat;
-    if (!chat) throw new Error("No active chat found");
+    const chatId = activeSelection.chatId;
+    if (!chatId) throw new Error("No active chat found");
+
+    const sql = await getSqlStorage();
+    const [char, , messages] = await Promise.all([
+      sql.character.read(chaId, ...CHARACTER_READ_KEYS),
+      sql.chat.read(chatId, "id"),
+      sql.message.list(chatId, { mode: "full" }),
+    ]);
 
     const chatTarget = {
-      characterId: char.chaId,
-      chatId: chat.id,
+      characterId: chaId,
+      chatId,
     };
     const chatID = options?.messageIndex ?? -1;
     if (
       !Number.isInteger(chatID) ||
       chatID < -1 ||
-      chatID >= activeCharacterState.messages.length
+      chatID >= messages.length
     ) {
       throw new Error(`Invalid messageIndex: ${chatID}`);
     }
@@ -80,14 +94,20 @@ export const pluginChat = {
       )
     ).data;
   },
-  getCurrentLorebookEntries: () => {
+  getCurrentLorebookEntries: async () => {
     logger.debug("getting current lorebook entries");
-    const char = activeCharacterState.character;
-    if (!char) return [];
+    const chaId = activeSelection.chaId;
+    if (!chaId) return [];
 
-    const characterLore = char.globalLore ?? [];
-    const chatLore = activeCharacterState.activeChat?.localLore ?? [];
-    const moduleLore = getModuleLorebooks();
+    const chatId = activeSelection.chatId;
+    const sql = await getSqlStorage();
+    const [charFields, chatFields] = await Promise.all([
+      sql.character.read(chaId, "globalLore"),
+      chatId ? sql.chat.read(chatId, "localLore") : Promise.resolve(null),
+    ]);
+    const characterLore = charFields.globalLore ?? [];
+    const chatLore = chatFields?.localLore ?? [];
+    const moduleLore = await getModuleLorebooks();
     return $state
       .snapshot(characterLore.concat(chatLore).concat(moduleLore))
       .map(toLegacyLorebook);
@@ -98,7 +118,9 @@ export const pluginChat = {
       throw new Error("Message must be a string");
     }
 
-    if (getModelInfo(activePreset.aiModel).id.startsWith("pluginmodel:::"))
+    const preset = await readActivePresetFields(["aiModel"]);
+    const aiModel = preset?.aiModel ?? "";
+    if (getModelInfo(aiModel).id.startsWith("pluginmodel:::"))
     // Executing plugin provider is block because it can be used for loopholes for ipc right now.
     {
       throw new Error(
@@ -106,13 +128,13 @@ export const pluginChat = {
       );
     }
 
-    const char = activeCharacterState.character;
-    if (!char) throw new Error("No character selected");
+    const chaId = activeSelection.chaId;
+    if (!chaId) throw new Error("No character selected");
 
-    const chat = activeCharacterState.activeChat;
-    if (!chat) throw new Error("No active chat found");
+    const chatId = activeSelection.chatId;
+    if (!chatId) throw new Error("No active chat found");
 
-    if (isChatGenerationActive(chat.id)) {
+    if (isChatGenerationActive(chatId)) {
       throw new Error("This chat already has a generation in progress");
     }
 
@@ -123,18 +145,18 @@ export const pluginChat = {
         chatId: v4(),
         time: Date.now(),
       };
-      const position =
-        activeCharacterState.messageOffset + activeCharacterState.messages.length;
-      activeCharacterState.messages.push(appendedUserMessage);
-      activeCharacterState.messageTotal += 1;
-      await saveActiveMessage(appendedUserMessage, position);
+      const sql = await getSqlStorage();
+      const existingMessages = await sql.message.list(chatId, {
+        mode: "full",
+      });
+      await saveActiveMessage(appendedUserMessage, existingMessages.length);
     }
 
     const { sendChat: processSendChat } =
       await import("src/ts/process/index.svelte");
     await processSendChat(-1, {
-      targetCharacterId: char.chaId,
-      targetChatId: chat.id,
+      targetCharacterId: chaId,
+      targetChatId: chatId,
     });
 
     return true;

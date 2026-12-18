@@ -1,4 +1,4 @@
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { getSqlStorage } from "./storage/sql/sqlStorageFactory";
 import { get } from "svelte/store";
 import {
   alertMd,
@@ -29,8 +29,7 @@ import { updateTextThemeAndCSS } from "./gui/colorscheme";
 import { defaultHotkeys } from "./defaulthotkeys";
 import type { Hotkey } from "@risuai/protocol/domain/hotkeys.ts";
 import { RISU_SIDEBAR_DRAG_TYPE } from "./dragTypes";
-import { presetMeta } from "./storage/sql/presetStorage.svelte";
-import { characterListState } from "src/ts/storage/sql/activeCharacter.svelte";
+import { listPresetSummaries } from "./storage/sql/presetActions";
 
 export function initHotkey() {
   document.addEventListener("keydown", async (ev) => {
@@ -43,9 +42,13 @@ export function initHotkey() {
       return;
     }
 
-    const database = appSettings;
+    const sql = await getSqlStorage();
+    const settings = await sql.setting.getMany([
+      "hotkeys",
+      "enableScrollToActiveChar",
+    ]);
 
-    const hotKeys = database?.hotkeys ?? defaultHotkeys;
+    const hotKeys = settings.hotkeys ?? defaultHotkeys;
 
     let hotkeyRan = false;
     for (const hotkey of hotKeys) {
@@ -111,7 +114,15 @@ export function initHotkey() {
           break;
         }
         case "prevChar": {
-          const sorted = characterListState.items
+          const characterCount = await sql.character.count();
+          const characters =
+            characterCount > 0
+              ? await sql.character.list({
+                  offset: 0,
+                  limit: characterCount,
+                })
+              : [];
+          const sorted = characters
             .map((v, i) => {
               return { name: v.name, i };
             })
@@ -129,7 +140,15 @@ export function initHotkey() {
           break;
         }
         case "nextChar": {
-          const sorted = characterListState.items
+          const characterCount = await sql.character.count();
+          const characters =
+            characterCount > 0
+              ? await sql.character.list({
+                  offset: 0,
+                  limit: characterCount,
+                })
+              : [];
+          const sorted = characters
             .map((v, i) => {
               return { name: v.name, i };
             })
@@ -185,7 +204,7 @@ export function initHotkey() {
           break;
         }
         case "scrollToActiveChar": {
-          if (database.enableScrollToActiveChar !== false) {
+          if (settings.enableScrollToActiveChar !== false) {
             window.dispatchEvent(new CustomEvent("scrollToActiveCharacter"));
           }
 
@@ -317,14 +336,17 @@ export function initHotkey() {
 
   document.addEventListener(
     "dragover",
-    (ev) => {
+    async (ev) => {
       if (ev.ctrlKey && !ev.shiftKey && !ev.altKey) {
         const types = ev.dataTransfer?.types || [];
         const isCharacterDrag = types.includes(RISU_SIDEBAR_DRAG_TYPE);
 
         if (isCharacterDrag) {
-          const db = appSettings;
-          if (db.enableScrollToActiveChar !== false) {
+          const sql = await getSqlStorage();
+          const enableScroll = await sql.setting.get(
+            "enableScrollToActiveChar",
+          );
+          if (enableScroll !== false) {
             const now = Date.now();
             if (now - lastScrollTime > SCROLL_COOLDOWN) {
               lastScrollTime = now;
@@ -494,9 +516,10 @@ export function initMobileGesture() {
   );
 }
 
-function changeToPreset(num: number) {
+async function changeToPreset(num: number) {
   if (!doingAlert()) {
-    const summary = presetMeta.summaries[num];
+    const summaries = await listPresetSummaries();
+    const summary = summaries[num];
     if (summary) {
       alertToast(`Changed to Preset: ${summary.name}`);
       void changeToPreset2(num);

@@ -5,17 +5,19 @@
  * Settings are defined as data and rendered automatically by SettingRenderer.
  */
 
-import type { DatabaseSettings } from "@risuai/protocol/domain/database.ts";
-import type {
-  PresetState,
-  SettingsState,
-} from "../storage/sql/settingsStorage.svelte";
+import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
+import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
 
-export type SettingKey = keyof (SettingsState & PresetState);
+/** Snapshot of root settings used by the settings renderer. 설정 렌더러가 사용하는 루트 설정 스냅샷입니다. */
+export type SettingsState = SettingFields;
+/** Snapshot of active preset fields used by the settings renderer. 설정 렌더러가 사용하는 활성 프리셋 필드 스냅샷입니다. */
+export type PresetState = PresetFields;
+
+export type SettingKey = keyof SettingsState;
 /** Nested bindings must name an existing property of a settings/preset object. */
 export type SettingPath = {
-  [K in SettingKey]: NonNullable<DatabaseSettings[K]> extends object
-    ? `${K}.${Extract<keyof NonNullable<DatabaseSettings[K]>, string>}`
+  [K in SettingKey]: NonNullable<SettingsState[K]> extends object
+    ? `${K}.${Extract<keyof NonNullable<SettingsState[K]>, string>}`
     : never;
 }[SettingKey];
 import type {

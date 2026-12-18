@@ -1,4 +1,4 @@
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 
 import type { ModelGridItem } from "./modelGrid";
 
@@ -35,9 +35,9 @@ export async function getOpenRouterProviders(): Promise<
   { name: string; slug: string }[]
 > {
   try {
-    const db = appSettings;
+    const sql = await getSqlStorage();
     const headers = {
-      Authorization: "Bearer " + db.openrouterKey,
+      Authorization: "Bearer " + ((await sql.setting.get("openrouterKey")) ?? ""),
       "Content-Type": "application/json",
     };
 
@@ -58,9 +58,9 @@ export async function getOpenRouterProviders(): Promise<
 
 export async function getOpenRouterModels(): Promise<OpenRouterModelInfo[]> {
   try {
-    const db = appSettings;
+    const sql = await getSqlStorage();
     const headers = {
-      Authorization: "Bearer " + db.openrouterKey,
+      Authorization: "Bearer " + ((await sql.setting.get("openrouterKey")) ?? ""),
       "Content-Type": "application/json",
     };
 

@@ -1,16 +1,10 @@
 import {
   allowedDbKeys,
-  isPluginDatabaseKey,
   type PluginDatabase,
-  type PluginDatabaseFields,
   type PluginDatabaseKey,
 } from "./databaseTypes";
-import { get } from "svelte/store";
 import { v4 } from "uuid";
-import {
-  activeCharacterState,
-  characterListState,
-} from "src/ts/storage/sql/activeCharacter.svelte";
+import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import {
   loadAllPluginSnapshots,
   loadCharacterSnapshot,
@@ -20,18 +14,14 @@ import {
 } from "../../legacyStorageBridge";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { batchStorageNotifications } from "src/ts/storage/sql/storageEvents.svelte";
-import {
-  moduleState,
-  setEnabledModules,
-} from "src/ts/storage/sql/moduleStorage.svelte";
-import { activePersonaState } from "src/ts/storage/sql/activePersona.svelte";
+import { setEnabledModules } from "src/ts/storage/sql/moduleActions";
+import { loadActivePersona } from "src/ts/storage/sql/personaActions";
 import { changeUserPersona } from "src/ts/persona";
-import { appSettings, clearPluginCustomStorage, getPluginCustomStorageKeys, hasPluginCustomStorageKey, loadPluginCustomStorageKey, removePluginCustomStorageKey, setPluginCustomStorageKey, setSetting } from "src/ts/storage/sql/settingsStorage.svelte";
 import {
-  activePreset,
+  readActivePresetFields,
   setActivePresetSetting,
-} from "src/ts/storage/sql/presetStorage.svelte";
-import { selectedCharID } from "src/ts/stores.svelte";
+} from "src/ts/storage/sql/presetActions";
+import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import type { RisuPlugin } from "@risuai/protocol/domain/legacy/plugin.ts";
 import type { RisuModule } from "@risuai/protocol/domain/legacy/module.ts";
 import type { Chat } from "@risuai/protocol/domain/legacy/chat.ts";
@@ -110,10 +100,15 @@ export async function savePluginChat(
     character,
     chat,
   });
-  const characterId =
-    typeof character === "string"
-      ? character
-      : characterListState.items[character]?.chaId;
+  let characterId: string | undefined;
+  if (typeof character === "string") {
+    characterId = character || undefined;
+  } else {
+    if (character < 0) return;
+    const sql = await getSqlStorage();
+    const rows = await sql.character.list({ offset: character, limit: 1 });
+    characterId = rows[0]?.chaId;
+  }
   if (!characterId) return;
   const current = await loadChatSnapshot(characterId, chat);
   if (!current) return;
@@ -213,23 +208,40 @@ export async function replacePluginRecords(
   });
 }
 
-export function getCurrentCharacterIndex(): number {
+export async function getCurrentCharacterIndex(): Promise<number> {
   logger.debug("getting current character index");
-  return get(selectedCharID);
+  const chaId = activeSelection.chaId;
+  if (!chaId) return -1;
+  const sql = await getSqlStorage();
+  const total = await sql.character.count();
+  if (total === 0) return -1;
+  const rows = await sql.character.list({ offset: 0, limit: total });
+  return rows.findIndex((character) => character.chaId === chaId);
 }
-export function getCurrentChatIndex(): number {
+export async function getCurrentChatIndex(): Promise<number> {
   logger.debug("getting current chat index");
-  return activeCharacterState.activeChatIndex;
+  const chaId = activeSelection.chaId;
+  const chatId = activeSelection.chatId;
+  if (!chaId || !chatId) return -1;
+  const sql = await getSqlStorage();
+  const total = await sql.chat.count(chaId);
+  if (total === 0) return -1;
+  const rows = await sql.chat.list(chaId, { offset: 0, limit: total });
+  return rows.findIndex((chat) => chat.id === chatId);
 }
 export async function getPluginCharacter(): Promise<
   LegacyCharacter | undefined
 > {
   logger.debug("getting current plugin character");
-  return (await loadPluginCharacter(getCurrentCharacterIndex())) ?? undefined;
+  const chaId = activeSelection.chaId;
+  if (!chaId) return undefined;
+  return (await loadPluginCharacter(chaId)) ?? undefined;
 }
-export function setPluginCharacter(value: LegacyCharacter): Promise<void> {
+export async function setPluginCharacter(value: LegacyCharacter): Promise<void> {
   logger.debug("setting current plugin character");
-  return savePluginCharacter(getCurrentCharacterIndex(), value);
+  const chaId = activeSelection.chaId;
+  if (!chaId) return;
+  await savePluginCharacter(chaId, value);
 }
 export async function loadPluginScript(id: string): Promise<PluginScript> {
   const storage = await getSqlStorage();
@@ -263,54 +275,79 @@ export function setPluginArgument(
   });
 }
 
-function readDatabaseKey(
+/**
+ * Loads every plugin custom storage entry as a plain record.
+ * 플러그인 사용자 정의 저장소의 모든 항목을 일반 레코드로 불러옵니다.
+ *
+ * @param storage - SQL storage instance to read from. 조회할 SQL 저장소 인스턴스입니다.
+ * @returns Record mapping stored keys to values. 저장된 키와 값을 매핑한 레코드입니다.
+ */
+async function loadPluginCustomStorageMap(
+  storage: ISqlStorage,
+): Promise<Record<string, PluginStorageValue>> {
+  const count = await storage.pluginCustomStorage.count();
+  if (count === 0) return {};
+  const keys = await storage.pluginCustomStorage.keys({
+    offset: 0,
+    limit: count,
+  });
+  const entries = await Promise.all(
+    keys.map(async (key) => {
+      const value = await storage.pluginCustomStorage.get(key);
+      return [key, value] as const;
+    }),
+  );
+  const result: Record<string, PluginStorageValue> = {};
+  for (const [key, value] of entries) {
+    result[key] = value;
+  }
+  return result;
+}
+
+async function readDatabaseKey(
   key: PluginDatabaseKey,
-): PluginDatabaseFields[PluginDatabaseKey] | undefined {
+  storage: ISqlStorage,
+): Promise<unknown> {
   switch (key) {
     case "enabledModules":
-      return $state.snapshot(moduleState.enabledModules);
-    case "personas":
-      return activePersonaState.active
-        ? [toLegacyPersona($state.snapshot(activePersonaState.active))]
-        : [];
-    case "selectedPersona":
-      return activePersonaState.active?.position ?? 0;
+      return (await storage.setting.get("enabledModules")) ?? [];
+    case "personas": {
+      const active = await loadActivePersona(storage);
+      return active ? [toLegacyPersona(active)] : [];
+    }
+    case "selectedPersona": {
+      const active = await loadActivePersona(storage);
+      return active?.position ?? 0;
+    }
     case "moduleIntergration":
-      return $state.snapshot(activePreset.moduleIntergration);
     case "temperature":
-      return $state.snapshot(activePreset.temperature);
     case "maxContext":
-      return $state.snapshot(activePreset.maxContext);
     case "maxResponse":
-      return $state.snapshot(activePreset.maxResponse);
     case "frequencyPenalty":
-      return $state.snapshot(activePreset.frequencyPenalty);
     case "PresensePenalty":
-      return $state.snapshot(activePreset.PresensePenalty);
     case "seperateModelsForAxModels":
-      return $state.snapshot(activePreset.seperateModelsForAxModels);
     case "seperateModels":
-      return $state.snapshot(activePreset.seperateModels);
+      return (await readActivePresetFields([key], storage))?.[key];
     case "pluginV2":
-      return $state.snapshot(appSettings.pluginV2);
+      return await storage.setting.get("pluginV2");
     case "pluginCustomStorage":
-      return $state.snapshot(appSettings.pluginCustomStorage);
+      return await loadPluginCustomStorageMap(storage);
     case "askRemoval":
-      return $state.snapshot(appSettings.askRemoval);
+      return await storage.setting.get("askRemoval");
     case "theme":
-      return $state.snapshot(appSettings.theme);
+      return await storage.setting.get("theme");
     case "textTheme":
-      return $state.snapshot(appSettings.textTheme);
+      return await storage.setting.get("textTheme");
     case "lineHeight":
-      return $state.snapshot(appSettings.lineHeight);
+      return await storage.setting.get("lineHeight");
     case "customCSS":
-      return $state.snapshot(appSettings.customCSS);
+      return await storage.setting.get("customCSS");
     case "guiHTML":
-      return $state.snapshot(appSettings.guiHTML);
+      return await storage.setting.get("guiHTML");
     case "colorSchemeName":
-      return $state.snapshot(appSettings.colorSchemeName);
+      return await storage.setting.get("colorSchemeName");
     case "characterOrder":
-      return $state.snapshot(appSettings.characterOrder);
+      return await storage.setting.get("characterOrder");
     case "modules":
     case "characters":
     case "plugins":
@@ -327,21 +364,22 @@ function requireArray(
   }
 }
 
-export function getPluginDatabase(
+export async function getPluginDatabase(
   includeOnly: string[] | "all" = "all",
-): DatabaseSnapshotTransfer {
+): Promise<DatabaseSnapshotTransfer> {
   logger.debug("preparing plugin database snapshot");
-  const reader = new Proxy<PluginDatabase>(
-    {},
-    {
-      get: (_target, key) =>
-        typeof key === "string" && isPluginDatabaseKey(key)
-          ? readDatabaseKey(key)
-          : undefined,
-    },
-  );
+  const sql = await getSqlStorage();
+  const includeSet = includeOnly === "all" ? null : new Set(includeOnly);
+  const database: Record<string, unknown> = {};
+  for (const key of allowedDbKeys) {
+    if (includeSet && !includeSet.has(key)) continue;
+    if (key === "characters" || key === "modules" || key === "plugins") {
+      continue;
+    }
+    database[key] = await readDatabaseKey(key, sql);
+  }
   return prepareDatabaseSnapshot(
-    reader,
+    database,
     allowedDbKeys,
     loadPluginRecords,
     includeOnly,
@@ -359,6 +397,7 @@ export async function setPluginDatabase(
     keys: Object.keys(value).join(", "),
   });
   await batchStorageNotifications(async () => {
+    const storage = await getSqlStorage();
     for (const key of Object.keys(value)) {
       switch (key) {
         case "characters": {
@@ -379,7 +418,7 @@ export async function setPluginDatabase(
           if (!modules.every((id) => typeof id === "string")) {
             throw new TypeError("Module IDs must be strings");
           }
-          await setEnabledModules([...modules]);
+          await setEnabledModules([...modules], storage);
           break;
         }
         case "plugins": {
@@ -396,166 +435,189 @@ export async function setPluginDatabase(
           await personaCollectionSync.syncAll(personas);
           break;
         }
-      case "selectedPersona":
-        if (typeof value.selectedPersona !== "number") {
-          throw new TypeError("Persona index must be a number");
-        }
-        await changeUserPersona(value.selectedPersona);
-        break;
-      case "moduleIntergration":
-        if (value.moduleIntergration !== undefined)
-          setActivePresetSetting("moduleIntergration", value.moduleIntergration);
-        break;
-      case "temperature":
-        if (value.temperature !== undefined)
-          setActivePresetSetting("temperature", value.temperature);
-        break;
-      case "maxContext":
-        if (value.maxContext !== undefined)
-          setActivePresetSetting("maxContext", value.maxContext);
-        break;
-      case "maxResponse":
-        if (value.maxResponse !== undefined)
-          setActivePresetSetting("maxResponse", value.maxResponse);
-        break;
-      case "frequencyPenalty":
-        if (value.frequencyPenalty !== undefined)
-          setActivePresetSetting("frequencyPenalty", value.frequencyPenalty);
-        break;
-      case "PresensePenalty":
-        if (value.PresensePenalty !== undefined)
-          setActivePresetSetting("PresensePenalty", value.PresensePenalty);
-        break;
-      case "seperateModelsForAxModels":
-        if (value.seperateModelsForAxModels !== undefined)
-          setActivePresetSetting(
-            "seperateModelsForAxModels",
-            value.seperateModelsForAxModels,
-          );
-        break;
-      case "seperateModels":
-        if (value.seperateModels !== undefined)
-          setActivePresetSetting("seperateModels", value.seperateModels);
-        break;
-      case "pluginV2":
-        if (value.pluginV2 !== undefined)
-          setSetting("pluginV2", value.pluginV2 as unknown as typeof appSettings.pluginV2);
-        break;
-      case "pluginCustomStorage":
-        if (value.pluginCustomStorage !== undefined)
-          setSetting("pluginCustomStorage", value.pluginCustomStorage);
-        break;
-      case "askRemoval":
-        if (value.askRemoval !== undefined)
-          setSetting("askRemoval", value.askRemoval);
-        break;
-      case "theme":
-        if (value.theme !== undefined)
-          setSetting("theme", value.theme);
-        break;
-      case "textTheme":
-        if (value.textTheme !== undefined)
-          setSetting("textTheme", value.textTheme);
-        break;
-      case "lineHeight":
-        if (value.lineHeight !== undefined)
-          setSetting("lineHeight", value.lineHeight);
-        break;
-      case "customCSS":
-        if (value.customCSS !== undefined)
-          setSetting("customCSS", value.customCSS);
-        break;
-      case "guiHTML":
-        if (value.guiHTML !== undefined)
-          setSetting("guiHTML", value.guiHTML);
-        break;
-      case "colorSchemeName":
-        if (value.colorSchemeName !== undefined)
-          setSetting("colorSchemeName", value.colorSchemeName);
-        break;
-      case "characterOrder":
-        if (value.characterOrder !== undefined)
-          setSetting("characterOrder", value.characterOrder);
-        break;
-      default:
-        setPluginCustomStorageKey(key, value[key]);
-    }
+        case "selectedPersona":
+          if (typeof value.selectedPersona !== "number") {
+            throw new TypeError("Persona index must be a number");
+          }
+          await changeUserPersona(value.selectedPersona);
+          break;
+        case "moduleIntergration":
+          if (value.moduleIntergration !== undefined)
+            await setActivePresetSetting(
+              "moduleIntergration",
+              value.moduleIntergration,
+              storage,
+            );
+          break;
+        case "temperature":
+          if (value.temperature !== undefined)
+            await setActivePresetSetting(
+              "temperature",
+              value.temperature,
+              storage,
+            );
+          break;
+        case "maxContext":
+          if (value.maxContext !== undefined)
+            await setActivePresetSetting(
+              "maxContext",
+              value.maxContext,
+              storage,
+            );
+          break;
+        case "maxResponse":
+          if (value.maxResponse !== undefined)
+            await setActivePresetSetting(
+              "maxResponse",
+              value.maxResponse,
+              storage,
+            );
+          break;
+        case "frequencyPenalty":
+          if (value.frequencyPenalty !== undefined)
+            await setActivePresetSetting(
+              "frequencyPenalty",
+              value.frequencyPenalty,
+              storage,
+            );
+          break;
+        case "PresensePenalty":
+          if (value.PresensePenalty !== undefined)
+            await setActivePresetSetting(
+              "PresensePenalty",
+              value.PresensePenalty,
+              storage,
+            );
+          break;
+        case "seperateModelsForAxModels":
+          if (value.seperateModelsForAxModels !== undefined)
+            await setActivePresetSetting(
+              "seperateModelsForAxModels",
+              value.seperateModelsForAxModels,
+              storage,
+            );
+          break;
+        case "seperateModels":
+          if (value.seperateModels !== undefined)
+            await setActivePresetSetting(
+              "seperateModels",
+              value.seperateModels,
+              storage,
+            );
+          break;
+        case "pluginV2":
+          if (value.pluginV2 !== undefined)
+            await storage.setting.set("pluginV2", value.pluginV2);
+          break;
+        case "pluginCustomStorage":
+          if (value.pluginCustomStorage !== undefined) {
+            await storage.pluginCustomStorage.clear();
+            for (const [customKey, customValue] of Object.entries(
+              value.pluginCustomStorage,
+            )) {
+              await storage.pluginCustomStorage.set(customKey, customValue);
+            }
+          }
+          break;
+        case "askRemoval":
+          if (value.askRemoval !== undefined)
+            await storage.setting.set("askRemoval", value.askRemoval);
+          break;
+        case "theme":
+          if (value.theme !== undefined)
+            await storage.setting.set("theme", value.theme);
+          break;
+        case "textTheme":
+          if (value.textTheme !== undefined)
+            await storage.setting.set("textTheme", value.textTheme);
+          break;
+        case "lineHeight":
+          if (value.lineHeight !== undefined)
+            await storage.setting.set("lineHeight", value.lineHeight);
+          break;
+        case "customCSS":
+          if (value.customCSS !== undefined)
+            await storage.setting.set("customCSS", value.customCSS);
+          break;
+        case "guiHTML":
+          if (value.guiHTML !== undefined)
+            await storage.setting.set("guiHTML", value.guiHTML);
+          break;
+        case "colorSchemeName":
+          if (value.colorSchemeName !== undefined)
+            await storage.setting.set(
+              "colorSchemeName",
+              value.colorSchemeName,
+            );
+          break;
+        case "characterOrder":
+          if (value.characterOrder !== undefined)
+            await storage.setting.set(
+              "characterOrder",
+              value.characterOrder,
+            );
+          break;
+        default:
+          await storage.pluginCustomStorage.set(key, value[key]);
+      }
     }
   });
 }
 export const pluginStorage = {
   getItem: async (key: string): Promise<PluginStorageValue> => {
     logger.debug("pluginStorage.getItem: {key}", { key });
-    const value = await loadPluginCustomStorageKey(key);
-    return value === undefined ? null : $state.snapshot(value);
+    const sql = await getSqlStorage();
+    const value = await sql.pluginCustomStorage.get(key);
+    return value === undefined ? null : value;
   },
-  setItem: (key: string, value: PluginStorageValue) => {
+  setItem: async (key: string, value: PluginStorageValue) => {
     logger.debug("pluginStorage.setItem: {key}", { key });
-    return setPluginCustomStorageKey(key, value);
+    const sql = await getSqlStorage();
+    return sql.pluginCustomStorage.set(key, value);
   },
-  removeItem: (key: string) => {
+  removeItem: async (key: string) => {
     logger.debug("pluginStorage.removeItem: {key}", { key });
-    return removePluginCustomStorageKey(key);
+    const sql = await getSqlStorage();
+    return sql.pluginCustomStorage.delete(key);
   },
-  clear: () => {
+  clear: async () => {
     logger.debug("pluginStorage.clear");
-    return clearPluginCustomStorage();
+    const sql = await getSqlStorage();
+    return sql.pluginCustomStorage.clear();
   },
-  key: (index: number) => {
+  key: async (index: number) => {
     logger.debug("pluginStorage.key: {index}", { index });
-    return getPluginCustomStorageKeys()[index] ?? null;
+    if (index < 0) return null;
+    const sql = await getSqlStorage();
+    const keys = await sql.pluginCustomStorage.keys({
+      offset: index,
+      limit: 1,
+    });
+    return keys[0] ?? null;
   },
-  keys: () => {
+  keys: async () => {
     logger.debug("pluginStorage.keys");
-    return getPluginCustomStorageKeys();
+    const sql = await getSqlStorage();
+    const count = await sql.pluginCustomStorage.count();
+    if (count === 0) return [];
+    return sql.pluginCustomStorage.keys({ offset: 0, limit: count });
   },
-  length: () => {
+  length: async () => {
     logger.debug("pluginStorage.length");
-    return getPluginCustomStorageKeys().length;
+    const sql = await getSqlStorage();
+    return sql.pluginCustomStorage.count();
   },
 };
 
-export function getPluginDatabaseView(): PluginDatabase {
-  const read = (key: string): PluginStorageValue =>
-    isPluginDatabaseKey(key)
-      ? readDatabaseKey(key)
-      : $state.snapshot(appSettings.pluginCustomStorage?.[key]);
-  const has = (key: string): boolean =>
-    isPluginDatabaseKey(key) || hasPluginCustomStorageKey(key);
-  return new Proxy<PluginDatabase>(
-    {},
-    {
-      get: (_target, key) => (typeof key === "string" ? read(key) : undefined),
-      set: (_target, key, value: unknown) => {
-        if (typeof key !== "string") return false;
-        void setPluginDatabase({ [key]: value }).catch((error: unknown) =>
-          console.error(`Failed to save plugin database key '${key}'`, error),
-        );
-        return true;
-      },
-      ownKeys: () => [
-        ...new Set([
-          ...allowedDbKeys,
-          ...getPluginCustomStorageKeys(),
-        ]),
-      ],
-      has: (_target, key) => typeof key === "string" && has(key),
-      getOwnPropertyDescriptor: (_target, key) =>
-        typeof key === "string" && has(key)
-          ? {
-              value: read(key),
-              writable: true,
-              enumerable: true,
-              configurable: true,
-            }
-          : undefined,
-      deleteProperty: (_target, key) => {
-        if (typeof key !== "string" || isPluginDatabaseKey(key)) {
-          return false;
-        }
-        removePluginCustomStorageKey(key);
-        return true;
-      },
-    },
-  );
+export async function getPluginDatabaseView(): Promise<PluginDatabase> {
+  const sql = await getSqlStorage();
+  const view: PluginDatabase = { ...(await loadPluginCustomStorageMap(sql)) };
+  for (const key of allowedDbKeys) {
+    if (key === "characters" || key === "modules" || key === "plugins") {
+      continue;
+    }
+    const record: Record<string, unknown> = view;
+    record[key] = await readDatabaseKey(key, sql);
+  }
+  return view;
 }

@@ -1,5 +1,4 @@
 import { writeLegacyPresetFields } from "../presets/legacyPresetCompatibility";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { Packr, Unpackr, decode } from "msgpackr/index-no-eval";
 import * as fflate from "fflate";
 import { presetTemplate } from "../presets/presetDefaults";
@@ -13,14 +12,8 @@ import {
 
 import localforage from "localforage";
 import { forageStorage } from "../../globalApi.svelte";
-import { isNodeServer, isTauri } from "src/ts/platform";
-import {
-  writeFile,
-  BaseDirectory,
-  exists,
-  mkdir,
-  readFile,
-} from "@tauri-apps/plugin-fs";
+import { isTauri } from "src/ts/platform";
+import { BaseDirectory, exists, readFile } from "@tauri-apps/plugin-fs";
 
 const packr = new Packr({
   useRecords: false,
@@ -31,14 +24,6 @@ const unpackr = new Unpackr({
   useRecords: false,
 });
 
-const disableRemoteSaving = () => {
-  try {
-    const db = appSettings;
-    return !db.enableRemoteSaving;
-  } catch (error) {
-    return true;
-  }
-};
 const magicHeader = new Uint8Array(LEGACY_RAW_DATABASE_HEADER_BYTES);
 const magicCompressedHeader = new Uint8Array(
   LEGACY_COMPRESSED_DATABASE_HEADER_BYTES,

@@ -5,11 +5,7 @@ import { alertError, alertNormal } from "./alert";
 import { getCharImage } from "./character/image";
 import { openChatTargetInTab } from "./chatTabs.svelte";
 import { isTauri, isTauriWindows } from "./platform";
-import {
-  activeCharacterState,
-  characterListState,
-  getCharacterListItemByIndex,
-} from "src/ts/storage/sql/activeCharacter.svelte";
+import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import {
   MobileGUIStack,
@@ -129,7 +125,11 @@ export async function createWindowsChatShortcut(
 ): Promise<boolean> {
   if (!isTauriWindows) return false;
 
-  const character = getCharacterListItemByIndex(characterIndex);
+  const sql = await getSqlStorage();
+  const [character] = await sql.character.list({
+    offset: characterIndex,
+    limit: 1,
+  });
   if (!character) {
     alertError("Chat shortcut target is not ready.");
     return false;
@@ -137,15 +137,24 @@ export async function createWindowsChatShortcut(
 
   let chatId: string | null = null;
   let chatName = "Chat";
-  if (
-    character.chaId === activeCharacterState.id &&
-    chatIndex === activeCharacterState.activeChatIndex
-  ) {
-    chatId = activeCharacterState.activeChatId;
-    chatName = activeCharacterState.activeChat?.name || "Chat";
-  } else {
+  const activeChatId = activeSelection.chatId;
+  if (character.chaId === activeSelection.chaId && activeChatId) {
     try {
-      const sql = await getSqlStorage();
+      const activeChat = await sql.chat.read(
+        activeChatId,
+        "name",
+        "position",
+      );
+      if (activeChat.position === chatIndex) {
+        chatId = activeChatId;
+        chatName = activeChat.name || "Chat";
+      }
+    } catch {
+      chatId = null;
+    }
+  }
+  if (!chatId) {
+    try {
       const chats = await sql.chat.list(character.chaId, {
         offset: chatIndex,
         limit: 1,
@@ -162,7 +171,7 @@ export async function createWindowsChatShortcut(
   }
 
   try {
-    const icoBytes = await buildCharacterIcoBytes(character.image);
+    const icoBytes = await buildCharacterIcoBytes(character.image ?? undefined);
     await invoke<string>("create_windows_chat_shortcut", {
       characterId: character.chaId,
       chatId,
@@ -181,19 +190,23 @@ export async function createWindowsChatShortcut(
 export async function openChatFromShortcutTarget(
   target: ChatShortcutTarget | null | undefined,
 ): Promise<boolean> {
-  if (!target?.characterId || !target?.chatId) return false;
+  const characterId = target?.characterId;
+  const chatId = target?.chatId;
+  if (!characterId || !chatId) return false;
 
-  const item = characterListState.items.find(
-    (c) => c?.chaId === target.characterId,
-  );
-  if (!item) return false;
+  try {
+    const sql = await getSqlStorage();
+    await sql.character.read(characterId, "name");
+  } catch {
+    return false;
+  }
 
   settingsOpen.set(false);
   PlaygroundStore.set(0);
   botMakerMode.set(false);
   MobileGUIStack.set(1);
 
-  const opened = await openChatTargetInTab(target.characterId, target.chatId);
+  const opened = await openChatTargetInTab(characterId, chatId);
   if (opened && isTauri) {
     const { publishCurrentTauriChatWorkspaceState } =
       await import("./tauriChatWindows");

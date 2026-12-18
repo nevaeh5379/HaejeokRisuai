@@ -1,4 +1,4 @@
-import { characterListState } from "src/ts/storage/sql/activeCharacter.svelte";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { alertNormal } from "../../alert";
 import { language } from "src/lang";
 import { isTauri, isNodeServer, isFirefox } from "src/ts/platform";
@@ -41,7 +41,9 @@ export async function persistantStorageRecommended(): Promise<boolean> {
   ) {
     if (await navigator.storage.persisted()) return false;
 
-    if (characterListState.total > 5) return true;
+    const sql = await getSqlStorage();
+    const characterCount = await sql.character.count();
+    if (characterCount > 5) return true;
   }
   return false;
 }

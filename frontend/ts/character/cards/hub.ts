@@ -4,8 +4,7 @@ import {
   alertStore,
   alertWait,
 } from "../../alert";
-import { appSettings } from "../../storage/sql/settingsStorage.svelte";
-import { characterListState } from "../../storage/sql/activeCharacter.svelte";
+import { getSqlStorage } from "../../storage/sql/sqlStorageFactory";
 import { changeChar } from "../operations";
 import { openURL, VirtualWriter } from "../../globalApi.svelte";
 import { showRealmInfoStore } from "../../realmStore";
@@ -27,7 +26,7 @@ export const getRealmInfo = async (realmPath: string) => {
 
   try {
     const realmInfo = await fetchRealmInfo(realmPath);
-    if (!canAccessRealmCreator(realmInfo.creator)) return;
+    if (!(await canAccessRealmCreator(realmInfo.creator))) return;
 
     showRealmInfoStore.set(realmInfo);
   } catch (error) {
@@ -92,7 +91,7 @@ export async function downloadRisuHub(
       }
     }
 
-    if (!canAccessRealmCreator(creator)) return;
+    if (!(await canAccessRealmCreator(creator))) return;
 
     if (!arg.forceRedirect) {
       if (!(await alertRisuServiceTOS())) return;
@@ -120,7 +119,10 @@ export async function downloadRisuHub(
       res.headers.get("content-type") === "application/zip" ||
       res.headers.get("content-type") === "application/charx"
     ) {
-      let db = appSettings;
+      const sql = await getSqlStorage();
+      const lightningRealmImport = await sql.setting.get(
+        "lightningRealmImport",
+      );
       if (
         res.headers.get("content-type") === "application/zip" ||
         res.headers.get("content-type") === "application/charx"
@@ -128,24 +130,21 @@ export async function downloadRisuHub(
         await importCharacterProcess({
           name: "realm.charx",
           data: new Uint8Array(await res.arrayBuffer()),
-          lightningRealmImport: db.lightningRealmImport,
+          lightningRealmImport,
         });
       } else {
         await importCharacterProcess({
           name: "realm.png",
-          data: res.body,
-          lightningRealmImport: db.lightningRealmImport,
+          data: new Uint8Array(await res.arrayBuffer()),
+          lightningRealmImport,
         });
       }
 
-      checkCharOrder();
-      db = appSettings;
-      if (
-        characterListState.items.length > 0 &&
-        (db.goCharacterOnImport || arg.forceRedirect)
-      ) {
-        const index = characterListState.items.length - 1;
-        void changeChar(index);
+      await checkCharOrder();
+      const count = await sql.character.count();
+      const goCharacterOnImport = await sql.setting.get("goCharacterOnImport");
+      if (count > 0 && (goCharacterOnImport || arg.forceRedirect)) {
+        void changeChar(count - 1);
       }
       return;
     }
@@ -157,14 +156,12 @@ export async function downloadRisuHub(
     data.data.extensions.risuRealmImportId = id;
 
     await importCharacterCardSpec(data, await getHubResources(img), "hub");
-    checkCharOrder();
-    const db = appSettings;
-    if (
-      characterListState.items.length > 0 &&
-      (db.goCharacterOnImport || arg.forceRedirect)
-    ) {
-      const index = characterListState.items.length - 1;
-      void changeChar(index);
+    await checkCharOrder();
+    const sql = await getSqlStorage();
+    const count = await sql.character.count();
+    const goCharacterOnImport = await sql.setting.get("goCharacterOnImport");
+    if (count > 0 && (goCharacterOnImport || arg.forceRedirect)) {
+      void changeChar(count - 1);
       alertStore.set({
         type: "none",
         msg: "",
@@ -172,7 +169,7 @@ export async function downloadRisuHub(
     }
   } catch (error) {
     console.error(error);
-    console.log(error.stack);
+    if (error instanceof Error) console.log(error.stack);
     alertError("Error while importing");
   }
 }

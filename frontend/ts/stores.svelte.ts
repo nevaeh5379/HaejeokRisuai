@@ -1,18 +1,10 @@
-import {
-  activeCharacterState,
-  isSyncingSelectedCharID,
-  selectedCharID,
-  selectCharacterById,
-  updateActiveCharacter,
-} from "./storage/sql/activeCharacter.svelte";
+import { activeSelection, clearActiveSelection, selectCharacter } from "./storage/sql/activeSelection.svelte";
+import { updateActiveCharacter } from "./storage/sql/characterActions";
+import { readActivePresetFields } from "./storage/sql/presetActions";
+import { getSqlStorage } from "./storage/sql/sqlStorageFactory";
+import { storageVersion } from "./storage/sql/storageEvents.svelte";
 import { mobileSettingsReturnChar } from "./character/stores.svelte";
-import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
 import { writable } from "svelte/store";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import {
-  moduleState,
-  syncActiveModules,
-} from "./storage/sql/moduleStorage.svelte";
 
 type AlertData = {
   type:
@@ -66,18 +58,14 @@ type PluginSafetyError = {
     | "storageAccess";
 };
 
-export function isMobileGUIActive(
-  betaEnabled = appSettings?.betaMobileGUI,
-): boolean {
+export function isMobileGUIActive(betaEnabled = false): boolean {
   return Boolean(
     import.meta.env.VITE_RISU_LITE === "TRUE" ||
     (betaEnabled && window.innerWidth <= 800),
   );
 }
 
-export function syncMobileGUI(
-  betaEnabled = appSettings?.betaMobileGUI,
-) {
+export function syncMobileGUI(betaEnabled = false) {
   const active = isMobileGUIActive(betaEnabled);
   if (active) {
     void import("./hotkey").then(({ initMobileGesture }) => {
@@ -95,7 +83,15 @@ function updateSize() {
     h: window.innerHeight,
   });
   DynamicGUI.set(window.innerWidth <= 1024);
-  syncMobileGUI();
+  void getSqlStorage()
+    .then(async (sql) => {
+      const betaMobileGUI =
+        (await sql.setting.get("betaMobileGUI")) ?? false;
+      syncMobileGUI(betaMobileGUI);
+    })
+    .catch(() => {
+      syncMobileGUI(false);
+    });
 }
 
 export const SizeStore = writable({
@@ -112,7 +108,7 @@ export const AccountWarning = writable("");
 export const DynamicGUI = writable(false);
 export const sideBarClosing = writable(false);
 export const sideBarStore = writable(window.innerWidth > 1024);
-export { selectedCharID } from "./storage/sql/activeCharacter.svelte";
+export const selectedCharID = writable<number>(-1);
 export const CurrentTriggerIdStore = writable<string | null>(null);
 export const ViewBoxsize = writable({ width: 12 * 16, height: 12 * 16 }); // Default width and height in pixels
 export const settingsOpen = writable(false);
@@ -272,44 +268,81 @@ export function openMobileSettingsPage(
 export const sqlConfiguredStore = writable<boolean | null>(null);
 
 $effect.root(() => {
-  selectedCharID.subscribe((v) => {
-    if (isSyncingSelectedCharID()) return;
-    void selectCharacterById(v).then(() => {
-      if (
-        activeCharacterState.character &&
-        !activeCharacterState.character.supaMemory &&
-        appSettings.hypaV3 &&
-        appSettings.hypaV3Presets?.[appSettings.hypaV3PresetId]?.settings
-          ?.alwaysToggleOn
-      ) {
-        void updateActiveCharacter({ supaMemory: true });
+  selectedCharID.subscribe((index) => {
+    if (index < 0) {
+      clearActiveSelection();
+      return;
+    }
+    void (async () => {
+      try {
+        const sql = await getSqlStorage();
+        const [character] = await sql.character.list({
+          offset: index,
+          limit: 1,
+        });
+        if (!character) return;
+        selectCharacter(character.chaId);
+        const [settings, charFields] = await Promise.all([
+          sql.setting.getMany([
+            "hypaV3",
+            "hypaV3Presets",
+            "hypaV3PresetId",
+          ]),
+          sql.character.read(character.chaId, "supaMemory"),
+        ]);
+        if (
+          !charFields.supaMemory &&
+          settings.hypaV3 &&
+          settings.hypaV3Presets?.[settings.hypaV3PresetId ?? 0]?.settings
+            ?.alwaysToggleOn
+        ) {
+          await updateActiveCharacter({ supaMemory: true }, sql);
+        }
+      } catch {
+        return;
       }
-    });
+    })();
   });
   $effect(() => {
-    const enabledModuleCount = moduleState.enabledModules?.length ?? 0;
-    const chatModules = activeCharacterState.activeChat?.modules ?? [];
-    const charModules = activeCharacterState.character?.modules ?? [];
-    const presetIntegration = activePreset.moduleIntergration ?? "";
-    const presetRefs = presetIntegration
-      ? presetIntegration
-          .split(",")
-          .map((s) => s.trim())
-          .filter(Boolean)
-      : [];
-    const contextRefs = [...chatModules, ...charModules, ...presetRefs];
-    void activeCharacterState.character?.hideChatIcon;
-    void activeCharacterState.character?.backgroundHTML;
-    void moduleState.loaded;
-    if (
-      enabledModuleCount > 0 ||
-      contextRefs.length > 0 ||
-      moduleState.loaded
-    ) {
-      void syncActiveModules(contextRefs).then(() =>
-        import("./process/modules").then(({ moduleUpdate }) => moduleUpdate()),
-      );
-    }
+    const chaId = activeSelection.chaId;
+    const chatId = activeSelection.chatId;
+    void storageVersion.character;
+    void storageVersion.chat;
+    void storageVersion.preset;
+    void storageVersion.setting;
+    void storageVersion.module;
+    void (async () => {
+      try {
+        const sql = await getSqlStorage();
+        const [enabledModules, preset, chatFields, charFields] =
+          await Promise.all([
+            sql.setting.get("enabledModules"),
+            readActivePresetFields(["moduleIntergration"], sql),
+            chatId ? sql.chat.read(chatId, "modules") : Promise.resolve(null),
+            chaId
+              ? sql.character.read(chaId, "modules", "hideChatIcon")
+              : Promise.resolve(null),
+          ]);
+        const enabledModuleCount = enabledModules?.length ?? 0;
+        const chatModules = chatFields?.modules ?? [];
+        const charModules = charFields?.modules ?? [];
+        const presetIntegration = preset?.moduleIntergration ?? "";
+        const presetRefs = presetIntegration
+          ? presetIntegration
+              .split(",")
+              .map((s) => s.trim())
+              .filter(Boolean)
+          : [];
+        const contextRefs = [...chatModules, ...charModules, ...presetRefs];
+        void charFields?.hideChatIcon;
+        if (enabledModuleCount > 0 || contextRefs.length > 0) {
+          const { moduleUpdate } = await import("./process/modules");
+          moduleUpdate();
+        }
+      } catch {
+        return;
+      }
+    })();
   });
 });
 

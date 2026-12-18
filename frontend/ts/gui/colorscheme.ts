@@ -6,7 +6,7 @@ import { BufferToText, selectSingleFile } from "../util";
 import { alertError } from "../alert";
 import { isLite } from "../lite";
 import { CustomCSSStore, SafeModeStore } from "../stores.svelte";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 import {
   isCapacitorAndroid,
   isTauriLinux,
@@ -291,45 +291,60 @@ export const colorSchemeList = Object.keys(
 ) as (keyof typeof colorShemes)[];
 
 export function getCurrentlyColorScheme(): ColorScheme["type"] {
-  return appSettings.colorScheme?.type ?? "dark";
+  return get(ColorSchemeTypeStore);
 }
 
 export function isLight() {
   if (getCurrentlyColorScheme() === "light") return true;
   else return false;
 }
-export function changeColorScheme(colorScheme: string) {
+function isColorSchemeKey(key: string): key is keyof typeof colorShemes {
+  return Object.prototype.hasOwnProperty.call(colorShemes, key);
+}
+
+export async function changeColorScheme(colorScheme: string) {
   try {
+    const sql = await getSqlStorage();
     if (colorScheme === "custom") {
-      appSettings.colorScheme = safeStructuredClone(
-        appSettings.customColorScheme ?? defaultColorScheme,
+      const customColorScheme = await sql.setting.get("customColorScheme");
+      await sql.setting.set(
+        "colorScheme",
+        safeStructuredClone(customColorScheme ?? defaultColorScheme),
       );
-    } else {
-      appSettings.colorScheme = safeStructuredClone(
-        colorShemes[colorScheme],
+    } else if (isColorSchemeKey(colorScheme)) {
+      await sql.setting.set(
+        "colorScheme",
+        safeStructuredClone(colorShemes[colorScheme]),
       );
     }
 
-    appSettings.colorSchemeName = colorScheme;
-    updateColorScheme();
+    await sql.setting.set("colorSchemeName", colorScheme);
+    await updateColorScheme();
   } catch (error) {}
 }
 
-export function updateCustomColorScheme() {
+export async function updateCustomColorScheme() {
   try {
-    appSettings.colorScheme = safeStructuredClone(
-      appSettings.customColorScheme ?? defaultColorScheme,
+    const sql = await getSqlStorage();
+    const customColorScheme = await sql.setting.get("customColorScheme");
+    await sql.setting.set(
+      "colorScheme",
+      safeStructuredClone(customColorScheme ?? defaultColorScheme),
     );
-    appSettings.colorSchemeName = "custom";
-    updateColorScheme();
+    await sql.setting.set("colorSchemeName", "custom");
+    await updateColorScheme();
   } catch (error) {}
 }
 
-export function updateColorScheme() {
+export async function updateColorScheme() {
   try {
-    const db = appSettings;
+    const sql = await getSqlStorage();
+    const settings = await sql.setting.getMany([
+      "colorScheme",
+      "colorSchemeName",
+    ]);
 
-    let colorScheme = db.colorScheme;
+    let colorScheme = settings.colorScheme;
 
     if (colorScheme == null) {
       colorScheme = safeStructuredClone(defaultColorScheme);
@@ -381,26 +396,35 @@ export function updateColorScheme() {
       void syncAndroidSystemBars(colorScheme.type === "dark");
     }
 
-    applyUITheme();
+    await applyUITheme();
     const isFluent =
-      isWindowsFluentTheme() || isFluentColorScheme(db.colorSchemeName);
+      isWindowsFluentTheme() ||
+      isFluentColorScheme(settings.colorSchemeName);
     if (isFluent && isTauriWindows) void ensureFluentWindowsBackdrop();
 
     void syncTauriNativeAppearance(colorScheme);
-    updateTextThemeAndCSS();
+    await updateTextThemeAndCSS();
   } catch (error) {}
 }
 
-export function changeColorSchemeType(type: "light" | "dark") {
+export async function changeColorSchemeType(type: "light" | "dark") {
   try {
-    appSettings.customColorScheme.type = type;
-    updateCustomColorScheme();
-    updateTextThemeAndCSS();
+    const sql = await getSqlStorage();
+    const storedColorScheme = await sql.setting.get("customColorScheme");
+    const customColorScheme = safeStructuredClone(
+      storedColorScheme ?? defaultColorScheme,
+    );
+    customColorScheme.type = type;
+    await sql.setting.set("customColorScheme", customColorScheme);
+    await updateCustomColorScheme();
+    await updateTextThemeAndCSS();
   } catch (error) {}
 }
 
-export function exportColorScheme() {
-  const json = JSON.stringify(appSettings.customColorScheme);
+export async function exportColorScheme() {
+  const sql = await getSqlStorage();
+  const customColorScheme = await sql.setting.get("customColorScheme");
+  const json = JSON.stringify(customColorScheme);
   downloadFile("colorScheme.json", json);
 }
 
@@ -415,23 +439,36 @@ export async function importColorScheme() {
       alertError("Invalid color scheme");
       return;
     }
-    appSettings.customColorScheme = result.output;
-    updateCustomColorScheme();
+    const sql = await getSqlStorage();
+    await sql.setting.set("customColorScheme", result.output);
+    await updateCustomColorScheme();
   } catch (e) {
     alertError("Invalid color scheme");
     return;
   }
 }
 
-export function updateTextThemeAndCSS() {
-  const db = appSettings;
+export async function updateTextThemeAndCSS() {
+  const sql = await getSqlStorage();
+  const settings = await sql.setting.getMany([
+    "colorSchemeName",
+    "textTheme",
+    "colorScheme",
+    "customTextTheme",
+    "font",
+    "customFont",
+    "customCSS",
+  ]);
   const root = document.querySelector(":root") as HTMLElement;
   if (!root) return;
 
   const isFluent =
-    isWindowsFluentTheme() || isFluentColorScheme(db.colorSchemeName);
-  const textTheme = get(isLite) ? "standard" : db.textTheme;
-  const colorScheme = get(isLite) ? "dark" : (db.colorScheme?.type ?? "dark");
+    isWindowsFluentTheme() ||
+    isFluentColorScheme(settings.colorSchemeName);
+  const textTheme = get(isLite) ? "standard" : settings.textTheme;
+  const colorScheme = get(isLite)
+    ? "dark"
+    : (settings.colorScheme?.type ?? "dark");
   switch (textTheme) {
     case "standard": {
       if (isFluent) {
@@ -486,35 +523,37 @@ export function updateTextThemeAndCSS() {
       break;
     }
     case "custom": {
+      const customTextTheme = settings.customTextTheme;
+      if (!customTextTheme) break;
       root.style.setProperty(
         "--FontColorStandard",
-        db.customTextTheme.FontColorStandard,
+        customTextTheme.FontColorStandard,
       );
       root.style.setProperty(
         "--FontColorItalic",
-        db.customTextTheme.FontColorItalic,
+        customTextTheme.FontColorItalic,
       );
       root.style.setProperty(
         "--FontColorBold",
-        db.customTextTheme.FontColorBold,
+        customTextTheme.FontColorBold,
       );
       root.style.setProperty(
         "--FontColorItalicBold",
-        db.customTextTheme.FontColorItalicBold,
+        customTextTheme.FontColorItalicBold,
       );
       root.style.setProperty(
         "--FontColorQuote1",
-        db.customTextTheme.FontColorQuote1 ?? "#8BE9FD",
+        customTextTheme.FontColorQuote1 ?? "#8BE9FD",
       );
       root.style.setProperty(
         "--FontColorQuote2",
-        db.customTextTheme.FontColorQuote2 ?? "#FFB86C",
+        customTextTheme.FontColorQuote2 ?? "#FFB86C",
       );
       break;
     }
   }
 
-  switch (db.font) {
+  switch (settings.font ?? "default") {
     case "default": {
       if (isFluent) {
         root.style.setProperty(
@@ -530,11 +569,11 @@ export function updateTextThemeAndCSS() {
       break;
     }
     case "custom": {
-      root.style.setProperty("--risu-font-family", db.customFont);
+      root.style.setProperty("--risu-font-family", settings.customFont ?? "");
       break;
     }
   }
 
-  if (!get(SafeModeStore)) CustomCSSStore.set(db.customCSS ?? "");
+  if (!get(SafeModeStore)) CustomCSSStore.set(settings.customCSS ?? "");
   else CustomCSSStore.set("");
 }

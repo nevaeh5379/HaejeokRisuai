@@ -1,5 +1,5 @@
 import { filterBlockedRealmCards } from "./realmBlocking";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { getSqlStorage } from "./storage/sql/sqlStorageFactory";
 import { appVer } from "./appVersion";
 import { hubURL } from "./hub";
 import { isNodeServer, isTauri } from "./platform";
@@ -47,17 +47,14 @@ export async function getRisuHub(arg: {
     );
     if (!response.ok) return [];
     const result = await response.json();
+    const sql = await getSqlStorage();
+    const blockedRealmCreators =
+      (await sql.setting.get("blockedRealmCreators")) ?? [];
     if (Array.isArray(result)) {
-      return filterBlockedRealmCards(
-        result,
-        appSettings.blockedRealmCreators,
-      );
+      return filterBlockedRealmCards(result, blockedRealmCreators);
     }
     hubAdditionalHTML = result.additionalHTML || hubAdditionalHTML;
-    return filterBlockedRealmCards(
-      result.cards,
-      appSettings.blockedRealmCreators,
-    );
+    return filterBlockedRealmCards(result.cards, blockedRealmCreators);
   } catch {
     return [];
   }

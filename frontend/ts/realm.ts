@@ -1,4 +1,5 @@
-import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte";
+import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { exportCharacterCard } from "./character/cards/export";
 import { VirtualWriter } from "./globalApi.svelte";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
@@ -19,7 +20,36 @@ export async function shareRealmCardData(): Promise<{
   name: ArrayBuffer;
   data: ArrayBuffer;
 }> {
-  const char = (activeCharacterState.character ?? {}) as character;
+  let char = {} as character;
+  const chaId = activeSelection.chaId;
+  if (chaId) {
+    const sql = await getSqlStorage();
+    const fields = await sql.character.read(
+      chaId,
+      "type",
+      "name",
+      "image",
+      "firstMessage",
+      "desc",
+      "notes",
+      "personality",
+      "scenario",
+      "exampleMessage",
+      "creatorNotes",
+      "systemPrompt",
+      "postHistoryInstructions",
+      "alternateGreetings",
+      "tags",
+      "creator",
+      "characterVersion",
+      "globalLore",
+      "loreSettings",
+      "extentions",
+      "additionalData",
+      "ccAssets",
+    );
+    char = fields as unknown as character;
+  }
   const trimedName = char.name?.replace(/[^a-zA-Z0-9]/g, "") || "character";
   const writer = new VirtualWriter();
   const namebuf = SHARED_TEXT_ENCODER.encode(trimedName + ".png");

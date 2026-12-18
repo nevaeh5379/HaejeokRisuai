@@ -1,7 +1,7 @@
-import { getSettingsRecord } from "../sql/settingsStorage.svelte";
-import { activePersonaState } from "../sql/activePersona.svelte";
-import { moduleState } from "../sql/moduleStorage.svelte";
-import { getActivePresetRecord } from "../sql/presetStorage.svelte";
+import { getSqlStorage } from "../sql/sqlStorageFactory";
+import { loadActivePersona } from "../sql/personaActions";
+import { loadActivePreset } from "../sql/presetActions";
+import { loadModulesByIds } from "../sql/moduleActions";
 import { safeStructuredClone } from "../../polyfill";
 import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
 
@@ -10,12 +10,31 @@ import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
  * external API boundaries. For full character/chat data, use
  * `ISqlStorage.exportSnapshot()`.
  */
-export function createDatabaseSnapshot(): Database {
-  const settings = getSettingsRecord();
-  const activePersona = activePersonaState.active;
+export async function createDatabaseSnapshot(): Promise<Database> {
+  const sql = await getSqlStorage();
+  const settingKeys = await sql.setting.keys();
+  const settings =
+    settingKeys.length > 0 ? await sql.setting.getMany(settingKeys) : {};
+  const activePreset = await loadActivePreset(sql);
+  const activePersona = await loadActivePersona(sql);
+
+  const moduleCount = await sql.module.count();
+  const moduleRows =
+    moduleCount > 0
+      ? await sql.module.list({ offset: 0, limit: moduleCount })
+      : [];
+  const modules = await loadModulesByIds(
+    moduleRows.map((module) => module.id),
+    sql,
+  );
+
+  const enabledModules = Array.isArray(settings.enabledModules)
+    ? settings.enabledModules
+    : [];
+
   const target: Partial<Database> = {
     ...(settings as Partial<Database>),
-    ...(getActivePresetRecord() as Partial<Database>),
+    ...(activePreset.settings as Partial<Database>),
     ...(activePersona
       ? {
           username: activePersona.name,
@@ -38,12 +57,8 @@ export function createDatabaseSnapshot(): Database {
         ]
       : [],
     selectedPersona: activePersona?.position ?? 0,
-    modules: moduleState.list,
-    enabledModules: moduleState.enabledModules,
+    modules,
+    enabledModules,
   };
-  try {
-    return $state.snapshot(target) as Database;
-  } catch {
-    return safeStructuredClone(target) as Database;
-  }
+  return safeStructuredClone(target) as Database;
 }

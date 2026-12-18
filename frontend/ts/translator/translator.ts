@@ -1,9 +1,9 @@
-import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte";
 import { get } from "svelte/store";
 import { parseChatML } from "../parser/chatML";
-import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
+import {
+  CHARACTER_KEYS,
+  type CharacterFields,
+} from "@risuai/protocol/domain/character.ts";
 import type {
   customscript,
   groupChat,
@@ -26,8 +26,10 @@ import {
   risuChatParser,
   type simpleCharacterArgument,
 } from "../parser/parser.svelte";
-import { selectedCharID } from "../stores.svelte";
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
+import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
+import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { getModuleRegexScripts } from "../process/modules";
 import { getNodetextToSentence, sleep } from "../util";
 import { processScriptFull } from "../process/scripts";
@@ -61,24 +63,68 @@ export const LLMCacheStorage = localforage.createInstance({
 
 let waitTrans = 0;
 
-export function getCurrentTranslatorPreset(): TranslatorPreset {
-  return getCurrentTranslatorPresetFromState(appSettings);
+/**
+ * Loads the selected character's fields for translation processing.
+ * 번역 처리에 필요한 선택된 캐릭터의 필드를 로드합니다.
+ *
+ * @param chaId - Character ID to load, or `null` when none is selected. 로드할 캐릭터 ID이며 선택된 캐릭터가 없으면 `null`입니다.
+ * @returns Character fields, or `undefined` when unavailable. 캐릭터 필드이며 사용할 수 없으면 `undefined`입니다.
+ */
+async function readTranslationCharacter(
+  chaId: string | null,
+): Promise<CharacterFields | undefined> {
+  if (!chaId) return undefined;
+  const sql = await getSqlStorage();
+  const [firstKey, ...restKeys] = CHARACTER_KEYS;
+  if (!firstKey) return undefined;
+  try {
+    return await sql.character.read(chaId, firstKey, ...restKeys);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Loads the active translator preset directly from SQL-backed settings.
+ * SQL 기반 설정에서 활성 번역기 프리셋을 직접 로드합니다.
+ *
+ * @returns The current translator preset. 현재 번역기 프리셋입니다.
+ */
+export async function getCurrentTranslatorPreset(): Promise<TranslatorPreset> {
+  const sql = await getSqlStorage();
+  const state = await sql.setting.getMany([
+    "translatorPrompt",
+    "translatorMaxResponse",
+    "translatorPresets",
+    "translatorPresetId",
+  ]);
+  return getCurrentTranslatorPresetFromState(state);
 }
 
 export async function translate(text: string, reverse: boolean) {
-  const db = appSettings;
-  const modelLanguage = activePreset.aiModel.startsWith("novellist")
+  const sql = await getSqlStorage();
+  const [settings, activePreset] = await Promise.all([
+    sql.setting.getMany([
+      "translatorType",
+      "translatorInputLanguage",
+      "translator",
+    ]),
+    readActivePresetFields(["aiModel"], sql),
+  ]);
+  const translatorType = settings.translatorType ?? "google";
+  const translator = settings.translator ?? "";
+  const modelLanguage = (activePreset?.aiModel ?? "").startsWith("novellist")
     ? "ja"
     : "en";
   const sourceLanguage =
-    db.translatorType === "deepl"
+    translatorType === "deepl"
       ? "auto"
-      : db.translatorType === "google"
-        ? db.translatorInputLanguage || "auto"
+      : translatorType === "google"
+        ? settings.translatorInputLanguage || "auto"
         : modelLanguage;
-  const from = reverse ? db.translator : sourceLanguage;
-  const to = reverse ? modelLanguage : db.translator;
-  const cacheKey = JSON.stringify([db.translatorType, from, to, text]);
+  const from = reverse ? translator : sourceLanguage;
+  const to = reverse ? modelLanguage : translator;
+  const cacheKey = JSON.stringify([translatorType, from, to, text]);
   const cached = cache.get(cacheKey);
   if (cached !== undefined) {
     cacheTranslation(cacheKey, cached);
@@ -101,7 +147,8 @@ export async function runTranslator(
 
     translatorNote: exarg?.translatorNote,
   };
-  const engine = appSettings.translatorType;
+  const sql = await getSqlStorage();
+  const engine = (await sql.setting.get("translatorType")) ?? "google";
   const texts = text.split("\n");
   const chunks: [string, boolean][] = [];
 
@@ -157,8 +204,16 @@ async function translateMain(
   text: string,
   arg: { from: string; to: string; host: string; translatorNote?: string },
 ) {
-  const db = appSettings;
-  if (db.translatorType === "llm") {
+  const sql = await getSqlStorage();
+  const db = await sql.setting.getMany([
+    "translatorType",
+    "deeplOptions",
+    "noWaitForTranslate",
+    "deeplXOptions",
+    "useExperimentalGoogleTranslator",
+  ]);
+  const translatorType = db.translatorType ?? "google";
+  if (translatorType === "llm") {
     const tr = arg.to || "en";
     return translateLLM(text, {
       to: tr,
@@ -166,7 +221,8 @@ async function translateMain(
       translatorNote: arg.translatorNote,
     });
   }
-  if (db.translatorType === "deepl") {
+  if (translatorType === "deepl") {
+    const deeplOptions = db.deeplOptions ?? { key: "", freeApi: false };
     const body = {
       text: [text],
       target_lang: arg.to.toLocaleUpperCase(),
@@ -174,12 +230,12 @@ async function translateMain(
         ? {}
         : { source_lang: arg.from.toLocaleUpperCase() }),
     };
-    const url = db.deeplOptions.freeApi
+    const url = deeplOptions.freeApi
       ? "https://api-free.deepl.com/v2/translate"
       : "https://api.deepl.com/v2/translate";
     const f = await globalFetch(url, {
       headers: {
-        Authorization: "DeepL-Auth-Key " + db.deeplOptions.key,
+        Authorization: "DeepL-Auth-Key " + deeplOptions.key,
         "Content-Type": "application/json",
       },
       body: body,
@@ -189,7 +245,11 @@ async function translateMain(
 
     return f.data.translations[0].text;
   }
-  if (db.translatorType === "deeplX") {
+  if (translatorType === "deeplX") {
+    const deeplXOptions = db.deeplXOptions ?? {
+      url: "http://localhost:1188",
+      token: "",
+    };
     if (!db.noWaitForTranslate) {
       const now = Date.now();
       const scheduled = Math.max(now, waitTrans);
@@ -197,7 +257,7 @@ async function translateMain(
       if (scheduled > now) await sleep(scheduled - now);
     }
 
-    let url = db.deeplXOptions.url ?? "http://localhost:1188";
+    let url = deeplXOptions.url ?? "http://localhost:1188";
 
     if (url.endsWith("/")) url = url.slice(0, -1);
 
@@ -213,8 +273,8 @@ async function translateMain(
       source_lang: arg.from.toLocaleUpperCase(),
     };
 
-    if (db.deeplXOptions.token.trim() !== "") {
-      headers["Authorization"] = "Bearer " + db.deeplXOptions.token;
+    if (deeplXOptions.token.trim() !== "") {
+      headers["Authorization"] = "Bearer " + deeplXOptions.token;
     }
 
     //Since the DeepLX API is non-CORS restricted, we can use the plain fetch function
@@ -229,7 +289,7 @@ async function translateMain(
 
     return f.data.data;
   }
-  if (db.translatorType == "bergamot") {
+  if (translatorType == "bergamot") {
     if (!bergamotTranslate) {
       const bergamotTranslator = await import("./bergamotTranslator");
       bergamotTranslate = bergamotTranslator.bergamotTranslate;
@@ -294,12 +354,13 @@ async function jaTrans(text: string) {
   return await runTranslator(text, "en", "ja");
 }
 
-export function isExpTranslator() {
-  const db = appSettings;
+export async function isExpTranslator(): Promise<boolean> {
+  const sql = await getSqlStorage();
+  const translatorType = (await sql.setting.get("translatorType")) ?? "google";
   return (
-    db.translatorType === "llm" ||
-    db.translatorType === "deepl" ||
-    db.translatorType === "deeplX"
+    translatorType === "llm" ||
+    translatorType === "deepl" ||
+    translatorType === "deeplX"
   );
 }
 
@@ -313,10 +374,13 @@ export async function translateHTML(
 ): Promise<string> {
   if (!html) return html;
 
+  const activeChaId = activeSelection.chaId;
+  let activeCharacter: CharacterFields | undefined;
   const targetCharacter =
-    chatTarget && activeCharacterState.character?.chaId === chatTarget.characterId
-      ? activeCharacterState.character
+    chatTarget && activeChaId === chatTarget.characterId
+      ? await readTranslationCharacter(activeChaId)
       : undefined;
+  if (targetCharacter) activeCharacter = targetCharacter;
   const fallbackSimpleChar: simpleCharacterArgument = {
     type: "simple",
     customscript: [],
@@ -331,41 +395,68 @@ export async function translateHTML(
     | simpleCharacterArgument;
   if (charArg !== "") {
     if (typeof charArg === "string") {
+      if (!activeCharacter) {
+        activeCharacter = await readTranslationCharacter(activeChaId);
+      }
       alwaysExistChar =
-        targetCharacter ?? activeCharacterState.character ?? fallbackSimpleChar;
+        targetCharacter ?? activeCharacter ?? fallbackSimpleChar;
     } else alwaysExistChar = charArg;
   } else {
     alwaysExistChar = fallbackSimpleChar;
   }
 
-  const db = appSettings;
+  const sql = await getSqlStorage();
+  const translatorSettings = await sql.setting.getMany([
+    "translatorType",
+    "translator",
+    "translatorInputLanguage",
+    "playMessageOnTranslateEnd",
+    "htmlTranslation",
+    "combineTranslation",
+  ]);
+  const translatorType = translatorSettings.translatorType ?? "google";
+  const translator = translatorSettings.translator ?? "";
   const DoingChat = get(doingChat);
   if (DoingChat) {
-    if (isExpTranslator()) {
-      if (!(
-        db.translatorType === "llm" && (await getLLMCache(html)) !== null
-      )) {
+    const experimentalTranslator =
+      translatorType === "llm" ||
+      translatorType === "deepl" ||
+      translatorType === "deeplX";
+    if (experimentalTranslator) {
+      if (
+        !(
+          translatorType === "llm" &&
+          (await getLLMCache(html)) !== null
+        )
+      ) {
         return html;
       }
     }
   }
 
-  if (db.translatorType === "llm") {
-    const tr = db.translator || "en";
-    const from = db.translatorInputLanguage || "auto";
+  if (translatorType === "llm") {
+    const tr = translator || "en";
+    const from = translatorSettings.translatorInputLanguage || "auto";
     const r = await translateLLM(html, { to: tr, from: from, regenerate });
-    if (db.playMessageOnTranslateEnd) {
+    if (translatorSettings.playMessageOnTranslateEnd) {
       const audio = new Audio(sendSound);
       audio.play().catch(() => {});
     }
 
-    return applyEdittransRegex(r, charArg, alwaysExistChar, chatID, chatTarget);
+    return await applyEdittransRegex(
+      r,
+      charArg,
+      alwaysExistChar,
+      chatID,
+      chatTarget,
+    );
   }
-  if (db.translatorType == "bergamot" && db.htmlTranslation) {
-    const from = activePreset.aiModel.startsWith("novellist")
+  if (translatorType == "bergamot" && translatorSettings.htmlTranslation) {
+    const presetFields = await readActivePresetFields(["aiModel"], sql);
+    const from = (presetFields?.aiModel ?? "").startsWith("novellist")
       ? "ja"
       : "en";
-    const to = db.translator || "en";
+    const to = translator || "en";
 
     if (!bergamotTranslate) {
       const bergamotTranslator = await import("./bergamotTranslator");
@@ -373,7 +464,7 @@ export async function translateHTML(
     }
     const translateNow = bergamotTranslate;
 
-    return applyEdittransRegex(
+    return await applyEdittransRegex(
       await translateNow(html, from, to, true),
       charArg,
       alwaysExistChar,
@@ -385,7 +476,7 @@ export async function translateHTML(
   console.log(html);
 
   let promises: Promise<void>[] = [];
-  const superChunked = needSuperChunkedTranslate();
+  const superChunked = needSuperChunkedTranslate(translatorType);
   let translationChunks: { node: Node; text: string }[] = [];
   let translationChunkLength = 0;
 
@@ -503,7 +594,7 @@ export async function translateHTML(
 
       // combineTranslation feature
       if (
-        db.combineTranslation &&
+        translatorSettings.combineTranslation &&
         node.nodeName.toLowerCase() === "p" &&
         node instanceof HTMLElement
       ) {
@@ -572,7 +663,7 @@ export async function translateHTML(
   // Remove the outer <html|body|head> tags
   translatedHTML = translatedHTML.replace(/<\/?(html|body|head)[^>]*>/g, "");
 
-  translatedHTML = applyEdittransRegex(
+  translatedHTML = await applyEdittransRegex(
     translatedHTML,
     charArg,
     alwaysExistChar,
@@ -586,8 +677,8 @@ export async function translateHTML(
   return translatedHTML;
 }
 
-function needSuperChunkedTranslate() {
-  return appSettings.translatorType === "deeplX";
+function needSuperChunkedTranslate(translatorType: string) {
+  return translatorType === "deeplX";
 }
 
 //TODO arg.to 와 arg.from는 언어 이름인데 따로 타입으로 정의해야할 듯
@@ -614,18 +705,33 @@ async function translateLLM(
   });
 
   // const db = appSettings;
-  const currentChar = activeCharacterState.character;
   let translatorNote = "";
   console.log(arg.translatorNote);
   if (arg.translatorNote) translatorNote = arg.translatorNote;
-  else if (currentChar?.type === "character") {
-    translatorNote = currentChar.translatorNote ?? "";
-  } else translatorNote = "";
+  else {
+    const activeChaId = activeSelection.chaId;
+    if (activeChaId) {
+      const sql = await getSqlStorage();
+      try {
+        const currentChar = await sql.character.read(
+          activeChaId,
+          "type",
+          "translatorNote",
+        );
+        translatorNote =
+          currentChar.type === "character"
+            ? (currentChar.translatorNote ?? "")
+            : "";
+      } catch {
+        translatorNote = "";
+      }
+    } else translatorNote = "";
+  }
 
   console.log(translatorNote);
 
   let formated: OpenAIChat[] = [];
-  const preset = getCurrentTranslatorPreset();
+  const preset = await getCurrentTranslatorPreset();
   let prompt = preset.prompt || defaultTranslatorPrompt;
   const parsedPrompt = parseChatML(
     prompt
@@ -734,7 +840,7 @@ interface pEdittransScript {
   actions: string[];
 }
 
-export function applyEdittransRegex(
+export async function applyEdittransRegex(
   text: string,
   charArg: simpleCharacterArgument | string,
   alwaysExistChar:
@@ -744,25 +850,29 @@ export function applyEdittransRegex(
     | simpleCharacterArgument,
   chatID = -1,
   chatTarget?: ChatExecutionTarget,
-): string {
+): Promise<string> {
   if (charArg === "") return text;
 
-  const db = appSettings;
-  const targetCharacter =
-    chatTarget && activeCharacterState.character?.chaId === chatTarget.characterId
-      ? activeCharacterState.character
-      : undefined;
-  const targetChat =
-    chatTarget && activeCharacterState.activeChat?.id === chatTarget.chatId
-      ? activeCharacterState.activeChat
-      : undefined;
+  const activeChaId = activeSelection.chaId;
+  const activeChatId = activeSelection.chatId;
+  const sql = await getSqlStorage();
+  const [presetFields, targetCharacter, targetChat] = await Promise.all([
+    readActivePresetFields(["regex"], sql),
+    chatTarget && activeChaId === chatTarget.characterId
+      ? readTranslationCharacter(activeChaId)
+      : Promise.resolve(undefined),
+    chatTarget && activeChatId && activeChatId === chatTarget.chatId
+      ? sql.chat.read(activeChatId, "modules").catch(() => undefined)
+      : Promise.resolve(undefined),
+  ] as const);
   const moduleCharacter =
     targetCharacter ??
     (alwaysExistChar.type === "simple" ? undefined : alwaysExistChar);
   let scripts: customscript[] = [];
-  scripts = (activePreset.regex ?? [])
+  scripts = (presetFields?.regex ?? [])
     .concat(
-      getModuleRegexScripts(moduleCharacter, undefined, targetChat) ?? [],
+      (await getModuleRegexScripts(moduleCharacter, undefined, targetChat)) ??
+        [],
     )
     .concat(alwaysExistChar?.customscript ?? []);
 

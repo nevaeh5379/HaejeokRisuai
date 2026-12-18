@@ -42,8 +42,6 @@ import {
   setColdStorageItem,
   type ColdStorageBackupPayload,
 } from "../process/coldstorage.svelte";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import { flushAllPendingSqlWrites } from "../storage/sql/settingsStorage.svelte";
 import { NodeStorage } from "../storage/files/nodeStorage";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 import {
@@ -137,8 +135,21 @@ const {
   showProgressAlert(message, progress, "backup", stepState);
 });
 
-function getLocalBackupPerformance(): LocalBackupPerformanceSettings {
-  return normalizeLocalBackupPerformance(appSettings);
+/**
+ * Reads local backup performance settings directly from SQL storage.
+ * SQL 저장소에서 로컬 백업 성능 설정을 직접 읽습니다.
+ *
+ * @returns Normalized local backup performance settings. 정규화된 로컬 백업 성능 설정입니다.
+ */
+async function getLocalBackupPerformance(): Promise<LocalBackupPerformanceSettings> {
+  const sql = await getSqlStorage();
+  const settings = await sql.setting.getMany([
+    "localBackupDatabasePageRecords",
+    "localBackupFragmentRecords",
+    "localBackupWriterBufferKiB",
+    "localBackupProgressUpdateMs",
+  ]);
+  return normalizeLocalBackupPerformance(settings);
 }
 
 interface NativeBackupPlugin {
@@ -271,7 +282,7 @@ async function initializeLocalBackupWriter(
   partial = false,
   mode: LocalBackupMode = "native",
 ) {
-  const performance = getLocalBackupPerformance();
+  const performance = await getLocalBackupPerformance();
   writer.setBufferSize(performance.writerBufferKiB * 1024);
   reportLocalBackupProgress("selectingDestination", { percent: 1 });
   const backupMode = partial ? "partial" : mode;
@@ -286,7 +297,8 @@ type LocalBackupInlayAsset = LocalBackupInlayEntries[number][1];
 
 async function writeLocalBackupInlays(writer: LocalWriter): Promise<void> {
   const inlays: LocalBackupInlayEntries = await listInlayAssets();
-  const updateInterval: number = getLocalBackupPerformance().progressUpdateMs;
+  const updateInterval: number = (await getLocalBackupPerformance())
+    .progressUpdateMs;
   let lastUiUpdate: number = 0;
   await streamBackupInlays({
     entries: inlays,
@@ -344,7 +356,7 @@ async function saveNodeLocalBackupStream(mode: NodeServerBackupMode) {
     throw new Error("Node local backup requires NodeStorage");
   }
   const nodeStorage = forageStorage.realStorage;
-  const performance = getLocalBackupPerformance();
+  const performance = await getLocalBackupPerformance();
   logger.debug("node-stream.performance", {
     databasePageRecords: performance.databasePageRecords,
     fragmentRecords: performance.fragmentRecords,
@@ -497,7 +509,7 @@ async function loadFullSqlBackupSnapshot(
   }
 
   onProgress?.("Reading database snapshot");
-  const loaded = await storage.exportDatabaseSnapshot();
+  const loaded = await storage.exportSnapshot();
   if (!loaded?.database) {
     throw new Error(
       "SQL storage returned an uninitialized or empty database snapshot",
@@ -510,8 +522,6 @@ async function loadFullSqlBackupSnapshot(
 export async function createBackupDatabaseSnapshot(
   onProgress?: (msg: string) => void,
 ): Promise<Database> {
-  await flushAllPendingSqlWrites();
-
   const db = await loadFullSqlBackupSnapshot(onProgress);
 
   ensureAllDomains(db);
@@ -612,7 +622,8 @@ async function writeLocalBackupAssets(
   const missingAssets: string[] = [];
   reportLocalBackupProgress("assets");
   await sleep(0);
-  const updateInterval: number = getLocalBackupPerformance().progressUpdateMs;
+  const updateInterval: number = (await getLocalBackupPerformance())
+    .progressUpdateMs;
 
   await forageStorage.Init();
   const nodeStorage =
@@ -674,11 +685,14 @@ async function writeLocalBackupAssets(
     return { missingAssets, assetMap };
   }
 
-  if (
-    forageStorage.isAccount &&
-    appSettings.skipSavingAssetsOnWebSync
-  ) {
-    return { missingAssets, assetMap };
+  if (forageStorage.isAccount) {
+    const sql = await getSqlStorage();
+    const skipSavingAssetsOnWebSync = await sql.setting.get(
+      "skipSavingAssetsOnWebSync",
+    );
+    if (skipSavingAssetsOnWebSync) {
+      return { missingAssets, assetMap };
+    }
   }
 
   missingAssets.push(
@@ -898,7 +912,6 @@ async function saveLocalBackupWithOptions(options: LocalBackupExportOptions) {
 async function saveStreamingLocalBackupWithOptions(
   options: LocalBackupExportOptions,
 ) {
-  await flushAllPendingSqlWrites();
   const storage = await getSqlStorage();
   if (!storage.isEnabled()) {
     const initialized = await storage.init();
@@ -917,7 +930,7 @@ async function saveStreamingLocalBackupWithOptions(
 
   const inventory: StreamingBackupExportInventory =
     new StreamingBackupExportInventory(options.assetScope);
-  const performance = getLocalBackupPerformance();
+  const performance = await getLocalBackupPerformance();
   const encryptionKey: string | undefined =
     await prepareAccountBackupEncryption({
       enabled:
@@ -1017,7 +1030,6 @@ export async function SaveLocalBackup(mode: LocalBackupMode = "native") {
     await runExclusiveLocalBackupOperation("save", async () => {
       if (usesRemoteBackupApi(forageStorage.realStorage)) {
         logger.info("save.route {route}", { route: "node" });
-        await flushAllPendingSqlWrites();
         await saveNodeLocalBackupStream(mode);
         return;
       }
@@ -1061,7 +1073,6 @@ export async function SavePartialLocalBackup() {
     await runExclusiveLocalBackupOperation("partial-save", async () => {
       if (usesRemoteBackupApi(forageStorage.realStorage)) {
         logger.info("partial-save.route {route}", { route: "node" });
-        await flushAllPendingSqlWrites();
         await saveNodeLocalBackupStream("partial");
         return;
       }
@@ -1391,7 +1402,7 @@ async function restoreLocalBackupSourceUnlocked(
       reportLocalBackupRestoreProgress("database", { percent: 91 });
       storage = await getSqlStorage();
       await options.beforeDatabaseApply?.();
-      await storage.replaceDatabase(dbData, (_step, syncProgress) => {
+      await storage.replace(dbData, (_step, syncProgress) => {
         const ratio =
           syncProgress === undefined
             ? 0
@@ -1450,7 +1461,6 @@ async function runLocalBackupRestore<T>(
   operation: () => Promise<T>,
 ): Promise<T> {
   return await runExclusiveLocalBackupOperation("restore", async () => {
-    await flushAllPendingSqlWrites();
     return await operation();
   });
 }
@@ -1466,7 +1476,7 @@ async function restoreNodeLocalBackupSourceUnlocked(
   }
 
   const nodeStorage = forageStorage.realStorage;
-  const performance = getLocalBackupPerformance();
+  const performance = await getLocalBackupPerformance();
   const job = await nodeStorage.backup.createImportJob();
   let keepPolling = true;
   const progressReporter: NodeLocalBackupRestoreProgressReporter =

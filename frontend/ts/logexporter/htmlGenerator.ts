@@ -10,14 +10,14 @@ import { generateMarkdownLog, generateTextLog } from "./logGenerator";
 import { escapeHtml, htmlToText } from "./chatData.svelte";
 import { applyRulesToString, imageUrlToDataUrl } from "./messageRenderer";
 import Chats from "src/lib/ChatScreens/Chats.svelte";
-import {
-  characterListState,
-} from "src/ts/storage/sql/activeCharacter.svelte";
 import { selectedCharID } from "src/ts/stores.svelte";
 import { createSimpleCharacter } from "src/ts/character/convert";
 import { get } from "svelte/store";
 import { getUserIcon, getUserName } from "src/ts/util";
-import { findCharacterbyId } from "src/ts/character/lookup";
+import {
+  findCharacterbyId,
+  getCharacterListItemByIndex,
+} from "src/ts/character/lookup";
 import type { groupChat, Message } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 
@@ -296,28 +296,32 @@ export async function renderLogHtml(
   document.body.appendChild(container);
 
   const selId = get(selectedCharID);
-  const selItem = selId >= 0 ? characterListState.items[selId] : undefined;
-  const currentChar: character | groupChat =
-    data.character ||
-    (data.characterId ? findCharacterbyId(data.characterId) : null) ||
-    (selItem ? findCharacterbyId(selItem.chaId) : null) ||
-    ({
-      name: data.charInfo.name || "AI",
-      image: data.charInfo.avatarUrl || "",
-      chats: [{ message: [] }],
-      chatPage: 0,
-      type: "character",
-      firstMessage: "",
-      alternateGreetings: [],
-      largePortrait: false,
-    } as unknown as character);
+  const selItem =
+    selId >= 0 ? await getCharacterListItemByIndex(selId) : null;
+  let resolvedChar: character | groupChat | null = data.character ?? null;
+  if (!resolvedChar && data.characterId) {
+    resolvedChar = await findCharacterbyId(data.characterId);
+  }
+  if (!resolvedChar && selItem) {
+    resolvedChar = await findCharacterbyId(selItem.chaId);
+  }
+  const currentChar: character | groupChat = resolvedChar ?? ({
+    name: data.charInfo.name || "AI",
+    image: data.charInfo.avatarUrl || "",
+    chats: [{ message: [] }],
+    chatPage: 0,
+    type: "character",
+    firstMessage: "",
+    alternateGreetings: [],
+    largePortrait: false,
+  } as unknown as character);
 
   const chatMessages = convertLogDataToMessages(
     data,
     settings.replacementRules,
   );
-  const userIcon = getUserIcon();
-  const currentUsername = getUserName();
+  const userIcon = await getUserIcon();
+  const currentUsername = await getUserName();
   const largePortrait = (currentChar as character).largePortrait ?? false;
 
   const app = mount(Chats, {

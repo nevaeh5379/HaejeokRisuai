@@ -4,18 +4,21 @@ import { appVer } from "../appVersion";
 import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import type {
   customscript,
+  DatabaseSettings,
   groupChat,
+  Message,
   triggerscript,
 } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
-import type { SettingsState } from "../storage/sql/settingsStorage.svelte";
-import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
-
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import type { SettingsState } from "../setting/types";
 import {
-  activeCharacterState,
-  getSelectedCharacterId,
-} from "src/ts/storage/sql/activeCharacter.svelte";
+  createPresetSettings,
+  type PresetSettings,
+} from "@risuai/protocol/domain/presetSchema.ts";
+import { normalizeSettingsDefaults } from "../storage/database/databaseDefaults";
+import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+import { storageVersion } from "src/ts/storage/sql/storageEvents.svelte";
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
 import {
   aiWatermarkingLawApplies,
@@ -61,6 +64,128 @@ import cssSelectorParser from "postcss-selector-parser";
 import { getMimeType } from "../media/mimeType";
 import { shouldForceKeepMediaSrc } from "../mediaSrc";
 
+const DEFAULT_PARSER_SETTINGS: SettingsState = {
+  ...createPresetSettings(),
+  ...normalizeSettingsDefaults({}),
+  selectedPersona: 0,
+  personas: [],
+  modules: [],
+  enabledModules: [],
+  moduleFolders: [],
+  moduleSandboxGroups: [],
+  activePersonaId: "",
+} as unknown as SettingsState;
+const DEFAULT_PARSER_PRESET: PresetSettings = createPresetSettings();
+
+type ParserSettings = SettingsState | DatabaseSettings;
+type ParserModules = Awaited<ReturnType<typeof getModules>>;
+type ParserModuleLorebooks = Awaited<ReturnType<typeof getModuleLorebooks>>;
+
+let activeParserSettings: ParserSettings | undefined;
+let activeParserPreset: PresetSettings | undefined;
+let activeParserCharacter:
+  | CharacterFields
+  | character
+  | groupChat
+  | null = null;
+let activeParserMessages: Message[] | undefined;
+let activeParserUserName = "User";
+let activeParserPersonaPrompt = "";
+let activeParserModules: ParserModules = [];
+let activeParserModuleLorebooks: ParserModuleLorebooks = [];
+
+function currentParserSettings(): ParserSettings {
+  return activeParserSettings ?? DEFAULT_PARSER_SETTINGS;
+}
+
+function currentCbsSettings(): DatabaseSettings {
+  return { ...currentParserSettings(), plugins: [] };
+}
+
+async function withParserContext<T>(
+  context: {
+    userName?: string;
+    personaPrompt?: string;
+    modules?: ParserModules;
+    moduleLorebooks?: ParserModuleLorebooks;
+  },
+  fn: () => Promise<T>,
+): Promise<T> {
+  const previousUserName = activeParserUserName;
+  const previousPersonaPrompt = activeParserPersonaPrompt;
+  const previousModules = activeParserModules;
+  const previousModuleLorebooks = activeParserModuleLorebooks;
+  if (context.userName !== undefined) activeParserUserName = context.userName;
+  if (context.personaPrompt !== undefined) {
+    activeParserPersonaPrompt = context.personaPrompt;
+  }
+  if (context.modules !== undefined) activeParserModules = context.modules;
+  if (context.moduleLorebooks !== undefined) {
+    activeParserModuleLorebooks = context.moduleLorebooks;
+  }
+  try {
+    return await fn();
+  } finally {
+    activeParserUserName = previousUserName;
+    activeParserPersonaPrompt = previousPersonaPrompt;
+    activeParserModules = previousModules;
+    activeParserModuleLorebooks = previousModuleLorebooks;
+  }
+}
+
+function currentParserPreset(): PresetSettings {
+  return activeParserPreset ?? DEFAULT_PARSER_PRESET;
+}
+
+/**
+ * Runs a synchronous parser callback with an explicit settings snapshot.
+ * 명시적 설정 스냅샷으로 동기 파서 콜백을 실행합니다.
+ *
+ * @param settings - Settings snapshot to use during the callback. 콜백 동안 사용할 설정 스냅샷입니다.
+ * @param fn - Synchronous callback to run. 실행할 동기 콜백입니다.
+ * @returns Callback result. 콜백의 반환값입니다.
+ */
+function withParserSettings<T>(
+  settings: ParserSettings | undefined,
+  fn: () => T,
+): T {
+  const previous = activeParserSettings;
+  if (settings) activeParserSettings = settings;
+  try {
+    return fn();
+  } finally {
+    activeParserSettings = previous;
+  }
+}
+
+const PARSER_SETTING_KEYS = [
+  "hideAllImages",
+  "autoColorAdapt",
+  "colorAdaptEngine",
+  "customQuotes",
+  "customQuotesData",
+  "unformatQuotes",
+  "blockquoteStyling",
+  "assetWidth",
+  "legacyMediaFindings",
+  "assetMaxDifference",
+  "lowSpecMode",
+  "returnCSSError",
+  "chatParserCacheEntries",
+] as const;
+
+/**
+ * Loads parser-relevant settings directly from SQL storage with defaults.
+ * 기본값과 함께 파서 관련 설정을 SQL 저장소에서 직접 불러옵니다.
+ *
+ * @returns Complete parser settings snapshot. 완성된 파서 설정 스냅샷입니다.
+ */
+async function loadParserSettings(): Promise<SettingsState> {
+  const sql = await getSqlStorage();
+  const loaded = await sql.setting.getMany(PARSER_SETTING_KEYS);
+  return { ...DEFAULT_PARSER_SETTINGS, ...loaded };
+}
+
 const markdownItOptions = {
   html: true,
   breaks: true,
@@ -101,7 +226,7 @@ DOMPurify.addHook("uponSanitizeElement", (node, data) => {
   }
   if (data.tagName === "img") {
     // Hide external images when hideAllImages is enabled
-    if (appSettings?.hideAllImages) {
+    if (currentParserSettings().hideAllImages) {
       const src = node.getAttribute("src") || "";
       // Replace with placeholder if it's an external/loaded image
       if (
@@ -126,7 +251,8 @@ DOMPurify.addHook("uponSanitizeAttribute", (node, data) => {
   switch (data.attrName) {
     case "style": {
       // Remove background-image URLs when hideAllImages is enabled
-      if (appSettings?.hideAllImages && data.attrValue) {
+      const settings = currentParserSettings();
+      if (settings.hideAllImages && data.attrValue) {
         // Remove background-image property from inline styles
         data.attrValue = data.attrValue.replace(
           /background(-image)?:\s*url\([^)]*\);?/gi,
@@ -140,17 +266,18 @@ DOMPurify.addHook("uponSanitizeAttribute", (node, data) => {
       }
 
       // Automatically adapt inline style colors to the current theme
-      if (appSettings?.autoColorAdapt && data.attrValue) {
+      if (settings.autoColorAdapt && data.attrValue) {
         const isDark = get(ColorSchemeTypeStore) === "dark";
-        const engine = appSettings.colorAdaptEngine ?? "oklch";
+        const engine = settings.colorAdaptEngine ?? "oklch";
         data.attrValue = adaptInlineStyle(data.attrValue, !isDark, engine);
       }
       break;
     }
     case "bgcolor": {
-      if (appSettings?.autoColorAdapt && data.attrValue) {
+      const settings = currentParserSettings();
+      if (settings.autoColorAdapt && data.attrValue) {
         const isDark = get(ColorSchemeTypeStore) === "dark";
-        const engine = appSettings.colorAdaptEngine ?? "oklch";
+        const engine = settings.colorAdaptEngine ?? "oklch";
         data.attrValue = adaptSingleColor(
           data.attrValue,
           "bg",
@@ -161,9 +288,10 @@ DOMPurify.addHook("uponSanitizeAttribute", (node, data) => {
       break;
     }
     case "color": {
-      if (appSettings?.autoColorAdapt && data.attrValue) {
+      const settings = currentParserSettings();
+      if (settings.autoColorAdapt && data.attrValue) {
         const isDark = get(ColorSchemeTypeStore) === "dark";
-        const engine = appSettings.colorAdaptEngine ?? "oklch";
+        const engine = settings.colorAdaptEngine ?? "oklch";
         data.attrValue = adaptSingleColor(
           data.attrValue,
           "fg",
@@ -250,9 +378,10 @@ export function risuEscape(text: string) {
 }
 
 function renderMarkdown(md: MarkdownItInstance, data: string) {
+  const settings = currentParserSettings();
   let quotes = ["“", "”", "‘", "’"];
-  if (appSettings?.customQuotes) {
-    quotes = appSettings.customQuotesData ?? quotes;
+  if (settings.customQuotes) {
+    quotes = settings.customQuotesData ?? quotes;
   }
 
   data = data.replace(/\$\$(.*?)\$\$/gs, (match: string, content: string) => {
@@ -277,10 +406,10 @@ function renderMarkdown(md: MarkdownItInstance, data: string) {
     md.render(data.replace(/“|”/g, '"').replace(/‘|’/g, "'")),
   );
 
-  if (appSettings?.unformatQuotes) {
+  if (settings.unformatQuotes) {
     text = text.replace(/\uE9b0/gu, quotes[0]).replace(/\uE9b1/gu, quotes[1]);
     text = text.replace(/\uE9b2/gu, quotes[2]).replace(/\uE9b3/gu, quotes[3]);
-  } else if (appSettings?.blockquoteStyling) {
+  } else if (settings.blockquoteStyling) {
     text = text
       .replace(/\uE9b0(.+?)\uE9b1/gmu, (full, content) => {
         content = content
@@ -562,7 +691,7 @@ function getEmoSrc(emoArr: string[][], emoPaths: AssetPaths) {
 const fileSrcCache = new BoundedCache<string, string>({
   maxEntries: () =>
     getImageCacheLimit(
-      appSettings,
+      currentParserSettings(),
       "chatParserCacheEntries",
       isCapacitor,
     ),
@@ -612,14 +741,26 @@ export function resetAssetsCache(
 
 $effect.root(() => {
   $effect(() => {
-    const char = activeCharacterState.character;
-    if (!char) return;
+    const chaId = activeSelection.chaId;
+    void storageVersion.character;
+    if (!chaId) return;
+    void (async () => {
+      try {
+        const sql = await getSqlStorage();
+        const char = await sql.character.read(
+          chaId,
+          "additionalAssets",
+          "emotionImages",
+        );
+        const charAssets = char.additionalAssets ?? [];
+        const emoAssets = char.emotionImages ?? [];
+        const moduleAssets = await getModuleAssets();
 
-    const charAssets = char.additionalAssets ?? [];
-    const emoAssets = char.emotionImages ?? [];
-    const moduleAssets = getModuleAssets();
-
-    resetAssetsCache(charAssets, emoAssets, moduleAssets);
+        resetAssetsCache(charAssets, emoAssets, moduleAssets);
+      } catch {
+        // Ignore transient character read failures while switching selection.
+      }
+    })();
   });
 });
 
@@ -631,18 +772,19 @@ async function parseAdditionalAssets(
   char: simpleCharacterArgument | character | CharacterFields,
   mode: "normal" | "back",
   arg: { ch: number },
+  settings: SettingsState,
 ) {
   const assetWidthString =
-    (appSettings.assetWidth && appSettings.assetWidth !== -1) ||
-    appSettings.assetWidth === 0
-      ? `max-width:${appSettings.assetWidth}rem;`
+    (settings.assetWidth && settings.assetWidth !== -1) ||
+    settings.assetWidth === 0
+      ? `max-width:${settings.assetWidth}rem;`
       : "";
 
   if (char.type === "character" && (!assetsCache || !emoAssetsCache)) {
     resetAssetsCache(
       char.additionalAssets ?? [],
       char.emotionImages,
-      getModuleAssets(),
+      await getModuleAssets(),
     );
   }
 
@@ -660,7 +802,7 @@ async function parseAdditionalAssets(
 
       // Skip image-related assets when hideAllImages is enabled
       // raw and path are also included as they're used in CSS background-image
-      if (appSettings.hideAllImages && imageCBS.includes(type)) {
+      if (settings.hideAllImages && imageCBS.includes(type)) {
         return "";
       } // Hide the image asset
 
@@ -688,9 +830,16 @@ async function parseAdditionalAssets(
         assetPaths?.[name] ?? null;
 
       if (!match) {
-        if (appSettings.legacyMediaFindings) return "";
+        if (settings.legacyMediaFindings) return "";
 
-        if (assetPaths) match = getClosestMatch(char, name, assetPaths);
+        if (assetPaths) {
+          match = getClosestMatch(
+            char,
+            name,
+            assetPaths,
+            settings.assetMaxDifference,
+          );
+        }
 
         if (!match) return "";
       }
@@ -742,15 +891,16 @@ async function parseAdditionalAssets(
   );
 
   if (needsSourceAccess) {
-    const chara = activeCharacterState.character;
+    const charImage = "image" in char ? char.image : undefined;
     data = data.replace(
       /\uE9b4CHAR\uE9b4/g,
-      chara?.image ? await getFileSrcCached(chara.image) : "",
+      charImage ? await getFileSrcCached(charImage) : "",
     );
 
+    const userIcon = await getUserIcon();
     data = data.replace(
       /\uE9b4USER\uE9b4/g,
-      getUserIcon() ? await getFileSrcCached(getUserIcon()) : "",
+      userIcon ? await getFileSrcCached(userIcon) : "",
     );
   }
 
@@ -761,6 +911,7 @@ function getClosestMatch(
   char: simpleCharacterArgument | character | CharacterFields,
   name: string,
   assetPaths: AssetPaths,
+  assetMaxDifference: number,
 ) {
   if (!char.additionalAssets) return null;
 
@@ -781,7 +932,7 @@ function getClosestMatch(
     }
   }
 
-  if (closestDist > appSettings.assetMaxDifference) return null;
+  if (closestDist > assetMaxDifference) return null;
 
   assetPaths[closest] = {
     srcPaths: [targetPath],
@@ -840,7 +991,10 @@ function trimmer(str: string) {
 
 const blobUrlCache = new Map<string, string>();
 
-async function parseInlayAssets(data: string) {
+async function parseInlayAssets(
+  data: string,
+  settings: SettingsState,
+) {
   const inlayMatch = data.match(/{{(inlay|inlayed|inlayeddata)::(.+?)}}/g);
   if (inlayMatch) {
     for (const inlay of inlayMatch) {
@@ -865,7 +1019,7 @@ async function parseInlayAssets(data: string) {
         url = URL.createObjectURL(asset.data);
         trackObjectUrl(url);
         blobUrlCache.set(id, url);
-        const cacheLimit = appSettings.lowSpecMode ? 8 : 24;
+        const cacheLimit = settings.lowSpecMode ? 8 : 24;
         if (blobUrlCache.size > cacheLimit) {
           const oldest = blobUrlCache.keys().next().value!;
           const oldUrl = blobUrlCache.get(oldest);
@@ -879,7 +1033,7 @@ async function parseInlayAssets(data: string) {
       switch (asset?.type) {
         case "image":
           // Hide inlay images when hideAllImages is enabled
-          if (appSettings.hideAllImages) {
+          if (settings.hideAllImages) {
             data = data.replace(inlay, "");
             break;
           }
@@ -963,14 +1117,32 @@ export async function ParseMarkdown(
   chatTarget?: ChatExecutionTarget,
 ) {
   let firstParsed = "";
+  const settings = await loadParserSettings();
   const additionalAssetMode = mode === "back" ? "back" : "normal";
   const char =
-    typeof charArg === "string" ? findCharacterbyId(charArg) : charArg;
+    typeof charArg === "string" ? await findCharacterbyId(charArg) : charArg;
+  const moduleCharacter =
+    char && char.type !== "simple" ? char : undefined;
+  const [userName, personaPrompt, modules] = await Promise.all([
+    getUserName(chatTarget),
+    getPersonaPrompt(chatTarget),
+    getModules(moduleCharacter),
+  ]);
+  const moduleLorebooks = modules.flatMap((module) => module.lorebook ?? []);
 
+  return withParserContext(
+    { userName, personaPrompt, modules, moduleLorebooks },
+    async () => {
   if (char && char.type !== "group") {
-    data = await parseAdditionalAssets(data, char, additionalAssetMode, {
-      ch: chatID,
-    });
+    data = await parseAdditionalAssets(
+      data,
+      char,
+      additionalAssetMode,
+      {
+        ch: chatID,
+      },
+      settings,
+    );
     firstParsed = data;
   }
 
@@ -988,22 +1160,32 @@ export async function ParseMarkdown(
   }
 
   if (firstParsed !== data && char && char.type !== "group") {
-    data = await parseAdditionalAssets(data, char, additionalAssetMode, {
-      ch: chatID,
-    });
+    data = await parseAdditionalAssets(
+      data,
+      char,
+      additionalAssetMode,
+      {
+        ch: chatID,
+      },
+      settings,
+    );
   }
 
-  data = await parseInlayAssets(data ?? "");
+  data = await parseInlayAssets(data ?? "", settings);
 
   data = parseThoughtsAndTools(data);
 
   data = encodeStyle(data);
   if (mode === "normal" || mode === "notrim") {
-    data = await renderHighlightableMarkdown(data);
+    data = await withParserSettings(settings, () =>
+      renderHighlightableMarkdown(data),
+    );
 
     if (mode === "notrim") return data;
   }
-  return trimMarkdown(data);
+  return trimMarkdown(data, trimPurifyConfig, settings);
+    },
+  );
 }
 
 const trimPurifyConfig = {
@@ -1061,39 +1243,62 @@ export async function parseOnboardingHTML(
   char: character,
   chatTarget?: ChatExecutionTarget,
 ) {
-  data = await parseAdditionalAssets(data ?? "", char, "normal", { ch: -1 });
-  data = risuChatParser(data, { chara: char, chatTarget });
-  data = await parseInlayAssets(data);
-  data = encodeStyle(data);
-  return trimMarkdown(data, onboardingPurifyConfig);
+  const settings = await loadParserSettings();
+  const [userName, personaPrompt, modules] = await Promise.all([
+    getUserName(chatTarget),
+    getPersonaPrompt(chatTarget),
+    getModules(char),
+  ]);
+  const moduleLorebooks = modules.flatMap((module) => module.lorebook ?? []);
+  return withParserContext(
+    { userName, personaPrompt, modules, moduleLorebooks },
+    async () => {
+      data = await parseAdditionalAssets(
+        data ?? "",
+        char,
+        "normal",
+        { ch: -1 },
+        settings,
+      );
+      data = risuChatParser(data, { chara: char, chatTarget, db: settings });
+      data = await parseInlayAssets(data, settings);
+      data = encodeStyle(data);
+      return trimMarkdown(data, onboardingPurifyConfig, settings);
+    },
+  );
 }
 
 export function trimMarkdown(
   data: string,
   purifyConfig: typeof trimPurifyConfig = trimPurifyConfig,
+  settings?: SettingsState,
 ) {
-  if (!data.includes("<risu-style")) {
-    return DOMPurify.sanitize(data, purifyConfig);
-  }
-
-  const root = DOMPurify.sanitize(data, {
-    ...purifyConfig,
-    RETURN_DOM: true,
-  }) as HTMLElement | null;
-  if (!root) return "";
-
-  for (const el of Array.from(root.querySelectorAll("risu-style"))) {
-    const decoded = decodeStyleContent(el.textContent ?? "");
-    if (decoded.css === undefined) {
-      el.replaceWith(root.ownerDocument.createTextNode(decoded.fallback ?? ""));
-      continue;
+  return withParserSettings(settings, () => {
+    if (!data.includes("<risu-style")) {
+      return DOMPurify.sanitize(data, purifyConfig);
     }
-    const style = root.ownerDocument.createElement("style");
-    style.textContent = decoded.css.replaceAll(/<\/(?=style)/gi, "<\\/");
-    el.replaceWith(style);
-  }
 
-  return root.innerHTML;
+    const root = DOMPurify.sanitize(data, {
+      ...purifyConfig,
+      RETURN_DOM: true,
+    }) as HTMLElement | null;
+    if (!root) return "";
+
+    for (const el of Array.from(root.querySelectorAll("risu-style"))) {
+      const decoded = decodeStyleContent(el.textContent ?? "");
+      if (decoded.css === undefined) {
+        el.replaceWith(
+          root.ownerDocument.createTextNode(decoded.fallback ?? ""),
+        );
+        continue;
+      }
+      const style = root.ownerDocument.createElement("style");
+      style.textContent = decoded.css.replaceAll(/<\/(?=style)/gi, "<\\/");
+      el.replaceWith(style);
+    }
+
+    return root.innerHTML;
+  });
 }
 
 const metaCodes = [
@@ -1233,9 +1438,9 @@ function decodeStyleRule<T extends CssAtRuleAST | CssDeclarationAST>(
       }
     }
 
-    if (rule.declarations && appSettings?.autoColorAdapt) {
+    if (rule.declarations && currentParserSettings().autoColorAdapt) {
       const isDark = get(ColorSchemeTypeStore) === "dark";
-      const engine = appSettings.colorAdaptEngine ?? "oklch";
+      const engine = currentParserSettings().colorAdaptEngine ?? "oklch";
       for (let j = 0; j < rule.declarations.length; j++) {
         const decl = rule.declarations[j];
         if (decl.type === "declaration" && decl.property && decl.value) {
@@ -1290,9 +1495,9 @@ function decodeStyleContent(hexText: string): {
   try {
     let text = Buffer.from(hexText, "hex").toString("utf-8");
     text = risuChatParser(text);
-    if (appSettings?.autoColorAdapt) {
+    if (currentParserSettings().autoColorAdapt) {
       const isDark = get(ColorSchemeTypeStore) === "dark";
-      const engine = appSettings.colorAdaptEngine ?? "oklch";
+      const engine = currentParserSettings().colorAdaptEngine ?? "oklch";
       text = adaptFullCssText(text, !isDark, engine);
     }
     const ast = css.parse(text);
@@ -1311,7 +1516,7 @@ function decodeStyleContent(hexText: string): {
       }),
     };
   } catch (error) {
-    if (appSettings.returnCSSError) {
+    if (currentParserSettings().returnCSSError) {
       return { fallback: `CSS ERROR: ${error}` };
     }
 
@@ -1347,12 +1552,11 @@ function initMatcher() {
       const names = [arg.name, ...arg.alias];
       for (const name of names) matcherMap.set(name, callback);
     },
-    getSettings: () => appSettings,
-    getPresetSettings: () => activePreset,
-    getCharacters: () =>
-      activeCharacterState.character ? [activeCharacterState.character] : [],
-    getUserName: getUserName,
-    getPersonaPrompt: getPersonaPrompt,
+    getSettings: () => currentCbsSettings(),
+    getPresetSettings: () => currentParserPreset(),
+    getCharacters: () => (activeParserCharacter ? [activeParserCharacter] : []),
+    getUserName: () => activeParserUserName,
+    getPersonaPrompt: () => activeParserPersonaPrompt,
     risuChatParser: risuChatParser,
     makeArray: makeArray,
     safeStructuredClone: safeStructuredClone,
@@ -1363,10 +1567,10 @@ function initMatcher() {
     getGlobalChatVar: getGlobalChatVar,
     calcString: (str: string) => calcString(str) ?? 0,
     dateTimeFormat: dateTimeFormat,
-    getModules: getModules,
-    getModuleLorebooks: getModuleLorebooks,
+    getModules: () => activeParserModules,
+    getModuleLorebooks: () => activeParserModuleLorebooks,
     pickHashRand: pickHashRand,
-    getSelectedCharID: () => getSelectedCharacterId(),
+    getSelectedCharID: () => get(selectedCharID),
     getModelInfo: getModelInfo,
     callInternalFunction: function (args: string[]): string {
       return "";
@@ -1882,7 +2086,7 @@ export function risuChatParser(
   arg: {
     authorNoteContent?: string;
     chatID?: number;
-    db?: SettingsState;
+    db?: ParserSettings;
     chara?: string | character | groupChat | CharacterFields | null;
     rmVar?: boolean;
     var?: { [key: string]: string };
@@ -1896,28 +2100,61 @@ export function risuChatParser(
     cbsConditions?: CbsConditions;
     chatTarget?: ChatExecutionTarget;
     triggerId?: string;
+    presetSettings?: PresetSettings;
+    messages?: Message[];
+    userName?: string;
+    personaPrompt?: string;
+    modules?: ParserModules;
+    moduleLorebooks?: ParserModuleLorebooks;
   } = {},
 ): string {
-  const chatID = arg.chatID ?? -1;
-  const db = arg.db ?? appSettings;
-  const aChara = arg.chara;
-  let chara: CharacterFields | character | string | null = null;
-
-  if (aChara) {
-    if (typeof aChara !== "string" && aChara.type === "group") {
-      if (activeCharacterState.messages.length > 0) {
-        const gc = findCharacterbyId(
-          activeCharacterState.messages.at(-1)?.saying ?? "",
-        );
-        if (gc.name !== "Unknown Character") chara = gc;
-      } else chara = "bot";
-    } else chara = aChara;
+  const previousSettings = activeParserSettings;
+  const previousPreset = activeParserPreset;
+  const previousCharacter = activeParserCharacter;
+  const previousMessages = activeParserMessages;
+  const previousUserName = activeParserUserName;
+  const previousPersonaPrompt = activeParserPersonaPrompt;
+  const previousModules = activeParserModules;
+  const previousModuleLorebooks = activeParserModuleLorebooks;
+  if (arg.db) activeParserSettings = arg.db;
+  if (arg.presetSettings) activeParserPreset = arg.presetSettings;
+  if (arg.chara && typeof arg.chara !== "string") {
+    activeParserCharacter = arg.chara;
   }
-
-  if (arg.tokenizeAccurate) {
-    const selchar = chara ?? activeCharacterState.character;
-    if (!selchar) chara = "bot";
+  if (arg.messages) activeParserMessages = arg.messages;
+  if (arg.userName !== undefined) activeParserUserName = arg.userName;
+  if (arg.personaPrompt !== undefined) {
+    activeParserPersonaPrompt = arg.personaPrompt;
   }
+  if (arg.modules !== undefined) activeParserModules = arg.modules;
+  if (arg.moduleLorebooks !== undefined) {
+    activeParserModuleLorebooks = arg.moduleLorebooks;
+  }
+  try {
+    const chatID = arg.chatID ?? -1;
+    const db = currentCbsSettings();
+    const aChara = arg.chara;
+    let chara: CharacterFields | character | string | null = null;
+
+    if (aChara) {
+      if (typeof aChara !== "string" && aChara.type === "group") {
+        const lastSaying = activeParserMessages?.at(-1)?.saying;
+        const speaker =
+          lastSaying &&
+          activeParserCharacter &&
+          typeof activeParserCharacter !== "string" &&
+          activeParserCharacter.type !== "group" &&
+          activeParserCharacter.chaId === lastSaying
+            ? activeParserCharacter
+            : null;
+        chara = speaker ?? "bot";
+      } else chara = aChara;
+    }
+
+    if (arg.tokenizeAccurate) {
+      const selchar = chara ?? activeParserCharacter;
+      if (!selchar) chara = "bot";
+    }
 
   let pointer = 0;
   let nested: string[] = [""];
@@ -2177,6 +2414,16 @@ export function risuChatParser(
     result = dat + result;
   }
   return nested[0] + result;
+  } finally {
+    activeParserSettings = previousSettings;
+    activeParserPreset = previousPreset;
+    activeParserCharacter = previousCharacter;
+    activeParserMessages = previousMessages;
+    activeParserUserName = previousUserName;
+    activeParserPersonaPrompt = previousPersonaPrompt;
+    activeParserModules = previousModules;
+    activeParserModuleLorebooks = previousModuleLorebooks;
+  }
 }
 
 export function applyMarkdownToNode(node: Node) {

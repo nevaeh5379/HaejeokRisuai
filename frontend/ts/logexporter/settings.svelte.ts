@@ -1,5 +1,5 @@
 import { DEFAULT_SETTINGS, type LogExporterSettings } from "./types";
-import { loadPluginCustomStorageKey, setPluginCustomStorageKey } from "src/ts/storage/sql/settingsStorage.svelte";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 
 /**
  * Settings persistence for the Log Exporter.
@@ -34,8 +34,9 @@ function parseRecord(raw: unknown): Record<string, unknown> {
 
 export async function loadAllCharSettings(): Promise<CharacterSettingsMap> {
   try {
+    const sql = await getSqlStorage();
     return parseRecord(
-      await loadPluginCustomStorageKey(CHAR_SETTINGS_KEY),
+      await sql.pluginCustomStorage.get(CHAR_SETTINGS_KEY),
     ) as CharacterSettingsMap;
   } catch (e) {
     console.error("[logexporter] Failed to load character settings:", e);
@@ -57,7 +58,8 @@ export async function saveCharSettings(
   try {
     const all = await loadAllCharSettings();
     all[charId] = { ...(all[charId] || {}), ...settings };
-    setPluginCustomStorageKey(CHAR_SETTINGS_KEY, all);
+    const sql = await getSqlStorage();
+    await sql.pluginCustomStorage.set(CHAR_SETTINGS_KEY, all);
   } catch (e) {
     console.error("[logexporter] Failed to save character settings:", e);
   }
@@ -70,8 +72,9 @@ export interface GlobalExporterSettings {
 
 export async function loadGlobalExporterSettings(): Promise<GlobalExporterSettings> {
   try {
+    const sql = await getSqlStorage();
     return parseRecord(
-      await loadPluginCustomStorageKey(GLOBAL_SETTINGS_KEY),
+      await sql.pluginCustomStorage.get(GLOBAL_SETTINGS_KEY),
     ) as GlobalExporterSettings;
   } catch (e) {
     console.error("[logexporter] Failed to load global settings:", e);
@@ -84,7 +87,8 @@ export async function saveGlobalExporterSettings(
 ): Promise<void> {
   try {
     const merged = { ...(await loadGlobalExporterSettings()), ...patch };
-    setPluginCustomStorageKey(GLOBAL_SETTINGS_KEY, merged);
+    const sql = await getSqlStorage();
+    await sql.pluginCustomStorage.set(GLOBAL_SETTINGS_KEY, merged);
   } catch (e) {
     console.error("[logexporter] Failed to save global settings:", e);
   }

@@ -11,11 +11,7 @@ import {
   findChatTarget,
   openChatTargetInTab,
 } from "./chatTabs.svelte";
-import {
-  activeCharacterState,
-} from "src/ts/storage/sql/activeCharacter.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { refreshAndroidNativeSurfaces } from "./android/androidNativeSurfaces";
 
 export interface ChatResponseNotificationOptions {
@@ -62,9 +58,6 @@ function latestResponseFromMessages(
 
 async function findLatestResponse(chatId?: string): Promise<string> {
   if (!chatId) return "";
-  if (chatId === activeCharacterState.activeChatId) {
-    return latestResponseFromMessages(activeCharacterState.messages);
-  }
   try {
     const sql = await getSqlStorage();
     const messages = await sql.message.list(chatId);
@@ -88,7 +81,9 @@ export function resetChatNotificationPermissionForTests(): void {
  * when the user is still interacting with the app.
  */
 export async function ensureChatNotificationPermission(): Promise<void> {
-  if (!appSettings.notification || permissionRequestedThisSession) {
+  if (permissionRequestedThisSession) return;
+  const sql = await getSqlStorage();
+  if (!(await sql.setting.get("notification"))) {
     return;
   }
   permissionRequestedThisSession = true;
@@ -118,8 +113,13 @@ export async function notifyChatResponse(
   const chatId = options.chatId || target?.chatId;
 
   if (chatId) chatTabsStore.markUnread(chatId);
+  const sql = await getSqlStorage();
+  const { notification, playMessage } = await sql.setting.getMany([
+    "notification",
+    "playMessage",
+  ]);
   if (
-    (!appSettings.notification && !appSettings.playMessage) ||
+    (!notification && !playMessage) ||
     !rememberNotification(options.dedupeKey)
   ) {
     return;
@@ -136,14 +136,14 @@ export async function notifyChatResponse(
   // a duplicate alarm when the user returns to the tab.
   if (await swAlreadyNotifiedChatResponse(generationId)) return;
 
-  if (appSettings.playMessage && typeof Audio !== "undefined") {
+  if (playMessage && typeof Audio !== "undefined") {
     try {
       const audio = new Audio(sendSound);
       audio.play().catch(() => {});
     } catch {}
   }
 
-  if (!appSettings.notification) return;
+  if (!notification) return;
 
   const characterName =
     options.characterName || target?.characterName || "RisuAI";

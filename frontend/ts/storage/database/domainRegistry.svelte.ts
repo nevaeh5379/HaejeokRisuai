@@ -7,13 +7,6 @@ import type { RisuModule } from "@risuai/protocol/domain/legacy/module.ts";
 import type { RisuPersona } from "@risuai/protocol/domain/legacy/persona.ts";
 import type { botPreset } from "@risuai/protocol/domain/legacy/preset.ts";
 
-import { activePersonaState } from "../sql/activePersona.svelte";
-import { moduleState } from "../sql/moduleStorage.svelte";
-import {
-  getActivePresetIndex,
-  getActivePresetSummaryRecord,
-  presetMeta,
-} from "../sql/presetStorage.svelte";
 import type { BackupAssetScope } from "@risuai/backup-core/assetScope";
 
 export type { BackupAssetScope };
@@ -86,22 +79,16 @@ export const PersonaDomainHandler: DomainHandler<RisuPersona[]> = {
   },
   ensureDomain(db) {
     if (!Array.isArray(db.personas) || db.personas.length === 0) {
-      const active = activePersonaState.active;
-      if (active) {
-        db.personas = [$state.snapshot(active)];
-        db.selectedPersona = 0;
-      } else {
-        db.personas = [
-          {
-            name: db.username || "User",
-            icon: db.userIcon || "",
-            personaPrompt: db.personaPrompt || "",
-            note: db.userNote || "",
-            largePortrait: false,
-          },
-        ];
-        db.selectedPersona = 0;
-      }
+      db.personas = [
+        {
+          name: db.username || "User",
+          icon: db.userIcon || "",
+          personaPrompt: db.personaPrompt || "",
+          note: db.userNote || "",
+          largePortrait: false,
+        },
+      ];
+      db.selectedPersona = 0;
     }
   },
 };
@@ -124,9 +111,7 @@ export const ModuleDomainHandler: DomainHandler<RisuModule[]> = {
   },
   ensureDomain(db) {
     if (!Array.isArray(db.modules) || db.modules.length === 0) {
-      if (moduleState.list.length > 0) {
-        db.modules = $state.snapshot(moduleState.list);
-      } else db.modules ??= [];
+      db.modules ??= [];
     }
   },
 };
@@ -144,14 +129,8 @@ export const PresetDomainHandler: DomainHandler<botPreset[]> = {
   },
   ensureDomain(db) {
     if (!Array.isArray(db.botPresets) || db.botPresets.length === 0) {
-      if (presetMeta.summaries.length > 0) {
-        const active = getActivePresetSummaryRecord();
-        db.botPresets = active ? [active as unknown as botPreset] : [];
-        db.botPresetsId = getActivePresetIndex();
-      } else {
-        db.botPresets ??= [];
-        db.botPresetsId ??= 0;
-      }
+      db.botPresets ??= [];
+      db.botPresetsId ??= 0;
     }
   },
 };

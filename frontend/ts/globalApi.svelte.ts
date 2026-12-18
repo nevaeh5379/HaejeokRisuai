@@ -29,9 +29,11 @@ import {
   saving,
 } from "./stores.svelte";
 import { displayController } from "./chatRender";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import { moduleState } from "./storage/sql/moduleStorage.svelte";
-import { activeCharacterState, selectChatByIndex } from "src/ts/storage/sql/activeCharacter.svelte";
+import {
+  activeSelection,
+  selectChat,
+} from "./storage/sql/activeSelection.svelte";
+import { getSqlStorage } from "./storage/sql/sqlStorageFactory";
 import {
   alertConfirm,
   alertError,
@@ -139,7 +141,7 @@ const fetchLog: fetchLog[] = [];
 export { downloadFile } from "./files/downloadFile";
 
 const pathCache = new BoundedCache<string, string>({
-  maxEntries: () => (appSettings.lowSpecMode ? 256 : 1024),
+  maxEntries: 1024,
 });
 
 /**
@@ -186,11 +188,7 @@ const revokeObjectUrl = (url: string) => {
 };
 const tauriThumbnailUrls = new BoundedCache<string, string>({
   maxEntries: () =>
-    getImageCacheLimit(
-      appSettings,
-      "thumbnailCacheEntries",
-      isCapacitor,
-    ),
+    getImageCacheLimit({}, "thumbnailCacheEntries", isCapacitor),
   onEvict: revokeObjectUrl,
 });
 
@@ -204,17 +202,9 @@ class ThumbnailBatchLoader {
   private cacheWeights = new Map<string, number>();
   private cache = new BoundedCache<string, string>({
     maxEntries: () =>
-      getImageCacheLimit(
-        appSettings,
-        "thumbnailCacheEntries",
-        isCapacitor,
-      ),
+      getImageCacheLimit({}, "thumbnailCacheEntries", isCapacitor),
     maxWeight: () =>
-      getImageCacheLimit(
-        appSettings,
-        "thumbnailCacheSizeMB",
-        isCapacitor,
-      ) *
+      getImageCacheLimit({}, "thumbnailCacheSizeMB", isCapacitor) *
       1024 *
       1024,
     weigh: (_url, loc) => this.cacheWeights.get(loc) ?? 1,
@@ -415,7 +405,7 @@ export async function preloadThumbnailsDecoded(keys: string[]) {
 }
 
 const preparedNativeThumbnailKeys = new BoundedCache<string, true>({
-  maxEntries: () => (appSettings.lowSpecMode ? 4096 : 32768),
+  maxEntries: 32768,
 });
 
 function nativeThumbnailCacheKey(loc: string, width: number, height: number) {
@@ -483,15 +473,15 @@ export function invalidateThumbnailCache(loc?: string) {
 }
 
 const registeredSwCaches = new BoundedCache<string, true>({
-  maxEntries: () => (appSettings.lowSpecMode ? 512 : 4096),
+  maxEntries: 4096,
 });
 const swRegistrationPromises = new Map<string, Promise<void>>();
 const browserAssetWeights = new Map<string, number>();
 const browserAssetUrls = new BoundedCache<string, string>({
   maxEntries: () =>
-    getImageCacheLimit(appSettings, "assetCacheEntries", isCapacitor),
+    getImageCacheLimit({}, "assetCacheEntries", isCapacitor),
   maxWeight: () =>
-    getImageCacheLimit(appSettings, "assetCacheSizeMB", isCapacitor) *
+    getImageCacheLimit({}, "assetCacheSizeMB", isCapacitor) *
     1024 *
     1024,
   weigh: (_url, key) => browserAssetWeights.get(key) ?? 1,
@@ -995,10 +985,11 @@ export async function globalFetch(
   arg: GlobalFetchArgs = {},
 ): Promise<GlobalFetchResult> {
   try {
-    const db = appSettings;
     if (arg.abortSignal?.aborted) {
       return { ok: false, data: "aborted", headers: {}, status: 400 };
     }
+    const sql = await getSqlStorage();
+    const usePlainFetch = (await sql.setting.get("usePlainFetch")) ?? false;
 
     const urlHost = new URL(url).hostname;
     const useLocalNetworkRoute =
@@ -1010,7 +1001,7 @@ export async function globalFetch(
       canUseBrowserLocalNetwork(url, window.location.href);
     const forcePlainFetch =
       ((knownHostes.includes(urlHost) && !isTauri) ||
-        db.usePlainFetch ||
+        usePlainFetch ||
         arg.plainFetchForce) &&
       !arg.plainFetchDeforce &&
       !useLocalNetworkRoute;
@@ -1338,6 +1329,8 @@ async function fetchWithProxy(
 ): Promise<GlobalFetchResult> {
   try {
     const furl = nodeProxy2Url;
+    const sql = await getSqlStorage();
+    const requestLocation = await sql.setting.get("requestLocation");
     arg.headers ??= {};
     arg.headers["Content-Type"] ??=
       arg.body instanceof URLSearchParams
@@ -1359,8 +1352,8 @@ async function fetchWithProxy(
         ).toString(),
       }),
       ...(nodeProxyAuth && { "risu-auth": nodeProxyAuth }),
-      ...(appSettings.requestLocation && {
-        "risu-location": appSettings.requestLocation,
+      ...(requestLocation && {
+        "risu-location": requestLocation,
       }),
     };
 
@@ -1559,7 +1552,7 @@ export function getUncleanablesSync(
     }
   }
 
-  for (const module of options?.modules ?? db.modules ?? moduleState.list) {
+  for (const module of options?.modules ?? db.modules ?? []) {
     const assets = module.assets;
     if (assets) for (const asset of assets) addUncleanable(asset[1]);
 
@@ -2416,6 +2409,18 @@ export async function fetchNative(
 
   arg.method = arg.method ?? "POST";
 
+  const sql = await getSqlStorage();
+  let usePlainFetch = false;
+  let requestLocation: string | undefined;
+  if (isNodeServer) {
+    const nodeSettings = await sql.setting.getMany([
+      "usePlainFetch",
+      "requestLocation",
+    ]);
+    usePlainFetch = nodeSettings.usePlainFetch ?? false;
+    requestLocation = nodeSettings.requestLocation;
+  }
+
   const headers = arg.headers ?? {};
   let realBody: Uint8Array | undefined;
 
@@ -2453,7 +2458,7 @@ export async function fetchNative(
   const throughProxy =
     isNodeServer &&
     (useLocalNetworkRoute ||
-      (!appSettings.usePlainFetch && !window.userScriptFetch));
+      (!usePlainFetch && !window.userScriptFetch));
   const shouldLogFetch = arg.logFetch ?? true;
   let fetchLogIndex: number | null = null;
   if (shouldLogFetch) {
@@ -2780,7 +2785,7 @@ export async function fetchNative(
         ? await getNodeServerProxyAuth()
         : null;
 
-      if (useProxyJobWs) {
+      if (useProxyJobWs && realBody) {
         try {
           return await fetchViaProxyJobWs(url, {
             body: realBody,
@@ -2811,8 +2816,8 @@ export async function fetchNative(
                 ).toString(),
               }),
               ...(nodeProxyAuth ? { "risu-auth": nodeProxyAuth } : {}),
-              ...(appSettings.requestLocation && {
-                "risu-location": appSettings.requestLocation,
+              ...(requestLocation && {
+                "risu-location": requestLocation,
               }),
             }
           : {
@@ -2826,8 +2831,8 @@ export async function fetchNative(
                 ).toString(),
               }),
               ...(nodeProxyAuth ? { "risu-auth": nodeProxyAuth } : {}),
-              ...(appSettings.requestLocation && {
-                "risu-location": appSettings.requestLocation,
+              ...(requestLocation && {
+                "risu-location": requestLocation,
               }),
             },
         method: arg.method,
@@ -3045,7 +3050,7 @@ export class PerformanceDebugger {
   }
 }
 
-export function getLanguageCodes() {
+export function getLanguageCodes(languageCode: string = "en") {
   let languageCodes: {
     code: string;
     name: string;
@@ -3066,9 +3071,9 @@ export function getLanguageCodes() {
         code: v.code.toLocaleLowerCase(),
         name: new Intl.DisplayNames(
           [
-            appSettings.language === "cn"
+            languageCode === "cn"
               ? "zh"
-              : appSettings.language,
+              : languageCode,
           ],
           {
             type: "language",
@@ -3264,83 +3269,112 @@ $effect.root(() => {
     const folded = chatFoldedState.data;
     if (!folded) return;
 
-    const char = activeCharacterState.character;
-    const chat = activeCharacterState.activeChat;
-    if (!char || !chat) return;
-    if (folded.targetCharacterId !== char.chaId || folded.targetChatId !== chat.id) {
+    const chaId = activeSelection.chaId;
+    const chatId = activeSelection.chatId;
+    if (!chaId || !chatId) return;
+    if (
+      folded.targetCharacterId !== chaId ||
+      folded.targetChatId !== chatId
+    ) {
       chatFoldedState.data = null;
     }
   });
 
   $effect(() => {
-    if (chatFoldedState.data === null) {
+    const folded = chatFoldedState.data;
+    if (folded === null) {
       chatFoldedStateMessageIndex.index = -1;
       return;
     }
-    const char = activeCharacterState.character;
-    const chat = activeCharacterState.activeChat;
-    if (!char || !chat) return;
-    const messageIndex = activeCharacterState.messages.findIndex((v) => {
-      return chatFoldedState.data?.targetMessageId === v.chatId;
-    });
-    if (messageIndex === -1) {
-      console.warn(
-        "Target message for folding id" +
-          chatFoldedState.data?.targetMessageId +
-          " not found",
-      );
-      chatFoldedStateMessageIndex.index = -1;
-      return;
-    }
-    chatFoldedStateMessageIndex.index = messageIndex;
+    const chatId = activeSelection.chatId;
+    if (!chatId) return;
+
+    let cancelled = false;
+    void (async () => {
+      try {
+        const sql = await getSqlStorage();
+        const messages = await sql.message.list(chatId);
+        if (cancelled) return;
+        const messageIndex = messages.findIndex((v) => {
+          return folded.targetMessageId === v.chatId;
+        });
+        if (messageIndex === -1) {
+          console.warn(
+            "Target message for folding id" +
+              folded.targetMessageId +
+              " not found",
+          );
+          chatFoldedStateMessageIndex.index = -1;
+          return;
+        }
+        chatFoldedStateMessageIndex.index = messageIndex;
+      } catch {
+        if (!cancelled) chatFoldedStateMessageIndex.index = -1;
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
   });
 });
 
-export function foldChatToMessage(targetMessageIdOrIndex: string | number) {
-  const char = activeCharacterState.character;
-  const chat = activeCharacterState.activeChat;
-  if (!char || !chat) return;
+export async function foldChatToMessage(targetMessageIdOrIndex: string | number) {
+  const chaId = activeSelection.chaId;
+  const chatId = activeSelection.chatId;
+  if (!chaId || !chatId) return;
   let targetMessageId = "";
   if (typeof targetMessageIdOrIndex === "number") {
-    const message = activeCharacterState.messages[targetMessageIdOrIndex];
+    const sql = await getSqlStorage();
+    const messages = await sql.message.list(chatId);
+    const message = messages[targetMessageIdOrIndex];
     targetMessageId = message?.chatId ?? "";
   } else targetMessageId = targetMessageIdOrIndex;
 
   chatFoldedState.data = {
-    targetCharacterId: char.chaId,
-    targetChatId: chat.id,
+    targetCharacterId: chaId,
+    targetChatId: chatId,
     targetMessageId: targetMessageId,
   };
 }
 
-export function changeChatTo(IdOrIndex: string | number) {
+export async function changeChatTo(IdOrIndex: string | number) {
+  const chaId = activeSelection.chaId;
+  if (!chaId) return;
+  const sql = await getSqlStorage();
+  const chats = await sql.chat.list(chaId);
   let index = -1;
   if (typeof IdOrIndex === "number") index = IdOrIndex;
 
   if (typeof IdOrIndex === "string") {
-    index = activeCharacterState.chats.findIndex((v) => v.id === IdOrIndex);
+    index = chats.findIndex((v) => v.id === IdOrIndex);
   }
 
-  if (index === -1) return;
+  if (index === -1 || !chats[index]) return;
 
-  const nextChat = activeCharacterState.chats[index];
-  void selectChatByIndex(index);
+  const nextChat = chats[index];
+  selectChat(nextChat.id);
   displayController.reload();
   releaseInactiveChatMessages(() => getProtectedChatIds([nextChat?.id]));
 }
 
-export function createChatCopyName(
+export async function createChatCopyName(
   originalName: string,
   type: "Copy" | "Branch" = "Copy",
   existingChats?: Array<{ name?: string }>,
-): string {
+): Promise<string> {
   let name = (originalName || "Chat")
     .replaceAll(/\(((Copy|Branch)( \d+)?)\)$/g, "")
     .trim();
   if (!name) name = "Chat";
   let copyIndex = 1;
   let newName = `${name} (${type})`;
-  const chats = existingChats ?? activeCharacterState.chats;
+  let chats = existingChats;
+  if (!chats) {
+    const chaId = activeSelection.chaId;
+    const sql = await getSqlStorage();
+    chats = chaId ? await sql.chat.list(chaId) : [];
+  }
   while (chats.some((v) => v?.name === newName)) {
     copyIndex++;
     newName = `${name} (${type} ${copyIndex})`;

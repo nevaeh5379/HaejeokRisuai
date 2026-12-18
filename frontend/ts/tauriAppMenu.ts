@@ -17,10 +17,7 @@ import {
   getCurrentChatWorkspaceWindowId,
   getTauriChatWindowManager,
 } from "./tauriChatWindows";
-import {
-  activeCharacterState,
-  characterListState,
-} from "src/ts/storage/sql/activeCharacter.svelte";
+import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { getSqlRuntime } from "./storage/sql/sqlRuntime";
 
@@ -265,17 +262,18 @@ async function openRecentChat(
 }
 
 async function openRecentBot(characterId: string): Promise<boolean> {
-  const item = characterListState.items.find(
-    (candidate) => candidate.chaId === characterId,
-  );
-  if (!item) return false;
+  const sql = await getSqlStorage();
+  try {
+    await sql.character.read(characterId, "name");
+  } catch {
+    return false;
+  }
   let chatId: string | null = null;
-  if (characterId === activeCharacterState.id) {
-    chatId = activeCharacterState.activeChatId;
+  if (characterId === activeSelection.chaId) {
+    chatId = activeSelection.chatId;
   }
   if (!chatId) {
     try {
-      const sql = await getSqlStorage();
       const chats = await sql.chat.list(characterId, { offset: 0, limit: 1 });
       chatId = chats[0]?.id ?? null;
     } catch {
@@ -308,7 +306,7 @@ async function localRecentChats(
     if (!sql.chat.listRecent) return [];
     const rows = await sql.chat.listRecent(
       limit,
-      activeCharacterState.activeChatId ?? undefined,
+      activeSelection.chatId ?? undefined,
     );
     return rows.map((row) => ({
       characterId: row.characterId,
@@ -328,7 +326,7 @@ async function loadRecentChats(
 ): Promise<TauriRecentChatMenuSource[]> {
   const storage = getSqlRuntime().storage;
   if (!storage?.chat.listRecent) return localRecentChats(limit);
-  const activeChatId = activeCharacterState.activeChatId ?? undefined;
+  const activeChatId = activeSelection.chatId ?? undefined;
   try {
     const rows = await storage.chat.listRecent(limit, activeChatId);
     return rows.map((row) => ({
@@ -348,15 +346,24 @@ async function loadRecentChats(
  * Builds lightweight character menu sources from the resident list, enriched
  * with the active character's chat summaries for recency and tab labels.
  */
-function menuCharacterSources(): TauriMenuCharacterSource[] {
-  return characterListState.items.map((item) => {
+async function menuCharacterSources(): Promise<TauriMenuCharacterSource[]> {
+  const sql = await getSqlStorage();
+  const count = await sql.character.count();
+  if (count === 0) return [];
+  const items = await sql.character.list({ offset: 0, limit: count });
+  const activeChaId = activeSelection.chaId;
+  const activeChats =
+    activeChaId && items.some((item) => item.chaId === activeChaId)
+      ? await sql.chat.list(activeChaId)
+      : [];
+  return items.map((item) => {
     const source: TauriMenuCharacterSource = {
       chaId: item.chaId,
       name: item.name,
+      lastInteraction: item.lastInteraction ?? undefined,
     };
-    if (activeCharacterState.character?.chaId === item.chaId) {
-      source.lastInteraction = activeCharacterState.character.lastInteraction;
-      source.chats = activeCharacterState.chats.map((chat) => ({
+    if (activeChaId === item.chaId) {
+      source.chats = activeChats.map((chat) => ({
         id: chat.id,
         name: chat.name,
         lastDate: chat.lastDate,
@@ -382,7 +389,7 @@ export async function refreshTauriNavigationMenu(): Promise<void> {
   if (sequence !== navigationRefreshSequence) return;
   const model = buildTauriNavigationMenuModel(
     getTauriChatWindowManager().snapshot(),
-    menuCharacterSources(),
+    await menuCharacterSources(),
     recentChats,
   );
   const signature = JSON.stringify(model);

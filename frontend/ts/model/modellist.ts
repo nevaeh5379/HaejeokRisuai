@@ -1,4 +1,7 @@
-import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
+import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
+import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
 
 import {
   LLMFlags,
@@ -16,7 +19,6 @@ import { OpenAIModels } from "./providers/openai";
 import { AnthropicModels } from "./providers/anthropic";
 import { GoogleModels } from "./providers/google";
 import { fetchNative } from "../globalApi.svelte";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { customV3ProviderMetaStore } from "../plugins/apiV3/providerStore";
 
 // Re-export types for backwards compatibility
@@ -853,13 +855,20 @@ function indexLLMModels() {
 indexLLMModels();
 
 export async function registerModelDynamic() {
-  if (!appSettings.dynamicModelRegistry) return;
+  const sql = await getSqlStorage();
+  const settings = await sql.setting.getMany([
+    "dynamicModelRegistry",
+    "google",
+    "claudeAPIKey",
+    "openAIKey",
+  ]);
+  if (!settings.dynamicModelRegistry) return;
 
   //google
   try {
-    if (appSettings.google?.accessToken) {
+    if (settings.google?.accessToken) {
       const res = await fetchNative(
-        `https://generativelanguage.googleapis.com/v1beta/models?key=${appSettings.google.accessToken}`,
+        `https://generativelanguage.googleapis.com/v1beta/models?key=${settings.google.accessToken}`,
         {
           method: "GET",
         },
@@ -917,12 +926,12 @@ export async function registerModelDynamic() {
 
   //Anthropic
   try {
-    if (appSettings.claudeAPIKey) {
+    if (settings.claudeAPIKey) {
       const res = await fetchNative("https://api.anthropic.com/v1/models", {
         method: "GET",
         headers: {
           "anthropic-version": "2023-06-01",
-          "x-api-key": appSettings.claudeAPIKey,
+          "x-api-key": settings.claudeAPIKey,
         },
       });
 
@@ -967,11 +976,11 @@ export async function registerModelDynamic() {
   }
 
   try {
-    if (appSettings.openAIKey) {
+    if (settings.openAIKey) {
       const res = await fetchNative(`https://api.openai.com/v1/models`, {
         method: "GET",
         headers: {
-          Authorization: "Bearer " + appSettings.openAIKey,
+          Authorization: "Bearer " + settings.openAIKey,
         },
       });
       const json = await res.json();
@@ -1027,15 +1036,57 @@ export async function registerModelDynamic() {
   } catch (error) {}
 }
 
+declare global {
+  var registerModelDynamic: () => Promise<void>;
+}
+
 //testing purpose only, not used in production
 globalThis.registerModelDynamic = registerModelDynamic;
 
-export function getModelInfo(id?: string | null): LLMModel {
-  return applyGeminiThinkingLevel(resolveModelInfo(id));
+export interface ModelInfoContext {
+  customModels?: SettingFields["customModels"];
+  preset?: Pick<PresetFields, "enableCustomFlags" | "customFlags"> | null;
 }
 
-function resolveModelInfo(id?: string | null): LLMModel {
-  const db = appSettings;
+/**
+ * Resolves model metadata synchronously from the static catalog and optional
+ * caller-supplied custom model/preset context.
+ * 정적 카탈로그와 호출자가 전달한 사용자 정의 모델/프리셋 컨텍스트로 모델 메타데이터를 동기 조회합니다.
+ *
+ * @param id - Model identifier to resolve. 조회할 모델 식별자입니다.
+ * @param context - Optional custom models and active preset flags. 선택적 사용자 정의 모델 및 활성 프리셋 플래그입니다.
+ * @returns Resolved model metadata. 조회된 모델 메타데이터입니다.
+ */
+export function getModelInfo(
+  id?: string | null,
+  context?: ModelInfoContext,
+): LLMModel {
+  return applyGeminiThinkingLevel(resolveModelInfo(id, context));
+}
+
+/**
+ * Resolves model metadata while reading custom models and active preset flags
+ * directly from SQL storage.
+ * SQL 저장소에서 사용자 정의 모델과 활성 프리셋 플래그를 직접 읽어 모델 메타데이터를 조회합니다.
+ *
+ * @param id - Model identifier to resolve. 조회할 모델 식별자입니다.
+ * @returns Resolved model metadata. 조회된 모델 메타데이터입니다.
+ */
+export async function getModelInfoAsync(
+  id?: string | null,
+): Promise<LLMModel> {
+  const sql = await getSqlStorage();
+  const [customModels, preset] = await Promise.all([
+    sql.setting.get("customModels"),
+    readActivePresetFields(["enableCustomFlags", "customFlags"], sql),
+  ]);
+  return getModelInfo(id, { customModels, preset });
+}
+
+function resolveModelInfo(
+  id?: string | null,
+  context?: ModelInfoContext,
+): LLMModel {
   if (!id) {
     return {
       id: "",
@@ -1058,10 +1109,10 @@ function resolveModelInfo(id?: string | null): LLMModel {
   }
 
   if (found) {
-    if (activePreset.enableCustomFlags) {
+    if (context?.preset?.enableCustomFlags) {
       return {
         ...found,
-        flags: activePreset.customFlags,
+        flags: context.preset.customFlags ?? found.flags,
       };
     }
 
@@ -1099,7 +1150,7 @@ function resolveModelInfo(id?: string | null): LLMModel {
     };
   }
   if (id.startsWith("xcustom:::")) {
-    const customModels = db?.customModels || [];
+    const customModels = context?.customModels || [];
     const found = customModels.find((model) => model.id === id);
     if (found) {
       return {

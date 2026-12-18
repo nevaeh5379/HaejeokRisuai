@@ -5,16 +5,48 @@ import { language } from "src/lang";
 import { parseMarkdownSafe } from "src/ts/parser/parser.svelte";
 import { getUserName } from "src/ts/util";
 import { findCharacterbyId } from "src/ts/character/lookup";
-import { CHAT_READ_KEYS } from "src/ts/storage/sql/activeCharacter.svelte";
+import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { translateHTML } from "src/ts/translator/translator";
-import { loadPortableBranchGraphForExport } from "@risuai/backup-core/portableBranches";
+import {
+  loadPortableBranchGraphForExport,
+  type PortableBranchGraph,
+} from "@risuai/backup-core/portableBranches";
 import type {
   ChatFolder,
-  ChatState,
   Message,
 } from "@risuai/protocol/domain/database.ts";
-import type { SqlChatBranchGraphData } from "@risuai/storage-core/sqlStorage";
+
+const CHAT_READ_KEYS: [keyof ChatFields, ...(keyof ChatFields)[]] = [
+  "id",
+  "characterId",
+  "position",
+  "lastDate",
+  "activeBranchId",
+  "note",
+  "globalAuthorNoteId",
+  "name",
+  "localLore",
+  "sdData",
+  "supaMemoryData",
+  "hypaV2Data",
+  "lastMemory",
+  "suggestMessages",
+  "isStreaming",
+  "activeStreamingDisplayOptimizationMode",
+  "scriptstate",
+  "modules",
+  "bindedPersona",
+  "fmIndex",
+  "hypaV3Data",
+  "folderId",
+  "bookmarks",
+  "useLocallySetGlobalVariables",
+  "GLGlobalVariables",
+  "onboardingDone",
+  "btwSessions",
+  "activeBtwSessionId",
+];
 
 /** Export payload formats offered by the interactive flow. */
 export type ChatExportFormat =
@@ -42,6 +74,14 @@ export interface ChatExportOptions {
 /** JSON wire format for the single-chat export. */
 type ChatJsonExportMode = "compatible" | "native";
 
+/** Persisted chat fields plus hydrated messages for export payloads. */
+type ExportChat = ChatFields & {
+  message: Message[];
+  /** @deprecated Session-level branching, retained for migration only. */
+  branch?: unknown;
+  branchState?: unknown;
+};
+
 /** Character fields needed to render an export. */
 interface ExportCharacterFields {
   type?: string;
@@ -52,7 +92,7 @@ interface ExportCharacterFields {
 
 /** All records an export needs, loaded from SQL storage. */
 interface ExportChatSource {
-  chat: ChatState;
+  chat: ExportChat;
   characterId: string;
   character: ExportCharacterFields;
   folders: ChatFolder[];
@@ -61,7 +101,7 @@ interface ExportChatSource {
 /**
  * Assembles an export-ready chat record from persisted SQL rows.
  *
- * The persisted row set covers every data field of {@link ChatState}; the
+ * The persisted row set covers every data field of {@link ChatFields}; the
  * runtime-only hydration fields (messageTotal, messagesLoaded, ...) are
  * intentionally absent from exports.
  *
@@ -72,8 +112,8 @@ interface ExportChatSource {
 function assembleExportChat<T extends object>(
   fields: T,
   messages: Message[],
-): ChatState {
-  return { ...fields, message: messages } as unknown as ChatState;
+): ExportChat {
+  return { ...fields, message: messages } as unknown as ExportChat;
 }
 
 /**
@@ -119,14 +159,14 @@ function sanitizeExportFileName(name: string): string {
  * @param chat - Materialized chat record.
  * @returns The chat without branch bookkeeping fields.
  */
-function cleanChatForExport(chat: ChatState): ChatState {
+function cleanChatForExport(chat: ExportChat): ExportChat {
   const {
     branch: _branch,
     branchState: _branchState,
     activeBranchId: _activeBranchId,
     ...exported
   } = chat;
-  return exported as ChatState;
+  return exported;
 }
 
 /**
@@ -139,10 +179,10 @@ function cleanChatForExport(chat: ChatState): ChatState {
  * @returns Serializable export payload.
  */
 function buildChatJsonExportPayload(
-  chat: ChatState,
+  chat: ExportChat,
   mode: ChatJsonExportMode,
   folders: unknown[],
-  graph?: SqlChatBranchGraphData,
+  graph?: PortableBranchGraph,
 ) {
   const exportedChat = cleanChatForExport(chat);
   if (mode === "native") {
@@ -189,7 +229,7 @@ async function exportChatJson(
     ? allFolders.filter((folder) => folder.id === chat.folderId)
     : [];
 
-  let branchGraph: SqlChatBranchGraphData | undefined;
+  let branchGraph: PortableBranchGraph | undefined;
   if (mode === "native") {
     const branchStorage = await getSqlStorage();
     branchGraph = await loadPortableBranchGraphForExport(
@@ -226,14 +266,18 @@ async function exportChatTxt(
   date: string,
 ): Promise<void> {
   const { chat, character } = source;
-  let text = chat.message
-    .map((v) => {
-      if (v.saying) {
-        return `--${findCharacterbyId(v.saying).name}\n${v.data}`;
-      }
-      return `--${v.role === "char" ? character.name : getUserName()}\n${v.data}`;
-    })
-    .join("\n\n");
+  const parts: string[] = [];
+  for (const v of chat.message) {
+    if (v.saying) {
+      const sayingChar = await findCharacterbyId(v.saying);
+      parts.push(`--${sayingChar.name}\n${v.data}`);
+    } else {
+      const userName =
+        v.role === "char" ? character.name : await getUserName();
+      parts.push(`--${userName}\n${v.data}`);
+    }
+  }
+  let text = parts.join("\n\n");
 
   if (character.type !== "group") {
     text = `--${character.name}\n${character.firstMessage}\n\n` + text;
@@ -284,14 +328,14 @@ function createHtmlMessageParser(
  * @param anonymous - Whether persona names are hidden.
  * @returns The speaker name for the HTML output.
  */
-function resolveMessageSpeaker(
+async function resolveMessageSpeaker(
   v: Message,
   characterName: string,
   anonymous: boolean,
-): string {
-  if (v.saying) return findCharacterbyId(v.saying).name;
+): Promise<string> {
+  if (v.saying) return (await findCharacterbyId(v.saying)).name;
   if (v.role === "char") return characterName;
-  return anonymous ? "×××" : getUserName();
+  return anonymous ? "×××" : await getUserName();
 }
 
 /**
@@ -314,7 +358,11 @@ async function exportChatHtmlFile(
   let i = 0;
   for (const v of chat.message) {
     options.onProgress?.(i++, chat.message.length);
-    const name = resolveMessageSpeaker(v, character.name, !!options.anonymous);
+    const name = await resolveMessageSpeaker(
+      v,
+      character.name,
+      !!options.anonymous,
+    );
     chatContentHTML += `<div class="chat">
                 <h2>${name}</h2>
                 <div>${await parse(v.data)}</div>
@@ -402,7 +450,11 @@ async function exportChatHtmlEmbed(
   let i = 0;
   for (const v of chat.message) {
     options.onProgress?.(i++, chat.message.length);
-    const name = resolveMessageSpeaker(v, character.name, !!options.anonymous);
+    const name = await resolveMessageSpeaker(
+      v,
+      character.name,
+      !!options.anonymous,
+    );
     chatContentHTML += `<tr>
                 <td>${name}</td>
                 <td>${await parse(v.data)}</td>

@@ -1,26 +1,29 @@
-import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte";
+import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { changeUserPersona } from "./persona";
-import { changeToPreset } from "./storage/presets/presetService";
 
 import { safeStructuredClone } from "./polyfill";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import {
-  getActivePresetSummaryRecord,
-  presetMeta,
-} from "./storage/sql/presetStorage.svelte";
-import { activePersonaState } from "./storage/sql/activePersona.svelte";
-import {
-  moduleState,
-  setEnabledModules,
-} from "./storage/sql/moduleStorage.svelte";
+  activatePresetById,
+  listPresetSummaries,
+  readActivePresetFields,
+} from "./storage/sql/presetActions";
+import { loadActivePersona } from "./storage/sql/personaActions";
+import { setEnabledModules } from "./storage/sql/moduleActions";
 
 import type { Loadout } from "../../shared/protocol/domain/loadout.ts";
 
-export function makeLoadout(options: { name: string }): Loadout {
-  const character = activeCharacterState.character;
+export async function makeLoadout(options: { name: string }): Promise<Loadout> {
+  const sql = await getSqlStorage();
+  const chaId = activeSelection.chaId;
+  const [character, preset, persona, settings] = await Promise.all([
+    chaId ? sql.character.read(chaId, "image") : Promise.resolve(null),
+    readActivePresetFields(["name"], sql),
+    loadActivePersona(sql),
+    sql.setting.getMany(["enabledModules", "globalChatVariables"]),
+  ]);
   const id = crypto.randomUUID();
-  const preset = getActivePresetSummaryRecord();
-  const icons = [];
+  const icons: string[] = [];
 
   if (character?.image) icons.push(character.image);
 
@@ -29,18 +32,18 @@ export function makeLoadout(options: { name: string }): Loadout {
     id: id,
     lastUsed: Date.now(),
     favorite: false,
-    characterIds: character ? [character.chaId] : [],
-    modules: moduleState.enabledModules,
-    globalVariables: appSettings.globalChatVariables,
+    characterIds: chaId ? [chaId] : [],
+    modules: settings.enabledModules ?? [],
+    globalVariables: settings.globalChatVariables ?? {},
     presetName: preset?.name ?? "",
-    personaId: activePersonaState.active?.id,
+    personaId: persona?.id ?? "",
     icons: icons,
   });
 }
 
 type LoadoutApplyOption = "modules" | "globalVariables" | "preset" | "persona";
 
-export function applyLoadout(
+export async function applyLoadout(
   loadout: Loadout,
   apply: LoadoutApplyOption[] = [
     "modules",
@@ -50,31 +53,34 @@ export function applyLoadout(
   ],
 ) {
   loadout.lastUsed = Date.now();
-  const char = activeCharacterState.character;
-  if (char) loadout.characterIds.push(char.chaId);
+  const sql = await getSqlStorage();
+  const chaId = activeSelection.chaId;
+  if (chaId) loadout.characterIds.push(chaId);
 
   if (apply.includes("persona") && loadout.personaId) {
-    void changeUserPersona(loadout.personaId);
+    await changeUserPersona(loadout.personaId);
   }
   if (apply.includes("preset")) {
-    const presetIndex = presetMeta.summaries.findIndex(
-      (p) => p.name === loadout.presetName,
-    );
-    if (presetIndex !== -1) changeToPreset(presetIndex);
+    const summaries = await listPresetSummaries(sql);
+    const preset = summaries.find((p) => p.name === loadout.presetName);
+    if (preset) await activatePresetById(preset.id, sql);
   }
-  if (apply.includes("modules")) void setEnabledModules(loadout.modules);
+  if (apply.includes("modules")) {
+    await setEnabledModules(loadout.modules, sql);
+  }
 
   if (apply.includes("globalVariables")) {
-    appSettings.globalChatVariables = loadout.globalVariables;
+    await sql.setting.set("globalChatVariables", loadout.globalVariables);
   }
 
-  appSettings.lastLoadedLoadoutName = loadout.name;
+  await sql.setting.set("lastLoadedLoadoutName", loadout.name);
 }
 
-export function saveCurrentLoadout(name: string) {
-  const loadout = makeLoadout({ name });
-  appSettings.loadouts ??= [];
-  appSettings.loadouts.push(loadout);
+export async function saveCurrentLoadout(name: string) {
+  const loadout = await makeLoadout({ name });
+  const sql = await getSqlStorage();
+  const loadouts = (await sql.setting.get("loadouts")) ?? [];
+  await sql.setting.set("loadouts", [...loadouts, loadout]);
   return loadout;
 }
 

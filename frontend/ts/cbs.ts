@@ -1,18 +1,20 @@
 import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
 import type {
+  DatabaseSettings,
   groupChat,
   loreBook,
   Message,
 } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
-import { activeCharacterState } from "./storage/sql/activeCharacter.svelte";
-import type {
-  PresetState,
-  SettingsState,
-} from "./storage/sql/settingsStorage.svelte";
+import type { PresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
 
 type ActiveChatView = ChatFields & { message: Message[] };
+type SettingsState = DatabaseSettings & {
+  language: string;
+  jailbreakToggle?: boolean;
+};
+type PresetState = PresetSettings;
 import type { CbsConditions } from "./parser/parser.svelte";
 import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
 import type { LLMModel } from "./model/modellist";
@@ -202,19 +204,24 @@ export function registerCBS(arg: CBSRegisterArg) {
     callInternalFunction,
   } = arg;
 
-  const resolveRoom = (_matcherArg: matcherArg) => {
-    const room = activeCharacterState.character ?? undefined;
-    const chat: ActiveChatView | undefined = activeCharacterState.activeChat
-      ? {
-          ...activeCharacterState.activeChat,
-          message: activeCharacterState.messages,
-        }
-      : undefined;
+  const resolveRoom = (
+    matcherArg: matcherArg,
+  ): {
+    room: CharacterFields | character | undefined;
+    chat: ActiveChatView | undefined;
+    characterIndex: number;
+    chatIndex: number;
+  } => {
+    const room =
+      matcherArg.chara && typeof matcherArg.chara !== "string"
+        ? matcherArg.chara
+        : undefined;
+    const chat: ActiveChatView | undefined = undefined;
     return {
       room,
       chat,
       characterIndex: getSelectedCharID(),
-      chatIndex: activeCharacterState.activeChatIndex,
+      chatIndex: -1,
     };
   };
   const resolveSpeaker = (matcherArg: matcherArg) => {

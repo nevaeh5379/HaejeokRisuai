@@ -8,14 +8,13 @@ import {
   alertStore,
   alertWait,
 } from "../../alert";
-import { appSettings } from "../../storage/sql/settingsStorage.svelte";
-import { characterListState } from "../../storage/sql/activeCharacter.svelte";
 import { defaultSdDataFunc } from "../../storage/presets/presetDefaults";
 import { importPreset } from "../../storage/presets/presetService";
 import { decryptBuffer, selectFileByDom, sleep } from "../../util";
 import { characterFormatUpdate } from "../operations";
 import { createCharacterFromLegacy } from "../../plugins/legacyStorageBridge";
-import { installModule } from "../../storage/sql/moduleStorage.svelte";
+import { installModule } from "../../storage/sql/moduleActions";
+import { getSqlStorage } from "../../storage/sql/sqlStorageFactory";
 import { hasher } from "../../hash";
 import { normalizeOnboarding } from "../../onboarding";
 import { readModule } from "../../process/modules";
@@ -44,6 +43,18 @@ import type {
   RccCardMetaData,
 } from "./types";
 
+/**
+ * Returns the zero-based list index of the most recently appended character.
+ * 가장 최근에 추가된 캐릭터의 0-기반 목록 인덱스를 반환합니다.
+ *
+ * @returns Last character index, or `-1` when the list is empty. 마지막 캐릭터 인덱스이며 목록이 비어 있으면 `-1`입니다.
+ */
+async function getLastCharacterIndex(): Promise<number> {
+  const sql = await getSqlStorage();
+  const count = await sql.character.count();
+  return count - 1;
+}
+
 export async function importCharacter() {
   try {
     const files = await selectFileByDom(["*"], "multiple");
@@ -54,7 +65,7 @@ export async function importCharacter() {
         name: f.name,
         data: f,
       });
-      checkCharOrder();
+      await checkCharOrder();
     }
   } catch (error) {
     alertError(error);
@@ -77,7 +88,7 @@ export async function importCharacterProcess<T extends boolean = false>(f: {
         : new Uint8Array(await f.data.arrayBuffer());
     const da = JSON.parse(Buffer.from(data).toString("utf-8"));
     if (await importCharacterCardSpec(da)) {
-      return (characterListState.items.length - 1) as any;
+      return await getLastCharacterIndex();
     }
 
     if (
@@ -87,14 +98,21 @@ export async function importCharacterProcess<T extends boolean = false>(f: {
     ) {
       await createCharacterFromLegacy(convertOffSpecCards(da));
       alertNormal(language.importedCharacter);
-      return;
+      return null;
     } else {
       alertError(language.errors.noData);
-      return;
+      return null;
     }
   }
-  const db = appSettings;
-  db.statics.imports += 1;
+  const sql = await getSqlStorage();
+  const statics = (await sql.setting.get("statics")) ?? {
+    messages: 0,
+    imports: 0,
+  };
+  await sql.setting.set("statics", {
+    ...statics,
+    imports: statics.imports + 1,
+  });
 
   if (
     f.name.endsWith("charx") ||
@@ -113,21 +131,23 @@ export async function importCharacterProcess<T extends boolean = false>(f: {
     const cardData = importer.cardData;
     if (!cardData) {
       alertError(language.errors.noData);
-      return;
+      return null;
     }
     const card: CharacterCardV3 = JSON.parse(cardData);
     if (card.spec !== "chara_card_v3") {
       alertError(language.errors.noData);
-      return;
+      return null;
     }
-    let lorebook: loreBook[] = null;
+    let lorebook: loreBook[] | null = null;
     if (importer.moduleData) {
       const md = await readModule(Buffer.from(importer.moduleData));
-      card.data.extensions ??= {};
-      card.data.extensions.risuai ??= {};
-      card.data.extensions.risuai.triggerscript = md.trigger ?? [];
-      card.data.extensions.risuai.customScripts = md.regex ?? [];
-      if (md.lorebook) lorebook = md.lorebook;
+      if (md) {
+        card.data.extensions ??= {};
+        card.data.extensions.risuai ??= {};
+        card.data.extensions.risuai.triggerscript = md.trigger ?? [];
+        card.data.extensions.risuai.customScripts = md.regex ?? [];
+        if (md.lorebook) lorebook = md.lorebook;
+      }
     }
     await importer.done();
     const v = await importCharacterCardSpec(
@@ -140,12 +160,12 @@ export async function importCharacterProcess<T extends boolean = false>(f: {
     );
     if (f.returnCharacter) return v as any;
 
-    return characterListState.items.length - 1;
+    return await getLastCharacterIndex();
   }
 
   if (!f.name.endsWith("png")) {
     alertError(language.errors.noData);
-    return;
+    return null;
   }
 
   alertStore.set({
@@ -157,7 +177,7 @@ export async function importCharacterProcess<T extends boolean = false>(f: {
   // const readed = PngChunk.read(img, ['chara'])?.['chara']
   let readedChara = "";
   let readedCCv3 = "";
-  let img: Uint8Array;
+  let img: Uint8Array | undefined = undefined;
   let pngChunks = 0;
   let readedPngChunks = 0;
 
@@ -243,14 +263,14 @@ export async function importCharacterProcess<T extends boolean = false>(f: {
 
   if (!readedChara && !readedCCv3) {
     alertError(language.errors.noData);
-    return;
+    return null;
   }
 
   if (readedCCv3) readedChara = readedCCv3;
 
   if (!img) {
     alertError(language.errors.noData);
-    return;
+    return null;
   }
 
   if (readedChara.startsWith("rcc||")) {
@@ -259,20 +279,20 @@ export async function importCharacterProcess<T extends boolean = false>(f: {
     if (type === "rccv1") {
       if (parts.length !== 5) {
         alertError(language.errors.noData);
-        return;
+        return null;
       }
       const encrypted = Buffer.from(parts[2], "base64");
       const hashed = await hasher(encrypted);
       if (hashed !== parts[3]) {
         alertError(language.errors.noData);
-        return;
+        return null;
       }
       const metaData: RccCardMetaData = JSON.parse(
         Buffer.from(parts[4], "base64").toString("utf-8"),
       );
       if (metaData.usePassword) {
         const password = await alertInput(language.inputCardPassword);
-        if (!password) return;
+        if (!password) return null;
         else {
           try {
             const decrypted = await decryptBuffer(encrypted, password);
@@ -282,11 +302,11 @@ export async function importCharacterProcess<T extends boolean = false>(f: {
             if (
               await importCharacterCardSpec(charaData, img, "normal", assets)
             ) {
-              return characterListState.items.length - 1;
+              return await getLastCharacterIndex();
             } else throw new Error("Error while importing");
           } catch (error) {
             alertError(language.errors.wrongPassword);
-            return;
+            return null;
           }
         }
       } else {
@@ -296,11 +316,11 @@ export async function importCharacterProcess<T extends boolean = false>(f: {
             Buffer.from(decrypted).toString("utf-8"),
           );
           if (await importCharacterCardSpec(charaData, img, "normal", assets)) {
-            return characterListState.items.length - 1;
+            return await getLastCharacterIndex();
           }
         } catch (error) {
           alertError(language.errors.noData);
-          return;
+          return null;
         }
       }
     }
@@ -324,11 +344,11 @@ export async function importCharacterProcess<T extends boolean = false>(f: {
     const imgp = await saveAsset(img);
     await createCharacterFromLegacy(convertOffSpecCards(charaData, imgp));
     alertNormal(language.importedCharacter);
-    return characterListState.items.length - 1;
+    return await getLastCharacterIndex();
   }
   await importCharacterCardSpec(parsed, img, "normal", assets);
 
-  return characterListState.items.length - 1;
+  return await getLastCharacterIndex();
 }
 
 async function importFiles(paths: string[]) {
@@ -415,7 +435,7 @@ export async function characterURLImport() {
       });
       const data = new Uint8Array(await res.arrayBuffer());
       await importFile(getFileName(res), data);
-      checkCharOrder();
+      await checkCharOrder();
     } catch (error) {
       alertError(language.errors.noData);
       return null;
@@ -465,6 +485,10 @@ export async function characterURLImport() {
 
     const module = new Uint8Array(await data.arrayBuffer());
     const md = await readModule(Buffer.from(module));
+    if (!md) {
+      alertError(language.errors.noData);
+      return;
+    }
     md.id = v4();
     await installModule(md);
     alertNormal(language.successImport);
@@ -553,6 +577,7 @@ export async function characterURLImport() {
     }
     if (name.endsWith("risum")) {
       const md = await readModule(Buffer.from(data));
+      if (!md) return;
       md.id = v4();
       await installModule(md);
       alertNormal(language.successImport);
@@ -568,7 +593,7 @@ export async function characterURLImport() {
       getFromURL(res.url)
     );
 
-    function getFromContent(contentDisposition: string) {
+    function getFromContent(contentDisposition: string | null) {
       if (!contentDisposition) return null;
       const pattern =
         /filename\*=UTF-8''([^"';\n]+)|filename[^;\n=]*=["']?([^"';\n]+)["']?/;
@@ -597,7 +622,7 @@ export async function importCharacterCardSpec<T extends boolean = false>(
   img?: Uint8Array,
   mode: "hub" | "normal" = "normal",
   assetDict: { [key: string]: string } = {},
-  overrideLorebook: loreBook[] = null,
+  overrideLorebook: loreBook[] | null = null,
   returnValue: T = false as T,
 ): Promise<T extends true ? character | false : boolean> {
   if (
@@ -627,7 +652,7 @@ export async function importCharacterCardSpec<T extends boolean = false>(
     ext: string;
   }[] = [];
 
-  let vits: null | OnnxModelFiles = null;
+  let vits: OnnxModelFiles | undefined = undefined;
   if (risuext && card.spec === "chara_card_v2") {
     if (risuext.emotions) {
       for (let i = 0; i < risuext.emotions.length; i++) {
@@ -765,7 +790,7 @@ export async function importCharacterCardSpec<T extends boolean = false>(
               "Error while importing, asset " + key + " not found",
             );
           }
-        } else if (data.assets[i].uri === "ccdefault:") imgp = im;
+        } else if (data.assets[i].uri === "ccdefault:") imgp = im ?? "";
         else if (data.assets[i].uri.startsWith("embeded://")) {
           const key = data.assets[i].uri.replace("embeded://", "");
           imgp = assetDict[key];
@@ -776,7 +801,7 @@ export async function importCharacterCardSpec<T extends boolean = false>(
           }
         } else if (data.assets[i].uri.startsWith("data:")) {
           //data uri
-          const b64 = data.assets[i].uri.split(",")[1];
+          const b64 = data.assets[i].uri.split(",")[1] ?? "";
           if (b64.length < 50 * 1024 * 1024) {
             imgp = await saveAsset(Buffer.from(b64, "base64"));
           } else {

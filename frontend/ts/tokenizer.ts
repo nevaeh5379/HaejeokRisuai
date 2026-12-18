@@ -1,6 +1,6 @@
-import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
-import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { activeSelection } from "./storage/sql/activeSelection.svelte";
+import { readActivePresetFields } from "./storage/sql/presetActions";
+import { getSqlStorage } from "./storage/sql/sqlStorageFactory";
 import type { Tiktoken } from "@dqbd/tiktoken";
 import type { Tokenizer } from "@mlc-ai/web-tokenizers";
 import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
@@ -85,17 +85,14 @@ export async function encodeWithTokenizer(
 function resolveServerTiktokenEncoding(
   modelInfo: LLMModel,
   pluginTokenizer: string,
+  aiModel: string,
+  customTokenizer: string,
 ): TokenizerEncoding | null {
-  const db = appSettings;
-
-  if (
-    activePreset.aiModel === "openrouter" ||
-    activePreset.aiModel === "reverse_proxy"
-  ) {
-    return nonTiktokenNamedRoutes.has(db.customTokenizer) ? null : "o200k_base";
+  if (aiModel === "openrouter" || aiModel === "reverse_proxy") {
+    return nonTiktokenNamedRoutes.has(customTokenizer) ? null : "o200k_base";
   }
 
-  if (activePreset.aiModel === "custom" && pluginTokenizer) {
+  if (aiModel === "custom" && pluginTokenizer) {
     if (pluginTokenizer === "custom") return null;
     if (pluginTokenizer === "cl100k_base") return "cl100k_base";
     if (pluginTokenizer === "o200k_base") return "o200k_base";
@@ -111,22 +108,44 @@ function resolveServerTiktokenEncoding(
   return null;
 }
 
-export function getServerTiktokenEncoding(): TokenizerEncoding | null {
-  const db = appSettings;
-  const modelInfo = getModelInfo(activePreset.aiModel);
+export async function getServerTiktokenEncoding(): Promise<TokenizerEncoding | null> {
+  const sql = await getSqlStorage();
+  const [preset, customTokenizer] = await Promise.all([
+    readActivePresetFields(["aiModel", "currentPluginProvider"], sql),
+    sql.setting.get("customTokenizer"),
+  ]);
+  const aiModel = preset?.aiModel ?? "";
+  const currentPluginProvider = preset?.currentPluginProvider ?? "";
+  const modelInfo = getModelInfo(aiModel);
   const pluginTokenizer =
-    pluginV2.providerOptions.get(activePreset.currentPluginProvider)
-      ?.tokenizer ?? "none";
-  return resolveServerTiktokenEncoding(modelInfo, pluginTokenizer);
+    pluginV2.providerOptions.get(currentPluginProvider)?.tokenizer ?? "none";
+  return resolveServerTiktokenEncoding(
+    modelInfo,
+    pluginTokenizer,
+    aiModel,
+    customTokenizer ?? "",
+  );
 }
 
 export async function countTokenTexts(texts: string[]): Promise<number[]> {
   if (texts.length === 0) return [];
-  const db = appSettings;
-  const modelInfo = getModelInfo(activePreset.aiModel);
+  const sql = await getSqlStorage();
+  const [preset, settings] = await Promise.all([
+    readActivePresetFields(["aiModel", "currentPluginProvider"], sql),
+    sql.setting.getMany([
+      "customTokenizer",
+      "googleClaudeTokenizing",
+      "useTokenizerCaching",
+    ]),
+  ]);
+  const aiModel = preset?.aiModel ?? "";
+  const currentPluginProvider = preset?.currentPluginProvider ?? "";
+  const customTokenizer = settings.customTokenizer ?? "";
+  const googleClaudeTokenizing = settings.googleClaudeTokenizing ?? false;
+  const useTokenizerCaching = settings.useTokenizerCaching ?? false;
+  const modelInfo = getModelInfo(aiModel);
   const pluginTokenizer =
-    pluginV2.providerOptions.get(activePreset.currentPluginProvider)
-      ?.tokenizer ?? "none";
+    pluginV2.providerOptions.get(currentPluginProvider)?.tokenizer ?? "none";
   const results = new Array<number>(texts.length);
   const missingTexts: string[] = [];
   const missingIndexes: number[] = [];
@@ -134,14 +153,14 @@ export async function countTokenTexts(texts: string[]): Promise<number[]> {
   for (let i = 0; i < texts.length; i++) {
     const key = getHash(
       texts[i],
-      activePreset.aiModel,
-      db.customTokenizer,
-      activePreset.currentPluginProvider,
-      db.googleClaudeTokenizing,
+      aiModel,
+      customTokenizer,
+      currentPluginProvider,
+      googleClaudeTokenizing,
       modelInfo,
       pluginTokenizer,
     );
-    const cached = db.useTokenizerCaching
+    const cached = useTokenizerCaching
       ? tokenCountCache.get(key)
       : undefined;
     if (cached !== undefined) results[i] = cached;
@@ -153,7 +172,12 @@ export async function countTokenTexts(texts: string[]): Promise<number[]> {
 
   if (missingTexts.length > 0) {
     let counts: number[] | null = null;
-    const encoding = resolveServerTiktokenEncoding(modelInfo, pluginTokenizer);
+    const encoding = resolveServerTiktokenEncoding(
+      modelInfo,
+      pluginTokenizer,
+      aiModel,
+      customTokenizer,
+    );
     if (
       encoding &&
       isNodeServer &&
@@ -181,13 +205,13 @@ export async function countTokenTexts(texts: string[]): Promise<number[]> {
     for (let i = 0; i < missingIndexes.length; i++) {
       const index = missingIndexes[i];
       results[index] = counts[i];
-      if (db.useTokenizerCaching) {
+      if (useTokenizerCaching) {
         const key = getHash(
           texts[index],
-          activePreset.aiModel,
-          db.customTokenizer,
-          activePreset.currentPluginProvider,
-          db.googleClaudeTokenizing,
+          aiModel,
+          customTokenizer,
+          currentPluginProvider,
+          googleClaudeTokenizing,
           modelInfo,
           pluginTokenizer,
         );
@@ -214,20 +238,32 @@ export async function encode(
   data: string,
   modelOverride?: string,
 ): Promise<number[] | Uint32Array | Int32Array> {
-  const db = appSettings;
-  const modelInfo = getModelInfo(modelOverride ?? activePreset.aiModel);
+  const sql = await getSqlStorage();
+  const [preset, settings] = await Promise.all([
+    readActivePresetFields(["aiModel", "currentPluginProvider"], sql),
+    sql.setting.getMany([
+      "customTokenizer",
+      "googleClaudeTokenizing",
+      "useTokenizerCaching",
+    ]),
+  ]);
+  const aiModel = preset?.aiModel ?? "";
+  const currentPluginProvider = preset?.currentPluginProvider ?? "";
+  const customTokenizer = settings.customTokenizer ?? "";
+  const googleClaudeTokenizing = settings.googleClaudeTokenizing ?? false;
+  const useTokenizerCaching = settings.useTokenizerCaching ?? false;
+  const modelInfo = getModelInfo(modelOverride ?? aiModel);
   const pluginTokenizer =
-    pluginV2.providerOptions.get(activePreset.currentPluginProvider)
-      ?.tokenizer ?? "none";
+    pluginV2.providerOptions.get(currentPluginProvider)?.tokenizer ?? "none";
 
   let cacheKey = "";
-  if (db.useTokenizerCaching) {
+  if (useTokenizerCaching) {
     cacheKey = getHash(
       data,
-      modelOverride ?? activePreset.aiModel,
-      db.customTokenizer,
-      activePreset.currentPluginProvider,
-      db.googleClaudeTokenizing,
+      modelOverride ?? aiModel,
+      customTokenizer,
+      currentPluginProvider,
+      googleClaudeTokenizing,
       modelInfo,
       pluginTokenizer,
     );
@@ -237,15 +273,12 @@ export async function encode(
 
   let result: number[] | Uint32Array | Int32Array | undefined;
 
-  if (
-    activePreset.aiModel === "openrouter" ||
-    activePreset.aiModel === "reverse_proxy"
-  ) {
+  if (aiModel === "openrouter" || aiModel === "reverse_proxy") {
     result = await tokenizeWithRoute(
       data,
-      resolveNamedTokenizerRoute(db.customTokenizer, DEFAULT_TIKTOKEN_ROUTE),
+      resolveNamedTokenizerRoute(customTokenizer, DEFAULT_TIKTOKEN_ROUTE),
     );
-  } else if (activePreset.aiModel === "custom" && pluginTokenizer) {
+  } else if (aiModel === "custom" && pluginTokenizer) {
     result = await tokenizeWithRoute(
       data,
       pluginTokenizer === "custom"
@@ -258,14 +291,11 @@ export async function encode(
   if (result === undefined) {
     result = await tokenizeWithRoute(
       data,
-      resolveModelTokenizerRoute(
-        modelInfo.tokenizer,
-        db.googleClaudeTokenizing,
-      ),
+      resolveModelTokenizerRoute(modelInfo.tokenizer, googleClaudeTokenizing),
     );
   }
 
-  if (db.useTokenizerCaching) encodeCache.set(cacheKey, result);
+  if (useTokenizerCaching) encodeCache.set(cacheKey, result);
 
   return result;
 }
@@ -280,15 +310,19 @@ const queueWebTokenizer = createTokenizerQueue();
 const googleCloudTokenizedCache = new LRUMap<string, number>(128);
 
 async function tokenizeGoogleCloud(text: string) {
-  const db = appSettings;
-  const model = getModelInfo(activePreset.aiModel);
+  const sql = await getSqlStorage();
+  const [preset, google] = await Promise.all([
+    readActivePresetFields(["aiModel"], sql),
+    sql.setting.get("google"),
+  ]);
+  const model = getModelInfo(preset?.aiModel ?? "");
   const cacheKey = text + model.internalID;
 
   const cachedCount = googleCloudTokenizedCache.get(cacheKey);
   if (cachedCount !== undefined) return new Uint32Array(cachedCount);
 
   const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${model.internalID}:countTokens?key=${db.google?.accessToken}`,
+    `https://generativelanguage.googleapis.com/v1beta/models/${model.internalID}:countTokens?key=${google?.accessToken}`,
     {
       method: "POST",
       headers: {
@@ -330,12 +364,19 @@ async function tokenizeWithRoute(
       return await tokenizeGGUFModel(data);
     case "googleCloud":
       return await tokenizeGoogleCloud(data);
-    case "plugin":
+    case "plugin": {
+      const sql = await getSqlStorage();
+      const preset = await readActivePresetFields(
+        ["currentPluginProvider"],
+        sql,
+      );
+      const provider = preset?.currentPluginProvider ?? "";
       return (
         (await pluginV2.providerOptions
-          .get(activePreset.currentPluginProvider)
+          .get(provider)
           ?.tokenizerFunc?.(data)) ?? [0]
       );
+    }
   }
 }
 
@@ -367,18 +408,26 @@ async function tikJS(text: string, model = "cl100k_base") {
         );
       }
     }
+    if (!tikParser) {
+      throw new Error(`Unsupported tokenizer model: ${model}`);
+    }
     return tikParser.encode(text);
   });
 }
 
 async function geminiTokenizer(text: string) {
-  const db = appSettings;
+  const sql = await getSqlStorage();
+  const [preset, google] = await Promise.all([
+    readActivePresetFields(["aiModel"], sql),
+    sql.setting.get("google"),
+  ]);
+  const aiModel = preset?.aiModel ?? "";
   const fetchResult = await globalFetch(
-    `https://generativelanguage.googleapis.com/v1beta/${activePreset.aiModel}:countTextTokens`,
+    `https://generativelanguage.googleapis.com/v1beta/${aiModel}:countTextTokens`,
     {
       headers: {
         "content-type": "application/json",
-        authorization: `Bearer ${db.google.accessToken}`,
+        authorization: `Bearer ${google?.accessToken}`,
       },
       body: JSON.stringify({
         prompt: {
@@ -448,14 +497,18 @@ export class ChatTokenizer {
     this.useName = useName;
   }
 
-  getTokenAccountingOptions(countThoughts = false): ChatTokenAccountingOptions {
-    const db = appSettings;
+  async getTokenAccountingOptions(
+    countThoughts = false,
+  ): Promise<ChatTokenAccountingOptions> {
+    const sql = await getSqlStorage();
+    const gptVisionQuality =
+      (await sql.setting.get("gptVisionQuality")) ?? "";
     return {
       chatAdditionalTokens: this.chatAdditionalTokens,
       useName: this.useName === "name",
       countThoughts,
-      supportsInlayImage: supportsInlayImage(),
-      visionQuality: db.gptVisionQuality,
+      supportsInlayImage: await supportsInlayImage(),
+      visionQuality: gptVisionQuality,
     };
   }
   async tokenizeChat(data: OpenAIChat, args: { countThoughts?: boolean } = {}) {
@@ -469,7 +522,7 @@ export class ChatTokenizer {
     return countChatTokensDetailed(
       data,
       countTokenTexts,
-      this.getTokenAccountingOptions(args.countThoughts),
+      await this.getTokenAccountingOptions(args.countThoughts),
     );
   }
 
@@ -484,10 +537,10 @@ export class ChatTokenizer {
     return total;
   }
 
-  tokenizeMultiModal(data: MultiModal) {
+  async tokenizeMultiModal(data: MultiModal) {
     return calculateMultimodalTokenCost(
       data,
-      this.getTokenAccountingOptions(false),
+      await this.getTokenAccountingOptions(false),
     );
   }
 }
@@ -546,23 +599,46 @@ export async function strongBan(data: string, bias: { [key: number]: number }) {
 export async function getCharToken(
   char?: CharacterFields | character | groupChat | null,
 ) {
-  if (!char) char = activeCharacterState.character;
-  if (!char || char.type === "group") return { persistant: 0, dynamic: 0 };
+  let activeChar:
+    | CharacterFields
+    | character
+    | groupChat
+    | null
+    | undefined = char;
+  if (!activeChar) {
+    const chaId = activeSelection.chaId;
+    if (!chaId) return { persistant: 0, dynamic: 0 };
+    const sql = await getSqlStorage();
+    const fields = await sql.character.read(
+      chaId,
+      "type",
+      "name",
+      "desc",
+      "personality",
+      "scenario",
+      "globalLore",
+    );
+    activeChar = fields as CharacterFields;
+  }
+  if (!activeChar || activeChar.type === "group") {
+    return { persistant: 0, dynamic: 0 };
+  }
+  const active = activeChar;
 
-  const charName = char.name;
+  const charName = active.name;
   const normalize = (data: string) =>
     data.replace(/{{char}}/g, charName).replace(/<char>/g, charName);
 
   const persistentTexts: string[] = [
-    normalize(char.desc),
-    normalize(char.personality ?? ""),
-    normalize(char.scenario ?? ""),
+    normalize(active.desc),
+    normalize(active.personality ?? ""),
+    normalize(active.scenario ?? ""),
   ];
 
   const dynamicTexts: string[] = [];
-  if (char.globalLore?.length) {
-    for (let i = 0; i < char.globalLore.length; i++) {
-      const content = char.globalLore[i].content;
+  if (active.globalLore?.length) {
+    for (let i = 0; i < active.globalLore.length; i++) {
+      const content = active.globalLore[i].content;
       if (!content) continue;
       let stripped = "";
       const lines = content.split("\n");

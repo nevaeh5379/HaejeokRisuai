@@ -2,8 +2,8 @@ import { get } from "svelte/store";
 import type { AndroidNativeEntry } from "./androidNativeIntegration";
 import { queueAndroidComposerPrefill } from "./androidNativeEntryState";
 import { appShellReady, MobileSideBar, settingsOpen } from "../stores.svelte";
-import { characterListState } from "src/ts/storage/sql/activeCharacter.svelte";
 import { changeChar } from "../character/operations";
+import { findCharacterIndexbyId } from "../character/lookup";
 import { findChatTarget } from "../chatTabs.svelte";
 
 async function waitForAppData(): Promise<void> {
@@ -37,9 +37,7 @@ async function openTarget(
   chatId?: string,
 ): Promise<boolean> {
   if (!characterId) return false;
-  const characterIndex = characterListState.items.findIndex(
-    (character) => character.chaId === characterId,
-  );
+  const characterIndex = await findCharacterIndexbyId(characterId);
   if (characterIndex < 0) return false;
 
   await changeChar(characterIndex, chatId ? { chatId } : {});
