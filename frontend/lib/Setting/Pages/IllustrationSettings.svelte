@@ -1,49 +1,107 @@
 <script lang="ts">
   import { language } from "src/lang";
-  import { appSettings, setSetting } from "src/ts/storage/sql/settingsStorage.svelte";
+  import { createSettingsQuery, createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+  import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import {
-  activeCharacterState,
-  updateActiveCharacter,
-} from "src/ts/storage/sql/activeCharacter.svelte";
-import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
-  import { DEFAULT_ILLUSTRATION_SETTINGS, resolveIllustrationSettings, type IllustrationSettings } from "@risuai/protocol/src/illustration.ts";
-import type { character } from "@risuai/protocol/domain/legacy/character.ts";
+  DEFAULT_ILLUSTRATION_SETTINGS,
+  resolveIllustrationSettings,
+  type IllustrationOverrides,
+  type IllustrationSettings,
+} from "@risuai/protocol/src/illustration.ts";
   import { prepareBrowserProviderContext } from "src/ts/process/request/providerContextAdapter";
   import { LLMFormat } from "src/ts/model/modellist";
   import { isNodeServer } from "src/ts/platform";
   import Help from "src/lib/Others/Help.svelte";
 
   let { characterId }: { characterId?: string } = $props();
-  let char = $derived(
-    characterId && activeCharacterState.character?.chaId === characterId
-      ? (activeCharacterState.character as character | undefined)
-      : undefined,
+  const settingsQuery = createSettingsQuery(
+    ["illustration"] as const,
+    { illustration: { ...DEFAULT_ILLUSTRATION_SETTINGS } },
   );
-  let own = $derived(characterId ? char?.illustration ?? {} : appSettings.illustration ?? DEFAULT_ILLUSTRATION_SETTINGS);
-  let effective = $derived(resolveIllustrationSettings(appSettings.illustration, char?.illustration));
-  let browserSubmodel = $derived.by(() => {
-    activePreset.subModel;
-    const { prepared } = prepareBrowserProviderContext({ formated: [], bias: {} }, "submodel");
-    return prepared.modelInfo.format === LLMFormat.Plugin || prepared.modelInfo.format === LLMFormat.WebLLM;
+  const charQuery = createSqlQuery({
+    domains: ["character"],
+    query: async () => {
+      const chaId = characterId;
+      if (!chaId) return null;
+      const sql = await getSqlStorage();
+      const fields = await sql.character.read(chaId, "illustration");
+      return fields.illustration ?? {};
+    },
   });
+  const browserSubmodelQuery = createSqlQuery({
+    domains: ["preset"],
+    query: async () => {
+      const { prepared } = await prepareBrowserProviderContext(
+        { formated: [], bias: {} },
+        "submodel",
+      );
+      return (
+        prepared.modelInfo.format === LLMFormat.Plugin ||
+        prepared.modelInfo.format === LLMFormat.WebLLM
+      );
+    },
+  });
+  const globalIllustration = $derived(settingsQuery.values.illustration);
+  const char = $derived(characterId ? charQuery.data ?? undefined : undefined);
+  const own = $derived(
+    characterId
+      ? char ?? {}
+      : globalIllustration ?? DEFAULT_ILLUSTRATION_SETTINGS,
+  );
+  const effective = $derived(
+    resolveIllustrationSettings(globalIllustration, char),
+  );
+  const browserSubmodel = $derived(browserSubmodelQuery.data ?? false);
+
   /**
-   * Updates the owning settings store or deletes a character override to restore inheritance.
+   * Persists the global illustration settings in root settings storage.
+   * 범용 삽화 설정을 루트 설정 저장소에 저장합니다.
    *
-   * 한국어: 설정 소유 저장소를 갱신하거나 캐릭터 변경값을 삭제해 범용 설정 상속을 복원하는 함수.
+   * @param next - Complete illustration settings to save. 저장할 전체 삽화 설정입니다.
+   */
+  async function saveGlobalIllustration(next: IllustrationSettings): Promise<void> {
+    const sql = await getSqlStorage();
+    await sql.setting.set("illustration", next);
+  }
+
+  /**
+   * Persists illustration overrides on a specific character.
+   * 특정 캐릭터의 삽화 변경값을 저장합니다.
+   *
+   * @param chaId - Character ID to update. 갱신할 캐릭터 ID입니다.
+   * @param illustration - Character illustration overrides. 캐릭터 삽화 변경값입니다.
+   */
+  async function saveCharacterIllustration(
+    chaId: string,
+    illustration: IllustrationOverrides,
+  ): Promise<void> {
+    const sql = await getSqlStorage();
+    await sql.character.update(chaId, { illustration });
+  }
+
+  /**
+   * Updates the global setting or a character override to restore inheritance.
+   *
+   * 한국어: 범용 설정을 갱신하거나 캐릭터 변경값을 삭제해 상속을 복원하는 함수.
    *
    * @param key - Illustration setting being edited. / 편집할 삽화 설정 키.
    * @param value - New value, or undefined to inherit for a character. / 새 값 또는 캐릭터 상속 복원용 undefined.
-   * @remarks
-   * Global changes use settingsStore.set so deferred SQL persistence detects the new setting.
-   * 한국어: 새 범용 설정을 지연 SQL 저장에서 감지하도록 settingsStore.set으로 변경.
    */
   function set<K extends keyof IllustrationSettings>(key: K, value: IllustrationSettings[K] | undefined) {
-    if (characterId && char) {
-      const next = { ...(char.illustration ?? {}), [key]: value };
+    if (characterId) {
+      const current = charQuery.data;
+      if (!current) return;
+      const next = { ...current, [key]: value } as IllustrationOverrides;
       if (value === undefined) delete next[key];
-      void updateActiveCharacter({ illustration: next });
+      void saveCharacterIllustration(characterId, next);
     } else {
-      setSetting("illustration", { ...DEFAULT_ILLUSTRATION_SETTINGS, ...appSettings.illustration, [key]: value });
+      const next = {
+        ...DEFAULT_ILLUSTRATION_SETTINGS,
+        ...(globalIllustration ?? {}),
+        [key]: value,
+      } as IllustrationSettings;
+      if (value === undefined) delete (next as Partial<IllustrationSettings>)[key];
+      void saveGlobalIllustration(next);
     }
   }
   function setDisplayWidth(input: HTMLInputElement) {

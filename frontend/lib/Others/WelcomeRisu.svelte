@@ -1,7 +1,6 @@
 <script lang="ts">
   import WelcomeBackground from "./WelcomeBackground.svelte";
 
-  import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
 import { onMount } from 'svelte';
   import { fade, fly, scale } from 'svelte/transition';
   import {
@@ -32,8 +31,10 @@ import { onMount } from 'svelte';
   import { applyPresetToCurrentState } from '../../ts/storage/presets/presetService';
   import { installStartupData } from 'src/ts/storage/database/databaseLifecycle';
   import { loadInitialData } from 'src/ts/bootstrap/loadInitialData';
-  import { appSettings, setSetting } from "src/ts/storage/sql/settingsStorage.svelte";
-  import { activePersonaState, refreshActivePersona } from 'src/ts/storage/sql/activePersona.svelte';
+  import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+  import { loadActivePersona } from 'src/ts/storage/sql/personaActions';
+  import { loadActivePreset, updateActivePreset } from 'src/ts/storage/sql/presetActions';
+  import type { PresetUpdate } from '@risuai/protocol/domain/preset.ts';
   import { prebuiltPresets } from 'src/ts/process/templates/templates';
   import { updateTextThemeAndCSS } from 'src/ts/gui/colorscheme';
   import { getSqlRuntime } from 'src/ts/storage/sql/sqlRuntime';
@@ -62,8 +63,13 @@ import { onMount } from 'svelte';
   let quickStep = $state<number>(1); // 1: Username, 2: Provider, 3: Key, Model & Context, 4: Done
 
   // Reactive Language Tracking
-  let langCodeState = $state(appSettings.language || 'ko');
+  let langCodeState = $state('ko');
   let langTick = $state(0);
+  const settingsQuery = createSettingsQuery(
+    ["language", "settingsCloseButtonSize"] as const,
+    { language: "ko", settingsCloseButtonSize: 24 },
+  );
+  const settings = $derived(settingsQuery.values);
 
   // Derived reactive language accessor
   let l = $derived.by(() => {
@@ -72,13 +78,13 @@ import { onMount } from 'svelte';
   });
 
   // Form State
-  let username = $state(activePersonaState.active?.name ?? 'User');
+  let username = $state('User');
   let selectedProvider = $state('claude');
   let modelName = $state('claude-sonnet-4-6');
   let customURL = $state('');
   let apiKey = $state('');
-  let maxContext = $state<number>(activePreset.maxContext || 16000);
-  let maxResponse = $state<number>(activePreset.maxResponse || 1000);
+  let maxContext = $state<number>(16000);
+  let maxResponse = $state<number>(1000);
   let chatLang = $state(0); // 0: English, 1: Auto translate, 2: Direct
 
   // Common context preset tokens for quick chips
@@ -253,7 +259,8 @@ import { onMount } from 'svelte';
   });
 
   async function handleLanguageSelect(langCode: string) {
-    appSettings.language = langCode;
+    const sql = await getSqlStorage();
+    await sql.setting.set("language", langCode);
     langCodeState = langCode;
     await changeLanguage(langCode);
     langTick++;
@@ -261,18 +268,26 @@ import { onMount } from 'svelte';
 
   // Check for existing database.bin on mount
   onMount(() => {
-    const browserLang = navigator.language.split('-')[0];
-    const usableLangs = ['de', 'en', 'ko', 'cn', 'vi', 'zh-Hant', 'es'];
-    const targetLang = appSettings.language || (usableLangs.includes(browserLang) ? browserLang : 'ko');
-    appSettings.language = targetLang;
-    langCodeState = targetLang;
-    void changeLanguage(targetLang).then(() => {
+    void (async () => {
+      const sql = await getSqlStorage();
+      const storedLang = await sql.setting.get("language");
+      const browserLang = navigator.language.split('-')[0];
+      const usableLangs = ['de', 'en', 'ko', 'cn', 'vi', 'zh-Hant', 'es'];
+      const targetLang = storedLang || (usableLangs.includes(browserLang) ? browserLang : 'ko');
+      await sql.setting.set("language", targetLang);
+      langCodeState = targetLang;
+      await changeLanguage(targetLang);
       langTick++;
-    });
+    })().catch(() => {});
 
-    void refreshActivePersona().then((active) => {
+    void loadActivePersona().then((active) => {
       const activeName = active?.name;
       if (activeName && username === 'User') username = activeName;
+    }).catch(() => {});
+
+    void loadActivePreset().then((preset) => {
+      if (preset.settings.maxContext) maxContext = preset.settings.maxContext;
+      if (preset.settings.maxResponse) maxResponse = preset.settings.maxResponse;
     }).catch(() => {});
 
     void detectLocalLegacyDatabase().then((info) => {
@@ -362,7 +377,8 @@ import { onMount } from 'svelte';
   // Complete onboarding & enter app
   async function finishAndEnterApp() {
     applyPresetToCurrentState(prebuiltPresets.OAI2);
-    appSettings.textTheme = 'highcontrast';
+    const sql = await getSqlStorage();
+    await sql.setting.set("textTheme", "highcontrast");
     updateTextThemeAndCSS();
 
     const trimmedUsername = username.trim();
@@ -373,7 +389,6 @@ import { onMount } from 'svelte';
     const responseTokens = Number(maxResponse);
 
     if (trimmedUsername) {
-      const sql = await getSqlStorage();
       const active = await sql.persona.active.get();
       if (active) {
         await active.update({ name: trimmedUsername });
@@ -381,75 +396,82 @@ import { onMount } from 'svelte';
         const created = await sql.persona.create(trimmedUsername);
         await sql.persona.active.set(created.id);
       }
-      await refreshActivePersona(sql);
     }
 
     // Match the limits enforced by the numeric inputs even when values are set programmatically.
-    activePreset.maxContext = Number.isFinite(contextTokens)
+    const presetPatch: PresetUpdate = {};
+    presetPatch.maxContext = Number.isFinite(contextTokens)
       ? Math.min(2_000_000, Math.max(1_000, contextTokens))
       : 16_000;
-    activePreset.maxResponse = Number.isFinite(responseTokens)
+    presetPatch.maxResponse = Number.isFinite(responseTokens)
       ? Math.min(8_192, Math.max(100, responseTokens))
       : 1_000;
 
     // Provider & model setup. aiModel stores Risu's registry ID, not always the API model slug.
     if (selectedProvider === 'claude') {
       const targetModel = trimmedModel || 'claude-sonnet-4-6';
-      activePreset.aiModel = targetModel;
-      activePreset.subModel = targetModel;
-      if (trimmedApiKey) appSettings.claudeAPIKey = trimmedApiKey;
-      appSettings.claudeCachingExperimental = true;
+      presetPatch.aiModel = targetModel;
+      presetPatch.subModel = targetModel;
+      if (trimmedApiKey) await sql.setting.set("claudeAPIKey", trimmedApiKey);
+      await sql.setting.set("claudeCachingExperimental", true);
     } else if (selectedProvider === 'openai') {
       const apiModel = trimmedModel || 'gpt-4o';
       const targetModel = apiModel === 'gpt-4o' ? 'gpt4o' : apiModel === 'gpt-4o-mini' ? 'gpt4om' : apiModel;
-      activePreset.aiModel = targetModel;
-      activePreset.subModel = targetModel;
-      if (trimmedApiKey) appSettings.openAIKey = trimmedApiKey;
+      presetPatch.aiModel = targetModel;
+      presetPatch.subModel = targetModel;
+      if (trimmedApiKey) await sql.setting.set("openAIKey", trimmedApiKey);
     } else if (selectedProvider === 'gemini') {
       const targetModel = trimmedModel || 'gemini-2.5-flash';
-      activePreset.aiModel = targetModel;
-      activePreset.subModel = targetModel;
-      if (trimmedApiKey) appSettings.google.accessToken = trimmedApiKey;
+      presetPatch.aiModel = targetModel;
+      presetPatch.subModel = targetModel;
+      if (trimmedApiKey) {
+        const google = (await sql.setting.get("google")) ?? { accessToken: "", projectId: "" };
+        await sql.setting.set("google", { ...google, accessToken: trimmedApiKey });
+      }
     } else if (selectedProvider === 'openrouter') {
       const targetModel = trimmedModel || 'anthropic/claude-sonnet-4.6';
-      activePreset.aiModel = 'openrouter';
-      activePreset.subModel = 'openrouter';
-      activePreset.openrouterRequestModel = targetModel;
-      activePreset.openrouterSubRequestModel = targetModel;
-      if (trimmedApiKey) appSettings.openrouterKey = trimmedApiKey;
+      presetPatch.aiModel = 'openrouter';
+      presetPatch.subModel = 'openrouter';
+      presetPatch.openrouterRequestModel = targetModel;
+      presetPatch.openrouterSubRequestModel = targetModel;
+      if (trimmedApiKey) await sql.setting.set("openrouterKey", trimmedApiKey);
     } else if (selectedProvider === 'reverse_proxy') {
-      activePreset.aiModel = 'reverse_proxy';
-      activePreset.subModel = 'reverse_proxy';
-      if (trimmedUrl) activePreset.forceReplaceUrl = trimmedUrl;
+      presetPatch.aiModel = 'reverse_proxy';
+      presetPatch.subModel = 'reverse_proxy';
+      if (trimmedUrl) presetPatch.forceReplaceUrl = trimmedUrl;
       if (trimmedModel) {
-        activePreset.customProxyRequestModel = trimmedModel;
-        activePreset.customProxySubRequestModel = trimmedModel;
+        presetPatch.customProxyRequestModel = trimmedModel;
+        presetPatch.customProxySubRequestModel = trimmedModel;
       }
-      if (trimmedApiKey) activePreset.proxyKey = trimmedApiKey;
+      if (trimmedApiKey) presetPatch.proxyKey = trimmedApiKey;
     } else if (selectedProvider === 'ollama') {
-      activePreset.aiModel = 'ollama-hosted';
-      activePreset.subModel = 'ollama-hosted';
+      presetPatch.aiModel = 'ollama-hosted';
+      presetPatch.subModel = 'ollama-hosted';
       if (trimmedModel) {
-        appSettings.ollamaModel = trimmedModel;
-        appSettings.ollamaSubModel = trimmedModel;
+        await sql.setting.set("ollamaModel", trimmedModel);
+        await sql.setting.set("ollamaSubModel", trimmedModel);
       }
-      if (trimmedUrl) appSettings.ollamaURL = trimmedUrl;
-      appSettings.ollamaModelSource = 'local';
+      if (trimmedUrl) await sql.setting.set("ollamaURL", trimmedUrl);
+      await sql.setting.set("ollamaModelSource", 'local');
     } else if (selectedProvider === 'horde') {
-      activePreset.aiModel = 'horde:::auto';
-      activePreset.subModel = 'horde:::auto';
-      if (trimmedApiKey) appSettings.hordeConfig.apiKey = trimmedApiKey;
+      presetPatch.aiModel = 'horde:::auto';
+      presetPatch.subModel = 'horde:::auto';
+      if (trimmedApiKey) {
+        const horde = (await sql.setting.get("hordeConfig")) ?? { apiKey: "", model: "", softPrompt: "" };
+        await sql.setting.set("hordeConfig", { ...horde, apiKey: trimmedApiKey });
+      }
     }
+    await updateActivePreset(presetPatch, sql);
 
     // Translation setup
     if (chatLang !== 0) {
-      const curLang = appSettings.language;
-      appSettings.translator = curLang === 'zh-Hant' ? 'zh-TW' : (curLang === 'cn' ? 'zh' : curLang);
+      const curLang = (await sql.setting.get("language")) || langCodeState;
+      await sql.setting.set("translator", curLang === 'zh-Hant' ? 'zh-TW' : (curLang === 'cn' ? 'zh' : curLang));
     }
     if (chatLang === 1) {
-      appSettings.autoTranslate = true;
-      appSettings.translatorType = 'google';
-      appSettings.useAutoTranslateInput = true;
+      await sql.setting.set("autoTranslate", true);
+      await sql.setting.set("translatorType", 'google');
+      await sql.setting.set("useAutoTranslateInput", true);
     }
 
     // Persist the storage profile chosen (or defaulted) during onboarding so
@@ -458,7 +480,7 @@ import { onMount } from 'svelte';
       saveStorageProfile({ version: 1, mode: 'local' });
     }
 
-    await setSetting('didFirstSetup', true);
+    await sql.setting.set('didFirstSetup', true);
   }
 </script>
 
@@ -1145,7 +1167,7 @@ import { onMount } from 'svelte';
             class="hover:text-green-500 text-textcolor transition-colors cursor-pointer shrink-0 p-1 flex items-center justify-center"
             aria-label="Close"
           >
-            <CircleXIcon size={appSettings.settingsCloseButtonSize || 24} />
+            <CircleXIcon size={settings.settingsCloseButtonSize || 24} />
           </button>
         </div>
 

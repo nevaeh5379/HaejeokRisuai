@@ -1,6 +1,7 @@
 <script lang="ts">
     import { language } from 'src/lang';
-    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import Check from 'src/lib/UI/GUI/CheckInput.svelte';
 
     interface Props {
@@ -10,7 +11,35 @@
     }
 
     let { field, labelKey, defaultColor }: Props = $props();
-    let currentValue = $derived(appSettings[field]);
+    const settingsQuery = createSettingsQuery(
+        ["textScreenColor", "textScreenBorder"] as const,
+        { textScreenColor: undefined, textScreenBorder: undefined },
+    );
+    let currentValue = $state<string | undefined>(undefined);
+    let colorInitialized = $state(false);
+    $effect(() => {
+        if (colorInitialized || !settingsQuery.loaded) return;
+        currentValue = settingsQuery.values[field];
+        colorInitialized = true;
+    });
+
+    /**
+     * Persists or clears one nullable text color setting.
+     * 하나의 nullable 텍스트 색상 설정을 저장하거나 삭제합니다.
+     *
+     * @param value - Color value to persist, or `null` to clear. 저장할 색상 값이며 삭제 시 `null`입니다.
+     */
+    async function saveColor(value: string | null): Promise<void> {
+        currentValue = value ?? undefined;
+        const sql = await getSqlStorage();
+        if (value === null) {
+            await sql.setting.delete(field);
+        } else if (field === 'textScreenColor') {
+            await sql.setting.set('textScreenColor', value);
+        } else {
+            await sql.setting.set('textScreenBorder', value);
+        }
+    }
 </script>
 
 {#if currentValue}
@@ -18,7 +47,7 @@
         <Check
             check={true}
             onChange={() => {
-                appSettings[field] = null;
+                void saveColor(null);
             }}
             name={language[labelKey]}
             hiddenName
@@ -28,7 +57,7 @@
             class="style2 text-sm mr-2"
             value={currentValue}
             oninput={(e) => {
-                appSettings[field] = e.currentTarget.value;
+                void saveColor(e.currentTarget.value);
             }}
         />
         <span>{language[labelKey]}</span>
@@ -38,7 +67,7 @@
         <Check
             check={false}
             onChange={() => {
-                appSettings[field] = defaultColor;
+                void saveColor(defaultColor);
             }}
             name={language[labelKey]}
         />

@@ -1,7 +1,10 @@
 <script lang="ts">
-    import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte";
+    import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
+    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+    import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import isEqual from "lodash/isEqual"
-    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";import { sleep } from "src/ts/util"
+    import { sleep } from "src/ts/util"
     import { alertError } from "../../ts/alert"
     import { addMetadataToElement, getDistance, ParseMarkdown, postTranslationParse, trimMarkdown, type CbsConditions, type simpleCharacterArgument } from "../../ts/parser/parser.svelte"
     import { getLLMCache, translateHTML } from "../../ts/translator/translator"
@@ -53,7 +56,73 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
     }: Props =  $props()
 
     let translationLoadingHtml = $state('')
-    let lastCharArg:string|simpleCharacterArgument = null
+    const settingsQuery = createSettingsQuery(
+        [
+            "autoTranslate",
+            "autoTranslateCachedOnly",
+            "translatorType",
+            "translateBeforeHTMLFormatting",
+            "legacyTranslation",
+            "showTranslationLoading",
+            "newImageHandlingBeta",
+            "illustration",
+            "hideAllImages",
+        ] as const,
+        {
+            autoTranslate: false,
+            autoTranslateCachedOnly: false,
+            translatorType: "none",
+            translateBeforeHTMLFormatting: false,
+            legacyTranslation: false,
+            showTranslationLoading: false,
+            newImageHandlingBeta: false,
+        },
+    );
+    const appSettings = $derived(settingsQuery.values);
+    const BODY_CHARACTER_KEYS = [
+        "type",
+        "illustration",
+        "prebuiltAssetStyle",
+        "additionalAssets",
+    ] as const satisfies readonly (keyof CharacterFields)[];
+    type BodyCharacterFields = Pick<CharacterFields, (typeof BODY_CHARACTER_KEYS)[number]>;
+    type BodyCharacterSource = {
+        type?: string;
+        illustration?: BodyCharacterFields["illustration"];
+        prebuiltAssetStyle?: string;
+        additionalAssets?: BodyCharacterFields["additionalAssets"];
+    };
+
+    /**
+     * Reads the minimal character fields ChatBody needs from SQL storage.
+     * ChatBody에 필요한 최소 캐릭터 필드만 SQL 저장소에서 읽습니다.
+     *
+     * @returns Minimal character fields, or null when no character is selected. 최소 캐릭터 필드이며, 선택된 캐릭터가 없으면 null입니다.
+     */
+    async function readBodyCharacter(): Promise<BodyCharacterFields | null> {
+        const chaId = activeSelection.chaId;
+        if (!chaId) return null;
+        const sql = await getSqlStorage();
+        return sql.character.read(chaId, ...BODY_CHARACTER_KEYS);
+    }
+
+    /**
+     * Returns an object character prop as a render source, ignoring strings and null.
+     * 객체 타입의 `character` prop을 렌더링 소스로 반환하며, 문자열과 null은 무시합니다.
+     *
+     * @param value - Character prop value. 캐릭터 prop 값입니다.
+     * @returns Renderable character source, or null when unavailable. 렌더링 가능한 캐릭터 소스이며, 사용할 수 없으면 null입니다.
+     */
+    function getProvidedCharacter(
+        value: simpleCharacterArgument | string | null,
+    ): BodyCharacterSource | null {
+        if (!value || typeof value === "string") return null;
+        return value;
+    }
+
+    let lazyCharacter: BodyCharacterSource | null = null
+    let lazyCharacterLoaded = false
+    let lastCharArg:string|simpleCharacterArgument|null = null
     let lastChatId = -10
     // Bumped when a blob URL embedded in parsed HTML was revoked by asset
     // cache eviction, so the memoized HTML must be rebuilt. Without this,
@@ -61,19 +130,10 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
     let assetRev = $state(0)
     let lastRenderedRevision: number | null = null
 
-    function getCbsCondition(){
-        try{
-            const cbsConditions:CbsConditions = {
-                firstmsg: firstMessage ?? false,
-                chatRole: role,
-            }
-            return cbsConditions
-        }
-        catch(e){
-            return {
-                firstmsg: firstMessage ?? false,
-                chatRole: null,
-            }
+    function getCbsCondition(): CbsConditions {
+        return {
+            firstmsg: firstMessage ?? false,
+            chatRole: role ?? undefined,
         }
     }
 
@@ -83,7 +143,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
     let parsingTargetKey = $derived(JSON.stringify(chatTarget ?? null))
     let parsingTarget: ChatExecutionTarget | undefined = $derived(JSON.parse(parsingTargetKey) ?? undefined)
 
-    const markParsing = async (data: string, charArg: string | simpleCharacterArgument, chatID: number, requestedRevision: number, tries?:number) => {
+    const markParsing = async (data: string, charArg: string | simpleCharacterArgument, chatID: number, requestedRevision: number, tries: number = 0): Promise<string | undefined> => {
         // track 'translated' and 'retranslate' state
         translated;
         retranslate;
@@ -131,8 +191,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
                     translationLoadingHtml = `<div style="display:flex;justify-content:center;align-items:center;height:48px;"><div style="animation: spin 1s linear infinite; border-radius: 50%; height: 32px; width: 32px; border: 2px solid #3b82f6; border-top: 2px solid transparent;"></div></div><style>@keyframes spin { to { transform: rotate(360deg); } }</style>`
                 }
 
-                let transResult
-                
+                let transResult: string
                 if(appSettings.translatorType === 'llm' && appSettings.translateBeforeHTMLFormatting){
                     await sleep(100)
                     translating = true
@@ -173,14 +232,14 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
         } catch (error) {
             //retry
             if(tries > 2){
-                const wrapped = new Error(`Error while parsing chat message: ${error?.message ?? error}`)
+                const wrapped = new Error(`Error while parsing chat message: ${error instanceof Error ? error.message : String(error)}`)
                 if(error instanceof Error){
                     wrapped.stack = error.stack
                 }
                 alertError(wrapped)
                 return data
             }
-            const retried = await markParsing(data, charArg, chatID, requestedRevision, (tries ?? 0) + 1)
+            const retried = await markParsing(data, charArg, chatID, requestedRevision, tries + 1)
             return retried
         }
         finally{
@@ -189,14 +248,21 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
         }
     }
 
-    const checkImg = () => {
+    const checkImg = async () => {
         if(!appSettings.newImageHandlingBeta || !bodyRoot){
             return
         }
         const imgs = bodyRoot.querySelectorAll('img:not([src^="data:"]):not([src^="http:"]):not([src^="https:"]):not([src^="blob:"]):not([src^="file:"]):not([src^="tauri:"]):not([noimage])') as NodeListOf<HTMLImageElement>
         
         if (imgs.length > 0) {
-            const currentCharacter = activeCharacterState.character
+            let currentCharacter = getProvidedCharacter(character)
+            if (!currentCharacter) {
+                if (!lazyCharacterLoaded) {
+                    lazyCharacter = await readBodyCharacter()
+                    lazyCharacterLoaded = true
+                }
+                currentCharacter = lazyCharacter
+            }
             if (!currentCharacter) return
             const styl = currentCharacter.prebuiltAssetStyle
 
@@ -272,7 +338,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
             lastRetryKey = retryKey
             assetRetries = 0
         }
-        return markParsing(illustrationDisplay, character, idx, renderRevision)
+        return markParsing(illustrationDisplay, character ?? '', idx, renderRevision)
     })
     // Keep one HTML block alive. An await block can switch through its pending
     // branch when upstream props are refreshed, replacing otherwise identical DOM.
@@ -314,8 +380,8 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
             return
         }
         markParsingResult
-        checkImg()
-        markParsingResult.then(checkImg)
+        void checkImg()
+        void markParsingResult.then(() => checkImg())
 
         const onError = (e: Event) => {
             const img = e.target as HTMLImageElement
@@ -336,10 +402,10 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
     })
 
     let illustrationWidth = $derived.by(() => {
-        const targetCharacter = chatTarget?.characterId === activeCharacterState.id
-            ? activeCharacterState.character
-            : undefined;
-        const targetIsGroup = (targetCharacter as { type?: string } | undefined)?.type === "group";
+        const targetCharacter = chatTarget?.characterId === activeSelection.chaId
+            ? getProvidedCharacter(character)
+            : null;
+        const targetIsGroup = targetCharacter?.type === "group";
         return resolveIllustrationSettings(
             appSettings.illustration,
             targetIsGroup ? undefined : targetCharacter?.illustration,

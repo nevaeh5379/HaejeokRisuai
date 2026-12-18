@@ -8,7 +8,7 @@
     import PluginSettings from "./Pages/PluginSettings.svelte";
     import AdvancedSettings from "./Pages/AdvancedSettings.svelte";
     import { additionalSettingsMenu, easyPanelStore, MobileGUI, SettingsMenuIndex, settingsOpen, mobileBotTargetStore } from "src/ts/stores.svelte";
-    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import Communities from "./Pages/Communities.svelte";
     import GlobalLoreBookSettings from "./Pages/GlobalLoreBookSettings.svelte";
     import Lorepreset from "./lorepreset.svelte";
@@ -35,6 +35,17 @@
         scrollToSettingAnchor,
         type SettingSearchResult,
     } from "src/ts/setting/searchIndex";
+
+    const settingsQuery = createSettingsQuery(
+        ["enableRisuaiProTools", "settingsCloseButtonSize"] as const,
+        { enableRisuaiProTools: false, settingsCloseButtonSize: 24 },
+    );
+    const enableRisuaiProTools = $derived(
+        settingsQuery.values.enableRisuaiProTools,
+    );
+    const settingsCloseButtonSize = $derived(
+        settingsQuery.values.settingsCloseButtonSize,
+    );
 
     let openLoreList = $state(false)
     let dbExplorerOpen = $state(false)
@@ -343,7 +354,7 @@
             </button>
         {/each}
 
-        {#if appSettings.enableRisuaiProTools}
+        {#if enableRisuaiProTools}
             <button class="flex gap-2 items-center hover:text-textcolor"
                 class:text-textcolor={$SettingsMenuIndex === 16}
                 class:text-textcolor2={$SettingsMenuIndex !== 16}
@@ -698,7 +709,7 @@
                             <ChevronRight size={18} class="text-textcolor2/60 shrink-0" />
                         </button>
                     {/each}
-                    {#if appSettings.enableRisuaiProTools}
+                    {#if enableRisuaiProTools}
                         <button
                             class="w-full flex items-center justify-between py-3.5 px-4 text-left transition-colors active:bg-textcolor/10 cursor-pointer"
                             onclick={() => { easyPanelStore.open = true; }}
@@ -800,7 +811,7 @@
                             }}
                             aria-label="Back"
                         >
-                            <CircleArrowLeft size={appSettings.settingsCloseButtonSize || 24} />
+                            <CircleArrowLeft size={settingsCloseButtonSize || 24} />
                         </button>
                     {/if}
                     <h1 class="font-bold text-lg text-textcolor truncate m-0 rs-setting-mobile-title">
@@ -814,7 +825,7 @@
                     }}
                     aria-label="Close"
                 >
-                    <CircleXIcon size={appSettings.settingsCloseButtonSize || 24} />
+                    <CircleXIcon size={settingsCloseButtonSize || 24} />
                 </button>
             </div>
 
@@ -884,7 +895,7 @@
                 }}
                 aria-label="Close"
             >
-                <CircleXIcon size={appSettings.settingsCloseButtonSize || 24} />
+                <CircleXIcon size={settingsCloseButtonSize || 24} />
             </button>
         </div>
     </div>

@@ -110,7 +110,7 @@
   };
 
   const appSettingsQuery = createSqlQuery({
-    domains: ["setting"],
+    settingKeys: appSettingsKeys,
     query: async () => {
       if (!$appShellReady) return null;
 
@@ -310,19 +310,6 @@
           import("./lang"),
         ]);
         if (await alertConfirm(language.exitAppConfirm)) {
-          const flushResults = await Promise.allSettled([
-            flushAllPendingSqlWrites(),
-          ]);
-          if (
-            flushResults.some((result) => result.status === "rejected") ||
-            hasPendingSettingWrites() ||
-            hasPendingCharacterWrites()
-          ) {
-            console.error(
-              "[App] Exit cancelled because data is still waiting to be saved",
-            );
-            return;
-          }
           await nativeAppControl.exitApp();
         }
       } finally {
@@ -425,11 +412,15 @@
   ondragover={(e) => {
     const dropEffect = getMainDropEffect(e);
     e.preventDefault();
-    e.dataTransfer.dropEffect = dropEffect;
+    if (e.dataTransfer) {
+      e.dataTransfer.dropEffect = dropEffect;
+    }
   }}
   ondragstart={markAppInternalDrag}
   ondrop={async (e) => {
-    const types = Array.from(e.dataTransfer.types ?? []);
+    const dataTransfer = e.dataTransfer;
+    if (!dataTransfer) return;
+    const types = Array.from(dataTransfer.types ?? []);
     if (
       types.includes(RISU_APP_INTERNAL_DRAG_TYPE) ||
       types.includes(RISU_SIDEBAR_DRAG_TYPE)
@@ -437,7 +428,7 @@
       e.preventDefault();
       return;
     }
-    const file = e.dataTransfer.files[0];
+    const file = dataTransfer.files[0];
     if (!file) {
       e.preventDefault();
       return;
@@ -456,13 +447,18 @@
       await importPreset({ name: file.name, data });
       alertNormal(language.successImport);
     } else if (name.endsWith(".risum")) {
-      const [{ language }, { alertNormal }] = await Promise.all([
+      const [{ language }, { alertError, alertNormal }] = await Promise.all([
         import("./lang"),
         import("./ts/alert"),
       ]);
       const data = new Uint8Array(await file.arrayBuffer());
       const { readModule } = await import("./ts/process/modules");
+      const { installModule } = await import("./ts/storage/sql/moduleActions");
       const module = await readModule(Buffer.from(data));
+      if (!module) {
+        alertError(language.errors.noData);
+        return;
+      }
       await installModule(module);
       alertNormal(language.successImport);
     } else {
@@ -511,7 +507,7 @@
   {#if isTauriWindows}
     <NativeWindowResizeHandles />
   {/if}
-  {#if !(import.meta.env.VITE_RISU_LEGAL_CONFIGURED === "TRUE" || globalThis.__RISU_LEGAL_CONFIGURED__ === true)}
+  {#if !(import.meta.env.VITE_RISU_LEGAL_CONFIGURED === "TRUE" || (globalThis as { __RISU_LEGAL_CONFIGURED__?: boolean }).__RISU_LEGAL_CONFIGURED__ === true)}
     <LazyComponent loader={legalLoader} />
   {:else if aprilFools}
     <div

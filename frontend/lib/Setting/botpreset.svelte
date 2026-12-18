@@ -2,7 +2,8 @@
     import { alertCardExport, alertConfirm, alertError } from "../../ts/alert";
     import { language } from "../../lang";
     import { changeToPreset, copyPreset, downloadPreset, importPreset } from "../../ts/storage/presets/presetService";
-    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+    import { createSettingsQuery, createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { CopyIcon, Share2Icon, PencilIcon, HardDriveUploadIcon, PlusIcon, TrashIcon, XIcon, GitCompare } from "@lucide/svelte";
     import TextInput from "../UI/GUI/TextInput.svelte";
     import { prebuiltPresets } from "src/ts/process/templates/templates";
@@ -12,11 +13,39 @@
     import { safeStructuredClone } from "src/ts/polyfill";
     import {
         deletePresetFromStorage,
+        listPresetSummaries,
         loadPresetById,
-        presetMeta,
         reorderPresetsInStorage,
         savePresetToStorage,
-    } from 'src/ts/storage/sql/presetStorage.svelte';
+    } from 'src/ts/storage/sql/presetActions';
+
+    const settingsQuery = createSettingsQuery(
+        ["showPromptComparison"] as const,
+        { showPromptComparison: false },
+    );
+    const presetQuery = createSqlQuery({
+        domains: ["preset"],
+        query: async () => {
+            const sql = await getSqlStorage();
+            const [summaries, active] = await Promise.all([
+                listPresetSummaries(sql),
+                sql.preset.active.get(),
+            ]);
+            return { summaries, activeId: active?.id ?? null };
+        },
+    });
+    type PresetListSummary = Awaited<ReturnType<typeof listPresetSummaries>>[number];
+    let presetMeta = $state<{ summaries: PresetListSummary[]; activeId: string | null }>({
+        summaries: [],
+        activeId: null,
+    });
+    $effect(() => {
+        if (!presetQuery.data) return;
+        presetMeta = {
+            summaries: presetQuery.data.summaries.map((summary) => ({ ...summary })),
+            activeId: presetQuery.data.activeId,
+        };
+    });
 
     let editMode = $state(false)
     let isDragging = $state(false)
@@ -52,9 +81,11 @@
     }
 
     function markPresetDrag(e: DragEvent, index: number) {
-        e.dataTransfer.effectAllowed = 'move';
-        e.dataTransfer.setData('text/plain', 'preset');
-        e.dataTransfer.setData(RISU_PRESET_DRAG_TYPE, index.toString());
+        const dataTransfer = e.dataTransfer;
+        if (!dataTransfer) return;
+        dataTransfer.effectAllowed = 'move';
+        dataTransfer.setData('text/plain', 'preset');
+        dataTransfer.setData(RISU_PRESET_DRAG_TYPE, index.toString());
     }
 
     function handlePresetDrop(targetIndex: number, e: DragEvent) {
@@ -124,7 +155,7 @@
                     }
                     e.preventDefault()
                     e.stopPropagation()
-                    e.dataTransfer.dropEffect = 'move'
+                    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
                     dragOverIndex = i
                 }}
                 ondragleave={(e) => {
@@ -174,7 +205,7 @@
                 }
                 e.preventDefault()
                 e.stopPropagation()
-                e.dataTransfer.dropEffect = 'move'
+                if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
                 const rect = e.currentTarget.getBoundingClientRect()
                 const mouseY = e.clientY
                 const elementCenter = rect.top + rect.height / 2
@@ -204,7 +235,7 @@
                     <span>{preset.name}</span>
                 {/if}
                 <div class="grow flex justify-end">
-                    {#if appSettings.showPromptComparison}
+                    {#if settingsQuery.values.showPromptComparison}
                         <div class="{selectedDiffPreset === i ? 'text-green-500' : 'text-textcolor2 hover:text-green-500'} cursor-pointer mr-2" role="button" tabindex="0" onclick={(e) => {
                             e.stopPropagation()
                             handleDiffMode(i)
@@ -278,7 +309,7 @@
                 }
                 e.preventDefault()
                 e.stopPropagation()
-                e.dataTransfer.dropEffect = 'move'
+                if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
                 dragOverIndex = presetMeta.summaries.length
             }}
             ondragleave={(e) => {

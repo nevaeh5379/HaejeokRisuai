@@ -1,13 +1,19 @@
 <script lang="ts">
   import { language } from "src/lang";
 import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
-  import { moduleState } from "src/ts/storage/sql/moduleStorage.svelte";
+  import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+  import { listModuleCatalog } from "src/ts/storage/sql/moduleActions";
   import { resolveModuleRequestRules, type ModuleRuleDecision } from "src/ts/process/moduleRequestRules";
   import type { ModuleRequestRule } from "@risuai/protocol/domain/moduleRequestRules.ts";
   import { capturedModuleRequests, moduleRequestCaptureEnabled, recentModuleRuleDecisions, setModuleRequestCapture, clearModuleRequestCapture, type CapturedModuleRequest } from "src/ts/process/moduleRequestCapture";
   import Help from "src/lib/Others/Help.svelte";
 
   let { currentModule = $bindable() }: { currentModule: RisuModule } = $props();
+  const moduleQuery = createSqlQuery({
+    domains: ["module"],
+    query: () => listModuleCatalog(),
+  });
+  const catalog = $derived(moduleQuery.data ?? []);
   let selectedText = $state("");
   let selectedRequestId = $state<number>();
   let selectedRole = $state<ModuleRequestRule["role"]>();
@@ -26,7 +32,7 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
   }
 
   function moduleName(id?: string) {
-    return moduleState.catalog.find((module) => module.id === id)?.name ?? id ?? language.moduleRequestRules.anySource;
+    return catalog.find((module) => module.id === id)?.name ?? id ?? language.moduleRequestRules.anySource;
   }
 
   function decisionText(decision: ModuleRuleDecision) {
@@ -39,7 +45,7 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
   }
 
   function preview(request: CapturedModuleRequest) {
-    const modules = moduleState.catalog.filter((module) => request.activeModuleIds.includes(module.id) && module.id !== currentModule.id);
+    const modules = catalog.filter((module) => request.activeModuleIds.includes(module.id) && module.id !== currentModule.id);
     if (request.activeModuleIds.includes(currentModule.id)) modules.push(currentModule);
     return resolveModuleRequestRules(modules, request.messages, request.sourceModuleId);
   }
@@ -74,8 +80,8 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
       <label>{language.moduleRequestRules.source}
         <select class={fieldClass} value={rule.sourceModuleId ?? ""} onchange={(event) => updateRule(index, { sourceModuleId: event.currentTarget.value || undefined })}>
           <option value="">{language.moduleRequestRules.anySource}</option>
-          {#if rule.sourceModuleId && rule.sourceModuleId !== currentModule.id && !moduleState.catalog.some((module) => module.id === rule.sourceModuleId)}<option value={rule.sourceModuleId}>{language.moduleRequestRules.missingSource}: {rule.sourceModuleId}</option>{/if}
-          {#each moduleState.catalog.filter((module) => module.id !== currentModule.id) as module (module.id)}<option value={module.id}>{module.name}</option>{/each}
+          {#if rule.sourceModuleId && rule.sourceModuleId !== currentModule.id && !catalog.some((module) => module.id === rule.sourceModuleId)}<option value={rule.sourceModuleId}>{language.moduleRequestRules.missingSource}: {rule.sourceModuleId}</option>{/if}
+          {#each catalog.filter((module) => module.id !== currentModule.id) as module (module.id)}<option value={module.id}>{module.name}</option>{/each}
         </select>
       </label>
       <details>

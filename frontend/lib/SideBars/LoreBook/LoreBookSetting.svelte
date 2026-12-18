@@ -1,7 +1,9 @@
 <script lang="ts">
-    
-    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import { activeCharacterState, ensureCharacterSlice, ensureChatSlice, updateActiveCharacter, updateActiveChat } from "src/ts/storage/sql/activeCharacter.svelte";
+    import { createSettingsQuery, createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
+    import { updateActiveCharacter, updateActiveChat } from "src/ts/storage/sql/characterActions";
+    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+    import type { loreSettings } from "@risuai/protocol/domain/database.ts";
     import { language } from "../../../lang";
     import { DownloadIcon, HardDriveUploadIcon, PlusIcon, SunIcon, LinkIcon, FolderPlusIcon } from "@lucide/svelte";
     import { addLorebook, addLorebookFolder, exportLoreBook, importLoreBook } from "../../../ts/process/lorebook.svelte";
@@ -10,38 +12,79 @@ import { activeCharacterState, ensureCharacterSlice, ensureChatSlice, updateActi
     import LoreBookList from "./LoreBookList.svelte";
     import Help from "src/lib/Others/Help.svelte";
 
-    $effect(() => {
-        if (activeCharacterState.id) {
-            void ensureCharacterSlice("lore");
-        }
-        if (activeCharacterState.activeChatId) {
-            void ensureChatSlice("lore");
-        }
-    });
+    const settingsQuery = createSettingsQuery(
+        ["loreBookToken", "loreBookDepth", "useExperimental", "bulkEnabling"],
+        {
+            loreBookToken: 800,
+            loreBookDepth: 5,
+            useExperimental: false,
+            bulkEnabling: false,
+        },
+    );
+    const settings = $derived(settingsQuery.values);
 
-    // Two-way bound loreSettings edits mutate the state mirror in place;
-    // persist them with a debounce so rapid edits coalesce into one write.
-    let loreSettings = $derived(activeCharacterState.character?.loreSettings);
-    let lastLoreSettingsJson = JSON.stringify(loreSettings ?? null);
-    let lastLoreSettingsCharId: string | null = activeCharacterState.id;
-    let lastLoreSettingsHydration = activeCharacterState.hydrationVersion;
+    const characterQuery = createSqlQuery({
+        domains: ["character"],
+        query: async () => {
+            const chaId = activeSelection.chaId;
+            if (!chaId) return null;
+            const sql = await getSqlStorage();
+            return sql.character.read(
+                chaId,
+                "type",
+                "globalLore",
+                "loreSettings",
+                "lorePlus",
+            );
+        },
+    });
+    const chatQuery = createSqlQuery({
+        domains: ["chat"],
+        query: async () => {
+            const chatId = activeSelection.chatId;
+            if (!chatId) return null;
+            const sql = await getSqlStorage();
+            return sql.chat.read(chatId, "localLore");
+        },
+    });
+    let character = $derived(characterQuery.data ?? null);
+    let globalLore = $derived(character?.globalLore ?? []);
+    let localLore = $derived(chatQuery.data?.localLore ?? []);
+
+    function isGroupCharacter(value: { type?: string } | null | undefined): boolean {
+        return value?.type === "group";
+    }
+
+    // Two-way bound loreSettings edits mutate local state; persist them with a
+    // debounce so rapid edits coalesce into one write.
+    let loreSettingsValue = $state<loreSettings | undefined>(undefined);
+    let lastLoreSettingsJson = "null";
+    let lastHydratedCharData: { loreSettings?: loreSettings } | null = null;
     $effect(() => {
-        const charId = activeCharacterState.id;
-        const hydration = activeCharacterState.hydrationVersion;
-        const json = JSON.stringify(loreSettings ?? null);
-        if (charId !== lastLoreSettingsCharId || hydration !== lastLoreSettingsHydration) {
-            lastLoreSettingsCharId = charId;
-            lastLoreSettingsHydration = hydration;
-            lastLoreSettingsJson = json;
+        const chaId = activeSelection.chaId;
+        const data = characterQuery.data;
+        if (!chaId || !data) {
+            loreSettingsValue = undefined;
+            lastLoreSettingsJson = "null";
+            lastHydratedCharData = null;
             return;
         }
+        if (data === lastHydratedCharData) return;
+        lastHydratedCharData = data;
+        loreSettingsValue = data.loreSettings ? structuredClone($state.snapshot(data.loreSettings)) : undefined;
+        lastLoreSettingsJson = JSON.stringify(loreSettingsValue ?? null);
+    });
+    $effect(() => {
+        const chaId = activeSelection.chaId;
+        if (!chaId) return;
+        const json = JSON.stringify(loreSettingsValue ?? null);
         if (json === lastLoreSettingsJson) return;
         lastLoreSettingsJson = json;
         const timer = setTimeout(() => {
-            const current = activeCharacterState.character?.loreSettings ?? null;
+            const current = loreSettingsValue ?? null;
             lastLoreSettingsJson = JSON.stringify(current);
             void updateActiveCharacter({
-                loreSettings: current ? structuredClone(current) : undefined,
+                loreSettings: current ? structuredClone($state.snapshot(current)) : undefined,
             });
         }, 400);
         return () => clearTimeout(timer);
@@ -55,19 +98,15 @@ import { activeCharacterState, ensureCharacterSlice, ensureChatSlice, updateActi
     let { globalMode = $bindable(false) }: Props = $props();
 
     function isAllCharacterLoreAlwaysActive() {
-        const globalLore = activeCharacterState.character?.globalLore;
-        return globalLore ? globalLore.every((book) => book.alwaysActive) : false;
+        return globalLore.length > 0 ? globalLore.every((book) => book.alwaysActive) : false;
     }
 
     function isAllChatLoreAlwaysActive() {
-        const localLore = activeCharacterState.activeChat?.localLore;
-        return localLore ? localLore.every((book) => book.alwaysActive) : false;
+        return localLore.length > 0 ? localLore.every((book) => book.alwaysActive) : false;
     }
 
     function toggleCharacterLoreAlwaysActive() {
-        const globalLore = activeCharacterState.character?.globalLore;
-
-        if (!globalLore) return;
+        if (globalLore.length === 0) return;
         
         const allActive = globalLore.every((book) => book.alwaysActive);
         
@@ -77,9 +116,7 @@ import { activeCharacterState, ensureCharacterSlice, ensureChatSlice, updateActi
     }
 
     function toggleChatLoreAlwaysActive() {
-        const localLore = activeCharacterState.activeChat?.localLore;
-
-        if (!localLore) return;
+        if (localLore.length === 0) return;
 
         const allActive = localLore.every((book) => book.alwaysActive);
 
@@ -94,7 +131,7 @@ import { activeCharacterState, ensureCharacterSlice, ensureChatSlice, updateActi
         <button onclick={() => {
             submenu = 0
         }} class="p-2 flex-1" class:bg-selected={submenu === 0}>
-            <span>{activeCharacterState.character?.type === 'group' ? language.group : language.character}</span>
+            <span>{isGroupCharacter(character) ? language.group : language.character}</span>
         </button>
         <button onclick={() => {
             submenu = 1
@@ -110,35 +147,36 @@ import { activeCharacterState, ensureCharacterSlice, ensureChatSlice, updateActi
 {/if}
 {#if submenu !== 2}
     {#if !globalMode}
-        <span class="text-textcolor2 mt-2 mb-6 text-sm">{submenu === 0 ? activeCharacterState.character?.type === 'group' ? language.groupLoreInfo : language.globalLoreInfo : language.localLoreInfo}</span>
+        <span class="text-textcolor2 mt-2 mb-6 text-sm">{submenu === 0 ? isGroupCharacter(character) ? language.groupLoreInfo : language.globalLoreInfo : language.localLoreInfo}</span>
     {/if}
-    <LoreBookList globalMode={globalMode} submenu={submenu} lorePlus={(!globalMode) && activeCharacterState.character?.lorePlus} />
+    <LoreBookList globalMode={globalMode} submenu={submenu} lorePlus={(!globalMode) && character?.lorePlus} />
 {:else}
-    {#if loreSettings}
+    {#if loreSettingsValue}
         <div class="flex items-center mt-4">
             <Check check={false} onChange={() => {
+                loreSettingsValue = undefined
                 void updateActiveCharacter({ loreSettings: undefined })
             }}
             name={language.useGlobalSettings}
             />
         </div>
         <div class="flex items-center mt-4">
-            <Check bind:check={loreSettings.recursiveScanning} name={language.recursiveScanning}/>
+            <Check bind:check={loreSettingsValue.recursiveScanning} name={language.recursiveScanning}/>
         </div>
         <div class="flex items-center mt-4">
-            <Check bind:check={loreSettings.fullWordMatching} name={language.fullWordMatching}/>
+            <Check bind:check={loreSettingsValue.fullWordMatching} name={language.fullWordMatching}/>
         </div>
         <span class="text-textcolor mt-4 mb-2">{language.loreBookDepth}</span>
-        <NumberInput size="sm" min={0} max={20} bind:value={loreSettings.scanDepth} />
+        <NumberInput size="sm" min={0} max={20} bind:value={loreSettingsValue.scanDepth} />
         <span class="text-textcolor">{language.loreBookToken}</span>
-        <NumberInput size="sm" min={0} max={4096} bind:value={loreSettings.tokenBudget} />
+        <NumberInput size="sm" min={0} max={4096} bind:value={loreSettingsValue.tokenBudget} />
     {:else}
         <div class="flex items-center mt-4">
             <Check check={true} onChange={() => {
                 void updateActiveCharacter({
                     loreSettings: {
-                        tokenBudget: appSettings.loreBookToken,
-                        scanDepth:appSettings.loreBookDepth,
+                        tokenBudget: settings.loreBookToken,
+                        scanDepth: settings.loreBookDepth,
                         recursiveScanning: false
                     }
                 })
@@ -148,10 +186,10 @@ import { activeCharacterState, ensureCharacterSlice, ensureChatSlice, updateActi
         </div>
     {/if}
     <div class="flex items-center mt-4">
-        {#if appSettings.useExperimental}
-            <Check bind:check={activeCharacterState.character!.lorePlus}
+        {#if settings.useExperimental}
+            <Check check={character?.lorePlus ?? false}
                 name={language.lorePlus}
-                onChange={() => void updateActiveCharacter({ lorePlus: activeCharacterState.character?.lorePlus })}
+                onChange={(value: boolean) => void updateActiveCharacter({ lorePlus: value })}
             ><Help key="lorePlus"></Help><Help key="experimental"></Help></Check>
         {/if}
 
@@ -178,7 +216,7 @@ import { activeCharacterState, ensureCharacterSlice, ensureChatSlice, updateActi
     }} class="hover:text-textcolor ml-2  cursor-pointer">
         <HardDriveUploadIcon />
     </button>
-    {#if appSettings.bulkEnabling}
+    {#if settings.bulkEnabling}
         <button onclick={() => {
             toggleCharacterLoreAlwaysActive()
         }} class="hover:text-textcolor ml-2 cursor-pointer flex items-center gap-1">

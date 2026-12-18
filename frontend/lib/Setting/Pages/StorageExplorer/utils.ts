@@ -1,7 +1,5 @@
 import { forageStorage } from "src/ts/globalApi.svelte";
 import { NodeStorage } from "src/ts/storage/files/nodeStorage";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import { characterListState } from "src/ts/storage/sql/activeCharacter.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { language } from "src/lang";
 import type {
@@ -129,7 +127,11 @@ export async function runStorageAnalysis(
   assetDetails: NodeStorageAssetDetails | null,
 ): Promise<AnalysisResult> {
   const storage = await getSqlStorage();
-  const characters = characterListState.items || [];
+  const characterCount = await storage.character.count();
+  const characters =
+    characterCount > 0
+      ? await storage.character.list({ offset: 0, limit: characterCount })
+      : [];
 
   // Detail fields are loaded in one batched statement instead of being kept
   // resident in memory.
@@ -342,7 +344,7 @@ export async function runStorageAnalysis(
     bots.push({
       id: charOwnerId,
       name: charOwnerName,
-      avatarKey: avatarKey || char.image,
+      avatarKey: avatarKey || char.image || undefined,
       totalAssets: botAssets.length,
       totalSizeBytes: totalSize,
       assets: botAssets,
@@ -384,6 +386,7 @@ export async function runStorageAnalysis(
   const personaList = await storage.persona.list(
     { offset: 0, limit: 1000 },
     "name",
+    "icon",
     "embeddedModule",
   );
   for (let index = 0; index < personaList.length; index++) {
@@ -495,10 +498,15 @@ export async function runStorageAnalysis(
     }
   }
 
+  const analysisSettings = await storage.setting.getMany([
+    "customBackground",
+    "characterOrder",
+  ]);
+
   // Include global custom background. Persona icons are tracked above.
-  if (appSettings.customBackground) {
-    resolveAsset(appSettings.customBackground);
-    recordUsage(appSettings.customBackground, {
+  if (analysisSettings.customBackground) {
+    resolveAsset(analysisSettings.customBackground);
+    recordUsage(analysisSettings.customBackground, {
       ownerId: "global:customBackground",
       ownerName: "Global Background",
       ownerType: "background",
@@ -508,7 +516,7 @@ export async function runStorageAnalysis(
   }
 
   // Include character order folder icons
-  const charOrder = appSettings.characterOrder;
+  const charOrder = analysisSettings.characterOrder;
   if (Array.isArray(charOrder)) {
     for (let index = 0; index < charOrder.length; index++) {
       const item = charOrder[index];

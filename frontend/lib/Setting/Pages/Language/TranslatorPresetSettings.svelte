@@ -1,13 +1,13 @@
 <script lang="ts">
-
-  import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
-import { DownloadIcon, HardDriveUploadIcon, PencilIcon, PlusIcon, TrashIcon } from "@lucide/svelte";
+    import { DownloadIcon, HardDriveUploadIcon, PencilIcon, PlusIcon, TrashIcon } from "@lucide/svelte";
     import Help from "src/lib/Others/Help.svelte";
     import NumberInput from "src/lib/UI/GUI/NumberInput.svelte";
     import TextAreaInput from "src/lib/UI/GUI/TextAreaInput.svelte";
     import { alertConfirm, alertError, alertInput, alertNormal } from "src/ts/alert";
     import { downloadFile } from "src/ts/globalApi.svelte";
-    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+    import { createSettingsQuery, createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+    import { readActivePresetFields, setActivePresetSetting } from "src/ts/storage/sql/presetActions";
     import {
         createTranslatorPreset,
         decodeTranslatorPresetFile,
@@ -15,30 +15,137 @@ import { DownloadIcon, HardDriveUploadIcon, PencilIcon, PlusIcon, TrashIcon } fr
         encodeTranslatorPresetFile,
         getTranslatorPresetDownloadName,
         normalizeTranslatorPresetState,
-        syncCurrentTranslatorPresetToLegacyFields,
         translatorPresetImportExtensions,
     } from "src/ts/translator/presets";
     import { selectSingleFile } from "src/ts/util";
     import { language } from "src/lang";
+    import type { TranslatorPreset } from "@risuai/protocol/domain/translatorPresets.ts";
+    import { untrack } from "svelte";
 
-    function normalizeTranslatorPresets() {
-        normalizeTranslatorPresetState(appSettings);
+    const settingsQuery = createSettingsQuery(
+        ["translatorPresets", "translatorPresetId", "translatorPrompt", "translatorMaxResponse"] as const,
+        {
+            translatorPresets: [],
+            translatorPresetId: 0,
+            translatorPrompt: "",
+            translatorMaxResponse: 1000,
+        },
+    );
+    const maxResponseQuery = createSqlQuery({
+        domains: ["preset"],
+        query: async () => {
+            const fields = await readActivePresetFields(["maxResponse"]);
+            return fields?.maxResponse ?? 300;
+        },
+    });
+
+    let translatorPresets = $state<TranslatorPreset[]>([]);
+    let translatorPresetId = $state(0);
+    let hydrated = $state(false);
+    let pendingWrites = 0;
+
+    /**
+     * Normalizes, updates local UI state, and persists the translator preset state.
+     * 번역기 프리셋 상태를 정규화하고 로컬 UI 상태를 갱신한 뒤 저장합니다.
+     *
+     * @param nextPresets - Presets to save. 저장할 프리셋 목록입니다.
+     * @param nextPresetId - Selected preset index. 선택할 프리셋 인덱스입니다.
+     */
+    async function persistTranslatorState(
+        nextPresets: TranslatorPreset[],
+        nextPresetId: number,
+    ): Promise<void> {
+        const normalized = normalizeTranslatorPresetState({
+            translatorPresets: nextPresets.map((preset) => ({ ...preset })),
+            translatorPresetId: nextPresetId,
+            translatorPrompt: settingsQuery.values.translatorPrompt ?? "",
+            translatorMaxResponse: settingsQuery.values.translatorMaxResponse ?? 1000,
+        });
+        const normalizedPresets = normalized.translatorPresets;
+        const normalizedId = normalized.translatorPresetId;
+        translatorPresets = normalizedPresets.map((preset) => ({ ...preset }));
+        translatorPresetId = normalizedId;
+        pendingWrites += 1;
+        try {
+            const sql = await getSqlStorage();
+            await Promise.all([
+                sql.setting.set("translatorPresets", normalizedPresets),
+                sql.setting.set("translatorPresetId", normalizedId),
+                sql.setting.set("translatorPrompt", normalized.translatorPrompt),
+                sql.setting.set("translatorMaxResponse", normalized.translatorMaxResponse),
+            ]);
+        } finally {
+            pendingWrites -= 1;
+        }
     }
 
-    function syncCurrentTranslatorPreset() {
-        syncCurrentTranslatorPresetToLegacyFields(appSettings);
+    /**
+     * Updates the prompt text of one translator preset and persists the change.
+     * 번역기 프리셋 하나의 프롬프트를 갱신하고 변경 사항을 저장합니다.
+     *
+     * @param index - Preset index to edit. 편집할 프리셋 인덱스입니다.
+     * @param value - New prompt text. 새 프롬프트 텍스트입니다.
+     */
+    async function updatePresetPrompt(index: number, value: string): Promise<void> {
+        const presets = translatorPresets.map((preset) => ({ ...preset }));
+        const preset = presets[index];
+        if (!preset) return;
+        preset.prompt = value;
+        await persistTranslatorState(presets, translatorPresetId);
     }
+
+    /**
+     * Persists the active preset's shared max response value.
+     * 활성 프리셋의 공유 최대 응답 값을 저장합니다.
+     *
+     * @param value - New max response value. 새 최대 응답 값입니다.
+     */
+    async function updateMaxResponse(value: number): Promise<void> {
+        await setActivePresetSetting("maxResponse", value);
+    }
+
+    $effect(() => {
+        if (!settingsQuery.loaded) return;
+        const incoming = normalizeTranslatorPresetState({
+            translatorPresets: (settingsQuery.values.translatorPresets ?? []).map((preset) => ({
+                name: preset.name,
+                prompt: preset.prompt,
+                maxResponse: preset.maxResponse,
+            })),
+            translatorPresetId: settingsQuery.values.translatorPresetId ?? 0,
+            translatorPrompt: settingsQuery.values.translatorPrompt ?? "",
+            translatorMaxResponse: settingsQuery.values.translatorMaxResponse ?? 1000,
+        });
+        const incomingJson = JSON.stringify([
+            incoming.translatorPresets,
+            incoming.translatorPresetId,
+        ]) ?? "";
+        if (!untrack(() => hydrated)) {
+            translatorPresets = incoming.translatorPresets.map((preset) => ({ ...preset }));
+            translatorPresetId = incoming.translatorPresetId;
+            hydrated = true;
+            return;
+        }
+        if (pendingWrites > 0) return;
+        const localJson = untrack(() =>
+            JSON.stringify([translatorPresets, translatorPresetId]) ?? "",
+        );
+        if (incomingJson !== localJson) {
+            translatorPresets = incoming.translatorPresets.map((preset) => ({ ...preset }));
+            translatorPresetId = incoming.translatorPresetId;
+        }
+    });
 </script>
 
 <span class="text-textcolor mt-4">Preset</span>
 <select
     class={"risu-select border border-darkborderc focus:border-borderc rounded-md shadow-xs text-textcolor bg-transparent focus:ring-borderc focus:ring-2 focus:outline-hidden transition-colors duration-200 text-md px-4 py-2 mb-1"}
-    bind:value={() => appSettings.translatorPresetId, (value) => {
-        appSettings.translatorPresetId = Number(value);
-        syncCurrentTranslatorPreset();
+    value={translatorPresetId}
+    onchange={(event) => {
+        void persistTranslatorState(translatorPresets, Number(event.currentTarget.value));
     }}
 >
-    {#each appSettings.translatorPresets as preset, i}
+    {#each translatorPresets as preset, i}
         <option class="bg-darkbg appearance-none" value={i}>{preset.name}</option>
     {/each}
 </select>
@@ -47,12 +154,9 @@ import { DownloadIcon, HardDriveUploadIcon, PencilIcon, PlusIcon, TrashIcon } fr
     <button
         class="mr-2 text-textcolor2 hover:text-green-500 cursor-pointer"
         onclick={() => {
-            const newPreset = createTranslatorPreset();
-            const presets = appSettings.translatorPresets;
-            presets.push(newPreset);
-            appSettings.translatorPresets = presets;
-            appSettings.translatorPresetId = appSettings.translatorPresets.length - 1;
-            normalizeTranslatorPresets();
+            const presets = translatorPresets.map((preset) => ({ ...preset }));
+            presets.push(createTranslatorPreset());
+            void persistTranslatorState(presets, presets.length - 1);
         }}
     >
         <PlusIcon size={24} />
@@ -61,22 +165,22 @@ import { DownloadIcon, HardDriveUploadIcon, PencilIcon, PlusIcon, TrashIcon } fr
     <button
         class="mr-2 text-textcolor2 hover:text-green-500 cursor-pointer"
         onclick={async () => {
-            const presets = appSettings.translatorPresets;
+            const presets = translatorPresets.map((preset) => ({ ...preset }));
 
             if (presets.length === 0) {
                 alertError("There must be at least one preset.");
                 return;
             }
 
-            const id = appSettings.translatorPresetId;
+            const id = translatorPresetId;
             const preset = presets[id];
+            if (!preset) return;
             const newName = await alertInput(`Enter new name for ${preset.name}`, [], preset.name);
 
             if (!newName || newName.trim().length === 0) return;
 
             preset.name = newName;
-            appSettings.translatorPresets = presets;
-            syncCurrentTranslatorPreset();
+            await persistTranslatorState(presets, id);
         }}
     >
         <PencilIcon size={24} />
@@ -85,23 +189,22 @@ import { DownloadIcon, HardDriveUploadIcon, PencilIcon, PlusIcon, TrashIcon } fr
     <button
         class="mr-2 text-textcolor2 hover:text-green-500 cursor-pointer"
         onclick={async () => {
-            const presets = appSettings.translatorPresets;
+            const presets = translatorPresets.map((preset) => ({ ...preset }));
 
             if (presets.length <= 1) {
                 alertError("There must be at least one preset.");
                 return;
             }
 
-            const id = appSettings.translatorPresetId;
+            const id = translatorPresetId;
             const preset = presets[id];
+            if (!preset) return;
             const confirmed = await alertConfirm(`${language.removeConfirm}${preset.name}`);
 
             if (!confirmed) return;
 
-            appSettings.translatorPresetId = 0;
             presets.splice(id, 1);
-            appSettings.translatorPresets = presets;
-            normalizeTranslatorPresets();
+            await persistTranslatorState(presets, 0);
         }}
     >
         <TrashIcon size={24} />
@@ -113,14 +216,15 @@ import { DownloadIcon, HardDriveUploadIcon, PencilIcon, PlusIcon, TrashIcon } fr
         class="mr-2 text-textcolor2 hover:text-green-500 cursor-pointer"
         onclick={async () => {
             try {
-                const presets = appSettings.translatorPresets;
+                const presets = translatorPresets;
 
                 if (presets.length === 0) {
                     alertError("There must be at least one preset.");
                     return;
                 }
 
-                const preset = presets[appSettings.translatorPresetId];
+                const preset = presets[translatorPresetId];
+                if (!preset) return;
                 await downloadFile(
                     getTranslatorPresetDownloadName(preset.name),
                     await encodeTranslatorPresetFile(preset)
@@ -143,12 +247,10 @@ import { DownloadIcon, HardDriveUploadIcon, PencilIcon, PlusIcon, TrashIcon } fr
                 if (!selectedFile) return;
 
                 const newPreset = await decodeTranslatorPresetFile(selectedFile.data);
-                const presets = appSettings.translatorPresets;
+                const presets = translatorPresets.map((preset) => ({ ...preset }));
 
                 presets.push(newPreset);
-                appSettings.translatorPresets = presets;
-                appSettings.translatorPresetId = appSettings.translatorPresets.length - 1;
-                normalizeTranslatorPresets();
+                await persistTranslatorState(presets, presets.length - 1);
 
                 alertNormal(language.successImport);
             } catch (error) {
@@ -160,23 +262,21 @@ import { DownloadIcon, HardDriveUploadIcon, PencilIcon, PlusIcon, TrashIcon } fr
     </button>
 </div>
 
-{#if appSettings.translatorPresets?.[appSettings.translatorPresetId]}
-    {@const preset = appSettings.translatorPresets[appSettings.translatorPresetId]}
+{#if translatorPresets[translatorPresetId]}
+    {@const preset = translatorPresets[translatorPresetId]}
     <span class="text-textcolor mt-4">{language.translationResponseSize}</span>
     <NumberInput
         min={0}
         max={2048}
         marginBottom={true}
-        bind:value={() => activePreset.maxResponse, (value) => {
-            activePreset.maxResponse = value;
-            syncCurrentTranslatorPreset();
+        bind:value={() => maxResponseQuery.data ?? 300, (value: number) => {
+            void updateMaxResponse(value);
         }}
     />
     <span class="text-textcolor mt-4">{language.translatorPrompt} <Help key="translatorPrompt" /></span>
     <TextAreaInput
-        bind:value={() => preset.prompt, (value) => {
-            preset.prompt = value;
-            syncCurrentTranslatorPreset();
+        bind:value={() => translatorPresets[translatorPresetId]?.prompt ?? "", (value: string) => {
+            void updatePresetPrompt(translatorPresetId, value);
         }}
         placeholder={defaultTranslatorPrompt}
     />

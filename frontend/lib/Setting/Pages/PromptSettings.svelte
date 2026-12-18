@@ -1,14 +1,18 @@
 <script lang="ts">
 
-  import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
 import { ArrowLeft, PlusIcon, TrashIcon, ChevronsUpDown, ChevronDown } from "@lucide/svelte";
     import { language } from "src/lang";
     import PromptDataItem from "src/lib/UI/PromptDataItem.svelte";
 import { tokenizePreset } from "src/ts/process/prompt";
     import type { PromptItem } from "@risuai/protocol/domain/promptTypes.ts";
+    import type { PresetUpdate } from "@risuai/protocol/domain/preset.ts";
+    import { createPresetSettings, type PresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
+    import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
+    import { createSettingsQuery, createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+    import { loadActivePreset, updateActivePreset } from "src/ts/storage/sql/presetActions";
     import { templateCheck } from "src/ts/process/templates/templateCheck";
 
-    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
     import Check from "src/lib/UI/GUI/CheckInput.svelte";
     import TextInput from "src/lib/UI/GUI/TextInput.svelte";
     import NumberInput from "src/lib/UI/GUI/NumberInput.svelte";
@@ -29,7 +33,97 @@ import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts
     let draggedIndex = $state(-1)
     let dragOverIndex = $state(-1)
     let openedItemIndices = $state(new Set<number>())
-    executeTokenize(activePreset.promptTemplate)
+
+    type EditablePreset = Omit<PresetSettings, "promptTemplate"> & {
+        promptTemplate: PromptItem[];
+    };
+    const defaultActivePreset: EditablePreset = {
+        ...createPresetSettings(),
+        promptTemplate: [],
+    };
+    let activePreset = $state<EditablePreset>(structuredClone($state.snapshot(defaultActivePreset)));
+    let lastPresetSnapshot = "";
+
+    const promptSettingKeys = [
+        "showUnrecommended",
+        "OAIPrediction",
+        "auxModelUnderModelSettings",
+        "doNotChangeFallbackModels",
+    ] as const;
+    type PromptSettingKey = (typeof promptSettingKeys)[number];
+    const defaultPromptSettings: Pick<SettingFields, PromptSettingKey> = {
+        showUnrecommended: false,
+        OAIPrediction: "",
+        auxModelUnderModelSettings: false,
+        doNotChangeFallbackModels: false,
+    };
+    const settingsQuery = createSettingsQuery(promptSettingKeys, defaultPromptSettings);
+    let appSettings = $state<Pick<SettingFields, PromptSettingKey>>(
+        structuredClone($state.snapshot(defaultPromptSettings)),
+    );
+    let lastSettingsSnapshot = "";
+    const presetQuery = createSqlQuery({
+        domains: ["preset"],
+        query: () => loadActivePreset(),
+    });
+
+    $effect(() => {
+        const data = presetQuery.data;
+        if (!data) return;
+        const next: EditablePreset = {
+            ...structuredClone($state.snapshot(data.settings)),
+            promptTemplate: structuredClone($state.snapshot(data.settings.promptTemplate ?? [])),
+        };
+        const serialized = JSON.stringify(next);
+        if (serialized === lastPresetSnapshot) return;
+        activePreset = next;
+        lastPresetSnapshot = serialized;
+    });
+
+    $effect(() => {
+        if (!presetQuery.data) return;
+        const snapshot = $state.snapshot(activePreset) as unknown as Record<string, unknown>;
+        const serialized = JSON.stringify(snapshot);
+        if (serialized === lastPresetSnapshot) return;
+        const previous = JSON.parse(lastPresetSnapshot) as Record<string, unknown>;
+        lastPresetSnapshot = serialized;
+        const patch: Record<string, unknown> = {};
+        for (const key of Object.keys(snapshot)) {
+            if (JSON.stringify(previous[key]) !== JSON.stringify(snapshot[key])) {
+                patch[key] = snapshot[key];
+            }
+        }
+        if (Object.keys(patch).length > 0) {
+            void updateActivePreset(patch as PresetUpdate);
+        }
+    });
+
+    $effect(() => {
+        if (!settingsQuery.loaded) return;
+        const incoming = structuredClone($state.snapshot({ ...defaultPromptSettings, ...settingsQuery.values }));
+        const serialized = JSON.stringify(incoming);
+        if (serialized === lastSettingsSnapshot) return;
+        appSettings = incoming;
+        lastSettingsSnapshot = serialized;
+    });
+
+    $effect(() => {
+        if (!settingsQuery.loaded) return;
+        const snapshot = $state.snapshot(appSettings);
+        const serialized = JSON.stringify(snapshot);
+        if (serialized === lastSettingsSnapshot) return;
+        const previous = JSON.parse(lastSettingsSnapshot) as Record<string, unknown>;
+        lastSettingsSnapshot = serialized;
+        void (async () => {
+            const sql = await getSqlStorage();
+            for (const key of promptSettingKeys) {
+                if (JSON.stringify(previous[key]) !== JSON.stringify(snapshot[key])) {
+                    await sql.setting.set(key, snapshot[key]);
+                }
+            }
+        })();
+    });
+
   interface Props {
     onGoBack?: () => void;
     mode?: 'independent'|'inline';

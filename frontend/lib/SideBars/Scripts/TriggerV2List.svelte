@@ -12,7 +12,14 @@
     import { displayAllowList, requestAllowList } from "src/ts/process/triggers";
     import type { triggerEffectV2, triggerEffect, triggerscript, triggerV2IfAdvanced } from "@risuai/protocol/domain/triggers.ts";
     import { onDestroy, onMount } from "svelte";
-    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+
+    const settingsQuery = createSettingsQuery(
+        ["showDeprecatedTriggerV2"],
+        { showDeprecatedTriggerV2: false },
+    );
+    const settings = $derived(settingsQuery.values);
     import { RISU_EFFECT_DRAG_TYPE, RISU_TRIGGER_DRAG_TYPE } from "src/ts/dragTypes";
     import { downloadFile } from "src/ts/files/downloadFile";
 
@@ -146,6 +153,13 @@
         ]
     }
 
+    const getTriggerCategoryLabel = (key: string) =>
+        (language.triggerCategories as Record<string, string>)[key] ?? key
+    const getTriggerDescription = (key: string) =>
+        (language.triggerDesc as Record<string, string>)[key] ?? key
+    const getEffectField = (effect: triggerEffect, key: string): unknown =>
+        Reflect.get(effect, key)
+
     let lastClickTime = 0
     let { value = $bindable([]), lowLevelAble = false }: Props = $props();
     let selectedIndex = $state(0);
@@ -157,7 +171,7 @@
     let dragOverIndex = $state(-1);
     let isEffectDragging = $state(false);
     let effectDragOverIndex = $state(-1);
-    let editTrigger:triggerEffectV2 = $state(null as triggerEffectV2)
+    let editTrigger:triggerEffectV2 = $state({ type: 'v2Else', indent: 0 })
     let addElse = $state(false)
     let selectMode = $state(0) //0 = trigger 1 = effect
     let contextMenu = $state(false)
@@ -338,7 +352,7 @@
         type: 'effect',
         value: triggerEffect[]
     }
-    let clipboard:VirtualClipboard = $state(null)
+    let clipboard:VirtualClipboard | null = $state(null)
 
     $effect(() => {
         if (!value || value.length === 0) {
@@ -453,7 +467,7 @@
     })
 
     const getFilteredTriggers = () => {
-        const allCategories = appSettings.showDeprecatedTriggerV2 
+        const allCategories: Record<string, string[]> = settings.showDeprecatedTriggerV2 
             ? effectCategories
             : Object.fromEntries(Object.entries(effectCategories).filter(([key]) => key !== 'Deprecated'))
         
@@ -462,7 +476,7 @@
     }
 
     const getAvailableCategories = () => {
-        const allCategories = appSettings.showDeprecatedTriggerV2 
+        const allCategories: Record<string, string[]> = settings.showDeprecatedTriggerV2 
             ? effectCategories
             : Object.fromEntries(Object.entries(effectCategories).filter(([key]) => key !== 'Deprecated'))
         
@@ -1809,7 +1823,9 @@
             handleTriggerAutoScroll(e)
             e.preventDefault()
             e.stopPropagation()
-            e.dataTransfer.dropEffect = 'move'
+            if (e.dataTransfer) {
+                e.dataTransfer.dropEffect = 'move'
+            }
         }
     }
 
@@ -2023,7 +2039,9 @@
             handleEffectAutoScroll(e)
             e.preventDefault()
             e.stopPropagation()
-            e.dataTransfer.dropEffect = 'move'
+            if (e.dataTransfer) {
+                e.dataTransfer.dropEffect = 'move'
+            }
         }
     }
 
@@ -2159,7 +2177,7 @@
         }
     }
 
-    const handleContextMenu = (e, mode, effectIndex = -1, effect = null) => {
+    const handleContextMenu = (e: MouseEvent, mode: number, effectIndex: number = -1, effect: triggerEffect | null = null) => {
         contextMenu = true
         selectMode = mode
         
@@ -2204,8 +2222,8 @@
             return `<span class="text-red-500">${language.triggerDesc.v2UnsupportedTriggerDesc}</span>`
         }
 
-        const txt = (language.triggerDesc[type + 'Desc'] as string || type).replace(/{{(.+?)}}/g, (match, p1) => {
-            const d = effect[p1]
+        const txt = (getTriggerDescription(type + 'Desc') || type).replace(/{{(.+?)}}/g, (match, p1) => {
+            const d = getEffectField(effect, p1)
             
             if(type === 'v2Comment' && p1 === 'value') {
                 return `<span class="text-gray-400">${d || ''}</span>`
@@ -2221,10 +2239,10 @@
             if(p1 === 'condition' || p1 === 'operator'){
                 return `<span class="text-green-500">${d || 'null'}</span>`
             }
-            if(effect[p1 + 'Type'] === 'var'){
+            if(getEffectField(effect, p1 + 'Type') === 'var'){
                 return `<span class="text-yellow-500">${d || 'null'}</span>`
             }
-            if(effect[p1 + 'Type'] === 'value'){
+            if(getEffectField(effect, p1 + 'Type') === 'value'){
                 return `<span class="text-green-500">"${d}"</span>`
             }
             if(effect.type === 'v2If' && p1 === 'source'){
@@ -2885,7 +2903,7 @@
                             }}>
                                 <ArrowLeftIcon />
                             </button>
-                            <h3 class="ml-4 text-lg font-medium text-textcolor md:hidden">{language.triggerCategories[selectedCategory] || selectedCategory}</h3>
+                            <h3 class="ml-4 text-lg font-medium text-textcolor md:hidden">{getTriggerCategoryLabel(selectedCategory)}</h3>
                         </div>
                         <div class="hidden md:flex md:flex-1 md:flex-col md:overflow-y-auto">
                             {#each getAvailableCategories() as category}
@@ -2898,7 +2916,7 @@
                                         selectedCategory = category
                                     }}
                                 >
-                                    {language.triggerCategories[category] || category}
+                                    {getTriggerCategoryLabel(category)}
                                     {#if category === 'Deprecated'}
                                         <span class="text-xs opacity-60 ml-1">(Deprecated)</span>
                                     {/if}
@@ -2908,20 +2926,23 @@
                         <div class="p-4 border-b border-darkborderc md:hidden">
                             <SelectInput bind:value={selectedCategory}>
                                 {#each getAvailableCategories() as category}
-                                    <OptionInput value={category}>{language.triggerCategories[category] || category}</OptionInput>
+                                    <OptionInput value={category}>{getTriggerCategoryLabel(category)}</OptionInput>
                                 {/each}
                             </SelectInput>
                         </div>
                         <div class="hidden md:block p-4 border-t border-darkborderc">
                             <div class="text-textcolor2 text-xs">
-                                <CheckInput bind:check={appSettings.showDeprecatedTriggerV2} name={language.showDeprecatedTriggerV2} grayText />
+                                <CheckInput check={settings.showDeprecatedTriggerV2} name={language.showDeprecatedTriggerV2} grayText onChange={async (value: boolean) => {
+                                    const sql = await getSqlStorage();
+                                    await sql.setting.set("showDeprecatedTriggerV2", value);
+                                }} />
                             </div>
                         </div>
                     </div>
                     
                     <div class="flex-1 flex flex-col overflow-y-auto">
                         <div class="hidden md:flex p-4 border-b border-darkborderc items-center min-h-16">
-                            <h3 class="text-lg font-medium text-textcolor">{language.triggerCategories[selectedCategory] || selectedCategory}</h3>
+                            <h3 class="text-lg font-medium text-textcolor">{getTriggerCategoryLabel(selectedCategory)}</h3>
                         </div>
                         <div class="flex-1 overflow-y-auto">
                             {#each getFilteredTriggers() as type}
@@ -2939,7 +2960,7 @@
                                     }}
                                 >
                                     <div>
-                                        {language.triggerDesc[type]}
+                                        {getTriggerDescription(type)}
                                         {#if effectCategories.Deprecated.includes(type)}
                                             <span class="text-xs opacity-60 ml-1">(Deprecated)</span>
                                         {/if}
@@ -2949,7 +2970,10 @@
                         </div>
                         <div class="md:hidden p-4 border-t border-darkborderc">
                             <div class="text-textcolor2 text-xs">
-                                <CheckInput bind:check={appSettings.showDeprecatedTriggerV2} name={language.showDeprecatedTriggerV2} grayText />
+                                <CheckInput check={settings.showDeprecatedTriggerV2} name={language.showDeprecatedTriggerV2} grayText onChange={async (value: boolean) => {
+                                    const sql = await getSqlStorage();
+                                    await sql.setting.set("showDeprecatedTriggerV2", value);
+                                }} />
                             </div>
                         </div>
                     </div>

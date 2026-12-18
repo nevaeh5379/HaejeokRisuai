@@ -1,6 +1,7 @@
 <script lang="ts">
 
-  import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
+  import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+  import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
 
     import Help from "./Help.svelte";
     import { language } from "src/lang";
@@ -26,13 +27,23 @@ import type { SeparateParameters } from "@risuai/protocol/domain/database.ts";
         paramKey?: string
     } = $props()
 
+    const presetQuery = createSqlQuery({
+        domains: ["preset"],
+        query: () => readActivePresetFields([
+            "subModel",
+            "seperateModelsForAxModels",
+            "seperateModels",
+        ]),
+    });
+    let presetData = $derived(presetQuery.data);
+
     let effectiveModel = $derived.by(() => {
-        if (!paramKey) return activePreset.subModel
+        if (!paramKey) return presetData?.subModel ?? ''
         if (auxModelKeys.includes(paramKey as AuxModelKey)) {
-            if (activePreset.seperateModelsForAxModels) {
-                return activePreset.seperateModels[paramKey as AuxModelKey] || activePreset.subModel
+            if (presetData?.seperateModelsForAxModels) {
+                return presetData.seperateModels?.[paramKey as AuxModelKey] || presetData.subModel || ''
             }
-            return activePreset.subModel
+            return presetData?.subModel ?? ''
         }
         return paramKey
     })
@@ -65,7 +76,7 @@ import type { SeparateParameters } from "@risuai/protocol/domain/database.ts";
         if (!modelInfo.parameters.includes('reasoning_effort_xhigh') && value.reasoning_effort === 3) {
             value.reasoning_effort = 2
         }
-        if (modelInfo.parameters.includes('reasoning_effort_min_medium') && value.reasoning_effort < 1) {
+        if (modelInfo.parameters.includes('reasoning_effort_min_medium') && value.reasoning_effort !== undefined && value.reasoning_effort < 1) {
             value.reasoning_effort = 1
         }
     })
@@ -73,30 +84,30 @@ import type { SeparateParameters } from "@risuai/protocol/domain/database.ts";
 
 {#if hasTemperature}
 <span class="text-textcolor">{language.temperature} <Help key="tempature"/></span>
-<SliderInput min={0} max={200} marginBottom bind:value={value.temperature} multiple={0.01} fixed={2} disableable/>
+<SliderInput min={0} max={200} marginBottom bind:value={() => value.temperature ?? -1000, (v: number) => value.temperature = v} multiple={0.01} fixed={2} disableable/>
 {/if}
 <span class="text-textcolor">Top K</span>
-<SliderInput min={0} max={100} marginBottom step={1} bind:value={value.top_k} disableable/>
+<SliderInput min={0} max={100} marginBottom step={1} bind:value={() => value.top_k ?? -1000, (v: number) => value.top_k = v} disableable/>
 <span class="text-textcolor">{'Repetition Penalty'}</span>
-<SliderInput min={0} max={2} marginBottom step={0.01} fixed={2} bind:value={value.repetition_penalty} disableable/>
+<SliderInput min={0} max={2} marginBottom step={0.01} fixed={2} bind:value={() => value.repetition_penalty ?? -1000, (v: number) => value.repetition_penalty = v} disableable/>
 <span class="text-textcolor">Min P</span>
-<SliderInput min={0} max={1} marginBottom step={0.01} fixed={2} bind:value={value.min_p} disableable/>
+<SliderInput min={0} max={1} marginBottom step={0.01} fixed={2} bind:value={() => value.min_p ?? -1000, (v: number) => value.min_p = v} disableable/>
 <span class="text-textcolor">Top A</span>
-<SliderInput min={0} max={1} marginBottom step={0.01} fixed={2} bind:value={value.top_a} disableable/>
+<SliderInput min={0} max={1} marginBottom step={0.01} fixed={2} bind:value={() => value.top_a ?? -1000, (v: number) => value.top_a = v} disableable/>
 <span class="text-textcolor">Top P</span>
-<SliderInput min={0} max={1} marginBottom step={0.01} fixed={2} bind:value={value.top_p} disableable/>
+<SliderInput min={0} max={1} marginBottom step={0.01} fixed={2} bind:value={() => value.top_p ?? -1000, (v: number) => value.top_p = v} disableable/>
 <span class="text-textcolor">{language.frequencyPenalty}</span>
-<SliderInput min={0} max={200} marginBottom step={0.01} fixed={2} bind:value={value.frequency_penalty} disableable/>
+<SliderInput min={0} max={200} marginBottom step={0.01} fixed={2} bind:value={() => value.frequency_penalty ?? -1000, (v: number) => value.frequency_penalty = v} disableable/>
 <span class="text-textcolor">{language.presensePenalty}</span>
-<SliderInput min={0} max={200} marginBottom step={0.01} fixed={2} bind:value={value.presence_penalty} disableable/>
+<SliderInput min={0} max={200} marginBottom step={0.01} fixed={2} bind:value={() => value.presence_penalty ?? -1000, (v: number) => value.presence_penalty = v} disableable/>
 <ClaudeThinkingSeparateParams bind:value={value} {paramKey} />
 {#if hasReasoningEffort}
 <span class="text-textcolor">Reasoning Effort</span>
-<SegmentedControl bind:value={value.reasoning_effort} options={reasoningEffortOptions} />
+<SegmentedControl bind:value={() => value.reasoning_effort ?? 1, (v: string | number) => value.reasoning_effort = Number(v)} options={reasoningEffortOptions} />
 {/if}
 {#if hasVerbosity}
 <span class="text-textcolor">{'Verbosity'}</span>
-<SegmentedControl bind:value={value.verbosity} options={verbosityOptions} />
+<SegmentedControl bind:value={() => value.verbosity ?? 0, (v: string | number) => value.verbosity = Number(v)} options={verbosityOptions} />
 {/if}
 
 {#if withImportExport}
@@ -109,6 +120,7 @@ import type { SeparateParameters } from "@risuai/protocol/domain/database.ts";
         </button>
         <button class="bg-green-600 hover:bg-green-700 text-white font-bold py-2 px-4 rounded ml-2" onclick={async () => {
             const file = await selectSingleFile(['json'])
+            if (!file) return
             const fileText = await (new TextDecoder()).decode(file.data)
             try {
                 const json = JSON.parse(fileText)

@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { getNanoGPTBalance, getNanoGPTSubscription } from 'src/ts/model/nanogpt'
     import type { NanoGPTBalance, NanoGPTSubscriptionUsage } from 'src/ts/model/nanogpt'
     import { language } from 'src/lang'
@@ -25,8 +25,8 @@ import { getNanoGPTBalance, getNanoGPTSubscription } from 'src/ts/model/nanogpt'
             getNanoGPTSubscription(key),
         ])
         // Persist subscription state so chat requests can pick the right endpoint
-        const db = appSettings
-        db.nanogptSubscriptionState = subscription?.state ?? ''
+        const sql = await getSqlStorage()
+        await sql.setting.set("nanogptSubscriptionState", subscription?.state ?? '')
         return { balance, subscription }
     }
 

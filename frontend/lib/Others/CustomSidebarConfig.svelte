@@ -1,11 +1,30 @@
 <script lang="ts">
     import { customSideBarConfigDialogStore } from "src/ts/stores.svelte";
-    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import Button from "../UI/GUI/Button.svelte";
     import { language } from "src/lang";
-    import { getFullSettingsData } from "src/ts/setting/utils";
+    import { getFullSettingsData, getLabel } from "src/ts/setting/utils";
     import TextInput from "../UI/GUI/TextInput.svelte";
 
+    const settingsQuery = createSettingsQuery(
+        ["customSidebarItems"] as const,
+        { customSidebarItems: [] },
+    );
+    let customSidebarItems = $derived(settingsQuery.values.customSidebarItems);
+
+    /**
+     * Persists the custom sidebar item list to SQL storage.
+     * 사용자 정의 사이드바 항목 목록을 SQL 저장소에 저장합니다.
+     *
+     * @param items - Next sidebar item list. 저장할 다음 사이드바 항목 목록입니다.
+     */
+    async function saveCustomSidebarItems(
+        items: typeof customSidebarItems,
+    ): Promise<void> {
+        const sql = await getSqlStorage();
+        await sql.setting.set("customSidebarItems", items);
+    }
 
     let configPage: "list" | "add" | "addSettingsSubmenu" = $state("list");
     let search = $state("");
@@ -25,13 +44,13 @@
             <div
                 class="m-4 border-darkborderc p-2 border rounded-sm flex flex-col w-xl max-w-full"
             >
-                {#if appSettings.customSidebarItems.length === 0}
+                {#if customSidebarItems.length === 0}
                     <div class="text-textcolor2">
                         No custom sidebar items configured
                     </div>
                 {/if}
 
-                {#each appSettings.customSidebarItems as item}
+                {#each customSidebarItems as item}
                     <div
                         class="border-darkborderc p-2 border rounded-sm flex items-start"
                     >
@@ -40,10 +59,11 @@
                         <button
                             class="ml-2"
                             onclick={() => {
-                                appSettings.customSidebarItems =
-                                    appSettings.customSidebarItems.filter(
+                                void saveCustomSidebarItems(
+                                    customSidebarItems.filter(
                                         (i) => i.id !== item.id,
-                                    );
+                                    ),
+                                );
                             }}
                         >
                             Delete
@@ -72,12 +92,15 @@
         {#if configPage === "add"}
             <Button
                 onclick={() => {
-                    appSettings.customSidebarItems.push({
-                        id: crypto.randomUUID(),
-                        type: "model",
-                        subType: "none",
-                        label: language.model,
-                    });
+                    void saveCustomSidebarItems([
+                        ...customSidebarItems,
+                        {
+                            id: crypto.randomUUID(),
+                            type: "model",
+                            subType: "none",
+                            label: language.model,
+                        },
+                    ]);
                     configPage = "list";
                 }}
             >
@@ -86,12 +109,15 @@
 
             <Button
                 onclick={() => {
-                    appSettings.customSidebarItems.push({
-                        id: crypto.randomUUID(),
-                        type: "preset",
-                        subType: "none",
-                        label: language.presets,
-                    });
+                    void saveCustomSidebarItems([
+                        ...customSidebarItems,
+                        {
+                            id: crypto.randomUUID(),
+                            type: "preset",
+                            subType: "none",
+                            label: language.presets,
+                        },
+                    ]);
                     configPage = "list";
                 }}
             >
@@ -100,12 +126,15 @@
 
             <Button
                 onclick={() => {
-                    appSettings.customSidebarItems.push({
-                        id: crypto.randomUUID(),
-                        type: "loadout",
-                        subType: "none",
-                        label: language.loadouts,
-                    });
+                    void saveCustomSidebarItems([
+                        ...customSidebarItems,
+                        {
+                            id: crypto.randomUUID(),
+                            type: "loadout",
+                            subType: "none",
+                            label: language.loadouts,
+                        },
+                    ]);
                     configPage = "list";
                 }}
             >
@@ -114,12 +143,15 @@
 
             <Button
                 onclick={() => {
-                    appSettings.customSidebarItems.push({
-                        id: crypto.randomUUID(),
-                        type: "persona",
-                        subType: "none",
-                        label: language.persona,
-                    });
+                    void saveCustomSidebarItems([
+                        ...customSidebarItems,
+                        {
+                            id: crypto.randomUUID(),
+                            type: "persona",
+                            subType: "none",
+                            label: language.persona,
+                        },
+                    ]);
                     configPage = "list";
                 }}
             >
@@ -158,16 +190,19 @@
                 {#each getFullSettingsData(search) as type}
                     <Button
                         onclick={() => {
-                            appSettings.customSidebarItems.push({
-                                id: crypto.randomUUID(),
-                                type: "setting",
-                                subType: type.id,
-                                label: language[type.labelKey] || type.id,
-                            });
+                            void saveCustomSidebarItems([
+                                ...customSidebarItems,
+                                {
+                                    id: crypto.randomUUID(),
+                                    type: "setting",
+                                    subType: type.id,
+                                    label: getLabel(type) || type.id,
+                                },
+                            ]);
                             configPage = "list";
                         }}
                     >
-                        {language[type.labelKey] || type.id}
+                        {getLabel(type) || type.id}
                     </Button>
                 {/each}
             </div>

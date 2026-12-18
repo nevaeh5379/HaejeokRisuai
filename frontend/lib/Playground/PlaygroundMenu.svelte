@@ -10,7 +10,7 @@
     import { characterFormatUpdate } from "src/ts/character/operations";
     import { createBlankChar } from "src/ts/character/defaults";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-    import { refreshCharacterList, selectCharacterById } from "src/ts/storage/sql/activeCharacter.svelte";
+    import { selectCharacter } from "src/ts/storage/sql/activeSelection.svelte";
     import { saveCharacterSnapshot } from "src/ts/plugins/legacyStorageBridge";
     import PlaygroundImageGen from "./PlaygroundImageGen.svelte";
     import PlaygroundParser from "./PlaygroundParser.svelte";
@@ -31,7 +31,7 @@
         PlaygroundStore.set(2)
         const sql = await getSqlStorage()
 
-        let charIndex = findCharacterIndexbyId(PLAYGROUND_CHA_ID)
+        let charIndex = await findCharacterIndexbyId(PLAYGROUND_CHA_ID)
         if (charIndex !== -1) {
             await sql.character.update(PLAYGROUND_CHA_ID, {
                 utilityBot: true,
@@ -46,13 +46,12 @@
             character.firstMessage = '{{none}}'
             await sql.character.create('assistant', PLAYGROUND_CHA_ID)
             await saveCharacterSnapshot(PLAYGROUND_CHA_ID, { ...character, chats: [] }, sql)
-            await refreshCharacterList()
-            charIndex = findCharacterIndexbyId(PLAYGROUND_CHA_ID)
+            charIndex = await findCharacterIndexbyId(PLAYGROUND_CHA_ID)
             if (charIndex === -1) return
         }
 
         await characterFormatUpdate(charIndex)
-        await selectCharacterById(PLAYGROUND_CHA_ID)
+        selectCharacter(PLAYGROUND_CHA_ID)
     }
 </script>
 

@@ -1,8 +1,8 @@
 <script lang="ts">
-    import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte";
+    import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
     import SideChatList from './SideChatList.svelte'
 </script>
 
-{#if activeCharacterState.id}
+{#if activeSelection.chaId}
     <SideChatList />
 {/if}

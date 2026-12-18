@@ -1,13 +1,52 @@
-<script>
+<script lang="ts">
     import { alertConfirm } from "../../ts/alert";
     import { language } from "../../lang";
     
-    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+    import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
     import { SquarePenIcon, PlusIcon, TrashIcon, XIcon } from "@lucide/svelte";
     import TextInput from "../UI/GUI/TextInput.svelte";
+    interface Props {
+        close?: () => void;
+    }
     let editMode = $state(false)
-    /** @type {{close?: any}} */
-    let { close = () => {} } = $props();
+    let { close = () => {} }: Props = $props();
+
+    type LoreBookState = Pick<SettingFields, "loreBook" | "loreBookPage">;
+    const settingsQuery = createSettingsQuery(
+        ["loreBook", "loreBookPage"] as const,
+        { loreBook: [], loreBookPage: 0 },
+    );
+    let appSettings = $state<LoreBookState>({ loreBook: [], loreBookPage: 0 });
+    let settingsInitialized = $state(false);
+    let lastSettingsSnapshot = "";
+
+    $effect(() => {
+        if (settingsInitialized || !settingsQuery.loaded) return;
+        const merged: LoreBookState = structuredClone($state.snapshot(settingsQuery.values));
+        appSettings = merged;
+        lastSettingsSnapshot = JSON.stringify($state.snapshot(merged));
+        settingsInitialized = true;
+    });
+
+    $effect(() => {
+        if (!settingsInitialized) return;
+        const snapshot = $state.snapshot(appSettings);
+        const serialized = JSON.stringify(snapshot);
+        if (serialized === lastSettingsSnapshot) return;
+        const previous = JSON.parse(lastSettingsSnapshot) as LoreBookState;
+        lastSettingsSnapshot = serialized;
+        void (async () => {
+            const sql = await getSqlStorage();
+            if (JSON.stringify(previous.loreBook) !== JSON.stringify(snapshot.loreBook)) {
+                await sql.setting.set("loreBook", snapshot.loreBook);
+            }
+            if (JSON.stringify(previous.loreBookPage) !== JSON.stringify(snapshot.loreBookPage)) {
+                await sql.setting.set("loreBookPage", snapshot.loreBookPage);
+            }
+        })();
+    });
 </script>
 
 <div class="absolute w-full h-full z-40 bg-black/50 flex justify-center items-center">

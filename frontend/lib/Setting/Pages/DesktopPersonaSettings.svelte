@@ -12,12 +12,13 @@
     importUserPersona,
     selectUserImg,
   } from "src/ts/persona";
-  import Sortable from "sortablejs/modular/sortable.core.esm.js";
+  import Sortable from "sortablejs";
   import { onDestroy, onMount } from "svelte";
   import { sleep, sortableOptions } from "src/ts/util";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
   import { storageVersion } from "src/ts/storage/sql/storageEvents.svelte";
-  import { activePersonaState } from "src/ts/storage/sql/activePersona.svelte";
+  import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+  import { loadActivePersona } from "src/ts/storage/sql/personaActions";
   import type { PersonaFields, PersonaUpdate } from "@risuai/protocol/domain/persona.ts";
   import {
     PlusIcon,
@@ -30,29 +31,55 @@
   } from "@lucide/svelte";
   import { getCurrentlyColorScheme, isLight } from "src/ts/gui/colorscheme";
 
-  let stb: Sortable = null;
-  let ele: HTMLDivElement = $state();
+  type LoadedPersona = Omit<PersonaFields, "note" | "largePortrait"> & {
+    note: string;
+    largePortrait: boolean;
+  };
+
+  let stb: Sortable | null = null;
+  let ele = $state<HTMLDivElement>();
   let sorted = $state(0);
   let searchQuery = $state("");
 
-  let personas = $state<PersonaFields[]>([]);
+  const emptyPersona: LoadedPersona = {
+    id: "",
+    position: 0,
+    name: "",
+    icon: "",
+    personaPrompt: "",
+    note: "",
+    largePortrait: false,
+  };
+
+  let personas = $state<LoadedPersona[]>([]);
   let personasReady = $state(false);
-  let activeId = $derived(activePersonaState.active?.id ?? personas[0]?.id ?? "");
-  let selectedPersona = $derived(
-    personas.find((p) => p.id === activeId) ?? personas[0],
+  const activePersonaQuery = createSqlQuery({
+    domains: ["persona"],
+    query: () => loadActivePersona(),
+  });
+  let activeId = $derived(
+    activePersonaQuery.data?.id ?? personas[0]?.id ?? "",
   );
-  let selectedPersonaIcon = $derived(selectedPersona?.icon ?? "");
+  let selectedPersona = $derived(
+    personas.find((p) => p.id === activeId) ?? personas[0] ?? emptyPersona,
+  );
+  let selectedPersonaIcon = $derived(selectedPersona.icon ?? "");
 
   async function loadPersonas() {
     const storage = await getSqlStorage();
-    personas = (await storage.persona.list(
+    const rows = await storage.persona.list(
       { offset: 0, limit: 1000 },
       "name",
       "icon",
       "personaPrompt",
       "note",
       "largePortrait",
-    )) as PersonaFields[];
+    );
+    personas = rows.map((persona) => ({
+      ...persona,
+      note: persona.note ?? "",
+      largePortrait: persona.largePortrait ?? false,
+    }));
     personasReady = true;
   }
 
@@ -89,11 +116,12 @@
   });
 
   const createStb = () => {
-    if (!ele || searchQuery.trim() !== "") return;
-    stb = Sortable.create(ele, {
+    const container = ele;
+    if (!container || searchQuery.trim() !== "") return;
+    stb = Sortable.create(container, {
       onEnd: async () => {
         const ids: string[] = [];
-        ele.querySelectorAll("[data-risu-id]").forEach((e) => {
+        container.querySelectorAll("[data-risu-id]").forEach((e) => {
           const id = e.getAttribute("data-risu-id");
           if (id) ids.push(id);
         });
@@ -102,7 +130,7 @@
           await storage.persona.move(ids[pos], pos);
         }
         try {
-          stb.destroy();
+          stb?.destroy();
         } catch (error) {}
         sorted += 1;
         await sleep(1);
@@ -142,7 +170,7 @@
 
   async function duplicateCurrentPersona() {
     const current = selectedPersona;
-    if (!current) return;
+    if (!current.id) return;
     const storage = await getSqlStorage();
     const created = await storage.persona.create(
       `${current.name || "Persona"} (Copy)`,
@@ -157,14 +185,14 @@
   }
 
   async function removeUserImg() {
-    if (!selectedPersona) return;
+    if (!selectedPersona.id) return;
     selectedPersona.icon = "";
     const storage = await getSqlStorage();
     await storage.persona.update(selectedPersona.id, { icon: "" });
   }
 
   async function deleteCurrentPersona() {
-    if (personas.length <= 1 || !selectedPersona) return;
+    if (personas.length <= 1 || !selectedPersona.id) return;
     const currentName = selectedPersona.name ?? "";
     const d = await alertConfirm(`${language.removeConfirm}${currentName}`);
     if (d) {

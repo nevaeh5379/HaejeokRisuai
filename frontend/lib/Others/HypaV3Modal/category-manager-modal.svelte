@@ -7,7 +7,7 @@
     CheckIcon,
   } from "@lucide/svelte";
   import { language } from "src/lang";
-  import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte";
+  import type { SerializableHypaV3Data } from "@risuai/protocol/domain/hypaV3Data.ts";
   import type { Category, CategoryManagerState, SearchState, FilterState } from "./types";
   import { createCategoryId } from "./utils";
 
@@ -15,6 +15,7 @@
     categoryManagerState: CategoryManagerState;
     searchState: SearchState;
     filterState?: FilterState;
+    hypaV3Data?: SerializableHypaV3Data;
     onCategoryFilter?: (categoryId: string) => void;
   }
 
@@ -22,13 +23,12 @@
     categoryManagerState = $bindable(),
     searchState = $bindable(),
     filterState,
+    hypaV3Data,
     onCategoryFilter,
   }: Props = $props();
 
-  const hypaV3Data = $derived(activeCharacterState.activeChat?.hypaV3Data);
-
-  let categories = $derived((() => {
-    const savedCategories = hypaV3Data.categories || [];
+  const categories = $derived((() => {
+    const savedCategories = hypaV3Data?.categories || [];
     const uncategorized = { id: "", name: language.hypaV3Modal.unclassified };
 
     const hasUncategorized = savedCategories.some(c => c.id === "");
@@ -70,6 +70,7 @@
   }
 
   function addCategory(name: string) {
+    if (!hypaV3Data) return;
     const id = createCategoryId();
     const currentCategories = hypaV3Data.categories || [];
     const uncategorized = { id: "", name: language.hypaV3Modal.unclassified };
@@ -81,11 +82,13 @@
   }
 
   function updateCategory(id: string, name: string) {
+    if (!hypaV3Data) return;
     hypaV3Data.categories = (hypaV3Data.categories || []).map(c => c.id === id ? { ...c, name } : c);
   }
 
   function deleteCategory(id: string) {
     if (id === "") return;
+    if (!hypaV3Data) return;
 
     for (const summary of hypaV3Data.summaries) {
       if (summary.categoryId === id) {
@@ -150,7 +153,7 @@
             : 'bg-zinc-800 text-zinc-200 hover:bg-zinc-700'}"
           onclick={() => selectCategory('all')}
         >
-          <span class="flex-1 text-sm">{language.hypaV3Modal.allCategories} ({hypaV3Data.summaries.length})</span>
+          <span class="flex-1 text-sm">{language.hypaV3Modal.allCategories} ({hypaV3Data?.summaries.length ?? 0})</span>
           <!-- Spacer to match button height -->
           <div class="flex gap-1">
             <div class="p-1.5 w-8 h-8"></div>
@@ -159,7 +162,7 @@
         </button>
 
         {#each categories as category}
-          {@const count = hypaV3Data.summaries.filter(s => (s.categoryId || '') === category.id).length}
+          {@const count = hypaV3Data?.summaries.filter(s => (s.categoryId || '') === category.id).length ?? 0}
           <div
             class="flex items-center gap-3 px-3 py-2.5 rounded transition-colors {categoryManagerState.selectedCategoryFilter === category.id
               ? 'bg-blue-600 text-white'

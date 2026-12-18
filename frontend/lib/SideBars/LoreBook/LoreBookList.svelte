@@ -1,9 +1,11 @@
 <script lang="ts">
 import type { loreBook } from "@risuai/protocol/domain/database.ts";
-    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import { activeCharacterState, updateActiveCharacter, updateActiveChat } from "src/ts/storage/sql/activeCharacter.svelte";
+    import { createSettingsQuery, createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
+    import { updateActiveCharacter, updateActiveChat } from "src/ts/storage/sql/characterActions";
+    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import LoreBookData from "./LoreBookData.svelte";
-    import Sortable from 'sortablejs/modular/sortable.core.esm.js';
+    import Sortable from 'sortablejs';
     import { onDestroy, onMount, tick } from "svelte";
     import { sleep, sortableOptions } from "src/ts/util";
     import { v4 } from "uuid";
@@ -19,59 +21,138 @@ import { activeCharacterState, updateActiveCharacter, updateActiveChat } from "s
         showFolder?: string
     }
 
-    let { globalMode = false, submenu = 0, lorePlus = false, externalLoreBooks = null, showFolder = '' }: Props = $props();
-    let stb: Sortable = null
-    let ele: HTMLDivElement = $state()
+    let { globalMode = false, submenu = 0, lorePlus = false, externalLoreBooks = $bindable<loreBook[] | undefined>(undefined), showFolder = '' }: Props = $props();
+    let stb: Sortable | null = null
+    let ele = $state<HTMLDivElement | undefined>(undefined)
     let sorted = $state(0)
     let idgroup = 'a' + v4() //make should it starts with alphabetic character
 
-    // Resident lorebook arrays for the active character / active chat.
-    let globalLore = $derived(activeCharacterState.character?.globalLore ?? []);
-    let localLore = $derived(activeCharacterState.activeChat?.localLore ?? []);
+    const settingsQuery = createSettingsQuery(
+        ["loreBook", "loreBookPage"],
+        { loreBook: [], loreBookPage: 0 },
+    );
+    const settings = $derived(settingsQuery.values);
 
-    // Two-way bound lorebook edits mutate the state mirror in place; persist
-    // them with a debounce so rapid edits coalesce into a single SQL write.
-    let lastGlobalLoreJson = JSON.stringify(globalLore);
-    let lastGlobalLoreCharId: string | null = activeCharacterState.id;
-    let lastGlobalLoreHydration = activeCharacterState.hydrationVersion;
+    const globalLoreQuery = createSqlQuery({
+        domains: ["character"],
+        query: async () => {
+            const chaId = activeSelection.chaId;
+            if (!chaId) return [];
+            const sql = await getSqlStorage();
+            const fields = await sql.character.read(chaId, "globalLore");
+            return fields.globalLore ?? [];
+        },
+    });
+    const localLoreQuery = createSqlQuery({
+        domains: ["chat"],
+        query: async () => {
+            const chatId = activeSelection.chatId;
+            if (!chatId) return [];
+            const sql = await getSqlStorage();
+            const fields = await sql.chat.read(chatId, "localLore");
+            return fields.localLore ?? [];
+        },
+    });
+
+    // Local editable lorebook arrays for the active character / active chat.
+    let globalLore = $state<loreBook[]>([]);
+    let localLore = $state<loreBook[]>([]);
+    let globalBookLore = $state<loreBook[]>([]);
+
+    let lastGlobalLoreJson = "[]";
+    let lastGlobalLoreData: loreBook[] | null = null;
+    let globalLoreHydrated = false;
     $effect(() => {
-        const charId = activeCharacterState.id;
-        const hydration = activeCharacterState.hydrationVersion;
-        const json = JSON.stringify(globalLore);
-        if (charId !== lastGlobalLoreCharId || hydration !== lastGlobalLoreHydration) {
-            lastGlobalLoreCharId = charId;
-            lastGlobalLoreHydration = hydration;
-            lastGlobalLoreJson = json;
+        const chaId = activeSelection.chaId;
+        const data = globalLoreQuery.data;
+        if (!chaId || !data) {
+            globalLore = [];
+            lastGlobalLoreJson = "[]";
+            lastGlobalLoreData = null;
+            globalLoreHydrated = false;
             return;
         }
+        if (data === lastGlobalLoreData) return;
+        lastGlobalLoreData = data;
+        globalLore = structuredClone($state.snapshot(data));
+        lastGlobalLoreJson = JSON.stringify(globalLore);
+        globalLoreHydrated = true;
+    });
+    $effect(() => {
+        const chaId = activeSelection.chaId;
+        if (!chaId || !globalLoreHydrated) return;
+        const json = JSON.stringify(globalLore);
         if (json === lastGlobalLoreJson) return;
         lastGlobalLoreJson = json;
         const timer = setTimeout(() => {
-            const current = activeCharacterState.character?.globalLore ?? [];
+            const current = structuredClone($state.snapshot(globalLore));
             lastGlobalLoreJson = JSON.stringify(current);
-            void updateActiveCharacter({ globalLore: structuredClone(current) });
+            void updateActiveCharacter({ globalLore: current });
         }, 400);
         return () => clearTimeout(timer);
     });
-    let lastLocalLoreJson = JSON.stringify(localLore);
-    let lastLocalLoreChatId: string | null = activeCharacterState.activeChatId;
-    let lastLocalLoreHydration = activeCharacterState.hydrationVersion;
+
+    let lastLocalLoreJson = "[]";
+    let lastLocalLoreData: loreBook[] | null = null;
+    let localLoreHydrated = false;
     $effect(() => {
-        const chatId = activeCharacterState.activeChatId;
-        const hydration = activeCharacterState.hydrationVersion;
-        const json = JSON.stringify(localLore);
-        if (chatId !== lastLocalLoreChatId || hydration !== lastLocalLoreHydration) {
-            lastLocalLoreChatId = chatId;
-            lastLocalLoreHydration = hydration;
-            lastLocalLoreJson = json;
+        const chatId = activeSelection.chatId;
+        const data = localLoreQuery.data;
+        if (!chatId || !data) {
+            localLore = [];
+            lastLocalLoreJson = "[]";
+            lastLocalLoreData = null;
+            localLoreHydrated = false;
             return;
         }
+        if (data === lastLocalLoreData) return;
+        lastLocalLoreData = data;
+        localLore = structuredClone($state.snapshot(data));
+        lastLocalLoreJson = JSON.stringify(localLore);
+        localLoreHydrated = true;
+    });
+    $effect(() => {
+        const chatId = activeSelection.chatId;
+        if (!chatId || !localLoreHydrated) return;
+        const json = JSON.stringify(localLore);
         if (json === lastLocalLoreJson) return;
         lastLocalLoreJson = json;
         const timer = setTimeout(() => {
-            const current = activeCharacterState.activeChat?.localLore ?? [];
+            const current = structuredClone($state.snapshot(localLore));
             lastLocalLoreJson = JSON.stringify(current);
-            void updateActiveChat({ localLore: structuredClone(current) });
+            void updateActiveChat({ localLore: current });
+        }, 400);
+        return () => clearTimeout(timer);
+    });
+
+    let lastSettingBooksRef: unknown = null;
+    let lastSettingPage: number | null = null;
+    let lastGlobalBookLoreJson = "[]";
+    let globalBookLoreHydrated = false;
+    $effect(() => {
+        const books = settings.loreBook;
+        const page = settings.loreBookPage;
+        if (books === lastSettingBooksRef && page === lastSettingPage) return;
+        lastSettingBooksRef = books;
+        lastSettingPage = page;
+        const data = books[page]?.data ?? [];
+        globalBookLore = structuredClone($state.snapshot(data));
+        lastGlobalBookLoreJson = JSON.stringify(globalBookLore);
+        globalBookLoreHydrated = true;
+    });
+    $effect(() => {
+        if (!globalBookLoreHydrated) return;
+        const json = JSON.stringify(globalBookLore);
+        if (json === lastGlobalBookLoreJson) return;
+        lastGlobalBookLoreJson = json;
+        const timer = setTimeout(async () => {
+            const page = settings.loreBookPage;
+            const books = structuredClone($state.snapshot(settings.loreBook));
+            if (!books[page]) return;
+            books[page].data = structuredClone($state.snapshot(globalBookLore));
+            lastGlobalBookLoreJson = JSON.stringify(globalBookLore);
+            const sql = await getSqlStorage();
+            await sql.setting.set("loreBook", books);
         }, 400);
         return () => clearTimeout(timer);
     });
@@ -103,7 +184,7 @@ import { activeCharacterState, updateActiveCharacter, updateActiveChat } from "s
                 (!showFolder && !item.folder) || (showFolder === item.folder)
             ).length;
         } else if (globalMode) {
-            expectedElements = appSettings.loreBook[appSettings.loreBookPage].data.filter(item => 
+            expectedElements = globalBookLore.filter(item => 
                 (!showFolder && !item.folder) || (showFolder === item.folder)
             ).length;
         } else {
@@ -127,7 +208,7 @@ import { activeCharacterState, updateActiveCharacter, updateActiveChat } from "s
     // SortableJS recreation function
     const recreateStb = async () => {
         try {
-            stb.destroy()
+            stb?.destroy()
         } catch (error) {
             // Ignore destroy failure (may already be removed)
         }
@@ -163,6 +244,7 @@ import { activeCharacterState, updateActiveCharacter, updateActiveChat } from "s
     }
     
     const createStb = () => {
+        if (!ele) return;
         stb = Sortable.create(ele, {
             ...sortableOptions,
             group: 'lorebook',        // Enable cross-container drag
@@ -230,7 +312,7 @@ import { activeCharacterState, updateActiveCharacter, updateActiveChat } from "s
                     currentArray = localLore;
                 } else if (globalMode) {
                     // Use global lorebook
-                    currentArray = appSettings.loreBook[appSettings.loreBookPage].data;
+                    currentArray = globalBookLore;
                 } else {
                     // Use character global lorebook (default)
                     currentArray = globalLore;
@@ -332,11 +414,11 @@ import { activeCharacterState, updateActiveCharacter, updateActiveChat } from "s
                     // Arrays passed as props must be modified internally to reflect in parent
                     externalLoreBooks.splice(0, externalLoreBooks.length, ...newArray);
                 } else if (submenu === 1) {
-                    void updateActiveChat({ localLore: newArray });
+                    localLore = newArray;
                 } else if (globalMode) {
-                    appSettings.loreBook[appSettings.loreBookPage].data = newArray;
+                    globalBookLore = newArray;
                 } else {
-                    void updateActiveCharacter({ globalLore: newArray });
+                    globalLore = newArray;
                 }
                 
                 // ===== Stage 5: Force UI synchronization and SortableJS reinitialization =====
@@ -430,7 +512,7 @@ import { activeCharacterState, updateActiveCharacter, updateActiveChat } from "s
                                 onClose(false, book)
                             }
                             
-                            let lore = externalLoreBooks
+                            let lore = externalLoreBooks ?? []
                             
                             // When deleting a folder, also delete all items that belong to that folder
                             if (book.mode === 'folder') {
@@ -501,7 +583,7 @@ import { activeCharacterState, updateActiveCharacter, updateActiveChat } from "s
                                 lore.splice(i, 1)
                             }
                             
-                            void updateActiveCharacter({ globalLore: lore })
+                            globalLore = lore
                         }} 
                         onOpen={(isDetail = true) => onOpen(isDetail, book)}
                         onClose={(isDetail = true) => onClose(isDetail, book)}
@@ -552,7 +634,7 @@ import { activeCharacterState, updateActiveCharacter, updateActiveChat } from "s
                                 lore.splice(i, 1)
                             }
                             
-                            void updateActiveChat({ localLore: lore })
+                            localLore = lore
                         }} 
                         onOpen={(isDetail = true) => onOpen(isDetail, book)}
                         onClose={(isDetail = true) => onClose(isDetail, book)}

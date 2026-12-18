@@ -1,8 +1,64 @@
 <script lang="ts">
     import { language } from "src/lang";
-    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+    import { defaultHotkeys } from "src/ts/defaulthotkeys";
+    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+    import type { Hotkey } from "@risuai/protocol/domain/hotkeys.ts";
+    import { untrack } from "svelte";
 
-    
+    const settingsQuery = createSettingsQuery(
+        ["hotkeys"] as const,
+        { hotkeys: defaultHotkeys },
+    );
+    let hotkeys = $state<Hotkey[]>([]);
+    let hydrated = $state(false);
+    let pendingWrites = 0;
+    const hotkeyDescriptions: Record<string, string> = language.hotkeyDesc;
+
+    /**
+     * Persists the complete hotkey list to root settings.
+     * 전체 단축키 목록을 루트 설정에 저장합니다.
+     *
+     * @param next - Hotkey list to persist. 저장할 단축키 목록입니다.
+     */
+    async function persistHotkeys(next: Hotkey[]): Promise<void> {
+        const sql = await getSqlStorage();
+        await sql.setting.set("hotkeys", next.map((hotkey) => ({ ...hotkey })));
+    }
+
+    /**
+     * Updates one hotkey entry and persists the resulting list immediately.
+     * 단축키 항목 하나를 갱신하고 결과 목록을 즉시 저장합니다.
+     *
+     * @param index - Hotkey entry index. 단축키 항목 인덱스입니다.
+     * @param patch - Fields to merge into the entry. 항목에 병합할 필드입니다.
+     */
+    function updateHotkey(index: number, patch: Partial<Hotkey>): void {
+        const next = hotkeys.map((hotkey, i) =>
+            i === index ? { ...hotkey, ...patch } : { ...hotkey },
+        );
+        hotkeys = next;
+        pendingWrites += 1;
+        void persistHotkeys(next).finally(() => {
+            pendingWrites -= 1;
+        });
+    }
+
+    $effect(() => {
+        if (!settingsQuery.loaded) return;
+        const incoming = settingsQuery.values.hotkeys ?? defaultHotkeys;
+        const incomingJson = JSON.stringify(incoming) ?? "";
+        if (!untrack(() => hydrated)) {
+            hotkeys = incoming.map((hotkey) => ({ ...hotkey }));
+            hydrated = true;
+            return;
+        }
+        if (pendingWrites > 0) return;
+        const localJson = untrack(() => JSON.stringify(hotkeys) ?? "");
+        if (incomingJson !== localJson) {
+            hotkeys = incoming.map((hotkey) => ({ ...hotkey }));
+        }
+    });
 </script>
 
 {#if window.innerWidth < 768}
@@ -19,16 +75,16 @@
             </tr>
         </thead>
         <tbody>
-            {#each appSettings.hotkeys as hotkey}
+            {#each hotkeys as hotkey, index}
                 <tr>
-                    <td>{language.hotkeyDesc[hotkey.action]}</td>
+                    <td>{hotkeyDescriptions[hotkey.action] ?? hotkey.action}</td>
                     <td>
 
                         <button
                             class:text-textcolor={hotkey.ctrl}
                             class:text-textcolor2={!hotkey.ctrl}
                             onclick={() => {
-                                hotkey.ctrl = !hotkey.ctrl;
+                                updateHotkey(index, { ctrl: !hotkey.ctrl });
                             }}
                         >
                             Ctrl
@@ -39,7 +95,7 @@
                             class:text-textcolor={hotkey.shift}
                             class:text-textcolor2={!hotkey.shift}
                             onclick={() => {
-                                hotkey.shift = !hotkey.shift;
+                                updateHotkey(index, { shift: !hotkey.shift });
                             }}
                         >
                             Shift
@@ -50,7 +106,7 @@
                             class:text-textcolor={hotkey.alt}
                             class:text-textcolor2={!hotkey.alt}
                             onclick={() => {
-                                hotkey.alt = !hotkey.alt;
+                                updateHotkey(index, { alt: !hotkey.alt });
                             }}
                         >
                             Alt
@@ -62,7 +118,7 @@
                             class="bg-bgcolor border-none w-16"
                             onkeydown={(e) => {
                                 e.preventDefault();
-                                hotkey.key = e.key;
+                                updateHotkey(index, { key: e.key });
                             }}
                         >
                     </td>

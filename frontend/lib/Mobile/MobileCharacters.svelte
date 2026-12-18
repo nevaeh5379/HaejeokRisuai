@@ -1,8 +1,7 @@
 <script lang="ts">
 import type { folder } from "@risuai/protocol/domain/database.ts";
 import type { SqlCharacterListItem } from "@risuai/storage-core/sqlStorage";
-    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import { characterListState, refreshCharacterList } from "src/ts/storage/sql/activeCharacter.svelte";
+import { createSettingsQuery, createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import BarIcon from "../SideBars/BarIcon.svelte";
     import { createNewCharacter, changeChar, removeChar, duplicateCharacter } from "src/ts/character/operations";
@@ -44,6 +43,41 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 
     let { endGrid = () => {}, search, hideTrash = false }: Props = $props();
 
+    type MobileCharacterListItem = SqlCharacterListItem & {
+        tags: string[];
+        createdTime?: number;
+    };
+
+    const settingsQuery = createSettingsQuery(
+        ["characterOrder"] as const,
+        { characterOrder: [] },
+    );
+    const settings = $derived(settingsQuery.values);
+
+    const charactersQuery = createSqlQuery({
+        domains: ["character"],
+        query: async () => {
+            const sql = await getSqlStorage();
+            const total = await sql.character.count();
+            if (total === 0) return [] as MobileCharacterListItem[];
+            const items = await sql.character.list({ offset: 0, limit: total });
+            const docs = await sql.character.readMany(
+                items.map((item) => item.chaId),
+                ["tags", "creation_date"],
+            );
+            const extra = new Map(docs.map((doc) => [doc.chaId, doc]));
+            return items.map((item): MobileCharacterListItem => {
+                const doc = extra.get(item.chaId);
+                return {
+                    ...item,
+                    tags: doc?.tags ?? [],
+                    createdTime: doc?.creation_date,
+                };
+            });
+        },
+    });
+    const characterItems = $derived(charactersQuery.data ?? []);
+
     const agoFormatter = new Intl.RelativeTimeFormat(getSafeNavigatorLanguages(), { style: 'short' });
     const ITEM_HEIGHT = 76; // Height per character row in px
     const OVERSCAN = 4; // Extra items to render above/below viewport
@@ -55,7 +89,7 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     let selectedFolderId = $state<string>('all'); // 'all', 'none', or folder.id
     let showTrash = $state<boolean>(false);
     let speedDialOpen = $state<boolean>(false);
-    let activeActionMenuChar = $state<{ item: character | groupChat; index: number } | null>(null);
+    let activeActionMenuChar = $state<{ item: MobileCharacterListItem; index: number } | null>(null);
     let showSortMenu = $state<boolean>(false);
 
     let scrollContainer: HTMLDivElement | null = $state(null);
@@ -99,13 +133,10 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     // Extract all unique tags across non-deleted characters
     let availableTags = $derived.by(() => {
         const tagSet = new Set<string>();
-        for (const c of characterListState.items) {
+        for (const c of characterItems) {
             if (c.trashTime) continue;
-            const tags = (c as any).tags ?? (c as any).category ?? [];
-            if (Array.isArray(tags)) {
-                for (const t of tags) {
-                    if (typeof t === 'string' && t.trim()) tagSet.add(t.trim());
-                }
+            for (const t of c.tags) {
+                if (typeof t === 'string' && t.trim()) tagSet.add(t.trim());
             }
         }
         return Array.from(tagSet).sort((a, b) => a.localeCompare(b));
@@ -113,7 +144,7 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 
     // Available Folders
     let availableFolders = $derived.by(() => {
-        const order = appSettings.characterOrder || [];
+        const order = settings.characterOrder || [];
         const folders: folder[] = [];
         for (const item of order) {
             if (typeof item === 'object' && item && 'data' in item && 'name' in item) {
@@ -123,16 +154,26 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
         return folders;
     });
 
+    let folderByCharId = $derived.by(() => {
+        const map = new Map<string, string>();
+        for (const item of settings.characterOrder || []) {
+            if (typeof item === 'object' && item && 'data' in item && 'id' in item) {
+                for (const chaId of item.data) map.set(chaId, item.id);
+            }
+        }
+        return map;
+    });
+
     // Count of deleted characters in trash
     let trashCount = $derived.by(() => {
-        return characterListState.items.filter(c => Boolean(c.trashTime)).length;
+        return characterItems.filter(c => Boolean(c.trashTime)).length;
     });
 
     // Main sorted & filtered characters list
     let filteredChars = $derived.by(() => {
-        const chars = characterListState.items;
+        const chars = characterItems;
         const result: Array<{
-            c: SqlCharacterListItem;
+            c: MobileCharacterListItem;
             i: number;
             name: string;
             image: string;
@@ -156,14 +197,15 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
             }
 
             // Tag filter
-            const charTags: string[] = (c as any).tags ?? (c as any).category ?? [];
+            const charTags: string[] = c.tags;
             if (selectedTag && !charTags.some(t => t.toLowerCase() === selectedTag.toLowerCase())) {
                 continue;
             }
 
+            const folderId = folderByCharId.get(c.chaId);
+
             // Folder filter
             if (selectedFolderId !== 'all') {
-                const folderId = (c as any).folderId;
                 if (selectedFolderId === 'none') {
                     if (folderId) continue;
                 } else if (folderId !== selectedFolderId) {
@@ -181,13 +223,13 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
                 c,
                 i,
                 name: charName,
-                image: c.image,
+                image: c.image ?? '',
                 chats: 0,
                 interaction: c.lastInteraction || 0,
                 agoText: makeAgoText(c.lastInteraction || 0),
                 tags: charTags,
                 isGroup: c.type === 'group',
-                folderId: (c as any).folderId,
+                folderId,
             });
         }
 
@@ -199,7 +241,7 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
                 case 'chats':
                     return b.chats - a.chats;
                 case 'newest':
-                    return ((b.c as any).createdTime || b.i) - ((a.c as any).createdTime || a.i);
+                    return (b.c.createdTime || b.i) - (a.c.createdTime || a.i);
                 case 'recent':
                 default:
                     if (a.interaction === b.interaction) {
@@ -263,12 +305,11 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     }
 
     async function handleRestoreChar(charIndex: number) {
-        const char = characterListState.items[charIndex];
+        const char = characterItems[charIndex];
         if (char) {
             const sql = await getSqlStorage();
-            await sql.character.update(char.chaId, { trashTime: null });
-            await refreshCharacterList();
-            checkCharOrder();
+            await sql.character.update(char.chaId, { trashTime: 0 });
+            await checkCharOrder();
             alertNormal("Character restored");
         }
     }
@@ -279,12 +320,11 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 
     async function handleEmptyTrash() {
         if (await alertConfirm("Permanently delete all characters in trash?")) {
-            const trashed = characterListState.items.filter((c) => Boolean(c.trashTime));
+            const trashed = characterItems.filter((c) => Boolean(c.trashTime));
             for (const item of trashed) {
                 await removeChar(item.chaId, item.name, 'permanentForce');
             }
-            checkCharOrder();
-            await refreshCharacterList();
+            await checkCharOrder();
             showTrash = false;
         }
     }
@@ -292,20 +332,20 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     async function handleImportCard() {
         speedDialOpen = false;
         await importCharacter();
-        checkCharOrder();
+        await checkCharOrder();
     }
 
-    function handleCreateNewChar() {
+    async function handleCreateNewChar() {
         speedDialOpen = false;
-        const newIdx = createNewCharacter();
-        changeChar(newIdx);
+        const newIdx = await createNewCharacter();
+        await changeChar(newIdx);
         endGrid();
     }
 
-    function handleCreateGroup() {
+    async function handleCreateGroup() {
         speedDialOpen = false;
-        const newIdx = createNewGroup();
-        changeChar(newIdx);
+        const newIdx = await createNewGroup();
+        await changeChar(newIdx);
         endGrid();
     }
 
@@ -332,7 +372,7 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
                 >
                     <UserIcon size={14} />
                     <span>All</span>
-                    <span class="text-[10px] opacity-80">({characterListState.items.filter(c => !c.trashTime).length})</span>
+                    <span class="text-[10px] opacity-80">({characterItems.filter(c => !c.trashTime).length})</span>
                 </button>
 
                 {#if trashCount > 0}
@@ -572,7 +612,7 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
                         <!-- Character Avatar -->
                         <div class="relative shrink-0">
                             {#if char.image}
-                                <BarIcon additionalStyle={getCharImage(char.image, 'css', { thumbnail: true })}></BarIcon>
+                                <BarIcon additionalStyle={getCharImage(char.image, 'css', { thumbnail: true }).then((src) => src ?? "")}></BarIcon>
                             {:else}
                                 <div class="w-12 h-12 rounded-xl bg-darkbg border border-darkborderc flex items-center justify-center text-textcolor2">
                                     {#if char.isGroup}
@@ -845,7 +885,7 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
                     </div>
                     <div class="flex flex-col min-w-0 flex-1">
                         <span class="font-bold text-base text-textcolor truncate">{activeActionMenuChar.item.name || "Character"}</span>
-                        <span class="text-xs text-textcolor2">{activeActionMenuChar.item.chats.length} {language.Chat}</span>
+                        <span class="text-xs text-textcolor2">{language.Chat}</span>
                     </div>
                     <button
                         onclick={() => { activeActionMenuChar = null; }}

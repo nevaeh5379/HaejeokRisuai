@@ -2,8 +2,9 @@
     import { getCustomBackground } from "../../ts/util";
     import { getEmotion } from "../../ts/character/emotion";
     
-    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte";
+    import { createSettingsQuery, createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
+    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { MobileGUI, selectedCharID } from "../../ts/stores.svelte";
     import { CharEmotion } from "../../ts/character/stores.svelte";
     import ResizeBox from './ResizeBox.svelte'
@@ -24,12 +25,50 @@ import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte"
     let openChatList = $state(false)
     let openModuleList = $state(false)
 
+    const settingsQuery = createSettingsQuery(
+        [
+            "textScreenColor",
+            "textBorder",
+            "textScreenRounded",
+            "textScreenBorder",
+            "customBackground",
+            "theme",
+            "waifuWidth",
+            "waifuWidth2",
+            "classicMaxWidth",
+        ] as const,
+        {
+            customBackground: "",
+            theme: "default",
+            waifuWidth: 100,
+            waifuWidth2: 100,
+            classicMaxWidth: false,
+        },
+    );
+    const appSettings = $derived(settingsQuery.values);
+    const currentCharacterQuery = createSqlQuery({
+        domains: ["character"],
+        query: async () => {
+            const chaId = activeSelection.chaId;
+            if (!chaId) return null;
+            const sql = await getSqlStorage();
+            const fields = await sql.character.read(chaId, "viewScreen", "type", "inlayViewScreen");
+            return {
+                viewScreen: fields.viewScreen,
+                type: fields.type as string,
+                inlayViewScreen: fields.inlayViewScreen,
+            };
+        },
+    });
+    const currentCharacter = $derived(currentCharacterQuery.data ?? null);
+
     const wallPaper = `background: url(${defaultWallpaper})`
-    const externalStyles = 
+    const externalStyles = $derived(
             ("background: " + (appSettings.textScreenColor ? (appSettings.textScreenColor + '80') : "rgba(0,0,0,0.8)") + ';\n')
         +   (appSettings.textBorder ? "text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000;" : '')
         +   (appSettings.textScreenRounded ? "border-radius: 2rem; padding: 1rem;" : '')
         +   (appSettings.textScreenBorder ? `border: 0.3rem solid ${appSettings.textScreenBorder};` : '')
+    )
     let bgImg= $state('')
     let lastBg = $state('')
     $effect.pre(() => {
@@ -109,13 +148,13 @@ import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte"
         <SideBarArrow />
         <BackgroundDom />
         {#if $selectedCharID >= 0}
-            {#if activeCharacterState.character && activeCharacterState.character.viewScreen !== 'none'}
+            {#if currentCharacter && currentCharacter.viewScreen !== 'none'}
                 <div class="h-full mr-10 flex justify-end halfw" style:width="{42 * (appSettings.waifuWidth2 / 100)}rem">
                     <TransitionImage classType="waifu" src={getEmotion($CharEmotion, 'plain')}/>
                 </div>
             {/if}
         {/if}
-        <div class="h-full w-2xl" style:width="{42 * (appSettings.waifuWidth / 100)}rem" class:halfwp={$selectedCharID >= 0 && activeCharacterState.character?.viewScreen !== 'none'}>
+        <div class="h-full w-2xl" style:width="{42 * (appSettings.waifuWidth / 100)}rem" class:halfwp={$selectedCharID >= 0 && currentCharacter?.viewScreen !== 'none'}>
             <DefaultChatScreen customStyle={`${externalStyles}backdrop-filter: blur(4px);`} bind:openChatList bind:openModuleList/>
         </div>
     </div>
@@ -124,13 +163,13 @@ import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte"
         <SideBarArrow />
         <BackgroundDom />
         <div class="w-full absolute z-10 bottom-0 left-0"
-            class:per33={$selectedCharID >= 0 && activeCharacterState.character?.viewScreen !== 'none'}
-            class:h-full={!($selectedCharID >= 0 && activeCharacterState.character?.viewScreen !== 'none')}
+            class:per33={$selectedCharID >= 0 && currentCharacter?.viewScreen !== 'none'}
+            class:h-full={!($selectedCharID >= 0 && currentCharacter?.viewScreen !== 'none')}
         >
             <DefaultChatScreen customStyle={`${externalStyles}backdrop-filter: blur(4px);`} bind:openChatList bind:openModuleList/>
         </div>
         {#if $selectedCharID >= 0}
-            {#if activeCharacterState.character && activeCharacterState.character.viewScreen !== 'none'}
+            {#if currentCharacter && currentCharacter.viewScreen !== 'none'}
                 <div class="h-full w-full absolute bottom-0 left-0 max-w-full">
                     <TransitionImage classType="mobile" src={getEmotion($CharEmotion, 'plain')}/>
                 </div>
@@ -144,7 +183,7 @@ import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte"
             <BackgroundDom />
             <div style={bgImg} class="h-full w-full min-w-0" class:max-w-6xl={appSettings.classicMaxWidth}>
                 {#if $selectedCharID >= 0}
-                    {#if activeCharacterState.character && activeCharacterState.character.viewScreen !== 'none' && (activeCharacterState.character.type === 'group' || (!activeCharacterState.character.inlayViewScreen))}
+                    {#if currentCharacter && currentCharacter.viewScreen !== 'none' && ((currentCharacter as { type?: string }).type === 'group' || (!currentCharacter.inlayViewScreen))}
                         <ResizeBox />
                     {/if}
                 {/if}

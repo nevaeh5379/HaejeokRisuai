@@ -1,18 +1,14 @@
 <script lang="ts">
     import { alertGenerationInfoStore } from "../../ts/alert";
     
-    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-    import {
-        activeCharacterState,
-        characterListState,
-        refreshActiveChat,
-    } from "src/ts/storage/sql/activeCharacter.svelte";
-    import { activePreset, presetMeta } from 'src/ts/storage/sql/presetStorage.svelte';
+    import { createSettingsQuery, createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
+    import { readActivePresetFields } from 'src/ts/storage/sql/presetActions';
+    import { notifyStorageChanged } from "src/ts/storage/sql/storageEvents.svelte";
     import { getCharImage } from '../../ts/character/image';
     import { ParseMarkdown } from '../../ts/parser/parser.svelte';
     import BarIcon from '../SideBars/BarIcon.svelte';
     import { ChevronRightIcon, User } from '@lucide/svelte';
-    import { isCharacterHasAssets } from 'src/ts/character/cards/assets';
     import TextInput from '../UI/GUI/TextInput.svelte';
     import { aiLawApplies, openURL, getFetchLogs } from 'src/ts/globalApi.svelte';
     import Button from '../UI/GUI/Button.svelte';
@@ -35,6 +31,7 @@
     import { translateStackTrace } from "../../ts/sourcemap";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import type { SqlChatBranchGraphData } from "@risuai/storage-core/sqlStorage";
+    import type { Chat } from "@risuai/protocol/domain/legacy/chat.ts";
     import { getDetailedOSLabel, getFallbackOSLabel, getRisuEnvironmentLabel, isTauriWindows } from "src/ts/platform";
     import {
         HAEJEOK_PRIVACY_URL,
@@ -51,6 +48,76 @@
     let persistedBranchGraph = $state<SqlChatBranchGraphData | null>(null);
     let branchGraphLoading = $state(false);
     let branchGraphLoadGeneration = 0;
+
+    const settingsQuery = createSettingsQuery(
+        ["useExperimental"] as const,
+        { useExperimental: false },
+    );
+    let useExperimental = $derived(settingsQuery.values.useExperimental);
+
+    const charactersQuery = createSqlQuery({
+        domains: ["character"],
+        query: async () => {
+            const sql = await getSqlStorage();
+            const total = await sql.character.count();
+            if (total === 0) return [];
+            return sql.character.list({ offset: 0, limit: total });
+        },
+    });
+    let characterItems = $derived(charactersQuery.data ?? []);
+
+    const activeCharQuery = createSqlQuery({
+        domains: ["character"],
+        query: async () => {
+            const chaId = activeSelection.chaId;
+            if (!chaId) return null;
+            const sql = await getSqlStorage();
+            try {
+                const fields = await sql.character.read(
+                    chaId,
+                    "additionalAssets",
+                    "emotionImages",
+                    "ccAssets",
+                );
+                return {
+                    additionalAssets: fields.additionalAssets ?? [],
+                    emotionImages: fields.emotionImages ?? [],
+                    ccAssets: fields.ccAssets ?? [],
+                };
+            } catch {
+                return null;
+            }
+        },
+    });
+    let activeCharAssets = $derived(activeCharQuery.data);
+
+    const messagesQuery = createSqlQuery({
+        domains: ["message", "chat"],
+        query: async () => {
+            const chatId = activeSelection.chatId;
+            if (!chatId) return [];
+            const sql = await getSqlStorage();
+            return sql.message.list(chatId);
+        },
+    });
+    let activeMessages = $derived(messagesQuery.data ?? []);
+
+    const activeChatQuery = createSqlQuery({
+        domains: ["chat"],
+        query: async () => {
+            const chatId = activeSelection.chatId;
+            if (!chatId) return null;
+            const sql = await getSqlStorage();
+            return sql.chat.read(chatId, "hypaV2Data");
+        },
+    });
+    let activeChatData = $derived(activeChatQuery.data);
+
+    const presetMetaQuery = createSqlQuery({
+        domains: ["preset"],
+        query: () => readActivePresetFields(["image", "regex"]),
+    });
+    let presetMetaData = $derived(presetMetaQuery.data);
     let osLabel = $state(getFallbackOSLabel());
     const displayedStackTrace = $derived(translatedStackTrace || $alertStore.stackTrace || '');
     const risuVersion = appVer;
@@ -117,7 +184,7 @@
         )
     });
 
-    let btn
+    let btn: HTMLElement | undefined = $state()
     let input = $state('')
     let cardExportType = $state('realm')
     let cardExportType2 = $state('')
@@ -229,19 +296,12 @@
             alertStore.set({ type: 'none', msg: '' })
             return
         }
-        const chatId = $alertStore.msg || activeCharacterState.activeChatId
+        const chatId = $alertStore.msg || activeSelection.chatId
         if(!chatId) return
         const storage = await getSqlStorage()
         await storage.branch.activate(chatId, branchId)
-        await refreshActiveChat(chatId, storage, Math.max(12, activeCharacterState.messages.length))
+        notifyStorageChanged("chat", "message")
         alertStore.set({ type: 'none', msg: '' })
-    }
-
-    function getBranchGraphChat(chatId:string){
-        if(!chatId || chatId === activeCharacterState.activeChatId){
-            return activeCharacterState.activeChat
-        }
-        return null
     }
 
     $effect(() => {
@@ -255,16 +315,14 @@
             return
         }
         void (async () => {
-            const chat = getBranchGraphChat(chatId)
-            if(!chat?.id) return
-            // Open immediately with the already-hydrated active timeline. The full
-            // persistent graph replaces this snapshot as soon as branch reads finish.
-            persistedBranchGraphChat = { ...chat }
+            const targetChatId = chatId || activeSelection.chatId
+            if(!targetChatId) return
+            persistedBranchGraphChat = null
             persistedBranchGraph = null
             branchGraphLoading = true
 
             const storage = await getSqlStorage()
-            const snapshot = await storage.branch.graph(chat.id)
+            const snapshot = await storage.branch.graph(targetChatId)
             if(generation !== branchGraphLoadGeneration || $alertStore.type !== 'branches') return
             persistedBranchGraph = snapshot
             branchGraphLoading = false
@@ -535,7 +593,7 @@
                         })
                     }}>NO</Button>
                 </div>
-            {:else if ($alertStore.type === 'tos' || $alertStore.type === 'risu-tos') && (import.meta.env.VITE_RISU_LEGAL_CONFIGURED || globalThis.__RISU_LEGAL_CONFIGURED__)}
+            {:else if ($alertStore.type === 'tos' || $alertStore.type === 'risu-tos') && Boolean(import.meta.env.VITE_RISU_LEGAL_CONFIGURED || (globalThis as { __RISU_LEGAL_CONFIGURED__?: boolean }).__RISU_LEGAL_CONFIGURED__)}
                 <div class="flex gap-2 w-full">
                     <Button className="mt-4 grow" onclick={() => {
                         alertStore.set({
@@ -582,7 +640,7 @@
                     })
                 }}>OK</Button>
             {:else if $alertStore.type === 'input'}
-                <TextInput value={$alertStore.defaultValue} id="alert-input" autocomplete="off" marginTop list="alert-input-list" />
+                <TextInput value={$alertStore.defaultValue ?? ''} id="alert-input" autocomplete="off" marginTop list="alert-input-list" />
                 <Button className="mt-4" onclick={() => {
                     alertStore.set({
                         type: 'none',
@@ -602,7 +660,7 @@
                 {/if}
             {:else if $alertStore.type === 'selectChar'}
                 <div class="flex w-full items-start flex-wrap gap-2 justify-start">
-                    {#each characterListState.items as char}
+                    {#each characterItems as char}
                         {#if char.type !== 'group'}
                             {#if char.image}
                                 {#await getCharImage(char.image, 'css', { thumbnail: true })}
@@ -614,7 +672,7 @@
                                 {:then im} 
                                     <BarIcon onClick={() => {
                                         alertStore.set({type: 'none',msg: char.chaId})
-                                    }} additionalStyle={im} />
+                                    }} additionalStyle={im ?? ''} />
                                     
                                 {/await}
                             {:else}
@@ -655,7 +713,7 @@
                 </div>
                 {#if $alertGenerationInfoStore}
                 {@const genStore = $alertGenerationInfoStore}
-                {@const genMsg = activeCharacterState.messages[genStore.idx]}
+                {@const genMsg = activeMessages[genStore.idx]}
                 {@const inputTokens = genStore.genInfo.inputTokens ?? 0}
                 {@const outputTokens = genStore.genInfo.outputTokens ?? 0}
                 {@const maxContext = genStore.genInfo.maxContext || 1}
@@ -793,14 +851,14 @@
                 </div>
                 {#if generationInfoMenuIndex === 0}
                     <div class="flex flex-col gap-2 w-full">
-                        {#each activeCharacterState.activeChat?.hypaV2Data?.chunks ?? [] as chunk}
+                        {#each activeChatData?.hypaV2Data?.chunks ?? [] as chunk}
                             <TextAreaInput bind:value={chunk.text} />
                         {/each}
 
                         <!-- Adding non-bound chunk is not okay, change the user flow to edit existing ones. -->
                     </div>
                 {:else}
-                    {#each activeCharacterState.activeChat?.hypaV2Data?.mainChunks ?? [] as chunk, i} <!-- Summarized should be mainChunks, afaik. Be aware of that chunks are created with mainChunks, however this editing would not change related chunks. -->
+                    {#each activeChatData?.hypaV2Data?.mainChunks ?? [] as chunk, i} <!-- Summarized should be mainChunks, afaik. Be aware of that chunks are created with mainChunks, however this editing would not change related chunks. -->
                         <div class="flex flex-col p-2 rounded-md border-darkborderc border">
                             {#if i === 0}
                                 <span class="text-green-500">Active</span>
@@ -923,7 +981,7 @@
                             <ChevronRightIcon />
                         </div>
                     </button>
-                    {#if appSettings.useExperimental}
+                    {#if useExperimental}
                         <button class="border-darkborderc border py-2 px-8 flex rounded-md hover:ring-2 items-center mt-2" onclick={() => {
                             alertStore.set({
                                 type: 'none',
@@ -996,12 +1054,12 @@
                     <span class="text-textcolor2 text-sm">{language.risuMDesc}</span>
                 {:else if $alertStore.submsg === 'preset'}
                     <span class="text-textcolor2 text-sm">{language.risupresetDesc}</span>
-                    {#if cardExportType2 === 'preset' && (presetMeta.activeImage || (presetMeta.activeRegex?.length ?? 0) > 0)}
+                    {#if cardExportType2 === 'preset' && (presetMetaData?.image || (presetMetaData?.regex?.length ?? 0) > 0)}
                         <span class="text-red-500 text-sm">Use RisuRealm to share the preset. Preset with image or regexes cannot be exported for now.</span>
                     {/if}
                 {:else}
                     <span class="text-textcolor2 text-sm">{language.ccv3Desc}</span>
-                    {#if cardExportType2 !== 'charx' && cardExportType2 !== 'charxJpeg' && activeCharacterState.character && isCharacterHasAssets(activeCharacterState.character)}
+                    {#if cardExportType2 !== 'charx' && cardExportType2 !== 'charxJpeg' && activeCharAssets && (activeCharAssets.additionalAssets.length > 0 || activeCharAssets.emotionImages.length > 0 || activeCharAssets.ccAssets.length > 0)}
                         <span class="text-red-500 text-sm">{language.notCharxWarn}</span>
                     {/if}
                 {/if}
@@ -1060,7 +1118,7 @@
         }}
     >{$alertStore.msg}</div>
 {:else if $alertStore.type === 'selectModule'}
-    <ModuleChatMenu alertMode close={(d) => {
+    <ModuleChatMenu alertMode close={(d: string) => {
         alertStore.set({
             type: 'none',
             msg: d
@@ -1077,7 +1135,7 @@
         </div>
     </div>
 {:else if $alertStore.type === 'branches'}
-    {#if persistedBranchGraphChat}
+    {#if persistedBranchGraphChat || persistedBranchGraph}
         <BranchGraphModal
             chat={persistedBranchGraphChat}
             branchGraph={persistedBranchGraph}

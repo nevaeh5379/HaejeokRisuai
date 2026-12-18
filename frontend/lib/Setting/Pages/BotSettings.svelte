@@ -1,16 +1,18 @@
 <script lang="ts">
 
+    import { onDestroy } from "svelte";
     import Check from "src/lib/UI/GUI/CheckInput.svelte";
     import { language } from "src/lang";
     import Help from "src/lib/Others/Help.svelte";
 
-    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-    import {
-    activePreset,
-    getActivePresetSummaryRecord,
-    presetMeta,
-    savePresetToStorage,
-  } from "src/ts/storage/sql/presetStorage.svelte";
+    import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
+    import type { ProviderModelOverride } from "@risuai/protocol/domain/database.ts";
+    import type { PresetUpdate } from "@risuai/protocol/domain/preset.ts";
+    import { createPresetSettings, type PresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
+    import { createSqlQuery, createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+    import { batchStorageNotifications } from "src/ts/storage/sql/storageEvents.svelte";
+    import { loadActivePreset, updateActivePreset } from "src/ts/storage/sql/presetActions";
     import { customProviderStore } from "src/ts/plugins/plugins.svelte";
     import { downloadFile } from "src/ts/globalApi.svelte";
     import { isTauri } from "src/ts/platform"
@@ -51,6 +53,316 @@
     import AuxModelSelectors from './Model/AuxModelSelectors.svelte'
     import ModelBrowser from "src/lib/UI/Model/ModelBrowser.svelte";
     import GoogleSafetySettings from "./GoogleSafetySettings.svelte";
+
+    const botSettingKeys = [
+        "nanogptUseSubscriptionEndpoint",
+        "nanogptSubUseSubscriptionEndpoint",
+        "nanogptRequestModel",
+        "nanogptRequestModelName",
+        "nanogptProvider",
+        "nanogptSubRequestModel",
+        "nanogptSubRequestModelName",
+        "nanogptSubProvider",
+        "nanogptKey",
+        "nanogptSubscriptionState",
+        "useStreaming",
+        "vertexAccessToken",
+        "vertexAccessTokenExpires",
+        "useLegacyGUI",
+        "streamGeminiThoughts",
+        "reverseProxyOobaMode",
+        "doNotChangeSeperateModels",
+        "hideApiKey",
+        "google",
+        "vertexClientEmail",
+        "vertexPrivateKey",
+        "vertexRegion",
+        "openAIKey",
+        "claudeAPIKey",
+        "openrouterKey",
+        "customTokenizer",
+        "ollamaURL",
+        "ollamaModel",
+        "ollamaModelSource",
+        "ollamaModelName",
+        "ollamaSubModel",
+        "ollamaSubModelName",
+        "ollamaInputMode",
+        "ollamaCloudModel",
+        "ollamaCloudModelName",
+        "ollamaCloudSubModel",
+        "ollamaCloudSubModelName",
+        "ollamaApiKey",
+        "ollamaRequestFormat",
+        "ollamaThinkingMode",
+        "mistralKey",
+        "cohereAPIKey",
+        "novelai",
+        "novellistAPI",
+        "mancerHeader",
+        "hordeConfig",
+        "echoMessage",
+        "echoDelay",
+        "additionalParams",
+    ] as const satisfies readonly (keyof SettingFields)[];
+
+    type BotSettingKey = typeof botSettingKeys[number];
+    type BotSettings = Omit<
+        Pick<SettingFields, BotSettingKey>,
+        "mistralKey" | "echoMessage" | "echoDelay"
+    > & {
+        mistralKey: string;
+        echoMessage: string;
+        echoDelay: number;
+    };
+
+    const overrideRoles = ["memory", "emotion", "translate", "otherAx"] as const;
+    type OverrideRole = typeof overrideRoles[number];
+    type NormalizedProviderOverride = {
+        ollamaModel: string;
+        ollamaModelName: string;
+        ollamaCloudModel: string;
+        ollamaCloudModelName: string;
+        openrouterRequestModel: string;
+        customProxyRequestModel: string;
+        nanogptRequestModel: string;
+        nanogptRequestModelName: string;
+        nanogptProvider: string;
+        nanogptUseSubscriptionEndpoint?: boolean;
+    };
+    type BotPresetSettings = Omit<PresetSettings, "providerModelOverrides"> & {
+        providerModelOverrides: Record<OverrideRole, NormalizedProviderOverride>;
+    };
+
+    /**
+     * Normalizes a provider model override so template bindings always have string values.
+     * 템플릿 바인딩이 항상 문자열 값을 갖도록 프로바이더 모델 재정의를 정규화합니다.
+     *
+     * @param override - Stored override that may omit string fields. 문자열 필드가 생략될 수 있는 저장된 재정의입니다.
+     * @returns Override with all bound string fields defined. 바인딩된 모든 문자열 필드가 정의된 재정의입니다.
+     */
+    function normalizeProviderOverride(override?: ProviderModelOverride): NormalizedProviderOverride {
+        return {
+            ollamaModel: override?.ollamaModel ?? "",
+            ollamaModelName: override?.ollamaModelName ?? "",
+            ollamaCloudModel: override?.ollamaCloudModel ?? "",
+            ollamaCloudModelName: override?.ollamaCloudModelName ?? "",
+            openrouterRequestModel: override?.openrouterRequestModel ?? "",
+            customProxyRequestModel: override?.customProxyRequestModel ?? "",
+            nanogptRequestModel: override?.nanogptRequestModel ?? "",
+            nanogptRequestModelName: override?.nanogptRequestModelName ?? "",
+            nanogptProvider: override?.nanogptProvider ?? "",
+            nanogptUseSubscriptionEndpoint: override?.nanogptUseSubscriptionEndpoint,
+        };
+    }
+
+    /**
+     * Normalizes loaded preset settings for safe two-way template bindings.
+     * 안전한 양방향 템플릿 바인딩을 위해 로드된 프리셋 설정을 정규화합니다.
+     *
+     * @param settings - Raw preset settings loaded from SQL storage. SQL 저장소에서 로드한 원시 프리셋 설정입니다.
+     * @returns Preset settings with normalized provider overrides. 프로바이더 재정의가 정규화된 프리셋 설정입니다.
+     */
+    function normalizePresetSettings(settings: PresetSettings): BotPresetSettings {
+        return {
+            ...settings,
+            providerModelOverrides: {
+                memory: normalizeProviderOverride(settings.providerModelOverrides.memory),
+                emotion: normalizeProviderOverride(settings.providerModelOverrides.emotion),
+                translate: normalizeProviderOverride(settings.providerModelOverrides.translate),
+                otherAx: normalizeProviderOverride(settings.providerModelOverrides.otherAx),
+            },
+        };
+    }
+
+    /**
+     * Creates fresh default values for the settings displayed by this page.
+     * 이 페이지에 표시되는 설정의 새 기본값을 생성합니다.
+     *
+     * @returns Default bot settings values. 기본 봇 설정 값입니다.
+     */
+    function createBotSettingsDefaults(): BotSettings {
+        return {
+            nanogptUseSubscriptionEndpoint: false,
+            nanogptSubUseSubscriptionEndpoint: false,
+            nanogptRequestModel: "",
+            nanogptRequestModelName: "",
+            nanogptProvider: "",
+            nanogptSubRequestModel: "",
+            nanogptSubRequestModelName: "",
+            nanogptSubProvider: "",
+            nanogptKey: "",
+            nanogptSubscriptionState: "",
+            useStreaming: false,
+            vertexAccessToken: "",
+            vertexAccessTokenExpires: 0,
+            useLegacyGUI: false,
+            streamGeminiThoughts: false,
+            reverseProxyOobaMode: false,
+            doNotChangeSeperateModels: false,
+            hideApiKey: false,
+            google: { accessToken: "", projectId: "" },
+            vertexClientEmail: "",
+            vertexPrivateKey: "",
+            vertexRegion: "",
+            openAIKey: "",
+            claudeAPIKey: "",
+            openrouterKey: "",
+            customTokenizer: "",
+            ollamaURL: "",
+            ollamaModel: "",
+            ollamaModelSource: "local",
+            ollamaModelName: "",
+            ollamaSubModel: "",
+            ollamaSubModelName: "",
+            ollamaInputMode: "list",
+            ollamaCloudModel: "",
+            ollamaCloudModelName: "",
+            ollamaCloudSubModel: "",
+            ollamaCloudSubModelName: "",
+            ollamaApiKey: "",
+            ollamaRequestFormat: LLMFormat.Ollama,
+            ollamaThinkingMode: "auto",
+            mistralKey: "",
+            cohereAPIKey: "",
+            novelai: { token: "", model: "" },
+            novellistAPI: "",
+            mancerHeader: "",
+            hordeConfig: { apiKey: "", model: "", softPrompt: "" },
+            echoMessage: "",
+            echoDelay: 0,
+            additionalParams: [],
+        };
+    }
+
+    const settingsQuery = createSettingsQuery(
+        botSettingKeys,
+        createBotSettingsDefaults(),
+    );
+    let appSettings = $state<BotSettings>(createBotSettingsDefaults());
+    let settingsInitialized = $state(false);
+    let lastSettingsSnapshot = "";
+    let settingsSaveTimer: ReturnType<typeof setTimeout> | null = null;
+    const pendingSettingKeys = new Set<BotSettingKey>();
+
+    $effect(() => {
+        if (settingsInitialized || !settingsQuery.loaded) return;
+        const values = settingsQuery.values;
+        const normalized: BotSettings = {
+            ...createBotSettingsDefaults(),
+            ...values,
+            mistralKey: values.mistralKey ?? "",
+            echoMessage: values.echoMessage ?? "",
+            echoDelay: values.echoDelay ?? 0,
+        };
+        appSettings = normalized;
+        lastSettingsSnapshot = JSON.stringify($state.snapshot(normalized));
+        settingsInitialized = true;
+    });
+
+    $effect(() => {
+        if (!settingsInitialized) return;
+        const serialized = JSON.stringify(appSettings);
+        if (serialized === lastSettingsSnapshot) return;
+        const previous = JSON.parse(lastSettingsSnapshot) as Record<string, unknown>;
+        lastSettingsSnapshot = serialized;
+        for (const key of botSettingKeys) {
+            if (JSON.stringify(previous[key]) !== JSON.stringify(appSettings[key])) {
+                pendingSettingKeys.add(key);
+            }
+        }
+        if (pendingSettingKeys.size === 0) return;
+        if (settingsSaveTimer) clearTimeout(settingsSaveTimer);
+        settingsSaveTimer = setTimeout(() => {
+            settingsSaveTimer = null;
+            const keys = [...pendingSettingKeys];
+            pendingSettingKeys.clear();
+            const toSave = $state.snapshot(appSettings);
+            void (async () => {
+                const sql = await getSqlStorage();
+                await batchStorageNotifications(async () => {
+                    for (const key of keys) {
+                        await sql.setting.set(key, toSave[key]);
+                    }
+                });
+            })();
+        }, 150);
+    });
+
+    const activePresetQuery = createSqlQuery({
+        domains: ["preset"],
+        query: () => loadActivePreset(),
+    });
+    let activePreset = $state<BotPresetSettings>(normalizePresetSettings(createPresetSettings()));
+    let activePresetMeta = $state<{ id: string | null; name: string; image: string }>({
+        id: null,
+        name: "",
+        image: "",
+    });
+    const presetMeta = $derived({
+        activeImage: activePresetMeta.image,
+        activeName: activePresetMeta.name,
+    });
+    let presetInitialized = $state(false);
+    let lastPresetSnapshot = "";
+    let presetSaveTimer: ReturnType<typeof setTimeout> | null = null;
+    const pendingPresetKeys = new Set<keyof PresetUpdate>();
+
+    $effect(() => {
+        if (presetInitialized) return;
+        const data = activePresetQuery.data;
+        if (!data) return;
+        const normalized = normalizePresetSettings(data.settings);
+        activePreset = normalized;
+        activePresetMeta = { id: data.id, name: data.name, image: data.image };
+        lastPresetSnapshot = JSON.stringify({
+            ...$state.snapshot(normalized),
+            name: data.name,
+            image: data.image,
+        });
+        presetInitialized = true;
+    });
+
+    $effect(() => {
+        if (!presetInitialized) return;
+        const snapshot = $state.snapshot(activePreset);
+        const currentPatch = {
+            ...snapshot,
+            name: activePresetMeta.name,
+            image: activePresetMeta.image,
+        };
+        const serialized = JSON.stringify(currentPatch);
+        if (serialized === lastPresetSnapshot) return;
+        const previous = JSON.parse(lastPresetSnapshot) as Record<string, unknown>;
+        lastPresetSnapshot = serialized;
+        for (const key of Object.keys(currentPatch) as Array<keyof typeof currentPatch>) {
+            if (JSON.stringify(previous[key]) !== JSON.stringify(currentPatch[key])) {
+                pendingPresetKeys.add(key);
+            }
+        }
+        if (pendingPresetKeys.size === 0) return;
+        if (presetSaveTimer) clearTimeout(presetSaveTimer);
+        presetSaveTimer = setTimeout(() => {
+            presetSaveTimer = null;
+            const keys = [...pendingPresetKeys];
+            pendingPresetKeys.clear();
+            const current = {
+                ...$state.snapshot(activePreset),
+                name: activePresetMeta.name,
+                image: activePresetMeta.image,
+            } as Record<string, unknown>;
+            const patch: PresetUpdate = {};
+            for (const key of keys) {
+                Object.assign(patch, { [key]: current[key] });
+            }
+            void updateActivePreset(patch);
+        }, 150);
+    });
+
+    onDestroy(() => {
+        if (settingsSaveTimer) clearTimeout(settingsSaveTimer);
+        if (presetSaveTimer) clearTimeout(presetSaveTimer);
+    });
 
     let modelTab = $state<'main' | 'sub' | 'provider'>('main');
     let providerModelRole = $state<'main' | 'sub' | 'memory' | 'translate' | 'emotion' | 'otherAx'>('main');
@@ -132,6 +444,19 @@
         emotion: initialNanoGPTInputMode('emotion'),
         otherAx: initialNanoGPTInputMode('otherAx'),
     })
+    let nanogptInputModesInitialized = $state(false)
+    $effect(() => {
+        if (nanogptInputModesInitialized || !settingsInitialized || !presetInitialized) return
+        nanogptInputModesInitialized = true
+        nanogptInputModes = {
+            main: initialNanoGPTInputMode('main'),
+            sub: initialNanoGPTInputMode('sub'),
+            memory: initialNanoGPTInputMode('memory'),
+            translate: initialNanoGPTInputMode('translate'),
+            emotion: initialNanoGPTInputMode('emotion'),
+            otherAx: initialNanoGPTInputMode('otherAx'),
+        }
+    })
 
     function getNanoGPTInputMode(): 'list' | 'manual' {
         return nanogptInputModes[providerModelRole] ?? 'list'
@@ -148,7 +473,17 @@
         main: appSettings.nanogptUseSubscriptionEndpoint,
         sub: appSettings.nanogptSubUseSubscriptionEndpoint,
     })
+    let nanoGPTSubscriptionModeInitialized = $state(false)
     $effect(() => {
+        if (!nanoGPTSubscriptionModeInitialized) {
+            if (!settingsInitialized) return
+            nanoGPTSubscriptionModeInitialized = true
+            previousNanoGPTSubscriptionMode = {
+                main: appSettings.nanogptUseSubscriptionEndpoint,
+                sub: appSettings.nanogptSubUseSubscriptionEndpoint,
+            }
+            return
+        }
         const main = appSettings.nanogptUseSubscriptionEndpoint
         if (main !== previousNanoGPTSubscriptionMode.main) {
             previousNanoGPTSubscriptionMode.main = main
@@ -190,7 +525,7 @@
     })
 
     interface Props {
-        goPromptTemplate?: any;
+        goPromptTemplate?: () => void;
         targetSubmenu?: number;
         targetModelTab?: 'main' | 'sub' | 'provider';
         hideTabs?: boolean;
@@ -216,7 +551,13 @@
         console.log('Vertex AI token cleared');
     }
 
-    let submenu = $state(appSettings.useLegacyGUI ? -1 : 0)
+    let submenu = $state(0)
+    let submenuInitialized = $state(false)
+    $effect(() => {
+        if (submenuInitialized || !settingsInitialized) return
+        submenuInitialized = true
+        submenu = appSettings.useLegacyGUI ? -1 : (targetSubmenu ?? 0)
+    })
     $effect(() => {
         if (targetSubmenu !== undefined && !appSettings.useLegacyGUI) {
             submenu = targetSubmenu
@@ -743,19 +1084,19 @@
                                     value={getNanoGPTInputMode()}
                                     onchange={changeNanoGPTInputMode}
                                     options={[
-                                        { value: 'list', label: (language as any).nanoGPTSelectFromList || 'Select from List' },
-                                        { value: 'manual', label: (language as any).nanoGPTManualInput || 'Manual Input' }
+                                        { value: 'list', label: language.nanoGPTSelectFromList || 'Select from List' },
+                                        { value: 'manual', label: language.nanoGPTManualInput || 'Manual Input' }
                                     ]}
                                     size="md"
                                 />
 
                                 {#if getNanoGPTInputMode() === 'manual'}
                                     {#if providerModelRole === 'main'}
-                                        <TextInput marginBottom={false} size={"sm"} bind:value={appSettings.nanogptRequestModel} placeholder={(language as any).nanoGPTManualModelSelect || "Manual Model Select"} oninput={() => { appSettings.nanogptRequestModelName = ''; appSettings.nanogptProvider = ''; }}/>
+                                        <TextInput marginBottom={false} size={"sm"} bind:value={appSettings.nanogptRequestModel} placeholder={language.nanoGPTManualModelSelect || "Manual Model Select"} oninput={() => { appSettings.nanogptRequestModelName = ''; appSettings.nanogptProvider = ''; }}/>
                                     {:else if isFeatureRole && currentOverride}
-                                        <TextInput marginBottom={false} size={"sm"} bind:value={currentOverride.nanogptRequestModel} placeholder={(language as any).nanoGPTManualModelSelect || "Manual Model Select"} oninput={() => { currentOverride.nanogptRequestModelName = ''; currentOverride.nanogptProvider = ''; }}/>
+                                        <TextInput marginBottom={false} size={"sm"} bind:value={currentOverride.nanogptRequestModel} placeholder={language.nanoGPTManualModelSelect || "Manual Model Select"} oninput={() => { currentOverride.nanogptRequestModelName = ''; currentOverride.nanogptProvider = ''; }}/>
                                     {:else}
-                                        <TextInput marginBottom={false} size={"sm"} bind:value={appSettings.nanogptSubRequestModel} placeholder={(language as any).nanoGPTManualModelSelect || "Manual Model Select"} oninput={() => { appSettings.nanogptSubRequestModelName = ''; appSettings.nanogptSubProvider = ''; }}/>
+                                        <TextInput marginBottom={false} size={"sm"} bind:value={appSettings.nanogptSubRequestModel} placeholder={language.nanoGPTManualModelSelect || "Manual Model Select"} oninput={() => { appSettings.nanogptSubRequestModelName = ''; appSettings.nanogptSubProvider = ''; }}/>
                                     {/if}
                                 {:else}
                                     {#await Promise.all([getNanoGPTModels(), getNanoGPTSubscriptionModels(appSettings.nanogptKey)])}
@@ -855,8 +1196,8 @@
                                 <SegmentedControl
                                     bind:value={appSettings.ollamaInputMode}
                                     options={[
-                                        { value: 'list', label: (language as any).nanoGPTSelectFromList || 'Select from List' },
-                                        { value: 'manual', label: (language as any).nanoGPTManualInput || 'Manual Input' }
+                                        { value: 'list', label: language.nanoGPTSelectFromList || 'Select from List' },
+                                        { value: 'manual', label: language.nanoGPTManualInput || 'Manual Input' }
                                     ]}
                                     size="md"
                                 />
@@ -1316,7 +1657,7 @@
                     activePreset.localStopStrings = []
                 }
                 else{
-                    activePreset.localStopStrings = null
+                    activePreset.localStopStrings = undefined
                 }
             }} />
         </div>
@@ -1324,7 +1665,8 @@
             <div class="flex flex-col p-2 rounded-sm border border-selected mt-2 gap-1">
                 <div class="p-2">
                     <button class="font-medium flex justify-center items-center h-full cursor-pointer hover:text-green-500 w-full" onclick={() => {
-                        let localStopStrings = activePreset.localStopStrings
+                        const localStopStrings = activePreset.localStopStrings
+                        if (!localStopStrings) return
                         localStopStrings.push('')
                         activePreset.localStopStrings = localStopStrings
                     }}><PlusIcon /></button>
@@ -1336,7 +1678,8 @@
                         </div>
                         <div>
                             <button class="font-medium flex justify-center items-center h-full cursor-pointer hover:text-green-500 w-full" onclick={() => {
-                                let localStopStrings = activePreset.localStopStrings
+                                const localStopStrings = activePreset.localStopStrings
+                                if (!localStopStrings) return
                                 localStopStrings.splice(i, 1)
                                 activePreset.localStopStrings = localStopStrings
                             }}><TrashIcon /></button>
@@ -1461,6 +1804,7 @@
             }}><DownloadIcon /></button>
             <button class="font-medium cursor-pointer hover:text-textcolor" onclick={async () => {
                 const sel = await selectSingleFile(['json'])
+                if (!sel) return
                 const utf8 = new TextDecoder().decode(sel.data)
                 if(Array.isArray(JSON.parse(utf8))){
                     activePreset.bias = JSON.parse(utf8)
@@ -1602,11 +1946,13 @@
         </div>
         <button class="mt-2 text-textcolor2 hover:text-textcolor focus-within:text-textcolor" onclick={async () => {
             const sel = await selectSingleFile(['png', 'jpg', 'jpeg', 'webp'])
+            if (!sel) return
             const canvas = document.createElement('canvas')
             const ctx = canvas.getContext('2d')
+            if (!ctx) return
             const img = new Image()
-            //@ts-expect-error Uint8Array buffer type (ArrayBufferLike) is incompatible with BlobPart's ArrayBuffer
-            const blob = new Blob([sel.data], {type: getMimeType(sel.name)})
+            const bytes = new Uint8Array(sel.data)
+            const blob = new Blob([bytes], {type: getMimeType(sel.name)})
             const objectUrl = URL.createObjectURL(blob)
             img.src = objectUrl
             try {
@@ -1615,10 +1961,13 @@
                 canvas.height = 48
                 ctx.drawImage(img, 0, 0, 48, 48)
                 const data = canvas.toDataURL('image/jpeg', 0.7)
-                const active = getActivePresetSummaryRecord()
-                if (active) {
-                    await savePresetToStorage({...active, image: data})
-                }
+                await updateActivePreset({ image: data })
+                activePresetMeta = { ...activePresetMeta, image: data }
+                lastPresetSnapshot = JSON.stringify({
+                    ...$state.snapshot(activePreset),
+                    name: activePresetMeta.name,
+                    image: data,
+                })
             } finally {
                 img.src = ''
                 URL.revokeObjectURL(objectUrl)

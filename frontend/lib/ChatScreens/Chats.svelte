@@ -2,16 +2,21 @@
   import type { Message } from "@risuai/protocol/domain/database.ts";
   import { onDestroy } from "svelte";
   import { selectedCharID } from "src/ts/stores.svelte";
-  import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-  import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte";
+  import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+  import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
   import { ChatListRenderer } from "src/ts/chatRender";
   import { get } from "svelte/store";
   import { getLogger } from "@logtape/logtape";
 
   const logger = getLogger(["haejeok", "chats"]);
+  const settingsQuery = createSettingsQuery(
+    ["autoScrollToNewMessage", "alwaysScrollToNewMessage"] as const,
+    {},
+  );
+  const appSettings = $derived(settingsQuery.values);
   const getCurrentChatRoomId = () => {
     if (targetCharacterIndex < 0 || targetChatIndex < 0) return null;
-    return activeCharacterState.activeChatId;
+    return activeSelection.chatId;
   };
 
   let {
@@ -26,7 +31,7 @@
     hideButtons = false,
     renderFromBeginning = false,
     targetCharacterIndex = get(selectedCharID),
-    targetChatIndex = activeCharacterState.activeChatIndex,
+    targetChatIndex = 0,
   }: {
     messages: Message[];
     onReroll?: (messageIndex?: number) => void | Promise<void>;

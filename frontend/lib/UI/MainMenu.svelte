@@ -1,7 +1,8 @@
 <script lang="ts">
     import { OpenRealmStore } from "src/ts/stores.svelte";
-    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import { characterListState, getCharacterListItemByIndex } from "src/ts/storage/sql/activeCharacter.svelte";
+    import { createSettingsQuery, createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+    import { getCharacterListItemByIndex } from "src/ts/character/lookup";
     import { ArrowLeft, StarIcon, SortAscIcon, SearchIcon } from "@lucide/svelte";
     import { getVersionString } from "src/ts/globalApi.svelte";
     import { language } from "src/lang";
@@ -58,9 +59,30 @@ import { characterListState, getCharacterListItemByIndex } from "src/ts/storage/
 
     let contextMenu = $state<{ x: number; y: number; index: number } | null>(null)
 
-    let allCharacters = $derived(characterListState.items)
-    let favorites = $derived(appSettings.characterFavorites ?? [])
-    let hidden = $derived(appSettings.characterHidden ?? [])
+    const settingsQuery = createSettingsQuery(
+        ["characterFavorites", "characterHidden", "hideAllImages", "blurHiddenCharacters"] as const,
+        {
+            characterFavorites: [],
+            characterHidden: [],
+            hideAllImages: false,
+            blurHiddenCharacters: false,
+        },
+    )
+    const settings = $derived(settingsQuery.values)
+
+    const characterListQuery = createSqlQuery({
+        domains: ["character"],
+        query: async () => {
+            const sql = await getSqlStorage()
+            const total = await sql.character.count()
+            if (total === 0) return []
+            return sql.character.list({ offset: 0, limit: total })
+        },
+    })
+
+    let allCharacters = $derived(characterListQuery.data ?? [])
+    let favorites = $derived(settings.characterFavorites ?? [])
+    let hidden = $derived(settings.characterHidden ?? [])
 
     // Image URL cache — keyed by chaId, survives re-sort/filter without re-fetch
     let imageUrlCache = $state(new Map<string, string | null>())
@@ -209,7 +231,7 @@ import { characterListState, getCharacterListItemByIndex } from "src/ts/storage/
         const items = isCapacitor
             ? renderedItems.filter(({ char }) => nearViewportIds.has(char.chaId))
             : renderedItems
-        const hideImages = appSettings.hideAllImages
+        const hideImages = settings.hideAllImages
         const nextPinnedImageKeys = new Set<string>()
         const visibleCharacterIds = new Set<string>()
         let cacheUpdated = false
@@ -267,20 +289,23 @@ import { characterListState, getCharacterListItemByIndex } from "src/ts/storage/
         // URL resolution is cheap on Android now: original assets use the app-owned
         // WebView route and do not cross the Capacitor bridge. Resolve the near-viewport
         // working set as one batch and let WebView schedule fetch/decode concurrently.
-        const locs = toLoad.map(({ char }) => char.image)
+        const toLoadWithImages = toLoad.flatMap((item) =>
+            item.char.image ? [{ item, image: item.char.image }] : []
+        )
+        const locs = toLoadWithImages.map(({ image }) => image)
         getCharImagesBatch(locs, cardImageOptions).then((batchMap) => {
-            for (const { char } of toLoad) {
+            for (const { item: { char }, image } of toLoadWithImages) {
                 inFlightIds.delete(char.chaId)
-                const cacheKey = getCharImageBatchCacheKey(char.image, cardImageOptions)
+                const cacheKey = getCharImageBatchCacheKey(image, cardImageOptions)
                 if (!pinnedImageKeys.has(cacheKey)) continue
-                imageUrlCache.set(char.chaId, batchMap.get(char.image) ?? null)
+                imageUrlCache.set(char.chaId, batchMap.get(image) ?? null)
             }
             if (isMounted) imageUrlCache = new Map(imageUrlCache)
         }).catch((err) => {
             console.error('Failed to batch load character images', err)
-            for (const { char } of toLoad) {
+            for (const { item: { char }, image } of toLoadWithImages) {
                 inFlightIds.delete(char.chaId)
-                if (pinnedImageKeys.has(getCharImageBatchCacheKey(char.image, cardImageOptions))) {
+                if (pinnedImageKeys.has(getCharImageBatchCacheKey(image, cardImageOptions))) {
                     imageUrlCache.set(char.chaId, null)
                 }
             }
@@ -291,36 +316,32 @@ import { characterListState, getCharacterListItemByIndex } from "src/ts/storage/
     function getImageUrl(charOrId: any): string | null | undefined {
         const char = typeof charOrId === 'object' && charOrId !== null
             ? charOrId
-            : characterListState.items.find((c) => c.chaId === charOrId)
-        if (!char?.image || appSettings.hideAllImages) return null
+            : allCharacters.find((c) => c.chaId === charOrId)
+        if (!char?.image || settings.hideAllImages) return null
         if (imageUrlCache.has(char.chaId)) return imageUrlCache.get(char.chaId)
         return fullImageBlobCache.get(getCharImageBatchCacheKey(char.image, cardImageOptions)) ?? undefined
     }
 
-    function toggleFavorite(index: number) {
-        const char = getCharacterListItemByIndex(index)
+    async function toggleFavorite(index: number) {
+        const char = await getCharacterListItemByIndex(index)
         if (!char) return
         const chaId = char.chaId
-        const favs = appSettings.characterFavorites ?? []
+        const sql = await getSqlStorage()
+        const favs = (await sql.setting.get("characterFavorites")) ?? []
         const i = favs.indexOf(chaId)
-        if (i >= 0) {
-            appSettings.characterFavorites = favs.filter(id => id !== chaId)
-        } else {
-            appSettings.characterFavorites = [...favs, chaId]
-        }
+        const next = i >= 0 ? favs.filter(id => id !== chaId) : [...favs, chaId]
+        await sql.setting.set("characterFavorites", next)
     }
 
-    function toggleHidden(index: number) {
-        const char = getCharacterListItemByIndex(index)
+    async function toggleHidden(index: number) {
+        const char = await getCharacterListItemByIndex(index)
         if (!char) return
         const chaId = char.chaId
-        const hid = appSettings.characterHidden ?? []
+        const sql = await getSqlStorage()
+        const hid = (await sql.setting.get("characterHidden")) ?? []
         const i = hid.indexOf(chaId)
-        if (i >= 0) {
-            appSettings.characterHidden = hid.filter(id => id !== chaId)
-        } else {
-            appSettings.characterHidden = [...hid, chaId]
-        }
+        const next = i >= 0 ? hid.filter(id => id !== chaId) : [...hid, chaId]
+        await sql.setting.set("characterHidden", next)
     }
 
     function openContextMenu(index: number, e: MouseEvent) {
@@ -418,30 +439,33 @@ import { characterListState, getCharacterListItemByIndex } from "src/ts/storage/
                   onclick={() => changeChar(index)}
                   oncontextmenu={(e) => openContextMenu(index, e)}
                   ontouchstart={(e) => {
+                    const target = e.target
+                    if (!target) return
                     let timer: ReturnType<typeof setTimeout>
                     let moved = false
                     const start = { x: e.touches[0].clientX, y: e.touches[0].clientY }
-                    const onStart = (ev: TouchEvent) => {
-                        if (Math.abs(ev.touches[0].clientX - start.x) > 10 || Math.abs(ev.touches[0].clientY - start.y) > 10) {
+                    const onStart = (ev: Event) => {
+                        const touchEvent = ev as TouchEvent
+                        if (Math.abs(touchEvent.touches[0].clientX - start.x) > 10 || Math.abs(touchEvent.touches[0].clientY - start.y) > 10) {
                             moved = true
                             clearTimeout(timer)
                         }
                     }
                     const onEnd = () => {
                         clearTimeout(timer)
-                        e.target.removeEventListener('touchmove', onStart)
-                        e.target.removeEventListener('touchend', onEnd)
+                        target.removeEventListener('touchmove', onStart)
+                        target.removeEventListener('touchend', onEnd)
                     }
                     timer = setTimeout(() => {
                         if (!moved) openContextMenuTouch(index, e)
-                        e.target.removeEventListener('touchmove', onStart)
-                        e.target.removeEventListener('touchend', onEnd)
+                        target.removeEventListener('touchmove', onStart)
+                        target.removeEventListener('touchend', onEnd)
                     }, 500)
-                    e.target.addEventListener('touchmove', onStart, { passive: true })
-                    e.target.addEventListener('touchend', onEnd, { passive: true })
+                    target.addEventListener('touchmove', onStart, { passive: true })
+                    target.addEventListener('touchend', onEnd, { passive: true })
                   }}
                 >
-                  {#if char.image && !appSettings.hideAllImages}
+                  {#if char.image && !settings.hideAllImages}
                     {@const url = getImageUrl(char)}
                     <div class="relative w-full overflow-hidden bg-darkbutton/50 rounded-xl min-h-[140px] flex items-center justify-center">
                       {#if url === undefined}
@@ -450,7 +474,7 @@ import { characterListState, getCharacterListItemByIndex } from "src/ts/storage/
                         <img
                           src={url}
                           alt={char.name}
-                          class="w-full aspect-[3/4] object-cover object-top block transition-all duration-300 group-hover:scale-105 {isHidden(char) && appSettings.blurHiddenCharacters ? 'blur-xl' : ''}"
+                          class="w-full aspect-[3/4] object-cover object-top block transition-all duration-300 group-hover:scale-105 {isHidden(char) && settings.blurHiddenCharacters ? 'blur-xl' : ''}"
                           loading={isCapacitor ? "eager" : "lazy"}
                           decoding="async"
                           fetchpriority="auto"
@@ -511,8 +535,8 @@ import { characterListState, getCharacterListItemByIndex } from "src/ts/storage/
 </div>
 
 {#if contextMenu}
-  {#if characterListState.items[contextMenu.index]}
-    {@const char = characterListState.items[contextMenu.index]}
+  {#if allCharacters[contextMenu.index]}
+    {@const char = allCharacters[contextMenu.index]}
     <div
       class="fixed z-50 min-w-[180px] rounded-lg border border-borderc/20 bg-darkbg shadow-xl py-1 text-sm select-none"
       style="left: {Math.min(contextMenu.x, window.innerWidth - 200)}px; top: {Math.min(contextMenu.y, window.innerHeight - 160)}px;"
@@ -522,7 +546,7 @@ import { characterListState, getCharacterListItemByIndex } from "src/ts/storage/
       <button
         class="w-full px-4 py-2 text-left flex items-center gap-2 hover:bg-selected/50 transition-colors text-textcolor"
         role="menuitem"
-        onclick={(e) => { e.stopPropagation(); toggleFavorite(contextMenu!.index); closeContextMenu() }}
+        onclick={(e) => { e.stopPropagation(); void toggleFavorite(contextMenu!.index); closeContextMenu() }}
       >
         <StarIcon class="w-4 h-4" fill={isFavorite(char) ? 'currentColor' : 'none'} />
         {isFavorite(char) ? 'Remove from Favorites' : 'Add to Favorites'}
@@ -530,7 +554,7 @@ import { characterListState, getCharacterListItemByIndex } from "src/ts/storage/
       <button
         class="w-full px-4 py-2 text-left flex items-center gap-2 hover:bg-selected/50 transition-colors text-textcolor"
         role="menuitem"
-        onclick={(e) => { e.stopPropagation(); toggleHidden(contextMenu!.index); closeContextMenu() }}
+        onclick={(e) => { e.stopPropagation(); void toggleHidden(contextMenu!.index); closeContextMenu() }}
       >
         {isHidden(char) ? 'Unhide' : 'Hide'}
       </button>

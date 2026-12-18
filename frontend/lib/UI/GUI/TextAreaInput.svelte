@@ -34,8 +34,8 @@ bind:this={textareaInput}
     class:mb-2={margin === 'both'}
     class:mt-4={margin === 'top'}
     class:mt-2={margin === 'both'}
-    class:shrink-0={appSettings.resizeTextarea}
-    class:overflow-visible={appSettings.resizeTextarea}
+    class:shrink-0={settings.resizeTextarea}
+    class:overflow-visible={settings.resizeTextarea}
     bind:this={highlightDom}
     onfocusout={() => {
         hideAutoComplete()
@@ -71,9 +71,11 @@ bind:this={textareaInput}
                 onchange(e)
             }}
             onkeydown={async (e) => {
+                const popupHotkey = settings.hotkeys?.find(hk => hk.action === 'popupEditor')
                 if(
                     (e.ctrlKey || e.shiftKey || e.altKey)    
-                    && hotkeyMatches(appSettings.hotkeys?.find(hk => hk.action === 'popupEditor'), e)
+                    && popupHotkey
+                    && hotkeyMatches(popupHotkey, e)
                 ){
                     e.preventDefault()
                     popUpEditorStore.value = value
@@ -92,7 +94,7 @@ bind:this={textareaInput}
             }}
 
             oncontextmenu={(e) => {
-                if(appSettings.longPressToPopupEditor){
+                if(settings.longPressToPopupEditor){
                     e.preventDefault()
                     popUpEditorStore.value = value
                     popUpEditorStore.mode = 'default'
@@ -138,7 +140,7 @@ bind:this={textareaInput}
             }}>{content}</button>
         {/each}
     </div>
-    {#if appSettings.resizeTextarea}
+    {#if settings.resizeTextarea}
     <div id="resize-handle" class="resize-handle  absolute -right-3 -bottom-3 w-10 h-10 pt-2 pl-2 pb-4 pr-4 z-1000 cursor-ns-resize touch-none [&>svg]:size-full" style:color="var(--risu-theme-darkborderc)" role="separator" bind:this={resizeHandle} onpointerdown={startResize}>
         {@html resizeIcon}
     </div>
@@ -150,7 +152,7 @@ bind:this={textareaInput}
     import { sleep } from 'src/ts/util';
     import { onDestroy, onMount } from 'svelte';
     import { disableHighlight, popUpEditorStore } from 'src/ts/stores.svelte';
-    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { isMobile } from 'src/ts/platform'
     import { hotkeyMatches } from 'src/ts/hotkey';
   import resizeIcon from 'src/etc/resizeIcon.svg?raw'
@@ -189,16 +191,21 @@ bind:this={textareaInput}
         onchange = () => {},
         popupLanguage = 'markdown'
     }: Props = $props();
+    const settingsQuery = createSettingsQuery(
+        ["resizeTextarea", "hotkeys", "longPressToPopupEditor"] as const,
+        { resizeTextarea: false, hotkeys: [], longPressToPopupEditor: false },
+    );
+    const settings = $derived(settingsQuery.values);
     let selectingAutoComplete = $state(0)
     // TODO: Review if highlight prop can change dynamically - if so, this needs to be reactive
     // svelte-ignore state_referenced_locally
     let highlightId = highlight ? getNewHighlightId() : 0
     let inpa = $state(0)
-    let highlightDom: HTMLDivElement = $state()
+    let highlightDom = $state<HTMLDivElement>()
     let optiValue = $state(value)
-    let autoCompleteDom: HTMLDivElement = $state()
+    let autoCompleteDom = $state<HTMLDivElement>()
     let autocompleteContents:string[] = $state([])
-    let inputDom: HTMLDivElement = $state()
+    let inputDom = $state<HTMLDivElement>()
     let textareaInput = $state<HTMLDivElement>()
     let resizeHandle = $state<HTMLDivElement>()
 
@@ -216,13 +223,13 @@ bind:this={textareaInput}
         const range = sel.getRangeAt(0)
 
         if(range){
-            const qValue = (range.startContainer).textContent
+            const qValue = (range.startContainer).textContent ?? ''
             const splited = qValue.substring(0, range.startOffset).split('{{')
             if(splited.length === 1){
                 hideAutoComplete()
                 return
             }
-            const qText = splited.pop()
+            const qText = splited.pop() ?? ''
             let filtered = AllCBS.filter((cb) => cb.startsWith(qText))
             if(filtered.length === 0){
                 hideAutoComplete()
@@ -232,6 +239,9 @@ bind:this={textareaInput}
             autocompleteContents = filtered
         }
 
+        if(!highlightDom || !autoCompleteDom){
+            return
+        }
         const hlRect = highlightDom.getBoundingClientRect()
         const rect = range.getBoundingClientRect()
         if(rect.top === 0 && rect.left === 0){
@@ -250,7 +260,7 @@ bind:this={textareaInput}
         const sel = window.getSelection()
         if(sel){
             const range = sel.getRangeAt(0)
-            let content = (range.startContainer).textContent
+            let content = (range.startContainer).textContent ?? ''
             let contentStart = content.substring(0, range.startOffset)
             let contentEnd = content.substring(range.startOffset)
             if(type === 'autoComplete'){
@@ -276,20 +286,24 @@ bind:this={textareaInput}
             //invoke onInput
             
             try {
-                inputDom.dispatchEvent(new Event('input'))
-                inputDom.dispatchEvent(new Event('change'))
+                inputDom?.dispatchEvent(new Event('input'))
+                inputDom?.dispatchEvent(new Event('change'))
             } catch (error) {}
         }
     }
 
     const hideAutoComplete = () => {
-        autoCompleteDom.style.display = 'none'
+        if(autoCompleteDom){
+            autoCompleteDom.style.display = 'none'
+        }
         selectingAutoComplete = 0
         autocompleteContents = []
     }
 
     onMount(() => {
-        highlighter(highlightDom, highlightId)
+        if(highlightDom){
+            highlighter(highlightDom, highlightId)
+        }
     })
 
     onDestroy(() => {
@@ -298,7 +312,9 @@ bind:this={textareaInput}
 
     const highlightChange = async (value:string, highlightId:number) => {
         await sleep(1)
-        highlighter(highlightDom, highlightId)
+        if(highlightDom){
+            highlighter(highlightDom, highlightId)
+        }
     }
 
     const handleKeyDown = (e:KeyboardEvent) => {
@@ -333,22 +349,27 @@ bind:this={textareaInput}
 
         txt = txt.replace(/\r/g, '')
 
-        let div = inputDom;
-        let sel = window.getSelection();
-        let text = div.textContent;
-        let before = Math.min(sel.focusOffset, sel.anchorOffset);
-        let after = Math.max(sel.focusOffset, sel.anchorOffset);
+        const div = inputDom;
+        if (!div) return;
+        const sel = window.getSelection();
+        if (!sel) return;
+        const text = div.textContent ?? '';
+        const before = Math.min(sel.focusOffset, sel.anchorOffset);
+        const after = Math.max(sel.focusOffset, sel.anchorOffset);
         let afterStr = text.substring(after);
         if (afterStr == "") afterStr = "\n";
         div.textContent = text.substring(0, before) + txt + afterStr;
         sel.removeAllRanges();
-        let range = document.createRange();
-        range.setStart(div.childNodes[0], before + txt.length);
-        range.setEnd(div.childNodes[0], before + txt.length);
-        sel.addRange(range);
+        const range = document.createRange();
+        const textNode = div.childNodes[0];
+        if (textNode) {
+            range.setStart(textNode, before + txt.length);
+            range.setEnd(textNode, before + txt.length);
+            sel.addRange(range);
+        }
         try {
-            inputDom.dispatchEvent(new Event('input'))
-            inputDom.dispatchEvent(new Event('change'))
+            div.dispatchEvent(new Event('input'))
+            div.dispatchEvent(new Event('change'))
         } catch (error) {}
     }
         
@@ -362,25 +383,30 @@ bind:this={textareaInput}
     function startResize(event: PointerEvent) {
         if (event.pointerType === 'mouse' && event.button !== 0) return;
         event.preventDefault();
+        const textarea = textareaInput;
+        const handle = resizeHandle;
+        if (!textarea || !handle) return;
+        const activeTextarea: HTMLDivElement = textarea;
+        const activeHandle: HTMLDivElement = handle;
         const startY = event.clientY;
-        const startHeight = textareaInput.offsetHeight;
+        const startHeight = activeTextarea.offsetHeight;
 
-        resizeHandle.setPointerCapture(event.pointerId);
+        activeHandle.setPointerCapture(event.pointerId);
 
         function resize(event: PointerEvent) {
             const deltaY = event.clientY - startY;
-            textareaInput.style.height = `${startHeight + deltaY}px`;
+            activeTextarea.style.height = `${startHeight + deltaY}px`;
         }
 
          function stopResize() {
-      resizeHandle.removeEventListener('pointermove', resize);
-      resizeHandle.removeEventListener('pointerup', stopResize);
-      resizeHandle.removeEventListener('pointercancel', stopResize);
+      activeHandle.removeEventListener('pointermove', resize);
+      activeHandle.removeEventListener('pointerup', stopResize);
+      activeHandle.removeEventListener('pointercancel', stopResize);
     }
 
-    resizeHandle.addEventListener('pointermove', resize);
-    resizeHandle.addEventListener('pointerup', stopResize);
-    resizeHandle.addEventListener('pointercancel', stopResize);
+    activeHandle.addEventListener('pointermove', resize);
+    activeHandle.addEventListener('pointerup', stopResize);
+    activeHandle.addEventListener('pointercancel', stopResize);
     }
 
 </script>

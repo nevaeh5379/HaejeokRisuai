@@ -2,7 +2,9 @@
 import { getCurrentHypaV3Preset } from "src/ts/process/memory/hypav3";
   import type { SerializableHypaV3Data } from "@risuai/protocol/domain/hypaV3Data.ts";
 import type { Message } from "@risuai/protocol/domain/database.ts";
-  import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte";
+  import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
+  import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+  import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
   import { language } from "src/lang";
   import { getFirstMessage, processRegexScript } from "./utils";
 
@@ -12,18 +14,31 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
 
   let { hypaV3Data }: Props = $props();
 
+  const messagesQuery = createSqlQuery({
+    domains: ["message", "chat"],
+    query: async () => {
+      const chatId = activeSelection.chatId;
+      if (!chatId) return [];
+      const sql = await getSqlStorage();
+      return sql.message.list(chatId);
+    },
+  });
+  const messages = $derived(messagesQuery.data ?? []);
+
   async function getNextSummarizationTarget(): Promise<Message | null> {
-    const shouldProcess = getCurrentHypaV3Preset().settings.processRegexScript;
+    const shouldProcess = (await getCurrentHypaV3Preset()).settings
+      .processRegexScript;
 
     // Summaries exist
     if (hypaV3Data.summaries.length > 0) {
       const lastSummary = hypaV3Data.summaries.at(-1);
-      const lastMessageIndex = activeCharacterState.messages.findIndex(
+      if (!lastSummary) return null;
+      const lastMessageIndex = messages.findIndex(
         (m) => m.chatId === lastSummary.chatMemos.at(-1)
       );
 
       if (lastMessageIndex !== -1) {
-        const next = activeCharacterState.messages[lastMessageIndex + 1] ?? null;
+        const next = messages[lastMessageIndex + 1] ?? null;
 
         return next && shouldProcess
           ? await processRegexScript(next, lastMessageIndex + 1)
@@ -33,10 +48,10 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
 
     // When no summaries exist OR couldn't find last connected message,
     // check if first message is available
-    const firstMessage = getFirstMessage();
+    const firstMessage = await getFirstMessage();
 
     if (!firstMessage) {
-      const next = activeCharacterState.messages[0] ?? null;
+      const next = messages[0] ?? null;
 
       return next && shouldProcess ? await processRegexScript(next, 0) : next;
     }
@@ -76,7 +91,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
     <span class="text-sm text-red-400"
       >{language.hypaV3Modal.nextSummarizationLoadingError.replace(
         "{0}",
-        error.message
+        error instanceof Error ? error.message : String(error),
       )}</span
     >
   {/await}
@@ -88,9 +103,16 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
   </div>
 
   <!-- No First Message -->
-  {#if !getFirstMessage()}
-    <span class="text-sm text-red-400"
-      >{language.hypaV3Modal.emptySelectedFirstMessageLabel}</span
-    >
-  {/if}
+  {#await getFirstMessage()}
+    {:then firstMessage}
+      {#if !firstMessage}
+        <span class="text-sm text-red-400"
+          >{language.hypaV3Modal.emptySelectedFirstMessageLabel}</span
+        >
+      {/if}
+    {:catch}
+      <span class="text-sm text-red-400"
+        >{language.hypaV3Modal.emptySelectedFirstMessageLabel}</span
+      >
+    {/await}
 </div>

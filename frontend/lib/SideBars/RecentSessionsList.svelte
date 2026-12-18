@@ -1,7 +1,8 @@
 <script lang="ts">
     import { onMount } from 'svelte';
-    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import { activeCharacterState, characterListState, getSelectedCharacterId } from "src/ts/storage/sql/activeCharacter.svelte";
+    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
+    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { language } from 'src/lang';
     import { getCharImage } from 'src/ts/character/image';
     import { getPreparedNativeThumbnailSrc, preloadThumbnails, preloadThumbnailsDecoded } from 'src/ts/globalApi.svelte';
@@ -11,7 +12,6 @@ import { activeCharacterState, characterListState, getSelectedCharacterId } from
     import { getSafeNavigatorLanguages } from 'src/ts/locale';
     import { sideBarStore, selectedCharID } from 'src/ts/stores.svelte';
     import { displayController } from 'src/ts/chatRender';
-    import { getSqlRuntime } from 'src/ts/storage/sql/sqlRuntime';
     import SidebarAvatar from './SidebarAvatar.svelte';
     import {
         MessageSquareIcon,
@@ -29,8 +29,10 @@ import { activeCharacterState, characterListState, getSelectedCharacterId } from
 
     let { reseter = () => {} }: Props = $props();
 
-    function recentThumbnail(loc: string) {
-        return getPreparedNativeThumbnailSrc(loc) ?? getCharImage(loc, 'plain', { thumbnail: true });
+    async function recentThumbnail(loc: string): Promise<string> {
+        return getPreparedNativeThumbnailSrc(loc)
+            ?? (await getCharImage(loc, 'plain', { thumbnail: true }))
+            ?? '/none.webp';
     }
 
     let searchInput = $state('');
@@ -100,65 +102,82 @@ import { activeCharacterState, characterListState, getSelectedCharacterId } from
 
     let allSessions = $state<SessionItem[]>([]);
     let refreshToken = 0;
+    const settingsQuery = createSettingsQuery(
+        ["preloadRecentSessionThumbnails", "animationSpeed", "roundIcons"],
+        {
+            preloadRecentSessionThumbnails: false,
+            animationSpeed: 0.2,
+            roundIcons: false,
+        },
+    );
+    const settings = $derived(settingsQuery.values);
     let eagerRecentSessionThumbnails = $derived(
         shouldEagerLoadRecentSessionThumbnails(
             isCapacitor,
-            appSettings.preloadRecentSessionThumbnails,
+            settings.preloadRecentSessionThumbnails,
         ),
     );
 
     async function refreshSessions() {
         const token = ++refreshToken;
-        const storage = getSqlRuntime().storage;
-        if (!storage?.chat.listRecent) {
-            allSessions = [];
-            return;
-        }
-        // Let the backend pin only the chat that was actually opened so it
-        // survives LIMIT. The UI then overlays newer in-memory activity while
-        // the lightweight character touch is still waiting to be persisted.
-        // Only the active character exposes resident chat summaries; every
-        // other list item contributes its interaction timestamp alone.
-        const activeTarget = resolveRecentChatActiveTarget(
-            characterListState.items.map((item) => ({
-                chaId: item.chaId,
-                trashTime: item.trashTime,
-                lastInteraction: item.lastInteraction,
-                chatPage: item.chaId === activeCharacterState.id
-                    ? activeCharacterState.activeChatIndex
-                    : -1,
-                chats: item.chaId === activeCharacterState.id
-                    ? activeCharacterState.chats
-                    : [],
-            })),
-            getSelectedCharacterId(),
-        );
-        const activeChatId = activeTarget?.chatId;
+        const activeChaId = activeSelection.chaId;
+        const activeChatIdSelection = activeSelection.chatId;
         try {
-            const rows = await storage.chat.listRecent(50, activeChatId);
+            const storage = await getSqlStorage();
+            const total = await storage.character.count();
+            const items = total > 0
+                ? await storage.character.list({ offset: 0, limit: total })
+                : [];
+            const activeCharacterIndex = activeChaId
+                ? items.findIndex((item) => item.chaId === activeChaId)
+                : -1;
+            const activeChats = activeChaId
+                ? await storage.chat.list(activeChaId)
+                : [];
+            const activeChatIndex = activeChatIdSelection
+                ? activeChats.findIndex((chat) => chat.id === activeChatIdSelection)
+                : -1;
+            // Let the backend pin only the chat that was actually opened so it
+            // survives LIMIT. The UI then overlays newer in-memory activity while
+            // the lightweight character touch is still waiting to be persisted.
+            const activeTarget = resolveRecentChatActiveTarget(
+                items.map((item, index) => ({
+                    chaId: item.chaId,
+                    trashTime: item.trashTime ?? undefined,
+                    lastInteraction: item.lastInteraction ?? undefined,
+                    chatPage: index === activeCharacterIndex ? activeChatIndex : -1,
+                    chats: index === activeCharacterIndex ? activeChats : [],
+                })),
+                activeCharacterIndex,
+            );
+            const pinnedChatId = activeTarget?.chatId;
+            const rows = await storage.chat.listRecent(50, pinnedChatId);
+            let activeLastMessage: { data?: unknown; time?: number } | undefined;
+            if (activeChatIdSelection) {
+                const page = await storage.message.page(activeChatIdSelection, undefined, 1);
+                activeLastMessage = page.messages.at(-1);
+            }
             if (token !== refreshToken) return;
             const indexById = new Map(
-                characterListState.items.map((character, index) => [character.chaId, index]),
+                items.map((character, index) => [character.chaId, index]),
             );
             allSessions = rows.flatMap((row) => {
                 const charIndex = indexById.get(row.characterId);
                 const listItem = charIndex !== undefined
-                    ? characterListState.items[charIndex]
+                    ? items[charIndex]
                     : undefined;
-                const isActiveCharacter = row.characterId === activeCharacterState.id;
+                const isActiveCharacter = row.characterId === activeChaId;
                 const localChat = isActiveCharacter
-                    ? activeCharacterState.chats.find((chat) => chat.id === row.chatId)
+                    ? activeChats.find((chat) => chat.id === row.chatId)
                     : undefined;
-                const isRowActiveChat = row.chatId === activeCharacterState.activeChatId;
-                const localLastMessage = isRowActiveChat && !activeCharacterState.messagesFullyLoaded
-                    ? undefined
-                    : (isRowActiveChat ? activeCharacterState.messages.at(-1) : undefined);
+                const isRowActiveChat = row.chatId === activeChatIdSelection;
+                const localLastMessage = isRowActiveChat ? activeLastMessage : undefined;
                 const ownTimestamp = Math.max(
                     row.lastDate ?? 0,
                     localChat?.lastDate ?? 0,
                     localLastMessage?.time ?? 0,
                 );
-                const timestamp = row.chatId === activeChatId
+                const timestamp = row.chatId === pinnedChatId
                     ? Math.max(ownTimestamp, activeTarget?.timestamp ?? 0)
                     : ownTimestamp;
                 const lastMessageSnippet = cleanSnippet(
@@ -171,7 +190,7 @@ import { activeCharacterState, characterListState, getSelectedCharacterId } from
                     chatIndex: row.chatPosition,
                     chatId: row.chatId,
                     characterName: row.characterName || listItem?.name || 'Unknown',
-                    characterImage: row.characterImage ?? listItem?.image,
+                    characterImage: row.characterImage ?? listItem?.image ?? undefined,
                     characterId: row.characterId,
                     isGroup: row.characterType === 'group',
                     chatName: row.chatName || `${language.Chat} ${row.chatPosition + 1}`,
@@ -200,7 +219,7 @@ import { activeCharacterState, characterListState, getSelectedCharacterId } from
         void $selectedCharID;
         void displayController.revision;
         if (!$sideBarStore) return;
-        const delayMs = Math.max(0, Number(appSettings.animationSpeed ?? 0.2) * 1000 + 32);
+        const delayMs = Math.max(0, Number(settings.animationSpeed ?? 0.2) * 1000 + 32);
         const timer = window.setTimeout(() => void refreshSessions(), delayMs);
         return () => window.clearTimeout(timer);
     });
@@ -250,15 +269,20 @@ import { activeCharacterState, characterListState, getSelectedCharacterId } from
 
     async function selectSession(item: SessionItem) {
         const { changeChar } = await import('../../ts/character/operations');
+        const sql = await getSqlStorage();
+        const total = await sql.character.count();
+        const items = total > 0
+            ? await sql.character.list({ offset: 0, limit: total })
+            : [];
         let index = item.charIndex;
         if (
             index < 0 ||
-            index >= characterListState.items.length ||
-            characterListState.items[index]?.chaId !== item.characterId
+            index >= items.length ||
+            items[index]?.chaId !== item.characterId
         ) {
             // The SQL feed is not bound to character-list indices; re-resolve
             // the character by its stable id before navigating.
-            index = characterListState.items.findIndex(
+            index = items.findIndex(
                 (character) => character.chaId === item.characterId,
             );
         }
@@ -358,7 +382,7 @@ import { activeCharacterState, characterListState, getSelectedCharacterId } from
                                 ? () => recentThumbnail(session.characterImage!)
                                 : '/none.webp'}
                             size="40"
-                            rounded={appSettings.roundIcons}
+                            rounded={settings.roundIcons}
                             name={session.characterName}
                             chaId={session.characterId}
                             eager={eagerRecentSessionThumbnails}

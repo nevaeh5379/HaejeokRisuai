@@ -1,13 +1,15 @@
 <script lang="ts">
 
-  import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
-import { language } from "src/lang";
+  import { createSettingsQuery, createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+  import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+  import { loadActivePreset, updateActivePreset } from "src/ts/storage/sql/presetActions";
+  import type { PresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
+  import { language } from "src/lang";
     import ClaudeThinkingSeparateParams from "src/lib/Setting/Pages/ClaudeThinkingSeparateParams.svelte";
     import SegmentedControl from "src/lib/UI/GUI/SegmentedControl.svelte";
     import SliderInput from "src/lib/UI/GUI/SliderInput.svelte";
     import ModelList from "src/lib/UI/ModelList.svelte";
     import { easyPanelStore } from "src/ts/stores.svelte";
-    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
     import Help from "../Help.svelte";
     import Button from "src/lib/UI/GUI/Button.svelte";
     import CheckInput from "src/lib/UI/GUI/CheckInput.svelte";
@@ -21,13 +23,142 @@ import { language } from "src/lang";
     let selectedParameterOption = $state('memory')
     let parameterModelSelection = $state('')
 
+    const settingsQuery = createSettingsQuery(
+        [
+            "doNotChangeSeperateModels",
+            "epEnabled",
+            "disableSeperateParameterChangeOnPresetChange",
+            "seperateParametersByModel",
+        ] as const,
+        {
+            doNotChangeSeperateModels: false,
+            epEnabled: false,
+            disableSeperateParameterChangeOnPresetChange: false,
+            seperateParametersByModel: false,
+        },
+    );
+    const presetQuery = createSqlQuery({
+        domains: ["preset"],
+        query: () => loadActivePreset(),
+    });
+
+    let doNotChangeSeperateModels = $state(false);
+    let epEnabled = $state(false);
+    let disableSeperateParameterChangeOnPresetChange = $state(false);
+    let seperateParametersByModel = $state(false);
+    let seperateParametersEnabled = $state(false);
+    let aiModel = $state("");
+    let subModel = $state("");
+    let seperateModels = $state({ memory: "", translate: "", emotion: "", otherAx: "" });
+    let seperateParameters = $state<PresetSettings["seperateParameters"]>({
+        memory: {},
+        emotion: {},
+        translate: {},
+        otherAx: {},
+        overrides: {},
+    });
+    let settingsLoaded = false;
+    let presetLoaded = false;
+    let isPersistingSettings = false;
+    let lastSettingsSnapshot = "";
+    let lastPresetSnapshot = "";
+
+    $effect(() => {
+        if (!settingsQuery.loaded || isPersistingSettings) return;
+        const data = settingsQuery.values;
+        const snapshot = JSON.stringify(data);
+        if (!settingsLoaded || snapshot !== lastSettingsSnapshot) {
+            settingsLoaded = true;
+            doNotChangeSeperateModels = data.doNotChangeSeperateModels;
+            epEnabled = data.epEnabled ?? false;
+            disableSeperateParameterChangeOnPresetChange =
+                data.disableSeperateParameterChangeOnPresetChange ?? false;
+            seperateParametersByModel =
+                data.seperateParametersByModel ?? false;
+            lastSettingsSnapshot = snapshot;
+        }
+    });
+
+    $effect(() => {
+        const data = presetQuery.data;
+        if (!data) return;
+        const snapshot = JSON.stringify({
+            seperateParametersEnabled: data.settings.seperateParametersEnabled,
+            aiModel: data.settings.aiModel,
+            subModel: data.settings.subModel,
+            seperateModels: data.settings.seperateModels,
+            seperateParameters: data.settings.seperateParameters,
+        });
+        if (!presetLoaded || snapshot !== lastPresetSnapshot) {
+            presetLoaded = true;
+            seperateParametersEnabled = data.settings.seperateParametersEnabled;
+            aiModel = data.settings.aiModel;
+            subModel = data.settings.subModel;
+            seperateModels = { ...data.settings.seperateModels };
+            seperateParameters = structuredClone($state.snapshot(data.settings.seperateParameters));
+            lastPresetSnapshot = snapshot;
+        }
+    });
+
+    $effect(() => {
+        const snapshot = JSON.stringify({
+            doNotChangeSeperateModels,
+            epEnabled,
+            disableSeperateParameterChangeOnPresetChange,
+            seperateParametersByModel,
+        });
+        if (!settingsLoaded || snapshot === lastSettingsSnapshot) return;
+        lastSettingsSnapshot = snapshot;
+        isPersistingSettings = true;
+        void (async () => {
+            try {
+                const sql = await getSqlStorage();
+                await sql.setting.set("doNotChangeSeperateModels", doNotChangeSeperateModels);
+                await sql.setting.set("epEnabled", epEnabled);
+                await sql.setting.set("disableSeperateParameterChangeOnPresetChange", disableSeperateParameterChangeOnPresetChange);
+                await sql.setting.set("seperateParametersByModel", seperateParametersByModel);
+            } finally {
+                isPersistingSettings = false;
+            }
+        })();
+    });
+
+    $effect(() => {
+        const snapshot = JSON.stringify({
+            seperateParametersEnabled,
+            aiModel,
+            subModel,
+            seperateModels,
+            seperateParameters,
+        });
+        if (!presetLoaded || snapshot === lastPresetSnapshot) return;
+        lastPresetSnapshot = snapshot;
+        void updateActivePreset({
+            seperateParametersEnabled,
+            aiModel,
+            subModel,
+            seperateModels,
+            seperateParameters,
+        });
+    });
+
     let hasEPRequirements = $derived.by(() => {
-        return  activePreset.seperateParametersEnabled &&
-                appSettings.doNotChangeSeperateModels &&
-                activePreset.seperateModels &&
-                appSettings.epEnabled &&
-                appSettings.disableSeperateParameterChangeOnPresetChange
+        return  seperateParametersEnabled &&
+                doNotChangeSeperateModels &&
+                seperateModels &&
+                epEnabled &&
+                disableSeperateParameterChangeOnPresetChange
     })
+
+    function ensureParameterOverride(modelId: string) {
+        if (!modelId) return;
+        if (!seperateParameters.overrides[modelId]) {
+            seperateParameters = {
+                ...seperateParameters,
+                overrides: { ...seperateParameters.overrides, [modelId]: {} },
+            };
+        }
+    }
 
     const onClose = () => {
         easyPanelStore.open = false
@@ -63,16 +194,16 @@ import { language } from "src/lang";
             </div>
 
             <Button className="mt-4" onclick={() => {
-                activePreset.seperateParametersEnabled = true
-                appSettings.doNotChangeSeperateModels = true
-                activePreset.seperateModels = {
+                seperateParametersEnabled = true
+                doNotChangeSeperateModels = true
+                seperateModels = {
                     memory: '',
                     translate: '',
                     emotion: '',
                     otherAx: ''
                 }
-                appSettings.epEnabled = true
-                appSettings.disableSeperateParameterChangeOnPresetChange = true
+                epEnabled = true
+                disableSeperateParameterChangeOnPresetChange = true
             }}>
                 {language.run}
             </Button>
@@ -81,43 +212,42 @@ import { language } from "src/lang";
              <div class="w-full grid grid-cols-1 md:grid-cols-2 gap-4 mt-4 justify-center items-center">
                 <div class="col-span-1">
                     <span class="text-textcolor">{language.mainModel}</span>
-                    <ModelList bind:value={activePreset.aiModel} blankable excludesPrefix="plugin" />
+                    <ModelList bind:value={aiModel} blankable excludesPrefix="plugin" />
                 </div>
                 <div class="col-span-1">
                     <span class="text-textcolor">{language.submodel}</span>
-                    <ModelList bind:value={activePreset.subModel} blankable excludesPrefix="plugin" />
+                    <ModelList bind:value={subModel} blankable excludesPrefix="plugin" />
                 </div>
                 <div class="col-span-1">
                     <span class="text-textcolor">{language.longTermMemory}</span>
-                    <ModelList bind:value={activePreset.seperateModels.memory} blankable excludesPrefix="plugin" />
+                    <ModelList bind:value={seperateModels.memory} blankable excludesPrefix="plugin" />
                 </div>
                 <div class="col-span-1">
                     <span class="text-textcolor">{language.translator}</span>
-                    <ModelList bind:value={activePreset.seperateModels.translate} blankable excludesPrefix="plugin" />
+                    <ModelList bind:value={seperateModels.translate} blankable excludesPrefix="plugin" />
                 </div>
                 <div class="col-span-1">
                     <span class="text-textcolor">{language.emotionImage}</span>
-                    <ModelList bind:value={activePreset.seperateModels.emotion} blankable excludesPrefix="plugin" />
+                    <ModelList bind:value={seperateModels.emotion} blankable excludesPrefix="plugin" />
                 </div>
 
                 <div class="col-span-1">
                     <span class="text-textcolor">{language.others}</span>
-                    <ModelList bind:value={activePreset.seperateModels.otherAx} blankable excludesPrefix="plugin" />
+                    <ModelList bind:value={seperateModels.otherAx} blankable excludesPrefix="plugin" />
                 </div>
 
             </div>
         {/if}
         {#if selectedOption === 'parameters'}
 
-            {#if appSettings.seperateParametersByModel}
+            {#if seperateParametersByModel}
 
                 <ModelList bind:value={parameterModelSelection} blankable excludesPrefix="plugin" onChange={(v) => {
-                    activePreset.seperateParameters.overrides ??= {}
-                    activePreset.seperateParameters.overrides[v] ??= {}
+                    ensureParameterOverride(v)
                 }}/>
 
-                {#if parameterModelSelection !== ''}
-                    <AllSeperateParameters bind:value={activePreset.seperateParameters.overrides[parameterModelSelection]} withImportExport paramKey={parameterModelSelection} />
+                {#if parameterModelSelection !== '' && seperateParameters.overrides[parameterModelSelection]}
+                    <AllSeperateParameters bind:value={seperateParameters.overrides[parameterModelSelection]} withImportExport paramKey={parameterModelSelection} />
 
                 {/if}
             {:else}
@@ -133,13 +263,13 @@ import { language } from "src/lang";
                 />
                 <div class="w-full mt-4 flex flex-col">
                     {#if selectedParameterOption === 'memory'}
-                        <AllSeperateParameters bind:value={activePreset.seperateParameters.memory} withImportExport paramKey="memory" />
+                        <AllSeperateParameters bind:value={seperateParameters.memory} withImportExport paramKey="memory" />
                     {:else if selectedParameterOption === 'translate'}
-                        <AllSeperateParameters bind:value={activePreset.seperateParameters.translate} withImportExport paramKey="translate" />
+                        <AllSeperateParameters bind:value={seperateParameters.translate} withImportExport paramKey="translate" />
                     {:else if selectedParameterOption === 'emotion'}
-                        <AllSeperateParameters bind:value={activePreset.seperateParameters.emotion} withImportExport paramKey="emotion" />
+                        <AllSeperateParameters bind:value={seperateParameters.emotion} withImportExport paramKey="emotion" />
                     {:else if selectedParameterOption === 'otherAx'}
-                        <AllSeperateParameters bind:value={activePreset.seperateParameters.otherAx} withImportExport paramKey="otherAx" />
+                        <AllSeperateParameters bind:value={seperateParameters.otherAx} withImportExport paramKey="otherAx" />
                     {/if}
                 </div>
 
@@ -147,7 +277,7 @@ import { language } from "src/lang";
         {:else if selectedOption === 'customModels'}
             <CustomModelsSettings noAccordion />
         {:else if selectedOption === 'settings'}
-             <CheckInput name={language.seperateParametersByModel} bind:check={appSettings.seperateParametersByModel}/>
+             <CheckInput name={language.seperateParametersByModel} bind:check={seperateParametersByModel}/>
         {/if}
     </div>
 </div>

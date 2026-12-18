@@ -1,7 +1,12 @@
 import { processScriptFull, risuChatParser } from "src/ts/process/scripts";
 import type { Message } from "@risuai/protocol/domain/database.ts";
+import {
+  CHARACTER_KEYS,
+  type CharacterFields,
+} from "@risuai/protocol/domain/character.ts";
 import { alertConfirm } from "src/ts/alert";
-import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte";
+import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { language } from "src/lang";
 
 export async function alertConfirmTwice(
@@ -24,9 +29,9 @@ export function handleDualAction(
 ) {
   const DOUBLE_TAP_DELAY = 300;
 
-  const state = {
+  const state: { lastTap: number; tapTimeout: number | undefined } = {
     lastTap: 0,
-    tapTimeout: null,
+    tapTimeout: undefined,
   };
 
   const handleTouch = (event: TouchEvent) => {
@@ -81,26 +86,40 @@ export function handleDualAction(
   };
 }
 
-export function getFirstMessage(): string | null {
-  const char = activeCharacterState.character;
-  const chat = activeCharacterState.activeChat;
-  if (!char || !chat) return null;
+export async function getFirstMessage(): Promise<string | null> {
+  const chaId = activeSelection.chaId;
+  const chatId = activeSelection.chatId;
+  if (!chaId || !chatId) return null;
 
-  return chat.fmIndex === -1
-    ? char.firstMessage
-    : char.alternateGreetings?.[chat.fmIndex]
-      ? char.alternateGreetings[chat.fmIndex]
-      : null;
+  const sql = await getSqlStorage();
+  const [char, chat] = await Promise.all([
+    sql.character.read(chaId, "firstMessage", "alternateGreetings"),
+    sql.chat.read(chatId, "fmIndex"),
+  ]);
+
+  const fmIndex = chat.fmIndex;
+  if (fmIndex === -1) return char.firstMessage;
+  if (typeof fmIndex !== "number") return null;
+  return char.alternateGreetings?.[fmIndex]
+    ? char.alternateGreetings[fmIndex]
+    : null;
 }
 
 export async function processRegexScript(
   msg: Message,
   msgIndex: number = -1,
 ): Promise<Message> {
-  const char = activeCharacterState.character;
+  const chaId = activeSelection.chaId;
+  if (!chaId) return msg;
+
+  const sql = await getSqlStorage();
+  const char = await sql.character.read(
+    chaId,
+    ...(CHARACTER_KEYS as [keyof CharacterFields, ...(keyof CharacterFields)[]]),
+  );
   const newData: string = (
     await processScriptFull(
-      char!,
+      char,
       risuChatParser(msg.data, { chara: char, role: msg.role }),
       "editprocess",
       msgIndex,

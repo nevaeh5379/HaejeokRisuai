@@ -2,22 +2,41 @@
   import { onDestroy, onMount, tick } from "svelte";
   import { language } from "src/lang";
   import { illustrationViewer } from "src/ts/gui/illustrationViewer";
-  import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte";
-  import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+  import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
+  import { createSettingsQuery, createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+  import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
   import { describeIllustrationError, illustrationImageTags, isIllustrationBusy, type IllustrationAction, type IllustrationTarget, type IllustrationErrorDetails } from "@risuai/protocol/src/illustration.ts";
   let { target, width = 100, hideImages = false }: { target: IllustrationTarget; width?: number; hideImages?: boolean } = $props();
-  let item = $derived.by(() => {
-    if (
-      target.characterId !== activeCharacterState.id ||
-      target.chatId !== activeCharacterState.activeChatId
-    ) {
-      return undefined;
-    }
-    return activeCharacterState.messages
-      .find((m) => m.chatId === target.messageId)?.illustrations?.find(
-        (i) => i.id === target.illustrationId,
-      );
+  const settingsQuery = createSettingsQuery(
+    ["useChatIllustrations"] as const,
+    { useChatIllustrations: true },
+  );
+  const appSettings = $derived(settingsQuery.values);
+  const itemQuery = createSqlQuery({
+    domains: ["character", "chat", "message"],
+    query: async () => {
+      const chaId = activeSelection.chaId;
+      const chatId = activeSelection.chatId;
+      const targetCharacterId = target.characterId;
+      const targetChatId = target.chatId;
+      const messageId = target.messageId;
+      const illustrationId = target.illustrationId;
+      if (
+        !chatId ||
+        targetCharacterId !== chaId ||
+        targetChatId !== chatId
+      ) {
+        return undefined;
+      }
+      const sql = await getSqlStorage();
+      const messages = await sql.message.list(chatId);
+      return messages
+        .find((m) => m.chatId === messageId)?.illustrations?.find(
+          (i) => i.id === illustrationId,
+        );
+    },
   });
+  let item = $derived(itemQuery.data);
   let working = $state(false);
   let error = $state("");
   let imageError = $state("");

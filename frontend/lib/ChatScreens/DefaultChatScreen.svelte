@@ -9,12 +9,15 @@
     import { get } from 'svelte/store';
     import Chat from "./Chat.svelte";
 import type { Message } from "@risuai/protocol/domain/database.ts";
-    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import { activeCharacterState, loadOlderActiveMessages, updateActiveCharacter, updateActiveChat } from "src/ts/storage/sql/activeCharacter.svelte";
-import { diffChatUpdate, snapshotChatFields } from "src/ts/storage/sql/character/chatPatchDiff";
-    import { activePreset, presetMeta, refreshPresetsFromStorage } from 'src/ts/storage/sql/presetStorage.svelte';
-    import { saveChatMessage } from 'src/ts/storage/sql/messagePersistence';
-    import { activePersonaState, getCachedPersonaById } from 'src/ts/storage/sql/activePersona.svelte';
+    import { createSettingsQuery, createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
+    import { updateActiveCharacter, updateActiveChat } from "src/ts/storage/sql/characterActions";
+    import { diffChatUpdate, snapshotChatFields } from "src/ts/storage/sql/character/chatPatchDiff";
+    import { readActivePresetFields } from 'src/ts/storage/sql/presetActions';
+    import { saveChatMessage, commitChatMessages } from 'src/ts/storage/sql/messagePersistence';
+    import { loadActivePersona, loadPersonaById } from 'src/ts/storage/sql/personaActions';
+    import { CHARACTER_KEYS, type CharacterFields } from "@risuai/protocol/domain/character.ts";
+    import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
     import { getCharImage } from "../../ts/character/image";
     import { activeGenerationChatIds, chatProcessStages, getChatProcessStage } from "../../ts/process/chat/runtimeState";
     import { sleep } from "../../ts/util";
@@ -53,16 +56,159 @@ import { diffChatUpdate, snapshotChatFields } from "src/ts/storage/sql/character
     } from 'src/ts/firstMessageSelection';
 
     async function openOnboarding() {
-        const chaId = activeCharacterState.id
-        const chatId = activeCharacterState.activeChatId
+        const chaId = activeSelection.chaId
+        const chatId = activeSelection.chatId
         if (!chaId || !chatId) return
         const target = { characterId: chaId, chatId }
         await preLoadChat()
+        messagesQuery.refresh()
         onboardingModalStore.target = target
         onboardingModalStore.open = true
     }
 
     import { getActiveOnboarding, isOnboardingPending } from 'src/ts/onboarding';
+
+    const CHAT_READ_KEYS: [keyof ChatFields, ...(keyof ChatFields)[]] = [
+        "id",
+        "characterId",
+        "position",
+        "lastDate",
+        "activeBranchId",
+        "note",
+        "globalAuthorNoteId",
+        "name",
+        "localLore",
+        "sdData",
+        "supaMemoryData",
+        "hypaV2Data",
+        "lastMemory",
+        "suggestMessages",
+        "isStreaming",
+        "activeStreamingDisplayOptimizationMode",
+        "scriptstate",
+        "modules",
+        "bindedPersona",
+        "fmIndex",
+        "hypaV3Data",
+        "folderId",
+        "bookmarks",
+        "useLocallySetGlobalVariables",
+        "GLGlobalVariables",
+        "onboardingDone",
+        "btwSessions",
+        "activeBtwSessionId",
+    ];
+
+    const settingsQuery = createSettingsQuery(
+        [
+            "lowSpecMode",
+            "chatEdgeFadeSize",
+            "chatEdgeFadeCurve",
+            "useSayNothing",
+            "useAutoTranslateInput",
+            "newMessageButtonStyle",
+            "showChatTabs",
+            "chatEdgeFade",
+            "fixedChatTextarea",
+            "chatEdgeFadeFromBottom",
+            "fixedChatTextareaBottomCover",
+            "useChatSticker",
+            "sendWithEnter",
+            "useLiquidLoadingSpinner",
+            "waitingMinigame",
+            "useAutoSuggestions",
+            "showMenuChatList",
+            "enableRisuaiProTools",
+            "showMenuHypaMemoryModal",
+            "supaModelType",
+            "hypav2",
+            "hypaV3",
+            "translator",
+            "sideMenuRerollButton",
+            "chatLoadInitialPages",
+            "chatLoadAdditionalPages",
+        ] as const,
+        {
+            useSayNothing: false,
+            useAutoTranslateInput: false,
+            showChatTabs: true,
+            fixedChatTextarea: false,
+            useChatSticker: false,
+            sendWithEnter: false,
+            useAutoSuggestions: false,
+            showMenuHypaMemoryModal: false,
+            supaModelType: "none",
+            hypav2: false,
+            hypaV3: false,
+            translator: "",
+        },
+    );
+    const appSettings = $derived(settingsQuery.values);
+    const activeCharacterQuery = createSqlQuery({
+        domains: ["character"],
+        query: async () => {
+            const chaId = activeSelection.chaId;
+            if (!chaId) return null;
+            const sql = await getSqlStorage();
+            return sql.character.read(
+                chaId,
+                ...(CHARACTER_KEYS as [keyof CharacterFields, ...(keyof CharacterFields)[]]),
+            );
+        },
+    });
+    const activeChatQuery = createSqlQuery({
+        domains: ["chat"],
+        query: async () => {
+            const chatId = activeSelection.chatId;
+            if (!chatId) return null;
+            const sql = await getSqlStorage();
+            return sql.chat.read(chatId, ...CHAT_READ_KEYS);
+        },
+    });
+    const messagesQuery = createSqlQuery({
+        domains: ["message", "chat", "branch"],
+        query: async () => {
+            const chatId = activeSelection.chatId;
+            if (!chatId) return [];
+            const sql = await getSqlStorage();
+            return sql.message.list(chatId, { mode: "full" });
+        },
+    });
+    const activePresetQuery = createSqlQuery({
+        domains: ["preset"],
+        query: () => readActivePresetFields(["subModel", "autoSuggestClean"]),
+    });
+    const activePreset = $derived({
+        subModel: activePresetQuery.data?.subModel ?? "",
+        autoSuggestClean: activePresetQuery.data?.autoSuggestClean ?? true,
+    });
+    const presetMetaQuery = createSqlQuery({
+        domains: ["preset"],
+        query: async () => {
+            const sql = await getSqlStorage();
+            const active = await sql.preset.active.get();
+            return active?.id ?? null;
+        },
+    });
+    const userPersonaQuery = createSqlQuery({
+        domains: ["persona", "chat"],
+        query: async () => {
+            const chatId = activeSelection.chatId;
+            const sql = await getSqlStorage();
+            const chat = chatId
+                ? await sql.chat.read(chatId, "bindedPersona")
+                : null;
+            const binded = chat?.bindedPersona
+                ? await loadPersonaById(chat.bindedPersona, sql)
+                : null;
+            const persona = binded ?? (await loadActivePersona(sql));
+            return {
+                currentUsername: persona?.name ?? "User",
+                userIconPortrait: persona?.largePortrait ?? false,
+                userIcon: persona?.icon ?? "",
+            };
+        },
+    });
 
     let lowSpecMode = $derived(appSettings.lowSpecMode === true)
 
@@ -171,10 +317,10 @@ import { diffChatUpdate, snapshotChatFields } from "src/ts/storage/sql/character
     let paneGroupId = $derived(groupId ?? chatTabsStore.focusedGroupId)
     let paneTab = $derived(chatTabsStore.activeTabForGroup(paneGroupId))
     let selectedCharacterIndex = $derived(get(selectedCharID))
-    let currentCharacter = $derived(activeCharacterState.character)
-    let selectedChatIndex = $derived(activeCharacterState.activeChatIndex)
-    let currentChatSession = $derived(activeCharacterState.activeChat)
-    let currentChat = $derived(activeCharacterState.messages)
+    let currentCharacter = $derived(activeCharacterQuery.data ?? null)
+    let currentChatSession = $derived(activeChatQuery.data ?? null)
+    let selectedChatIndex = $derived(currentChatSession?.position ?? -1)
+    let currentChat = $derived(messagesQuery.data ?? [])
     let currentChatGenerating = $derived(
         Boolean(currentChatSession?.id && $activeGenerationChatIds.has(currentChatSession.id))
     )
@@ -274,7 +420,7 @@ import { diffChatUpdate, snapshotChatFields } from "src/ts/storage/sql/character
             }
             loadPagesCharacterId = characterId
             loadPagesChatPage = chatPage
-            loadPagesChatId = activeCharacterState.activeChatId
+            loadPagesChatId = activeSelection.chatId
             loadPages = getInitialChatLoadPages(appSettings)
             readingFromBeginning = false
         }
@@ -283,8 +429,8 @@ import { diffChatUpdate, snapshotChatFields } from "src/ts/storage/sql/character
     async function scrollToBottom() {
         const shouldCompactHistory = readingFromBeginning
         readingFromBeginning = false
-        if(shouldCompactHistory && activeCharacterState.activeChatId){
-            compactChatMessages(activeCharacterState.activeChatId)
+        if(shouldCompactHistory && activeSelection.chatId){
+            compactChatMessages(activeSelection.chatId)
         }
         await tick()
         chatsInstance?.scrollToLatestMessage();
@@ -292,7 +438,7 @@ import { diffChatUpdate, snapshotChatFields } from "src/ts/storage/sql/character
 
     async function scrollToBeginning() {
         if(isScrollingToMessage) return
-        const chatId = activeCharacterState.activeChatId
+        const chatId = activeSelection.chatId
         if(!chatId) return
 
         isScrollingToMessage = true
@@ -301,16 +447,8 @@ import { diffChatUpdate, snapshotChatFields } from "src/ts/storage/sql/character
         loadPages = getInitialChatLoadPages(appSettings)
         showNewMessageButton = false
         try {
-            const needsFullHistory = activeCharacterState.messageOffset > 0 || activeCharacterState.messagesFullyLoaded === false
-            if(needsFullHistory){
-                await preLoadChat({ full: true })
-                if(activeCharacterState.messageOffset > 0 || activeCharacterState.messagesFullyLoaded === false){
-                    readingFromBeginning = false
-                    await tick()
-                    alertError(language.chatHistoryLoadFailed)
-                    return
-                }
-            }
+            await preLoadChat({ full: true })
+            messagesQuery.refresh()
 
             showNewMessageButton = false
             await tick()
@@ -343,15 +481,12 @@ import { diffChatUpdate, snapshotChatFields } from "src/ts/storage/sql/character
 
     async function loadOlderMessages() {
         if (loadingOlderMessages) return
-        const chatId = activeCharacterState.activeChatId
-        if (!chatId || !activeCharacterState.messageOffset) return
+        const chatId = activeSelection.chatId
+        if (!chatId) return
 
         loadingOlderMessages = true
         try {
-            const added = await loadOlderActiveMessages(
-                Math.max(getAdditionalChatLoadPages(appSettings), 24),
-            )
-            if (added) loadPages += getAdditionalChatLoadPages(appSettings)
+            loadPages += getAdditionalChatLoadPages(appSettings)
         } finally {
             loadingOlderMessages = false
         }
@@ -449,10 +584,11 @@ import { diffChatUpdate, snapshotChatFields } from "src/ts/storage/sql/character
             chatsInstance?.scrollToLatestMessage()
         }
         await preLoadChat({ full: true })
-        const activeChat = activeCharacterState.activeChat
+        messagesQuery.refresh()
+        const activeChat = currentChatSession
         if(!activeChat?.id) return
-        const activePersonaName = activePersonaState.active?.name ?? 'User'
-        let messages = activeCharacterState.messages
+        const activePersonaName = (await loadActivePersona())?.name ?? 'User'
+        let messages = [...currentChat]
         let appendedUserMessage: Message | undefined
 
         if(messageInput.startsWith('/')){
@@ -478,7 +614,7 @@ import { diffChatUpdate, snapshotChatFields } from "src/ts/storage/sql/character
         void triggerAndroidHaptic('confirm')
 
         if(messageInput === ''){
-            if((activeCharacterState.character as { type?: string } | null)?.type !== 'group'){
+            if((currentCharacter as { type?: string } | null)?.type !== 'group'){
                 if(messages.length === 0 || messages[messages.length - 1].role !== 'user'){
                     if(appSettings.useSayNothing){
                         appendedUserMessage = {
@@ -492,11 +628,11 @@ import { diffChatUpdate, snapshotChatFields } from "src/ts/storage/sql/character
             }
         }
         else{
-            const char = activeCharacterState.character
+            const char = currentCharacter
             if(char?.type === 'character'){
                 const executionTarget = {
                     characterId: char.chaId,
-                    chatId: activeCharacterState.activeChatId!,
+                    chatId: activeSelection.chatId!,
                 }
                 const { runTrigger } = await import('src/ts/process/triggers')
                 const beforeChat = snapshotChatFields(activeChat)
@@ -505,9 +641,13 @@ import { diffChatUpdate, snapshotChatFields } from "src/ts/storage/sql/character
                     target: executionTarget
                 })
                 if(triggerResult){
+                    const previousIds = messages
+                        .map((m) => m.chatId)
+                        .filter((id): id is string => Boolean(id))
                     const replacedMessages = triggerResult.chat.message
                     messages = replacedMessages
-                    activeCharacterState.messages = messages
+                    await commitChatMessages(activeChat.id, replacedMessages, previousIds)
+                    messagesQuery.refresh()
                     const chatPatch = diffChatUpdate(beforeChat, triggerResult.chat)
                     if(chatPatch){
                         void updateActiveChat(chatPatch)
@@ -545,18 +685,11 @@ import { diffChatUpdate, snapshotChatFields } from "src/ts/storage/sql/character
 
     }
 
-    async function persistBranchSwitch(chatId: string, branchId: string, msgs: Message[]) {
+    async function persistBranchSwitch(chatId: string, branchId: string, _msgs: Message[]) {
         const storage = await getSqlStorage()
         await storage.branch.activate(chatId, branchId)
-        const loaded = await storage.chat.load(chatId, {
-            messageLimit: Math.max(12, msgs.length),
-        })
-        if(!loaded) return false
-        msgs.splice(0, msgs.length, ...loaded.message)
         void updateActiveChat({ activeBranchId: branchId })
-        activeCharacterState.messageOffset = loaded.messageOffset
-        activeCharacterState.messageTotal = loaded.messageTotal
-        activeCharacterState.messagesFullyLoaded = loaded.messagesFullyLoaded
+        messagesQuery.refresh()
         return true
     }
 
@@ -579,8 +712,7 @@ import { diffChatUpdate, snapshotChatFields } from "src/ts/storage/sql/character
         })
         void updateActiveChat({ activeBranchId: branch.id })
         msgs.splice(branchMessageIndex + 1)
-        activeCharacterState.messageTotal = activeCharacterState.messageOffset + msgs.length
-        activeCharacterState.messagesFullyLoaded = activeCharacterState.messageOffset === 0
+        messagesQuery.refresh()
         return branch
     }
 
@@ -593,7 +725,7 @@ import { diffChatUpdate, snapshotChatFields } from "src/ts/storage/sql/character
         const storage = await getSqlStorage()
         const branches = await storage.branch.list(chatId)
         const forkMessageId = msgs[branchMessageIndex]?.chatId
-        const activeId = activeCharacterState.activeChat?.activeBranchId
+        const activeId = currentChatSession?.activeBranchId
             ?? branches.find((branch) => branch.reason === 'root')?.id
         const active = branches.find((branch) => branch.id === activeId)
         if(!activeId || !active) return null
@@ -621,10 +753,10 @@ import { diffChatUpdate, snapshotChatFields } from "src/ts/storage/sql/character
     async function reroll(targetMessageIndex?: number) {
         if(currentChatGenerating) return
 
-        const activeChat = activeCharacterState.activeChat
-        if(!activeChat || activeCharacterState.messages.length === 0) return
+        const activeChat = currentChatSession
+        if(!activeChat || currentChat.length === 0) return
 
-        const msgs = activeCharacterState.messages
+        const msgs = [...currentChat]
         const target = resolveRerollTarget(msgs, targetMessageIndex)
         if(!target) return
         const { branchMessageIndex, responseMessageIndex } = target
@@ -651,8 +783,8 @@ import { diffChatUpdate, snapshotChatFields } from "src/ts/storage/sql/character
                     chatId: v4(),
                 }
                 msgs.push(rerolledMessage)
-                activeCharacterState.messageTotal = activeCharacterState.messageOffset + msgs.length
                 await saveChatMessage(activeChat.id, rerolledMessage)
+                messagesQuery.refresh()
                 return
             }
         }
@@ -665,9 +797,9 @@ import { diffChatUpdate, snapshotChatFields } from "src/ts/storage/sql/character
     async function unReroll(targetMessageIndex?: number) {
         if(currentChatGenerating) return
 
-        const activeChat = activeCharacterState.activeChat
+        const activeChat = currentChatSession
         if(!activeChat) return
-        const msgs = activeCharacterState.messages
+        const msgs = [...currentChat]
         const target = resolveRerollTarget(msgs, targetMessageIndex)
         if(!target) return
 
@@ -681,8 +813,8 @@ import { diffChatUpdate, snapshotChatFields } from "src/ts/storage/sql/character
     async function sendChatMain(
         continued:boolean = false,
     ) {
-        const chaId = activeCharacterState.id
-        const chatId = activeCharacterState.activeChatId
+        const chaId = activeSelection.chaId
+        const chatId = activeSelection.chatId
         if(!chaId || !chatId) return true
         messageInput = ''
         const controller = new AbortController()
@@ -736,15 +868,11 @@ import { diffChatUpdate, snapshotChatFields } from "src/ts/storage/sql/character
     }
 
     let { userIconPortrait, currentUsername, userIcon } = $derived.by(() => {
-        const bindedPersona = activeCharacterState.activeChat?.bindedPersona
-        const persona = bindedPersona
-            ? getCachedPersonaById(bindedPersona) ?? activePersonaState.active
-            : activePersonaState.active
-
+        const data = userPersonaQuery.data
         return {
-            currentUsername: persona?.name ?? 'User',
-            userIconPortrait: persona?.largePortrait ?? false,
-            userIcon: persona?.icon ?? ''
+            currentUsername: data?.currentUsername ?? 'User',
+            userIconPortrait: data?.userIconPortrait ?? false,
+            userIcon: data?.userIcon ?? ''
         }
     })
 
@@ -755,9 +883,9 @@ import { diffChatUpdate, snapshotChatFields } from "src/ts/storage/sql/character
     // drawing at only 80% of the button height keeps them clear of the
     // button's top/bottom borders.
     let spinnerSize = $derived(Math.floor((parseInt(inputHeight) || 44) * 0.8))
-    let inputEle:HTMLTextAreaElement = $state()
+    let inputEle: HTMLTextAreaElement | undefined = $state()
     let inputTranslateHeight = $state("44px")
-    let inputTranslateEle:HTMLTextAreaElement = $state()
+    let inputTranslateEle: HTMLTextAreaElement | undefined = $state()
     let lastNativePrefillId = 0
 
     $effect(() => {
@@ -811,7 +939,7 @@ import { diffChatUpdate, snapshotChatFields } from "src/ts/storage/sql/character
             return
         }
         const { isExpTranslator, translate } = await import('../../ts/translator/translator')
-        if(isExpTranslator()){
+        if(await isExpTranslator()){
             if(!reverse){
                 messageInputTranslate = ''
                 return
@@ -875,6 +1003,7 @@ import { diffChatUpdate, snapshotChatFields } from "src/ts/storage/sql/character
             mergedCanvas.width = 0;
             mergedCanvas.height = 0;
             let mergedCtx = mergedCanvas.getContext('2d');
+            if(!mergedCtx) throw new Error("Failed to get canvas context");
 
             let totalHeight = 0;
             let maxWidth = 0;
@@ -898,7 +1027,10 @@ import { diffChatUpdate, snapshotChatFields } from "src/ts/storage/sql/character
             }
 
             if(mergedCanvas){
-                await downloadFile(`chat-${v4()}.png`, Buffer.from(mergedCanvas.toDataURL('png').split(',').at(-1), 'base64'))
+                const pngData = mergedCanvas.toDataURL('png').split(',').at(-1)
+                if(pngData){
+                    await downloadFile(`chat-${v4()}.png`, Buffer.from(pngData, 'base64'))
+                }
                 mergedCanvas.remove();
             }
             alertNormal(language.screenshotSaved)
@@ -1037,7 +1169,7 @@ import { diffChatUpdate, snapshotChatFields } from "src/ts/storage/sql/character
                         const newAnchorTop = anchorElement.getBoundingClientRect().top
                         chatTarget.scrollTop += newAnchorTop - anchorTop
                     }
-                } else if (!readingFromBeginning && activeCharacterState.messageOffset > 0) {
+                } else if (!readingFromBeginning && currentChat.length > loadPages) {
                     await loadOlderMessages()
                 }
             }
@@ -1153,17 +1285,17 @@ import { diffChatUpdate, snapshotChatFields } from "src/ts/storage/sql/character
                     {:else if $startupPhase !== 'chat-ready'}
                         <button
                             onclick={async () => {
-                                if (presetMeta.status === 'error') {
-                                    await refreshPresetsFromStorage()
-                                    if (presetMeta.activeId) $startupPhase = 'chat-ready'
+                                presetMetaQuery.refresh()
+                                if (presetMetaQuery.error) {
+                                    if (presetMetaQuery.data) $startupPhase = 'chat-ready'
                                 }
                             }}
-                            disabled={presetMeta.status !== 'error'}
-                            title={presetMeta.error ?? 'Chat runtime is loading'}
+                            disabled={!presetMetaQuery.error}
+                            title={presetMetaQuery.error?.message ?? 'Chat runtime is loading'}
                             class="bg-bgcolor flex justify-center border-y border-darkborderc items-center text-textcolor2 px-3 text-xs rs-chat-loading-btn"
                             style:height={inputHeight}
                         >
-                            {presetMeta.status === 'error' ? 'Retry' : 'Loading…'}
+                            {presetMetaQuery.error ? 'Retry' : 'Loading…'}
                         </button>
                     {:else}
                         <button
@@ -1174,7 +1306,7 @@ import { diffChatUpdate, snapshotChatFields } from "src/ts/storage/sql/character
                             <Send />
                         </button>
                     {/if}
-                    {#if activeCharacterState.id !== '§playground'}
+                    {#if activeSelection.chaId !== '§playground'}
                         <button
                                 onclick={(e) => {
                                 openMenu = !openMenu
@@ -1187,7 +1319,7 @@ import { diffChatUpdate, snapshotChatFields } from "src/ts/storage/sql/character
                         </button>
                     {:else}
                         <div onclick={(e) => {
-                            const chatId = activeCharacterState.activeChatId
+                            const chatId = activeSelection.chatId
                             if (chatId) {
                                 void saveChatMessage(chatId, {
                                     role: 'char',
@@ -1221,7 +1353,7 @@ import { diffChatUpdate, snapshotChatFields } from "src/ts/storage/sql/character
                     </div>
                 {/await}
             {/if}
-            {#if appSettings.useAutoTranslateInput && activeCharacterState.id !== '§playground'}
+            {#if appSettings.useAutoTranslateInput && activeSelection.chaId !== '§playground'}
                 <div class="flex items-center mt-2 mb-2">
                     <label for='messageInputTranslate' class="text-textcolor ml-4">
                         <LanguagesIcon />
@@ -1252,30 +1384,32 @@ import { diffChatUpdate, snapshotChatFields } from "src/ts/storage/sql/character
                 <div class="flex items-center ml-4 flex-wrap p-2 m-2 border-darkborderc border rounded-md bg-bgcolor">
                     {#each fileInput as file, i}
                         {#await getInlayAsset(file) then inlayAsset}
-                            <div class="relative">
-                                {#if inlayAsset.type === 'image'}
-                                    <img src={inlayAsset.data} alt="Inlay" class="max-w-48 max-h-48 border border-darkborderc">
-                                {:else if inlayAsset.type === 'video'}
-                                    <video controls class="max-w-48 max-h-48 border border-darkborderc">
-                                        <source src={inlayAsset.data} type={inlayAsset.name ? getMimeType(inlayAsset.name) : 'video/mp4'} />
-                                        <track kind="captions" />
-                                        Your browser does not support the video tag.
-                                    </video>
-                                {:else if inlayAsset.type === 'audio'}
-                                    <audio controls class="max-w-48 max-h-24 border border-darkborderc">
-                                        <source src={inlayAsset.data} type={inlayAsset.name ? getMimeType(inlayAsset.name) : 'audio/mpeg'} />
-                                        Your browser does not support the audio tag.
-                                    </audio>
-                                {:else}
-                                    <div class="max-w-24 max-h-24">{file}</div>
-                                {/if}
-                                <button class="absolute -right-1 -top-1 p-1 bg-darkbg text-textcolor rounded-md transition-colors hover:text-draculared focus:text-draculared" onclick={() => {
-                                    fileInput.splice(i, 1)
-                                    updateInputSizeAll()
-                                }}>
-                                    <XIcon size={18} />
-                                </button>
-                            </div>
+                            {#if inlayAsset}
+                                <div class="relative">
+                                    {#if inlayAsset.type === 'image'}
+                                        <img src={inlayAsset.data} alt="Inlay" class="max-w-48 max-h-48 border border-darkborderc">
+                                    {:else if inlayAsset.type === 'video'}
+                                        <video controls class="max-w-48 max-h-48 border border-darkborderc">
+                                            <source src={inlayAsset.data} type={inlayAsset.name ? getMimeType(inlayAsset.name) : 'video/mp4'} />
+                                            <track kind="captions" />
+                                            Your browser does not support the video tag.
+                                        </video>
+                                    {:else if inlayAsset.type === 'audio'}
+                                        <audio controls class="max-w-48 max-h-24 border border-darkborderc">
+                                            <source src={inlayAsset.data} type={inlayAsset.name ? getMimeType(inlayAsset.name) : 'audio/mpeg'} />
+                                            Your browser does not support the audio tag.
+                                        </audio>
+                                    {:else}
+                                        <div class="max-w-24 max-h-24">{file}</div>
+                                    {/if}
+                                    <button class="absolute -right-1 -top-1 p-1 bg-darkbg text-textcolor rounded-md transition-colors hover:text-draculared focus:text-draculared" onclick={() => {
+                                        fileInput.splice(i, 1)
+                                        updateInputSizeAll()
+                                    }}>
+                                        <XIcon size={18} />
+                                    </button>
+                                </div>
+                            {/if}
                         {/await}
                     {/each}
                 </div>
@@ -1370,7 +1504,7 @@ import { diffChatUpdate, snapshotChatFields } from "src/ts/storage/sql/character
             />
 
             {#if (readingFromBeginning || currentChat.length <= loadPages) &&
-                activeCharacterState.messageOffset === 0}
+                currentChat.length >= 0}
                 {#if (currentCharacter as { type?: string } | undefined)?.type !== 'group' }
                     <Chat
                         character={createSimpleCharacter(currentCharacter)}
@@ -1381,7 +1515,7 @@ import { diffChatUpdate, snapshotChatFields } from "src/ts/storage/sql/character
                             currentChatSession?.fmIndex,
                         )}
                         role='char'
-                        img={getCharImage(currentCharacter?.image, 'css', lowSpecMode ? { thumbnail: true } : undefined)}
+                        img={getCharImage(currentCharacter?.image ?? '', 'css', lowSpecMode ? { thumbnail: true } : undefined).then((src) => src ?? '')}
                         idx={-1}
                         altGreeting={(currentCharacter?.alternateGreetings?.length ?? 0) > 0}
                         largePortrait={currentCharacter?.largePortrait}
@@ -1535,8 +1669,11 @@ import { diffChatUpdate, snapshotChatFields } from "src/ts/storage/sql/character
                     {/if}
 
                     {#if appSettings.translator !== ''}
-                        <div class={"flex items-center cursor-pointer "+ (appSettings.useAutoTranslateInput ? 'text-green-500':'lg:hover:text-green-500')} onclick={() => {
-                            appSettings.useAutoTranslateInput = !appSettings.useAutoTranslateInput
+                        <div class={"flex items-center cursor-pointer "+ (appSettings.useAutoTranslateInput ? 'text-green-500':'lg:hover:text-green-500')} onclick={async () => {
+                            const next = !appSettings.useAutoTranslateInput
+                            const sql = await getSqlStorage()
+                            await sql.setting.set('useAutoTranslateInput', next)
+                            settingsQuery.refresh()
                         }}>
                             <GlobeIcon />
                             <span class="ml-2">{language.autoTranslateInput}</span>
@@ -1590,7 +1727,10 @@ import { diffChatUpdate, snapshotChatFields } from "src/ts/storage/sql/character
 
 
                     <div class={"flex items-center cursor-pointer "+ (appSettings.useAutoSuggestions ? 'text-green-500':'lg:hover:text-green-500')} onclick={async () => {
-                        appSettings.useAutoSuggestions = !appSettings.useAutoSuggestions
+                        const next = !appSettings.useAutoSuggestions
+                        const sql = await getSqlStorage()
+                        await sql.setting.set('useAutoSuggestions', next)
+                        settingsQuery.refresh()
                     }}>
                         <ReplyIcon />
                         <span class="ml-2">{language.autoSuggest}</span>

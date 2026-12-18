@@ -1,7 +1,7 @@
 <script lang="ts">
     import { changeChar, removeChar } from "../../ts/character/operations";
     import { getCharImage } from "../../ts/character/image";
-    import { characterListState, refreshCharacterList } from "src/ts/storage/sql/activeCharacter.svelte";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import type { SqlCharacterListItem } from "@risuai/storage-core/sqlStorage";
     import { findCharacterIndexbyId } from "../../ts/character/lookup";
@@ -26,6 +26,17 @@
     let tagSearching = $state(false)
     let selected = $state(3)
 
+    const charactersQuery = createSqlQuery({
+        domains: ["character"],
+        query: async () => {
+            const sql = await getSqlStorage();
+            const total = await sql.character.count();
+            if (total === 0) return [];
+            return sql.character.list({ offset: 0, limit: total });
+        },
+    });
+    let characterItems = $derived(charactersQuery.data ?? []);
+
     async function runTagSearch() {
         const tag = tagSearch.trim();
         if (!tag) {
@@ -46,7 +57,7 @@
     /** Batch-hydrated creator notes so catalog cards can show descriptions. */
     let charDescriptions = $state<Record<string, string>>({});
     $effect(() => {
-        const ids = characterListState.items.map((item) => item.chaId);
+        const ids = characterItems.map((item) => item.chaId);
         if (ids.length === 0) {
             charDescriptions = {};
             return;
@@ -71,7 +82,7 @@
         };
     });
 
-    function formatChars(search:string, chars: SqlCharacterListItem[] = characterListState.items, trash = false){
+    function formatChars(search:string, chars: SqlCharacterListItem[] = characterItems, trash = false){
         let charas:{
             image:string
             index:number
@@ -132,10 +143,10 @@
                     {#each tagResults as result (result.id)}
                         <button
                             class="flex items-center gap-2 px-2 py-1 rounded-md border border-darkborderc hover:bg-selected transition-colors"
-                            onclick={() => {
-                                const idx = findCharacterIndexbyId(result.id);
+                            onclick={async () => {
+                                const idx = await findCharacterIndexbyId(result.id);
                                 if (idx !== -1) {
-                                    changeChar(idx);
+                                    await changeChar(idx);
                                     endGrid();
                                 }
                             }}
@@ -160,17 +171,17 @@
                 </Button>
                 <div class="grow"></div>
                 <span class="text-textcolor2 text-sm">
-                    {formatChars(search).length} {language.character}
+                    {formatChars(search, characterItems).length} {language.character}
                 </span>
             </div>
         </div>
         {#if selected === 0}
             <div class="w-full flex justify-center">
                 <div class="flex flex-wrap gap-2 w-full justify-center">
-                    {#each formatChars(search) as char}
+                    {#each formatChars(search, characterItems) as char}
                         <div class="flex items-center text-textcolor">
                             {#if char.image}
-                                <BarIcon onClick={() => {changeChar(char.index)}} additionalStyle={getCharImage(char.image, 'css', { thumbnail: true })}></BarIcon>
+                                <BarIcon onClick={() => {changeChar(char.index)}} additionalStyle={getCharImage(char.image, 'css', { thumbnail: true }).then((image) => image ?? '')}></BarIcon>
                             {:else}
                                 <BarIcon onClick={() => {changeChar(char.index)}} additionalStyle={char.index === $selectedCharID ? 'background:var(--risu-theme-selected)' : ''}>
                                     {#if char.type === 'group'}
@@ -185,9 +196,9 @@
                 </div>
             </div>
         {:else if selected === 1}
-            {#each formatChars(search) as char}
+            {#each formatChars(search, characterItems) as char}
                 <div class="flex p-2 border border-darkborderc rounded-md mb-2">
-                    <BarIcon onClick={() => {changeChar(char.index)}} additionalStyle={getCharImage(char.image, 'css', { thumbnail: true })}></BarIcon>
+                    <BarIcon onClick={() => {changeChar(char.index)}} additionalStyle={getCharImage(char.image, 'css', { thumbnail: true }).then((image) => image ?? '')}></BarIcon>
                     <div class="flex-1 flex flex-col ml-2">
                         <h4 class="text-textcolor font-bold text-lg mb-1">{char.name || "Unnamed"}</h4>
                         <span class="text-textcolor2">{parseMultilangString(char.desc)['en'] || parseMultilangString(char.desc)['xx'] || 'No description'}</span>
@@ -208,20 +219,19 @@
             {/each}
         {:else if selected === 2}
             <span class="text-textcolor2 text-sm mb-2">{language.trashDesc}</span>
-            {#each formatChars(search, characterListState.items, true) as char}
+            {#each formatChars(search, characterItems, true) as char}
                 <div class="flex p-2 border border-darkborderc rounded-md mb-2">
-                    <BarIcon onClick={() => {changeChar(char.index)}} additionalStyle={getCharImage(char.image, 'css', { thumbnail: true })}></BarIcon>
+                    <BarIcon onClick={() => {changeChar(char.index)}} additionalStyle={getCharImage(char.image, 'css', { thumbnail: true }).then((image) => image ?? '')}></BarIcon>
                     <div class="flex-1 flex flex-col ml-2">
                         <h4 class="text-textcolor font-bold text-lg mb-1">{char.name || "Unnamed"}</h4>
                         <span class="text-textcolor2">{parseMultilangString(char.desc)['en'] || parseMultilangString(char.desc)['xx'] || 'No description'}</span>
                         <div class="flex gap-2 justify-end">
                             <button class="hover:text-textcolor text-textcolor2" onclick={async () => {
-                                const restoreIdx = findCharacterIndexbyId(char.chaId)
+                                const restoreIdx = await findCharacterIndexbyId(char.chaId)
                                 if (restoreIdx !== -1) {
                                     const sql = await getSqlStorage();
-                                    await sql.character.update(char.chaId, { trashTime: null });
-                                    await refreshCharacterList();
-                                    checkCharOrder()
+                                    await sql.character.update(char.chaId, { trashTime: 0 });
+                                    await checkCharOrder()
                                 }
                             }}>
                                 <Undo2Icon />

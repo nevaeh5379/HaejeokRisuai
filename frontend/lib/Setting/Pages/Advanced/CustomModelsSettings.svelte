@@ -1,5 +1,7 @@
 <script lang="ts">
-    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+    import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
+    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { language } from "src/lang";
     import Button from "src/lib/UI/GUI/Button.svelte";
     import TextInput from "src/lib/UI/GUI/TextInput.svelte";
@@ -13,30 +15,127 @@
 
     let openedModels = $state(new Set<string>());
 
+    type CustomModel = SettingFields["customModels"][number];
+
+    const settingsQuery = createSettingsQuery(
+        ["customModels"] as const,
+        { customModels: [] },
+    );
+
+    let models = $state<CustomModel[]>([]);
+    let modelsInitialized = $state(false);
+
+    $effect(() => {
+        if (modelsInitialized || !settingsQuery.loaded) return;
+        models = structuredClone($state.snapshot(settingsQuery.values.customModels));
+        modelsInitialized = true;
+    });
+
+    /**
+     * Persists the custom model list to SQL storage.
+     * 사용자 정의 모델 목록을 SQL 저장소에 저장합니다.
+     *
+     * @param next - Custom models to persist; defaults to the current local list. 저장할 모델 목록이며 기본값은 현재 로컬 목록입니다.
+     */
+    async function saveModels(next: CustomModel[] = models): Promise<void> {
+        const snapshot = $state.snapshot(next);
+        const sql = await getSqlStorage();
+        await sql.setting.set("customModels", snapshot);
+    }
+
+    /**
+     * Moves a custom model one position up or down.
+     * 사용자 정의 모델을 한 칸 위 또는 아래로 이동합니다.
+     *
+     * @param index - Current model index. 현재 모델 인덱스입니다.
+     * @param delta - Offset to move by (-1 or 1). 이동할 오프셋(-1 또는 1)입니다.
+     */
+    function moveModel(index: number, delta: -1 | 1): void {
+        const target = index + delta;
+        if (target < 0 || target >= models.length) return;
+        const next = [...models];
+        [next[index], next[target]] = [next[target], next[index]];
+        models = next;
+        void saveModels(next);
+    }
+
+    /**
+     * Removes a custom model at the given index.
+     * 지정한 인덱스의 사용자 정의 모델을 제거합니다.
+     *
+     * @param index - Index to remove. 제거할 인덱스입니다.
+     */
+    function removeModel(index: number): void {
+        const removed = models[index];
+        const next = models.filter((_, i) => i !== index);
+        models = next;
+        if (removed) {
+            openedModels.delete(removed.id);
+            openedModels = new Set(openedModels);
+        }
+        void saveModels(next);
+    }
+
+    /**
+     * Appends a new blank custom model and persists it.
+     * 새 빈 사용자 정의 모델을 추가하고 저장합니다.
+     */
+    function addModel(): void {
+        const next: CustomModel[] = [
+            ...models,
+            {
+                internalId: "",
+                url: "",
+                tokenizer: 0,
+                format: 0,
+                id: 'xcustom:::' + v4(),
+                key: "",
+                name: "",
+                params: "",
+                flags: [],
+            },
+        ];
+        models = next;
+        void saveModels(next);
+    }
+
+    /**
+     * Toggles a flag on the model at the given index and persists the list.
+     * 지정한 인덱스 모델의 플래그를 토글하고 목록을 저장합니다.
+     *
+     * @param index - Model index. 모델 인덱스입니다.
+     * @param flag - Flag to toggle. 토글할 플래그입니다.
+     */
+    function toggleFlag(index: number, flag: LLMFlags): void {
+        const target = models[index];
+        if (!target) return;
+        const flags = target.flags ?? [];
+        const nextFlags = flags.includes(flag)
+            ? flags.filter((f) => f !== flag)
+            : [...flags, flag];
+        const next = models.map((model, i) =>
+            i === index ? { ...model, flags: nextFlags } : model,
+        );
+        models = next;
+        void saveModels(next);
+    }
+
     let { noAccordion }:{
         noAccordion?: boolean,
     } = $props()
 </script>
 
 {#snippet CustomFlagButton(index:number,name:string,flag:LLMFlags)}
-    {@const flags = appSettings.customModels[index]?.flags ?? []}
-    <Button className="mt-2" onclick={(e) => {
-        if(!appSettings.customModels[index].flags){
-            appSettings.customModels[index].flags = []
-        }
-        if(appSettings.customModels[index].flags.includes(flag)){
-            appSettings.customModels[index].flags = appSettings.customModels[index].flags.filter((f: LLMFlags) => f !== flag)
-        }
-        else{
-            appSettings.customModels[index].flags.push(flag)
-        }
+    {@const flags = models[index]?.flags ?? []}
+    <Button className="mt-2" onclick={() => {
+        toggleFlag(index, flag)
     }} styled={flags.includes(flag) ? 'primary' : 'outlined'}>
         {name}
     </Button>
 {/snippet}
 
 {#snippet mainBody()}
-    {#each appSettings.customModels ?? [] as model, index (model.id)}
+    {#each models as model, index (model.id)}
         <div class="flex flex-col mt-2">
             <button class="hover:bg-selected px-6 py-2 text-lg rounded-t-md border-selected border flex justify-between items-center"
                 class:bg-selected={openedModels.has(model.id)}
@@ -54,33 +153,19 @@
                 <div class="flex items-center gap-1">
                     <Button size="sm" styled="outlined" onclick={(e) => {
                         e.stopPropagation()
-                        if(index === 0) return
-                        let models = appSettings.customModels
-                        let temp = models[index]
-                        models[index] = models[index - 1]
-                        models[index - 1] = temp
-                        appSettings.customModels = models
+                        moveModel(index, -1)
                     }}>
                         <ArrowUp />
                     </Button>
                     <Button size="sm" styled="outlined" onclick={(e) => {
                         e.stopPropagation()
-                        if(index === appSettings.customModels.length - 1) return
-                        let models = appSettings.customModels
-                        let temp = models[index]
-                        models[index] = models[index + 1]
-                        models[index + 1] = temp
-                        appSettings.customModels = models
+                        moveModel(index, 1)
                     }}>
                         <ArrowDown />
                     </Button>
                     <Button size="sm" styled="outlined" onclick={(e) => {
                         e.stopPropagation()
-                        let models = appSettings.customModels
-                        models.splice(index, 1)
-                        appSettings.customModels = models
-                        openedModels.delete(model.id)
-                        openedModels = new Set(openedModels)
+                        removeModel(index)
                     }}>
                         <TrashIcon />
                     </Button>
@@ -89,14 +174,15 @@
             {#if openedModels.has(model.id)}
             <div class="flex flex-col border border-selected p-2 rounded-b-md overflow-x-auto">
             <span class="text-textcolor mt-4">{language.name}</span>
-            <TextInput size={"sm"} bind:value={appSettings.customModels[index].name}/>
+            <TextInput size={"sm"} bind:value={models[index].name} oninput={() => void saveModels()}/>
             <span class="text-textcolor mt-4">{language.proxyRequestModel}</span>
-            <TextInput size={"sm"} bind:value={appSettings.customModels[index].internalId}/>
+            <TextInput size={"sm"} bind:value={models[index].internalId} oninput={() => void saveModels()}/>
             <span class="text-textcolor mt-4">URL</span>
-            <TextInput size={"sm"} bind:value={appSettings.customModels[index].url}/>
+            <TextInput size={"sm"} bind:value={models[index].url} oninput={() => void saveModels()}/>
             <span class="text-textcolor mt-4">{language.tokenizer}</span>
-            <SelectInput size={"sm"} value={appSettings.customModels[index].tokenizer.toString()} onchange={(e) => {
-                appSettings.customModels[index].tokenizer = parseInt(e.currentTarget.value) as LLMTokenizer
+            <SelectInput size={"sm"} value={models[index].tokenizer.toString()} onchange={(e) => {
+                models[index].tokenizer = parseInt(e.currentTarget.value) as LLMTokenizer
+                void saveModels()
             }}>
                 <OptionInput value="0">Unknown</OptionInput>
                 <OptionInput value="1">tiktokenCl100kBase</OptionInput>
@@ -116,8 +202,9 @@
                 <OptionInput value="16">GLM5</OptionInput>
             </SelectInput>
             <span class="text-textcolor">{language.format}</span>
-            <SelectInput size={"sm"} value={appSettings.customModels[index].format.toString()} onchange={(e) => {
-                appSettings.customModels[index].format = parseInt(e.currentTarget.value) as LLMFormat
+            <SelectInput size={"sm"} value={models[index].format.toString()} onchange={(e) => {
+                models[index].format = parseInt(e.currentTarget.value) as LLMFormat
+                void saveModels()
             }}>
                 <OptionInput value="0">OpenAICompatible</OptionInput>
                 <OptionInput value="1">OpenAILegacyInstruct</OptionInput>
@@ -136,9 +223,9 @@
                 <OptionInput value="18">OpenAIResponseAPI</OptionInput>
             </SelectInput>
             <span class="text-textcolor">{language.proxyAPIKey}</span>
-            <TextInput size={"sm"} bind:value={appSettings.customModels[index].key}/>
+            <TextInput size={"sm"} bind:value={models[index].key} oninput={() => void saveModels()}/>
             <span class="text-textcolor">{language.additionalParams}</span>
-            <TextAreaInput bind:value={appSettings.customModels[index].params} placeholder={`temperature=0.7
+            <TextAreaInput bind:value={models[index].params} onInput={() => void saveModels()} placeholder={`temperature=0.7
     max_tokens=2000
     reasoning_effort="high"
     header::anthropic-dangerous-direct-browser-access=true
@@ -177,18 +264,7 @@
     {/each}
     <div class="flex flex-col mt-2">
         <button class="hover:bg-selected px-6 py-2 text-lg rounded-md border-selected border flex justify-center items-center cursor-pointer" onclick={() => {
-            appSettings.customModels ??= []
-            appSettings.customModels.push({
-                internalId: "",
-                url: "",
-                tokenizer: 0,
-                format: 0,
-                id: 'xcustom:::' + v4(),
-                key: "",
-                name: "",
-                params: "",
-                flags: [],
-            })
+            addModel()
         }}>
             <PlusIcon />
         </button>

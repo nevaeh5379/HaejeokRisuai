@@ -19,9 +19,24 @@
     MobileSideBar,
     selectedCharID
   } from "src/ts/stores.svelte";
-  import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte";
+  import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+  import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
+  import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 
-  let isGroup = $derived(activeCharacterState.character?.type === 'group');
+  const activeCharQuery = createSqlQuery({
+    domains: ["character"],
+    query: async () => {
+      const chaId = activeSelection.chaId;
+      if (!chaId) return null;
+      const sql = await getSqlStorage();
+      const total = await sql.character.count();
+      if (total === 0) return null;
+      const items = await sql.character.list({ offset: 0, limit: total });
+      return items.find((item) => item.chaId === chaId) ?? null;
+    },
+  });
+
+  let isGroup = $derived(activeCharQuery.data?.type === 'group');
 </script>
 
 <!-- ================= 1. HOME SCREEN BOTTOM NAVIGATION (3 TABS) ================= -->

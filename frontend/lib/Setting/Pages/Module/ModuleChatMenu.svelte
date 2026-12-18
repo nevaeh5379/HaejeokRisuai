@@ -6,9 +6,11 @@
     
     import { selectedCharID, SettingsMenuIndex, settingsOpen, MobileGUI, MobileSideBar, openMobileSettingsPage } from "src/ts/stores.svelte";
     import { displayController } from "src/ts/chatRender";
-    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-    import { activeCharacterState, updateActiveCharacter, updateActiveChat } from "src/ts/storage/sql/activeCharacter.svelte";
-    import { ensureModulesLoaded, getModuleRootItems, moduleState, type ModuleCatalogEntry, type ModuleRootItem } from "src/ts/storage/sql/moduleStorage.svelte";
+    import { createSettingsQuery, createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+    import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
+    import { updateActiveCharacter, updateActiveChat } from "src/ts/storage/sql/characterActions";
+    import { buildModuleRootItems, listModuleCatalog, type ModuleCatalogEntry, type ModuleRootItem } from "src/ts/storage/sql/moduleActions";
     import { getModelInfo } from "src/ts/model/modellist";
 
     interface Props {
@@ -18,19 +20,55 @@
 
     let { close = (i:string) => {}, alertMode = false }: Props = $props();
     let moduleSearch = $state('')
-    let modules = $derived(moduleState.catalog)
-    let enabledModules = $derived(moduleState.enabledModules)
-    let currentCharacter = $derived(activeCharacterState.character)
-    let currentChat = $derived(activeCharacterState.activeChat)
-    let rootItems = $derived(getModuleRootItems())
+    const settingsQuery = createSettingsQuery(
+        ["enableModuleSubModel"] as const,
+        { enableModuleSubModel: false },
+    );
+    const appSettings = $derived(settingsQuery.values);
+    const moduleQuery = createSqlQuery({
+        domains: ["module"],
+        settingKeys: ["enabledModules", "moduleFolders", "moduleOrder"],
+        query: async () => {
+            const sql = await getSqlStorage();
+            const [catalog, settings] = await Promise.all([
+                listModuleCatalog(sql),
+                sql.setting.getMany(["enabledModules", "moduleFolders", "moduleOrder"]),
+            ]);
+            return {
+                catalog,
+                enabledModules: settings.enabledModules ?? [],
+                folders: settings.moduleFolders ?? [],
+                order: settings.moduleOrder ?? [],
+            };
+        },
+    });
+    const charChatQuery = createSqlQuery({
+        domains: ["character", "chat"],
+        query: async () => {
+            const chaId = activeSelection.chaId;
+            const chatId = activeSelection.chatId;
+            const sql = await getSqlStorage();
+            const [character, chat] = await Promise.all([
+                chaId ? sql.character.read(chaId, "modules") : Promise.resolve(null),
+                chatId ? sql.chat.read(chatId, "modules") : Promise.resolve(null),
+            ]);
+            return { character, chat };
+        },
+    });
+    let modules = $derived(moduleQuery.data?.catalog ?? [])
+    let enabledModules = $derived(moduleQuery.data?.enabledModules ?? [])
+    let folders = $derived(moduleQuery.data?.folders ?? [])
+    let currentCharacter = $derived(charChatQuery.data?.character ?? null)
+    let currentChat = $derived(charChatQuery.data?.chat ?? null)
+    let rootItems = $derived(buildModuleRootItems(modules, folders, moduleQuery.data?.order ?? []))
     let openFolders = $state<Set<string>>(new Set())
     let initializedFolderExpansion = false
 
     $effect(() => {
-        const folders = moduleState.folders
-        if (!initializedFolderExpansion && folders.length > 0) {
+        const loadedFolders = folders
+        if (!initializedFolderExpansion && loadedFolders.length > 0) {
             initializedFolderExpansion = true
-            openFolders = new Set(folders.map((f) => f.id))
+            openFolders = new Set(loadedFolders.map((f) => f.id))
         }
     })
 
@@ -94,7 +132,7 @@
         <TextInput className="mt-4" placeholder={language.search} bind:value={moduleSearch} />
 
         <div class="contain w-full max-w-full mt-4 flex flex-col border-selected border-1 rounded-md max-h-[60vh] overflow-y-auto">
-            {#if modules.length === 0 && moduleState.folders.length === 0}
+            {#if modules.length === 0 && folders.length === 0}
                 <div class="text-textcolor2 p-3">{language.noModules}</div>
             {:else if displayItems.length === 0}
                 <div class="text-textcolor2 p-3">{language.noModules}</div>
@@ -185,15 +223,12 @@
                 } onclick={async (e) => {
                     e.stopPropagation()
                     if (!currentChat) return
-                    const modules = currentChat.modules ?? []
-                    const enabling = !modules.includes(rmodule.id)
-                    if (enabling) {
-                        await ensureModulesLoaded([rmodule.id])
-                    }
+                    const selectedModules = currentChat.modules ?? []
+                    const enabling = !selectedModules.includes(rmodule.id)
                     void updateActiveChat({
                         modules: enabling
-                            ? [...modules, rmodule.id]
-                            : modules.filter((id) => id !== rmodule.id),
+                            ? [...selectedModules, rmodule.id]
+                            : selectedModules.filter((id) => id !== rmodule.id),
                     })
                     displayController.reload()
                 }}
@@ -201,15 +236,12 @@
                     e.preventDefault()
                     e.stopPropagation()
                     if (!currentCharacter) return
-                    const modules = currentCharacter.modules ?? []
-                    const enabling = !modules.includes(rmodule.id)
-                    if (enabling) {
-                        await ensureModulesLoaded([rmodule.id])
-                    }
+                    const selectedModules = currentCharacter.modules ?? []
+                    const enabling = !selectedModules.includes(rmodule.id)
                     void updateActiveCharacter({
                         modules: enabling
-                            ? [...modules, rmodule.id]
-                            : modules.filter((id) => id !== rmodule.id),
+                            ? [...selectedModules, rmodule.id]
+                            : selectedModules.filter((id) => id !== rmodule.id),
                     })
                     displayController.reload()
                 }}>

@@ -29,12 +29,10 @@
         HomeIcon
     } from "@lucide/svelte";
     import { assetManagerModalStore } from "src/ts/stores.svelte";
-    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import {
-    activeCharacterState,
-    updateActiveCharacter,
-    updateActiveChat,
-} from "src/ts/storage/sql/activeCharacter.svelte";
+    import { createSettingsQuery, createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
+    import { updateActiveCharacter, updateActiveChat } from "src/ts/storage/sql/characterActions";
+    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { language } from "src/lang";
     import { getFileSrc } from "src/ts/globalApi.svelte";
     import { selectMultipleFile } from "src/ts/util";
@@ -97,7 +95,35 @@ import {
     let copiedTagKey: string | null = $state(null);
     let isDraggingFiles = $state(false);
 
-    let currentChar = $derived(activeCharacterState.character);
+    const settingsQuery = createSettingsQuery(
+        ["lowSpecMode"] as const,
+        { lowSpecMode: false },
+    );
+    let lowSpecMode = $derived(settingsQuery.values.lowSpecMode);
+
+    const characterQuery = createSqlQuery({
+        domains: ["character"],
+        query: async () => {
+            const chaId = activeSelection.chaId;
+            if (!chaId) return null;
+            const sql = await getSqlStorage();
+            try {
+                return await sql.character.read(
+                    chaId,
+                    "type",
+                    "name",
+                    "additionalAssets",
+                    "additionalAssetFolders",
+                    "additionalAssetFolderAssignments",
+                    "prebuiltAssetExclude",
+                );
+            } catch {
+                return null;
+            }
+        },
+    });
+
+    let currentChar = $derived(characterQuery.data);
 
     let rawAssets = $derived(currentChar?.additionalAssets ?? []);
     let assetFolders = $derived((currentChar?.additionalAssetFolders ?? []) as AssetFolder[]);
@@ -231,7 +257,7 @@ import {
             },
             {
                 root: galleryEl,
-                rootMargin: appSettings.lowSpecMode ? "100px 0px" : "200px 0px",
+                rootMargin: lowSpecMode ? "100px 0px" : "200px 0px",
                 threshold: 0
             }
         );
@@ -781,7 +807,7 @@ import {
         if (!confirmed) return;
 
         if (currentChar?.type !== "character" || !currentChar.additionalAssets) return;
-        if (activeCharacterState.activeChatId) {
+        if (activeSelection.chatId) {
             void updateActiveChat({ fmIndex: -1 });
         }
 
@@ -870,7 +896,7 @@ import {
         );
         if (!confirmed) return;
 
-        if (activeCharacterState.activeChatId) {
+        if (activeSelection.chatId) {
             void updateActiveChat({ fmIndex: -1 });
         }
 
@@ -1728,10 +1754,10 @@ import {
                                         <div class="flex items-center gap-2">
                                             <input
                                                 type="text"
-                                                value={currentChar.additionalAssets?.[originalIndex]?.[0] ?? ""}
+                                                value={currentChar?.additionalAssets?.[originalIndex]?.[0] ?? ""}
                                                 onchange={(e) => {
                                                     handleInlineRename(originalIndex, e.currentTarget.value);
-                                                    e.currentTarget.value = currentChar.additionalAssets?.[originalIndex]?.[0] ?? "";
+                                                    e.currentTarget.value = currentChar?.additionalAssets?.[originalIndex]?.[0] ?? "";
                                                 }}
                                                 class="bg-transparent text-textcolor font-medium hover:bg-bgcolor focus:bg-bgcolor rounded px-1.5 py-0.5 border border-transparent focus:border-selected text-xs transition-colors max-w-sm truncate"
                                             />

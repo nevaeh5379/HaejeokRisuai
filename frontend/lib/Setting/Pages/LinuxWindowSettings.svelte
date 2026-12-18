@@ -2,23 +2,50 @@
     import SelectInput from "src/lib/UI/GUI/SelectInput.svelte";
     import SliderInput from "src/lib/UI/GUI/SliderInput.svelte";
     import { language } from "src/lang";
-    import { appSettings, flushPendingSettingWrites, setSetting } from "src/ts/storage/sql/settingsStorage.svelte";
+    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import {
         setLinuxWindowDecorationPreference,
         type LinuxWindowDecoration,
     } from "src/ts/linuxWindowIntegration";
 
-    let requested = $state<LinuxWindowDecoration>(
-        appSettings.linuxWindowDecoration ?? "ssd",
+    const settingsQuery = createSettingsQuery(
+        ["linuxWindowDecoration", "linuxCsdSidebarOpacity"] as const,
+        { linuxWindowDecoration: "ssd", linuxCsdSidebarOpacity: 94 },
     );
+    let requested = $state<LinuxWindowDecoration>("ssd");
+    let opacity = $state(94);
 
+    $effect(() => {
+        requested = settingsQuery.values.linuxWindowDecoration ?? "ssd";
+        opacity = settingsQuery.values.linuxCsdSidebarOpacity ?? 94;
+    });
+
+    /**
+     * Saves the selected window decoration and notifies the Linux window host.
+     * 선택한 창 장식 설정을 저장하고 Linux 창 호스트에 알립니다.
+     *
+     * @param value - Decoration preference to apply. 적용할 장식 환경설정입니다.
+     */
     async function updateDecoration(value: LinuxWindowDecoration) {
         requested = value;
-        setSetting("linuxWindowDecoration", value);
+        const sql = await getSqlStorage();
         await Promise.all([
-            flushPendingSettingWrites(),
+            sql.setting.set("linuxWindowDecoration", value),
             setLinuxWindowDecorationPreference(value),
         ]);
+    }
+
+    /**
+     * Saves the Linux CSD sidebar opacity setting.
+     * Linux CSD 사이드바 불투명도 설정을 저장합니다.
+     *
+     * @param value - Opacity percentage to persist. 저장할 불투명도 백분율입니다.
+     */
+    async function updateOpacity(value: number) {
+        opacity = value;
+        const sql = await getSqlStorage();
+        await sql.setting.set("linuxCsdSidebarOpacity", value);
     }
 </script>
 
@@ -45,8 +72,10 @@
             min={0}
             max={100}
             step={1}
-            customText={`${appSettings.linuxCsdSidebarOpacity ?? 94}%`}
-            bind:value={appSettings.linuxCsdSidebarOpacity}
+            customText={`${opacity}%`}
+            bind:value={() => opacity, (value: number) => {
+                void updateOpacity(value);
+            }}
         />
     </div>
 {/if}

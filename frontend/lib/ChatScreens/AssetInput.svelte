@@ -1,6 +1,6 @@
 <script lang="ts">
     import { FileMusicIcon, PlusIcon } from "@lucide/svelte";
-    import { updateActiveCharacter } from "src/ts/storage/sql/activeCharacter.svelte";
+    import { updateActiveCharacter } from "src/ts/storage/sql/characterActions";
     import { getFileSrc, saveAsset } from "src/ts/globalApi.svelte";
     import { selectMultipleFile } from "src/ts/util";
     import { getMimeType } from "src/ts/media";
@@ -22,7 +22,7 @@
                     if(currentCharacter.additionalAssets[i].length > 2 && currentCharacter.additionalAssets[i][2]) {
                         assetFileExtensions[i] = currentCharacter.additionalAssets[i][2]
                     } else {
-                        assetFileExtensions[i] = currentCharacter.additionalAssets[i][1].split('.').pop()
+                        assetFileExtensions[i] = currentCharacter.additionalAssets[i][1].split('.').pop() ?? ''
                     }
                     getFileSrc(currentCharacter.additionalAssets[i][1]).then((filePath) => {
                         assetFilePath[i] = filePath

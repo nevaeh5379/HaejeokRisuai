@@ -2,12 +2,17 @@
     import { createDatabaseSnapshot } from "src/ts/storage/database/databaseSnapshot";
     import { language } from "src/lang";
     import Button from "src/lib/UI/GUI/Button.svelte";
-    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { alertError, alertMd, alertNormal } from "src/ts/alert";
     import { downloadFile, getRequestLog } from "src/ts/globalApi.svelte";
     
     import { isCapacitorAndroid, isNodeServer, isTauri } from "src/ts/platform";
     import { shareAndroidDiagnostics } from "src/ts/android/androidCrashDiagnostics";
+
+    const settingsQuery = createSettingsQuery(
+        ["statics"] as const,
+        { statics: { messages: 0, imports: 0 } },
+    );
 
     const SHARED_TEXT_ENCODER = new TextEncoder();
     const KEYS_TO_REMOVE = new Set([
@@ -47,9 +52,10 @@
     className="mt-4"
     onclick={async () => {
         let mdTable = "| Type | Value |\n| --- | --- |\n"
-        const s = appSettings.statics
+        const s = settingsQuery.values.statics
         for (const key in s) {
-            mdTable += `| ${key} | ${s[key]} |\n`
+            const value = s[key as keyof typeof s]
+            mdTable += `| ${key} | ${value} |\n`
         }
         mdTable += `\n\n<small>${language.staticsDisclaimer}</small>`
         alertMd(mdTable)

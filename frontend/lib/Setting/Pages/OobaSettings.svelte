@@ -1,7 +1,9 @@
 <script lang="ts">
 
-  import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
-import SelectInput from "src/lib/UI/GUI/SelectInput.svelte";
+  import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+  import { loadActivePreset, updateActivePreset } from "src/ts/storage/sql/presetActions";
+  import type { OobaChatCompletionRequestParams } from "@risuai/protocol/domain/ooba.ts";
+  import SelectInput from "src/lib/UI/GUI/SelectInput.svelte";
     import OptionInput from "src/lib/UI/GUI/OptionInput.svelte";
     import OptionalInput from "src/lib/UI/GUI/OptionalInput.svelte";
 
@@ -12,11 +14,67 @@ import SelectInput from "src/lib/UI/GUI/SelectInput.svelte";
     import TextInput from "src/lib/UI/GUI/TextInput.svelte";
     import Accordion from "src/lib/UI/Accordion.svelte";
     import ChatFormatSettings from "./ChatFormatSettings.svelte";
+    import { untrack } from "svelte";
     interface Props {
         instructionMode?: boolean;
     }
 
     let { instructionMode = false }: Props = $props();
+    const presetQuery = createSqlQuery({
+        domains: ["preset"],
+        query: () => loadActivePreset(),
+    });
+    let oobaArgs = $state<OobaChatCompletionRequestParams>({ mode: "instruct" });
+    let localStopStrings = $state<string[] | undefined>(undefined);
+    let hydrated = $state(false);
+    let lastPersistedJson = "";
+    let pendingWrites = 0;
+
+    $effect(() => {
+        const settings = presetQuery.data?.settings;
+        if (!settings) return;
+        const incomingArgs: OobaChatCompletionRequestParams = {
+            ...(settings.reverseProxyOobaArgs ?? { mode: "instruct" as const }),
+        };
+        const incomingStop = Array.isArray(settings.localStopStrings)
+            ? [...settings.localStopStrings]
+            : undefined;
+        const incomingJson = JSON.stringify([incomingArgs, incomingStop ?? null]) ?? "";
+        if (!untrack(() => hydrated)) {
+            oobaArgs = incomingArgs;
+            localStopStrings = incomingStop;
+            lastPersistedJson = incomingJson;
+            hydrated = true;
+            return;
+        }
+        if (pendingWrites > 0) return;
+        const localJson = untrack(() =>
+            JSON.stringify([oobaArgs, localStopStrings ?? null]) ?? "",
+        );
+        if (incomingJson !== localJson) {
+            oobaArgs = incomingArgs;
+            localStopStrings = incomingStop;
+            lastPersistedJson = incomingJson;
+        }
+    });
+
+    $effect(() => {
+        if (!hydrated) return;
+        const json = JSON.stringify([oobaArgs, localStopStrings ?? null]) ?? "";
+        if (json === lastPersistedJson) return;
+        lastPersistedJson = json;
+        const argsSnapshot: OobaChatCompletionRequestParams = { ...oobaArgs };
+        const stopSnapshot = Array.isArray(localStopStrings)
+            ? [...localStopStrings]
+            : undefined;
+        pendingWrites += 1;
+        void updateActivePreset({
+            reverseProxyOobaArgs: argsSnapshot,
+            localStopStrings: stopSnapshot,
+        }).finally(() => {
+            pendingWrites -= 1;
+        });
+    });
 </script>
 
 <Accordion name="Ooba Settings" styled>
@@ -24,136 +82,129 @@ import SelectInput from "src/lib/UI/GUI/SelectInput.svelte";
         <ChatFormatSettings />
     {:else}
         <span class="text-textcolor">Ooba Mode</span>
-        <SelectInput className="mt-2 mb-4" bind:value={activePreset.reverseProxyOobaArgs.mode}>
+        <SelectInput className="mt-2 mb-4" bind:value={oobaArgs.mode}>
             <OptionInput value="instruct">Instruct</OptionInput>
             <OptionInput value="chat">Chat</OptionInput>
             <OptionInput value="chat-instruct">Chat-Instruct</OptionInput>
         </SelectInput>
         <!-- name1 = user | name2 = bot --->
 
-        {#if activePreset.reverseProxyOobaArgs.mode === 'instruct'}
+        {#if oobaArgs.mode === 'instruct'}
             <span class="text-textcolor">user prefix</span>
-            <OptionalInput marginBottom={true} bind:value={activePreset.reverseProxyOobaArgs.name1_instruct} />
+            <OptionalInput marginBottom={true} bind:value={oobaArgs.name1_instruct} />
             <span class="text-textcolor">bot prefix</span>
-            <OptionalInput marginBottom={true} bind:value={activePreset.reverseProxyOobaArgs.name2_instruct} />
+            <OptionalInput marginBottom={true} bind:value={oobaArgs.name2_instruct} />
             <span class="text-textcolor">system prefix</span>
-            <OptionalInput marginBottom={true} bind:value={activePreset.reverseProxyOobaArgs.context_instruct} />
+            <OptionalInput marginBottom={true} bind:value={oobaArgs.context_instruct} />
             <span class="text-textcolor">system message</span>
-            <OptionalInput marginBottom={true} bind:value={activePreset.reverseProxyOobaArgs.system_message} />
+            <OptionalInput marginBottom={true} bind:value={oobaArgs.system_message} />
         {/if}
-        {#if activePreset.reverseProxyOobaArgs.mode === 'chat' || activePreset.reverseProxyOobaArgs.mode === 'chat-instruct'}
+        {#if oobaArgs.mode === 'chat' || oobaArgs.mode === 'chat-instruct'}
             <span class="text-textcolor">user prefix</span>
-            <OptionalInput marginBottom={true} bind:value={activePreset.reverseProxyOobaArgs.name1} />
+            <OptionalInput marginBottom={true} bind:value={oobaArgs.name1} />
             <span class="text-textcolor">bot prefix</span>
-            <OptionalInput marginBottom={true} bind:value={activePreset.reverseProxyOobaArgs.name2} />
+            <OptionalInput marginBottom={true} bind:value={oobaArgs.name2} />
             <span class="text-textcolor">system prefix</span>
-            <OptionalInput marginBottom={true} bind:value={activePreset.reverseProxyOobaArgs.context} />
+            <OptionalInput marginBottom={true} bind:value={oobaArgs.context} />
             <span class="text-textcolor">start message</span>
-            <OptionalInput marginBottom={true} bind:value={activePreset.reverseProxyOobaArgs.greeting} />
+            <OptionalInput marginBottom={true} bind:value={oobaArgs.greeting} />
         {/if}
-        {#if activePreset.reverseProxyOobaArgs.mode === 'chat-instruct'}
+        {#if oobaArgs.mode === 'chat-instruct'}
             <span class="text-textcolor">chat_instruct_command</span>
-            <OptionalInput marginBottom={true} bind:value={activePreset.reverseProxyOobaArgs.chat_instruct_command} />
+            <OptionalInput marginBottom={true} bind:value={oobaArgs.chat_instruct_command} />
         {/if}
     {/if}
     <span class="text-textcolor">tokenizer</span>
-    <OptionalInput marginBottom={true} bind:value={activePreset.reverseProxyOobaArgs.tokenizer} />
+    <OptionalInput marginBottom={true} bind:value={oobaArgs.tokenizer} />
     <span class="text-textcolor">min_p</span>
-    <OptionalInput marginBottom={true} bind:value={activePreset.reverseProxyOobaArgs.min_p} numberMode />
+    <OptionalInput marginBottom={true} bind:value={oobaArgs.min_p} numberMode />
     <span class="text-textcolor">top_k</span>
-    <OptionalInput marginBottom={true} bind:value={activePreset.reverseProxyOobaArgs.top_k} numberMode />
+    <OptionalInput marginBottom={true} bind:value={oobaArgs.top_k} numberMode />
     <span class="text-textcolor">repetition_penalty</span>
-    <OptionalInput marginBottom={true} bind:value={activePreset.reverseProxyOobaArgs.repetition_penalty} numberMode />
+    <OptionalInput marginBottom={true} bind:value={oobaArgs.repetition_penalty} numberMode />
     <span class="text-textcolor">repetition_penalty_range</span>
-    <OptionalInput marginBottom={true} bind:value={activePreset.reverseProxyOobaArgs.repetition_penalty_range} numberMode />
+    <OptionalInput marginBottom={true} bind:value={oobaArgs.repetition_penalty_range} numberMode />
     <span class="text-textcolor">typical_p</span>
-    <OptionalInput marginBottom={true} bind:value={activePreset.reverseProxyOobaArgs.typical_p} numberMode />
+    <OptionalInput marginBottom={true} bind:value={oobaArgs.typical_p} numberMode />
     <span class="text-textcolor">tfs</span>
-    <OptionalInput marginBottom={true} bind:value={activePreset.reverseProxyOobaArgs.tfs} numberMode />
+    <OptionalInput marginBottom={true} bind:value={oobaArgs.tfs} numberMode />
     <span class="text-textcolor">top_a</span>
-    <OptionalInput marginBottom={true} bind:value={activePreset.reverseProxyOobaArgs.top_a} numberMode />
+    <OptionalInput marginBottom={true} bind:value={oobaArgs.top_a} numberMode />
     <span class="text-textcolor">epsilon_cutoff</span>
-    <OptionalInput marginBottom={true} bind:value={activePreset.reverseProxyOobaArgs.epsilon_cutoff} numberMode />
+    <OptionalInput marginBottom={true} bind:value={oobaArgs.epsilon_cutoff} numberMode />
     <span class="text-textcolor">eta_cutoff</span>
-    <OptionalInput marginBottom={true} bind:value={activePreset.reverseProxyOobaArgs.eta_cutoff} numberMode />
+    <OptionalInput marginBottom={true} bind:value={oobaArgs.eta_cutoff} numberMode />
     <span class="text-textcolor">guidance_scale</span>
-    <OptionalInput marginBottom={true} bind:value={activePreset.reverseProxyOobaArgs.guidance_scale} numberMode />
+    <OptionalInput marginBottom={true} bind:value={oobaArgs.guidance_scale} numberMode />
     <span class="text-textcolor">penalty_alpha</span>
-    <OptionalInput marginBottom={true} bind:value={activePreset.reverseProxyOobaArgs.penalty_alpha} numberMode />
+    <OptionalInput marginBottom={true} bind:value={oobaArgs.penalty_alpha} numberMode />
     <span class="text-textcolor">mirostat_mode</span>
-    <OptionalInput marginBottom={true} bind:value={activePreset.reverseProxyOobaArgs.mirostat_mode} numberMode />
+    <OptionalInput marginBottom={true} bind:value={oobaArgs.mirostat_mode} numberMode />
     <span class="text-textcolor">mirostat_tau</span>
-    <OptionalInput marginBottom={true} bind:value={activePreset.reverseProxyOobaArgs.mirostat_tau} numberMode />
+    <OptionalInput marginBottom={true} bind:value={oobaArgs.mirostat_tau} numberMode />
     <span class="text-textcolor">mirostat_eta</span>
-    <OptionalInput marginBottom={true} bind:value={activePreset.reverseProxyOobaArgs.mirostat_eta} numberMode />
+    <OptionalInput marginBottom={true} bind:value={oobaArgs.mirostat_eta} numberMode />
     <span class="text-textcolor">encoder_repetition_penalty</span>
-    <OptionalInput marginBottom={true} bind:value={activePreset.reverseProxyOobaArgs.encoder_repetition_penalty} numberMode />
+    <OptionalInput marginBottom={true} bind:value={oobaArgs.encoder_repetition_penalty} numberMode />
     <span class="text-textcolor">no_repeat_ngram_size</span>
-    <OptionalInput marginBottom={true} bind:value={activePreset.reverseProxyOobaArgs.no_repeat_ngram_size} numberMode />
+    <OptionalInput marginBottom={true} bind:value={oobaArgs.no_repeat_ngram_size} numberMode />
     <span class="text-textcolor">min_length</span>
-    <OptionalInput marginBottom={true} bind:value={activePreset.reverseProxyOobaArgs.min_length} numberMode />
+    <OptionalInput marginBottom={true} bind:value={oobaArgs.min_length} numberMode />
     <span class="text-textcolor">num_beams</span>
-    <OptionalInput marginBottom={true} bind:value={activePreset.reverseProxyOobaArgs.num_beams} numberMode />
+    <OptionalInput marginBottom={true} bind:value={oobaArgs.num_beams} numberMode />
     <span class="text-textcolor">length_penalty</span>
-    <OptionalInput marginBottom={true} bind:value={activePreset.reverseProxyOobaArgs.length_penalty} numberMode />
+    <OptionalInput marginBottom={true} bind:value={oobaArgs.length_penalty} numberMode />
     <span class="text-textcolor">truncation_length</span>
-    <OptionalInput marginBottom={true} bind:value={activePreset.reverseProxyOobaArgs.truncation_length} numberMode />
+    <OptionalInput marginBottom={true} bind:value={oobaArgs.truncation_length} numberMode />
     <span class="text-textcolor">max_tokens_second</span>
-    <OptionalInput marginBottom={true} bind:value={activePreset.reverseProxyOobaArgs.max_tokens_second} numberMode />
+    <OptionalInput marginBottom={true} bind:value={oobaArgs.max_tokens_second} numberMode />
     <span class="text-textcolor">negative_prompt</span>
-    <OptionalInput marginBottom={true} bind:value={activePreset.reverseProxyOobaArgs.negative_prompt} />
+    <OptionalInput marginBottom={true} bind:value={oobaArgs.negative_prompt} />
     <span class="text-textcolor">custom_token_bans</span>
-    <OptionalInput marginBottom={true} bind:value={activePreset.reverseProxyOobaArgs.custom_token_bans} />
+    <OptionalInput marginBottom={true} bind:value={oobaArgs.custom_token_bans} />
     <span class="text-textcolor">grammar_string</span>
-    <OptionalInput marginBottom={true} bind:value={activePreset.reverseProxyOobaArgs.grammar_string} />
+    <OptionalInput marginBottom={true} bind:value={oobaArgs.grammar_string} />
 
     <span class="text-textcolor">temperature_last</span>
-    <OptionalInput marginBottom={true} bind:value={activePreset.reverseProxyOobaArgs.temperature_last} boolMode />
+    <OptionalInput marginBottom={true} bind:value={oobaArgs.temperature_last} boolMode />
     <span class="text-textcolor">do_sample</span>
-    <OptionalInput marginBottom={true} bind:value={activePreset.reverseProxyOobaArgs.do_sample} boolMode />
+    <OptionalInput marginBottom={true} bind:value={oobaArgs.do_sample} boolMode />
     <span class="text-textcolor">early_stopping</span>
-    <OptionalInput marginBottom={true} bind:value={activePreset.reverseProxyOobaArgs.early_stopping} boolMode />
+    <OptionalInput marginBottom={true} bind:value={oobaArgs.early_stopping} boolMode />
     <span class="text-textcolor">auto_max_new_tokens</span>
-    <OptionalInput marginBottom={true} bind:value={activePreset.reverseProxyOobaArgs.auto_max_new_tokens} boolMode />
+    <OptionalInput marginBottom={true} bind:value={oobaArgs.auto_max_new_tokens} boolMode />
 
     <span class="text-textcolor">ban_eos_token</span>
-    <OptionalInput marginBottom={true} bind:value={activePreset.reverseProxyOobaArgs.ban_eos_token} boolMode />
+    <OptionalInput marginBottom={true} bind:value={oobaArgs.ban_eos_token} boolMode />
     <span class="text-textcolor">add_bos_token</span>
-    <OptionalInput marginBottom={true} bind:value={activePreset.reverseProxyOobaArgs.add_bos_token} boolMode />
+    <OptionalInput marginBottom={true} bind:value={oobaArgs.add_bos_token} boolMode />
     <span class="text-textcolor">skip_special_tokens</span>
-    <OptionalInput marginBottom={true} bind:value={activePreset.reverseProxyOobaArgs.skip_special_tokens} boolMode />
+    <OptionalInput marginBottom={true} bind:value={oobaArgs.skip_special_tokens} boolMode />
 
 
     {#if instructionMode}
         <div class="flex items-center mt-4">
-            <CheckInput check={!!activePreset.localStopStrings} name={language.customStopWords} onChange={() => {
-                if(!activePreset.localStopStrings){
-                    activePreset.localStopStrings = []
-                }
-                else{
-                    activePreset.localStopStrings = null
-                }
+            <CheckInput check={!!localStopStrings} name={language.customStopWords} onChange={(checked) => {
+                localStopStrings = checked ? (localStopStrings ?? []) : undefined;
             }} />
         </div>
-        {#if activePreset.localStopStrings}
+        {#if localStopStrings}
             <div class="flex flex-col p-2 rounded-sm border border-selected mt-2 gap-1">
                 <div class="p-2">
                     <button class="font-medium flex justify-center items-center h-full cursor-pointer hover:text-green-500 w-full" onclick={() => {
-                        let localStopStrings = activePreset.localStopStrings
-                        localStopStrings.push('')
-                        activePreset.localStopStrings = localStopStrings
+                        localStopStrings = [...(localStopStrings ?? []), ''];
                     }}><PlusIcon /></button>
                 </div>
-                {#each activePreset.localStopStrings as stopString, i}
+                {#each localStopStrings as stopString, i}
                     <div class="flex w-full">
                         <div class="grow">
-                            <TextInput marginBottom bind:value={activePreset.localStopStrings[i]} fullwidth fullh/>
+                            <TextInput marginBottom bind:value={() => localStopStrings?.[i] ?? "", (value: string) => {
+                                localStopStrings = (localStopStrings ?? []).map((item, index) => index === i ? value : item);
+                            }} fullwidth fullh/>
                         </div>
                         <div>
                             <button class="font-medium flex justify-center items-center h-full cursor-pointer hover:text-green-500 w-full" onclick={() => {
-                                let localStopStrings = activePreset.localStopStrings
-                                localStopStrings.splice(i, 1)
-                                activePreset.localStopStrings = localStopStrings
+                                localStopStrings = (localStopStrings ?? []).filter((_, index) => index !== i);
                             }}><TrashIcon /></button>
                         </div>
                     </div>

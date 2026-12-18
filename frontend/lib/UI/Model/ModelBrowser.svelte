@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+  import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
   import { getHordeModels } from "src/ts/horde/getModels";
   import { language } from "src/lang";
   import CheckInput from "../GUI/CheckInput.svelte";
@@ -41,6 +41,13 @@
   let selectedProvider = $state<string>('all');
   let showUnrecommended = $state(false);
 
+  const settingsQuery = createSettingsQuery(
+    ["customModels"] as const,
+    { customModels: [] },
+  );
+  const settings = $derived(settingsQuery.values);
+  const customModels = $derived(settings.customModels ?? []);
+
   function selectModel(modelId: string) {
     value = modelId;
     if (modelId) {
@@ -55,8 +62,8 @@
     let models: LLMModel[] = [...list];
     
     // Append custom models
-    if (appSettings.customModels?.length > 0) {
-      for (const cm of appSettings.customModels) {
+    if (customModels.length > 0) {
+      for (const cm of customModels) {
         models.push({
           id: cm.id,
           name: cm.name || "Custom Model",
@@ -270,7 +277,7 @@
                 <option value={group.providerName}>{group.providerName} ({group.models.length})</option>
               {/if}
             {/each}
-            <option value="custom">{language.customModels || "Custom Models"}{appSettings.customModels?.length ? ` (${appSettings.customModels.length})` : ''}</option>
+            <option value="custom">{language.customModels || "Custom Models"}{customModels.length ? ` (${customModels.length})` : ''}</option>
             <option value="Horde">Horde</option>
           </select>
           <div class="pointer-events-none absolute right-2 text-textcolor2">

@@ -1,16 +1,17 @@
 <script lang="ts">
 
-  import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
   import IllustrationSettings from "./IllustrationSettings.svelte";
   import ComfyWorkflowSettings from "./ComfyWorkflowSettings.svelte";
 import Check from "src/lib/UI/GUI/CheckInput.svelte";
     import { language } from "src/lang";
     import Help from "src/lib/Others/Help.svelte";
     import { selectSingleFile } from "src/ts/util";
-    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-    import {
-      activeCharacterState,
-    } from "src/ts/storage/sql/activeCharacter.svelte";
+    import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
+    import { normalizeSettingsDefaults } from "src/ts/storage/database/databaseDefaults";
+    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+    import { loadActivePreset } from "src/ts/storage/sql/presetActions";
+    import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
     import { saveAsset, downloadFile, globalFetch } from "src/ts/globalApi.svelte";
     import { isTauri } from "src/ts/platform"
     import NumberInput from "src/lib/UI/GUI/NumberInput.svelte";
@@ -34,7 +35,122 @@ import Check from "src/lib/UI/GUI/CheckInput.svelte";
     }
 
     let { targetSubmenu }: Props = $props();
-    let submenu = $state(appSettings.useLegacyGUI ? -1 : 0);
+
+    const otherBotSettingKeys = [
+        "useLegacyGUI",
+        "useChatIllustrations",
+        "loreBookToken",
+        "sdProvider",
+        "webUiUrl",
+        "sdSteps",
+        "sdCFG",
+        "sdConfig",
+        "NAIImgUrl",
+        "NAIApiKey",
+        "NAIImgModel",
+        "NAII2I",
+        "NAIImgConfig",
+        "openAIKey",
+        "dallEQuality",
+        "stabilityKey",
+        "stabilityModel",
+        "stabllityStyle",
+        "comfyUiUrl",
+        "comfyConfig",
+        "falToken",
+        "falModel",
+        "falLora",
+        "falLoraScale",
+        "ImagenModel",
+        "ImagenImageSize",
+        "ImagenAspectRatio",
+        "ImagenPersonGeneration",
+        "google",
+        "openaiCompatImage",
+        "wavespeedImage",
+        "hideApiKey",
+        "ttsAutoSpeech",
+        "elevenLabKey",
+        "voicevoxUrl",
+        "huggingfaceKey",
+        "fishSpeechKey",
+        "emotionProcesser",
+        "hypaV3",
+        "hypav2",
+        "supaModelType",
+        "hanuraiEnable",
+        "memoryAlgorithmType",
+        "hanuraiTokens",
+        "hanuraiSplit",
+        "supaMemoryKey",
+        "supaMemoryPrompt",
+        "hypaChunkSize",
+        "hypaAllocatedTokens",
+        "hypaV3Presets",
+        "hypaV3PresetId",
+        "maxSupaChunkSize",
+        "hypaMemory",
+        "hypaModel",
+        "hypaCustomSettings",
+        "voyageApiKey",
+    ] as const;
+    type OtherBotSettingKey = (typeof otherBotSettingKeys)[number];
+    const otherSettingsDefaults = normalizeSettingsDefaults({});
+    const allSettingsDefaults = {
+        ...otherSettingsDefaults,
+        useLegacyGUI: false,
+        stabilityKey: "",
+        falToken: "",
+        falLora: "",
+        hypaV3: false,
+        hypav2: false,
+        memoryAlgorithmType: "none",
+        hypaMemory: false,
+    } as unknown as SettingFields;
+    const defaultOtherBotSettings = Object.fromEntries(
+        otherBotSettingKeys.map((key) => [key, structuredClone($state.snapshot(allSettingsDefaults[key]))]),
+    ) as Pick<SettingFields, OtherBotSettingKey>;
+    const settingsQuery = createSettingsQuery(otherBotSettingKeys, defaultOtherBotSettings);
+    let appSettings = $state<Pick<SettingFields, OtherBotSettingKey>>(
+        structuredClone($state.snapshot(defaultOtherBotSettings)),
+    );
+    let lastSettingsSnapshot = "";
+    let submenu = $state(-1);
+    let submenuInitialized = $state(false);
+
+    $effect(() => {
+        if (!settingsQuery.loaded) return;
+        const incoming = structuredClone($state.snapshot(settingsQuery.values));
+        if (incoming.NAIImgConfig.vibe_data && !incoming.NAIImgConfig.reference_strength_multiple) {
+            incoming.NAIImgConfig.reference_strength_multiple = [0.7];
+        }
+        const serialized = JSON.stringify(incoming);
+        if (serialized === lastSettingsSnapshot) return;
+        appSettings = incoming;
+        lastSettingsSnapshot = serialized;
+        if (!submenuInitialized) {
+            submenu = appSettings.useLegacyGUI ? -1 : 0;
+            submenuInitialized = true;
+        }
+    });
+
+    $effect(() => {
+        if (!settingsQuery.loaded) return;
+        const snapshot = $state.snapshot(appSettings);
+        const serialized = JSON.stringify(snapshot);
+        if (serialized === lastSettingsSnapshot) return;
+        const previous = JSON.parse(lastSettingsSnapshot) as Record<string, unknown>;
+        lastSettingsSnapshot = serialized;
+        void (async () => {
+            const sql = await getSqlStorage();
+            for (const key of otherBotSettingKeys) {
+                if (JSON.stringify(previous[key]) !== JSON.stringify(snapshot[key])) {
+                    await sql.setting.set(key, snapshot[key]);
+                }
+            }
+        })();
+    });
+
     $effect(() => {
         if (targetSubmenu !== undefined && !appSettings.useLegacyGUI) {
             submenu = targetSubmenu;
@@ -77,14 +193,19 @@ import Check from "src/lib/UI/GUI/CheckInput.svelte";
     });
 
     async function getMaxMemoryRatio(): Promise<number> {
-        const promptTemplateToken = await tokenizePreset(activePreset.promptTemplate);
-        const char = activeCharacterState.character;
-        if (!char) return 0;
-        const charToken = await getCharToken(char);
-        const maxLoreToken = char.loreSettings?.tokenBudget ?? appSettings.loreBookToken;
-        const maxResponse = activePreset.maxResponse;
+        const chaId = activeSelection.chaId;
+        const sql = await getSqlStorage();
+        const [active, charFields] = await Promise.all([
+            loadActivePreset(sql),
+            chaId ? sql.character.read(chaId, "loreSettings") : Promise.resolve(null),
+        ]);
+        const promptTemplateToken = await tokenizePreset(active.settings.promptTemplate ?? []);
+        if (!chaId) return 0;
+        const charToken = await getCharToken();
+        const maxLoreToken = charFields?.loreSettings?.tokenBudget ?? appSettings.loreBookToken;
+        const maxResponse = active.settings.maxResponse;
         const requiredToken = promptTemplateToken + charToken.persistant + Math.min(charToken.dynamic, maxLoreToken) + maxResponse * 3;
-        const maxContext = activePreset.maxContext;
+        const maxContext = active.settings.maxContext;
 
         if (maxContext === 0) {
             return 0;
@@ -174,7 +295,7 @@ import Check from "src/lib/UI/GUI/CheckInput.svelte";
                       supportsLoras: supportsLoras,
                   };
               })
-              .sort((a, b) => a.name.localeCompare(b.model_id));
+              .sort((a: WavespeedModel, b: WavespeedModel) => a.name.localeCompare(b.model_id));
 
             wavespeedModels = filteredModels;
             alertNormal(`Successfully loaded ${filteredModels.length} models`);
@@ -194,13 +315,13 @@ import Check from "src/lib/UI/GUI/CheckInput.svelte";
         // Reset reference_mode for text-to-image models
         if (selectedModel?.supportsImageInput) {
             appSettings.wavespeedImage.reference_mode = '';
-            appSettings.wavespeedImage.reference_image = undefined;
-            appSettings.wavespeedImage.reference_base64image = undefined;
+            appSettings.wavespeedImage.reference_image = '';
+            appSettings.wavespeedImage.reference_base64image = '';
         }
 
         // Reset loras if model doesn't support them
         if (!selectedModel?.supportsLoras) {
-            appSettings.wavespeedImage.loras = undefined;
+            appSettings.wavespeedImage.loras = [];
         }
     }
 
@@ -478,7 +599,9 @@ import Check from "src/lib/UI/GUI/CheckInput.svelte";
                 {#if appSettings.NAIImgConfig.vibe_data}
 
                     <span class="text-textcolor">Vibe Model</span>
-                    <SelectInput className="mb-2" bind:value={appSettings.NAIImgConfig.vibe_model_selection} onchange={(e) => {
+                    <SelectInput className="mb-2" bind:value={() => appSettings.NAIImgConfig.vibe_model_selection ?? "", (v: string | number) => {
+                        appSettings.NAIImgConfig.vibe_model_selection = v === "" ? undefined : String(v);
+                    }} onchange={(e) => {
                         // When vibe model changes, set InfoExtracted to the first value
                         if (appSettings.NAIImgConfig.vibe_data?.encodings &&
                             appSettings.NAIImgConfig.vibe_model_selection &&
@@ -506,15 +629,15 @@ import Check from "src/lib/UI/GUI/CheckInput.svelte";
 
                     <span class="text-textcolor">Information Extracted</span>
                     <SelectInput className="mb-2" bind:value={appSettings.NAIImgConfig.InfoExtracted}>
-                        {#if appSettings.NAIImgConfig.vibe_model_selection && appSettings.NAIImgConfig.vibe_data.encodings[appSettings.NAIImgConfig.vibe_model_selection]}
-                            {#each Object.entries(appSettings.NAIImgConfig.vibe_data.encodings[appSettings.NAIImgConfig.vibe_model_selection]) as [key, value]}
+                        {#if appSettings.NAIImgConfig.vibe_model_selection && appSettings.NAIImgConfig.vibe_data.encodings?.[appSettings.NAIImgConfig.vibe_model_selection]}
+                            {#each Object.entries(appSettings.NAIImgConfig.vibe_data.encodings[appSettings.NAIImgConfig.vibe_model_selection] ?? {}) as [key, value]}
                                 <OptionInput value={(value as any).params.information_extracted}>{(value as any).params.information_extracted}</OptionInput>
                             {/each}
                         {/if}
                     </SelectInput>
 
                     <span class="text-textcolor">Reference Strength Multiple</span>
-                    <SliderInput marginBottom min={0} max={1} step={0.1} fixed={2} bind:value={appSettings.NAIImgConfig.reference_strength_multiple[0]} />
+                    <SliderInput marginBottom min={0} max={1} step={0.1} fixed={2} bind:value={appSettings.NAIImgConfig.reference_strength_multiple![0]} />
                 {/if}
             {/if}
 
@@ -558,8 +681,8 @@ import Check from "src/lib/UI/GUI/CheckInput.svelte";
                     {#if appSettings.NAIImgConfig.character_image && appSettings.NAIImgConfig.character_image !== ''}
                         <button
                             onclick={() => {
-                                appSettings.NAIImgConfig.character_image = undefined;
-                                appSettings.NAIImgConfig.character_base64image = undefined;
+                                appSettings.NAIImgConfig.character_image = '';
+                                appSettings.NAIImgConfig.character_base64image = '';
                             }}
                             class="absolute top-2 right-2 bg-red-500 hover:bg-red-700 text-white font-bold py-1 px-2 rounded-sm"
                         >
@@ -637,8 +760,8 @@ import Check from "src/lib/UI/GUI/CheckInput.svelte";
                     {#if appSettings.NAIImgConfig.image && appSettings.NAIImgConfig.image !== ''}
                         <button
                             onclick={() => {
-                                appSettings.NAIImgConfig.image = undefined;
-                                appSettings.NAIImgConfig.base64image = undefined;
+                                appSettings.NAIImgConfig.image = '';
+                                appSettings.NAIImgConfig.base64image = '';
                             }}
                             class="absolute top-2 right-2 bg-red-500 hover:bg-red-700 text-white font-bold py-1 px-2 rounded-sm"
                         >
@@ -938,8 +1061,8 @@ import Check from "src/lib/UI/GUI/CheckInput.svelte";
                         {#if appSettings.wavespeedImage.reference_image && appSettings.wavespeedImage.reference_image !== ''}
                             <button
                               onclick={() => {
-                                    appSettings.wavespeedImage.reference_image = undefined;
-                                    appSettings.wavespeedImage.reference_base64image = undefined;
+                                    appSettings.wavespeedImage.reference_image = '';
+                                    appSettings.wavespeedImage.reference_base64image = '';
                                 }}
                               class="absolute top-2 right-2 bg-red-500 hover:bg-red-700 text-white font-bold py-1 px-2 rounded-sm"
                             >
@@ -1006,8 +1129,7 @@ import Check from "src/lib/UI/GUI/CheckInput.svelte";
             appSettings.supaModelType !== 'none' ? 'supaMemory' :
             appSettings.hanuraiEnable ? 'hanuraiMemory' : 'none'
         } onchange={(v) => {
-            //@ts-expect-error 'value' doesn't exist on EventTarget, but target is HTMLSelectElement here
-            const value = v.target.value
+            const value = v.currentTarget.value
             if (value === 'supaMemory'){
                 appSettings.supaModelType = 'distilbart'
                 appSettings.memoryAlgorithmType = 'supaMemory'
@@ -1166,7 +1288,9 @@ import Check from "src/lib/UI/GUI/CheckInput.svelte";
 
                 <button class="mr-2 text-textcolor2 hover:text-green-500 cursor-pointer" onclick={async() => {
                     try {
-                        const bytesImport = (await selectSingleFile(['json'])).data
+                        const selectedFile = await selectSingleFile(['json'])
+                        if(!selectedFile) return
+                        const bytesImport = selectedFile.data
 
                         if(!bytesImport) return
 

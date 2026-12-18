@@ -1,7 +1,7 @@
 <script lang="ts">
     import { CheckIcon, XIcon } from '@lucide/svelte';
     import { createEventDispatcher, onDestroy } from 'svelte';
-    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { language } from 'src/lang';
     import { 
         findAllOriginalRangesFromHtml,
@@ -31,6 +31,12 @@
         translatedView = false,
         getTranslationEditContext,
     }: Props = $props();
+
+    const settingsQuery = createSettingsQuery(
+        ["zoomsize", "lineHeight"] as const,
+        { zoomsize: 100, lineHeight: 1.25 },
+    );
+    const appSettings = $derived(settingsQuery.values);
 
     const dispatch = createEventDispatcher<{
         save: { newData: string; target: 'original' | 'translation'; translationKey?: string };
@@ -317,11 +323,12 @@
 
         // Focus textarea on next tick
         setTimeout(() => {
-            if (textareaRef) {
-                textareaRef.focus();
+            const textarea = textareaRef;
+            if (textarea) {
+                textarea.focus();
                 adjustHeight();
                 setTimeout(() => {
-                    const buttonsEl = textareaRef.closest('.partial-edit-modal')?.querySelector('.partial-edit-buttons');
+                    const buttonsEl = textarea.closest('.partial-edit-modal')?.querySelector('.partial-edit-buttons');
                     if (buttonsEl) {
                         (buttonsEl as HTMLElement).scrollIntoView({ behavior: 'instant', block: 'nearest' });
                     }
@@ -720,14 +727,16 @@
         <div class="partial-delete-modal">
             <div class="partial-delete-header">
                 <span class="partial-delete-title">{language.partialEdit.deleteModalTitle}</span>
-                <div class="partial-match-meta">
-                    <span class="partial-match-hint">
-                        {language.partialEdit.matchFound(matchingState.selectedRange.method)}
-                    </span>
-                    <span class="partial-match-confidence" class:low-confidence={matchingState.selectedRange.confidence < 0.7}>
-                        {(matchingState.selectedRange.confidence * 100).toFixed(0)}%
-                    </span>
-                </div>
+                {#if matchingState.selectedRange}
+                    <div class="partial-match-meta">
+                        <span class="partial-match-hint">
+                            {language.partialEdit.matchFound(matchingState.selectedRange.method)}
+                        </span>
+                        <span class="partial-match-confidence" class:low-confidence={matchingState.selectedRange.confidence < 0.7}>
+                            {(matchingState.selectedRange.confidence * 100).toFixed(0)}%
+                        </span>
+                    </div>
+                {/if}
             </div>
             <p class="partial-delete-message">{language.partialEdit.deleteConfirmMessage}</p>
             <div class="partial-delete-preview">
@@ -770,14 +779,16 @@
         <div class="partial-edit-modal">
             <div class="partial-edit-header">
                 <span class="partial-edit-title">{language.partialEdit.editModalTitle}</span>
-                <div class="partial-match-meta">
-                    <span class="partial-match-hint">
-                        {language.partialEdit.matchFound(matchingState.selectedRange.method)}
-                    </span>
-                    <span class="partial-match-confidence" class:low-confidence={matchingState.selectedRange.confidence < 0.7}>
-                        {(matchingState.selectedRange.confidence * 100).toFixed(0)}%
-                    </span>
-                </div>
+                {#if matchingState.selectedRange}
+                    <div class="partial-match-meta">
+                        <span class="partial-match-hint">
+                            {language.partialEdit.matchFound(matchingState.selectedRange.method)}
+                        </span>
+                        <span class="partial-match-confidence" class:low-confidence={matchingState.selectedRange.confidence < 0.7}>
+                            {(matchingState.selectedRange.confidence * 100).toFixed(0)}%
+                        </span>
+                    </div>
+                {/if}
             </div>
             <textarea
                 bind:this={textareaRef}

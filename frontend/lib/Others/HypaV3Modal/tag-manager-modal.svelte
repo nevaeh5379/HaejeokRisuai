@@ -6,7 +6,11 @@
     CheckIcon,
   } from "@lucide/svelte";
   import { language } from "src/lang";
-  import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte";
+  import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
+  import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+  import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+  import { updateActiveChat } from "src/ts/storage/sql/characterActions";
+  import type { SerializableHypaV3Data } from "@risuai/protocol/domain/hypaV3Data.ts";
   import type { TagManagerState } from "./types";
 
   interface Props {
@@ -17,7 +21,23 @@
     tagManagerState = $bindable(),
   }: Props = $props();
 
-  const hypaV3Data = $derived(activeCharacterState.activeChat?.hypaV3Data);
+  const chatQuery = createSqlQuery({
+    domains: ["chat"],
+    query: async () => {
+      const chatId = activeSelection.chatId;
+      if (!chatId) return null;
+      const sql = await getSqlStorage();
+      return sql.chat.read(chatId, "hypaV3Data");
+    },
+  });
+  const hypaV3Data = $derived(chatQuery.data?.hypaV3Data ?? null);
+  const currentSummary = $derived(
+    hypaV3Data?.summaries[tagManagerState.currentSummaryIndex] ?? null,
+  );
+
+  async function persistData(next: SerializableHypaV3Data) {
+    await updateActiveChat({ hypaV3Data: next });
+  }
 
   function closeTagManager() {
     tagManagerState.isOpen = false;
@@ -26,24 +46,35 @@
     tagManagerState.editingTagIndex = -1;
   }
 
-  function addTag(summaryIndex: number, tagName: string) {
-    if (!tagName.trim()) return;
-
+  async function updateSummaryTags(
+    summaryIndex: number,
+    update: (tags: string[]) => string[],
+  ) {
+    if (!hypaV3Data) return;
     const summary = hypaV3Data.summaries[summaryIndex];
-    if (!summary.tags) {
-      summary.tags = [];
-    }
-
-    if (!summary.tags.includes(tagName.trim())) {
-      summary.tags.push(tagName.trim());
-    }
+    if (!summary) return;
+    const tags = update([...(summary.tags ?? [])]);
+    const next: SerializableHypaV3Data = {
+      ...hypaV3Data,
+      summaries: hypaV3Data.summaries.map((item, index) =>
+        index === summaryIndex ? { ...item, tags } : item,
+      ),
+    };
+    await persistData(next);
   }
 
-  function removeTag(summaryIndex: number, tagIndex: number) {
-    const summary = hypaV3Data.summaries[summaryIndex];
-    if (summary.tags && tagIndex >= 0 && tagIndex < summary.tags.length) {
-      summary.tags.splice(tagIndex, 1);
-    }
+  async function addTag(summaryIndex: number, tagName: string) {
+    const trimmed = tagName.trim();
+    if (!trimmed) return;
+    await updateSummaryTags(summaryIndex, (tags) =>
+      tags.includes(trimmed) ? tags : [...tags, trimmed],
+    );
+  }
+
+  async function removeTag(summaryIndex: number, tagIndex: number) {
+    await updateSummaryTags(summaryIndex, (tags) =>
+      tags.filter((_, index) => index !== tagIndex),
+    );
   }
 
   function startEditTag(tagIndex: number, tagName: string) {
@@ -51,13 +82,14 @@
     tagManagerState.editingTag = tagName;
   }
 
-  function saveEditingTag() {
+  async function saveEditingTag() {
     if (tagManagerState.editingTagIndex === -1 || !tagManagerState.editingTag.trim()) return;
 
-    const summary = hypaV3Data.summaries[tagManagerState.currentSummaryIndex];
-    if (summary.tags && tagManagerState.editingTagIndex < summary.tags.length) {
-      summary.tags[tagManagerState.editingTagIndex] = tagManagerState.editingTag.trim();
-    }
+    const tagIndex = tagManagerState.editingTagIndex;
+    const trimmed = tagManagerState.editingTag.trim();
+    await updateSummaryTags(tagManagerState.currentSummaryIndex, (tags) =>
+      tags.map((tag, index) => (index === tagIndex ? trimmed : tag)),
+    );
 
     tagManagerState.editingTag = "";
     tagManagerState.editingTagIndex = -1;
@@ -68,14 +100,14 @@
     tagManagerState.editingTagIndex = -1;
   }
 
-  function handleAddTagEnter() {
-    addTag(tagManagerState.currentSummaryIndex, tagManagerState.editingTag);
+  async function handleAddTagEnter() {
+    await addTag(tagManagerState.currentSummaryIndex, tagManagerState.editingTag);
     tagManagerState.editingTag = "";
   }
 
   function handleEditTagKeydown(e: KeyboardEvent) {
     if (e.key === 'Enter') {
-      saveEditingTag();
+      void saveEditingTag();
     } else if (e.key === 'Escape') {
       cancelEditingTag();
     }
@@ -83,13 +115,13 @@
 
   function handleAddTagKeydown(e: KeyboardEvent) {
     if (e.key === 'Enter') {
-      handleAddTagEnter();
+      void handleAddTagEnter();
     }
   }
 </script>
 
 <!-- Tag Manager Modal -->
-{#if tagManagerState.isOpen && tagManagerState.currentSummaryIndex >= 0}
+{#if tagManagerState.isOpen && tagManagerState.currentSummaryIndex >= 0 && currentSummary}
   <div class="fixed inset-0 z-[930] p-4 bg-black/70 flex items-center justify-center">
     <div class="bg-zinc-900 rounded-lg p-6 w-full max-w-md">
       <div class="flex justify-between items-center mb-6">
@@ -125,8 +157,8 @@
 
       <!-- Tag List -->
       <div class="space-y-2 max-h-60 overflow-y-auto">
-        {#if hypaV3Data.summaries[tagManagerState.currentSummaryIndex].tags && hypaV3Data.summaries[tagManagerState.currentSummaryIndex].tags.length > 0}
-          {#each hypaV3Data.summaries[tagManagerState.currentSummaryIndex].tags as tag, tagIndex}
+        {#if currentSummary.tags && currentSummary.tags.length > 0}
+          {#each currentSummary.tags as tag, tagIndex}
             <div class="flex items-center gap-2 px-3 py-2 rounded-sm bg-zinc-800">
               {#if tagManagerState.editingTagIndex === tagIndex}
                 <input

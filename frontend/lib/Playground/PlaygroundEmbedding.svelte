@@ -5,7 +5,58 @@
     import SelectInput from "../UI/GUI/SelectInput.svelte";
     import Button from "../UI/GUI/Button.svelte";
     import { HypaProcesser } from "src/ts/process/memory/hypamemory";
-    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+
+    const settingsQuery = createSettingsQuery(
+        ["supaMemoryKey", "hypaCustomSettings", "voyageApiKey"] as const,
+        {
+            supaMemoryKey: "",
+            hypaCustomSettings: { url: "", key: "", model: "" },
+            voyageApiKey: "",
+        },
+    );
+    let supaMemoryKey = $state("");
+    let hypaCustom = $state({ url: "", key: "", model: "" });
+    let voyageApiKey = $state("");
+    let settingsLoaded = false;
+    let isPersistingSettings = false;
+    let lastPersistedSnapshot = "";
+
+    $effect(() => {
+        if (!settingsQuery.loaded || isPersistingSettings) return;
+        const data = settingsQuery.values;
+        const custom = data.hypaCustomSettings ?? { url: "", key: "", model: "" };
+        const snapshot = JSON.stringify({
+            supaMemoryKey: data.supaMemoryKey ?? "",
+            hypaCustomSettings: custom,
+            voyageApiKey: data.voyageApiKey ?? "",
+        });
+        if (!settingsLoaded || snapshot !== lastPersistedSnapshot) {
+            settingsLoaded = true;
+            supaMemoryKey = data.supaMemoryKey ?? "";
+            hypaCustom = { url: custom.url ?? "", key: custom.key ?? "", model: custom.model ?? "" };
+            voyageApiKey = data.voyageApiKey ?? "";
+            lastPersistedSnapshot = snapshot;
+        }
+    });
+
+    $effect(() => {
+        const snapshot = JSON.stringify({ supaMemoryKey, hypaCustomSettings: hypaCustom, voyageApiKey });
+        if (!settingsLoaded || snapshot === lastPersistedSnapshot) return;
+        lastPersistedSnapshot = snapshot;
+        isPersistingSettings = true;
+        void (async () => {
+            try {
+                const sql = await getSqlStorage();
+                await sql.setting.set("supaMemoryKey", supaMemoryKey);
+                await sql.setting.set("hypaCustomSettings", hypaCustom);
+                await sql.setting.set("voyageApiKey", voyageApiKey);
+            } finally {
+                isPersistingSettings = false;
+            }
+        })();
+    });
 
     let query = $state("");
     let model = $state("openai3small");
@@ -38,21 +89,21 @@
 
 {#if model === 'openai3small' || model === 'openai3large' || model === 'ada'}
     <span class="text-textcolor text-lg">OpenAI API Key</span>
-    <TextInput size="sm" marginBottom bind:value={appSettings.supaMemoryKey}/>
+    <TextInput size="sm" marginBottom bind:value={supaMemoryKey}/>
 {/if}
 
 {#if model === "custom"}
     <span class="text-textcolor text-lg">URL</span>
-    <TextInput size="sm" marginBottom bind:value={appSettings.hypaCustomSettings.url}/>
+    <TextInput size="sm" marginBottom bind:value={hypaCustom.url}/>
     <span class="text-textcolor text-lg">Key/Password</span>
-    <TextInput size="sm" marginBottom bind:value={appSettings.hypaCustomSettings.key}/>
+    <TextInput size="sm" marginBottom bind:value={hypaCustom.key}/>
     <span class="text-textcolor text-lg">Request Model</span>
-    <TextInput size="sm" marginBottom bind:value={appSettings.hypaCustomSettings.model}/>
+    <TextInput size="sm" marginBottom bind:value={hypaCustom.model}/>
 {/if}
 
 {#if model === 'voyageContext3'}
     <span class="text-textcolor text-lg">Voyage API Key</span>
-    <TextInput size="sm" marginBottom bind:value={appSettings.voyageApiKey}/>
+    <TextInput size="sm" marginBottom bind:value={voyageApiKey}/>
 {/if}
 
 <div class="mb-4"></div>

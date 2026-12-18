@@ -6,22 +6,30 @@
     import { type hubType } from "src/ts/hubCatalog";
     import { downloadRisuHub, getRealmInfo } from "src/ts/character/cards/hub";
     
-    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import RealmLicense from "./RealmLicense.svelte";
     import MultiLangDisplay from "../GUI/MultiLangDisplay.svelte";
     import { tooltip } from "src/ts/gui/tooltip";
     import { addBlockedRealmCreator } from "src/ts/realmBlocking";
 
     interface Props {
-        openedData: hubType;
+        openedData: hubType | null;
         onBlock?: (creatorId: string) => void;
     }
 
     let { openedData = $bindable(), onBlock = () => {} }: Props = $props();
 
+    const settingsQuery = createSettingsQuery(
+        ["hideAllImages"] as const,
+        { hideAllImages: false },
+    );
+    const settings = $derived(settingsQuery.values);
+
 </script>
 
 
+{#if openedData}
 <!-- svelte-ignore a11y_click_events_have_key_events -->
 <div class="top-0 left-0 z-[920] fixed w-full h-full bg-black/50 flex justify-center items-center text-textcolor" role="button" tabindex="0" onclick={() => {
     openedData = null
@@ -34,13 +42,16 @@
             {/if}
             {#if openedData.original}
                 <button class="text-blue-400 text-start" onclick={() => {
-                    const original = openedData.original
+                    const original = openedData?.original
+                    if(!original){
+                        return
+                    }
                     openedData = null
                     getRealmInfo(original)
                 }}>Forked</button>
             {/if}
             <div class="flex justify-start gap-4 mt-4">
-                {#if appSettings.hideAllImages}
+                {#if settings.hideAllImages}
                     <div class="h-36 w-36 rounded-md bg-darkbutton flex items-center justify-center text-textcolor2">
                         <span class="text-4xl">?</span>
                     </div>
@@ -85,18 +96,27 @@
             {#if openedData.creator}
                 <button class="text-textcolor2 hover:text-red-500" use:tooltip={language.blockRealmCreator} onclick={async (e) => {
                     e.stopPropagation()
-                    const creatorId = openedData.creator
+                    const data = openedData
+                    if(!data){
+                        return
+                    }
+                    const creatorId = data.creator
                     if(!creatorId){
                         return
                     }
-                    const creatorName = openedData.authorname ?? openedData.creatorName ?? creatorId
+                    const creatorName = data.authorname ?? data.creatorName ?? creatorId
                     const conf = await alertConfirm(language.blockRealmCreatorConfirm.replace('{{creator}}', creatorName))
                     if(!conf){
                         return
                     }
-                    appSettings.blockedRealmCreators = addBlockedRealmCreator(
-                        appSettings.blockedRealmCreators,
-                        { id: creatorId, name: creatorName },
+                    const sql = await getSqlStorage()
+                    const current = (await sql.setting.get("blockedRealmCreators")) ?? []
+                    await sql.setting.set(
+                        "blockedRealmCreators",
+                        addBlockedRealmCreator(
+                            current,
+                            { id: creatorId, name: creatorName },
+                        ),
                     )
                     onBlock(creatorId)
                     openedData = null
@@ -107,13 +127,17 @@
             {/if}
             <button class="text-textcolor2 hover:text-red-500" onclick={(async (e) => {
                 e.stopPropagation()
+                const data = openedData
+                if(!data){
+                    return
+                }
                 const conf = await alertConfirm('Report this character?')
                 if(conf){
                     const report = await alertInput('Write a report text that would be sent to the admin (for copywrite issues, use email)')
                     const da = await fetch(hubURL + '/hub/report', {
                         method: "POST",
                         body: JSON.stringify({
-                            id: openedData.id,
+                            id: data.id,
                             report: report
                         })
                     })
@@ -124,13 +148,21 @@
             </button>
             <button class="text-textcolor2 hover:text-green-500" onclick={(async (e) => {
                 e.stopPropagation()
-                await navigator.clipboard.writeText(`https://realm.risuai.net/character/${openedData.id}`)
+                const data = openedData
+                if(!data){
+                    return
+                }
+                await navigator.clipboard.writeText(`https://realm.risuai.net/character/${data.id}`)
                 alertNormal(language.clipboardSuccess)
             })}>
                 <PaperclipIcon />
             </button>
             <button class="bg-selected hover:ring-3 grow p-2 font-bold rounded-md mr-2" onclick={() => {
-                downloadRisuHub(openedData.id, { creator: openedData.creator })
+                const data = openedData
+                if(!data){
+                    return
+                }
+                downloadRisuHub(data.id, { creator: data.creator })
                 openedData = null
             }}>
                 Chat
@@ -139,3 +171,4 @@
         </div>
     </div>
 </div>
+{/if}

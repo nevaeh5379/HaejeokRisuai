@@ -32,9 +32,12 @@ import type { BtwSession } from "@risuai/protocol/domain/database.ts";
   } from "src/ts/process/btwSession.svelte";
   import { btwRuntime } from "src/ts/process/btwRuntime.svelte";
   import { selectedCharID } from "src/ts/stores.svelte";
-  import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte";
-  import { presetMeta } from "src/ts/storage/sql/presetStorage.svelte";
-  import { moduleState } from "src/ts/storage/sql/moduleStorage.svelte";
+  import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
+  import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+  import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+  import { listPresetSummaries, readActivePresetFields } from "src/ts/storage/sql/presetActions";
+  import { listModuleCatalog } from "src/ts/storage/sql/moduleActions";
+  import { CHARACTER_KEYS, type CharacterFields } from "@risuai/protocol/domain/character.ts";
   import ChatMessage from "./Chat.svelte";
 
   let input = $state("");
@@ -45,9 +48,23 @@ import type { BtwSession } from "@risuai/protocol/domain/database.ts";
 
   let characterIndex = $derived(btwRuntime.characterIndex);
   let chatIndex = $derived(btwRuntime.chatIndex);
-  let btwTarget = $derived.by(() => {
-    if (characterIndex !== $selectedCharID) return null;
-    return resolveBtwTarget(characterIndex, chatIndex);
+  let btwTarget = $state<Awaited<ReturnType<typeof resolveBtwTarget>>>(null);
+  $effect(() => {
+    if (characterIndex !== $selectedCharID) {
+      btwTarget = null;
+      return;
+    }
+    let cancelled = false;
+    void resolveBtwTarget(characterIndex, chatIndex)
+      .then((target) => {
+        if (!cancelled) btwTarget = target;
+      })
+      .catch(() => {
+        if (!cancelled) btwTarget = null;
+      });
+    return () => {
+      cancelled = true;
+    };
   });
   let chat = $derived(btwTarget?.chat ?? null);
   let room = $derived(btwTarget?.room ?? null);
@@ -57,16 +74,50 @@ import type { BtwSession } from "@risuai/protocol/domain/database.ts";
       ? { characterId: room.chaId, chatId }
       : undefined;
   });
-  let simpleCharacter = $derived(activeCharacterState.character ? createSimpleCharacter(activeCharacterState.character) : null);
-  let userName = $derived(getUserName(chatTarget));
-  let userIcon = $derived(
-    getCharImage(getUserIcon(chatTarget), "css", { thumbnail: true }),
-  );
-  let userLargePortrait = $derived(getUserIconProtrait(chatTarget));
-  let characterIcon = $derived(
-    room ? getCharImage(room.image, "css", { thumbnail: true }) : "",
-  );
-  let sessions = $derived(chat?.btwSessions ?? []);
+  const charQuery = createSqlQuery({
+    domains: ["character"],
+    query: async () => {
+      const chaId = activeSelection.chaId;
+      if (!chaId) return null;
+      const sql = await getSqlStorage();
+      return sql.character.read(
+        chaId,
+        ...(CHARACTER_KEYS as [keyof CharacterFields, ...(keyof CharacterFields)[]]),
+      );
+    },
+  });
+  let simpleCharacter = $derived.by(() => {
+    const character = charQuery.data;
+    return character ? createSimpleCharacter(character) : null;
+  });
+  const userInfoQuery = createSqlQuery({
+    domains: ["persona", "chat"],
+    query: async () => {
+      const target = chatTarget;
+      const [userName, userLargePortrait, userIcon] = await Promise.all([
+        getUserName(target),
+        getUserIconProtrait(target),
+        getUserIcon(target),
+      ]);
+      return {
+        userName,
+        userLargePortrait,
+        userIcon: await getCharImage(userIcon, "css", { thumbnail: true }),
+      };
+    },
+  });
+  let userName = $derived(userInfoQuery.data?.userName ?? "User");
+  let userIcon = $derived(userInfoQuery.data?.userIcon ?? "");
+  let userLargePortrait = $derived(userInfoQuery.data?.userLargePortrait ?? false);
+  const characterIconQuery = createSqlQuery({
+    domains: ["character", "chat"],
+    query: async () => {
+      const image = room?.image;
+      return image ? await getCharImage(image, "css", { thumbnail: true }) : "";
+    },
+  });
+  let characterIcon = $derived(characterIconQuery.data ?? "");
+  const sessions = $derived(chat?.btwSessions ?? []);
   let activeSession = $derived(
     sessions.find((session) => session.id === chat?.activeBtwSessionId) ??
       sessions.at(-1),
@@ -74,8 +125,26 @@ import type { BtwSession } from "@risuai/protocol/domain/database.ts";
   let generating = $derived(
     activeSession ? Boolean(btwRuntime.generating[activeSession.id]) : false,
   );
+  const presetQuery = createSqlQuery({
+    domains: ["preset"],
+    query: async () => {
+      const sql = await getSqlStorage();
+      const [summaries, active] = await Promise.all([
+        listPresetSummaries(sql),
+        readActivePresetFields(["id"], sql),
+      ]);
+      return { summaries, activeId: active?.id ?? "" };
+    },
+  });
+  let presetSummaries = $derived(presetQuery.data?.summaries ?? []);
+  let activePresetId = $derived(presetQuery.data?.activeId ?? "");
+  const moduleCatalogQuery = createSqlQuery({
+    domains: ["module"],
+    query: () => listModuleCatalog(),
+  });
+  let moduleCatalog = $derived(moduleCatalogQuery.data ?? []);
   let filteredModules = $derived(
-    moduleState.catalog.filter((module) =>
+    moduleCatalog.filter((module) =>
       (module.name || module.namespace || module.id)
         .toLowerCase()
         .includes(moduleSearch.trim().toLowerCase()),
@@ -268,7 +337,7 @@ import type { BtwSession } from "@risuai/protocol/domain/database.ts";
             <span class="text-xs font-medium text-textcolor2">Prompt preset</span>
             <select
               class="rounded-md border border-darkborderc bg-bgcolor px-2.5 py-2 text-textcolor"
-              value={activeSession.config.promptPresetId ?? presetMeta.activeId}
+              value={activeSession.config.promptPresetId ?? activePresetId}
               onchange={(event) => {
                 setConfig(activeSession, {
                   promptPresetId: event.currentTarget.value || undefined,
@@ -276,7 +345,7 @@ import type { BtwSession } from "@risuai/protocol/domain/database.ts";
                 void refreshToggles(activeSession);
               }}
             >
-              {#each presetMeta.summaries as preset (preset.id)}
+              {#each presetSummaries as preset (preset.id)}
                 <option value={preset.id}>{preset.name}</option>
               {/each}
             </select>
@@ -410,8 +479,6 @@ import type { BtwSession } from "@risuai/protocol/domain/database.ts";
             isComment={message.isComment ?? false}
             disabled={message.disabled ?? false}
             hideButtons={true}
-            targetCharacterIndex={characterIndex}
-            targetChatIndex={chatIndex}
             sourceMessage={message}
             {chatTarget}
           />

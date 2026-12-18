@@ -3,7 +3,8 @@
     import { language } from "../../lang";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { storageVersion } from "src/ts/storage/sql/storageEvents.svelte";
-    import { activePersonaState } from "src/ts/storage/sql/activePersona.svelte";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { loadActivePersona } from "src/ts/storage/sql/personaActions";
     import { changeUserPersona } from "src/ts/persona";
 
     interface Props {
@@ -12,6 +13,11 @@
 
     let { close = () => {} }: Props = $props();
     let personas = $state<Array<{ id: string; position: number; name: string; note?: string }>>([]);
+    const activePersonaQuery = createSqlQuery({
+        domains: ["persona"],
+        query: () => loadActivePersona(),
+    });
+    const activePersonaId = $derived(activePersonaQuery.data?.id ?? null);
 
     $effect(() => {
         void storageVersion.persona;
@@ -39,7 +45,7 @@
             <button onclick={async () => {
                 await changeUserPersona(persona.id)
                 close()
-            }} class="flex items-center text-textcolor border-t-1 border-solid border-0 border-darkborderc p-2 cursor-pointer" class:bg-selected={persona.id === activePersonaState.active?.id}>
+            }} class="flex items-center text-textcolor border-t-1 border-solid border-0 border-darkborderc p-2 cursor-pointer" class:bg-selected={persona.id === activePersonaId}>
                 <span class="overflow-x-auto whitespace-nowrap w-full text-left">
                     <span class="font-medium">{persona.name}</span>
                     {#if persona.note}

@@ -4,7 +4,6 @@
     import { XIcon, SearchIcon } from "@lucide/svelte";
     import { language } from "src/lang";
     import { messageSearchOpen, ScrollToMessageStore } from "src/ts/stores.svelte";
-    import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte";
     import { forageStorage } from "src/ts/globalApi.svelte";
     import { NodeStorage } from "src/ts/storage/files/nodeStorage";
     import type { NodePostgresMessageSearchResult } from "src/ts/storage/sql/nodeStorageTypes";
@@ -61,7 +60,7 @@
         if (!characterId) {
             return;
         }
-        const charIndex = findCharacterIndexbyId(characterId);
+        const charIndex = await findCharacterIndexbyId(characterId);
         if (charIndex === -1) {
             return;
         }
@@ -91,14 +90,7 @@
             return;
         }
 
-        const targetChatIndex = activeCharacterState.chats.findIndex(
-            (c) => c.id === chatId,
-        );
-        if (targetChatIndex < 0) {
-            return;
-        }
-
-        changeChatTo(targetChatIndex);
+        await changeChatTo(chatId);
         await preLoadChat({ full: true });
         ScrollToMessageStore.value = result.position;
     }

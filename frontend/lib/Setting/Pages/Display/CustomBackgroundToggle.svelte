@@ -1,26 +1,44 @@
 <script lang="ts">
     import { language } from 'src/lang';
     import { saveImage } from '../../../../ts/storage/files/assetPersistence';
-    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { selectSingleFile } from 'src/ts/util';
     import Check from 'src/lib/UI/GUI/CheckInput.svelte';
+
+    const settingsQuery = createSettingsQuery(
+        ["customBackground"] as const,
+        { customBackground: "" },
+    );
+    const customBackground = $derived(settingsQuery.values.customBackground);
+
+    /**
+     * Persists the custom background setting value.
+     * 사용자 지정 배경 설정 값을 저장합니다.
+     *
+     * @param value - Background asset value to persist. 저장할 배경 에셋 값입니다.
+     */
+    async function saveCustomBackground(value: string): Promise<void> {
+        const sql = await getSqlStorage();
+        await sql.setting.set("customBackground", value);
+    }
 </script>
 
 <div class="flex items-center mt-2">
     <Check
-        check={appSettings.customBackground !== ''}
+        check={customBackground !== ''}
         onChange={async (check) => {
             if (check) {
-                appSettings.customBackground = '-';
+                await saveCustomBackground('-');
                 const d = await selectSingleFile(['png', 'webp', 'gif']);
                 if (!d) {
-                    appSettings.customBackground = '';
+                    await saveCustomBackground('');
                     return;
                 }
                 const img = await saveImage(d.data);
-                appSettings.customBackground = img;
+                await saveCustomBackground(img);
             } else {
-                appSettings.customBackground = '';
+                await saveCustomBackground('');
             }
         }}
         name={language.useCustomBackground}

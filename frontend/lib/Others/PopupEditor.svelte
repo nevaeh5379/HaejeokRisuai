@@ -2,7 +2,7 @@
     
 import { onMount } from 'svelte';
     import { popUpEditorStore } from '../../ts/stores.svelte';
-    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import type MonacoEditorType from './MonacoEditor.svelte';
     import { language } from 'src/lang';
     import { ParseMarkdown, risuChatParser } from "src/ts/parser/parser.svelte";
@@ -16,16 +16,17 @@ import { onMount } from 'svelte';
     let MonacoComponent: (typeof MonacoEditorType)|null = $state(null)
     let showToggles = $state(false)
 
+    const settingsQuery = createSettingsQuery(
+        ["globalChatVariables"] as const,
+        { globalChatVariables: {} },
+    );
+
     let chatParserValue = $derived.by(() => {
         if(!previewing){
             return ''
         }
 
-        try {
-            $state.snapshot(appSettings.globalChatVariables)
-        } catch (error) {
-            
-        }
+        void settingsQuery.values.globalChatVariables;
         return risuChatParser(popUpEditorStore.value)
     })
 

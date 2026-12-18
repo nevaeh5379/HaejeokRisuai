@@ -20,8 +20,10 @@
         EyeIcon
     } from "@lucide/svelte";
     import { assetManagerModalStore } from "src/ts/stores.svelte";
-    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import { activeCharacterState, updateActiveChat, updateActiveCharacter } from "src/ts/storage/sql/activeCharacter.svelte";
+    import { createSettingsQuery, createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
+    import { updateActiveChat, updateActiveCharacter } from "src/ts/storage/sql/characterActions";
+    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { language } from "src/lang";
     import { getFileSrc } from "src/ts/globalApi.svelte";
     import { selectMultipleFile } from "src/ts/util";
@@ -49,7 +51,31 @@ import { activeCharacterState, updateActiveChat, updateActiveCharacter } from "s
     let currentPage = $state(0);
     const PAGE_SIZE = 24;
 
-    let currentChar = $derived(activeCharacterState.character);
+    const settingsQuery = createSettingsQuery(
+        ["newImageHandlingBeta"],
+        { newImageHandlingBeta: false },
+    );
+    const settings = $derived(settingsQuery.values);
+
+    const characterQuery = createSqlQuery({
+        domains: ["character"],
+        query: async () => {
+            const chaId = activeSelection.chaId;
+            if (!chaId) return null;
+            const sql = await getSqlStorage();
+            return sql.character.read(
+                chaId,
+                "type",
+                "additionalAssets",
+                "additionalAssetFolderAssignments",
+                "prebuiltAssetExclude",
+                "prebuiltAssetCommand",
+                "prebuiltAssetStyle",
+            );
+        },
+    });
+
+    let currentChar = $derived(characterQuery.data ?? null);
 
     let rawAssets = $derived(currentChar?.additionalAssets ?? []);
 
@@ -139,7 +165,7 @@ import { activeCharacterState, updateActiveChat, updateActiveCharacter } from "s
     function handleDelete(e: MouseEvent, originalIndex: number) {
         e.stopPropagation();
         if (currentChar?.type !== "character" || !currentChar.additionalAssets) return;
-        if (activeCharacterState.activeChatId) {
+        if (activeSelection.chatId) {
             void updateActiveChat({ fmIndex: -1 });
         }
         const assetName = currentChar.additionalAssets[originalIndex]?.[0];
@@ -477,9 +503,12 @@ import { activeCharacterState, updateActiveChat, updateActiveCharacter } from "s
                             <div class="flex-1 min-w-0 flex flex-col justify-center">
                                 <input
                                     type="text"
-                                    bind:value={currentChar.additionalAssets[originalIndex][0]}
-                                    onchange={() => {
-                                        const assets = currentChar.additionalAssets.map((a) => [...a]);
+                                    value={currentChar.additionalAssets?.[originalIndex]?.[0] ?? ""}
+                                    onchange={(event) => {
+                                        const assets = (currentChar.additionalAssets ?? []).map((a) => [...a] as [string, string, string]);
+                                        if (assets[originalIndex]) {
+                                            assets[originalIndex][0] = event.currentTarget.value;
+                                        }
                                         void updateActiveCharacter({ additionalAssets: assets });
                                     }}
                                     class="w-full bg-transparent text-xs text-textcolor font-medium truncate focus:bg-bgcolor focus:outline-none rounded px-1 -mx-1 py-0.5 border border-transparent focus:border-selected"
@@ -565,18 +594,18 @@ import { activeCharacterState, updateActiveChat, updateActiveCharacter } from "s
         {/if}
 
         <!-- Optional Beta Prompt Asset Command Settings -->
-        {#if appSettings.newImageHandlingBeta}
+        {#if settings.newImageHandlingBeta}
             <div class="flex flex-col gap-2 pt-2 border-t border-darkborderc/50 mt-1">
                 <CheckInput
-                    bind:check={currentChar.prebuiltAssetCommand}
+                    check={currentChar.prebuiltAssetCommand ?? false}
                     name={language.insertAssetPrompt}
-                    onChange={() => void updateActiveCharacter({ prebuiltAssetCommand: currentChar.prebuiltAssetCommand })}
+                    onChange={(value: boolean) => void updateActiveCharacter({ prebuiltAssetCommand: value })}
                 />
             </div>
         {/if}
         <div class="flex flex-col gap-1">
             <span class="text-xs text-textcolor2">{language.assetStyle}</span>
-            <SelectInput className="mb-1" bind:value={currentChar.prebuiltAssetStyle} onchange={() => void updateActiveCharacter({ prebuiltAssetStyle: currentChar.prebuiltAssetStyle })}>
+            <SelectInput className="mb-1" value={currentChar.prebuiltAssetStyle ?? ""} onchange={(event) => void updateActiveCharacter({ prebuiltAssetStyle: event.currentTarget.value })}>
                 <OptionInput value="">{language.static}</OptionInput>
                 <OptionInput value="dynamic">{language.dynamic}</OptionInput>
             </SelectInput>

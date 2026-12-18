@@ -1,11 +1,12 @@
 <script lang="ts">
 
-  import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
+    import { createSettingsQuery, createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { loadActivePreset } from "src/ts/storage/sql/presetActions";
+    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { fade, fly } from "svelte/transition";
     import { onMount } from "svelte";
     import IrisImage from "../../etc/Airisu.webp";
     import { irisStore } from "src/ts/stores.svelte";
-    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
     import { requestChatData } from "src/ts/process/request/chatRequestOrchestrator";
     import { alertError } from "src/ts/alert";
     import { getIrisSystemPrompt } from "src/ts/iris";
@@ -53,9 +54,24 @@ import { fade, fly } from "svelte/transition";
         storeName: "iris_dialogues",
     });
 
-    let dialogue = $state<DialogueLine[]>(
-        introDialogue[appSettings.language] ?? introDialogue.en
+    const settingsQuery = createSettingsQuery(
+        ["language"] as const,
+        { language: "en" },
     );
+    const languageCode = $derived(settingsQuery.values.language || "en");
+
+    const presetQuery = createSqlQuery({
+        domains: ["preset"],
+        query: () => loadActivePreset(),
+    });
+    const presetSettings = $derived(presetQuery.data?.settings);
+
+    async function getLanguageCode(): Promise<string> {
+        const sql = await getSqlStorage();
+        return (await sql.setting.get("language")) || "en";
+    }
+
+    let dialogue = $state<DialogueLine[]>(introDialogue.en);
 
     let currentIndex = $state(0);
     let displayedText = $state("");
@@ -68,7 +84,10 @@ import { fade, fly } from "svelte/transition";
     let userInputEl = $state<HTMLInputElement | null>(null);
 
     let isUnsupportedModel = $derived.by(() => {
-        const currentModel = (activePreset.seperateModelsForAxModels ? activePreset.seperateModels.otherAx : '') || activePreset.subModel;
+        const currentModel =
+            (presetSettings?.seperateModelsForAxModels ? presetSettings.seperateModels.otherAx : '') ||
+            presetSettings?.subModel ||
+            'gemini-3-flash-preview';
         const modelInfo = getModelInfo(currentModel);
         return !(
             modelInfo.format === LLMFormat.Anthropic ||
@@ -243,22 +262,23 @@ import { fade, fly } from "svelte/transition";
     onMount(() => {
 
         //get dialogue from localforage if exists
-        forageInstance.getItem<DialogueLine[]>("current_dialogue").then((saved) => {
-            if (saved && saved.length > 0) {
-                dialogue = saved;
-                currentIndex = dialogue.length - 1;
-            } else {
-                dialogue = introDialogue[appSettings.language] ?? introDialogue.en;
+        void (async () => {
+            const lang = await getLanguageCode();
+            try {
+                const saved = await forageInstance.getItem<DialogueLine[]>("current_dialogue");
+                if (saved && saved.length > 0) {
+                    dialogue = saved;
+                    currentIndex = dialogue.length - 1;
+                } else {
+                    dialogue = introDialogue[lang] ?? introDialogue.en;
+                    currentIndex = 0;
+                }
+            } catch {
+                dialogue = introDialogue[lang] ?? introDialogue.en;
                 currentIndex = 0;
             }
             startTyping(dialogue[currentIndex].text);
-        }).catch(() => {
-            dialogue = introDialogue[appSettings.language] ?? introDialogue.en;
-            currentIndex = 0;
-            startTyping(dialogue[currentIndex].text);
-        });
-
-
+        })();
 
     });
 
@@ -280,8 +300,9 @@ import { fade, fly } from "svelte/transition";
         }
     });
 
-    function resetDialogue() {
-        dialogue = introDialogue[appSettings.language] ?? introDialogue.en;
+    async function resetDialogue() {
+        const lang = await getLanguageCode();
+        dialogue = introDialogue[lang] ?? introDialogue.en;
         currentIndex = 0;
         saveDialogue();
         startTyping(dialogue[0].text);
@@ -339,7 +360,7 @@ import { fade, fly } from "svelte/transition";
                         class="text-white/40 transition hover:text-white/80"
                         aria-label="Reset"
                         onclick={() => {
-                            resetDialogue();
+                            void resetDialogue();
                             showBacklog = false;
                         }}
                     >
@@ -477,7 +498,7 @@ import { fade, fly } from "svelte/transition";
                 {/if}
                 {#if isUnsupportedModel}
                     <div class="mt-2 rounded-md bg-red-600/80 px-3 py-2 text-sm text-white">
-                        {unsupportedModelDialogue[appSettings.language]?.[0].text ?? unsupportedModelDialogue.en[0].text}
+                        {unsupportedModelDialogue[languageCode]?.[0].text ?? unsupportedModelDialogue.en[0].text}
                     </div>
                 {/if}
             </div>

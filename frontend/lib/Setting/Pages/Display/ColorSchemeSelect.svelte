@@ -1,12 +1,53 @@
 <script lang="ts">
     import { language } from 'src/lang';
-    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import {
-        changeColorScheme,
         colorSchemeList,
         colorSchemePresets,
+        defaultColorScheme,
+        updateColorScheme,
         type ColorScheme,
     } from 'src/ts/gui/colorscheme';
+
+    const settingsQuery = createSettingsQuery(
+        ["colorSchemeName", "customColorScheme"] as const,
+        { colorSchemeName: "", customColorScheme: defaultColorScheme },
+    );
+    const colorSchemeName = $derived(settingsQuery.values.colorSchemeName);
+    const customColorScheme = $derived(settingsQuery.values.customColorScheme);
+
+    /**
+     * Persists a color scheme and its name, then applies it to the document.
+     * 색상 구성을 이름과 함께 저장한 뒤 문서에 적용합니다.
+     *
+     * @param scheme - Color scheme to persist. 저장할 색상 구성입니다.
+     * @param name - Color scheme name to persist. 저장할 색상 구성 이름입니다.
+     */
+    async function persistColorScheme(scheme: ColorScheme, name: string): Promise<void> {
+        const sql = await getSqlStorage();
+        await sql.setting.set("colorScheme", scheme);
+        await sql.setting.set("colorSchemeName", name);
+        updateColorScheme();
+    }
+
+    /**
+     * Applies one of the built-in color schemes.
+     * 기본 제공 색상 구성 중 하나를 적용합니다.
+     *
+     * @param scheme - Built-in scheme name to apply. 적용할 기본 구성 이름입니다.
+     */
+    function selectPresetScheme(scheme: keyof typeof colorSchemePresets): void {
+        void persistColorScheme(structuredClone($state.snapshot(colorSchemePresets[scheme])), scheme);
+    }
+
+    /**
+     * Applies the user's custom color scheme.
+     * 사용자 지정 색상 구성을 적용합니다.
+     */
+    function selectCustomScheme(): void {
+        void persistColorScheme(structuredClone($state.snapshot(customColorScheme)), "custom");
+    }
 
     const formatSchemeName = (name: string) => {
         if (name === 'custom') {
@@ -33,12 +74,12 @@
         <button
             type="button"
             class="flex min-h-28 flex-col items-center justify-center gap-2 rounded-md border p-3 text-center transition-colors hover:bg-darkbutton focus:outline-hidden focus:ring-2 focus:ring-borderc"
-            class:border-borderc={appSettings.colorSchemeName === scheme}
-            class:border-darkborderc={appSettings.colorSchemeName !== scheme}
-            class:bg-darkbutton={appSettings.colorSchemeName === scheme}
-            aria-pressed={appSettings.colorSchemeName === scheme}
+            class:border-borderc={colorSchemeName === scheme}
+            class:border-darkborderc={colorSchemeName !== scheme}
+            class:bg-darkbutton={colorSchemeName === scheme}
+            aria-pressed={colorSchemeName === scheme}
             title={formatSchemeName(scheme)}
-            onclick={() => changeColorScheme(scheme)}
+            onclick={() => selectPresetScheme(scheme)}
         >
             <span
                 class="palette-wheel relative h-14 w-14 overflow-hidden rounded-full shadow-sm"
@@ -53,18 +94,18 @@
     <button
         type="button"
         class="flex min-h-28 flex-col items-center justify-center gap-2 rounded-md border p-3 text-center transition-colors hover:bg-darkbutton focus:outline-hidden focus:ring-2 focus:ring-borderc"
-        class:border-borderc={appSettings.colorSchemeName === 'custom'}
-        class:border-darkborderc={appSettings.colorSchemeName !== 'custom'}
-        class:bg-darkbutton={appSettings.colorSchemeName === 'custom'}
-        aria-pressed={appSettings.colorSchemeName === 'custom'}
+        class:border-borderc={colorSchemeName === 'custom'}
+        class:border-darkborderc={colorSchemeName !== 'custom'}
+        class:bg-darkbutton={colorSchemeName === 'custom'}
+        aria-pressed={colorSchemeName === 'custom'}
         title="Custom"
-        onclick={() => changeColorScheme('custom')}
+        onclick={selectCustomScheme}
     >
         <span
             class="palette-wheel relative h-14 w-14 overflow-hidden rounded-full shadow-sm"
             aria-hidden="true"
         >
-            <span class="palette-wheel-fill" style={paletteStyle(appSettings.customColorScheme)}></span>
+            <span class="palette-wheel-fill" style={paletteStyle(customColorScheme)}></span>
         </span>
         <span class="w-full truncate text-sm text-textcolor">Custom</span>
     </button>

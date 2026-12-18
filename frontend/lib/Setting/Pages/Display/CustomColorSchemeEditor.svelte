@@ -1,10 +1,15 @@
 <script lang="ts">
-    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+    import { alertError } from "src/ts/alert";
+    import { BufferToText, selectSingleFile } from "src/ts/util";
+    import { downloadFile } from "src/ts/globalApi.svelte";
+    import { safeParse } from "valibot";
+    import { colorSchemeSchema } from "@risuai/protocol/domain/colorScheme.ts";
     import {
-        changeColorSchemeType,
-        exportColorScheme,
-        importColorScheme,
-        updateCustomColorScheme,
+        defaultColorScheme,
+        updateColorScheme,
+        type ColorScheme,
     } from 'src/ts/gui/colorscheme';
     import SelectInput from 'src/lib/UI/GUI/SelectInput.svelte';
     import OptionInput from 'src/lib/UI/GUI/OptionInput.svelte';
@@ -21,15 +26,107 @@
         ['textcolor', 'Text Color'],
         ['textcolor2', 'Text Color 2'],
     ] as const;
+
+    type ColorKey = typeof colors[number][0];
+
+    const settingsQuery = createSettingsQuery(
+        ["colorSchemeName", "customColorScheme"] as const,
+        { colorSchemeName: "", customColorScheme: defaultColorScheme },
+    );
+    const colorSchemeName = $derived(settingsQuery.values.colorSchemeName);
+
+    let customColorScheme = $state<ColorScheme>(structuredClone($state.snapshot(defaultColorScheme)));
+    let colorSchemeInitialized = $state(false);
+
+    $effect(() => {
+        if (colorSchemeInitialized || !settingsQuery.loaded) return;
+        customColorScheme = structuredClone($state.snapshot(settingsQuery.values.customColorScheme));
+        colorSchemeInitialized = true;
+    });
+
+    /**
+     * Persists the edited custom color scheme and applies it to the document.
+     * 편집한 사용자 지정 색상 구성을 저장하고 문서에 적용합니다.
+     *
+     * @param next - Color scheme to persist. 저장할 색상 구성입니다.
+     */
+    async function persistColorScheme(next: ColorScheme): Promise<void> {
+        const snapshot = $state.snapshot(next);
+        const sql = await getSqlStorage();
+        await sql.setting.set("customColorScheme", snapshot);
+        await sql.setting.set("colorScheme", structuredClone($state.snapshot(snapshot)));
+        await sql.setting.set("colorSchemeName", "custom");
+        updateColorScheme();
+    }
+
+    /**
+     * Updates one color key of the custom scheme.
+     * 사용자 지정 구성의 색상 키 하나를 갱신합니다.
+     *
+     * @param key - Color field to update. 갱신할 색상 필드입니다.
+     * @param value - New color value. 새 색상 값입니다.
+     */
+    function updateColorValue(key: ColorKey, value: string): void {
+        const next: ColorScheme = { ...customColorScheme };
+        next[key] = value;
+        customColorScheme = next;
+        void persistColorScheme(next);
+    }
+
+    /**
+     * Updates the light/dark type of the custom scheme.
+     * 사용자 지정 구성의 라이트/다크 유형을 갱신합니다.
+     *
+     * @param value - Selected scheme type value. 선택한 구성 유형 값입니다.
+     */
+    function updateColorSchemeType(value: string): void {
+        const next: ColorScheme = {
+            ...customColorScheme,
+            type: value === 'light' ? 'light' : 'dark',
+        };
+        customColorScheme = next;
+        void persistColorScheme(next);
+    }
+
+    /**
+     * Exports the current custom color scheme as a JSON file.
+     * 현재 사용자 지정 색상 구성을 JSON 파일로 내보냅니다.
+     */
+    function exportCurrentScheme(): void {
+        downloadFile("colorScheme.json", JSON.stringify(customColorScheme));
+    }
+
+    /**
+     * Imports a custom color scheme from a JSON file.
+     * JSON 파일에서 사용자 지정 색상 구성을 가져옵니다.
+     */
+    async function importCurrentScheme(): Promise<void> {
+        const file = await selectSingleFile(["json"]);
+        if (file == null) return;
+        try {
+            const result = safeParse(
+                colorSchemeSchema,
+                JSON.parse(BufferToText(file.data)),
+            );
+            if (!result.success) {
+                alertError("Invalid color scheme");
+                return;
+            }
+            customColorScheme = result.output;
+            await persistColorScheme(result.output);
+        } catch {
+            alertError("Invalid color scheme");
+        }
+    }
 </script>
 
-{#if appSettings.colorSchemeName === 'custom'}
+{#if colorSchemeName === 'custom'}
     <div class="border border-darkborderc p-2 m-2 rounded-md">
         <SelectInput
             className="mt-2"
-            value={appSettings.customColorScheme.type}
+            value={customColorScheme.type}
             onchange={(e) => {
-                changeColorSchemeType((e.target as HTMLInputElement).value as 'light' | 'dark');
+                updateColorSchemeType(e.currentTarget.value);
             }}
         >
             <OptionInput value="light">Light</OptionInput>
@@ -42,8 +139,10 @@
                     type="color"
                     class="native-color-input"
                     aria-label={color[1]}
-                    bind:value={appSettings.customColorScheme[color[0]]}
-                    oninput={updateCustomColorScheme}
+                    value={customColorScheme[color[0]]}
+                    oninput={(e) => {
+                        updateColorValue(color[0], e.currentTarget.value);
+                    }}
                 />
                 <span class="ml-2">{color[1]}</span>
             </div>
@@ -52,13 +151,13 @@
         <div class="grow flex justify-end">
             <button
                 class="text-textcolor2 hover:text-green-500 mr-2 cursor-pointer"
-                onclick={() => exportColorScheme()}
+                onclick={() => exportCurrentScheme()}
             >
                 <DownloadIcon size={18} />
             </button>
             <button
                 class="text-textcolor2 hover:text-green-500 cursor-pointer"
-                onclick={() => importColorScheme()}
+                onclick={() => void importCurrentScheme()}
             >
                 <HardDriveUploadIcon size={18} />
             </button>

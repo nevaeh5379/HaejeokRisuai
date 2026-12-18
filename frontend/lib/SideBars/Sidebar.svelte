@@ -22,8 +22,10 @@
     type DropPosition,
   } from "../../ts/sidebar/order";
 
-  import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import { getCharacterListItemByIndex } from "src/ts/storage/sql/activeCharacter.svelte";
+  import { createSettingsQuery, createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+  import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+  import { getCharacterListItemByIndex } from "src/ts/character/lookup";
+  import type { folder } from "@risuai/protocol/domain/database.ts";
   import BarIcon from "./BarIcon.svelte";
   import SidebarIndicator from "./SidebarIndicator.svelte";
   import {
@@ -44,7 +46,6 @@ import { getCharacterListItemByIndex } from "src/ts/storage/sql/activeCharacter.
   import isEqual from "lodash/isEqual";
   import SidebarAvatar from "./SidebarAvatar.svelte";
   import BaseRoundedButton from "../UI/BaseRoundedButton.svelte";
-  import { getCharacterIndexObject } from "src/ts/character/lookup";
   import { selectSingleFile } from "src/ts/util";
   import {
     getFileSrc,
@@ -85,6 +86,50 @@ import { getCharacterListItemByIndex } from "src/ts/storage/sql/activeCharacter.
   let menuMode = $state(0);
   let devTool = $state(false);
 
+  const settingsQuery = createSettingsQuery(
+    [
+      "characterOrder",
+      "roundIcons",
+      "menuSideBar",
+      "hamburgerButtonBottom",
+      "showFolderName",
+      "enableDevTools",
+    ],
+    {
+      characterOrder: [],
+      roundIcons: false,
+      menuSideBar: false,
+      hamburgerButtonBottom: false,
+      showFolderName: false,
+      enableDevTools: false,
+    },
+  );
+  const settings = $derived(settingsQuery.values);
+  const characterListQuery = createSqlQuery({
+    domains: ["character"],
+    query: async () => {
+      const sql = await getSqlStorage();
+      const total = await sql.character.count();
+      if (total === 0) return [];
+      return sql.character.list({ offset: 0, limit: total });
+    },
+  });
+  let characterItems = $derived(characterListQuery.data ?? []);
+  let characterOrder = $state<(string | folder)[]>([]);
+  $effect(() => {
+    characterOrder = structuredClone($state.snapshot(settings.characterOrder ?? []));
+  });
+
+  /**
+   * Persists the local character order to SQL storage and normalizes invalid entries.
+   * 로컬 캐릭터 순서를 SQL 저장소에 저장하고 유효하지 않은 항목을 정리합니다.
+   */
+  async function persistCharacterOrder(): Promise<void> {
+    const sql = await getSqlStorage();
+    await sql.setting.set("characterOrder", structuredClone($state.snapshot(characterOrder)));
+    await checkCharOrder();
+  }
+
   function sidebarMenuCutout(menu: HTMLElement) {
     if (!isLinuxCsdActive()) return;
     const scroll = menu
@@ -121,10 +166,12 @@ import { getCharacterListItemByIndex } from "src/ts/storage/sql/activeCharacter.
   const quickSettingsLoader = () => import("../Others/QuickSettingsGUI.svelte");
   const btwPanelLoader = () => import("../ChatScreens/BtwPanel.svelte");
 
-  function sidebarThumbnail(loc: string) {
+  async function sidebarThumbnail(loc: string | undefined): Promise<string> {
+    if (!loc) return "";
     return (
       getPreparedNativeThumbnailSrc(loc) ??
-      getCharImage(loc, "plain", { thumbnail: true })
+      (await getCharImage(loc, "plain", { thumbnail: true })) ??
+      ""
     );
   }
 
@@ -134,7 +181,8 @@ import { getCharacterListItemByIndex } from "src/ts/storage/sql/activeCharacter.
     reseter();
     pendingCharID.set(index);
     void preloadChatSidebarPanel();
-    void preloadCharacterImage(getCharacterListItemByIndex(index)?.image);
+    const item = await getCharacterListItemByIndex(index);
+    void preloadCharacterImage(item?.image ?? "");
     const { changeChar } = await import("../../ts/character/operations");
     if (get(pendingCharID) !== index) {
       return;
@@ -264,7 +312,7 @@ import { getCharacterListItemByIndex } from "src/ts/storage/sql/activeCharacter.
   let IconRounded = $state(false);
   let openFolders: string[] = $state([]);
   let currentDrag: DragItem | null = $state(null);
-  const order = $derived(new Order(appSettings.characterOrder));
+  const order = $derived(new Order(characterOrder));
   interface Props {
     openGrid?: any;
     hidden?: boolean;
@@ -308,12 +356,15 @@ import { getCharacterListItemByIndex } from "src/ts/storage/sql/activeCharacter.
 
   $effect(() => {
     let newCharImages: sortType[] = [];
-    const idObject = getCharacterIndexObject();
-    for (const id of appSettings.characterOrder) {
+    const idObject: Record<string, number> = {};
+    characterItems.forEach((item, index) => {
+      idObject[item.chaId] = index;
+    });
+    for (const id of characterOrder) {
       if (typeof id === "string") {
         const index = idObject[id] ?? -1;
         if (index !== -1) {
-          const cha = getCharacterListItemByIndex(index);
+          const cha = characterItems[index];
           if (cha) {
             newCharImages.push({
               img: cha.image ?? "",
@@ -330,7 +381,7 @@ import { getCharacterListItemByIndex } from "src/ts/storage/sql/activeCharacter.
         for (const id of folder.data) {
           const index = idObject[id] ?? -1;
           if (index !== -1) {
-            const cha = getCharacterListItemByIndex(index);
+            const cha = characterItems[index];
             if (!cha) continue;
             folderCharImages.push({
               img: cha.image ?? "",
@@ -354,14 +405,14 @@ import { getCharacterListItemByIndex } from "src/ts/storage/sql/activeCharacter.
     if (!isEqual(charImages, newCharImages)) {
       charImages = newCharImages;
     }
-    if (IconRounded !== appSettings.roundIcons) {
-      IconRounded = appSettings.roundIcons;
+    if (IconRounded !== settings.roundIcons) {
+      IconRounded = settings.roundIcons;
     }
   });
 
   const inserter = (source: DragItem, target: DropPosition) => {
     if (order.move(source, target)) {
-      checkCharOrder();
+      void persistCharacterOrder();
     }
   };
 
@@ -369,7 +420,7 @@ import { getCharacterListItemByIndex } from "src/ts/storage/sql/activeCharacter.
     const selectedId = $selectedCharID;
     if (selectedId === -1) return;
 
-    const characterId = getCharacterListItemByIndex(selectedId)?.chaId;
+    const characterId = characterItems[selectedId]?.chaId;
     if (!characterId) return;
 
     let targetFolderId: string | null = null;
@@ -377,7 +428,7 @@ import { getCharacterListItemByIndex } from "src/ts/storage/sql/activeCharacter.
     for (const item of charImages) {
       if (item.type === "folder") {
         const foundChar = item.folder.find(
-          (c) => getCharacterListItemByIndex(c.index)?.chaId === characterId,
+          (c) => c.id === characterId,
         );
         if (foundChar) {
           targetFolderId = item.id;
@@ -420,7 +471,7 @@ import { getCharacterListItemByIndex } from "src/ts/storage/sql/activeCharacter.
 
   const createFolder = (source: DragItem, target: DragItem) => {
     if (order.group(source, target)) {
-      checkCharOrder();
+      void persistCharacterOrder();
     }
   };
 
@@ -428,12 +479,14 @@ import { getCharacterListItemByIndex } from "src/ts/storage/sql/activeCharacter.
     currentTarget: EventTarget & HTMLDivElement;
   };
   const avatarDragStart = (ind: DragItem, e: DragEv) => {
-    e.dataTransfer.setData("text/plain", "");
-    e.dataTransfer.setData(RISU_SIDEBAR_DRAG_TYPE, "true");
+    const dataTransfer = e.dataTransfer;
+    if (!dataTransfer) return;
+    dataTransfer.setData("text/plain", "");
+    dataTransfer.setData(RISU_SIDEBAR_DRAG_TYPE, "true");
     currentDrag = ind;
     const avatar = e.currentTarget.querySelector(".avatar");
     if (avatar) {
-      e.dataTransfer.setDragImage(avatar, 10, 10);
+      dataTransfer.setDragImage(avatar, 10, 10);
     }
   };
 
@@ -471,7 +524,7 @@ import { getCharacterListItemByIndex } from "src/ts/storage/sql/activeCharacter.
     }
     e.preventDefault();
     e.stopPropagation();
-    e.dataTransfer.dropEffect = "move";
+    if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
   };
 
   const avatarDrop = (ind: DragItem, e: DragEv) => {
@@ -502,7 +555,7 @@ import { getCharacterListItemByIndex } from "src/ts/storage/sql/activeCharacter.
   let isSidebarOpen = $derived($sideBarStore && !$DynamicGUI);
 </script>
 
-{#if appSettings.menuSideBar}
+{#if settings.menuSideBar}
   <div
     class="h-full w-20 min-w-20 flex-col items-center bg-bgcolor text-textcolor shadow-lg relative rs-sidebar rs-sidebar-titlebar-inset"
     class:editMode
@@ -579,7 +632,7 @@ import { getCharacterListItemByIndex } from "src/ts/storage/sql/activeCharacter.
 {:else}
   <div
     class="h-full w-20 min-w-20 flex-col items-center bg-bgcolor text-textcolor shadow-lg relative rs-sidebar"
-    class:rs-sidebar-titlebar-inset={!appSettings.hamburgerButtonBottom}
+    class:rs-sidebar-titlebar-inset={!settings.hamburgerButtonBottom}
     class:editMode
     class:dynamic-sidebar={$DynamicGUI}
     class:risu-sub-sidebar={!$sideBarClosing}
@@ -588,7 +641,7 @@ import { getCharacterListItemByIndex } from "src/ts/storage/sql/activeCharacter.
     class:flex={!hidden}
   >
     {#if isTauriMacOS || isTauriWindows}
-      {#if !appSettings.hamburgerButtonBottom}
+      {#if !settings.hamburgerButtonBottom}
         <div
           class="absolute top-0 left-0 right-1 h-8 z-20"
           use:windowDragRegion
@@ -602,7 +655,7 @@ import { getCharacterListItemByIndex } from "src/ts/storage/sql/activeCharacter.
         ></div>
       {/if}
     {/if}
-    {#if !appSettings.hamburgerButtonBottom}
+    {#if !settings.hamburgerButtonBottom}
       <button
         class="rs-sidebar-menu-button rs-sidebar-toggle-button relative z-30 flex h-8 min-h-8 w-14 min-w-14 cursor-pointer text-white mt-2 items-center justify-center rounded-md bg-textcolor2 transition-colors hover:bg-blue-500"
         onclick={toggleHamburgerMenu}
@@ -679,7 +732,7 @@ import { getCharacterListItemByIndex } from "src/ts/storage/sql/activeCharacter.
     {/if}
     <div
       class="rs-sidebar-scroll scrollbar-none flex grow w-full flex-col items-center overflow-x-hidden overflow-y-auto pr-0"
-      class:rs-sidebar-scroll-floating-menu={appSettings
+      class:rs-sidebar-scroll-floating-menu={settings
         .hamburgerButtonBottom}
     >
       <div
@@ -691,7 +744,7 @@ import { getCharacterListItemByIndex } from "src/ts/storage/sql/activeCharacter.
           }
           e.preventDefault();
           e.stopPropagation();
-          e.dataTransfer.dropEffect = "move";
+          if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
           e.currentTarget.classList.add("bg-green-500");
         }}
         ondragleave={(e) => {
@@ -759,7 +812,7 @@ import { getCharacterListItemByIndex } from "src/ts/storage/sql/activeCharacter.
                 size="56"
                 rounded={IconRounded}
                 name={char.name}
-                chaId={getCharacterListItemByIndex(char.index)?.chaId}
+                chaId={char.id}
               />
             {:else if char.type === "folder"}
               {#key char.color}
@@ -795,6 +848,7 @@ import { getCharacterListItemByIndex } from "src/ts/storage/sql/activeCharacter.
                         const folder = order.findFolder(folderId);
                         if (v && folder) {
                           folder.name = v;
+                          void persistCharacterOrder();
                         }
                       } else if (sel === 1) {
                         const colors = [
@@ -811,6 +865,7 @@ import { getCharacterListItemByIndex } from "src/ts/storage/sql/activeCharacter.
                         const folder = order.findFolder(folderId);
                         if (folder && colors[sel]) {
                           folder.color = colors[sel].toLocaleLowerCase();
+                          void persistCharacterOrder();
                         }
                       } else if (sel === 2) {
                         const sel = parseInt(
@@ -822,8 +877,9 @@ import { getCharacterListItemByIndex } from "src/ts/storage/sql/activeCharacter.
                         if (sel === 0) {
                           const folder = order.findFolder(folderId);
                           if (folder) {
-                            folder.imgFile = null;
+                            folder.imgFile = undefined;
                             folder.img = "";
+                            void persistCharacterOrder();
                           }
                         } else if (sel === 1) {
                           const folderImage = await selectSingleFile([
@@ -843,6 +899,7 @@ import { getCharacterListItemByIndex } from "src/ts/storage/sql/activeCharacter.
                           if (folder) {
                             folder.imgFile = folderImageData;
                             folder.img = folderImageSrc;
+                            void persistCharacterOrder();
                           }
                         }
                       }
@@ -859,7 +916,7 @@ import { getCharacterListItemByIndex } from "src/ts/storage/sql/activeCharacter.
                       openFolders = openFolders;
                     }}
                   >
-                    {#if appSettings.showFolderName}
+                    {#if settings.showFolderName}
                       <div
                         class="h-full w-full flex justify-center items-center"
                       >
@@ -910,7 +967,7 @@ import { getCharacterListItemByIndex } from "src/ts/storage/sql/activeCharacter.
                   }
                   e.preventDefault();
                   e.stopPropagation();
-                  e.dataTransfer.dropEffect = "move";
+                  if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
                   e.currentTarget.classList.add("bg-green-500");
                 }}
                 ondragleave={(e) => {
@@ -985,7 +1042,7 @@ import { getCharacterListItemByIndex } from "src/ts/storage/sql/activeCharacter.
                       size="56"
                       rounded={IconRounded}
                       name={char2.name}
-                      chaId={getCharacterListItemByIndex(char2.index)?.chaId}
+                      chaId={char2.id}
                     />
                   </div>
                 </div>
@@ -998,7 +1055,7 @@ import { getCharacterListItemByIndex } from "src/ts/storage/sql/activeCharacter.
                     }
                     e.preventDefault();
                     e.stopPropagation();
-                    e.dataTransfer.dropEffect = "move";
+                    if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
                     e.currentTarget.classList.add("bg-green-500");
                   }}
                   ondragleave={(e) => {
@@ -1039,7 +1096,7 @@ import { getCharacterListItemByIndex } from "src/ts/storage/sql/activeCharacter.
             }
             e.preventDefault();
             e.stopPropagation();
-            e.dataTransfer.dropEffect = "move";
+            if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
             e.currentTarget.classList.add("bg-green-500");
           }}
           ondragleave={(e) => {
@@ -1080,7 +1137,7 @@ import { getCharacterListItemByIndex } from "src/ts/storage/sql/activeCharacter.
         >
       </div>
     </div>
-    {#if appSettings.hamburgerButtonBottom}
+    {#if settings.hamburgerButtonBottom}
       <div
         class="rs-sidebar-menu-anchor border-t border-t-selected w-full relative text-white"
       >
@@ -1208,7 +1265,7 @@ import { getCharacterListItemByIndex } from "src/ts/storage/sql/activeCharacter.
       <LazyComponent loader={btwPanelLoader} />
     {:else if $selectedCharID < 0}
       <LazyComponent loader={recentSessionsLoader} props={{ reseter }} />
-    {:else if getCharacterListItemByIndex($selectedCharID)?.chaId === "§playground"}
+    {:else if characterItems[$selectedCharID]?.chaId === "§playground"}
       <LazyComponent loader={loadSideChatList} />
     {:else if $ConnectionOpenStore}
       <div class="flex flex-col">
@@ -1251,7 +1308,7 @@ import { getCharacterListItemByIndex } from "src/ts/storage/sql/activeCharacter.
           class:text-textcolor2={!$botMakerMode || devTool}
           aria-pressed={$botMakerMode && !devTool}>{language.character}</button
         >
-        {#if appSettings.enableDevTools}
+        {#if settings.enableDevTools}
           <button
             onclick={() => {
               devTool = true;

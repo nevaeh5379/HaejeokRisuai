@@ -1,6 +1,7 @@
 <script lang="ts">
 
-  import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
+  import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+  import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
     import TextInput from "../UI/GUI/TextInput.svelte";
     import NumberInput from "../UI/GUI/NumberInput.svelte";
     import Button from "../UI/GUI/Button.svelte";
@@ -11,7 +12,10 @@
     import { tokenizePreset } from "src/ts/process/prompt";
 
     
-import { activeCharacterState, refreshActiveChat, saveActiveMessage, updateActiveChat } from "src/ts/storage/sql/activeCharacter.svelte";
+import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
+import { saveActiveMessage, updateActiveChat } from "src/ts/storage/sql/characterActions";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+import { CHARACTER_KEYS, type CharacterFields } from "@risuai/protocol/domain/character.ts";
 import { v4 } from "uuid";
     import TextAreaInput from "../UI/GUI/TextAreaInput.svelte";
     import { HardDriveUploadIcon, PlusIcon, TrashIcon } from "@lucide/svelte";
@@ -72,7 +76,7 @@ import { v4 } from "uuid";
         }
 
         if(previewMode === 'instruct'){
-            const instructed = applyChatTemplate(formated, {
+            const instructed = await applyChatTemplate(formated, {
                 type: instructType,
                 custom: instructCustom
             })
@@ -84,52 +88,98 @@ import { v4 } from "uuid";
         }
 
         for(let i=0;i<formated.length;i++){
+            const current = formated[i]
+            if(!current) continue
 
-            md += '### ' + (styledRole[formated[i].role] ?? '🤔 Unknown role') + '\n'
-            const modals = formated[i].multimodals
+            md += '### ' + (styledRole[current.role] ?? '🤔 Unknown role') + '\n'
+            const modals = current.multimodals
 
             if(modals && modals.length > 0){
                 md += `> ${modals.length} non-text content(s) included\n`
             }
 
-            if(formated[i].thoughts && formated[i].thoughts.length > 0){
-                md += `> ${formated[i].thoughts.length} thought(s) included\n`
+            if(current.thoughts && current.thoughts.length > 0){
+                md += `> ${current.thoughts.length} thought(s) included\n`
             }
 
-            if(formated[i].cachePoint){
+            if(current.cachePoint){
                 md += `> Cache point\n`
             }
 
-            md += '```\n' + formated[i].content.replaceAll('```', '\\`\\`\\`') + '\n```\n'
+            md += '```\n' + current.content.replaceAll('```', '\\`\\`\\`') + '\n```\n'
         }
         alertMd(md)
     }
 
-    let autopilot = $state([])
+    let autopilot = $state<string[]>([])
 
-    // Script variables of the active chat; edits bind to the state mirror and
-    // are persisted with a debounce so rapid edits coalesce into one write.
-    let scriptstate = $derived(activeCharacterState.activeChat?.scriptstate)
-    let lastScriptStateJson = JSON.stringify(scriptstate ?? null)
-    let lastScriptStateChatId: string | null = activeCharacterState.activeChatId
-    let lastScriptStateHydration = activeCharacterState.hydrationVersion
+    const presetQuery = createSqlQuery({
+        domains: ["preset"],
+        query: () => readActivePresetFields(["promptTemplate"]),
+    });
+    let promptTemplate = $derived(presetQuery.data?.promptTemplate);
+
+    const characterQuery = createSqlQuery({
+        domains: ["character"],
+        query: async () => {
+            const chaId = activeSelection.chaId;
+            if (!chaId) return null;
+            const sql = await getSqlStorage();
+            const keys = CHARACTER_KEYS as unknown as [keyof CharacterFields, ...(keyof CharacterFields)[]];
+            return sql.character.read(chaId, ...keys);
+        },
+    });
+
+    const chatQuery = createSqlQuery({
+        domains: ["chat"],
+        query: async () => {
+            const chatId = activeSelection.chatId;
+            if (!chatId) return null;
+            const sql = await getSqlStorage();
+            return sql.chat.read(chatId, "scriptstate");
+        },
+    });
+    const messagesQuery = createSqlQuery({
+        domains: ["message", "chat"],
+        query: async () => {
+            const chatId = activeSelection.chatId;
+            if (!chatId) return [];
+            const sql = await getSqlStorage();
+            return sql.message.list(chatId);
+        },
+    });
+    let messages = $derived(messagesQuery.data ?? []);
+
+    // Script variables of the active chat; edits bind to local state and are
+    // persisted with a debounce so rapid edits coalesce into one write.
+    let scriptstate = $state<Record<string, string | number | boolean> | undefined>(undefined)
+    let lastScriptStateJson = "null"
+    let lastHydratedChatData: { scriptstate?: Record<string, string | number | boolean> } | null = null
     $effect(() => {
-        const chatId = activeCharacterState.activeChatId
-        const hydration = activeCharacterState.hydrationVersion
-        const json = JSON.stringify(scriptstate ?? null)
-        if (chatId !== lastScriptStateChatId || hydration !== lastScriptStateHydration) {
-            lastScriptStateChatId = chatId
-            lastScriptStateHydration = hydration
-            lastScriptStateJson = json
+        const chatId = activeSelection.chatId
+        const data = chatQuery.data
+        if (!chatId || !data) {
+            scriptstate = undefined
+            lastScriptStateJson = "null"
+            lastHydratedChatData = null
             return
         }
+        if (data === lastHydratedChatData) return
+        lastHydratedChatData = data
+        scriptstate = data.scriptstate ? structuredClone($state.snapshot(data.scriptstate)) : undefined
+        lastScriptStateJson = JSON.stringify(scriptstate ?? null)
+    })
+    $effect(() => {
+        const chatId = activeSelection.chatId
+        if (!chatId) return
+        const json = JSON.stringify(scriptstate ?? null)
         if (json === lastScriptStateJson) return
         lastScriptStateJson = json
         const timer = setTimeout(() => {
-            const current = activeCharacterState.activeChat?.scriptstate ?? null
+            const current = scriptstate ?? null
             lastScriptStateJson = JSON.stringify(current)
             void updateActiveChat({
-                scriptstate: current ? structuredClone(current) : undefined,
+                scriptstate: current ? structuredClone($state.snapshot(current)) : undefined,
             })
         }, 400)
         return () => clearTimeout(timer)
@@ -157,7 +207,7 @@ import { v4 } from "uuid";
 
 <Accordion styled name={"Tokens"}>
     <div class="rounded-md border border-darkborderc grid grid-cols-2 gap-2 p-2">
-        {#await getCharToken(activeCharacterState.character)}
+        {#await getCharToken(characterQuery.data)}
             <span>Character Persistant</span>
             <div class="p-2 text-center">Loading...</div>
             <span>Character Dynamic</span>
@@ -168,15 +218,15 @@ import { v4 } from "uuid";
             <span>Character Dynamic</span>
             <div class="p-2 text-center">{token.dynamic} Tokens</div>
         {/await}
-        {#await getChatToken({ message: activeCharacterState.messages })}
+        {#await getChatToken({ message: messages })}
             <span>Current Chat</span>
             <div class="p-2 text-center">Loading...</div>
         {:then token}
             <span>Current Chat</span>
             <div class="p-2 text-center">{token} Tokens</div>
         {/await}
-        {#if activePreset.promptTemplate}
-            {#await tokenizePreset(activePreset.promptTemplate)}
+        {#if promptTemplate}
+            {#await tokenizePreset(promptTemplate)}
                 <span>Prompt Template</span>
                 <div class="p-2 text-center">Loading...</div>
             {:then token}
@@ -242,23 +292,24 @@ import { v4 } from "uuid";
         if($doingChat){
             return
         }
+        const sql = await getSqlStorage()
         for(let i=0;i<autopilot.length;i++){
-            if (!activeCharacterState.activeChatId) return
+            const chatId = activeSelection.chatId
+            if (!chatId) return
             const message = {
                 role: 'user' as const,
                 data: autopilot[i],
                 chatId: v4(),
                 time: Date.now(),
             }
-            const position = activeCharacterState.messageOffset + activeCharacterState.messages.length
-            activeCharacterState.messages.push(message)
-            activeCharacterState.messageTotal += 1
+            const page = await sql.message.page(chatId, undefined, 1)
+            const position = page.total
             await saveActiveMessage(message, position)
             if($doingChat){
                 return
             }
             await sendChat(i);
-            await refreshActiveChat()
+            messagesQuery.refresh()
         }
     }}>Run</Button>
 </Accordion>
@@ -326,8 +377,8 @@ import { v4 } from "uuid";
     }}>Match Sources</Button>
 </Accordion>
 
-<Button className="mt-2" onclick={() => {
-    const modules = getModules()
+<Button className="mt-2" onclick={async () => {
+    const modules = await getModules()
     const html = `
     ${modules.map((v) => {
         return `## ${v.name}\n\n\`\`\`\n${v.description}\n\`\`\`\n`

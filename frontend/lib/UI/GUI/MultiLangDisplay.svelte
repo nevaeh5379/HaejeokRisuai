@@ -2,7 +2,7 @@
     import { ColorSchemeTypeStore } from "src/ts/gui/colorscheme";
     import { ParseMarkdown } from "src/ts/parser/parser.svelte";
     import { parseMultilangString, toLangName } from "src/ts/util";
-    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
 
     interface Props {
         value: string;
@@ -10,9 +10,14 @@
     }
 
     let { value, markdown = false }: Props = $props();
+    const settingsQuery = createSettingsQuery(
+        ["language"] as const,
+        { language: "en" },
+    );
+    const settings = $derived(settingsQuery.values);
     let valueObject: {[code:string]:string} = $derived(parseMultilangString(value))
 
-    let userLang = $derived(appSettings.language)
+    let userLang = $derived(settings.language)
 
     let defaultLang = $derived.by(() => {
         if(valueObject[userLang] !== undefined) return userLang
@@ -42,7 +47,7 @@
             {#if sortedLangs.priority !== 'xx' || Object.keys(valueObject).length === 1}
                 <button class="bg-bgcolor py-2 rounded-lg px-4" class:ring-1={selectedLang === sortedLangs.priority} onclick={((e) => {
                     e.stopPropagation()
-                    selectedLang = sortedLangs.priority
+                    selectedLang = sortedLangs.priority ?? ''
                 })}>{toLangName(sortedLangs.priority)}</button>
             {/if}
             {#if sortedLangs.rest.length > 0}

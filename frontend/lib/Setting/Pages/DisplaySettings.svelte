@@ -1,6 +1,6 @@
 <script lang="ts">
     import { language } from "src/lang";
-    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import SettingRenderer from "../SettingRenderer.svelte";
     import {
         displayOtherSettingsItems,
@@ -16,9 +16,20 @@
     }
 
     let { targetSubmenu }: Props = $props();
-    let submenu = $state(appSettings.useLegacyGUI ? -1 : 0);
+    const settingsQuery = createSettingsQuery(
+        ["useLegacyGUI"] as const,
+        { useLegacyGUI: false },
+    );
+    const useLegacyGUI = $derived(settingsQuery.values.useLegacyGUI);
+    let submenu = $state(0);
+    let initialized = $state(false);
     $effect(() => {
-        if (targetSubmenu !== undefined && !appSettings.useLegacyGUI) {
+        if (!settingsQuery.loaded || initialized) return;
+        initialized = true;
+        submenu = useLegacyGUI ? -1 : (targetSubmenu ?? 0);
+    });
+    $effect(() => {
+        if (targetSubmenu !== undefined && !useLegacyGUI) {
             submenu = targetSubmenu;
         }
     });

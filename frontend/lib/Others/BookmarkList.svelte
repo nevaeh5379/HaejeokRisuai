@@ -7,34 +7,117 @@
     import { findCharacterbyId } from "src/ts/character/lookup";
     import { bookmarkListOpen, ScrollToMessageStore } from "src/ts/stores.svelte";
     import { createSimpleCharacter } from "src/ts/character/convert";
-    import {
-      activeCharacterState,
-      updateActiveChat,
-    } from "src/ts/storage/sql/activeCharacter.svelte";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
+    import { updateActiveChat } from "src/ts/storage/sql/characterActions";
+    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+    import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
+    import { CHARACTER_KEYS } from "@risuai/protocol/domain/character.ts";
+    import type { character } from "@risuai/protocol/domain/legacy/character.ts";
     import { language } from "src/lang";
     import { alertInput } from "src/ts/alert";
 
     const close = () => $bookmarkListOpen = false;
-    let chara = $derived(activeCharacterState.character);
+
+    const characterQuery = createSqlQuery({
+        domains: ["character"],
+        query: async (): Promise<CharacterFields | null> => {
+            const chaId = activeSelection.chaId;
+            if (!chaId) return null;
+            const sql = await getSqlStorage();
+            try {
+                const fields = await sql.character.read(
+                    chaId,
+                    ...(CHARACTER_KEYS as [keyof CharacterFields, ...(keyof CharacterFields)[]]),
+                );
+                return { ...fields, chaId: fields.chaId ?? chaId };
+            } catch {
+                return null;
+            }
+        },
+    });
+    let chara = $derived(characterQuery.data ?? null);
     const simpleChar = $derived(createSimpleCharacter(chara));
+
+    let userName = $state("");
+    $effect(() => {
+        let cancelled = false;
+        void getUserName().then((name) => {
+            if (!cancelled) userName = name;
+        });
+        return () => {
+            cancelled = true;
+        };
+    });
+
+    function getBookmarkImage(loc?: string | null) {
+        if (!loc) return "";
+        return getCharImage(loc, 'css', { thumbnail: true }).then((image) => image ?? "");
+    }
+
+    async function getUserBookmarkImage() {
+        return getBookmarkImage(await getUserIcon());
+    }
+
+    const chatQuery = createSqlQuery({
+        domains: ["chat"],
+        query: async () => {
+            const chatId = activeSelection.chatId;
+            if (!chatId) return null;
+            const sql = await getSqlStorage();
+            return sql.chat.read(chatId, "bookmarks");
+        },
+    });
+    let bookmarkData = $derived(chatQuery.data ?? null);
+
+    const messagesQuery = createSqlQuery({
+        domains: ["message", "chat"],
+        query: async () => {
+            const chatId = activeSelection.chatId;
+            if (!chatId) return [];
+            const sql = await getSqlStorage();
+            return sql.message.list(chatId);
+        },
+    });
+    let activeMessages = $derived(messagesQuery.data ?? []);
 
     const messageMap = $derived.by(() => {
         if (!chara) return new Map();
 
-        const allMessages = activeCharacterState.messages;
         const map = new Map();
         
-        allMessages.forEach((m, index) => {
+        activeMessages.forEach((m, index) => {
             map.set(m.chatId, { ...m, originalIndex: index, saying: m.saying ?? '' });
         });
 
         return map;
     });
 
+    let speakerMap = $state<Record<string, character>>({});
+    $effect(() => {
+        const ids = new Set<string>();
+        for (const entry of bookmarkData?.bookmarks ?? []) {
+            const message = messageMap.get(entry.messageId);
+            if (message?.saying) ids.add(message.saying);
+        }
+        if (ids.size === 0) return;
+        let cancelled = false;
+        void (async () => {
+            const next: Record<string, character> = {};
+            for (const id of ids) {
+                next[id] = await findCharacterbyId(id);
+            }
+            if (!cancelled) speakerMap = next;
+        })();
+        return () => {
+            cancelled = true;
+        };
+    });
+
     const bookmarkedMessages = $derived.by(() => {
         if (!chara) return [];
 
-        const entries = activeCharacterState.activeChat?.bookmarks ?? [];
+        const entries = bookmarkData?.bookmarks ?? [];
         const map = messageMap; 
 
         const messages = entries
@@ -42,10 +125,7 @@
                 const message = map.get(entry.messageId); 
                 if (!message) return null;
 
-                let speaker = null;
-                if (chara.type === 'group' && message.saying) {
-                    speaker = findCharacterbyId(message.saying);
-                }
+                const speaker = message.saying ? (speakerMap[message.saying] ?? null) : null;
                 
                 return { ...message, bookmarkName: entry.name, speaker };
             })
@@ -95,7 +175,7 @@
     }
 
     async function editName(chatId: string) {
-        const bookmarks = activeCharacterState.activeChat?.bookmarks ?? [];
+        const bookmarks = bookmarkData?.bookmarks ?? [];
         const index = bookmarks.findIndex(v => v.messageId === chatId);
         if (index < 0) return;
         const bookmark = bookmarks[index];
@@ -109,7 +189,7 @@
     }
 
     function removeBookmark(chatId: string) {
-        const bookmarks = activeCharacterState.activeChat?.bookmarks;
+        const bookmarks = bookmarkData?.bookmarks;
         if (!bookmarks) return;
 
         const next = bookmarks.filter(v => v.messageId !== chatId);
@@ -188,12 +268,12 @@
 
                         {#if expandAll || expandedBookmarks.has(msg.chatId)}
                             <div class="p-1 border-t border-darkborderc">
-                                {#if chara?.type === 'group'}
+                                {#if (chara as { type?: string } | null)?.type === 'group'}
                                     <Chat
                                         idx={msg.originalIndex}
                                         message={msg.data}
                                         name={msg.speaker?.name}
-                                        img={getCharImage(msg.speaker?.image, 'css', { thumbnail: true })}
+                                        img={getBookmarkImage(msg.speaker?.image)}
                                         role={msg.role}
                                         messageGenerationInfo={msg.generationInfo}
                                         rerollIcon={false}
@@ -205,8 +285,8 @@
                                     <Chat
                                         idx={msg.originalIndex}
                                         message={msg.data}
-                                        name={msg.role === 'user' ? getUserName() : chara?.name}
-                                        img={msg.role === 'user' ? getCharImage(getUserIcon(), 'css', { thumbnail: true }) : getCharImage(chara?.image, 'css', { thumbnail: true })}
+                                        name={msg.role === 'user' ? userName : chara?.name}
+                                        img={msg.role === 'user' ? getUserBookmarkImage() : getBookmarkImage(chara?.image)}
                                         role={msg.role}
                                         messageGenerationInfo={msg.generationInfo}
                                         rerollIcon={false}

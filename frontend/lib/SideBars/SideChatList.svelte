@@ -12,22 +12,19 @@
   } from "@lucide/svelte";
 
 import type { groupChat } from "@risuai/protocol/domain/database.ts";
+import type { CharacterFields, CharacterUpdate } from "@risuai/protocol/domain/character.ts";
+import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
   import {
     selectedCharID,
     bookmarkListOpen,
   } from "src/ts/stores.svelte";
   import { displayController } from "src/ts/chatRender";
-  import {
-    activeCharacterState,
-    refreshActiveCharacter,
-    selectChatByIndex,
-    updateActiveCharacter,
-    updateActiveChat,
-    type ActiveChatSummary,
-  } from "src/ts/storage/sql/activeCharacter.svelte";
+  import { activeSelection, selectChat } from "src/ts/storage/sql/activeSelection.svelte";
+  import { updateActiveCharacter, updateActiveChat } from "src/ts/storage/sql/characterActions";
+  import { loadActivePersona } from "src/ts/storage/sql/personaActions";
+  import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
   import { persistNewChatMessages } from "src/ts/storage/sql/messagePersistence";
-  import { activePersonaState } from "src/ts/storage/sql/activePersona.svelte";
 
   import CheckInput from "../UI/GUI/CheckInput.svelte";
   import Button from "../UI/GUI/Button.svelte";
@@ -49,16 +46,63 @@ import type { groupChat } from "@risuai/protocol/domain/database.ts";
 
   let editMode = $state(false);
 
+  const characterQuery = createSqlQuery({
+    domains: ["character"],
+    query: async () => {
+      const chaId = activeSelection.chaId;
+      if (!chaId) return null;
+      const sql = await getSqlStorage();
+      const base = await sql.character.read(chaId, "type") as unknown as { type: "character" | "group" };
+      let groupFields: { characters?: string[]; orderByOrder?: boolean } = {};
+      if (base.type === "group") {
+        const groupKeys = ["characters", "orderByOrder"] as unknown as [keyof CharacterFields, ...(keyof CharacterFields)[]];
+        groupFields = await sql.character.read(chaId, ...groupKeys) as unknown as { characters?: string[]; orderByOrder?: boolean };
+      }
+      return {
+        type: base.type,
+        characters: groupFields.characters,
+        orderByOrder: groupFields.orderByOrder,
+      };
+    },
+  });
+  const chatsQuery = createSqlQuery({
+    domains: ["chat"],
+    query: async () => {
+      const chaId = activeSelection.chaId;
+      if (!chaId) return [];
+      const sql = await getSqlStorage();
+      const total = await sql.chat.count(chaId);
+      if (total === 0) return [];
+      return sql.chat.list(chaId, { offset: 0, limit: total });
+    },
+  });
+  const activeChatQuery = createSqlQuery({
+    domains: ["chat"],
+    query: async () => {
+      const chatId = activeSelection.chatId;
+      if (!chatId) return null;
+      const sql = await getSqlStorage();
+      return sql.chat.read(chatId, "id", "bindedPersona");
+    },
+  });
+  const activePersonaQuery = createSqlQuery({
+    domains: ["persona"],
+    query: () => loadActivePersona(),
+  });
+
+  let chats = $state<SqlChatListItem[]>([]);
+  let activeChatIndex = $derived(chats.findIndex((chat) => chat.id === activeSelection.chatId));
+
     /** Group-only fields are not typed CharacterFields keys; cast on read. */
     let groupChar = $derived(
-        activeCharacterState.character as unknown as
+        (characterQuery.data ?? null) as unknown as
             | (groupChat & { orderByOrder?: boolean })
-            | undefined,
+            | null,
     )
 
-  let listEle: HTMLDivElement = $state();
-  let parentContainerEl: HTMLDivElement = $state();
-  let bottomContainerEl: HTMLDivElement = $state();
+  let listEle: HTMLDivElement | undefined = $state();
+  let parentContainerEl: HTMLDivElement | undefined = $state();
+  let bottomContainerEl: HTMLDivElement | undefined = $state();
   let separatorEl: HTMLDivElement | undefined = $state();
   let isResizing = $state(false);
 
@@ -110,9 +154,10 @@ import type { groupChat } from "@risuai/protocol/domain/database.ts";
   }
 
   $effect(() => {
-    if (!parentContainerEl) return;
+    const parent = parentContainerEl;
+    if (!parent) return;
     const clampHeight = () => {
-      const containerHeight = parentContainerEl.clientHeight;
+      const containerHeight = parent.clientHeight;
       if (containerHeight <= 0) return;
       const maxHeight = getMaxBottomHeight(containerHeight);
       if (bottomHeight > maxHeight) {
@@ -121,7 +166,7 @@ import type { groupChat } from "@risuai/protocol/domain/database.ts";
     };
     clampHeight();
     const ro = new ResizeObserver(clampHeight);
-    ro.observe(parentContainerEl);
+    ro.observe(parent);
     return () => ro.disconnect();
   });
 
@@ -171,46 +216,62 @@ import type { groupChat } from "@risuai/protocol/domain/database.ts";
   }
 
   const changeChatTo = (index: number) => {
-    if (index < 0 || index >= activeCharacterState.chats.length) return;
-    void selectChatByIndex(index);
+    const target = chats[index];
+    if (!target) return;
+    selectChat(target.id);
     releaseInactiveChatMessages(() =>
-      getProtectedChatIds([activeCharacterState.chats[index]?.id]),
+      getProtectedChatIds([target.id]),
     );
   };
 
-    // Chat name edits bind to the resident summaries; persist changed names
+    // Chat name edits bind to local summaries; persist changed names
     // with a debounce so typing coalesces into one SQL write per chat.
-    let lastChatNamesJson = "";
-    let lastChatNamesCharId: string | null = null;
-    let lastChatNamesHydration = -1;
+    let lastChatNamesJson = "[]";
+    let lastHydratedChatsData: SqlChatListItem[] | null = null;
+    let lastChatsChaId: string | null = null;
     $effect(() => {
-        const charId = activeCharacterState.id
-        const hydration = activeCharacterState.hydrationVersion
-        const chats = activeCharacterState.chats
-        const json = JSON.stringify(chats.map((c) => [c.id, c.name]))
-        if (charId !== lastChatNamesCharId || hydration !== lastChatNamesHydration) {
-            lastChatNamesCharId = charId
-            lastChatNamesHydration = hydration
-            lastChatNamesJson = json
-            return
+        const chaId = activeSelection.chaId;
+        const data = chatsQuery.data;
+        if (!chaId || !data) {
+            if (lastChatsChaId !== null) chats = [];
+            lastChatsChaId = null;
+            lastHydratedChatsData = null;
+            lastChatNamesJson = "[]";
+            return;
         }
-        if (json === lastChatNamesJson) return
-        const prevJson = lastChatNamesJson
-        lastChatNamesJson = json
-        if (!prevJson) return
+        if (lastChatsChaId !== chaId) {
+            lastChatsChaId = chaId;
+            lastHydratedChatsData = null;
+            lastChatNamesJson = "[]";
+            chats = [];
+        }
+        if (data === lastHydratedChatsData) return;
+        lastHydratedChatsData = data;
+        chats = structuredClone($state.snapshot(data));
+        lastChatNamesJson = JSON.stringify(chats.map((c) => [c.id, c.name]));
+    });
+    $effect(() => {
+        const chaId = activeSelection.chaId;
+        if (!chaId) return;
+        const json = JSON.stringify(chats.map((c) => [c.id, c.name]));
+        if (json === lastChatNamesJson) return;
+        const prevJson = lastChatNamesJson;
+        lastChatNamesJson = json;
+        if (!prevJson) return;
         const timer = setTimeout(async () => {
             try {
-                const entries = JSON.parse(json) as Array<[string, string]>
-                const prev = JSON.parse(prevJson) as Array<[string, string]>
+                const entries = JSON.parse(json) as Array<[string, string]>;
+                const prev = JSON.parse(prevJson) as Array<[string, string]>;
+                const sql = await getSqlStorage();
                 for (const [id, name] of entries) {
-                    const oldEntry = prev.find((p) => p[0] === id)
-                    if (!oldEntry || oldEntry[1] === name) continue
-                    await updateActiveChat({ name }, id)
+                    const oldEntry = prev.find((p) => p[0] === id);
+                    if (!oldEntry || oldEntry[1] === name) continue;
+                    await sql.chat.update(id, { name });
                 }
             } catch {}
-        }, 500)
-        return () => clearTimeout(timer)
-    })
+        }, 500);
+        return () => clearTimeout(timer);
+    });
 
   const handleKeyActivate = (e: KeyboardEvent) => {
     if (e.key === "Enter") {
@@ -223,7 +284,7 @@ import type { groupChat } from "@risuai/protocol/domain/database.ts";
   };
 
   const handleChatMenu = async (
-    chat: ActiveChatSummary,
+    chat: SqlChatListItem,
     chatIdx: number,
   ) => {
     const option = await alertChatOptions();
@@ -235,9 +296,9 @@ import type { groupChat } from "@risuai/protocol/domain/database.ts";
       case 1: {
         if (!chat.id) break;
         const sql = await getSqlStorage();
-        const isCurrent = chat.id === activeCharacterState.activeChatId;
+        const isCurrent = chat.id === activeSelection.chatId;
         const currentBind = isCurrent
-          ? (activeCharacterState.activeChat?.bindedPersona ?? "")
+          ? (activeChatQuery.data?.bindedPersona ?? "")
           : ((await sql.chat.read(chat.id, "bindedPersona"))
               .bindedPersona ?? "");
         if (currentBind) {
@@ -256,7 +317,7 @@ import type { groupChat } from "@risuai/protocol/domain/database.ts";
             language.doYouWantToBindCurrentPersona,
           );
           if (!confirm) return;
-          const currentPersona = activePersonaState.active;
+          const currentPersona = activePersonaQuery.data;
           if (!currentPersona) {
             console.warn("activePersona is null");
             return;
@@ -287,11 +348,12 @@ import type { groupChat } from "@risuai/protocol/domain/database.ts";
         break;
       }
       case 4: {
-        if (!chat.id || !activeCharacterState.characterId) break;
+        const chaId = activeSelection.chaId;
+        if (!chat.id || !chaId) break;
         try {
           const { renameChatWithAI } = await import("src/ts/process/chatTitle");
           await renameChatWithAI({
-            characterId: activeCharacterState.characterId,
+            characterId: chaId,
             chatId: chat.id,
           });
         } catch (error) {
@@ -302,29 +364,40 @@ import type { groupChat } from "@risuai/protocol/domain/database.ts";
     }
   };
 
-  const handleExportChat = async (e: MouseEvent, chat: ActiveChatSummary) => {
+  const handleExportChat = async (e: MouseEvent, chat: SqlChatListItem) => {
     e.stopPropagation();
     if (!chat.id) return;
     const { exportChatInteractive } = await import("src/ts/haejeok/utils/chat/export");
     await exportChatInteractive(chat.id);
   };
 
-  const handleDeleteChat = async (e: MouseEvent, chat: ActiveChatSummary) => {
+  const handleDeleteChat = async (e: MouseEvent, chat: SqlChatListItem) => {
     e.stopPropagation();
-    if (activeCharacterState.chats.length === 1) {
+    if (chats.length === 1) {
       alertError(language.errors.onlyOneChat);
       return;
     }
     const d = await alertConfirm(`${language.removeConfirm}${chat.name}`);
     if (d && chat.id) {
       const sql = await getSqlStorage();
+      const chaId = activeSelection.chaId;
       await sql.chat.delete(chat.id);
       // Keep chat tabs consistent with the store: a tab that
       // still referenced the deleted chat would deadlock the
       // chat screen on its loading gate once activated.
       pruneChatTargets(chat.id);
-      await refreshActiveCharacter();
-      changeChatTo(0);
+      if (chaId) {
+        const remainingCount = await sql.chat.count(chaId);
+        const remaining = remainingCount > 0 ? await sql.chat.list(chaId, { offset: 0, limit: remainingCount }) : [];
+        const next = remaining[0] ?? null;
+        if (next) {
+          selectChat(next.id);
+          releaseInactiveChatMessages(() => getProtectedChatIds([next.id]));
+        } else {
+          selectChat(null);
+        }
+      }
+      chatsQuery.refresh();
       displayController.reload();
     }
   };
@@ -344,7 +417,7 @@ import type { groupChat } from "@risuai/protocol/domain/database.ts";
   </div>
 {/snippet}
 
-{#snippet chatItem(chat: ActiveChatSummary, chatIdx: number)}
+{#snippet chatItem(chat: SqlChatListItem, chatIdx: number)}
   <button
     data-risu-chat-idx={chatIdx}
     onclick={() => {
@@ -354,11 +427,11 @@ import type { groupChat } from "@risuai/protocol/domain/database.ts";
       }
     }}
     class="rs-sidechat-item flex items-center text-textcolor border-solid border-0 border-darkborderc p-2 cursor-pointer rounded-md [content-visibility:auto] [contain-intrinsic-size:40px]"
-    class:bg-selected={chatIdx === activeCharacterState.activeChatIndex}
+    class:bg-selected={chatIdx === activeChatIndex}
   >
     {#if editMode}
       <TextInput
-        bind:value={activeCharacterState.chats[chatIdx].name}
+        bind:value={chats[chatIdx].name}
         className="grow min-w-0"
         padding={false}
       />
@@ -387,10 +460,10 @@ import type { groupChat } from "@risuai/protocol/domain/database.ts";
   <Button
     className="rs-sidechat-new-btn relative shrink-0 flex items-center justify-center gap-1.5"
     onclick={async () => {
-      const chaId = activeCharacterState.id;
+      const chaId = activeSelection.chaId;
       if (!chaId) return;
       const sql = await getSqlStorage();
-      const len = activeCharacterState.chats.length;
+      const len = chats.length;
       const chat = await sql.chat.create(chaId, `New Chat ${len + 1}`, 0);
       if (groupChar?.characters) {
         const memberIds = groupChar.characters;
@@ -409,8 +482,11 @@ import type { groupChat } from "@risuai/protocol/domain/database.ts";
           await persistNewChatMessages(chaId, chat.id, initialMessages);
         }
       }
-      await refreshActiveCharacter();
-      changeChatTo(0);
+      if (chat.id) {
+        selectChat(chat.id);
+        releaseInactiveChatMessages(() => getProtectedChatIds([chat.id]));
+      }
+      chatsQuery.refresh();
       displayController.reload();
     }}
   >
@@ -423,7 +499,7 @@ import type { groupChat } from "@risuai/protocol/domain/database.ts";
     bind:this={listEle}
   >
     <div class="risu-chat flex flex-col">
-      {#each activeCharacterState.chats as chat, i (chat.id)}
+      {#each chats as chat, i (chat.id)}
         {@render chatItem(chat, i)}
       {/each}
     </div>
@@ -486,12 +562,12 @@ import type { groupChat } from "@risuai/protocol/domain/database.ts";
         class="text-textcolor2 hover:text-green-500 mr-1 cursor-pointer"
         title={language.branchGraphTitle}
         onclick={async () => {
-          const targetChatId = activeCharacterState.activeChatId;
+          const targetChatId = activeSelection.chatId;
           if (!targetChatId) return;
           const { preLoadChat } =
             await import("src/ts/process/coldstorage.svelte");
           await preLoadChat({ full: true });
-          if (activeCharacterState.activeChatId !== targetChatId) return;
+          if (activeSelection.chatId !== targetChatId) return;
           alertStore.set({
             type: "branches",
             msg: targetChatId,
@@ -511,15 +587,15 @@ import type { groupChat } from "@risuai/protocol/domain/database.ts";
     </div>
 
     <div class="flex-1 min-h-0 overflow-y-auto flex flex-col gap-2 pr-0.5">
-      {#if activeCharacterState.id !== "§playground"}
+      {#if activeSelection.chaId !== "§playground"}
         <Toggles noContainer />
       {/if}
-      {#if activeCharacterState.character?.type === "group"}
+      {#if characterQuery.data?.type === "group"}
         <div class="flex mt-2 items-center">
           <CheckInput
             check={groupChar?.orderByOrder ?? false}
             onChange={(v: boolean) =>
-              void updateActiveCharacter({ orderByOrder: v } as never)}
+              void updateActiveCharacter({ orderByOrder: v } as unknown as CharacterUpdate)}
             name={language.orderByOrder}
           />
         </div>

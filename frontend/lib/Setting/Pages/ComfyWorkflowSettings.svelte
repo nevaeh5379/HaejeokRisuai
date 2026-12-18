@@ -1,6 +1,7 @@
 <script lang="ts">
   import { language } from "src/lang";
-  import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+  import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+  import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
   import { globalFetch } from "src/ts/globalApi.svelte";
   import {
     fetchComfyWorkflowJson,
@@ -13,13 +14,54 @@
   import { alertConfirm, alertNormal } from "src/ts/alert";
   import {
     createComfyUrlBuilder,
+    type ComfyConfig,
     type ComfyWorkflow,
   } from "@risuai/protocol/src/imageGeneration.ts";
   import TextInput from "src/lib/UI/GUI/TextInput.svelte";
   import SelectInput from "src/lib/UI/GUI/SelectInput.svelte";
   import OptionInput from "src/lib/UI/GUI/OptionInput.svelte";
 
-  const config = $derived(appSettings.comfyConfig);
+  const defaultComfyConfig: ComfyConfig = {
+    workflow: "",
+    workflows: [],
+    selectedWorkflowId: "",
+    posNodeID: "",
+    posInputName: "text",
+    negNodeID: "",
+    negInputName: "text",
+    timeout: 30,
+  };
+
+  const settingsQuery = createSettingsQuery(
+    ["comfyConfig", "comfyUiUrl"] as const,
+    { comfyConfig: defaultComfyConfig, comfyUiUrl: "" },
+  );
+  const comfyUiUrl = $derived(settingsQuery.values.comfyUiUrl);
+
+  let config = $state<ComfyConfig>(structuredClone($state.snapshot(defaultComfyConfig)));
+  let configInitialized = $state(false);
+  let lastSavedSnapshot = "";
+
+  $effect(() => {
+    if (configInitialized || !settingsQuery.loaded) return;
+    const incoming = structuredClone($state.snapshot(settingsQuery.values.comfyConfig));
+    config = incoming;
+    lastSavedSnapshot = JSON.stringify(incoming);
+    configInitialized = true;
+  });
+
+  $effect(() => {
+    if (!configInitialized) return;
+    const snapshot = $state.snapshot(config);
+    const serialized = JSON.stringify(snapshot);
+    if (serialized === lastSavedSnapshot) return;
+    lastSavedSnapshot = serialized;
+    void (async () => {
+      const sql = await getSqlStorage();
+      await sql.setting.set("comfyConfig", snapshot);
+    })();
+  });
+
   const workflows = $derived(config.workflows ?? []);
   const selected = $derived(
     workflows.find((item) => item.id === config.selectedWorkflowId) ??
@@ -33,7 +75,7 @@
   let phase = $state("");
   $effect(() => {
     // Changing servers invalidates the previously fetched file list.
-    appSettings.comfyUiUrl;
+    comfyUiUrl;
     serverFiles = [];
     serverFile = "";
     listed = false;
@@ -102,15 +144,15 @@
     phase = language.comfyWorkflows.loadingWorkflow;
     const workflow = await prepare(
       JSON.parse(new TextDecoder().decode(file.data)),
-      appSettings.comfyUiUrl,
+      comfyUiUrl,
     );
     add(file.name.replace(/\.json$/i, ""), workflow);
   }
   async function listServer() {
     phase = language.comfyWorkflows.loadingList;
-    const url = appSettings.comfyUiUrl;
+    const url = comfyUiUrl;
     const files = await getJson(COMFY_WORKFLOW_LIST_PATH, url);
-    if (url !== appSettings.comfyUiUrl) return;
+    if (url !== comfyUiUrl) return;
     serverFiles = parseComfyWorkflowList(
       files,
       createComfyUrlBuilder(url)(COMFY_WORKFLOW_LIST_PATH),
@@ -121,7 +163,7 @@
   async function importServer() {
     phase = language.comfyWorkflows.loadingWorkflow;
     const file = serverFile;
-    const url = appSettings.comfyUiUrl;
+    const url = comfyUiUrl;
     const value = await getJson(
       `/userdata/${encodeURIComponent(`workflows/${file}`)}`,
       url,
@@ -135,7 +177,7 @@
     const original = item.workflow;
     const workflow = await prepare(
       JSON.parse(original),
-      appSettings.comfyUiUrl,
+      comfyUiUrl,
     );
     if (
       item.workflow !== original ||

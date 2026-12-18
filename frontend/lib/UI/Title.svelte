@@ -1,32 +1,39 @@
 <script lang="ts">
-    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { openURL } from "src/ts/globalApi.svelte";
     
-let specialDay = $state('')
+    const settingsQuery = createSettingsQuery(
+        ["language"] as const,
+        { language: "en" },
+    );
+    const settings = $derived(settingsQuery.values);
     const today = new Date()
-    if (today.getMonth() === 11 && today.getDate() >= 19 && today.getDate() <= 25) {
-        specialDay = 'christmas'
-    }
-    if( today.getMonth() === 0 && today.getDate() < 4){
-        specialDay = 'newYear'
-    }
-    if( today.getMonth() === 3 && today.getDate() === 1){
-        specialDay = 'aprilFool'
-    }
-    if( today.getMonth() === 3 && today.getDate() === 13 ){
-        specialDay = 'anniversary'
-    }
-    if( today.getMonth() === 9 && today.getDate() === 31){
-        specialDay = 'halloween'
-    }
-    if( (today.getMonth() === 8 && today.getDate() === 16)){
-        if(appSettings.language === 'ko'){
-            specialDay = 'chuseok'
+    let specialDay = $derived.by(() => {
+        if (today.getMonth() === 11 && today.getDate() >= 19 && today.getDate() <= 25) {
+            return 'christmas'
         }
-        else if(appSettings.language === 'zh-Hant' || appSettings.language === 'zh'){
-            specialDay = 'midAutumn'
+        if( today.getMonth() === 0 && today.getDate() < 4){
+            return 'newYear'
         }
-    }
+        if( today.getMonth() === 3 && today.getDate() === 1){
+            return 'aprilFool'
+        }
+        if( today.getMonth() === 3 && today.getDate() === 13 ){
+            return 'anniversary'
+        }
+        if( today.getMonth() === 9 && today.getDate() === 31){
+            return 'halloween'
+        }
+        if( today.getMonth() === 8 && today.getDate() === 16){
+            if(settings.language === 'ko'){
+                return 'chuseok'
+            }
+            if(settings.language === 'zh-Hant' || settings.language === 'zh'){
+                return 'midAutumn'
+            }
+        }
+        return ''
+    })
     let iconAnimation = $state(0)
     let clicks = $state(0)
     let score = $state(0)
@@ -135,6 +142,7 @@ let specialDay = $state('')
             class:grayscale={!miniGameStart}
             onclick={async () => {
                 const miniGameDiv = document.getElementById('minigame-div')
+                if (!miniGameDiv) return
                 const max = miniGameDiv.clientWidth - 70
                 iconAnimation = Math.random() * max
                 if(!miniGameStart){

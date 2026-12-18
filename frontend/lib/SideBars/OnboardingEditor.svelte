@@ -1,7 +1,7 @@
 <script lang="ts">
     import { ArrowDown, ArrowUp, EyeIcon, PlusIcon, TrashIcon, XIcon } from "@lucide/svelte";
     import { language } from "src/lang";
-import type { character } from "@risuai/protocol/domain/legacy/character.ts";
+import type { CharacterOnboarding, OnboardingQuestion } from "@risuai/protocol/domain/database.ts";
     import { createOnboarding, createOnboardingQuestion } from "src/ts/onboarding";
     import Help from "../Others/Help.svelte";
     import LazyComponent from "../Others/LazyComponent.svelte";
@@ -14,36 +14,137 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
     import SegmentedControl from "../UI/GUI/SegmentedControl.svelte";
     import Button from "../UI/GUI/Button.svelte";
 
-    import {
-      activeCharacterState,
-      updateActiveCharacter,
-    } from "src/ts/storage/sql/activeCharacter.svelte";
-    const char = $derived(activeCharacterState.character as character);
+    import { updateActiveCharacter } from "src/ts/storage/sql/characterActions";
+    import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+
+    const charQuery = createSqlQuery({
+      domains: ["character"],
+      query: async () => {
+        const chaId = activeSelection.chaId;
+        if (!chaId) return null;
+        const sql = await getSqlStorage();
+        return sql.character.read(chaId, "name", "onboarding");
+      },
+    });
+
+    let char = $state<{ name: string; onboarding?: EditableOnboarding }>({ name: "" });
     let showPreview = $state(false);
+
+    type EditableOnboardingQuestion = Omit<
+      OnboardingQuestion,
+      "description" | "required" | "placeholder"
+    > & {
+      description: string;
+      required: boolean;
+      placeholder: string;
+    };
+    type EditableOnboarding = Omit<
+      CharacterOnboarding,
+      "title" | "description" | "html" | "floatingButton" | "questions"
+    > & {
+      title: string;
+      description: string;
+      html: string;
+      floatingButton: boolean;
+      questions: EditableOnboardingQuestion[];
+    };
+    function toEditableOnboarding(
+      raw: CharacterOnboarding | undefined,
+    ): EditableOnboarding | undefined {
+      if (!raw) return undefined;
+      return {
+        enabled: raw.enabled,
+        mode: raw.mode,
+        title: raw.title ?? "",
+        description: raw.description ?? "",
+        html: raw.html ?? "",
+        floatingButton: raw.floatingButton ?? false,
+        questions: raw.questions.map((question) => ({
+          id: question.id,
+          title: question.title,
+          description: question.description ?? "",
+          type: question.type,
+          varName: question.varName,
+          required: question.required ?? false,
+          options: question.options.map((option) => ({
+            label: option.label,
+            value: option.value,
+          })),
+          placeholder: question.placeholder ?? "",
+        })),
+      };
+    }
+    function createEditableOnboarding(): EditableOnboarding {
+      const onboarding = toEditableOnboarding(createOnboarding());
+      return (
+        onboarding ?? {
+          enabled: false,
+          mode: "form",
+          title: "",
+          description: "",
+          html: "",
+          floatingButton: false,
+          questions: [],
+        }
+      );
+    }
+    function createEditableOnboardingQuestion(): EditableOnboardingQuestion {
+      const question = createOnboardingQuestion();
+      return {
+        ...question,
+        description: question.description ?? "",
+        required: question.required ?? false,
+        placeholder: question.placeholder ?? "",
+      };
+    }
 
     // The editor mutates the nested onboarding object in place (two-way binds).
     // Mirror those edits into SQL storage with a debounced whole-object write,
     // replacing the legacy deferred character save.
-    let lastOnboardingSnapshot = "";
+    let lastOnboardingSnapshot = "null";
     let onboardingPersistTimer: ReturnType<typeof setTimeout> | null = null;
+    let lastHydratedData: { name: string; onboarding?: CharacterOnboarding } | null = null;
     $effect(() => {
-      const onboarding = activeCharacterState.character?.onboarding;
-      if (!onboarding) return;
+      const chaId = activeSelection.chaId;
+      const data = charQuery.data;
+      if (!chaId || !data) {
+        char = { name: "" };
+        lastOnboardingSnapshot = "null";
+        lastHydratedData = null;
+        return;
+      }
+      if (data === lastHydratedData) return;
+      lastHydratedData = data;
+      char = {
+        name: data.name ?? "",
+        onboarding: toEditableOnboarding(data.onboarding),
+      };
+      lastOnboardingSnapshot = JSON.stringify(char.onboarding ?? null);
+    });
+    $effect(() => {
+      const chaId = activeSelection.chaId;
+      if (!chaId) return;
       // JSON.stringify deep-reads every field through the reactive proxy so
       // any edit re-runs this effect.
-      const snapshot = JSON.stringify(onboarding);
+      const snapshot = JSON.stringify(char.onboarding ?? null);
       if (snapshot === lastOnboardingSnapshot) return;
       lastOnboardingSnapshot = snapshot;
       if (onboardingPersistTimer) clearTimeout(onboardingPersistTimer);
       onboardingPersistTimer = setTimeout(() => {
         onboardingPersistTimer = null;
-        const current = activeCharacterState.character?.onboarding;
-        if (current) {
-          void updateActiveCharacter({
-            onboarding: structuredClone(current),
-          });
-        }
+        const current = char.onboarding;
+        void updateActiveCharacter({
+          onboarding: current ? structuredClone($state.snapshot(current)) : undefined,
+        });
       }, 400);
+      return () => {
+        if (onboardingPersistTimer) {
+          clearTimeout(onboardingPersistTimer);
+          onboardingPersistTimer = null;
+        }
+      };
     });
 
     const modeOptions = [
@@ -52,7 +153,9 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
     ]
 
     function moveQuestion(index: number, direction: -1 | 1){
-        const questions = char.onboarding.questions
+        const onboarding = char.onboarding
+        if(!onboarding) return
+        const questions = onboarding.questions
         const target = index + direction
         if(target < 0 || target >= questions.length){
             return
@@ -68,7 +171,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
     name={language.onboardingEnable}
     onChange={(check) => {
         if(check && !char.onboarding){
-            char.onboarding = createOnboarding()
+            char.onboarding = createEditableOnboarding()
             return
         }
         if(char.onboarding){
@@ -111,7 +214,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
                         <button class="text-textcolor2 hover:text-textcolor transition-colors disabled:opacity-30" disabled={i === char.onboarding.questions.length - 1} onclick={() => moveQuestion(i, 1)}>
                             <ArrowDown size={16} />
                         </button>
-                        <button class="text-textcolor2 hover:text-draculared transition-colors" onclick={() => { char.onboarding.questions.splice(i, 1) }}>
+                        <button class="text-textcolor2 hover:text-draculared transition-colors" onclick={() => { char.onboarding?.questions.splice(i, 1) }}>
                             <TrashIcon size={16} />
                         </button>
                     </div>
@@ -160,7 +263,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
                 </div>
             {/each}
 
-            <button class="mt-2 flex items-center justify-center gap-1 w-full py-2 rounded-md border border-dashed border-darkborderc text-sm text-textcolor2 hover:text-green-500 hover:border-green-500 transition-colors" onclick={() => { char.onboarding.questions.push(createOnboardingQuestion()) }}>
+            <button class="mt-2 flex items-center justify-center gap-1 w-full py-2 rounded-md border border-dashed border-darkborderc text-sm text-textcolor2 hover:text-green-500 hover:border-green-500 transition-colors" onclick={() => { char.onboarding?.questions.push(createEditableOnboardingQuestion()) }}>
                 <PlusIcon size={16} />{language.onboardingAddQuestion}
             </button>
         {/if}

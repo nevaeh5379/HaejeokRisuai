@@ -1,13 +1,16 @@
 <script lang="ts">
 
-  import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
+import { createSqlQuery, createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
+import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
+import { CHARACTER_KEYS, type CharacterFields } from "@risuai/protocol/domain/character.ts";
 import { requestChatData } from "src/ts/process/request/chatRequestOrchestrator";
     import type { OpenAIChat } from "@risuai/chat-core/types.ts";
     import { activeGenerationChatIds } from "../../ts/process/chat/runtimeState";
 import type { Message, groupChat } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
-    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import { activeCharacterState, updateActiveChat } from "src/ts/storage/sql/activeCharacter.svelte";
+import { updateActiveChat } from "src/ts/storage/sql/characterActions";
     import { selectedCharID } from "../../ts/stores.svelte";
     import { isTauri } from 'src/ts/platform';
     import { translate } from "src/ts/translator/translator";
@@ -25,14 +28,43 @@ import { activeCharacterState, updateActiveChat } from "src/ts/storage/sql/activ
     }
 
     let { send, messageInput }: Props = $props();
-    let suggestMessages:string[] = $state(activeCharacterState.activeChat?.suggestMessages ?? [])
-    let suggestMessagesTranslated:string[] = $state()
+    const settingsQuery = createSettingsQuery(
+        ["autoTranslate", "translator"] as const,
+        { autoTranslate: false, translator: "" },
+    );
+    const appSettings = $derived(settingsQuery.values);
+    const suggestionsQuery = createSqlQuery({
+        domains: ["chat", "message"],
+        query: async () => {
+            const chatId = activeSelection.chatId;
+            if (!chatId) {
+                return {
+                    chatId: null as string | null,
+                    suggestMessages: [] as string[],
+                };
+            }
+            const sql = await getSqlStorage();
+            const chat = await sql.chat.read(chatId, "suggestMessages");
+            return {
+                chatId,
+                suggestMessages: chat.suggestMessages ?? [],
+            };
+        },
+    });
+    let suggestMessages:string[] = $state([])
+    let suggestMessagesTranslated:string[] = $state<string[]>([])
     let toggleTranslate:boolean = $state(appSettings.autoTranslate)
-    let progress:boolean = $state();
-    let progressChatPage=-1;
+    let progress:boolean = $state(false);
+    let progressChatId: string | null = null;
     let abortController:AbortController|undefined;
     let suggestionRequestId = 0;
-    let chatPage:number = $state()
+
+    $effect(() => {
+        const data = suggestionsQuery.data;
+        if (data && data.chatId === activeSelection.chatId) {
+            suggestMessages = [...data.suggestMessages];
+        }
+    });
 
     const cancelSuggestionRequest = () => {
         suggestionRequestId += 1
@@ -42,61 +74,63 @@ import { activeCharacterState, updateActiveChat } from "src/ts/storage/sql/activ
     }
 
     const isCurrentChatGenerating = () => {
-        const currentChat = activeCharacterState.activeChat
-        return Boolean(currentChat?.id && $activeGenerationChatIds.has(currentChat.id))
+        const currentChatId = activeSelection.chatId
+        return Boolean(currentChatId && $activeGenerationChatIds.has(currentChatId))
     }
 
-    const updateSuggestions = () => {
-        if($selectedCharID > -1 && !isCurrentChatGenerating()) {
-            if(progressChatPage > 0 && progressChatPage != chatPage){
-                cancelSuggestionRequest()
-            }
-            suggestMessages = activeCharacterState.activeChat?.suggestMessages ?? []
-        }
-    }
-
-    const requestSuggestions = () => {
+    const requestSuggestions = async () => {
         if(isCurrentChatGenerating() || $selectedCharID <= -1 || (suggestMessages && suggestMessages.length > 0) || progress){
             return
         }
 
         const requestCharId = $selectedCharID
-        const currentChar = activeCharacterState.character as unknown as character | groupChat | undefined
+        const chaId = activeSelection.chaId
+        const chatId = activeSelection.chatId
+        if(!chaId || !chatId){
+            return
+        }
+        const sql = await getSqlStorage();
+        const [charFields, allMessages, preset] = await Promise.all([
+            sql.character.read(
+                chaId,
+                ...(CHARACTER_KEYS as [keyof CharacterFields, ...(keyof CharacterFields)[]]),
+            ),
+            sql.message.list(chatId),
+            readActivePresetFields(["autoSuggestPrompt", "subModel"], sql),
+        ]);
+        const currentChar = charFields as unknown as character | groupChat | undefined
         if(!currentChar){
             return
         }
-        const requestChatPage = activeCharacterState.activeChatIndex
-        const currentChat = activeCharacterState.activeChat
-        if(!currentChat){
-            return
-        }
         const requestTarget = {
-            characterId: activeCharacterState.id!,
-            chatId: currentChat.id!,
+            characterId: chaId,
+            chatId,
         }
-        let messages:Message[] = []
-
-        messages = [...messages, ...activeCharacterState.messages];
+        let messages:Message[] = [...allMessages];
         let lastMessages:Message[] = messages.slice(Math.max(messages.length - 10, 0));
         if(lastMessages.length === 0)
             return
-        const prompt = activePreset.autoSuggestPrompt && activePreset.autoSuggestPrompt.length > 0 ? activePreset.autoSuggestPrompt : defaultAutoSuggestPrompt
+        const autoSuggestPrompt = preset?.autoSuggestPrompt && preset.autoSuggestPrompt.length > 0
+            ? preset.autoSuggestPrompt
+            : defaultAutoSuggestPrompt
+        const userName = await getUserName(requestTarget)
         let promptbody:OpenAIChat[] = [
             {
                 role:'system',
-                content: replacePlaceholders(prompt, currentChar.name, requestTarget)
+                content: await replacePlaceholders(autoSuggestPrompt, currentChar.name, requestTarget)
             },
             {
                 role: 'user',
-                content: lastMessages.map(b=>(b.role==='char'? currentChar.name : getUserName(requestTarget))+":"+b.data).reduce((a,b)=>a+','+b)
+                content: lastMessages.map(b=>(b.role==='char'? currentChar.name : userName)+":"+b.data).reduce((a,b)=>a+','+b)
             }
         ]
 
-        if(activePreset.subModel === "textgen_webui" || activePreset.subModel === 'mancer' || activePreset.subModel.startsWith('local_')){
+        const subModel = preset?.subModel ?? ""
+        if(subModel === "textgen_webui" || subModel === 'mancer' || subModel.startsWith('local_')){
             promptbody = [
                 {
                     role: 'system',
-                    content: replacePlaceholders(activePreset.autoSuggestPrompt, currentChar.name, requestTarget)
+                    content: await replacePlaceholders(autoSuggestPrompt, currentChar.name, requestTarget)
                 },
                 ...lastMessages.map(({ role, data }) => ({
                     role: role === "user" ? "user" as const : "assistant" as const,
@@ -110,19 +144,23 @@ import { activeCharacterState, updateActiveChat } from "src/ts/storage/sql/activ
         suggestionRequestId = requestId
         abortController = requestController
         progress = true
-        progressChatPage = requestChatPage
+        progressChatId = chatId
 
         requestChatData({
             formated: promptbody,
             bias: {},
             currentChar : currentChar as character,
             triggerTarget: requestTarget,
-        }, 'submodel', requestController?.signal ?? null).then(rq2=>{
-            const stillCurrentRequest = suggestionRequestId === requestId && $selectedCharID === requestCharId && activeCharacterState.activeChatIndex === requestChatPage
-            const currentTargetChat = stillCurrentRequest ? activeCharacterState.activeChat : null
-            if(rq2.type !== 'fail' && rq2.type !== 'streaming' && rq2.type !== 'multiline' && progress && stillCurrentRequest && currentTargetChat){
+        }, 'submodel', requestController?.signal).then(async rq2=>{
+            const stillCurrentRequest = suggestionRequestId === requestId && $selectedCharID === requestCharId && activeSelection.chatId === chatId
+            if(rq2.type !== 'fail' && rq2.type !== 'streaming' && rq2.type !== 'multiline' && progress && stillCurrentRequest){
                 var suggestMessagesNew = rq2.result.split('\n').filter(msg => msg.startsWith('-')).map(msg => msg.replace('-','').trim())
-                void updateActiveChat({ suggestMessages: suggestMessagesNew })
+                if (activeSelection.chatId === chatId) {
+                    await updateActiveChat({ suggestMessages: suggestMessagesNew })
+                } else {
+                    const storage = await getSqlStorage()
+                    await storage.chat.update(chatId, { suggestMessages: suggestMessagesNew })
+                }
                 suggestMessages = suggestMessagesNew
             }
         }).catch(error => {
@@ -138,16 +176,16 @@ import { activeCharacterState, updateActiveChat } from "src/ts/storage/sql/activ
     }
 
     const unsub = activeGenerationChatIds.subscribe(async (activeChatIds) => {
-        const currentChat = activeCharacterState.activeChat
-        if(currentChat?.id && activeChatIds.has(currentChat.id)) {
+        const currentChatId = activeSelection.chatId
+        if(currentChatId && activeChatIds.has(currentChatId)) {
             cancelSuggestionRequest()
             suggestMessages = []
             return
         }
-        requestSuggestions()
+        await requestSuggestions()
     })
 
-    const translateSuggest = async (toggle, messages)=>{
+    const translateSuggest = async (toggle: boolean, messages: string[]) => {
         if(toggle && messages && messages.length > 0) {
             suggestMessagesTranslated = []
             for(let i = 0; i < suggestMessages.length; i++){
@@ -163,13 +201,8 @@ import { activeCharacterState, updateActiveChat } from "src/ts/storage/sql/activ
         unsub()
     })
 
-    $effect.pre(() => {
-        $selectedCharID
-        //FIXME add selectedChatPage for optimize render
-        chatPage = activeCharacterState.activeChatIndex
-        updateSuggestions()
-    });
     $effect.pre(() => {translateSuggest(toggleTranslate, suggestMessages)});
+    void progressChatId;
 </script>
 
 <div class="ml-4 flex flex-wrap">
@@ -199,7 +232,7 @@ import { activeCharacterState, updateActiveChat } from "src/ts/storage/sql/activ
                         if(result) {
                             suggestMessages = []
                             cancelSuggestionRequest()
-                            requestSuggestions()
+                            void requestSuggestions()
                         }
                     })
                 }}

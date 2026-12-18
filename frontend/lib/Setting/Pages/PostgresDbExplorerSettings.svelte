@@ -10,7 +10,8 @@
     import Button from 'src/lib/UI/GUI/Button.svelte'
     import { forageStorage } from 'src/ts/globalApi.svelte'
     import { NodeStorage } from 'src/ts/storage/files/nodeStorage'
-    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";import { moduleState } from 'src/ts/storage/sql/moduleStorage.svelte'
+    import { createSettingsQuery, createSqlQuery } from 'src/ts/storage/sql/sqlQuery.svelte'
+    import { getSqlStorage } from 'src/ts/storage/sql/sqlStorageFactory'
     import { getMimeType } from 'src/ts/media'
     import DbExplorerTabNav from './DbExplorer/DbExplorerTabNav.svelte'
     import DbTableExplorerTab from './DbExplorer/tabs/DbTableExplorerTab.svelte'
@@ -48,6 +49,21 @@
     let thumbnailCacheDisposed = false
     let remoteBotStats = $state<BotChatStats[] | null>(null)
 
+    const settingsQuery = createSettingsQuery(
+        ["loreBook", "lowSpecMode"] as const,
+        { loreBook: [], lowSpecMode: false },
+    )
+    const loreBook = $derived(settingsQuery.values.loreBook)
+    const lowSpecMode = $derived(settingsQuery.values.lowSpecMode)
+    const moduleCountQuery = createSqlQuery({
+        domains: ["module"],
+        query: async () => {
+            const sql = await getSqlStorage()
+            return sql.module.count()
+        },
+    })
+    const moduleCount = $derived(moduleCountQuery.data ?? 0)
+
     // ── 봇별 및 전체 통계 계산 ──
     const botStats = $derived.by<BotChatStats[]>(() => {
         if (remoteBotStats && remoteBotStats.length > 0) {
@@ -84,8 +100,8 @@
             totalInputTokens,
             totalOutputTokens,
             totalTokens: totalInputTokens + totalOutputTokens,
-            totalModules: (moduleState.catalog?.length ?? 0),
-            totalLorebooks: (appSettings.loreBook?.length ?? 0),
+            totalModules: moduleCount,
+            totalLorebooks: (loreBook?.length ?? 0),
             totalTables: tables.length,
             totalRows
         }
@@ -109,7 +125,7 @@
         }
         thumbnailUrls.delete(key)
         thumbnailUrls.set(key, url)
-        const maxEntries = appSettings.lowSpecMode ? 64 : 256
+        const maxEntries = lowSpecMode ? 64 : 256
         while (thumbnailUrls.size > maxEntries) {
             const oldestKey = thumbnailUrls.keys().next().value
             if (!oldestKey) break

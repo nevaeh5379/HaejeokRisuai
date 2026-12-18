@@ -1,5 +1,6 @@
 <script lang="ts">
-    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { language } from "src/lang";
     import { getSafeNavigatorLanguage } from "src/ts/locale";
     import Button from "src/lib/UI/GUI/Button.svelte";
@@ -16,16 +17,42 @@
         'Taml': "அஆஇ", 'Thai': "กขค", 'Gujr': "અઆઇ", 'Knda': "ಅಆಇ", 'Ethi': "ሀሁሂ",
         'Khmr': "កខគ", 'Grek': "ΑΒΓ", 'Hebr': "אבג",
     };
+
+    const settingsQuery = createSettingsQuery(
+        ["banCharacterset"] as const,
+        { banCharacterset: [] },
+    );
+    const bannedCharacterSets = $derived(settingsQuery.values.banCharacterset);
+
+    /**
+     * Persists the updated banned character set list to SQL storage.
+     * 갱신된 금지 문자 집합 목록을 SQL 저장소에 저장합니다.
+     *
+     * @param characterSets - Character set codes to persist. 저장할 문자 집합 코드 목록입니다.
+     */
+    async function saveBannedCharacterSets(characterSets: string[]): Promise<void> {
+        const sql = await getSqlStorage();
+        await sql.setting.set("banCharacterset", characterSets);
+    }
+
+    /**
+     * Toggles a character set in the banned list and writes the result.
+     * 금지 목록에서 문자 집합을 토글하고 결과를 저장합니다.
+     *
+     * @param set - Character set code to toggle. 토글할 문자 집합 코드입니다.
+     */
+    function toggleCharacterSet(set: string): void {
+        const next = bannedCharacterSets.includes(set)
+            ? bannedCharacterSets.filter((item) => item !== set)
+            : [...bannedCharacterSets, set];
+        void saveBannedCharacterSets(next);
+    }
 </script>
 
 <Accordion styled name={language.banCharacterset}>
     {#each characterSets as set}
-        <Button styled={appSettings.banCharacterset.includes(set) ? 'primary' : "outlined"} onclick={(e) => {
-            if (appSettings.banCharacterset.includes(set)) {
-                appSettings.banCharacterset = appSettings.banCharacterset.filter((item: string) => item !== set)
-            } else {
-                appSettings.banCharacterset.push(set)
-            }
+        <Button styled={bannedCharacterSets.includes(set) ? 'primary' : "outlined"} onclick={() => {
+            toggleCharacterSet(set)
         }}>
             {new Intl.DisplayNames([getSafeNavigatorLanguage(),'en'], { type: 'script' }).of(set)} ({characterSetsPreview[set]})
         </Button>

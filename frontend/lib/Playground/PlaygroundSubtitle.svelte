@@ -1,12 +1,13 @@
 
 <script lang="ts">
 
-  import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
-import { language } from "src/lang";
+  import { createSettingsQuery, createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+  import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+  import { loadActivePreset } from "src/ts/storage/sql/presetActions";
+  import { language } from "src/lang";
     import TextInput from "../UI/GUI/TextInput.svelte";
     import TextAreaInput from "../UI/GUI/TextAreaInput.svelte";
     import Button from "../UI/GUI/Button.svelte";
-    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
     import { getModelInfo, LLMFlags } from "src/ts/model/modellist";
     import { requestChatData } from "src/ts/process/request/chatRequestOrchestrator";
     import { asBuffer, selectFileByDom, selectSingleFile, sleep } from "src/ts/util";
@@ -22,9 +23,25 @@ import { language } from "src/lang";
     let LLMModePrompt ="Transcribe and create a caption and timestamp of it, according to the user's audio or video input. inside a markdown code block. (prefix ```webvtt / postfix ```)\n\nFormat\n```\n[TIME] CONTENT\n```\n\nExample\n```\n[00:00] Hildy!\n[00:01] How are you?\n[00:03] Tell me, is the lord of the universe in?\n[00:07] Somebody must've stolen the crown jewels\n```\n\nStep 2. Generate another subtitle, this time, as a translation to {{slot}}, with same format with Step 1., using step 1 as ref.\n\n The translation must be in natural {{slot}}.\n\n Now, start (Hint: media length is {{slot::time}})"
     let WhisperModePrompt = "```\n{{slot::data}}\n``` Translate the following WEBVTT to natural {{slot}}, with keeping the timestamp and header, inside a markdown code block. (prefix ``` / postfix ```)"
 
-    let selLang = $state(appSettings.language)
+    const settingsQuery = createSettingsQuery(
+        ["language", "openAIKey", "useStreaming"] as const,
+        { language: "en", openAIKey: "", useStreaming: false },
+    );
+    const settings = $derived(settingsQuery.values);
+    const presetQuery = createSqlQuery({
+        domains: ["preset"],
+        query: () => loadActivePreset(),
+    });
+
+    let selLang = $state("en")
+    let langHydrated = false
+    $effect(() => {
+        if (langHydrated || !settingsQuery.loaded) return
+        langHydrated = true
+        if (settingsQuery.values.language) selLang = settingsQuery.values.language
+    })
     let prompt = $state(LLMModePrompt)
-    let modelInfo = $derived(getModelInfo(activePreset.aiModel))
+    let modelInfo = $derived(getModelInfo(presetQuery.data?.settings.aiModel))
     let outputText = $state('')
     let fileB64 = $state('')
     let vttB64 = $state('')
@@ -49,7 +66,7 @@ import { language } from "src/lang";
             'mp4', 'webm', 'mkv', 'avi', 'mov'
         ]
 
-        const ext = file.name.split('.').pop()
+        const ext = file.name.split('.').pop() ?? ''
 
         fileB64 = `data:${
             videos.includes(ext) ? 'video' : 'audio'
@@ -137,7 +154,7 @@ import { language } from "src/lang";
 
         const file = files?.[0]
 
-        let requestFile:File = null
+        let requestFile:File | null = null
 
         if(!file){
             outputText = ''
@@ -147,7 +164,7 @@ import { language } from "src/lang";
             'mp4', 'webm', 'mkv', 'avi', 'mov'
         ]
 
-        const ext = file.name.split('.').pop()
+        const ext = file.name.split('.').pop() ?? ''
         if(videos.includes(ext)){
 
 
@@ -267,7 +284,7 @@ import { language } from "src/lang";
                 await sleep(10)
                 const res1 = await transcriber(combined, {
                     return_timestamps: true,
-                    language: sourceLang,
+                    language: sourceLang ?? undefined,
                 })
                 const res2 = Array.isArray(res1) ? res1[0] : res1
                 const chunks = res2.chunks
@@ -293,10 +310,12 @@ import { language } from "src/lang";
             formData.append('response_format', 'vtt')
 
 
+            const sql = await getSqlStorage()
+            const openAIKey = (await sql.setting.get("openAIKey")) ?? ""
             const d = await fetch('https://api.openai.com/v1/audio/transcriptions', {
                 method: 'POST',
                 headers: {
-                    'Authorization': `Bearer ${appSettings.openAIKey}`
+                    'Authorization': `Bearer ${openAIKey}`
                 },
                 body: formData
 
@@ -472,7 +491,7 @@ import { language } from "src/lang";
 {#if !(modelInfo.flags.includes(LLMFlags.hasAudioInput) && modelInfo.flags.includes(LLMFlags.hasVideoInput)) && mode === 'llm'}
     <span class="text-draculared text-lg mt-4">{language.subtitlesWarning1}</span>
 {/if}
-{#if !(modelInfo.flags.includes(LLMFlags.hasStreaming) && appSettings.useStreaming)}
+{#if !(modelInfo.flags.includes(LLMFlags.hasStreaming) && settings.useStreaming)}
     <span class="text-draculared text-lg mt-4">{language.subtitlesWarning2}</span>
 {/if}
 {#if !('gpu' in navigator) && mode === 'whisperLocal'}

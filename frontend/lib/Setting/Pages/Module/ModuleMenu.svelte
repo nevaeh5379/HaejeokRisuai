@@ -19,8 +19,14 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
     import { selectMultipleFile } from "src/ts/util";
     import { getMimeType } from "src/ts/media";
     
-    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { v4 } from "uuid";
+
+    const settingsQuery = createSettingsQuery(
+        ["useAdditionalAssetsPreview", "enableModuleSubModel"] as const,
+        { useAdditionalAssetsPreview: false, enableModuleSubModel: false },
+    );
+    const appSettings = $derived(settingsQuery.values);
 
     let submenu = $state(0)
     interface Props {
@@ -37,9 +43,10 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
                 for(let i = 0; i < currentModule.assets.length; i++){
                     if(currentModule.assets[i].length > 2 && currentModule.assets[i][2]) {
                         assetFileExtensions[i] = currentModule.assets[i][2]
-                    } else 
-                        assetFileExtensions[i] = currentModule.assets[i][1].split('.').pop()
-                        getFileSrc(currentModule.assets[i][1]).then((filePath) => {
+                    } else {
+                        assetFileExtensions[i] = currentModule.assets[i][1].split('.').pop() ?? ''
+                    }
+                    getFileSrc(currentModule.assets[i][1]).then((filePath) => {
                         assetFilePath[i] = filePath
                     })
                 }
@@ -100,7 +107,8 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
     }
 
     async function importLoreBook(){
-        let lore = currentModule.lorebook
+        const lore = currentModule.lorebook
+        if(!Array.isArray(lore)) return
         const lorebook = (await selectMultipleFile(['json', 'lorebook']))
         if(!lorebook){
             return
@@ -203,7 +211,9 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
     <span class="mt-4">{language.description}</span>
     <TextInput bind:value={currentModule.description} className="mt-1" size="sm"/>
     <span class="mt-4">{language.namespace} <Help key="namespace" /></span>
-    <TextInput bind:value={currentModule.namespace} className="mt-1" size="sm"/>
+    <TextInput bind:value={() => currentModule.namespace ?? "", (value: string) => {
+        currentModule.namespace = value;
+    }} className="mt-1" size="sm"/>
     {#if appSettings.enableModuleSubModel}
         <span class="mt-4">{language.moduleSubModel || language.submodel} <Help key="moduleSubModel" /></span>
         <div class="mt-1 flex items-center">
@@ -215,7 +225,9 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
         <Check bind:check={currentModule.hideIcon} name={language.hideChatIcon}/>
     </div>
     <span class="mt-4">{language.customPromptTemplateToggle} <Help key='customPromptTemplateToggle' /></span>
-    <TextAreaInput bind:value={currentModule.customModuleToggle}/>
+    <TextAreaInput bind:value={() => currentModule.customModuleToggle ?? "", (value: string) => {
+        currentModule.customModuleToggle = value;
+    }}/>
 {/if}
 {#if submenu === 1 && (Array.isArray(currentModule.lorebook))}
     <LoreBookList externalLoreBooks={currentModule.lorebook} />
@@ -238,7 +250,9 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
 {/if}
 
 {#if submenu === 2 && (Array.isArray(currentModule.regex))}
-    <TextAreaInput bind:value={currentModule.backgroundEmbedding} className="mt-2" placeholder={language.backgroundHTML} size="sm"/>
+    <TextAreaInput bind:value={() => currentModule.backgroundEmbedding ?? "", (value: string) => {
+        currentModule.backgroundEmbedding = value;
+    }} className="mt-2" placeholder={language.backgroundHTML} size="sm"/>
     <RegexList bind:value={currentModule.regex}/>
     <div class="text-textcolor2 mt-2 flex gap-2">
         <button class="font-medium cursor-pointer hover:text-green-500" onclick={() => {
@@ -269,7 +283,7 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
                         for(const f of da){
                             const img = f.data
                             const name = f.name
-                            const extension = name.split('.').pop().toLowerCase()
+                            const extension = (name.split('.').pop() ?? '').toLowerCase()
                             const imgp = await saveAsset(img,'', extension)
                             currentModule.assets.push([name, imgp, extension])
                             currentModule.assets = currentModule.assets
@@ -303,6 +317,7 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
                         <th class="font-medium cursor-pointer w-10">
                             <button class="hover:text-green-500" onclick={() => {
                                 let additionalAssets = currentModule.assets
+                                if (!additionalAssets) return
                                 additionalAssets.splice(i, 1)
                                 currentModule.assets = additionalAssets
                             }}>

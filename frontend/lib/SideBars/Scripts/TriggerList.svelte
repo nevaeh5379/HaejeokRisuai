@@ -7,7 +7,13 @@ import type { triggerscript } from "@risuai/protocol/domain/database.ts";
     import { openURL } from "src/ts/globalApi.svelte";
     import { hubURL } from "src/ts/hub";
     import TriggerV2List from "./TriggerV2List.svelte";
-    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+
+    const settingsQuery = createSettingsQuery(
+        ["showDeprecatedTriggerV1"],
+        { showDeprecatedTriggerV1: false },
+    );
+    const settings = $derived(settingsQuery.values);
 
     interface Props {
         value?: triggerscript[];
@@ -21,7 +27,7 @@ import type { triggerscript } from "@risuai/protocol/domain/database.ts";
 </script>
 
 <div class="flex items-start mt-2 gap-2">
-    {#if v1Enabled || appSettings.showDeprecatedTriggerV1 }
+    {#if v1Enabled || settings.showDeprecatedTriggerV1 }
         <button class="bg-bgcolor py-1 rounded-md text-sm px-2" class:ring-1={v1Enabled} onclick={(async (e) => {
             e.stopPropagation()
             const codeType = value?.[0]?.effect?.[0]?.type

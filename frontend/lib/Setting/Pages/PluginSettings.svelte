@@ -1,6 +1,5 @@
 <script lang="ts">
 
-  import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
 import { PlusIcon, TrashIcon, LinkIcon, CodeXmlIcon, PowerIcon, PowerOffIcon } from "@lucide/svelte";
     import { language } from "src/lang";
     import { alertConfirm, alertMd, alertSelect } from "src/ts/alert";
@@ -18,6 +17,7 @@ import { PlusIcon, TrashIcon, LinkIcon, CodeXmlIcon, PowerIcon, PowerOffIcon } f
     import TextAreaInput from "src/lib/UI/GUI/TextAreaInput.svelte";
     import { hotReloadPluginFiles } from "src/ts/plugins/apiV3/developMode";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+    import { loadActivePreset, updateActivePreset } from "src/ts/storage/sql/presetActions";
     import { downloadFile } from "src/ts/files/downloadFile";
 
     let showParams = $state<number[]>([])
@@ -159,8 +159,9 @@ import { PlusIcon, TrashIcon, LinkIcon, CodeXmlIcon, PowerIcon, PowerOffIcon } f
                             (plugin.displayName ?? plugin.name),
                     );
                     if (v) {
-                        if (activePreset.currentPluginProvider === plugin.name) {
-                            activePreset.currentPluginProvider = "";
+                        const activePreset = await loadActivePreset();
+                        if (activePreset.settings.currentPluginProvider === plugin.name) {
+                            await updateActivePreset({ currentPluginProvider: "" });
                         }
                         const storage = await getSqlStorage();
                         await storage.plugin.delete(plugin.id);
@@ -227,7 +228,8 @@ import { PlusIcon, TrashIcon, LinkIcon, CodeXmlIcon, PowerIcon, PowerOffIcon } f
                                         check={plugins[i].realArg[arg] === (radioOption.split('|').at(-1))}
                                         onChange={(e) => {
                                             if(e){
-                                                plugins[i].realArg[arg] = (radioOption.split('|').at(-1))
+                                                const nextValue = radioOption.split('|').at(-1) ?? ''
+                                                plugins[i].realArg[arg] = nextValue
                                                 void savePluginArg(plugins[i])
                                             }
                                         }}
@@ -260,10 +262,10 @@ import { PlusIcon, TrashIcon, LinkIcon, CodeXmlIcon, PowerIcon, PowerOffIcon } f
                             {:else if plugin?.argMeta?.[arg]?.radio}
                                 {#each plugin?.argMeta?.[arg]?.radio?.split(",") as radioOption}
                                     <CheckInput
-                                        check={plugins[i].realArg[arg] === parseInt(radioOption.split('|').at(-1))}
+                                        check={plugins[i].realArg[arg] === parseInt(radioOption.split('|').at(-1) ?? '', 10)}
                                         onChange={(e) => {
                                             if(e){
-                                                plugins[i].realArg[arg] = parseInt(radioOption.split('|').at(-1))
+                                                plugins[i].realArg[arg] = parseInt(radioOption.split('|').at(-1) ?? '', 10)
                                                 void savePluginArg(plugins[i])
                                             }
                                         }}

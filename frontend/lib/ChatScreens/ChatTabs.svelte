@@ -14,8 +14,9 @@
     import { PlusIcon, XIcon } from '@lucide/svelte';
     import { onDestroy } from 'svelte';
     import { MobileGUI, sideBarClosing, sideBarStore, selectedCharID } from 'src/ts/stores.svelte';
-    import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte";
-    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+    import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
+    import { createSettingsQuery, createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { activeGenerationChatIds } from 'src/ts/process/chat/runtimeState';
     import { isTauri, isTauriMacOS, isTauriWindows } from 'src/ts/platform';
     import { windowDragRegion } from 'src/ts/nativeWindowChrome';
@@ -56,6 +57,27 @@
     }
 
     let { groupId, reserveSidebarSpace = false, allowSplit = false }: Props = $props();
+    const settingsQuery = createSettingsQuery(["showChatTabs"] as const, { showChatTabs: true });
+    const appSettings = $derived(settingsQuery.values);
+    const activeNamesQuery = createSqlQuery({
+        domains: ["character", "chat"],
+        query: async () => {
+            const chaId = activeSelection.chaId;
+            const chatId = activeSelection.chatId;
+            if (!chaId && !chatId) return { characterName: "", chatName: "" };
+            const sql = await getSqlStorage();
+            const [character, chat] = await Promise.all([
+                chaId ? sql.character.read(chaId, "name") : Promise.resolve(null),
+                chatId ? sql.chat.read(chatId, "name") : Promise.resolve(null),
+            ]);
+            return {
+                characterName: character?.name ?? "",
+                chatName: chat?.name ?? "",
+            };
+        },
+    });
+    let activeCharacterName = $derived(activeNamesQuery.data?.characterName ?? "");
+    let activeChatName = $derived(activeNamesQuery.data?.chatName ?? "");
     let showTabs = $derived(appSettings.showChatTabs ?? true);
     let groupTabs = $derived(chatTabsStore.tabsForGroup(groupId));
     let windowsPaneSurfaceLayoutKey = $derived(
@@ -216,8 +238,8 @@
 
     $effect(() => {
         if (chatTabsStore.focusedGroupId !== groupId) return;
-        const characterId = activeCharacterState.id;
-        const chatId = activeCharacterState.activeChat?.id;
+        const characterId = activeSelection.chaId;
+        const chatId = activeSelection.chatId;
         if (characterId && chatId) {
             chatTabsStore.syncActiveTarget(characterId, chatId, groupId);
         }
@@ -233,12 +255,12 @@
 
     function getTabLabel(tab: ChatTab) {
         if (
-            tab.characterId === activeCharacterState.id &&
-            tab.chatId === activeCharacterState.activeChatId
+            tab.characterId === activeSelection.chaId &&
+            tab.chatId === activeSelection.chatId
         ) {
             return {
-                characterName: activeCharacterState.character?.name || tab.characterName || 'RisuAI',
-                chatName: activeCharacterState.activeChat?.name || tab.chatName || 'Chat',
+                characterName: activeCharacterName || tab.characterName || 'RisuAI',
+                chatName: activeChatName || tab.chatName || 'Chat',
             };
         }
         return {

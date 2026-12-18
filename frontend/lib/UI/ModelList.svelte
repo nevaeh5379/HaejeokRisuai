@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+  import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
   import { getHordeModels } from "src/ts/horde/getModels";
   import Accordion from "./Accordion.svelte";
   import { language } from "src/lang";
@@ -32,6 +32,12 @@
   }: Props = $props();
 
   let openOptions = $state(false);
+
+  const settingsQuery = createSettingsQuery(
+    ["customModels"] as const,
+    { customModels: [] },
+  );
+  const customModels = $derived(settingsQuery.values.customModels ?? []);
 
   function changeModel(name: string) {
     value = name;
@@ -106,9 +112,9 @@
         {/await}
       </Accordion>
 
-      {#if appSettings.customModels?.length > 0}
+      {#if customModels.length > 0}
         <Accordion name={language.customModels}>
-          {#each appSettings.customModels as model}
+          {#each customModels as model}
             <button class="hover:bg-selected px-4 py-2 text-base text-left rounded-lg transition-colors cursor-pointer" onclick={() => { changeModel(model.id); }}>{model.name || "Unnamed"}</button>
           {/each}
         </Accordion>

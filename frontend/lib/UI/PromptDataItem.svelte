@@ -1,6 +1,7 @@
 <script lang="ts">
 
-  import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
+  import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+  import { readActivePresetFields, updateActivePreset } from "src/ts/storage/sql/presetActions";
 import type { PromptItem, PromptItemChat, PromptRole } from "@risuai/protocol/domain/promptTypes.ts";
     import OptionInput from "./GUI/OptionInput.svelte";
     import TextAreaInput from "./GUI/TextAreaInput.svelte";
@@ -42,6 +43,15 @@ import type { PromptItem, PromptItemChat, PromptRole } from "@risuai/protocol/do
         currentIndex = -1,
         displayIndex = -1
     }: Props = $props();
+
+    const promptSettingsQuery = createSqlQuery({
+        domains: ["preset"],
+        query: async () => {
+            const fields = await readActivePresetFields(["promptSettings"])
+            return fields?.promptSettings ?? null
+        },
+    })
+    const promptSettings = $derived(promptSettingsQuery.data)
 
     const chatPromptChange = () => {
         const currentprompt = promptItem as PromptItemChat
@@ -105,22 +115,31 @@ import type { PromptItem, PromptItemChat, PromptRole } from "@risuai/protocol/do
         return ""
     }
 
-    function replacePrompt(prompt:PromptItem){
+    async function replacePrompt(prompt:PromptItem){
         if(JSON.stringify(promptItem) === JSON.stringify(prompt)){
             return
         }
 
-        const ind = activePreset.promptTemplate.findIndex((item, index) => {
+        const fields = await readActivePresetFields(["promptTemplate"])
+        const template = [...(fields?.promptTemplate ?? [])]
+
+        const ind = template.findIndex((item) => {
             return JSON.stringify(item) === JSON.stringify(prompt)
         })
 
         if(ind !== -1){
-            activePreset.promptTemplate.splice(ind, 1)
+            template.splice(ind, 1)
         }
-        const myInd = activePreset.promptTemplate.findIndex((item, index) => {
+        const myInd = template.findIndex((item) => {
             return JSON.stringify(item) === JSON.stringify(promptItem)
         })
-        activePreset.promptTemplate.splice(myInd, 0, prompt)
+        if(myInd !== -1){
+            template.splice(myInd, 0, prompt)
+        }
+        else {
+            template.push(prompt)
+        }
+        await updateActivePreset({ promptTemplate: template })
 
     }
 
@@ -129,10 +148,12 @@ import type { PromptItem, PromptItemChat, PromptRole } from "@risuai/protocol/do
     }
 
     const markPromptDrag = (e:DragEvent) => {
-        e.dataTransfer.effectAllowed = 'move'
-        e.dataTransfer.setData('text/plain', 'prompt')
-        e.dataTransfer.setData(RISU_PROMPT_DRAG_TYPE, 'true')
-        e.dataTransfer.setData('prompt', JSON.stringify(promptItem))
+        const dataTransfer = e.dataTransfer
+        if(!dataTransfer) return
+        dataTransfer.effectAllowed = 'move'
+        dataTransfer.setData('text/plain', 'prompt')
+        dataTransfer.setData(RISU_PROMPT_DRAG_TYPE, 'true')
+        dataTransfer.setData('prompt', JSON.stringify(promptItem))
     }
 
     function getTypeBadge(item: PromptItem): string {
@@ -183,7 +204,9 @@ import type { PromptItem, PromptItemChat, PromptRole } from "@risuai/protocol/do
             }
             e.preventDefault()
             e.stopPropagation()
-            e.dataTransfer.dropEffect = 'move'
+            if(e.dataTransfer){
+                e.dataTransfer.dropEffect = 'move'
+            }
         }}
         draggable="true"
         ondragstart={(e) => {
@@ -206,7 +229,9 @@ import type { PromptItem, PromptItemChat, PromptRole } from "@risuai/protocol/do
         }
         e.preventDefault()
         e.stopPropagation()
-        e.dataTransfer.dropEffect = 'move'
+        if(e.dataTransfer){
+            e.dataTransfer.dropEffect = 'move'
+        }
         if(draggedIndex === -1 || draggedIndex === currentIndex) {
             return
         }
@@ -315,7 +340,17 @@ import type { PromptItem, PromptItemChat, PromptRole } from "@risuai/protocol/do
                     <div class="flex flex-col gap-3 flex-1 self-stretch">
                         <div class="flex flex-col flex-1">
                             <span class="text-xs text-textcolor2 mb-1">{language.defaultPrompt}</span>
-                            <TextAreaInput highlight bind:value={promptItem.defaultText} fullwidth height="full" className="flex-1 min-h-36" />
+                            <TextAreaInput
+                                highlight
+                                bind:value={() => promptItem.type === 'authornote' ? (promptItem.defaultText ?? "") : "", (value: string) => {
+                                    if(promptItem.type === 'authornote'){
+                                        promptItem.defaultText = value
+                                    }
+                                }}
+                                fullwidth
+                                height="full"
+                                className="flex-1 min-h-36"
+                            />
                         </div>
                         {#if promptItem.innerFormat}
                             <div class="flex flex-col flex-1">
@@ -381,7 +416,7 @@ import type { PromptItem, PromptItemChat, PromptRole } from "@risuai/protocol/do
                                         promptItem.rangeEnd = promptItem.rangeEnd === 'end' ? 0 : 'end'
                                     }
                                 }} />
-                                {#if activePreset.promptSettings.sendChatAsSystem}
+                                {#if promptSettings?.sendChatAsSystem}
                                     <CheckInput name={language.chatAsOriginalOnSystem} bind:check={promptItem.chatAsOriginalOnSystem}/>
                                 {/if}
                             </div>
@@ -407,7 +442,9 @@ import type { PromptItem, PromptItemChat, PromptRole } from "@risuai/protocol/do
                 <!-- Name -->
                 <div class="flex flex-col gap-0.5">
                     <span class="text-xs text-textcolor2">{language.name}</span>
-                    <TextInput bind:value={promptItem.name} />
+                    <TextInput bind:value={() => promptItem.name ?? "", (value: string) => {
+                        promptItem.name = value
+                    }} />
                 </div>
                 <!-- Type -->
                 <div class="flex flex-col gap-0.5">
@@ -440,7 +477,7 @@ import type { PromptItem, PromptItemChat, PromptRole } from "@risuai/protocol/do
                         <OptionInput value="postEverything">{language.formating.postEverything}</OptionInput>
                         <OptionInput value="chatML">{"chatML"}</OptionInput>
                         <OptionInput value="cache">{language.cachePoint}</OptionInput>
-                        {#if activePreset.promptSettings.customChainOfThought}
+                        {#if promptSettings?.customChainOfThought}
                             <OptionInput value="cot">{language.cot}</OptionInput>
                         {/if}
                     </SelectInput>
@@ -487,7 +524,7 @@ import type { PromptItem, PromptItemChat, PromptRole } from "@risuai/protocol/do
                             check={!!promptItem.innerFormat}
                             onChange={() => {
                                 if(promptItem.type === 'persona' || promptItem.type === 'description' || promptItem.type === 'authornote' || promptItem.type === 'memory'){
-                                    promptItem.innerFormat = promptItem.innerFormat ? null : "{{slot}}"
+                                    promptItem.innerFormat = promptItem.innerFormat ? undefined : "{{slot}}"
                                 }
                             }}
                         />

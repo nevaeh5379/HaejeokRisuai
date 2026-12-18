@@ -7,7 +7,9 @@
     import { LoadLocalBackup, SaveLocalBackup, SavePartialLocalBackup } from "src/ts/drive/backuplocal";
     import Button from "src/lib/UI/GUI/Button.svelte";
     import NumberInput from "src/lib/UI/GUI/NumberInput.svelte";
-    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+    import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
     import {
         DEFAULT_LOCAL_BACKUP_PERFORMANCE,
         LOCAL_BACKUP_PERFORMANCE_LIMITS,
@@ -20,6 +22,62 @@
     import { requestedSettingAnchor } from "src/ts/setting/searchIndex";
 
     let inlayMigrating = $state(false);
+
+    const backupPerformanceKeys = [
+        "localBackupDatabasePageRecords",
+        "localBackupFragmentRecords",
+        "localBackupWriterBufferKiB",
+        "localBackupProgressUpdateMs",
+    ] as const;
+    type BackupPerformanceKey = (typeof backupPerformanceKeys)[number];
+    type BackupPerformanceSettings = Required<Pick<SettingFields, BackupPerformanceKey>>;
+    const defaultBackupPerformance: BackupPerformanceSettings = {
+        localBackupDatabasePageRecords: DEFAULT_LOCAL_BACKUP_PERFORMANCE.databasePageRecords,
+        localBackupFragmentRecords: DEFAULT_LOCAL_BACKUP_PERFORMANCE.fragmentRecords,
+        localBackupWriterBufferKiB: DEFAULT_LOCAL_BACKUP_PERFORMANCE.writerBufferKiB,
+        localBackupProgressUpdateMs: DEFAULT_LOCAL_BACKUP_PERFORMANCE.progressUpdateMs,
+    };
+    const settingsQuery = createSettingsQuery(backupPerformanceKeys, defaultBackupPerformance);
+    let appSettings = $state<BackupPerformanceSettings>({
+        ...defaultBackupPerformance,
+    });
+    let settingsInitialized = $state(false);
+    let lastSettingsSnapshot = "";
+
+    $effect(() => {
+        if (settingsInitialized || !settingsQuery.loaded) return;
+        const values = settingsQuery.values;
+        const merged: BackupPerformanceSettings = structuredClone($state.snapshot({
+            localBackupDatabasePageRecords:
+                values.localBackupDatabasePageRecords ?? defaultBackupPerformance.localBackupDatabasePageRecords,
+            localBackupFragmentRecords:
+                values.localBackupFragmentRecords ?? defaultBackupPerformance.localBackupFragmentRecords,
+            localBackupWriterBufferKiB:
+                values.localBackupWriterBufferKiB ?? defaultBackupPerformance.localBackupWriterBufferKiB,
+            localBackupProgressUpdateMs:
+                values.localBackupProgressUpdateMs ?? defaultBackupPerformance.localBackupProgressUpdateMs,
+        }));
+        appSettings = merged;
+        lastSettingsSnapshot = JSON.stringify($state.snapshot(merged));
+        settingsInitialized = true;
+    });
+
+    $effect(() => {
+        if (!settingsInitialized) return;
+        const snapshot = $state.snapshot(appSettings);
+        const serialized = JSON.stringify(snapshot);
+        if (serialized === lastSettingsSnapshot) return;
+        const previous = JSON.parse(lastSettingsSnapshot) as Record<string, unknown>;
+        lastSettingsSnapshot = serialized;
+        void (async () => {
+            const sql = await getSqlStorage();
+            for (const key of backupPerformanceKeys) {
+                if (JSON.stringify(previous[key]) !== JSON.stringify(snapshot[key])) {
+                    await sql.setting.set(key, snapshot[key]);
+                }
+            }
+        })();
+    });
     let backupSaveOpen = $state(true);
     let backupRestoreOpen = $state(true);
     let dataToolsOpen = $state(false);

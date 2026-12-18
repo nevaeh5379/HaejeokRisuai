@@ -1,9 +1,10 @@
 <script lang="ts">
-    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import { XIcon } from "@lucide/svelte"
+    import { XIcon } from "@lucide/svelte"
 import type { PromptDiffPrefs } from "@risuai/protocol/domain/database.ts";
 import type { PromptItem, PromptItemPlain, PromptItemChatML, PromptItemTyped, PromptItemAuthorNote, PromptItemChat } from "@risuai/protocol/domain/promptTypes.ts";
-    import { getRecentlyLoadedPreset, presetMeta } from 'src/ts/storage/sql/presetStorage.svelte';
+    import { createSettingsQuery, createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+    import { listPresetSummaries, loadPresetById } from "src/ts/storage/sql/presetActions";
 
     interface Props {
         firstPresetId: number;
@@ -149,25 +150,39 @@ import type { PromptItem, PromptItemPlain, PromptItemChatML, PromptItemTyped, Pr
         contextRadius: 3,
     }
 
-    const db = appSettings
-    const prefs = db.promptDiffPrefs
+    const prefsQuery = createSettingsQuery(
+        ["promptDiffPrefs"] as const,
+        { promptDiffPrefs: DEFAULT_PROMPT_DIFF_PREFS },
+    );
 
-    let diffStyle = $state<DiffStyle>(prefs?.diffStyle ?? DEFAULT_PROMPT_DIFF_PREFS.diffStyle)
-    let formatStyle = $state<FormatStyle>(prefs?.formatStyle ?? DEFAULT_PROMPT_DIFF_PREFS.formatStyle)
-    let viewStyle = $state<ViewStyle>(prefs?.viewStyle ?? DEFAULT_PROMPT_DIFF_PREFS.viewStyle)
+    let diffStyle = $state<DiffStyle>(DEFAULT_PROMPT_DIFF_PREFS.diffStyle)
+    let formatStyle = $state<FormatStyle>(DEFAULT_PROMPT_DIFF_PREFS.formatStyle)
+    let viewStyle = $state<ViewStyle>(DEFAULT_PROMPT_DIFF_PREFS.viewStyle)
     let isFlatText = $state(false) // legacy: not persisted on purpose
-    let isGrouped = $state(prefs?.isGrouped ?? DEFAULT_PROMPT_DIFF_PREFS.isGrouped)
-    let showOnlyChanges = $state(prefs?.showOnlyChanges ?? DEFAULT_PROMPT_DIFF_PREFS.showOnlyChanges)
-    let contextRadius = $state(prefs?.contextRadius ?? DEFAULT_PROMPT_DIFF_PREFS.contextRadius)
+    let isGrouped = $state(DEFAULT_PROMPT_DIFF_PREFS.isGrouped)
+    let showOnlyChanges = $state(DEFAULT_PROMPT_DIFF_PREFS.showOnlyChanges)
+    let contextRadius = $state(DEFAULT_PROMPT_DIFF_PREFS.contextRadius)
+    let prefsHydrated = false
+
+    $effect(() => {
+        if (prefsHydrated || !prefsQuery.loaded) return
+        prefsHydrated = true
+        const prefs = prefsQuery.values.promptDiffPrefs
+        diffStyle = prefs?.diffStyle ?? DEFAULT_PROMPT_DIFF_PREFS.diffStyle
+        formatStyle = prefs?.formatStyle ?? DEFAULT_PROMPT_DIFF_PREFS.formatStyle
+        viewStyle = prefs?.viewStyle ?? DEFAULT_PROMPT_DIFF_PREFS.viewStyle
+        isGrouped = prefs?.isGrouped ?? DEFAULT_PROMPT_DIFF_PREFS.isGrouped
+        showOnlyChanges = prefs?.showOnlyChanges ?? DEFAULT_PROMPT_DIFF_PREFS.showOnlyChanges
+        contextRadius = prefs?.contextRadius ?? DEFAULT_PROMPT_DIFF_PREFS.contextRadius
+    })
 
     let diffResult = $state<DiffResult | null>(null)
     let cardDiffResult = $state<CardDiffResult | null>(null)
     let expandedRanges = $state<ExpandedRange[]>([])
 
-    function savePrefsToDB() {
-        const db = appSettings
-
-        db.promptDiffPrefs = {
+    async function savePrefsToDB() {
+        const sql = await getSqlStorage()
+        await sql.setting.set("promptDiffPrefs", {
             ...DEFAULT_PROMPT_DIFF_PREFS,
             diffStyle,
             formatStyle,
@@ -175,11 +190,11 @@ import type { PromptItem, PromptItemPlain, PromptItemChatML, PromptItemTyped, Pr
             isGrouped,
             showOnlyChanges,
             contextRadius,
-        }
+        })
     }
 
-    function handleClose() {
-        savePrefsToDB()
+    async function handleClose() {
+        await savePrefsToDB()
         onClose()
     }
 
@@ -236,8 +251,26 @@ import type { PromptItem, PromptItemPlain, PromptItemChatML, PromptItemTyped, Pr
 
 // Inputs
 // -----------------------------------------------------------------------------
-    const firstCards  = $derived.by(() => getPromptCards(firstPresetId))
-    const secondCards = $derived.by(() => getPromptCards(secondPresetId))
+    const promptCardsQuery = createSqlQuery({
+        domains: ["preset"],
+        query: async () => {
+            const firstIndex = firstPresetId
+            const secondIndex = secondPresetId
+            const summaries = await listPresetSummaries()
+            const firstId = summaries[firstIndex]?.id
+            const secondId = summaries[secondIndex]?.id
+            const [firstPreset, secondPreset] = await Promise.all([
+                firstId ? loadPresetById(firstId) : Promise.resolve(null),
+                secondId ? loadPresetById(secondId) : Promise.resolve(null),
+            ])
+            return {
+                first: getPromptCards(firstPreset?.promptTemplate ?? []),
+                second: getPromptCards(secondPreset?.promptTemplate ?? []),
+            }
+        },
+    })
+    const firstCards = $derived(promptCardsQuery.data?.first ?? [])
+    const secondCards = $derived(promptCardsQuery.data?.second ?? [])
 
 // Effects (state invariants + diff recompute)
 // -----------------------------------------------------------------------------
@@ -339,7 +372,7 @@ import type { PromptItem, PromptItemPlain, PromptItemChatML, PromptItemTyped, Pr
 
 // Data shaping (prompt → cards/lines/raw)
 // -----------------------------------------------------------------------------
-    function getPromptCards(id: number): PromptCard[] {
+    function getPromptCards(promptTemplate: readonly PromptItem[]): PromptCard[] {
         const isPromptItemPlain = (item: PromptItem): item is PromptItemPlain =>
             item.type === 'plain' || item.type === 'jailbreak' || item.type === 'cot'
        
@@ -359,7 +392,7 @@ import type { PromptItem, PromptItemPlain, PromptItemChatML, PromptItemTyped, Pr
         const isPromptItemChat = (item: PromptItem): item is PromptItemChat =>
             item.type === 'chat'
         
-        const formated = safeStructuredClone(getRecentlyLoadedPreset(presetMeta.summaries[id]?.id)?.promptTemplate ?? [])
+        const formated = safeStructuredClone([...promptTemplate])
         const cards: PromptCard[] = []
 
         for(let i=0;i<formated.length;i++){

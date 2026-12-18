@@ -3,8 +3,11 @@
     import { shareRealmCardData } from "src/ts/realm";
     import { downloadPreset } from "../../../ts/storage/presets/presetService";
     
-import { activeCharacterState, updateActiveCharacter } from "src/ts/storage/sql/activeCharacter.svelte";
-    import { loadModuleById, moduleState } from 'src/ts/storage/sql/moduleStorage.svelte';
+import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
+    import { updateActiveCharacter } from "src/ts/storage/sql/characterActions";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+    import { loadModuleById, listModuleCatalog } from 'src/ts/storage/sql/moduleActions';
     import { ShowRealmFrameStore } from "src/ts/stores.svelte";
     import { sleep } from "src/ts/util";
     import { onDestroy, onMount } from "svelte";
@@ -12,11 +15,25 @@ import { activeCharacterState, updateActiveCharacter } from "src/ts/storage/sql/
     const close =  () => {
         $ShowRealmFrameStore = ''
     }
-    let iframe: HTMLIFrameElement = $state(null)
+    let iframe = $state<HTMLIFrameElement | null>(null)
     let loadingStage = $state(0)
     let pongGot = false
 
-    const pmfunc = (e:MessageEvent) => {
+    const activeCharacterQuery = createSqlQuery({
+        domains: ["character"],
+        query: async () => {
+            const chaId = activeSelection.chaId
+            if (!chaId) return null
+            try {
+                const sql = await getSqlStorage()
+                return await sql.character.read(chaId, "type", "realmId")
+            } catch {
+                return null
+            }
+        },
+    })
+
+    const pmfunc = async (e:MessageEvent) => {
         if(e.data.type === 'filedata' && e.data.success){
             loadingStage = 2
         }
@@ -31,18 +48,30 @@ import { activeCharacterState, updateActiveCharacter } from "src/ts/storage/sql/
             if($ShowRealmFrameStore.startsWith('preset') || $ShowRealmFrameStore.startsWith('module')){
                 //TODO, add preset edit
             }
-            else if(activeCharacterState.character?.type === 'character'){
-                loadingStage = 0
-                void updateActiveCharacter({ realmId: e.data.id })
+            else {
+                const chaId = activeSelection.chaId
+                if (chaId) {
+                    try {
+                        const sql = await getSqlStorage()
+                        const fields = await sql.character.read(chaId, "type")
+                        if (fields.type === 'character') {
+                            loadingStage = 0
+                            await updateActiveCharacter({ realmId: e.data.id })
+                        }
+                    } catch {
+                        // Ignore non-character or missing selections.
+                    }
+                }
             }
             close()
         }
     }
 
     const waitPing = async () => {
-        if(iframe){
+        const frame = iframe
+        if(frame){
             while(!pongGot){
-                iframe.contentWindow.postMessage({
+                frame.contentWindow?.postMessage({
                     type: 'ping'
                 }, '*')
                 await sleep(300)
@@ -70,6 +99,7 @@ import { activeCharacterState, updateActiveCharacter } from "src/ts/storage/sql/
         if($ShowRealmFrameStore.startsWith('preset')){
             const predata = await downloadPreset(Number($ShowRealmFrameStore.split(':')[1]), 'return')
             const encodedPredata = predata.buf
+            if (!encodedPredata) return
             const encodedPredataName = new TextEncoder().encode(predata.data.name + '.risup')
             data = {
                 data: toArrayBuffer(encodedPredata),
@@ -77,7 +107,8 @@ import { activeCharacterState, updateActiveCharacter } from "src/ts/storage/sql/
             }
         }
         else if($ShowRealmFrameStore.startsWith('module')){
-            const entry = (moduleState.catalog)[Number($ShowRealmFrameStore.split(':')[1])]
+            const catalog = await listModuleCatalog()
+            const entry = catalog[Number($ShowRealmFrameStore.split(':')[1])]
             const predata = entry ? ((await loadModuleById(entry.id)) ?? entry) : undefined
             if (!predata) return
             const encodedPredata = new TextEncoder().encode(JSON.stringify({
@@ -95,9 +126,10 @@ import { activeCharacterState, updateActiveCharacter } from "src/ts/storage/sql/
         }
 
         if(iframe){
+            const frame = iframe
             await waitPing()
             loadingStage = 1
-            iframe.contentWindow.postMessage({
+            frame.contentWindow?.postMessage({
                 type: 'filedata',
                 buf: [data.data, data.name]
             }, '*', [data.data, data.name])
@@ -109,9 +141,12 @@ import { activeCharacterState, updateActiveCharacter } from "src/ts/storage/sql/
         if($ShowRealmFrameStore.startsWith('preset') || $ShowRealmFrameStore.startsWith('module')){
             //TODO, add preset edit
         }
-        else if(activeCharacterState.character?.type === 'character' && activeCharacterState.character?.realmId){
-            url.searchParams.set('edit', activeCharacterState.character.realmId)
-            url.searchParams.set('edit-type', 'normal')
+        else {
+            const activeCharacter = activeCharacterQuery.data
+            if(activeCharacter?.type === 'character' && activeCharacter.realmId){
+                url.searchParams.set('edit', activeCharacter.realmId)
+                url.searchParams.set('edit-type', 'normal')
+            }
         }
         url.hash = 'noLayout'
         return url.toString()

@@ -2,7 +2,7 @@
     import Check from "src/lib/UI/GUI/CheckInput.svelte";
     import SelectInput from "src/lib/UI/GUI/SelectInput.svelte";
     import { language } from "src/lang";
-    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { changeColorScheme } from "src/ts/gui/colorscheme";
     import { isWindowsFluentTheme, setUITheme } from "src/ts/gui/uiTheme";
     import {
@@ -12,6 +12,12 @@
         type WindowsBackdropEffect,
         type WindowsTransparencyPreferences,
     } from "src/ts/windowsTransparency";
+
+    const settingsQuery = createSettingsQuery(
+        ["colorSchemeName"] as const,
+        { colorSchemeName: "" },
+    );
+    const colorSchemeName = $derived(settingsQuery.values.colorSchemeName);
 
     let preferences = $state(getWindowsTransparencyPreferences());
 
@@ -47,11 +53,11 @@
                 <button
                     type="button"
                     class="rounded px-3 py-1.5 text-xs font-medium border transition-all cursor-pointer flex items-center gap-1.5"
-                    class:border-borderc={isWindowsFluentTheme() && appSettings.colorSchemeName === "fluent-dark"}
-                    class:bg-selected={isWindowsFluentTheme() && appSettings.colorSchemeName === "fluent-dark"}
+                    class:border-borderc={isWindowsFluentTheme() && colorSchemeName === "fluent-dark"}
+                    class:bg-selected={isWindowsFluentTheme() && colorSchemeName === "fluent-dark"}
                     class:text-textcolor={true}
-                    class:border-darkborderc={!isWindowsFluentTheme() || appSettings.colorSchemeName !== "fluent-dark"}
-                    class:bg-darkbutton={!isWindowsFluentTheme() || appSettings.colorSchemeName !== "fluent-dark"}
+                    class:border-darkborderc={!isWindowsFluentTheme() || colorSchemeName !== "fluent-dark"}
+                    class:bg-darkbutton={!isWindowsFluentTheme() || colorSchemeName !== "fluent-dark"}
                     onclick={() => {
                         setUITheme("windows");
                         changeColorScheme("fluent-dark");
@@ -66,11 +72,11 @@
                 <button
                     type="button"
                     class="rounded px-3 py-1.5 text-xs font-medium border transition-all cursor-pointer flex items-center gap-1.5"
-                    class:border-borderc={isWindowsFluentTheme() && appSettings.colorSchemeName === "fluent-light"}
-                    class:bg-selected={isWindowsFluentTheme() && appSettings.colorSchemeName === "fluent-light"}
+                    class:border-borderc={isWindowsFluentTheme() && colorSchemeName === "fluent-light"}
+                    class:bg-selected={isWindowsFluentTheme() && colorSchemeName === "fluent-light"}
                     class:text-textcolor={true}
-                    class:border-darkborderc={!isWindowsFluentTheme() || appSettings.colorSchemeName !== "fluent-light"}
-                    class:bg-darkbutton={!isWindowsFluentTheme() || appSettings.colorSchemeName !== "fluent-light"}
+                    class:border-darkborderc={!isWindowsFluentTheme() || colorSchemeName !== "fluent-light"}
+                    class:bg-darkbutton={!isWindowsFluentTheme() || colorSchemeName !== "fluent-light"}
                     onclick={() => {
                         setUITheme("windows");
                         changeColorScheme("fluent-light");

@@ -1,7 +1,8 @@
 <script lang="ts">
 
-  import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
-import { language } from 'src/lang';
+  import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+  import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
+  import { language } from 'src/lang';
     
     import { getModelInfo } from 'src/ts/model/modellist';
     import { LLMFlags } from 'src/ts/model/types';
@@ -10,7 +11,18 @@ import { language } from 'src/lang';
     import OptionInput from 'src/lib/UI/GUI/OptionInput.svelte';
 import type { SeparateParameters } from "@risuai/protocol/domain/database.ts";
 
-    type AuxModelKey = keyof typeof activePreset.seperateModels
+    const auxModelKeys = ['memory', 'emotion', 'translate', 'otherAx'] as const
+    type AuxModelKey = typeof auxModelKeys[number]
+
+    const activePresetQuery = createSqlQuery({
+        domains: ["preset"],
+        query: () => readActivePresetFields([
+            "subModel",
+            "seperateModelsForAxModels",
+            "seperateModels",
+        ]),
+    })
+    const activePreset = $derived(activePresetQuery.data)
 
     let {
         value = $bindable(),
@@ -20,15 +32,64 @@ import type { SeparateParameters } from "@risuai/protocol/domain/database.ts";
         paramKey?: string
     } = $props()
 
-    const auxModelKeys: AuxModelKey[] = ['memory', 'emotion', 'translate', 'otherAx']
+    const thinkingTypeBinding = {
+        get value(): string | number {
+            return value.thinking_type ?? 'off'
+        },
+        set value(next: string | number) {
+            if (next === 'off' || next === 'budget' || next === 'adaptive') {
+                value.thinking_type = next
+            }
+        },
+    }
+    const thinkingTokensBinding = {
+        get value(): number {
+            return value.thinking_tokens ?? -1000
+        },
+        set value(next: number) {
+            value.thinking_tokens = next
+        },
+    }
+    const adaptiveThinkingEffortBinding = {
+        get value(): string | number {
+            return value.adaptive_thinking_effort ?? 'high'
+        },
+        set value(next: string | number) {
+            if (next === 'low' || next === 'medium' || next === 'high' || next === 'xhigh' || next === 'max') {
+                value.adaptive_thinking_effort = next
+            }
+        },
+    }
+    const deepseekThinkingTypeBinding = {
+        get value(): string | number {
+            return value.deepseek_thinking_type ?? 'off'
+        },
+        set value(next: string | number) {
+            if (next === 'off' || next === 'enabled') {
+                value.deepseek_thinking_type = next
+            }
+        },
+    }
+    const deepseekReasoningEffortBinding = {
+        get value(): string | number {
+            return value.deepseek_reasoning_effort ?? 'high'
+        },
+        set value(next: string | number) {
+            if (next === 'high' || next === 'max') {
+                value.deepseek_reasoning_effort = next
+            }
+        },
+    }
 
     let effectiveModel = $derived.by(() => {
-        if (!paramKey) return activePreset.subModel
+        const preset = activePreset
+        if (!preset) return ''
+        if (!paramKey) return preset.subModel
         if (auxModelKeys.includes(paramKey as AuxModelKey)) {
-            if (activePreset.seperateModelsForAxModels) {
-                return activePreset.seperateModels[paramKey as AuxModelKey] || activePreset.subModel
+            if (preset.seperateModelsForAxModels) {
+                return preset.seperateModels[paramKey as AuxModelKey] || preset.subModel
             }
-            return activePreset.subModel
+            return preset.subModel
         }
         return paramKey
     })
@@ -52,18 +113,18 @@ import type { SeparateParameters } from "@risuai/protocol/domain/database.ts";
 </script>
 
 <span class="text-textcolor">{language.thinkingType ?? 'Thinking Mode'}</span>
-<SelectInput bind:value={value.thinking_type}>
+<SelectInput bind:value={thinkingTypeBinding.value}>
     <OptionInput value="off">Off</OptionInput>
     <OptionInput value="budget">Budget (Manual Tokens)</OptionInput>
     <OptionInput value="adaptive">Adaptive</OptionInput>
 </SelectInput>
 {#if value.thinking_type === 'budget'}
     <span class="text-textcolor">{language.thinkingTokens}</span>
-    <SliderInput min={0} max={64000} marginBottom step={200} fixed={0} bind:value={value.thinking_tokens} disableable/>
+    <SliderInput min={0} max={64000} marginBottom step={200} fixed={0} bind:value={thinkingTokensBinding.value} disableable/>
 {/if}
 {#if value.thinking_type === 'adaptive'}
     <span class="text-textcolor">{language.adaptiveThinkingEffort ?? 'Adaptive Thinking Effort'}</span>
-    <SelectInput bind:value={value.adaptive_thinking_effort}>
+    <SelectInput bind:value={adaptiveThinkingEffortBinding.value}>
         {#each adaptiveThinkingEffortOptions as option}
             <OptionInput value={option.value}>{option.label}</OptionInput>
         {/each}
@@ -71,14 +132,14 @@ import type { SeparateParameters } from "@risuai/protocol/domain/database.ts";
 {/if}
 {#if value.deepseek_thinking_type !== undefined}
     <span class="text-textcolor">DeepSeek Thinking Mode</span>
-    <SelectInput bind:value={value.deepseek_thinking_type}>
+    <SelectInput bind:value={deepseekThinkingTypeBinding.value}>
         <OptionInput value="off">Off</OptionInput>
         <OptionInput value="enabled">Enabled</OptionInput>
     </SelectInput>
 {/if}
 {#if value.deepseek_thinking_type === 'enabled'}
     <span class="text-textcolor">DeepSeek Reasoning Effort</span>
-    <SelectInput bind:value={value.deepseek_reasoning_effort}>
+    <SelectInput bind:value={deepseekReasoningEffortBinding.value}>
         <OptionInput value="high">High</OptionInput>
         <OptionInput value="max">Max</OptionInput>
     </SelectInput>

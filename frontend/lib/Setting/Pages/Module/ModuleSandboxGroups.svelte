@@ -2,16 +2,11 @@
   import { language } from "src/lang";
   import ModelList from "src/lib/UI/ModelList.svelte";
   import { alertConfirm, alertInput } from "src/ts/alert";
-import type { ModuleSandboxGroup } from "@risuai/protocol/domain/modules.ts";
-  import {
-    addModuleSandboxGroup,
-    addModuleToSandbox,
-    moduleState,
-    removeModuleFromSandbox,
-    removeModuleSandboxGroup,
-    setSandboxMemberDependency,
-    updateModuleSandboxGroup,
-  } from "src/ts/storage/sql/moduleStorage.svelte";
+  import type { ModuleSandboxGroup, ModuleSandboxMember } from "@risuai/protocol/domain/modules.ts";
+  import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+  import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+  import { listModuleCatalog } from "src/ts/storage/sql/moduleActions";
+  import { v4 } from "uuid";
 
   type Position = { x: number; y: number };
   type DragState = {
@@ -22,11 +17,180 @@ import type { ModuleSandboxGroup } from "@risuai/protocol/domain/modules.ts";
     origin: Position;
   };
 
-  let groups = $derived(moduleState.sandboxGroups);
-  let modules = $derived(moduleState.catalog);
+  const sandboxQuery = createSqlQuery({
+    domains: ["module"],
+    settingKeys: ["moduleSandboxGroups"],
+    query: async () => {
+      const sql = await getSqlStorage();
+      const [groups, catalog] = await Promise.all([
+        sql.setting.get("moduleSandboxGroups"),
+        listModuleCatalog(sql),
+      ]);
+      return { groups: groups ?? [], modules: catalog };
+    },
+  });
+
+  let groups = $derived(sandboxQuery.data?.groups ?? []);
+  let modules = $derived(sandboxQuery.data?.modules ?? []);
   let positions = $state<Record<string, Position>>({});
   let moduleChoice = $state<Record<string, string>>({});
   let dragging = $state<DragState | null>(null);
+
+  /**
+   * Reads the current module sandbox groups from root settings.
+   * 루트 설정에서 현재 모듈 샌드박스 그룹 목록을 읽습니다.
+   *
+   * @returns Stored sandbox groups. 저장된 샌드박스 그룹 목록입니다.
+   */
+  async function readSandboxGroups(): Promise<ModuleSandboxGroup[]> {
+    const sql = await getSqlStorage();
+    return (await sql.setting.get("moduleSandboxGroups")) ?? [];
+  }
+
+  /**
+   * Writes the complete module sandbox group list to root settings.
+   * 전체 모듈 샌드박스 그룹 목록을 루트 설정에 저장합니다.
+   *
+   * @param next - Sandbox groups to persist. 저장할 샌드박스 그룹 목록입니다.
+   */
+  async function writeSandboxGroups(next: ModuleSandboxGroup[]): Promise<void> {
+    const sql = await getSqlStorage();
+    await sql.setting.set("moduleSandboxGroups", next);
+  }
+
+  /**
+   * Appends a new sandbox group with a stable ID and optional canvas position.
+   * 안정적인 ID와 선택적 캔버스 위치로 새 샌드박스 그룹을 추가합니다.
+   *
+   * @param name - Display name of the group. 그룹 표시 이름입니다.
+   * @param position - Optional initial canvas position. 선택적 초기 캔버스 위치입니다.
+   * @returns Newly created sandbox group. 새로 생성된 샌드박스 그룹입니다.
+   */
+  async function addModuleSandboxGroup(
+    name: string,
+    position?: Position,
+  ): Promise<ModuleSandboxGroup> {
+    const current = await readSandboxGroups();
+    const group: ModuleSandboxGroup = {
+      id: v4(),
+      name,
+      members: [],
+      ...(position ? { position } : {}),
+    };
+    await writeSandboxGroups([...current, group]);
+    return group;
+  }
+
+  /**
+   * Applies a partial update to one existing sandbox group.
+   * 기존 샌드박스 그룹 하나에 부분 업데이트를 적용합니다.
+   *
+   * @param id - Sandbox group ID to update. 갱신할 샌드박스 그룹 ID입니다.
+   * @param patch - Group fields to merge. 병합할 그룹 필드입니다.
+   */
+  async function updateModuleSandboxGroup(
+    id: string,
+    patch: Partial<Omit<ModuleSandboxGroup, "id">>,
+  ): Promise<void> {
+    const current = await readSandboxGroups();
+    await writeSandboxGroups(
+      current.map((group) => (group.id === id ? { ...group, ...patch } : group)),
+    );
+  }
+
+  /**
+   * Deletes one sandbox group from root settings.
+   * 루트 설정에서 샌드박스 그룹 하나를 삭제합니다.
+   *
+   * @param id - Sandbox group ID to remove. 제거할 샌드박스 그룹 ID입니다.
+   */
+  async function removeModuleSandboxGroup(id: string): Promise<void> {
+    const current = await readSandboxGroups();
+    await writeSandboxGroups(current.filter((group) => group.id !== id));
+  }
+
+  /**
+   * Adds a module placement with a fresh instance ID to a sandbox group.
+   * 샌드박스 그룹에 새 인스턴스 ID를 가진 모듈 배치를 추가합니다.
+   *
+   * @param groupId - Target sandbox group ID. 대상 샌드박스 그룹 ID입니다.
+   * @param moduleId - Module definition ID to add. 추가할 모듈 정의 ID입니다.
+   */
+  async function addModuleToSandbox(
+    groupId: string,
+    moduleId: string,
+  ): Promise<void> {
+    const current = await readSandboxGroups();
+    await writeSandboxGroups(
+      current.map((group) => {
+        if (group.id !== groupId) return group;
+        if (group.members.some((member) => member.moduleId === moduleId)) {
+          return group;
+        }
+        const member: ModuleSandboxMember = {
+          instanceId: v4(),
+          moduleId,
+        };
+        return { ...group, members: [...group.members, member] };
+      }),
+    );
+  }
+
+  /**
+   * Removes one module placement from a sandbox group by instance ID.
+   * 인스턴스 ID로 샌드박스 그룹에서 모듈 배치 하나를 제거합니다.
+   *
+   * @param groupId - Target sandbox group ID. 대상 샌드박스 그룹 ID입니다.
+   * @param instanceId - Placement instance ID to remove. 제거할 배치 인스턴스 ID입니다.
+   */
+  async function removeModuleFromSandbox(
+    groupId: string,
+    instanceId: string,
+  ): Promise<void> {
+    const current = await readSandboxGroups();
+    await writeSandboxGroups(
+      current.map((group) =>
+        group.id === groupId
+          ? {
+              ...group,
+              members: group.members.filter(
+                (member) => member.instanceId !== instanceId,
+              ),
+            }
+          : group,
+      ),
+    );
+  }
+
+  /**
+   * Sets the dependency-only flag for one sandbox module placement.
+   * 샌드박스 모듈 배치 하나의 의존성 전용 플래그를 설정합니다.
+   *
+   * @param groupId - Target sandbox group ID. 대상 샌드박스 그룹 ID입니다.
+   * @param instanceId - Placement instance ID to update. 갱신할 배치 인스턴스 ID입니다.
+   * @param dependency - Whether the placement only provides lorebooks. 로어북만 제공하는지 여부입니다.
+   */
+  async function setSandboxMemberDependency(
+    groupId: string,
+    instanceId: string,
+    dependency: boolean,
+  ): Promise<void> {
+    const current = await readSandboxGroups();
+    await writeSandboxGroups(
+      current.map((group) =>
+        group.id === groupId
+          ? {
+              ...group,
+              members: group.members.map((member) =>
+                member.instanceId === instanceId
+                  ? { ...member, dependency }
+                  : member,
+              ),
+            }
+          : group,
+      ),
+    );
+  }
 
   let canvasWidth = $derived.by(() => {
     let width = 1200;

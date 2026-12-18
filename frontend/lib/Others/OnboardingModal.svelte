@@ -1,10 +1,15 @@
 <script lang="ts">
-    import { activeCharacterState, updateActiveChat } from "src/ts/storage/sql/activeCharacter.svelte";
+    import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
+    import { updateActiveChat } from "src/ts/storage/sql/characterActions";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { CheckIcon, CompassIcon, XIcon } from "@lucide/svelte";
     import { tick, untrack } from "svelte";
     import { language } from "src/lang";
     import { onboardingModalStore } from "src/ts/stores.svelte";
     import { ColorSchemeTypeStore } from "src/ts/gui/colorscheme";
+import { CHARACTER_KEYS } from "@risuai/protocol/domain/character.ts";
+import type { character as LegacyCharacter } from "@risuai/protocol/domain/legacy/character.ts";
 import type { OnboardingQuestion } from "@risuai/protocol/domain/database.ts";
     import {
         applyOnboardingAnswers,
@@ -31,8 +36,30 @@ import type { OnboardingQuestion } from "@risuai/protocol/domain/database.ts";
     let { preview = false, onclose }: Props = $props();
 
     const target = $derived(!preview ? onboardingModalStore.target ?? undefined : undefined)
-    const char = $derived(target || preview ? activeCharacterState.character : undefined)
-    const chat = $derived(target ? activeCharacterState.activeChat : undefined)
+    const characterKeys = [...CHARACTER_KEYS] as [
+        keyof import("@risuai/protocol/domain/character.ts").CharacterFields,
+        ...Array<keyof import("@risuai/protocol/domain/character.ts").CharacterFields>,
+    ];
+    const charQuery = createSqlQuery({
+        domains: ["character"],
+        query: async () => {
+            const chaId = activeSelection.chaId;
+            if (!chaId) return null;
+            const sql = await getSqlStorage();
+            return sql.character.read(chaId, ...characterKeys);
+        },
+    });
+    const chatQuery = createSqlQuery({
+        domains: ["chat"],
+        query: async () => {
+            const chatId = activeSelection.chatId;
+            if (!chatId) return null;
+            const sql = await getSqlStorage();
+            return sql.chat.read(chatId, "onboardingDone");
+        },
+    });
+    const char = $derived(target || preview ? charQuery.data ?? undefined : undefined)
+    const chat = $derived(target ? chatQuery.data ?? undefined : undefined)
     const onboarding = $derived(preview ? char?.onboarding : getActiveOnboarding(char))
     const questions = $derived(onboarding?.questions?.filter((q) => q.varName) ?? [])
 
@@ -62,7 +89,17 @@ import type { OnboardingQuestion } from "@risuai/protocol/domain/database.ts";
     })
 
     async function renderHTML(html: string){
-        renderedHTML = await parseOnboardingHTML(html, char, target)
+        if(!char){
+            renderedHTML = ''
+            return
+        }
+        const legacyChar: LegacyCharacter = {
+            ...char,
+            chats: [],
+            chatFolders: [],
+            chatPage: 0,
+        }
+        renderedHTML = await parseOnboardingHTML(html, legacyChar, target)
         await tick()
         syncHTMLState(true)
     }
@@ -94,6 +131,7 @@ import type { OnboardingQuestion } from "@risuai/protocol/domain/database.ts";
     function syncHTMLState(fillInputs: boolean){
         for(const el of getBoundElements()){
             const varName = el.getAttribute(onboardingVarNameAttr)
+            if(varName === null) continue
             const current = getStagedValue(varName)
             if(isFormControl(el)){
                 if(!fillInputs || current === undefined){
@@ -119,7 +157,9 @@ import type { OnboardingQuestion } from "@risuai/protocol/domain/database.ts";
             return
         }
         e.preventDefault()
-        answers[target.getAttribute(onboardingVarNameAttr)] = target.getAttribute(onboardingVarValueAttr) ?? ''
+        const varName = target.getAttribute(onboardingVarNameAttr)
+        if(varName === null) return
+        answers[varName] = target.getAttribute(onboardingVarValueAttr) ?? ''
         syncHTMLState(false)
     }
 
@@ -129,6 +169,7 @@ import type { OnboardingQuestion } from "@risuai/protocol/domain/database.ts";
             return
         }
         const varName = target.getAttribute(onboardingVarNameAttr)
+        if(varName === null) return
         const fixedValue = target.getAttribute(onboardingVarValueAttr)
         if(target instanceof HTMLInputElement && target.type === 'checkbox'){
             answers[varName] = target.checked ? (fixedValue ?? '1') : '0'

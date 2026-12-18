@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte";
+    import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import {
         XIcon,
         StarIcon,
@@ -10,14 +10,28 @@ import {
         TrashIcon,
     } from "@lucide/svelte";
     import { loadoutModalStore } from "src/ts/stores.svelte";
-    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { applyLoadout, saveCurrentLoadout } from "src/ts/loadout";
     import type { Loadout } from "@risuai/protocol/domain/loadout.ts";
-    
+
 
     type LoadoutApplyOption = 'modules' | 'globalVariables' | 'preset' | 'persona';
 
-    let loadOptions = $derived(appSettings.loadoutApplyOptions);
+    const loadoutsQuery = createSettingsQuery(
+        ["loadoutApplyOptions", "loadouts"] as const,
+        {
+            loadoutApplyOptions: {
+                modules: true,
+                globalVariables: true,
+                preset: true,
+                persona: true,
+            },
+            loadouts: [],
+        },
+    );
+    const loadOptions = $derived(loadoutsQuery.values.loadoutApplyOptions);
+    const loadouts = $derived(loadoutsQuery.values.loadouts ?? []);
 
     const loadOptionLabels: Record<LoadoutApplyOption, string> = {
         modules: 'Modules',
@@ -35,7 +49,7 @@ import {
     const RECENT_LIMIT = 3;
 
     function getSortedLoadouts(): Loadout[] {
-        return [...(appSettings.loadouts ?? [])].sort(
+        return [...loadouts].sort(
             (a, b) => b.lastUsed - a.lastUsed,
         );
     }
@@ -45,7 +59,7 @@ import {
     }
 
     function getCharacterLoadouts(): Loadout[] {
-        const chaId = activeCharacterState.id;
+        const chaId = activeSelection.chaId;
         if (!chaId) return [];
         return getSortedLoadouts()
             .filter((l) => l.characterIds?.includes(chaId))
@@ -60,15 +74,33 @@ import {
         return getSortedLoadouts();
     }
 
-    function onSelect(loadout: Loadout) {
+    async function onSelect(loadout: Loadout) {
         const apply = (Object.keys(loadOptions) as LoadoutApplyOption[]).filter(k => loadOptions[k]);
-        applyLoadout(loadout, apply);
+        await applyLoadout(loadout, apply);
         close();
     }
 
-    function toggleFavorite(loadout: Loadout, e: MouseEvent) {
+    async function toggleLoadOption(key: LoadoutApplyOption) {
+        const sql = await getSqlStorage();
+        const current = (await sql.setting.get("loadoutApplyOptions")) ?? loadOptions;
+        await sql.setting.set("loadoutApplyOptions", {
+            ...current,
+            [key]: !current[key],
+        });
+    }
+
+    async function toggleFavorite(loadout: Loadout, e: MouseEvent) {
         e.stopPropagation();
-        loadout.favorite = !loadout.favorite;
+        const sql = await getSqlStorage();
+        const current = (await sql.setting.get("loadouts")) ?? [];
+        await sql.setting.set(
+            "loadouts",
+            current.map((item) =>
+                item.id === loadout.id
+                    ? { ...item, favorite: !item.favorite }
+                    : item,
+            ),
+        );
     }
 
     function formatDate(ts: number): string {
@@ -81,11 +113,13 @@ import {
         });
     }
 
-    function removeLoadout(loadout: Loadout) {
-        const index = appSettings.loadouts.findIndex(l => l.id === loadout.id);
-        if (index !== -1) {
-            appSettings.loadouts.splice(index, 1);
-        }
+    async function removeLoadout(loadout: Loadout) {
+        const sql = await getSqlStorage();
+        const current = (await sql.setting.get("loadouts")) ?? [];
+        await sql.setting.set(
+            "loadouts",
+            current.filter((item) => item.id !== loadout.id),
+        );
     }
 </script>
 
@@ -172,7 +206,7 @@ import {
                     class="px-2.5 py-1 rounded text-xs font-medium transition-colors {loadOptions[k]
                         ? 'bg-textcolor/15 text-textcolor/90'
                         : 'bg-textcolor/5 text-textcolor/30 hover:bg-textcolor/10 hover:text-textcolor/50'}"
-                    onclick={() => loadOptions[k] = !loadOptions[k]}
+                    onclick={() => void toggleLoadOption(k)}
                 >
                     {loadOptionLabels[k]}
                 </button>

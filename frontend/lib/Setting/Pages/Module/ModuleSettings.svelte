@@ -1,28 +1,25 @@
 <script lang="ts">
 
-  import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
   import { language } from "src/lang";
 
-    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+    import { createSettingsQuery, createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+    import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
     import { createCharacterFromLegacy } from "src/ts/plugins/legacyStorageBridge";
     import {
         addModuleFolder,
-        getModuleRootItems,
-        getModulesInFolder,
+        buildModuleRootItems,
         installModule,
+        listModuleCatalog,
         loadModuleById,
-        moduleState,
-        moveModule,
-        moveModuleRootItem,
         removeModule,
         removeModuleFolder,
         renameModuleFolder,
-        reorderFolderModules,
         toggleModule,
         updateModule,
         type ModuleCatalogEntry,
         type ModuleRootItem,
-    } from 'src/ts/storage/sql/moduleStorage.svelte';
+    } from 'src/ts/storage/sql/moduleActions';
     import { safeStructuredClone } from "src/ts/polyfill";
     import Button from "src/lib/UI/GUI/Button.svelte";
     import ModuleMenu from "src/lib/Setting/Pages/Module/ModuleMenu.svelte";
@@ -51,10 +48,148 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
     let moduleSearch = $state('')
     let charConversionMode = $state(false)
     let openFolders = $state<Set<string>>(new Set())
-    let modules = $derived(moduleState.catalog)
-    let enabledModules = $derived(moduleState.enabledModules)
-    let moduleFolders = $derived(moduleState.folders)
-    let rootItems = $derived(getModuleRootItems())
+    const settingsQuery = createSettingsQuery(
+        ["enableModuleSubModel"] as const,
+        { enableModuleSubModel: false },
+    );
+    const appSettings = $derived(settingsQuery.values);
+    const moduleQuery = createSqlQuery({
+        domains: ["module"],
+        settingKeys: ["enabledModules", "moduleFolders", "moduleOrder"],
+        query: async () => {
+            const sql = await getSqlStorage();
+            const [catalog, settings] = await Promise.all([
+                listModuleCatalog(sql),
+                sql.setting.getMany(["enabledModules", "moduleFolders", "moduleOrder"]),
+            ]);
+            return {
+                catalog,
+                enabledModules: settings.enabledModules ?? [],
+                folders: settings.moduleFolders ?? [],
+                order: settings.moduleOrder ?? [],
+            };
+        },
+    });
+    const presetQuery = createSqlQuery({
+        domains: ["preset"],
+        query: () => readActivePresetFields(["moduleIntergration"]),
+    });
+    let modules = $derived(moduleQuery.data?.catalog ?? [])
+    let enabledModules = $derived(moduleQuery.data?.enabledModules ?? [])
+    let moduleFolders = $derived(moduleQuery.data?.folders ?? [])
+    let rootItems = $derived(buildModuleRootItems(modules, moduleFolders, moduleQuery.data?.order ?? []))
+    let moduleIntergration = $derived(presetQuery.data?.moduleIntergration ?? "")
+
+    /**
+     * Persists a complete module position order by moving each record to its index.
+     * 각 모듈 기록을 해당 인덱스로 이동해 전체 모듈 위치 순서를 저장합니다.
+     *
+     * @param orderedIds - Module IDs in desired position order. 원하는 위치 순서의 모듈 ID 목록입니다.
+     */
+    async function reorderModulePositions(orderedIds: string[]): Promise<void> {
+        const sql = await getSqlStorage();
+        for (let i = 0; i < orderedIds.length; i += 1) {
+            await sql.module.move(orderedIds[i], i);
+        }
+    }
+
+    /**
+     * Reorders root-level module and folder items in the module order setting.
+     * 모듈 순서 설정에서 루트 수준 모듈과 폴더 항목을 재정렬합니다.
+     *
+     * @param oldIndex - Current display index. 현재 표시 인덱스입니다.
+     * @param newIndex - Target display index. 대상 표시 인덱스입니다.
+     */
+    async function moveModuleRootItem(oldIndex: number, newIndex: number): Promise<void> {
+        const sql = await getSqlStorage();
+        const order = rootItems.map((item) =>
+            item.type === "folder" ? item.folder.id : item.module.id,
+        );
+        const [moved] = order.splice(oldIndex, 1);
+        if (moved === undefined) return;
+        order.splice(newIndex, 0, moved);
+        await sql.setting.set("moduleOrder", order);
+    }
+
+    /**
+     * Reorders modules within one folder while preserving other module positions.
+     * 다른 모듈 위치를 유지하며 한 폴더 안의 모듈 순서를 재정렬합니다.
+     *
+     * @param folderId - Folder whose modules are reordered. 모듈 순서를 바꿀 폴더입니다.
+     * @param orderedIds - Folder module IDs in desired order. 원하는 순서의 폴더 모듈 ID 목록입니다.
+     */
+    async function reorderFolderModules(folderId: string, orderedIds: string[]): Promise<void> {
+        const allIds = modules.map((module) => module.id);
+        const folderIds = new Set(
+            modules.filter((module) => module.folderId === folderId).map((module) => module.id),
+        );
+        const slots = allIds
+            .map((id, index) => (folderIds.has(id) ? index : -1))
+            .filter((index) => index >= 0);
+        const next = [...allIds];
+        slots.forEach((slot, index) => {
+            const id = orderedIds[index];
+            if (id !== undefined) next[slot] = id;
+        });
+        await reorderModulePositions(next);
+    }
+
+    /**
+     * Moves a module into a folder, out to the root, or to a new indexed position.
+     * 모듈을 폴더로, 루트로, 또는 새 인덱스 위치로 이동합니다.
+     *
+     * @param moduleId - Module ID to move. 이동할 모듈 ID입니다.
+     * @param folderId - Target folder ID, or undefined for root. 대상 폴더 ID이며 루트는 undefined입니다.
+     * @param targetIndex - Optional target index. 선택적 대상 인덱스입니다.
+     */
+    async function moveModule(moduleId: string, folderId?: string, targetIndex?: number): Promise<void> {
+        const sql = await getSqlStorage();
+        const catalog = await listModuleCatalog(sql);
+        const folderById = new Map(catalog.map((module) => [module.id, module.folderId]));
+        const remainingIds = catalog
+            .map((module) => module.id)
+            .filter((id) => id !== moduleId);
+        let desiredIds: string[];
+        if (folderId) {
+            const targetFolderIds = remainingIds.filter(
+                (id) => folderById.get(id) === folderId,
+            );
+            const insertIndex = targetIndex === undefined
+                ? targetFolderIds.length
+                : Math.max(0, Math.min(targetIndex, targetFolderIds.length));
+            let globalIndex: number;
+            if (targetFolderIds.length === 0) {
+                globalIndex = remainingIds.length;
+            } else if (insertIndex === 0) {
+                globalIndex = remainingIds.indexOf(targetFolderIds[0]);
+            } else if (insertIndex >= targetFolderIds.length) {
+                globalIndex =
+                    remainingIds.indexOf(targetFolderIds[targetFolderIds.length - 1]) + 1;
+            } else {
+                globalIndex = remainingIds.indexOf(targetFolderIds[insertIndex]);
+            }
+            desiredIds = [...remainingIds];
+            desiredIds.splice(globalIndex, 0, moduleId);
+        } else {
+            desiredIds = [...remainingIds, moduleId];
+        }
+        await sql.module.update(moduleId, { folderId });
+        for (let i = 0; i < desiredIds.length; i += 1) {
+            await sql.module.move(desiredIds[i], i);
+        }
+        const order = [...((await sql.setting.get("moduleOrder")) ?? [])].filter(
+            (id) => id !== moduleId,
+        );
+        if (folderId) {
+            await sql.setting.set("moduleOrder", order);
+        } else {
+            const insertAt = targetIndex === undefined
+                ? order.length
+                : Math.max(0, Math.min(targetIndex, order.length));
+            order.splice(insertAt, 0, moduleId);
+            await sql.setting.set("moduleOrder", order);
+        }
+    }
 
     let rootEle: HTMLDivElement | undefined = $state()
     let sorted = $state(0)
@@ -157,7 +292,7 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
     let lastTouchX = 0
     let lastTouchY = 0
 
-    function findScrollParent(el: HTMLElement | null): HTMLElement | null {
+    function findScrollParent(el: HTMLElement | null | undefined): HTMLElement | null {
         let node = el?.parentElement ?? null
         while (node && node !== document.body && node !== document.documentElement) {
             const style = window.getComputedStyle(node)
@@ -367,10 +502,12 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
             } else {
                 const folderId = fromEl.getAttribute('data-folder-container-id')
                 if (folderId) {
-                    const fModules = getModulesInFolder(folderId)
+                    const fModules = modules.filter((module) => module.folderId === folderId)
                     const copy = fModules.map((m) => m.id)
                     const [moved] = copy.splice(oldIndex, 1)
-                    copy.splice(newIndex, 0, moved)
+                    if (moved !== undefined) {
+                        copy.splice(newIndex, 0, moved)
+                    }
                     await reorderFolderModules(folderId, copy)
                 }
             }
@@ -397,7 +534,7 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
         let stb: any = null
         let cancelled = false
 
-        import('sortablejs/modular/sortable.core.esm.js').then(({ default: Sortable }) => {
+        import('sortablejs').then(({ default: Sortable }) => {
             if (cancelled || !node) return
             stb = Sortable.create(node, {
                 ...sortableMergedOptions,
@@ -446,7 +583,7 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
         tick().then(async () => {
             if (cancelled || !_ele || moduleSearch !== '' || isDragging) return
             destroyRootSortable()
-            const { default: Sortable } = await import('sortablejs/modular/sortable.core.esm.js')
+            const { default: Sortable } = await import('sortablejs')
             if (cancelled || !_ele || moduleSearch !== '' || isDragging) return
 
             if (scrollPos > 0) {
@@ -687,7 +824,7 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
                 <button class={(enabledModules.includes(rmodule.id)) ?
                         "mr-2 cursor-pointer text-blue-500" :
                         rmodule.namespace &&
-                        activePreset.moduleIntergration?.split(',').map((s: string) => s.trim()).includes(rmodule.namespace) ?
+                        moduleIntergration.split(',').map((s: string) => s.trim()).includes(rmodule.namespace) ?
                         "text-amber-500 hover:text-green-500 mr-2 cursor-pointer" :
                         "text-textcolor2 hover:text-green-500 mr-2 cursor-pointer"
                     } use:tooltip={language.enableGlobal} onclick={async (e) => {

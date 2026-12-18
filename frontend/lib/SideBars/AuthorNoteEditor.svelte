@@ -15,7 +15,15 @@
   let version = $state(0);
   let inputText = $state("");
   let localNote = $state("");
+  let defaultNoteText = $state("");
   $effect(() => { inputText = draft; });
+  $effect(() => {
+    let cancelled = false;
+    void getAuthorNoteDefaultText().then((text) => {
+      if (!cancelled) defaultNoteText = text;
+    });
+    return () => { cancelled = true; };
+  });
   let error = $state("");
   let busy = $state(false);
   let selection = $state("local");
@@ -106,10 +114,10 @@
     {/if}
   </div>
   {#if selection === 'local'}
-    <TextAreaInput height="full" className="flex-1 min-h-0" highlight autocomplete="off" bind:value={localNote} onInput={() => void saveLocalNote()} placeholder={getAuthorNoteDefaultText()} />
+    <TextAreaInput height="full" className="flex-1 min-h-0" highlight autocomplete="off" bind:value={localNote} onInput={() => void saveLocalNote()} placeholder={defaultNoteText} />
   {:else if selection !== '__none__' && editor && editorReady}
     <div class="flex min-h-0 flex-1" inert={busy}>
-      <TextAreaInput height="full" className="flex-1 min-h-0" highlight autocomplete="off" bind:value={inputText} onInput={() => editor?.input(inputText)} placeholder={getAuthorNoteDefaultText()} />
+      <TextAreaInput height="full" className="flex-1 min-h-0" highlight autocomplete="off" bind:value={inputText} onInput={() => editor?.input(inputText)} placeholder={defaultNoteText} />
     </div>
   {/if}
   {#if saveError}

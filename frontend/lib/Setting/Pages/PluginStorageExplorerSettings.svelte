@@ -14,7 +14,8 @@
     import Button from 'src/lib/UI/GUI/Button.svelte'
     import { language } from 'src/lang'
     import { alertNormal } from 'src/ts/alert'
-    import { clearPluginCustomStorage, flushPendingSettingWrites, getPluginCustomStorageKeys, hasPluginCustomStorageKey, loadPluginCustomStorageKey, removePluginCustomStorageKey, setPluginCustomStorageKey } from "src/ts/storage/sql/settingsStorage.svelte";interface Props {
+    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+    interface Props {
         close?: () => void
     }
 
@@ -67,8 +68,13 @@
         return json === undefined ? 'null' : json
     }
 
-    function refreshKeys() {
-        keys = getPluginCustomStorageKeys().slice().sort((a, b) => a.localeCompare(b))
+    async function refreshKeys() {
+        const sql = await getSqlStorage()
+        const total = await sql.pluginCustomStorage.count()
+        const loaded = total > 0
+            ? await sql.pluginCustomStorage.keys({ offset: 0, limit: total })
+            : []
+        keys = loaded.slice().sort((a, b) => a.localeCompare(b))
         if (selectedKey && !keys.includes(selectedKey)) {
             selectedKey = ''
             keyDraft = ''
@@ -83,7 +89,8 @@
         busy = true
         error = ''
         try {
-            const value = await loadPluginCustomStorageKey(key)
+            const sql = await getSqlStorage()
+            const value = await sql.pluginCustomStorage.get(key)
             selectedKey = key
             keyDraft = key
             loadedValue = value
@@ -99,15 +106,15 @@
     async function createKey() {
         const key = newKey.trim()
         if (!key) return
-        if (hasPluginCustomStorageKey(key)) {
+        const sql = await getSqlStorage()
+        if (keys.includes(key) || (await sql.pluginCustomStorage.get(key)) !== undefined) {
             error = language.pluginStorageExplorerDuplicateKey
             return
         }
         error = ''
-        setPluginCustomStorageKey(key, {})
-        await flushPendingSettingWrites()
+        await sql.pluginCustomStorage.set(key, {})
         newKey = ''
-        refreshKeys()
+        await refreshKeys()
         await selectKey(key)
     }
 
@@ -117,8 +124,8 @@
         error = ''
         try {
             const parsed = JSON.parse(editor)
-            setPluginCustomStorageKey(selectedKey, parsed)
-            await flushPendingSettingWrites()
+            const sql = await getSqlStorage()
+            await sql.pluginCustomStorage.set(selectedKey, parsed)
             loadedValue = parsed
             editor = serialize(parsed)
             dirty = false
@@ -134,7 +141,7 @@
     async function renameKey() {
         const nextKey = keyDraft.trim()
         if (!selectedKey || !nextKey || nextKey === selectedKey) return
-        if (hasPluginCustomStorageKey(nextKey)) {
+        if (keys.includes(nextKey)) {
             error = language.pluginStorageExplorerDuplicateKey
             return
         }
@@ -142,14 +149,15 @@
         error = ''
         try {
             const parsed = JSON.parse(editor)
-            setPluginCustomStorageKey(nextKey, parsed)
-            removePluginCustomStorageKey(selectedKey)
-            await flushPendingSettingWrites()
+            const sql = await getSqlStorage()
+            await sql.pluginCustomStorage.set(nextKey, parsed)
+            await sql.pluginCustomStorage.delete(selectedKey)
             selectedKey = nextKey
             keyDraft = nextKey
             loadedValue = parsed
             dirty = false
-            refreshKeys()        } catch (err) {
+            await refreshKeys()
+        } catch (err) {
             error = err instanceof SyntaxError
                 ? language.pluginStorageExplorerInvalidJson
                 : `${err}`
@@ -161,17 +169,17 @@
     async function deleteSelected() {
         if (!selectedKey) return
         if (!window.confirm(language.pluginStorageExplorerDeleteConfirm.replace('{key}', selectedKey))) return
-        removePluginCustomStorageKey(selectedKey)
-        await flushPendingSettingWrites()
-        refreshKeys()
+        const sql = await getSqlStorage()
+        await sql.pluginCustomStorage.delete(selectedKey)
+        await refreshKeys()
     }
 
     async function clearAll() {
         if (keys.length === 0) return
         if (!window.confirm(language.pluginStorageExplorerClearConfirm)) return
-        clearPluginCustomStorage()
-        await flushPendingSettingWrites()
-        refreshKeys()
+        const sql = await getSqlStorage()
+        await sql.pluginCustomStorage.clear()
+        await refreshKeys()
     }
 
     async function copyValue() {
@@ -189,8 +197,10 @@
         }
     }
     onMount(() => {
-        refreshKeys()
-        if (keys.length > 0) void selectKey(keys[0])
+        void (async () => {
+            await refreshKeys()
+            if (keys.length > 0) void selectKey(keys[0])
+        })()
     })
 </script>
 
@@ -227,7 +237,7 @@
                 <span class="hidden sm:inline rounded-full px-2.5 py-0.5 text-[11px] font-medium bg-violet-500/15 text-violet-300 border border-violet-500/25">
                     {keys.length} {language.pluginStorageExplorerKeys}
                 </span>
-                <Button size="sm" disabled={busy || saving} onclick={refreshKeys}>
+                <Button size="sm" disabled={busy || saving} onclick={() => void refreshKeys()}>
                     <RefreshCwIcon size={14} />
                     <span class="hidden sm:inline">{language.postgresDbExplorerRefresh}</span>
                 </Button>

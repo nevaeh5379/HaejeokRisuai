@@ -19,7 +19,9 @@ import { summarize, getCurrentHypaV3Preset } from "src/ts/process/memory/hypav3"
 import type { Message } from "@risuai/protocol/domain/database.ts";
   import { translateHTML } from "src/ts/translator/translator";
   import { alertConfirm } from "src/ts/alert";
-  import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte";
+  import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
+  import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+  import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
   import type {
     SummaryItemState,
     ExpandedMessageState,
@@ -36,12 +38,29 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
     getCategoryName,
   } from "./utils";
 
+  type EditableSummaryItemState = {
+    originalRef: HTMLTextAreaElement | null;
+    translationRef: HTMLTextAreaElement | null;
+    rerolledTranslationRef: HTMLTextAreaElement | null;
+    chatMemoRefs: (HTMLButtonElement | null)[];
+  };
+  type EditableExpandedMessageState = Omit<
+    ExpandedMessageState,
+    "selectedChatMemo" | "translationRef"
+  > & {
+    selectedChatMemo: string | null;
+    translationRef: HTMLTextAreaElement | null;
+  };
+
   interface Props {
     summaryIndex: number;
     hypaV3Data: SerializableHypaV3Data;
-    summaryItemStateMap: WeakMap<SerializableSummary, SummaryItemState>;
-    expandedMessageState: ExpandedMessageState;
-    searchState: SearchState;
+    summaryItemStateMap: WeakMap<
+      SerializableSummary,
+      SummaryItemState | EditableSummaryItemState
+    >;
+    expandedMessageState: EditableExpandedMessageState | null;
+    searchState: SearchState | null;
     filterSelected: boolean;
     categories: Category[];
     bulkEditState?: BulkEditState;
@@ -67,11 +86,21 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
   }: Props = $props();
 
   const summary = $derived(hypaV3Data.summaries[summaryIndex]);
-  const summaryItemState = $state<SummaryItemState>({
+  const messagesQuery = createSqlQuery({
+    domains: ["message"],
+    query: async () => {
+      const chatId = activeSelection.chatId;
+      if (!chatId) return [];
+      const sql = await getSqlStorage();
+      return sql.message.list(chatId);
+    },
+  });
+  const messages = $derived(messagesQuery.data ?? []);
+  const summaryItemState = $state<EditableSummaryItemState>({
     originalRef: null,
     translationRef: null,
     rerolledTranslationRef: null,
-    chatMemoRefs: null,
+    chatMemoRefs: [],
   });
 
   let isTranslating = $state(false);
@@ -145,7 +174,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
         // Check first message exists
         if (!getFirstMessage()) return true;
       } else {
-        if (activeCharacterState.messages.findIndex((m) => m.chatId === chatMemo) === -1)
+        if (messages.findIndex((m) => m.chatId === chatMemo) === -1)
           return true;
       }
     }
@@ -161,18 +190,17 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
     rerolled = "Loading...";
 
     try {
-      const toSummarize: OpenAIChat[] = await Promise.all(
-        summary.chatMemos.map(async (chatMemo) => {
-          const message = await getMessageFromChatMemo(chatMemo);
-
-          return {
-            role: (message.role === "char"
-              ? "assistant"
-              : message.role) as OpenAIChat["role"],
-            content: message.data,
-          };
-        })
+      const resolvedMessages = await Promise.all(
+        summary.chatMemos.map((chatMemo) => getMessageFromChatMemo(chatMemo))
       );
+      const toSummarize: OpenAIChat[] = resolvedMessages
+        .filter((message): message is Message => message !== null)
+        .map((message) => ({
+          role: (message.role === "char"
+            ? "assistant"
+            : message.role) as OpenAIChat["role"],
+          content: message.data,
+        }));
 
       const summarizeResult = await summarize(toSummarize);
 
@@ -187,22 +215,27 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
   async function getMessageFromChatMemo(
     chatMemo: string | null
   ): Promise<Message | null> {
-    const shouldProcess = getCurrentHypaV3Preset().settings.processRegexScript;
+    const shouldProcess = (await getCurrentHypaV3Preset()).settings
+      .processRegexScript;
 
-    let msg = null;
+    let msg: Message | null = null;
     let msgIndex = -1;
 
     if (chatMemo == null) {
-      const firstMessage = getFirstMessage();
+      const firstMessage = await getFirstMessage();
 
       if (!firstMessage) return null;
       msg = { role: "char", data: firstMessage };
     } else {
-      msgIndex = activeCharacterState.messages.findIndex((m) => m.chatId === chatMemo);
+      const currentMessages = messages;
+      msgIndex = currentMessages.findIndex((m) => m.chatId === chatMemo);
       if (msgIndex === -1) return null;
-      msg = activeCharacterState.messages[msgIndex];
+      const found = currentMessages[msgIndex];
+      if (!found) return null;
+      msg = found;
     }
 
+    if (!msg) return null;
     return shouldProcess ? await processRegexScript(msg, msgIndex) : msg;
   }
 
@@ -262,6 +295,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
   }
 
   function applyRerolled(): void {
+    if (rerolled === null) return;
     summary.text = rerolled;
     translation = null;
     rerolled = null;
@@ -640,7 +674,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
       {/key}
     </div>
 
-    {#if expandedMessageState?.summaryIndex === summaryIndex}
+    {#if expandedMessageState && expandedMessageState.summaryIndex === summaryIndex}
       <!-- Expanded Message -->
       <div class="mt-2 sm:mt-4">
         {#await getMessageFromChatMemo(expandedMessageState.selectedChatMemo) then expandedMessage}

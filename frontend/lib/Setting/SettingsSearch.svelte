@@ -13,8 +13,28 @@
     let { onselect }: Props = $props();
     let query = $state("");
     let focused = $state(false);
-    let results = $derived(searchSettings(query));
+    let results = $state<SettingSearchResult[]>([]);
     let showResults = $derived(focused && query.trim().length > 0);
+
+    $effect(() => {
+        const currentQuery = query;
+        if (!currentQuery.trim()) {
+            results = [];
+            return;
+        }
+        let cancelled = false;
+        void searchSettings(currentQuery).then(
+            (found) => {
+                if (!cancelled) results = found;
+            },
+            () => {
+                if (!cancelled) results = [];
+            },
+        );
+        return () => {
+            cancelled = true;
+        };
+    });
 
     function select(result: SettingSearchResult) {
         query = "";

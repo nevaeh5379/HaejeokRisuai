@@ -1,11 +1,80 @@
 <script lang="ts">
 
-  import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+  import { createSettingsQuery, createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+  import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+  import { loadActivePreset, readActivePresetFields, updateActivePreset } from "src/ts/storage/sql/presetActions";
+  import type { PresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
   import Check from "src/lib/UI/GUI/CheckInput.svelte";
   import { language } from 'src/lang';
   import ModelList from 'src/lib/UI/ModelList.svelte';
   import { BrainIcon, GlobeIcon, SmileIcon, CpuIcon } from "@lucide/svelte";
+
+  const settingsQuery = createSettingsQuery(
+    ["doNotChangeSeperateModels"] as const,
+    { doNotChangeSeperateModels: false },
+  );
+  const presetQuery = createSqlQuery({
+    domains: ["preset"],
+    query: () => loadActivePreset(),
+  });
+  const doNotChangeSeperateModels = $derived(
+    settingsQuery.values.doNotChangeSeperateModels ?? false,
+  );
+  const separateModelsForAxModels = $derived(
+    presetQuery.data?.settings.seperateModelsForAxModels ?? false,
+  );
+  const separateModels = $derived(
+    presetQuery.data?.settings.seperateModels ?? {
+      memory: "",
+      emotion: "",
+      translate: "",
+      otherAx: "",
+    },
+  );
+
+  /**
+   * Updates the active preset's auxiliary model separation toggle.
+   * 활성 프리셋의 보조 모델 분리 토글을 갱신합니다.
+   *
+   * @param enabled - Whether to use separate auxiliary models. 별도 보조 모델 사용 여부입니다.
+   */
+  async function updateSeperateModelsForAxModels(enabled: boolean): Promise<void> {
+    await updateActivePreset({ seperateModelsForAxModels: enabled });
+  }
+
+  /**
+   * Updates one auxiliary model slot on the active preset while preserving others.
+   * 다른 슬롯을 유지하며 활성 프리셋의 보조 모델 슬롯 하나를 갱신합니다.
+   *
+   * @param key - Auxiliary model slot to update. 갱신할 보조 모델 슬롯입니다.
+   * @param value - Selected model ID. 선택한 모델 ID입니다.
+   */
+  async function updateSeparateModel(
+    key: keyof PresetSettings["seperateModels"],
+    value: string,
+  ): Promise<void> {
+    const fields = await readActivePresetFields(["seperateModels"]);
+    const current = fields?.seperateModels ?? {
+      memory: "",
+      emotion: "",
+      translate: "",
+      otherAx: "",
+    };
+    await updateActivePreset({
+      seperateModels: { ...current, [key]: value },
+    });
+  }
+
+  /**
+   * Persists whether preset changes should leave separate auxiliary models intact.
+   * 프리셋 변경 시 별도 보조 모델을 유지할지 여부를 저장합니다.
+   *
+   * @param enabled - Whether to preserve auxiliary model selections. 보조 모델 선택 유지 여부입니다.
+   */
+  async function updateDoNotChangeSeperateModels(enabled: boolean): Promise<void> {
+    const sql = await getSqlStorage();
+    await sql.setting.set("doNotChangeSeperateModels", enabled);
+  }
 </script>
 
 <div class="mt-4 flex flex-col gap-3">
@@ -20,13 +89,25 @@ import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
         </p>
       </div>
       <div class="shrink-0">
-        <Check bind:check={activePreset.seperateModelsForAxModels} name="" />
+        <Check
+          check={separateModelsForAxModels}
+          onChange={(checked) => {
+            void updateSeperateModelsForAxModels(checked);
+          }}
+          name=""
+        />
       </div>
     </div>
 
-    {#if activePreset.seperateModelsForAxModels}
+    {#if separateModelsForAxModels}
       <div class="pt-2 border-t border-darkborderc/60 flex items-center">
-        <Check bind:check={appSettings.doNotChangeSeperateModels} name={language.doNotChangeSeperateModels} />
+        <Check
+          check={doNotChangeSeperateModels}
+          onChange={(checked) => {
+            void updateDoNotChangeSeperateModels(checked);
+          }}
+          name={language.doNotChangeSeperateModels}
+        />
       </div>
 
       <div class="grid grid-cols-1 md:grid-cols-2 gap-3 mt-1">
@@ -41,7 +122,14 @@ import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
               <span class="text-[11px] text-textcolor2">HypaMemory / Summaries</span>
             </div>
           </div>
-          <ModelList bind:value={activePreset.seperateModels.memory} blankable noMargin />
+          <ModelList
+            value={separateModels.memory}
+            onChange={(value) => {
+              void updateSeparateModel("memory", value);
+            }}
+            blankable
+            noMargin
+          />
         </div>
 
         <!-- Translation Model -->
@@ -55,7 +143,14 @@ import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
               <span class="text-[11px] text-textcolor2">Input / Output Auto-translation</span>
             </div>
           </div>
-          <ModelList bind:value={activePreset.seperateModels.translate} blankable noMargin />
+          <ModelList
+            value={separateModels.translate}
+            onChange={(value) => {
+              void updateSeparateModel("translate", value);
+            }}
+            blankable
+            noMargin
+          />
         </div>
 
         <!-- Emotion Model -->
@@ -69,7 +164,14 @@ import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
               <span class="text-[11px] text-textcolor2">Emotion Expressions & Sprites</span>
             </div>
           </div>
-          <ModelList bind:value={activePreset.seperateModels.emotion} blankable noMargin />
+          <ModelList
+            value={separateModels.emotion}
+            onChange={(value) => {
+              void updateSeparateModel("emotion", value);
+            }}
+            blankable
+            noMargin
+          />
         </div>
 
         <!-- Other Auxiliary Model -->
@@ -83,7 +185,14 @@ import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
               <span class="text-[11px] text-textcolor2">Secondary Tasks & Tools</span>
             </div>
           </div>
-          <ModelList bind:value={activePreset.seperateModels.otherAx} blankable noMargin />
+          <ModelList
+            value={separateModels.otherAx}
+            onChange={(value) => {
+              void updateSeparateModel("otherAx", value);
+            }}
+            blankable
+            noMargin
+          />
         </div>
       </div>
     {/if}

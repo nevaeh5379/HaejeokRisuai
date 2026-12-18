@@ -2,7 +2,8 @@
     import { alertConfirm, alertError } from "../../ts/alert";
     import { language } from "../../lang";
     
-    import { activeCharacterState, refreshActiveCharacter } from "src/ts/storage/sql/activeCharacter.svelte";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { persistNewChatMessages } from 'src/ts/storage/sql/messagePersistence';
     import { DownloadIcon, SquarePenIcon, HardDriveUploadIcon, PlusIcon, TrashIcon, XIcon } from "@lucide/svelte";
@@ -16,19 +17,44 @@
     /** @type {{close?: any}} */
     let { close = () => {} } = $props();
 
-    // Chat name edits bind to the resident summaries; persist changed names
+    const chatsQuery = createSqlQuery({
+        domains: ["chat", "character"],
+        query: async () => {
+            const chaId = activeSelection.chaId;
+            if (!chaId) return [];
+            const sql = await getSqlStorage();
+            return sql.chat.list(chaId);
+        },
+    });
+    const charInfoQuery = createSqlQuery({
+        domains: ["character"],
+        query: async () => {
+            const chaId = activeSelection.chaId;
+            if (!chaId) return null;
+            const sql = await getSqlStorage();
+            try {
+                const fields = await sql.character.read(chaId, "type");
+                return { type: fields.type };
+            } catch {
+                const total = await sql.character.count();
+                if (total === 0) return null;
+                const items = await sql.character.list({ offset: 0, limit: total });
+                return items.find((item) => item.chaId === chaId) ?? null;
+            }
+        },
+    });
+    let chats = $derived(chatsQuery.data ?? []);
+    let activeChatIndex = $derived(chats.findIndex((chat) => chat.id === activeSelection.chatId));
+
+    // Chat name edits bind to the loaded summaries; persist changed names
     // with a debounce so typing coalesces into one SQL write per chat.
     let lastNamesJson = ""
     let lastNamesCharId = null
-    let lastNamesHydration = -1
     $effect(() => {
-        const charId = activeCharacterState.id
-        const hydration = activeCharacterState.hydrationVersion
-        const chats = activeCharacterState.chats
+        const charId = activeSelection.chaId
         const json = JSON.stringify(chats.map((c) => [c.id, c.name]))
-        if (charId !== lastNamesCharId || hydration !== lastNamesHydration) {
+        if (charId !== lastNamesCharId) {
             lastNamesCharId = charId
-            lastNamesHydration = hydration
             lastNamesJson = json
             return
         }
@@ -44,9 +70,6 @@
                 for (const [id, name] of entries) {
                     const oldEntry = prev.find((p) => p[0] === id)
                     if (!oldEntry || oldEntry[1] === name) continue
-                    if (id === activeCharacterState.activeChatId && activeCharacterState.activeChat) {
-                        activeCharacterState.activeChat.name = name
-                    }
                     await sql.chat.update(id, { name })
                 }
             } catch {}
@@ -65,15 +88,15 @@
                 </button>
             </div>
         </div>
-        {#each activeCharacterState.chats as chat, i}
+        {#each chats as chat, i}
             <button onclick={() => {
                 if(!editMode){
                     changeChatTo(i)
                     close()
                 }
-            }} class="flex items-center text-textcolor border-t-1 border-solid border-0 border-darkborderc p-2 cursor-pointer" class:bg-selected={i === activeCharacterState.activeChatIndex}>
+            }} class="flex items-center text-textcolor border-t-1 border-solid border-0 border-darkborderc p-2 cursor-pointer" class:bg-selected={i === activeChatIndex}>
                 {#if editMode}
-                    <TextInput bind:value={activeCharacterState.chats[i].name} padding={false}/>
+                    <TextInput bind:value={chat.name} padding={false}/>
                 {:else}
                     <span>{chat.name}</span>
                 {/if}
@@ -90,7 +113,7 @@
                     </div>
                     <div class="text-textcolor2 hover:text-green-500 cursor-pointer" role="button" tabindex="0" onclick={async (e) => {
                         e.stopPropagation()
-                        if(activeCharacterState.chats.length === 1){
+                        if(chats.length === 1){
                             alertError(language.errors.onlyOneChat)
                             return
                         }
@@ -101,7 +124,6 @@
                                 const sql = await getSqlStorage()
                                 await sql.chat.delete(chat.id)
                             } catch {}
-                            await refreshActiveCharacter()
                         }
                     }} onkeydown={() => {
                         
@@ -113,19 +135,17 @@
         {/each}
         <div class="flex mt-2 items-center">
             <button class="text-textcolor2 hover:text-green-500 cursor-pointer mr-1" onclick={async () => {
-                const cha = activeCharacterState.character
-                if (!cha) return
-                const len = activeCharacterState.chats.length
-                const chaId = cha.chaId ?? activeCharacterState.id
+                const chaId = activeSelection.chaId
                 if (!chaId) return
+                const len = chats.length
                 const sql = await getSqlStorage()
                 const newChatId = await sql.chat.create(chaId, `New Chat ${len + 1}`, 0)
 
                 const initialMessages = []
-                if (cha.type === 'group') {
-                    const members = cha.characters ?? []
+                if (charInfoQuery.data?.type === 'group') {
+                    const members = []
                     for (const c of members) {
-                        const member = findCharacterbyId(c)
+                        const member = await findCharacterbyId(c)
                         if (!member) continue
                         initialMessages.push({
                             chatId: v4(),
@@ -138,7 +158,6 @@
                 if (initialMessages.length > 0) {
                     await persistNewChatMessages(chaId, newChatId, initialMessages)
                 }
-                await refreshActiveCharacter()
                 changeChatTo(0)
                 close()
             }}>

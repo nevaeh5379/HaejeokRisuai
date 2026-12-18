@@ -3,15 +3,13 @@
     import { selectedCharID, MobileSideBar, alertStore, openPersonaList, openPresetList } from 'src/ts/stores.svelte';
     import { displayController } from 'src/ts/chatRender';
 
-    import {
-        activeCharacterState,
-        refreshActiveCharacter,
-        type ActiveChatSummary,
-    } from "src/ts/storage/sql/activeCharacter.svelte";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-    import { activePreset, presetMeta } from 'src/ts/storage/sql/presetStorage.svelte';
+    import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
+    import { loadActivePersona } from "src/ts/storage/sql/personaActions";
+    import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
     import { persistNewChatMessages } from 'src/ts/storage/sql/messagePersistence';
-    import { activePersonaState } from 'src/ts/storage/sql/activePersona.svelte';
     import {
         PlusIcon,
         SearchIcon,
@@ -35,33 +33,70 @@
     import { importChat, exportAllChats, duplicateChat } from "src/ts/process/chat/io";
     import { getCharImage } from "src/ts/character/image";
 
-    /** Group-only fields are not typed CharacterFields keys; cast on read. */
-    let groupChar = $derived(
-        activeCharacterState.character as unknown as
-            | { type?: string; characters?: string[] }
-            | undefined,
-    )
+    /** Group metadata is read in addition to the standard character fields. */
+    type ActiveCharacterInfo = { type?: string; characters?: string[] };
+    const activeCharacterQuery = createSqlQuery({
+        domains: ["character"],
+        query: async (): Promise<ActiveCharacterInfo | null> => {
+            const chaId = activeSelection.chaId;
+            if (!chaId) return null;
+            const sql = await getSqlStorage();
+            try {
+                const fields = await sql.character.read(chaId, "type");
+                return { type: fields.type };
+            } catch {
+                const total = await sql.character.count();
+                if (total === 0) return null;
+                const items = await sql.character.list({ offset: 0, limit: total });
+                const item = items.find((row) => row.chaId === chaId);
+                return item ? { type: item.type } : null;
+            }
+        },
+    });
+    let groupChar = $derived(activeCharacterQuery.data ?? null);
+
+    const personaQuery = createSqlQuery({
+        domains: ["persona"],
+        query: () => loadActivePersona(),
+    });
+    const presetQuery = createSqlQuery({
+        domains: ["preset"],
+        query: () => readActivePresetFields(["name", "aiModel"]),
+    });
+    const chatsQuery = createSqlQuery({
+        domains: ["chat", "character"],
+        query: async (): Promise<SqlChatListItem[]> => {
+            const chaId = activeSelection.chaId;
+            if (!chaId) return [];
+            const sql = await getSqlStorage();
+            return sql.chat.list(chaId);
+        },
+    });
 
     let searchQuery = $state("");
-    let activeActionChat = $state<{ chat: ActiveChatSummary; index: number } | null>(null);
+    let activeActionChat = $state<{ chat: SqlChatListItem; index: number } | null>(null);
 
-    let activePersonaIcon = $derived(activePersonaState.active?.icon ?? '');
-    let activePersonaName = $derived(activePersonaState.active?.name ?? 'User');
+    let activePersonaIcon = $derived(personaQuery.data?.icon ?? '');
+    let activePersonaName = $derived(personaQuery.data?.name ?? 'User');
     let currentPresetName = $derived(
-        presetMeta.activeName ||
-        activePreset.aiModel ||
+        presetQuery.data?.name ||
+        presetQuery.data?.aiModel ||
         'Default Model'
     );
 
-    let chats = $derived<ActiveChatSummary[]>(activeCharacterState.chats);
-    let currentChatIndex = $derived(activeCharacterState.activeChatIndex);
+    let chats = $derived<SqlChatListItem[]>(chatsQuery.data ?? []);
+    let currentChatIndex = $derived(
+        activeSelection.chatId
+            ? chats.findIndex((chat) => chat.id === activeSelection.chatId)
+            : -1
+    );
 
     let normalizedSearch = $derived(searchQuery.trim().toLowerCase());
 
     // Filtered chats list
     let filteredChats = $derived.by(() => {
-        if (!activeCharacterState.id) return [];
-        return activeCharacterState.chats.map((chat, index) => ({ chat, index })).filter(({ chat }) => {
+        if (!activeSelection.chaId) return [];
+        return chats.map((chat, index) => ({ chat, index })).filter(({ chat }) => {
             if (normalizedSearch) {
                 return (chat.name || "").toLowerCase().includes(normalizedSearch);
             }
@@ -70,16 +105,15 @@
     });
 
     async function handleStartNewChat() {
-        const chaId = activeCharacterState.id;
+        const chaId = activeSelection.chaId;
         if (!chaId) return;
         const sql = await getSqlStorage();
-        const len = activeCharacterState.chats.length;
+        const len = chats.length;
         const chat = await sql.chat.create(chaId, `New Chat ${len + 1}`, 0);
 
         if (groupChar?.type === "group" && groupChar.characters) {
             const memberIds = groupChar.characters;
-            const docs =
-                (await sql.character.readMany?.(memberIds, ["firstMessage"])) ?? [];
+            const docs = await sql.character.readMany(memberIds, ["firstMessage"]);
             const firstMessages = new Map(
                 docs.map((d) => [d.chaId, d.firstMessage ?? ""]),
             );
@@ -94,8 +128,7 @@
             }
         }
 
-        await refreshActiveCharacter();
-        changeChatTo(0);
+        await changeChatTo(0);
         displayController.reload();
         $MobileSideBar = 0; // Return to chat immediately!
     }
@@ -109,27 +142,23 @@
         activeActionChat = null;
         const newName = await alertInput(language.name || "Rename Chat", undefined, currentName);
         if (!newName || !newName.trim()) return;
-        const chat = activeCharacterState.chats[chatIndex];
+        const chat = chats[chatIndex];
         if (!chat?.id) return;
         const sql = await getSqlStorage();
         await sql.chat.update(chat.id, { name: newName.trim() });
-        chat.name = newName.trim();
-        if (chat.id === activeCharacterState.activeChatId && activeCharacterState.activeChat) {
-            activeCharacterState.activeChat.name = newName.trim();
-        }
         displayController.reload();
     }
 
     async function handleDuplicateChat(chatIndex: number) {
         activeActionChat = null;
-        if (!activeCharacterState.id) return;
+        if (!activeSelection.chaId) return;
         const duplicated = await duplicateChat($selectedCharID, chatIndex);
         if (duplicated) {
             alertNormal("Chat duplicated");
         }
     }
 
-    async function handleBranchGraph(chat: ActiveChatSummary) {
+    async function handleBranchGraph(chat: SqlChatListItem) {
         activeActionChat = null;
         if (!chat.id) return;
         alertStore.set({
@@ -148,23 +177,22 @@
 
     async function handleDeleteChat(chatIndex: number, chatName: string) {
         activeActionChat = null;
-        if (activeCharacterState.chats.length <= 1) {
+        if (chats.length <= 1) {
             alertNormal("There must be at least one chat");
             return;
         }
         if (!await alertConfirm(`Delete this chat? (${chatName})`)) return;
-        const chat = activeCharacterState.chats[chatIndex];
+        const chat = chats[chatIndex];
         if (!chat?.id) return;
-        const isDeletingCurrent = chat.id === activeCharacterState.activeChatId;
+        const isDeletingCurrent = chat.id === activeSelection.chatId;
         const sql = await getSqlStorage();
         await sql.chat.delete(chat.id);
         // Keep chat tabs consistent with the store: a tab that still
         // referenced the deleted chat would deadlock the chat screen on
         // its loading gate once activated.
         pruneChatTargets(chat.id);
-        await refreshActiveCharacter();
         if (isDeletingCurrent) {
-            changeChatTo(Math.max(0, chatIndex - 1));
+            await changeChatTo(Math.max(0, chatIndex - 1));
         }
         displayController.reload();
     }

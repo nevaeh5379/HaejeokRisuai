@@ -1,9 +1,11 @@
 <script lang="ts">
 
-  import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
+  import { createSettingsQuery, createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
 import { getModuleToggles } from "src/ts/process/modules";
-    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import { activeCharacterState, updateActiveChat, updateActiveCharacter } from "src/ts/storage/sql/activeCharacter.svelte";
+    import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
+import { updateActiveChat, updateActiveCharacter } from "src/ts/storage/sql/characterActions";
+    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+    import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
     import { parseToggleSyntax, type sidebarToggle, type sidebarToggleGroup } from "src/ts/util";
     import { language } from "src/lang";
 import type { PromptItem } from "@risuai/protocol/domain/promptTypes.ts";
@@ -46,21 +48,65 @@ import type { PromptItem } from "@risuai/protocol/domain/promptTypes.ts";
             return false
         })
 
+    const settingsQuery = createSettingsQuery(
+        ["jailbreakToggle", "supaModelType", "hanuraiEnable", "hypaV3", "hypaMemory"],
+        {
+            jailbreakToggle: false,
+            supaModelType: "none",
+            hanuraiEnable: false,
+            hypaV3: false,
+            hypaMemory: false,
+        },
+    );
+    const settings = $derived(settingsQuery.values);
+    const presetQuery = createSqlQuery({
+        domains: ["preset"],
+        query: () => readActivePresetFields(["promptTemplate", "jailbreak", "customPromptTemplateToggle"]),
+    });
+    const charQuery = createSqlQuery({
+        domains: ["character"],
+        query: async () => {
+            const chaId = activeSelection.chaId;
+            if (!chaId) return null;
+            const sql = await getSqlStorage();
+            return sql.character.read(chaId, "customModuleToggle", "supaMemory");
+        },
+    });
+    const moduleTogglesQuery = createSqlQuery({
+        domains: ["character", "chat", "module", "persona", "preset"],
+        query: async () => {
+            activeSelection.chaId;
+            activeSelection.chatId;
+            return getModuleToggles();
+        },
+    });
+    const activeChatQuery = createSqlQuery({
+        domains: ["chat"],
+        query: async () => {
+            const chatId = activeSelection.chatId;
+            if (!chatId) return null;
+            const sql = await getSqlStorage();
+            return sql.chat.read(chatId, "useLocallySetGlobalVariables");
+        },
+    });
+    let activePresetFields = $derived(presetQuery.data ?? null);
+    let charData = $derived(charQuery.data ?? null);
+
     let hasJailbreakPrompt = $derived.by(() => {
-        const template = activePreset.promptTemplate
+        const template = activePresetFields?.promptTemplate
         if (!template) {
-            return (activePreset.jailbreak ?? '').trim().length > 0
+            return (activePresetFields?.jailbreak ?? '').trim().length > 0
         }
         return templateUsesJailbreakToggle(template)
     })
 
-    let charToggle = $derived(activeCharacterState.character?.customModuleToggle)
+    let charToggle = $derived(charData?.customModuleToggle)
 
     let groupedToggles = $derived.by(() => {
         const ungrouped = parseToggleSyntax(
-            activePreset.customPromptTemplateToggle + '\n' +
-            getModuleToggles() + '\n' +
-            charToggle
+            (activePresetFields?.customPromptTemplateToggle ?? '') + '\n' +
+            (moduleTogglesQuery.data ?? '') + '\n' +
+            (charToggle ?? '')
         )
 
         let groupOpen = false
@@ -171,14 +217,17 @@ import type { PromptItem } from "@risuai/protocol/domain/promptTypes.ts";
 
         {#if hasJailbreakPrompt}
             <div class="flex mt-2 items-center w-full">
-                <CheckInput bind:check={appSettings.jailbreakToggle} name={language.jailbreakToggle} reverse />
+                <CheckInput check={settings.jailbreakToggle} name={language.jailbreakToggle} reverse onChange={async (value: boolean) => {
+                    const sql = await getSqlStorage();
+                    await sql.setting.set("jailbreakToggle", value);
+                }} />
             </div>
         {/if}
 
         {@render toggles(groupedToggles, true)}
-        {#if activeCharacterState.character && (appSettings.supaModelType !== 'none' || appSettings.hanuraiEnable || appSettings.hypaV3)}
+        {#if charData && (settings.supaModelType !== 'none' || settings.hanuraiEnable || settings.hypaV3)}
             <div class="flex mt-2 items-center w-full">
-                <CheckInput check={activeCharacterState.character?.supaMemory ?? false} onChange={() => void updateActiveCharacter({ supaMemory: !(activeCharacterState.character?.supaMemory ?? false) })} reverse name={appSettings.hypaV3 ? language.ToggleHypaMemory : appSettings.hanuraiEnable ? language.hanuraiMemory : appSettings.hypaMemory ? language.ToggleHypaMemory : language.ToggleSuperMemory}/>
+                <CheckInput check={charData?.supaMemory ?? false} onChange={() => void updateActiveCharacter({ supaMemory: !(charData?.supaMemory ?? false) })} reverse name={settings.hypaV3 ? language.ToggleHypaMemory : settings.hanuraiEnable ? language.hanuraiMemory : settings.hypaMemory ? language.ToggleHypaMemory : language.ToggleSuperMemory}/>
             </div>
         {/if}
     </div>
@@ -187,19 +236,22 @@ import type { PromptItem } from "@risuai/protocol/domain/promptTypes.ts";
 
     {#if hasJailbreakPrompt}
         <div class="flex mt-2 items-center">
-            <CheckInput bind:check={appSettings.jailbreakToggle} name={language.jailbreakToggle}/>
+            <CheckInput check={settings.jailbreakToggle} name={language.jailbreakToggle} onChange={async (value: boolean) => {
+                const sql = await getSqlStorage();
+                await sql.setting.set("jailbreakToggle", value);
+            }} />
         </div>
     {/if}
     {@render toggles(groupedToggles)}
-    {#if activeCharacterState.character && (appSettings.supaModelType !== 'none' || appSettings.hanuraiEnable || appSettings.hypaV3)}
+    {#if charData && (settings.supaModelType !== 'none' || settings.hanuraiEnable || settings.hypaV3)}
         <div class="flex mt-2 items-center">
-            <CheckInput check={activeCharacterState.character?.supaMemory ?? false} onChange={() => void updateActiveCharacter({ supaMemory: !(activeCharacterState.character?.supaMemory ?? false) })} name={appSettings.hypaV3 ? language.ToggleHypaMemory : appSettings.hanuraiEnable ? language.hanuraiMemory : appSettings.hypaMemory ? language.ToggleHypaMemory : language.ToggleSuperMemory}/>
+            <CheckInput check={charData?.supaMemory ?? false} onChange={() => void updateActiveCharacter({ supaMemory: !(charData?.supaMemory ?? false) })} name={settings.hypaV3 ? language.ToggleHypaMemory : settings.hanuraiEnable ? language.hanuraiMemory : settings.hypaMemory ? language.ToggleHypaMemory : language.ToggleSuperMemory}/>
         </div>
     {/if}
-    {#if activeCharacterState.character}
+    {#if charData}
         <div class="flex mt-2 items-center w-full">
-            <CheckInput check={activeCharacterState.activeChat?.useLocallySetGlobalVariables ?? false} name={language.localToggles} onChange={() => {
-                void updateActiveChat({ useLocallySetGlobalVariables: !(activeCharacterState.activeChat?.useLocallySetGlobalVariables ?? false) })
+            <CheckInput check={activeChatQuery.data?.useLocallySetGlobalVariables ?? false} name={language.localToggles} onChange={() => {
+                void updateActiveChat({ useLocallySetGlobalVariables: !(activeChatQuery.data?.useLocallySetGlobalVariables ?? false) })
             }} />
         </div>
     {/if}

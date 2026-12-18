@@ -1,9 +1,15 @@
 <script lang="ts">
     import { onMount } from 'svelte';
-    import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { longpress } from 'src/ts/gui/longtouch';
 
-    let textarea:HTMLElement = $state();
+    const settingsQuery = createSettingsQuery(
+        ["zoomsize", "lineHeight"] as const,
+        { zoomsize: 100, lineHeight: 1.25 },
+    );
+    const settings = $derived(settingsQuery.values);
+
+    let textarea = $state<HTMLElement>()
     let previousScrollHeight = 0;
     interface Props {
         value?: string;
@@ -13,11 +19,13 @@
   let { value = $bindable(''), handleLongPress = (e:MouseEvent) => {} }: Props = $props();
 
     function resize() {
+        if (!textarea) return;
         textarea.style.height = '0px'; // Reset the textarea height
         textarea.style.height = `calc(${textarea.scrollHeight}px + 1rem)`; // Set the new height
     }
 
     function handleInput() {
+        if (!textarea) return;
         if (textarea.scrollHeight !== previousScrollHeight) {
             previousScrollHeight = textarea.scrollHeight;
             resize();
@@ -35,6 +43,6 @@
     use:longpress={handleLongPress}
     bind:value={value}
     class="rounded-md p-2 text-textcolor bg-transparent resize-none overflow-y-hidden border border-darkborderc w-full message-edit-area"
-    style:font-size="{0.875 * (appSettings.zoomsize / 100)}rem"
-    style:line-height="{(appSettings.lineHeight ?? 1.25) * (appSettings.zoomsize / 100)}rem"
+    style:font-size="{0.875 * (settings.zoomsize / 100)}rem"
+    style:line-height="{(settings.lineHeight ?? 1.25) * (settings.zoomsize / 100)}rem"
 ></textarea>

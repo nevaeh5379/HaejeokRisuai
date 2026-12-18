@@ -14,7 +14,8 @@
     } from "src/ts/persona";
     import { getSqlStorage } from 'src/ts/storage/sql/sqlStorageFactory';
     import { storageVersion } from 'src/ts/storage/sql/storageEvents.svelte';
-    import { activePersonaState } from 'src/ts/storage/sql/activePersona.svelte';
+    import { createSqlQuery } from 'src/ts/storage/sql/sqlQuery.svelte';
+    import { loadActivePersona } from 'src/ts/storage/sql/personaActions';
     import type { PersonaFields, PersonaUpdate } from '@risuai/protocol/domain/persona.ts';
     import { onDestroy } from "svelte";
     import { 
@@ -42,7 +43,11 @@
 
     let personas = $state<PersonaFields[]>([]);
     let personasReady = $state(false);
-    let activeId = $derived(activePersonaState.active?.id ?? personas[0]?.id ?? '');
+    const activePersonaQuery = createSqlQuery({
+        domains: ["persona"],
+        query: () => loadActivePersona(),
+    });
+    let activeId = $derived(activePersonaQuery.data?.id ?? personas[0]?.id ?? '');
     let selectedPersona = $derived(
         personas.find((p) => p.id === activeId) ?? personas[0]
     );
@@ -460,7 +465,9 @@
                                 <TextInput 
                                 marginBottom={false} 
                                 size="sm" 
-                                bind:value={selectedPersona.note}
+                                bind:value={() => selectedPersona.note ?? "", (value: string) => {
+                                    selectedPersona.note = value;
+                                }}
                                 oninput={() => persistSelectedPatch({ note: selectedPersona.note })}
                                 placeholder={language.personaNotePlaceholder}
                                 fullwidth

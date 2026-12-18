@@ -1,16 +1,14 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  $effect(() => {
-    if ($hypaV3ModalOpen && activeCharacterState.activeChatId) {
-      void ensureChatSlice("memory");
-    }
-  });
   import { ChevronUpIcon, ChevronDownIcon } from "@lucide/svelte";
 import { summarize } from "src/ts/process/memory/hypav3";
-  import type { SerializableSummary } from "@risuai/protocol/domain/hypaV3Data.ts";
+  import type { SerializableHypaV3Data, SerializableSummary } from "@risuai/protocol/domain/hypaV3Data.ts";
   import { alertNormalWait } from "src/ts/alert";
   import { hypaV3ModalOpen } from "src/ts/stores.svelte";
-  import { activeCharacterState, ensureChatSlice, updateActiveChat } from "src/ts/storage/sql/activeCharacter.svelte";
+  import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+  import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
+  import { updateActiveChat } from "src/ts/storage/sql/characterActions";
+  import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
   import { language } from "src/lang";
   import { translateHTML } from "src/ts/translator/translator";
   import { alertConfirmTwice } from "./HypaV3Modal/utils";
@@ -42,30 +40,61 @@ import { summarize } from "src/ts/process/memory/hypav3";
   } from "./HypaV3Modal/utils";
     import type { OpenAIChat } from "@risuai/chat-core/types.ts";
 
-  const hypaV3Data = $derived(activeCharacterState.activeChat?.hypaV3Data);
+  type EditableExpandedMessageState = Omit<
+    ExpandedMessageState,
+    "selectedChatMemo" | "translationRef"
+  > & {
+    selectedChatMemo: string | null;
+    translationRef: HTMLTextAreaElement | null;
+  };
 
-  // In-place hypaV3Data edits from child panels mutate the state mirror;
-  // persist them with a debounce so rapid edits coalesce into one write.
-  let lastHypaV3Json = JSON.stringify(hypaV3Data ?? null);
-  let lastHypaV3ChatId: string | null = activeCharacterState.activeChatId;
-  let lastHypaV3Hydration = activeCharacterState.hydrationVersion;
+  const chatQuery = createSqlQuery({
+    domains: ["chat", "message"],
+    query: async () => {
+      const chatId = activeSelection.chatId;
+      if (!chatId) return null;
+      const sql = await getSqlStorage();
+      return sql.chat.read(chatId, "hypaV3Data", "hypaV2Data");
+    },
+  });
+
+  let hypaV3Data = $state<SerializableHypaV3Data>({
+    summaries: [],
+    categories: [{ id: "", name: language.hypaV3Modal.unclassified }],
+    lastSelectedSummaries: [],
+  });
+  let loadedChatId: string | null = null;
+  let lastHypaV3Json = JSON.stringify(hypaV3Data);
+
   $effect(() => {
-    const chatId = activeCharacterState.activeChatId;
-    const hydration = activeCharacterState.hydrationVersion;
-    const json = JSON.stringify(hypaV3Data ?? null);
-    if (chatId !== lastHypaV3ChatId || hydration !== lastHypaV3Hydration) {
-      lastHypaV3ChatId = chatId;
-      lastHypaV3Hydration = hydration;
-      lastHypaV3Json = json;
-      return;
+    const chatId = activeSelection.chatId;
+    const data = chatQuery.data;
+    if (!chatId || chatId === loadedChatId || chatQuery.data === undefined) return;
+    loadedChatId = chatId;
+    const loaded = data?.hypaV3Data
+      ? structuredClone($state.snapshot(data.hypaV3Data))
+      : {
+          summaries: [],
+          categories: [{ id: "", name: language.hypaV3Modal.unclassified }],
+          lastSelectedSummaries: [],
+        };
+    hypaV3Data = loaded;
+    lastHypaV3Json = JSON.stringify(loaded);
+    if (!data?.hypaV3Data) {
+      void updateActiveChat({ hypaV3Data: structuredClone($state.snapshot(loaded)) });
     }
+  });
+
+  // Local hypaV3Data edits from child panels are persisted with a debounce so
+  // rapid edits coalesce into one SQL write.
+  $effect(() => {
+    const json = JSON.stringify(hypaV3Data);
     if (json === lastHypaV3Json) return;
     lastHypaV3Json = json;
     const timer = setTimeout(() => {
-      const current = activeCharacterState.activeChat?.hypaV3Data ?? null;
-      lastHypaV3Json = JSON.stringify(current);
+      lastHypaV3Json = JSON.stringify(hypaV3Data);
       void updateActiveChat({
-        hypaV3Data: current ? structuredClone(current) : undefined,
+        hypaV3Data: structuredClone($state.snapshot(hypaV3Data)),
       });
     }, 400);
     return () => clearTimeout(timer);
@@ -85,10 +114,18 @@ import { summarize } from "src/ts/process/memory/hypav3";
   })());
 
   let summaryItemStateMap = new WeakMap<SerializableSummary, SummaryItemState>();
-  let expandedMessageState = $state<ExpandedMessageState>(null);
-  let searchState = $state<SearchState>(null);
+  let expandedMessageState = $state<EditableExpandedMessageState | null>(null);
+  let searchState = $state<SearchState | null>(null);
   let filterSelected = $state(false);
   let bulkResummaryState = $state<BulkResummaryState | null>(null);
+  const fallbackSearchState: SearchState = {
+    ref: document.createElement("input"),
+    query: "",
+    results: [],
+    currentResultIndex: -1,
+    requestedSearchFromIndex: -1,
+    isNavigating: false,
+  };
 
   let categoryManagerState = $state<CategoryManagerState>({
     isOpen: false,
@@ -126,16 +163,6 @@ import { summarize } from "src/ts/process/memory/hypav3";
     filterSelected;
 
     untrack(() => {
-      if (!activeCharacterState.activeChat?.hypaV3Data) {
-        void updateActiveChat({
-          hypaV3Data: {
-            summaries: [],
-            categories: [{ id: "", name: language.hypaV3Modal.unclassified }],
-            lastSelectedSummaries: [],
-          },
-        });
-      }
-
       expandedMessageState = null;
       searchState = null;
       
@@ -283,7 +310,7 @@ import { summarize } from "src/ts/process/memory/hypav3";
     } catch (error) {
       console.error('Re-summarize Failed:', error);
       bulkResummaryState = null;
-      await alertNormalWait(`Re-summarize Failed: ${error.message || error}`);
+      await alertNormalWait(`Re-summarize Failed: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 
@@ -347,7 +374,7 @@ import { summarize } from "src/ts/process/memory/hypav3";
     } catch (error) {
       console.error('Re-summarize Retry Failed:', error);
       bulkResummaryState = null;
-      await alertNormalWait(`Re-summarize Retry Failed: ${error.message || error}`);
+      await alertNormalWait(`Re-summarize Retry Failed: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 
@@ -387,10 +414,15 @@ import { summarize } from "src/ts/process/memory/hypav3";
         language.hypaV3Modal.resetConfirmSecondMessage
       )
     ) {
+      const resetData: SerializableHypaV3Data = {
+        summaries: [],
+        categories: [{ id: "", name: language.hypaV3Modal.unclassified }],
+        lastSelectedSummaries: [],
+      };
+      hypaV3Data = resetData;
+      lastHypaV3Json = JSON.stringify(resetData);
       void updateActiveChat({
-        hypaV3Data: {
-          summaries: [],
-        },
+        hypaV3Data: structuredClone($state.snapshot(resetData)),
       });
     }
   }
@@ -504,11 +536,17 @@ import { summarize } from "src/ts/process/memory/hypav3";
   }
 
   function navigateToSearchResult(result: SearchResult) {
-    searchState.isNavigating = true;
+    const currentSearchState = searchState;
+    if (!currentSearchState) return;
+    currentSearchState.isNavigating = true;
 
     if (result.type === "summary") {
       const summary = hypaV3Data.summaries[result.summaryIndex];
       const summaryItemState = summaryItemStateMap.get(summary);
+      if (!summaryItemState) {
+        currentSearchState.isNavigating = false;
+        return;
+      }
       const textarea = summaryItemState.originalRef;
 
       // Scroll to element
@@ -518,7 +556,7 @@ import { summarize } from "src/ts/process/memory/hypav3";
       });
 
       if (result.start === result.end) {
-        searchState.isNavigating = false;
+        currentSearchState.isNavigating = false;
         return;
       }
 
@@ -532,13 +570,17 @@ import { summarize } from "src/ts/process/memory/hypav3";
         textarea.readOnly = true;
         textarea.focus();
         window.setTimeout(() => {
-          searchState.ref.focus(); // Restore focus to search bar
+          currentSearchState.ref.focus(); // Restore focus to search bar
           textarea.readOnly = false; // Remove readonly after focus moved
         }, 300);
       }
     } else {
       const summary = hypaV3Data.summaries[result.summaryIndex];
       const summaryItemState = summaryItemStateMap.get(summary);
+      if (!summaryItemState) {
+        currentSearchState.isNavigating = false;
+        return;
+      }
       const button = summaryItemState.chatMemoRefs[result.memoIndex];
 
       // Scroll to element
@@ -556,7 +598,7 @@ import { summarize } from "src/ts/process/memory/hypav3";
       }, 1000);
     }
 
-    searchState.isNavigating = false;
+    currentSearchState.isNavigating = false;
   }
 
   function scrollToSelection(textarea: HTMLTextAreaElement) {
@@ -613,22 +655,12 @@ import { summarize } from "src/ts/process/memory/hypav3";
   }
 
   function isHypaV2ConversionPossible(): boolean {
-    const chat = activeCharacterState.activeChat;
-
-    return chat?.hypaV3Data?.summaries?.length === 0 && chat?.hypaV2Data != null;
+    return hypaV3Data.summaries.length === 0 && chatQuery.data?.hypaV2Data != null;
   }
 
   function convertHypaV2ToV3(): { success: boolean; error?: string } {
     try {
-      const chat = activeCharacterState.activeChat;
-      const hypaV2Data = chat?.hypaV2Data;
-
-      if (chat?.hypaV3Data?.summaries?.length > 0) {
-        return {
-          success: false,
-          error: "HypaV3 data already exists.",
-        };
-      }
+      const hypaV2Data = chatQuery.data?.hypaV2Data;
 
       if (!hypaV2Data) {
         return {
@@ -670,7 +702,12 @@ import { summarize } from "src/ts/process/memory/hypav3";
         })),
       };
 
-      void updateActiveChat({ hypaV3Data: newHypaV3Data });
+      hypaV3Data = {
+        ...newHypaV3Data,
+        categories: hypaV3Data.categories,
+        lastSelectedSummaries: hypaV3Data.lastSelectedSummaries,
+      };
+      void updateActiveChat({ hypaV3Data: structuredClone($state.snapshot(hypaV3Data)) });
 
       return {
         success: true,
@@ -678,7 +715,7 @@ import { summarize } from "src/ts/process/memory/hypav3";
     } catch (error) {
       return {
         success: false,
-        error: `Error occurred: ${error.message}`,
+        error: `Error occurred: ${error instanceof Error ? error.message : String(error)}`,
       };
     }
   }
@@ -748,7 +785,7 @@ import { summarize } from "src/ts/process/memory/hypav3";
                       await alertNormalWait(
                         language.hypaV3Modal.convertErrorMessage.replace(
                           "{0}",
-                          conversionResult.error
+                          conversionResult.error ?? ""
                         )
                       );
                     }
@@ -852,13 +889,15 @@ import { summarize } from "src/ts/process/memory/hypav3";
       </div>
 
       <!-- Bulk Resummary Result -->
-      <BulkResummaryResult
-        {bulkResummaryState}
-        onToggleTranslation={toggleBulkResummaryTranslation}
-        onReroll={rerollBulkResummary}
-        onApply={applyBulkResummary}
-        onCancel={cancelBulkResummary}
-      />
+      {#if bulkResummaryState}
+        <BulkResummaryResult
+          {bulkResummaryState}
+          onToggleTranslation={toggleBulkResummaryTranslation}
+          onReroll={rerollBulkResummary}
+          onApply={applyBulkResummary}
+          onCancel={cancelBulkResummary}
+        />
+      {/if}
 
       <!-- Bulk Edit Actions -->
       <BulkEditActions
@@ -881,8 +920,9 @@ import { summarize } from "src/ts/process/memory/hypav3";
 <!-- Component Modals -->
 <CategoryManagerModal
   bind:categoryManagerState
-  bind:searchState
+  searchState={searchState ?? fallbackSearchState}
   {filterState}
+  {hypaV3Data}
   onCategoryFilter={handleCategoryFilter}
 />
 

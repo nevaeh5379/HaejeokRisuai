@@ -17,14 +17,12 @@
     } from "@lucide/svelte";
     import { language } from "src/lang";
     
-import {
-    activeCharacterState,
-    refreshActiveCharacter,
-} from "src/ts/storage/sql/activeCharacter.svelte";
+import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { deleteChatMessages } from "src/ts/storage/sql/messagePersistence";
-    import { activePreset, presetMeta } from 'src/ts/storage/sql/presetStorage.svelte';
-    import { activePersonaState } from 'src/ts/storage/sql/activePersona.svelte';
+    import { readActivePresetFields } from 'src/ts/storage/sql/presetActions';
+    import { loadActivePersona } from 'src/ts/storage/sql/personaActions';
     import {
         MobileGUIStack,
         MobileSearch,
@@ -53,12 +51,34 @@ import { deleteChatMessages } from "src/ts/storage/sql/messagePersistence";
     let chatQuickMenuOpen = $state(false);
     let openModuleMenu = $state(false);
 
-    let activePersonaIcon = $derived(activePersonaState.active?.icon ?? '');
-    let activePersonaName = $derived(activePersonaState.active?.name ?? 'User');
+    const activeCharQuery = createSqlQuery({
+        domains: ["character"],
+        query: async () => {
+            const chaId = activeSelection.chaId;
+            if (!chaId) return null;
+            const sql = await getSqlStorage();
+            const total = await sql.character.count();
+            if (total === 0) return null;
+            const items = await sql.character.list({ offset: 0, limit: total });
+            return items.find((item) => item.chaId === chaId) ?? null;
+        },
+    });
+    const currentChar = $derived(activeCharQuery.data);
+    const personaQuery = createSqlQuery({
+        domains: ["persona"],
+        query: () => loadActivePersona(),
+    });
+    const presetQuery = createSqlQuery({
+        domains: ["preset"],
+        query: () => readActivePresetFields(["name", "aiModel"]),
+    });
+
+    let activePersonaIcon = $derived(personaQuery.data?.icon ?? '');
+    let activePersonaName = $derived(personaQuery.data?.name ?? 'User');
 
     let currentPresetName = $derived(
-        presetMeta.activeName ||
-        activePreset.aiModel ||
+        presetQuery.data?.name ||
+        presetQuery.data?.aiModel ||
         ''
     );
 
@@ -100,17 +120,17 @@ import { deleteChatMessages } from "src/ts/storage/sql/messagePersistence";
 
     async function handleNewChat() {
         chatQuickMenuOpen = false;
-        const chaId = activeCharacterState.id;
+        const chaId = activeSelection.chaId;
         if (!chaId) return;
         try {
             const sql = await getSqlStorage();
+            const count = await sql.chat.count(chaId);
             const created = await sql.chat.create(
                 chaId,
-                `Chat ${activeCharacterState.chats.length + 1}`,
+                `Chat ${count + 1}`,
             );
             await sql.chat.move(created.id, 0);
-            await refreshActiveCharacter(chaId);
-            changeChatTo(created.id);
+            await changeChatTo(created.id);
             alertNormal("New chat started");
         } catch (error) {
             console.error("[MobileHeader] Failed to create chat:", error);
@@ -119,7 +139,7 @@ import { deleteChatMessages } from "src/ts/storage/sql/messagePersistence";
 
     async function handleBranchGraph() {
         chatQuickMenuOpen = false;
-        const chatId = activeCharacterState.activeChatId;
+        const chatId = activeSelection.chatId;
         if (!chatId) return;
         alertStore.set({
             type: "branches",
@@ -129,12 +149,14 @@ import { deleteChatMessages } from "src/ts/storage/sql/messagePersistence";
 
     async function handleResetChat() {
         chatQuickMenuOpen = false;
-        const chatId = activeCharacterState.activeChatId;
+        const chatId = activeSelection.chatId;
         if (!chatId) return;
         if (await alertConfirm("Clear all messages in current chat?")) {
+            const sql = await getSqlStorage();
+            const messages = await sql.message.list(chatId);
             await deleteChatMessages(
                 chatId,
-                activeCharacterState.messages
+                messages
                     .map((m) => m.chatId)
                     .filter((id): id is string => Boolean(id)),
             );
@@ -144,7 +166,7 @@ import { deleteChatMessages } from "src/ts/storage/sql/messagePersistence";
 
     async function handleExportChat() {
         chatQuickMenuOpen = false;
-        const chatId = activeCharacterState.activeChatId;
+        const chatId = activeSelection.chatId;
         if (!chatId) return;
         const { exportChatInteractive } = await import('src/ts/haejeok/utils/chat/export');
         await exportChatInteractive(chatId);
@@ -190,8 +212,8 @@ import { deleteChatMessages } from "src/ts/storage/sql/messagePersistence";
             </button>
             <div class="flex flex-col min-w-0">
                 <span class="font-bold text-base text-textcolor truncate">{sidebarTitle}</span>
-                {#if activeCharacterState.character}
-                    <span class="text-[11px] text-textcolor2 truncate">{activeCharacterState.character?.name}</span>
+                {#if currentChar}
+                    <span class="text-[11px] text-textcolor2 truncate">{currentChar.name}</span>
                 {/if}
             </div>
         </div>
@@ -229,8 +251,8 @@ import { deleteChatMessages } from "src/ts/storage/sql/messagePersistence";
 
             <!-- Character Avatar Thumbnail -->
             <div class="relative w-8 h-8 rounded-full overflow-hidden bg-bgcolor border border-darkborderc shrink-0 flex items-center justify-center">
-                {#if activeCharacterState.character?.image}
-                    {#await getCharImage(activeCharacterState.character?.image, 'css', { thumbnail: true })}
+                {#if currentChar?.image}
+                    {#await getCharImage(currentChar.image, 'css', { thumbnail: true })}
                         <div class="w-full h-full bg-darkbg animate-pulse"></div>
                     {:then im}
                         <div class="w-full h-full bg-cover bg-center" style={im}></div>
