@@ -59,7 +59,16 @@ export function createHttpFetchTransport(
 export function createWorkerFetchTransport(worker: Worker): FetchTransport {
   return async (input, init) => {
     const req = new Request(input, init);
-    const body = req.body ? await req.arrayBuffer() : null;
+    // Do not gate on `req.body`: Firefox returns `null` for `Request.prototype.body`
+    // even when a body was supplied via `init.body`.
+    // `req.body`로 분기하지 않습니다. Firefox는 `init.body`로 본문을 넘겨도
+    // `Request.prototype.body`가 `null`을 반환하기 때문입니다.
+    const method = req.method.toUpperCase();
+    let body: ArrayBuffer | null = null;
+    if (method !== "GET" && method !== "HEAD") {
+      const buf = await req.arrayBuffer();
+      body = buf.byteLength > 0 ? buf : null;
+    }
     const { port1, port2 } = new MessageChannel();
 
     return new Promise<Response>((resolve, reject) => {
