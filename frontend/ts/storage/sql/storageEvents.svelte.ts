@@ -61,11 +61,28 @@ export const storageVersion = $state<Record<StorageDomain, number>>({
   setting: 0,
 });
 
+/**
+ * Reactive per-key revision counters for root settings. Read a property inside
+ * a Svelte effect or derived to re-run only when that setting key changes.
+ * 루트 설정의 키별 반응형 버전 카운터입니다. Svelte effect나 derived 안에서
+ * 프로퍼티를 읽으면 해당 설정 키가 변경될 때만 다시 실행됩니다.
+ */
+export const settingKeyVersions = $state<Record<string, number>>({});
+
+/**
+ * Reactive revision counter bumped when every root setting is invalidated,
+ * such as after a full storage replace.
+ * 전체 루트 설정이 무효화될 때 증가하는 반응형 버전 카운터입니다.
+ * 저장소 전체 교체 같은 경우에 사용합니다.
+ */
+export const settingResetVersion = $state({ value: 0 });
+
 export type StorageChangeListener = () => void | Promise<unknown>;
 
 const domainListeners = new Map<StorageDomain, Set<StorageChangeListener>>();
 let batchDepth = 0;
 const pendingBatchedDomains = new Set<StorageDomain>();
+const pendingBatchedSettingKeys = new Set<string>();
 
 /**
  * Subscribes a callback to be invoked whenever a specific storage domain
@@ -93,6 +110,7 @@ export function onStorageChanged(
 
 function dispatchDomainSync(domain: StorageDomain): void {
   storageVersion[domain] += 1;
+  if (domain === "setting") settingResetVersion.value += 1;
   const listeners = domainListeners.get(domain);
   if (listeners) {
     for (const listener of listeners) {
@@ -103,11 +121,56 @@ function dispatchDomainSync(domain: StorageDomain): void {
 
 async function dispatchDomainAsync(domain: StorageDomain): Promise<void> {
   storageVersion[domain] += 1;
+  if (domain === "setting") settingResetVersion.value += 1;
   const listeners = domainListeners.get(domain);
   if (listeners) {
     for (const listener of listeners) {
       await listener();
     }
+  }
+}
+
+function dispatchSettingKeySync(key: string): void {
+  storageVersion.setting += 1;
+  settingKeyVersions[key] = (settingKeyVersions[key] ?? 0) + 1;
+  const listeners = domainListeners.get("setting");
+  if (listeners) {
+    for (const listener of listeners) {
+      void listener();
+    }
+  }
+}
+
+async function dispatchSettingKeyAsync(key: string): Promise<void> {
+  storageVersion.setting += 1;
+  settingKeyVersions[key] = (settingKeyVersions[key] ?? 0) + 1;
+  const listeners = domainListeners.get("setting");
+  if (listeners) {
+    for (const listener of listeners) {
+      await listener();
+    }
+  }
+}
+
+/**
+ * Increments reactive counters for specific root setting keys and notifies
+ * setting-domain listeners.
+ * 특정 루트 설정 키의 반응형 카운터를 증가시키고 setting 도메인 구독자에게
+ * 알립니다.
+ *
+ * @param keys - Setting keys whose persisted values changed. 영속 값이 변경된 설정 키 목록입니다.
+ */
+export function notifySettingChanged(...keys: string[]): void {
+  const unique = [...new Set(keys)];
+  if (unique.length === 0) return;
+  if (batchDepth > 0) {
+    for (const key of unique) {
+      pendingBatchedSettingKeys.add(key);
+    }
+    return;
+  }
+  for (const key of unique) {
+    dispatchSettingKeySync(key);
   }
 }
 
@@ -131,11 +194,19 @@ export async function batchStorageNotifications<T>(
     return await fn();
   } finally {
     batchDepth -= 1;
-    if (batchDepth === 0 && pendingBatchedDomains.size > 0) {
+    if (batchDepth === 0) {
       const domains = [...pendingBatchedDomains];
+      const changedSettingKeys = [...pendingBatchedSettingKeys];
       pendingBatchedDomains.clear();
+      pendingBatchedSettingKeys.clear();
+      const resetAllSettings = domains.includes("setting");
       for (const domain of domains) {
         await dispatchDomainAsync(domain);
+      }
+      if (!resetAllSettings) {
+        for (const key of changedSettingKeys) {
+          await dispatchSettingKeyAsync(key);
+        }
       }
     }
   }
