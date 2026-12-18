@@ -12,29 +12,9 @@ import { getLogger } from "@logtape/logtape";
 let storageSingleton: ISqlStorage | null = null;
 let storageCreationPromise: Promise<ISqlStorage> | null = null;
 
-
 const logger = getLogger(["haejeok", "storage"]);
-export type SqlBranchStorage = ISqlStorage & {
-  branch: ISqlStorage["branch"] &
-  Required<
-    Pick<
-      ISqlStorage["branch"],
-      "list" | "graph" | "messages" | "create" | "activate"
-    >
-  >;
-};
 
-const REQUIRED_BRANCH_STORAGE_METHODS = [
-  "list",
-  "graph",
-  "messages",
-  "create",
-  "activate",
-] as const;
-
-const DOMAIN_MUTATION_METHODS: Partial<
-  Record<StorageDomain, ReadonlySet<string>>
-> = {
+const DOMAIN_MUTATION_METHODS: Record<StorageDomain, ReadonlySet<string>> = {
   authorNote: new Set(["create", "update", "delete"]),
   branch: new Set(["create", "activate"]),
   character: new Set(["create", "update"]),
@@ -43,7 +23,14 @@ const DOMAIN_MUTATION_METHODS: Partial<
   message: new Set(["save", "delete"]),
   module: new Set(["create", "update", "delete", "move"]),
   persona: new Set(["create", "update", "delete", "move"]),
-  plugin: new Set(["upsert", "upsertMany", "delete", "deleteMany", "setEnabled", "reorder"]),
+  plugin: new Set([
+    "upsert",
+    "upsertMany",
+    "delete",
+    "deleteMany",
+    "setEnabled",
+    "reorder",
+  ]),
   pluginCustomStorage: new Set(["set", "delete", "clear"]),
   preset: new Set(["create", "update", "delete", "move"]),
   prompt: new Set(["update"]),
@@ -72,7 +59,12 @@ function wrapDomainProxy<T extends object>(
   return new Proxy(target, {
     get(obj, prop, receiver) {
       const value = Reflect.get(obj, prop, receiver);
-      if (typeof prop === "string" && nestedMap?.[prop] && value && typeof value === "object") {
+      if (
+        typeof prop === "string" &&
+        nestedMap?.[prop] &&
+        value &&
+        typeof value === "object"
+      ) {
         let wrapped = nestedCache.get(prop);
         if (!wrapped) {
           const nestedMutators = nestedMap[prop];
@@ -172,7 +164,10 @@ function wrapWithStorageEvents(inner: ISqlStorage): ISqlStorage {
         if (domainObj && typeof domainObj === "object") {
           let wrapped = wrappedDomains.get(prop);
           if (!wrapped) {
-            wrapped = wrapDomainProxy(prop as StorageDomain, domainObj as object);
+            wrapped = wrapDomainProxy(
+              prop as StorageDomain,
+              domainObj as object,
+            );
             wrappedDomains.set(prop, wrapped);
           }
           return wrapped;
@@ -231,7 +226,7 @@ async function createSqlStorage(): Promise<ISqlStorage> {
 
 export async function getSqlStorage(): Promise<ISqlStorage> {
   if (storageSingleton) return storageSingleton;
-  logger.debug`storageSingleton is null`
+  logger.debug`storageSingleton is null`;
 
   storageCreationPromise ??= createSqlStorage();
   try {
@@ -240,24 +235,6 @@ export async function getSqlStorage(): Promise<ISqlStorage> {
   } finally {
     storageCreationPromise = null;
   }
-}
-
-/**
- * Returns the branch-capable storage contract. Branch features are not allowed
- * to silently fall back to the legacy in-memory branchState implementation.
- */
-export async function getSqlBranchStorage(): Promise<SqlBranchStorage> {
-  const storage = await getSqlStorage();
-  const missing = REQUIRED_BRANCH_STORAGE_METHODS.filter(
-    (method) => typeof storage.branch?.[method] !== "function",
-  );
-  if (missing.length > 0) {
-    throw new Error(
-      `Persistent chat branch storage is required; missing API: ${missing.join(", ")}`,
-    );
-  }
-
-  return storage as SqlBranchStorage;
 }
 
 /**

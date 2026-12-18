@@ -5,7 +5,7 @@ import type {
 } from "@risuai/backup-core/portableBranches";
 import { portableBranchPath } from "@risuai/backup-core/portableBranches";
 import { createEmptySqlCommit, sqlMessageData } from "./sqlCommit";
-import type { SqlBranchStorage } from "./sqlStorageFactory";
+import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 
 function sourceRoot(graph: PortableBranchGraph) {
   const ids = new Set(graph.branches.map((branch) => branch.id));
@@ -41,7 +41,7 @@ function parentFirstBranches(graph: PortableBranchGraph) {
 }
 
 export async function restorePortableChatBranchGraph(
-  storage: SqlBranchStorage,
+  storage: ISqlStorage,
   chatId: string,
   graph: PortableBranchGraph,
 ): Promise<void> {
@@ -119,7 +119,7 @@ export async function restorePortableChatBranchGraph(
 }
 
 export async function restorePortableDatabaseBranchGraphs(
-  storage: SqlBranchStorage,
+  storage: ISqlStorage,
   graphs: PortableBranchGraphMap,
 ): Promise<void> {
   for (const [chatId, graph] of Object.entries(graphs)) {

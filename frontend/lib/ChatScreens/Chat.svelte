@@ -85,7 +85,7 @@
     openLogExporterFrom,
     openLogExporterSingle,
   } from "src/ts/logexporter/index";
-  import { getSqlBranchStorage } from "src/ts/storage/sql/sqlStorageFactory";
+  import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
   import { illustrationDisplayLayout } from "src/ts/process/illustration/illustrationDisplay";
 
   let translating = $state(false);
@@ -279,7 +279,7 @@
     if (createBranch) {
       const chatId = currentChat.id;
       if (!chatId) return;
-      const storage = await getSqlBranchStorage();
+      const storage = await getSqlStorage();
       const branches = await storage.branch.list(chatId);
       const parentBranchId =
         currentChat.activeBranchId ??
@@ -1489,7 +1489,7 @@
         throw new Error(
           "Cannot branch a message without a persistent message id",
         );
-      const storage = await getSqlBranchStorage();
+      const storage = await getSqlStorage();
       const branches = await storage.branch.list(currentChat.id);
       const parentBranchId =
         currentChat.activeBranchId ??

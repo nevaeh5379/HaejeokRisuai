@@ -33,7 +33,7 @@
     import BranchGraphModal from "./BranchGraphModal.svelte";
     import { appVer } from "../../ts/appVersion";
     import { translateStackTrace } from "../../ts/sourcemap";
-    import { getSqlBranchStorage } from "src/ts/storage/sql/sqlStorageFactory";
+    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import type { SqlChatBranchGraphData } from "@risuai/storage-core/sqlStorage";
     import { getDetailedOSLabel, getFallbackOSLabel, getRisuEnvironmentLabel, isTauriWindows } from "src/ts/platform";
     import {
@@ -231,7 +231,7 @@
         }
         const chatId = $alertStore.msg || activeCharacterState.activeChatId
         if(!chatId) return
-        const storage = await getSqlBranchStorage()
+        const storage = await getSqlStorage()
         await storage.branch.activate(chatId, branchId)
         await refreshActiveChat(chatId, storage, Math.max(12, activeCharacterState.messages.length))
         alertStore.set({ type: 'none', msg: '' })
@@ -263,7 +263,7 @@
             persistedBranchGraph = null
             branchGraphLoading = true
 
-            const storage = await getSqlBranchStorage()
+            const storage = await getSqlStorage()
             const snapshot = await storage.branch.graph(chat.id)
             if(generation !== branchGraphLoadGeneration || $alertStore.type !== 'branches') return
             persistedBranchGraph = snapshot

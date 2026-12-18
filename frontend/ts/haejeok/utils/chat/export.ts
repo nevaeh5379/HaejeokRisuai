@@ -6,10 +6,7 @@ import { parseMarkdownSafe } from "src/ts/parser/parser.svelte";
 import { getUserName } from "src/ts/util";
 import { findCharacterbyId } from "src/ts/character/lookup";
 import { CHAT_READ_KEYS } from "src/ts/storage/sql/activeCharacter.svelte";
-import {
-  getSqlBranchStorage,
-  getSqlStorage,
-} from "src/ts/storage/sql/sqlStorageFactory";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { translateHTML } from "src/ts/translator/translator";
 import { loadPortableBranchGraphForExport } from "@risuai/backup-core/portableBranches";
 import type {
@@ -194,7 +191,7 @@ async function exportChatJson(
 
   let branchGraph: SqlChatBranchGraphData | undefined;
   if (mode === "native") {
-    const branchStorage = await getSqlBranchStorage();
+    const branchStorage = await getSqlStorage();
     branchGraph = await loadPortableBranchGraphForExport(
       chatId,
       (id: string) => branchStorage.branch.graph(id),

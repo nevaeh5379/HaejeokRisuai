@@ -45,10 +45,7 @@ import {
 import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { flushAllPendingSqlWrites } from "../storage/sql/settingsStorage.svelte";
 import { NodeStorage } from "../storage/files/nodeStorage";
-import {
-  getSqlBranchStorage,
-  getSqlStorage,
-} from "../storage/sql/sqlStorageFactory";
+import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 import {
   decryptLegacyAccountBackup,
   fetchLegacyBackupKey,
@@ -520,7 +517,7 @@ export async function createBackupDatabaseSnapshot(
   ensureAllDomains(db);
 
   const normalized = normalizePortableBackupSnapshot(db) as Database;
-  const branchStorage = await getSqlBranchStorage();
+  const branchStorage = await getSqlStorage();
   return (await attachPortableDatabaseBranchGraphs(
     normalized,
     async (chatId) => {
@@ -1406,7 +1403,7 @@ async function restoreLocalBackupSourceUnlocked(
       if (Object.keys(portableBranchGraphs).length > 0) {
         reportLocalBackupRestoreProgress("branches", { percent: 98 });
         await restorePortableDatabaseBranchGraphs(
-          await getSqlBranchStorage(),
+          await getSqlStorage(),
           portableBranchGraphs,
         );
       }

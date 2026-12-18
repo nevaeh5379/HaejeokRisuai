@@ -39,7 +39,7 @@ import { diffChatUpdate, snapshotChatFields } from "src/ts/storage/sql/character
     import { getAdditionalChatLoadPages, getInitialChatLoadPages } from 'src/ts/chatLoadPages';
     import { getMimeType } from 'src/ts/media';
     import { compactChatMessages } from 'src/ts/storage/sql/chatMemoryControl';
-    import { getSqlBranchStorage } from 'src/ts/storage/sql/sqlStorageFactory';
+    import { getSqlStorage } from 'src/ts/storage/sql/sqlStorageFactory';
     import { openLogExporter } from 'src/ts/logexporter/index';
     import LogExporterModal from 'src/lib/LogExporter/LogExporterModal.svelte';
     import GenerationStatsFloat from './GenerationStatsFloat.svelte';
@@ -546,7 +546,7 @@ import { diffChatUpdate, snapshotChatFields } from "src/ts/storage/sql/character
     }
 
     async function persistBranchSwitch(chatId: string, branchId: string, msgs: Message[]) {
-        const storage = await getSqlBranchStorage()
+        const storage = await getSqlStorage()
         await storage.branch.activate(chatId, branchId)
         const loaded = await storage.chat.load(chatId, {
             messageLimit: Math.max(12, msgs.length),
@@ -566,7 +566,7 @@ import { diffChatUpdate, snapshotChatFields } from "src/ts/storage/sql/character
         parentBranchId: string,
         msgs: Message[],
     ) {
-        const storage = await getSqlBranchStorage()
+        const storage = await getSqlStorage()
         const forkMessage = msgs[branchMessageIndex]
         if(!forkMessage?.chatId) throw new Error('Cannot reroll a message without a persistent message id')
         const branch = await storage.branch.create({
@@ -590,7 +590,7 @@ import { diffChatUpdate, snapshotChatFields } from "src/ts/storage/sql/character
         msgs: Message[],
     ) {
         if(!chatId) return null
-        const storage = await getSqlBranchStorage()
+        const storage = await getSqlStorage()
         const branches = await storage.branch.list(chatId)
         const forkMessageId = msgs[branchMessageIndex]?.chatId
         const activeId = activeCharacterState.activeChat?.activeBranchId
