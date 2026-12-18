@@ -1,6 +1,9 @@
 import { activeSelection, clearActiveSelection, selectCharacter } from "./storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "./storage/sql/sqlStorageFactory";
-import { storageVersion } from "./storage/sql/storageEvents.svelte";
+import {
+  storageVersion,
+  trackSettingKeys,
+} from "./storage/sql/storageEvents.svelte";
 import { mobileSettingsReturnChar } from "./character/stores.svelte";
 import { writable } from "svelte/store";
 
@@ -304,53 +307,33 @@ $effect.root(() => {
       }
     })();
   });
+  let shellReady = $state(false);
+  appShellReady.subscribe((ready) => {
+    shellReady = ready;
+  });
+
+  const MODULE_SETTING_KEYS = [
+    "enabledModules",
+    "moduleSandboxGroups",
+  ] as const;
+
   $effect(() => {
-    const chaId = activeSelection.chaId;
-    const chatId = activeSelection.chatId;
+    if (!shellReady) return;
+    void activeSelection.chaId;
+    void activeSelection.chatId;
     void storageVersion.character;
     void storageVersion.chat;
     void storageVersion.preset;
-    void storageVersion.setting;
     void storageVersion.module;
-    void (async () => {
-      try {
-        const sql = await getSqlStorage();
-        const [enabledModules, preset, chatFields, charFields] =
-          await Promise.all([
-            sql.setting.get("enabledModules"),
-            (async () => {
-              const active = await sql.preset.active.get();
-              const targetId =
-                active?.id ?? (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ?? null;
-              if (!targetId) return null;
-              const fields = await sql.preset.read(targetId, "moduleIntergration");
-              return { ...fields, id: targetId };
-            })(),
-            chatId ? sql.chat.read(chatId, "modules") : Promise.resolve(null),
-            chaId
-              ? sql.character.read(chaId, "modules", "hideChatIcon")
-              : Promise.resolve(null),
-          ]);
-        const enabledModuleCount = enabledModules?.length ?? 0;
-        const chatModules = chatFields?.modules ?? [];
-        const charModules = charFields?.modules ?? [];
-        const presetIntegration = preset?.moduleIntergration ?? "";
-        const presetRefs = presetIntegration
-          ? presetIntegration
-              .split(",")
-              .map((s) => s.trim())
-              .filter(Boolean)
-          : [];
-        const contextRefs = [...chatModules, ...charModules, ...presetRefs];
-        void charFields?.hideChatIcon;
-        if (enabledModuleCount > 0 || contextRefs.length > 0) {
-          const { moduleUpdate } = await import("./process/modules");
-          moduleUpdate();
-        }
-      } catch {
-        return;
-      }
-    })();
+    trackSettingKeys(MODULE_SETTING_KEYS);
+
+    const timer = setTimeout(() => {
+      void import("./process/modules")
+        .then(({ moduleUpdate }) => moduleUpdate())
+        .catch(() => {});
+    }, 50);
+
+    return () => clearTimeout(timer);
   });
 });
 
