@@ -1,19 +1,28 @@
-import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 
 import { getUserName } from "src/ts/util";
 import type { OpenAIChat } from "@risuai/chat-core/types.ts";
 
-export function stringlizeNAIChat(
+export async function stringlizeNAIChat(
   formated: OpenAIChat[],
   char: string,
   continued: boolean,
-) {
-  const db = appSettings;
+): Promise<string> {
+  const sql = await getSqlStorage();
+  const [preset, userName] = await Promise.all([
+    readActivePresetFields(
+      ["NAISettings", "NAIappendName", "NAIadventure"],
+      sql,
+    ),
+    getUserName(),
+  ]);
   const seperator =
-    activePreset.NAISettings.seperator.replaceAll("\\n", "\n") || "\n";
+    (preset?.NAISettings?.seperator ?? "").replaceAll("\\n", "\n") || "\n";
   const starter =
-    activePreset.NAISettings.starter.replaceAll("\\n", "\n") || "⁂";
+    (preset?.NAISettings?.starter ?? "").replaceAll("\\n", "\n") || "⁂";
+  const appendName = preset?.NAIappendName ?? false;
+  const adventure = preset?.NAIadventure ?? false;
   const resultString: string[] = [];
 
   for (const form of formated) {
@@ -26,13 +35,13 @@ export function stringlizeNAIChat(
         resultString.push(starter);
       } else resultString.push(form.content);
     } else if (form.name || form.role === "assistant") {
-      if (!activePreset.NAIappendName) resultString.push(form.content);
+      if (!appendName) resultString.push(form.content);
       else resultString.push((form.name ?? char) + ": " + form.content);
     } else if (form.role === "user") {
       let res = "";
-      if (activePreset.NAIadventure) res += "> ";
+      if (adventure) res += "> ";
 
-      if (activePreset.NAIappendName) res += getUserName() + ": ";
+      if (appendName) res += userName + ": ";
 
       res += form.content;
       resultString.push(res);

@@ -1,13 +1,13 @@
 import type {
-  ChatState as Chat,
   groupChat,
+  Message,
 } from "@risuai/protocol/domain/database.ts";
+import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
+import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
-import {
-  activeCharacterState,
-  updateActiveChat,
-} from "src/ts/storage/sql/activeCharacter.svelte";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
+import { updateActiveChat } from "src/ts/storage/sql/characterActions";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { language } from "../../../lang";
 import { ChatTokenizer } from "../../tokenizer";
 import { setChatProcessStage } from "./runtimeState";
@@ -17,19 +17,28 @@ import { hypaMemoryV3 } from "../memory/hypav3";
 import { supaMemory } from "../memory/supaMemory";
 import type { OpenAIChat } from "@risuai/chat-core/types.ts";
 
+type Chat = ChatFields & { message: Message[] };
+type MemorySettings = Pick<
+  SettingFields,
+  "supaModelType" | "hanuraiEnable" | "hypav2" | "hypaV3" | "hypaMemory"
+>;
+
 interface MemoryState {
   chats: OpenAIChat[];
   currentTokens: number;
   currentChat: Chat;
 }
 
-function memoryEnabled(room: character | groupChat) {
-  return (
+function memoryEnabled(
+  room: character | groupChat,
+  settings: Partial<MemorySettings>,
+) {
+  return Boolean(
     room.supaMemory &&
-    (appSettings.supaModelType !== "none" ||
-      appSettings.hanuraiEnable ||
-      appSettings.hypav2 ||
-      appSettings.hypaV3)
+      ((settings.supaModelType ?? "none") !== "none" ||
+        settings.hanuraiEnable ||
+        settings.hypav2 ||
+        settings.hypaV3),
   );
 }
 
@@ -71,10 +80,6 @@ export interface ApplyChatMemoryOptions {
   throwError: (error: string) => void;
   /** Bypass configured memory engines while still applying normal context trimming. */
   skipMemory?: boolean;
-}
-
-function storedChat(_options: ApplyChatMemoryOptions) {
-  return activeCharacterState.activeChat!;
 }
 
 async function applyWithoutMemory(
@@ -132,8 +137,8 @@ async function applyHypaV2Memory(
     {
       currentChar: options.currentChar,
       chatTarget: {
-        characterId: activeCharacterState.id!,
-        chatId: activeCharacterState.activeChatId!,
+        characterId: activeSelection.chaId ?? options.currentChar.chaId,
+        chatId: activeSelection.chatId ?? state.currentChat.id,
       },
     },
   );
@@ -149,7 +154,7 @@ async function applyHypaV2Memory(
     state: {
       chats: result.chats,
       currentTokens: result.currentTokens,
-      currentChat: storedChat(options),
+      currentChat: state.currentChat,
     },
   };
 }
@@ -168,8 +173,8 @@ async function applyHypaV3Memory(
     {
       currentChar: options.currentChar,
       chatTarget: {
-        characterId: activeCharacterState.id!,
-        chatId: activeCharacterState.activeChatId!,
+        characterId: activeSelection.chaId ?? options.currentChar.chaId,
+        chatId: activeSelection.chatId ?? state.currentChat.id,
       },
     },
   );
@@ -189,7 +194,7 @@ async function applyHypaV3Memory(
     state: {
       chats: result.chats,
       currentTokens: result.currentTokens,
-      currentChat: storedChat(options),
+      currentChat: state.currentChat,
     },
   };
 }
@@ -197,6 +202,7 @@ async function applyHypaV3Memory(
 async function applySupaMemory(
   options: ApplyChatMemoryOptions,
   state: MemoryState,
+  settings: Partial<MemorySettings>,
 ) {
   const result = await supaMemory(
     state.chats,
@@ -206,10 +212,10 @@ async function applySupaMemory(
     options.nowChatroom,
     options.tokenizer,
     {
-      asHyper: appSettings.hypaMemory,
+      asHyper: settings.hypaMemory ?? false,
       chatTarget: {
-        characterId: activeCharacterState.id!,
-        chatId: activeCharacterState.activeChatId!,
+        characterId: activeSelection.chaId ?? options.currentChar.chaId,
+        chatId: activeSelection.chatId ?? state.currentChat.id,
       },
       currentChar: options.currentChar,
     },
@@ -239,13 +245,14 @@ async function applySupaMemory(
 function runConfiguredMemory(
   options: ApplyChatMemoryOptions,
   state: MemoryState,
+  settings: Partial<MemorySettings>,
 ) {
-  if (appSettings.hanuraiEnable) {
+  if (settings.hanuraiEnable) {
     return applyHanuraiMemory(options, state);
   }
-  if (appSettings.hypav2) return applyHypaV2Memory(options, state);
-  if (appSettings.hypaV3) return applyHypaV3Memory(options, state);
-  return applySupaMemory(options, state);
+  if (settings.hypav2) return applyHypaV2Memory(options, state);
+  if (settings.hypaV3) return applyHypaV3Memory(options, state);
+  return applySupaMemory(options, state, settings);
 }
 
 export async function applyChatMemory(options: ApplyChatMemoryOptions) {
@@ -255,8 +262,16 @@ export async function applyChatMemory(options: ApplyChatMemoryOptions) {
     currentTokens: options.currentTokens,
     currentChat: options.currentChat,
   };
+  const sql = await getSqlStorage();
+  const settings = await sql.setting.getMany([
+    "supaModelType",
+    "hanuraiEnable",
+    "hypav2",
+    "hypaV3",
+    "hypaMemory",
+  ]);
 
-  if (options.skipMemory || !memoryEnabled(options.nowChatroom)) {
+  if (options.skipMemory || !memoryEnabled(options.nowChatroom, settings)) {
     const result = await applyWithoutMemory(options, initialState);
     if (!result.ok) return { ok: false as const };
     return {
@@ -269,7 +284,7 @@ export async function applyChatMemory(options: ApplyChatMemoryOptions) {
 
   setChatProcessStage(options.currentChat.id, 2);
   const stage2Start = Date.now();
-  const result = await runConfiguredMemory(options, initialState);
+  const result = await runConfiguredMemory(options, initialState, settings);
   if (!result.ok) return { ok: false as const };
   setChatProcessStage(options.currentChat.id, 1);
   return {

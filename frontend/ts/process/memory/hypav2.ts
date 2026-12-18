@@ -1,5 +1,5 @@
-import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { parseChatML } from "src/ts/parser/chatML";
 import type { groupChat } from "@risuai/protocol/domain/database.ts";
 import type { ChatFields as Chat } from "@risuai/protocol/domain/chat.ts";
@@ -26,10 +26,19 @@ async function summary(
   stringlizedChat: string,
   context: HypaGenerationContext,
 ): Promise<{ success: boolean; data: string }> {
-  const db = appSettings;
+  const sql = await getSqlStorage();
+  const { supaModelType, supaMemoryPrompt, supaMemoryKey } =
+    await sql.setting.getMany([
+      "supaModelType",
+      "supaMemoryPrompt",
+      "supaMemoryKey",
+    ]);
+  const supaModelTypeValue = supaModelType ?? "none";
+  const supaMemoryPromptValue = supaMemoryPrompt ?? "";
+  const supaMemoryKeyValue = supaMemoryKey ?? "";
   console.log("Summarizing");
 
-  if (db.supaModelType === "distilbart") {
+  if (supaModelTypeValue === "distilbart") {
     try {
       const sum = await runSummarizer(stringlizedChat);
       return { success: true, data: sum };
@@ -42,25 +51,25 @@ async function summary(
   }
 
   const supaPrompt =
-    db.supaMemoryPrompt === ""
+    supaMemoryPromptValue === ""
       ? "[Summarize the ongoing role story, It must also remove redundancy and unnecessary text and content from the output.]\n"
-      : db.supaMemoryPrompt;
+      : supaMemoryPromptValue;
   let result = "";
 
-  if (db.supaModelType !== "subModel") {
+  if (supaModelTypeValue !== "subModel") {
     const promptbody = stringlizedChat + "\n\n" + supaPrompt + "\n\nOutput:";
 
     const da = await globalFetch("https://api.openai.com/v1/completions", {
       headers: {
         "Content-Type": "application/json",
-        Authorization: "Bearer " + db.supaMemoryKey,
+        Authorization: "Bearer " + supaMemoryKeyValue,
       },
       method: "POST",
       body: {
         model:
-          db.supaModelType === "curie"
+          supaModelTypeValue === "curie"
             ? "text-curie-001"
-            : db.supaModelType === "instruct35"
+            : supaModelTypeValue === "instruct35"
               ? "gpt-3.5-turbo-instruct"
               : "text-davinci-003",
         prompt: promptbody,
@@ -114,9 +123,10 @@ async function summary(
       ...message,
       memo: "supaPrompt",
     }));
+    const preset = await readActivePresetFields(["subModel"], sql);
     console.log(
       "Using submodel: ",
-      activePreset.subModel,
+      preset?.subModel ?? "",
       "for supaMemory model",
     );
     const da = await requestChatData(
@@ -339,7 +349,31 @@ export async function hypaMemoryV2(
   error?: string;
   memory?: SerializableHypaV2Data;
 }> {
-  const db = appSettings;
+  const sql = await getSqlStorage();
+  const [settings, preset] = await Promise.all([
+    sql.setting.getMany([
+      "hypaAllocatedTokens",
+      "hypaChunkSize",
+      "hypaModel",
+      "supaModelType",
+      "supaMemoryPrompt",
+      "supaMemoryKey",
+      "hypaCustomSettings",
+      "voyageApiKey",
+    ]),
+    readActivePresetFields(["maxResponse"], sql),
+  ]);
+  const db = {
+    hypaAllocatedTokens: settings.hypaAllocatedTokens ?? 3000,
+    hypaChunkSize: settings.hypaChunkSize ?? 3000,
+    hypaModel: settings.hypaModel ?? "openai3small",
+    supaModelType: settings.supaModelType ?? "none",
+    supaMemoryPrompt: settings.supaMemoryPrompt ?? "",
+    supaMemoryKey: settings.supaMemoryKey ?? "",
+    hypaCustomSettings: settings.hypaCustomSettings,
+    voyageApiKey: settings.voyageApiKey ?? "",
+  };
+  const maxResponse = preset?.maxResponse ?? 500;
   const nodeResult = await tryRunNodeHypaMemory<{
     currentTokens: number;
     chats: OpenAIChat[];
@@ -354,7 +388,7 @@ export async function hypaMemoryV2(
       room: { id: room.id, hypaV2Data: room.hypaV2Data },
       character: { id: char.chaId, name: char.name, type: char.type },
       config: {
-        maxResponse: activePreset.maxResponse,
+        maxResponse,
         hypaAllocatedTokens: db.hypaAllocatedTokens,
         hypaChunkSize: db.hypaChunkSize,
         hypaModel: db.hypaModel,
@@ -383,7 +417,7 @@ export async function hypaMemoryV2(
   // Subtract maxResponse from currentTokens to fix the token calculation issue.
   // This is not a fundamental solution but rather a temporary fix.
   // It is designed to minimize impact on other code.
-  currentTokens -= activePreset.maxResponse;
+  currentTokens -= maxResponse;
 
   if (room.hypaV2Data) {
     if (isOldHypaV2Data(room.hypaV2Data)) {

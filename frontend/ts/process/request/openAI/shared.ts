@@ -1,5 +1,5 @@
-import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
-import type { PresetState } from "src/ts/storage/sql/settingsStorage.svelte";
+import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
+import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
 
 import { isLocalNetworkUrl } from "src/ts/network/localNetwork";
 
@@ -8,19 +8,23 @@ export interface LocalNetworkRequestOptions {
   requestTimeoutMs?: number;
 }
 
-export function getLocalNetworkRequestOptions(
+export async function getLocalNetworkRequestOptions(
   url: string,
-  db: Pick<
-    PresetState,
-    "localNetworkMode" | "localNetworkTimeoutSec"
-  > = activePreset,
+  db?: Pick<PresetFields, "localNetworkMode" | "localNetworkTimeoutSec">,
   useStreaming = false,
-): LocalNetworkRequestOptions {
-  if (!db.localNetworkMode || !isLocalNetworkUrl(url)) return {};
+): Promise<LocalNetworkRequestOptions> {
+  const config =
+    db ??
+    (await readActivePresetFields([
+      "localNetworkMode",
+      "localNetworkTimeoutSec",
+    ]));
+  if (!config?.localNetworkMode || !isLocalNetworkUrl(url)) return {};
 
   const timeoutSec =
-    Number.isFinite(db.localNetworkTimeoutSec) && db.localNetworkTimeoutSec > 0
-      ? db.localNetworkTimeoutSec
+    Number.isFinite(config.localNetworkTimeoutSec) &&
+    config.localNetworkTimeoutSec > 0
+      ? config.localNetworkTimeoutSec
       : 600;
 
   return {

@@ -1,7 +1,7 @@
 import { getLogger } from "@logtape/logtape";
+import { createPresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
+import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
 import { loadLoreBookV3Prompt } from "../../../lorebook.svelte";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
 import { risuChatParser } from "../../../../parser/parser.svelte";
 import { tokenize } from "../../../../tokenizer";
 import type { ScriptingApiDefinition } from "../../types";
@@ -42,7 +42,6 @@ export const loadLoreBooksMainApi: ScriptingApiDefinition = {
         return;
       }
 
-      const db = appSettings;
       const selectedChar = ctx.getScriptingCharacter();
 
       if (!selectedChar || selectedChar.type !== "character") return;
@@ -50,7 +49,10 @@ export const loadLoreBooksMainApi: ScriptingApiDefinition = {
       const fullLoreBooks = (
         await loadLoreBookV3Prompt(ctx.state.chatTarget)
       ).actives;
-      const maxContext = activePreset.maxContext - reserve;
+      const activePreset = await readActivePresetFields(["maxContext"]);
+      const maxContext =
+        (activePreset?.maxContext ?? createPresetSettings().maxContext) -
+        reserve;
       if (maxContext < 0) return JSON.stringify([]);
 
       let totalTokens = 0;

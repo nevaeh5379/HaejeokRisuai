@@ -1,5 +1,6 @@
-import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+import type { PresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
 
 import { parseAdditionalParamJsonValue } from "./additionalParams";
 
@@ -52,20 +53,29 @@ export function setObjectValue<T>(obj: T, key: string, value: any): T {
   return obj;
 }
 
-export function getAdditionalParameters(aiModel?: string): [string, string][] {
-  const db = appSettings;
-
+export async function getAdditionalParameters(
+  aiModel?: string,
+): Promise<[string, string][]> {
   if (!aiModel) return [];
 
-  if (aiModel === "reverse_proxy") return [...(db.additionalParams ?? [])];
+  const sql = await getSqlStorage();
+
+  if (aiModel === "reverse_proxy") {
+    return [...((await sql.setting.get("additionalParams")) ?? [])];
+  }
 
   if (!aiModel.startsWith("xcustom:::")) {
-    return db.applyAdditionalParamsToAll
-      ? [...(db.additionalParams ?? [])]
+    const settings = await sql.setting.getMany([
+      "applyAdditionalParamsToAll",
+      "additionalParams",
+    ]);
+    return (settings.applyAdditionalParamsToAll ?? false)
+      ? [...(settings.additionalParams ?? [])]
       : [];
   }
 
-  const found = db.customModels.find((model) => model.id === aiModel);
+  const customModels = (await sql.setting.get("customModels")) ?? [];
+  const found = customModels.find((model) => model.id === aiModel);
   const params = found?.params;
   if (!params) return [];
 
@@ -142,7 +152,7 @@ export function applyAdditionalParameters<T extends Record<string, any>>(
   return body;
 }
 
-export function applyParameters(
+export async function applyParameters(
   data: Record<string, any>,
   parameters: LLMParameter[],
   rename: Partial<Record<LLMParameter, string>>,
@@ -151,8 +161,40 @@ export function applyParameters(
     ignoreTopKIfZero?: boolean;
     modelId: string;
   },
-): Record<string, any> {
-  const db = appSettings;
+): Promise<Record<string, any>> {
+  const sql = await getSqlStorage();
+  const [preset, settings] = await Promise.all([
+    readActivePresetFields(
+      [
+        "seperateParametersEnabled",
+        "seperateParameters",
+        "top_k",
+        "temperature",
+        "repetition_penalty",
+        "min_p",
+        "top_a",
+        "top_p",
+        "reasonEffort",
+        "verbosity",
+        "frequencyPenalty",
+        "PresensePenalty",
+        "thinkingTokens",
+      ],
+      sql,
+    ),
+    sql.setting.get("seperateParametersByModel"),
+  ]);
+  const seperateParametersByModel = settings ?? false;
+  const seperateParametersEnabled =
+    preset?.seperateParametersEnabled ?? false;
+  const seperateParameters: PresetSettings["seperateParameters"] =
+    preset?.seperateParameters ?? {
+      memory: {},
+      emotion: {},
+      translate: {},
+      otherAx: {},
+      overrides: {},
+    };
   const reasoningDisabledEffort = parameters.includes("reasoning_effort_none")
     ? "none"
     : "minimal";
@@ -194,15 +236,15 @@ export function applyParameters(
   }
 
   if (
-    activePreset.seperateParametersEnabled &&
-    (modelMode !== "model" || db.seperateParametersByModel)
+    seperateParametersEnabled &&
+    (modelMode !== "model" || seperateParametersByModel)
   ) {
     let sepParams =
       modelMode === "model" || modelMode === "submodel"
-        ? activePreset.seperateParameters.otherAx
-        : activePreset.seperateParameters[modelMode];
-    if (db.seperateParametersByModel) {
-      sepParams = activePreset.seperateParameters.overrides[arg.modelId];
+        ? seperateParameters.otherAx
+        : seperateParameters[modelMode];
+    if (seperateParametersByModel) {
+      sepParams = seperateParameters.overrides[arg.modelId];
 
       if (!sepParams) {
         throw new Error(
@@ -211,7 +253,7 @@ export function applyParameters(
       }
     }
     if (modelMode === "submodel") {
-      sepParams = activePreset.seperateParameters["otherAx"];
+      sepParams = seperateParameters["otherAx"];
     }
 
     for (const parameter of parameters) {
@@ -304,49 +346,50 @@ export function applyParameters(
     return data;
   }
 
+  const topK = preset?.top_k ?? 0;
+  const temperature = preset?.temperature ?? 80;
+  const frequencyPenalty = preset?.frequencyPenalty ?? 70;
+  const presencePenalty = preset?.PresensePenalty ?? 70;
+  const reasonEffort = preset?.reasonEffort ?? 0;
+  const verbosity = preset?.verbosity ?? 1;
+  const topP = preset?.top_p ?? 1;
+
   for (const parameter of parameters) {
     let value: number | string = 0;
     if (isReasoningCapabilityParameter(parameter)) continue;
 
-    if (
-      parameter === "top_k" &&
-      arg.ignoreTopKIfZero &&
-      activePreset.top_k === 0
-    ) {
+    if (parameter === "top_k" && arg.ignoreTopKIfZero && topK === 0) {
       continue;
     }
 
     switch (parameter) {
       case "temperature": {
-        value =
-          activePreset.temperature === -1000
-            ? -1000
-            : activePreset.temperature / 100;
+        value = temperature === -1000 ? -1000 : temperature / 100;
         break;
       }
       case "top_k": {
-        value = activePreset.top_k;
+        value = topK;
         break;
       }
       case "repetition_penalty": {
-        value = activePreset.repetition_penalty ?? -1000;
+        value = preset?.repetition_penalty ?? -1000;
         break;
       }
       case "min_p": {
-        value = activePreset.min_p ?? -1000;
+        value = preset?.min_p ?? -1000;
         break;
       }
       case "top_a": {
-        value = activePreset.top_a ?? -1000;
+        value = preset?.top_a ?? -1000;
         break;
       }
       case "top_p": {
-        value = activePreset.top_p;
+        value = topP;
         break;
       }
       case "reasoning_effort": {
         value = getEffort(
-          activePreset.reasonEffort,
+          reasonEffort,
           reasoningDisabledEffort,
           supportsXHighReasoning,
           reasoningMinEffort,
@@ -354,25 +397,21 @@ export function applyParameters(
         break;
       }
       case "verbosity": {
-        value = getVerbosity(activePreset.verbosity);
+        value = getVerbosity(verbosity);
         break;
       }
       case "frequency_penalty": {
         value =
-          activePreset.frequencyPenalty === -1000
-            ? -1000
-            : activePreset.frequencyPenalty / 100;
+          frequencyPenalty === -1000 ? -1000 : frequencyPenalty / 100;
         break;
       }
       case "presence_penalty": {
         value =
-          activePreset.PresensePenalty === -1000
-            ? -1000
-            : activePreset.PresensePenalty / 100;
+          presencePenalty === -1000 ? -1000 : presencePenalty / 100;
         break;
       }
       case "thinking_tokens": {
-        value = activePreset.thinkingTokens ?? -1000;
+        value = preset?.thinkingTokens ?? -1000;
         break;
       }
     }

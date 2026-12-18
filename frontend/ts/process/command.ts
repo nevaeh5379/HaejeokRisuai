@@ -1,11 +1,10 @@
 import {
-  activeCharacterState,
-  characterListState,
-  getSelectedCharacterId,
-  selectCharacterById,
-  selectChatByIndex,
-  updateActiveChat,
-} from "src/ts/storage/sql/activeCharacter.svelte";
+  activeSelection,
+  selectCharacter,
+  selectChat,
+} from "src/ts/storage/sql/activeSelection.svelte";
+import { updateActiveChat } from "src/ts/storage/sql/characterActions";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import {
   diffChatUpdate,
   snapshotChatFields,
@@ -16,7 +15,15 @@ import {
   saveChatMessage,
   snapshotTriggeredMessages,
 } from "../storage/sql/messagePersistence";
-import type { ChatState as Chat } from "@risuai/protocol/domain/database.ts";
+import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
+import { CHARACTER_KEYS } from "@risuai/protocol/domain/character.ts";
+import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
+import type {
+  Message,
+  groupChat,
+} from "@risuai/protocol/domain/database.ts";
+import type { character } from "@risuai/protocol/domain/legacy/character.ts";
+import { findCharacterIndexbyId } from "../character/lookup";
 import { alertInput, alertMd, alertNormal, alertSelect } from "../alert";
 import { sayTTS } from "./tts";
 import { risuChatParser } from "../parser/parser.svelte";
@@ -28,6 +35,44 @@ export interface CommandTargetCoordinates {
   characterIndex: number;
   chatIndex: number;
 }
+
+type Chat = ChatFields & { message: Message[] };
+
+const CHARACTER_READ_KEYS = [...CHARACTER_KEYS] as [
+  keyof CharacterFields,
+  ...(keyof CharacterFields)[],
+];
+
+const CHAT_READ_KEYS: [keyof ChatFields, ...(keyof ChatFields)[]] = [
+  "id",
+  "characterId",
+  "position",
+  "lastDate",
+  "activeBranchId",
+  "note",
+  "globalAuthorNoteId",
+  "name",
+  "localLore",
+  "sdData",
+  "supaMemoryData",
+  "hypaV2Data",
+  "lastMemory",
+  "suggestMessages",
+  "isStreaming",
+  "activeStreamingDisplayOptimizationMode",
+  "scriptstate",
+  "modules",
+  "bindedPersona",
+  "fmIndex",
+  "hypaV3Data",
+  "folderId",
+  "bookmarks",
+  "useLocallySetGlobalVariables",
+  "GLGlobalVariables",
+  "onboardingDone",
+  "btwSessions",
+  "activeBtwSessionId",
+];
 
 export async function processMultiCommand(
   command: string,
@@ -61,22 +106,38 @@ async function processCommand(
   pipe: string,
   target?: CommandTargetCoordinates,
 ): Promise<false | string> {
-  if (
-    target &&
-    target.characterIndex !== getSelectedCharacterId() &&
-    characterListState.items[target.characterIndex]
-  ) {
-    await selectCharacterById(
-      characterListState.items[target.characterIndex].chaId,
-    );
+  const sql = await getSqlStorage();
+  if (target && target.characterIndex >= 0) {
+    const items = await sql.character.list({
+      offset: target.characterIndex,
+      limit: 1,
+    });
+    if (items[0]?.chaId) {
+      selectCharacter(items[0].chaId);
+    }
   }
-  const currentChar = activeCharacterState.character;
+  const charId = activeSelection.chaId;
+  if (!charId) return false;
+  const currentChar = (await sql.character.read(
+    charId,
+    ...CHARACTER_READ_KEYS,
+  )) as unknown as character | groupChat;
   if (!currentChar) return false;
-  if (target && target.chatIndex !== activeCharacterState.activeChatIndex) {
-    await selectChatByIndex(target.chatIndex);
+  const chatList = await sql.chat.list(charId);
+  if (target && target.chatIndex >= 0) {
+    const targetChat = chatList[target.chatIndex];
+    if (targetChat && targetChat.id !== activeSelection.chatId) {
+      selectChat(targetChat.id);
+    }
   }
-  const currentChat = activeCharacterState.activeChat;
-  if (!currentChat) return false;
+  const chatId = activeSelection.chatId;
+  if (!chatId) return false;
+  const currentChat = (await sql.chat.read(
+    chatId,
+    ...CHAT_READ_KEYS,
+  )) as ChatFields;
+  if (!currentChat?.id) return false;
+  let messages = await sql.message.list(currentChat.id, { mode: "full" });
   const chatTarget =
     currentChar?.chaId && currentChat?.id
       ? { characterId: currentChar.chaId, chatId: currentChat.id }
@@ -101,11 +162,9 @@ async function processCommand(
   switch (commandName) {
     case "btw": {
       const { openBtwPanel } = await import("./btwSession.svelte");
-      await openBtwPanel(
-        getSelectedCharacterId(),
-        activeCharacterState.activeChatIndex,
-        arg,
-      );
+      const characterIndex = await findCharacterIndexbyId(charId);
+      const chatIndex = chatList.findIndex((c) => c.id === currentChat.id);
+      await openBtwPanel(characterIndex, chatIndex, arg);
       return pipe;
     }
     //STScript compatibility commands
@@ -167,7 +226,6 @@ async function processCommand(
     case "comment": {
       //works differently, but its close enough
       const addition = `<Comment>\n${arg}\n</Comment>`;
-      const messages = activeCharacterState.messages;
       const last = messages[messages.length - 1];
       if (last) {
         last.data += addition;
@@ -176,7 +234,6 @@ async function processCommand(
       return pipe;
     }
     case "cut": {
-      const messages = activeCharacterState.messages;
       if (arg.includes("-")) {
         const [start, end] = arg.split("-");
         const kept = messages.slice(parseInt(start), parseInt(end));
@@ -207,7 +264,6 @@ async function processCommand(
     case "del": {
       const size = parseInt(arg);
       if (!isNaN(size)) {
-        const messages = activeCharacterState.messages;
         const keepFrom = Math.max(0, messages.length - size);
         await deleteChatMessages(
           currentChat.id,
@@ -238,7 +294,7 @@ async function processCommand(
         if (clearMode) {
           await deleteChatMessages(
             currentChat.id,
-            activeCharacterState.messages
+            messages
               .map((m) => m.chatId)
               .filter((id): id is string => Boolean(id)),
           );
@@ -254,28 +310,28 @@ async function processCommand(
     }
     case "setvar": {
       console.log(namedArg, arg);
-      const chat = activeCharacterState.activeChat;
+      const chat = currentChat;
       if (!chat) return "";
       chat.scriptstate = chat.scriptstate ?? {};
       chat.scriptstate["$" + namedArg["key"]] = arg;
       console.log(chat.scriptstate);
 
-      void updateActiveChat({ scriptstate: chat.scriptstate });
+      await updateActiveChat({ scriptstate: chat.scriptstate });
       return "";
     }
     case "addvar": {
-      const chat = activeCharacterState.activeChat;
+      const chat = currentChat;
       if (!chat) return "";
       chat.scriptstate = chat.scriptstate ?? {};
       chat.scriptstate["$" + namedArg["key"]] = (
         Number(chat.scriptstate["$" + namedArg["key"]]) + Number(arg)
       ).toString();
 
-      void updateActiveChat({ scriptstate: chat.scriptstate });
+      await updateActiveChat({ scriptstate: chat.scriptstate });
       return "";
     }
     case "getvar": {
-      const chat = activeCharacterState.activeChat;
+      const chat = currentChat;
       if (!chat) return "";
       chat.scriptstate = chat.scriptstate ?? {};
       pipe = chat.scriptstate["$" + namedArg["key"]]?.toString() ?? "null";
@@ -288,41 +344,31 @@ async function processCommand(
       return JSON.stringify(p);
     }
     case "trigger": {
-      const triggerChar = activeCharacterState.character;
-      if (!triggerChar || (triggerChar as { type?: string }).type === "group") return pipe;
+      const triggerChar = currentChar;
+      if (!triggerChar || triggerChar.type === "group") return pipe;
 
-      const triggeredChatId = activeCharacterState.activeChatId;
-      const beforeChat = snapshotChatFields(activeCharacterState.activeChat);
-      const messageSnapshot = snapshotTriggeredMessages(
-        activeCharacterState.messages,
-      );
+      const triggeredChatId = currentChat.id;
+      const beforeChat = snapshotChatFields(currentChat);
+      const messageSnapshot = snapshotTriggeredMessages(messages);
       const triggerResult = await runTrigger(triggerChar, "manual", {
-        chat: activeCharacterState.activeChat
-          ? ({
-              ...activeCharacterState.activeChat,
-              message: activeCharacterState.messages,
-            } as Chat)
-          : undefined,
+        chat: { ...currentChat, message: messages } as Chat,
         manualName: arg,
       });
       if (triggerResult?.chat) {
         const replaced = triggerResult.chat;
-        if (
-          Array.isArray(replaced.message) &&
-          replaced.message !== activeCharacterState.messages
-        ) {
-          activeCharacterState.messages = replaced.message;
+        if (Array.isArray(replaced.message)) {
+          messages = replaced.message;
         }
         const chatPatch = diffChatUpdate(beforeChat, replaced);
         if (chatPatch) {
-          void updateActiveChat(chatPatch);
+          await updateActiveChat(chatPatch);
         }
       }
       if (triggeredChatId) {
         await commitTriggeredMessages(
           triggeredChatId,
           messageSnapshot,
-          activeCharacterState.messages,
+          messages,
         );
       }
 

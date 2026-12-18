@@ -1,5 +1,6 @@
-import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
-import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte";
+import { readActivePresetFields } from "../../storage/sql/presetActions";
+import { activeSelection } from "../../storage/sql/activeSelection.svelte";
+import { getSqlStorage } from "../../storage/sql/sqlStorageFactory";
 import { Template } from "@huggingface/jinja";
 import type { OpenAIChat } from "@risuai/chat-core/types.ts";
 import type { groupChat } from "@risuai/protocol/domain/database.ts";
@@ -45,7 +46,7 @@ function getOrCompileTemplate(key: string, source: string): Template {
   return template;
 }
 
-export const applyChatTemplate = (
+export const applyChatTemplate = async (
   messages: OpenAIChat[],
   arg: {
     type?: string;
@@ -53,16 +54,29 @@ export const applyChatTemplate = (
     currentChar?: character | groupChat;
     chatTarget?: ChatExecutionTarget;
   } = {},
-) => {
-  const currentChar =
-    arg.currentChar ??
-    (activeCharacterState.character as unknown as character | undefined);
-  const type = arg.type ?? activePreset.instructChatTemplate;
+): Promise<string> => {
+  let currentCharName = arg.currentChar?.name;
+  if (!arg.currentChar) {
+    const chaId = activeSelection.chaId;
+    if (chaId) {
+      try {
+        const sql = await getSqlStorage();
+        currentCharName = (await sql.character.read(chaId, "name")).name;
+      } catch {
+        currentCharName = undefined;
+      }
+    }
+  }
+  const presetFields = await readActivePresetFields([
+    "instructChatTemplate",
+    "JinjaTemplate",
+  ]);
+  const type = arg.type ?? presetFields?.instructChatTemplate;
   if (!type) throw new Error("Template type is not set");
 
   const templateSource =
     type === "jinja"
-      ? (arg.custom ?? activePreset.JinjaTemplate)
+      ? (arg.custom ?? presetFields?.JinjaTemplate)
       : chatTemplates[type as keyof typeof chatTemplates];
   if (!templateSource) throw new Error(`Template not found for type: ${type}`);
 
@@ -126,11 +140,12 @@ export const applyChatTemplate = (
     }
   }
 
+  const userName = await getUserName(arg.chatTarget);
   return template.render({
     messages: formatedMessages,
     add_generation_prompt: true,
-    risu_char: currentChar.name,
-    risu_user: getUserName(arg.chatTarget),
+    risu_char: currentCharName ?? "",
+    risu_user: userName,
     eos_token: "",
     bos_token: "",
   });

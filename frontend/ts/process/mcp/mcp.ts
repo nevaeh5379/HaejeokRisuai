@@ -4,8 +4,8 @@ import {
   type MCPTool,
   type RPCToolCallContent,
 } from "./mcplib";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import { installModule } from "src/ts/storage/sql/moduleStorage.svelte";
+import { installModule } from "src/ts/storage/sql/moduleActions";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { getModuleMcps } from "../modules";
 import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import type { groupChat } from "@risuai/protocol/domain/database.ts";
@@ -39,7 +39,7 @@ async function initializeMCPsUnlocked(
   additionalMCPs?: string[],
   character?: character | groupChat,
 ) {
-  const mcpUrls = [...getModuleMcps(character)];
+  const mcpUrls = [...(await getModuleMcps(character))];
   if (additionalMCPs && additionalMCPs.length > 0) {
     for (const mcp of additionalMCPs) {
       if (!mcpUrls.includes(mcp)) mcpUrls.push(mcp);
@@ -196,18 +196,23 @@ async function initializeMCPsUnlocked(
       const registerRefresh: typeof MCPClient.prototype.registerRefreshToken = (
         arg,
       ) => {
-        appSettings.authRefreshes ??= [];
-        appSettings.authRefreshes.push({
-          url: mcp,
-          ...arg,
+        void (async () => {
+          const sql = await getSqlStorage();
+          const authRefreshes = (await sql.setting.get("authRefreshes")) ?? [];
+          await sql.setting.set("authRefreshes", [
+            ...authRefreshes,
+            { url: mcp, ...arg },
+          ]);
+        })().catch((error) => {
+          console.error(`MCP: Failed to store refresh token for ${mcp}:`, error);
         });
       };
 
       const getRefresh: typeof MCPClient.prototype.getRefreshToken =
         async () => {
-          const refresh = appSettings.authRefreshes?.find(
-            (r) => r.url === mcp,
-          );
+          const sql = await getSqlStorage();
+          const authRefreshes = (await sql.setting.get("authRefreshes")) ?? [];
+          const refresh = authRefreshes.find((r) => r.url === mcp);
           if (!refresh) {
             throw new Error(`No refresh token stored for MCP ${mcp}`);
           }

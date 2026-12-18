@@ -7,12 +7,11 @@ import {
 } from "./chat/runtimeState";
 export { chatProcessStage, doingChat } from "./chat/runtimeState";
 import {
-  activeCharacterState,
-  ensureActiveGenerationSlices,
-  selectCharacterById,
-  selectChatById,
-} from "src/ts/storage/sql/activeCharacter.svelte";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+  activeSelection,
+  selectCharacter,
+  selectChat,
+} from "src/ts/storage/sql/activeSelection.svelte";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { createLocalChatExecutor } from "./chat/localExecutor";
 import { runWithPresetChainGenerationGate } from "./presetChainGenerationGate";
 import type { ChatSendOptions } from "@risuai/chat-core/executor.ts";
@@ -58,17 +57,19 @@ export async function sendChat(
   arg: ChatSendOptions = {},
 ): Promise<boolean> {
   const keepAlive = !arg.preview && !arg.previewPrompt;
-  const targetCharacterId =
-    arg.targetCharacterId ?? activeCharacterState.id ?? undefined;
-  if (targetCharacterId && targetCharacterId !== activeCharacterState.id) {
-    await selectCharacterById(targetCharacterId);
+  const targetCharacterId = arg.targetCharacterId ?? activeSelection.chaId ?? undefined;
+  if (targetCharacterId && targetCharacterId !== activeSelection.chaId) {
+    selectCharacter(targetCharacterId);
   }
-  const targetChatId =
-    arg.targetChatId ?? activeCharacterState.activeChatId ?? undefined;
-  if (targetChatId && targetChatId !== activeCharacterState.activeChatId) {
-    await selectChatById(targetChatId);
+  const targetChatId = arg.targetChatId ?? activeSelection.chatId ?? undefined;
+  if (targetChatId && targetChatId !== activeSelection.chatId) {
+    selectChat(targetChatId);
   }
-  await ensureActiveGenerationSlices();
+  const sql = await getSqlStorage();
+  const presetChain =
+    chatProcessIndex === -1
+      ? await sql.setting.get("presetChain")
+      : undefined;
   const locked =
     keepAlive && targetChatId ? beginChatGeneration(targetChatId) : false;
   if (keepAlive && targetChatId && !locked) return false;
@@ -87,7 +88,7 @@ export async function sendChat(
   const signal = controller?.signal ?? arg.signal;
   let lifecycleId: string | null = null;
   const serializeForPresetChain =
-    chatProcessIndex === -1 && Boolean(appSettings.presetChain?.trim());
+    chatProcessIndex === -1 && Boolean(presetChain?.trim());
   try {
     if (locked && targetChatId) {
       lifecycleId = await beginNodeGenerationLifecycle(targetChatId, signal);

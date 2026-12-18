@@ -1,5 +1,5 @@
-import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { language } from "src/lang";
 import {
   collectOpenAIToolCalls,
@@ -32,20 +32,24 @@ export async function interpretOpenAINonStreamingResponse(
   options: InterpretOpenAINonStreamingOptions,
 ): Promise<requestDataResponse> {
   const { ok, data, body, arg, retry } = options;
-  const db = appSettings;
-  function processTextResponse(dat: any): string {
+  const sql = await getSqlStorage();
+  const [preset, settings] = await Promise.all([
+    readActivePresetFields(["jsonSchemaEnabled"], sql),
+    sql.setting.getMany(["simplifiedToolUse", "requestRetrys"]),
+  ]);
+  const jsonSchemaEnabled = preset?.jsonSchemaEnabled ?? false;
+  const simplifiedToolUse = settings.simplifiedToolUse ?? false;
+  const requestRetrys = settings.requestRetrys ?? 2;
+  async function processTextResponse(dat: any): Promise<string> {
     if (dat?.choices[0]?.text) {
       const text = dat.choices[0].text as string;
-      if (
-        arg.extractJson &&
-        (activePreset.jsonSchemaEnabled || arg.schema)
-      ) {
+      if (arg.extractJson && (jsonSchemaEnabled || arg.schema)) {
         try {
           const parsed = JSON.parse(text);
           const extracted = extractJSON(
             parsed,
             arg.extractJson,
-            resolveRequestParserContext(arg),
+            await resolveRequestParserContext(arg),
           );
           return extracted;
         } catch (error) {
@@ -56,14 +60,11 @@ export async function interpretOpenAINonStreamingResponse(
 
       return text;
     }
-    if (
-      arg.extractJson &&
-      (activePreset.jsonSchemaEnabled || arg.schema)
-    ) {
+    if (arg.extractJson && (jsonSchemaEnabled || arg.schema)) {
       return extractJSON(
         dat.choices[0].message.content,
         arg.extractJson,
-        resolveRequestParserContext(arg),
+        await resolveRequestParserContext(arg),
       );
     }
 
@@ -97,7 +98,10 @@ export async function interpretOpenAINonStreamingResponse(
         messages.push(dat.choices[0].message);
 
         // Remove the last message content if simplifiedToolUse is enabled
-        if (db.simplifiedToolUse && messages[messages.length - 1].content) {
+        if (
+          simplifiedToolUse &&
+          messages[messages.length - 1].content
+        ) {
           messages[messages.length - 1].content = "";
         }
 
@@ -184,15 +188,15 @@ export async function interpretOpenAINonStreamingResponse(
           resRec = await retry();
 
           if (resRec.type != "fail") break;
-        } while (attempt <= db.requestRetrys); // Retry up to db.requestRetrys times
+        } while (attempt <= requestRetrys); // Retry up to requestRetrys times
 
         const callCode = callCodes.join("\n\n");
 
         // Combine the tool call results with the main response (does not include text response if simplifiedToolUse is enabled)
         const result =
-          (db.simplifiedToolUse
+          (simplifiedToolUse
             ? ""
-            : (processTextResponse(dat) ?? "") + "\n\n") + callCode;
+            : ((await processTextResponse(dat)) ?? "") + "\n\n") + callCode;
 
         if (resRec.type === "fail") {
           alertError(`Failed to fetch model response after tool execution`);
@@ -212,15 +216,13 @@ export async function interpretOpenAINonStreamingResponse(
 
       if (arg.multiGen && dat.choices) {
         const extractJsonKey = arg.extractJson;
-        if (
-          extractJsonKey &&
-          (activePreset.jsonSchemaEnabled || arg.schema)
-        ) {
+        if (extractJsonKey && (jsonSchemaEnabled || arg.schema)) {
+          const parserContext = await resolveRequestParserContext(arg);
           const c = dat.choices.map((v: { message: { content: string } }) => {
             const extracted = extractJSON(
               v.message.content ?? "",
               extractJsonKey,
-              resolveRequestParserContext(arg),
+              parserContext,
             );
             return ["char", extracted];
           });
@@ -238,7 +240,7 @@ export async function interpretOpenAINonStreamingResponse(
         };
       }
 
-      const result = processTextResponse(dat) ?? "";
+      const result = (await processTextResponse(dat)) ?? "";
 
       return {
         type: "success",

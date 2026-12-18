@@ -1,4 +1,4 @@
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 import { get } from "svelte/store";
 import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
@@ -24,10 +24,16 @@ export async function stableDiff(
   prompt: string,
   chatTarget?: ChatExecutionTarget,
 ) {
-  const db = appSettings;
+  const sql = await getSqlStorage();
+  const sdProvider = await sql.setting.get("sdProvider");
 
-  if (db.sdProvider === "") {
+  if (!sdProvider) {
     alertError("Stable diffusion is not set in settings.");
+    return false;
+  }
+
+  const newGenData = currentChar.newGenData;
+  if (!newGenData) {
     return false;
   }
 
@@ -36,7 +42,7 @@ export async function stableDiff(
   const promptbody: OpenAIChat[] = [
     {
       role: "system",
-      content: currentChar.newGenData.instructions,
+      content: newGenData.instructions,
     },
     {
       role: "user",
@@ -69,8 +75,8 @@ export async function stableDiff(
 
   const r = rq.result.replace(/<Thoughts>[\s\S]*?<\/Thoughts>/g, "").trim();
 
-  const genPrompt = currentChar.newGenData.prompt.replaceAll("{{slot}}", r);
-  const neg = currentChar.newGenData.negative;
+  const genPrompt = newGenData.prompt.replaceAll("{{slot}}", r);
+  const neg = newGenData.negative;
 
   return await generateAIImage(genPrompt, currentChar, neg, "");
 }
@@ -98,7 +104,7 @@ export async function generateAIImage(
       await import("@risuai/protocol/src/imageGeneration.ts");
     const { browserImageRuntime, getImageGenerationSettings } =
       await import("./imageGenerationBrowser");
-    const settings = getImageGenerationSettings();
+    const settings = await getImageGenerationSettings();
     if (settings.sdProvider === "novelai" && options?.orientation) {
       settings.NAIImgConfig = {
         ...settings.NAIImgConfig,

@@ -1,4 +1,4 @@
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { globalFetch } from "../../globalApi.svelte";
 import { LLMFormat } from "../../model/modellist";
 
@@ -22,7 +22,8 @@ export async function requestCohere(
   arg: RequestDataArgumentExtended,
 ): Promise<requestDataResponse> {
   const formated = arg.formated;
-  const db = appSettings;
+  const sql = await getSqlStorage();
+  const cohereAPIKey = (await sql.setting.get("cohereAPIKey")) ?? "";
   const aiModel = arg.aiModel;
 
   const conversation = prepareCohereConversation(
@@ -36,7 +37,7 @@ export async function requestCohere(
     };
   }
 
-  let body = applyParameters(
+  let body = await applyParameters(
     conversation.body,
     ["temperature", "top_k", "top_p", "presence_penalty", "frequency_penalty"],
     {
@@ -50,14 +51,14 @@ export async function requestCohere(
   );
 
   const headers: Record<string, string> = {
-    Authorization: "Bearer " + (arg.key ?? db.cohereAPIKey),
+    Authorization: "Bearer " + (arg.key ?? cohereAPIKey),
     "Content-Type": "application/json",
   };
 
   body = applyAdditionalParameters(
     body,
     headers,
-    getAdditionalParameters(arg.aiModel),
+    await getAdditionalParameters(arg.aiModel),
   );
   console.log(body);
 

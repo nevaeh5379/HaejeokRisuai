@@ -1,22 +1,17 @@
 import { getChatVar, setChatVar } from "../parser/chatVar.svelte";
+import type { Message, loreBook } from "@risuai/protocol/domain/database.ts";
 import type {
-  ChatState as Chat,
-  Message,
-  loreBook,
-} from "@risuai/protocol/domain/database.ts";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import {
-  activeCharacterState,
-  updateActiveCharacter,
-  updateActiveChat,
-} from "src/ts/storage/sql/activeCharacter.svelte";
+  CharacterFields as CharacterFieldMap,
+} from "@risuai/protocol/domain/character.ts";
+import { CHARACTER_KEYS } from "@risuai/protocol/domain/character.ts";
+import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
+import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { loadChatDataForTarget } from "./coldstorage.svelte";
-import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
 import { countTokenTexts } from "../tokenizer";
 import { risuChatParser } from "../parser/parser.svelte";
 import { getUserName, pickHashRand, selectSingleFile } from "../util";
-import { findCharacterbyId } from "../character/lookup";
 import { alertError, alertNormal } from "../alert";
 import { language } from "../../lang";
 import { downloadFile, forageStorage } from "../globalApi.svelte";
@@ -30,13 +25,54 @@ import {
   type PreparedServerLoreEntry,
 } from "./loreServerPrepare";
 
-export function addLorebook(type: number) {
-  const char = activeCharacterState.character;
-  if (!char) return;
+type Chat = ChatFields & { message: Message[] };
+
+const CHARACTER_READ_KEYS = [...CHARACTER_KEYS] as [
+  keyof CharacterFieldMap,
+  ...(keyof CharacterFieldMap)[],
+];
+
+const CHAT_READ_KEYS: [keyof ChatFields, ...(keyof ChatFields)[]] = [
+  "id",
+  "characterId",
+  "position",
+  "lastDate",
+  "activeBranchId",
+  "note",
+  "globalAuthorNoteId",
+  "name",
+  "localLore",
+  "sdData",
+  "supaMemoryData",
+  "hypaV2Data",
+  "lastMemory",
+  "suggestMessages",
+  "isStreaming",
+  "activeStreamingDisplayOptimizationMode",
+  "scriptstate",
+  "modules",
+  "bindedPersona",
+  "fmIndex",
+  "hypaV3Data",
+  "folderId",
+  "bookmarks",
+  "useLocallySetGlobalVariables",
+  "GLGlobalVariables",
+  "onboardingDone",
+  "btwSessions",
+  "activeBtwSessionId",
+];
+
+export async function addLorebook(type: number) {
+  const sql = await getSqlStorage();
+  const chaId = activeSelection.chaId;
+  if (!chaId) return;
   if (type === 0) {
-    char.globalLore.push({
+    const char = await sql.character.read(chaId, "globalLore");
+    const globalLore = [...(char.globalLore ?? [])];
+    globalLore.push({
       key: "",
-      comment: `New Lore ${char.globalLore.length + 1}`,
+      comment: `New Lore ${globalLore.length + 1}`,
       content: "",
       mode: "normal",
       insertorder: 100,
@@ -44,13 +80,15 @@ export function addLorebook(type: number) {
       secondkey: "",
       selective: false,
     });
-    void updateActiveCharacter({ globalLore: char.globalLore });
+    await sql.character.update(chaId, { globalLore });
   } else {
-    const chat = activeCharacterState.activeChat;
-    if (!chat) return;
-    chat.localLore.push({
+    const chatId = activeSelection.chatId;
+    if (!chatId) return;
+    const chat = await sql.chat.read(chatId, "localLore");
+    const localLore = [...(chat.localLore ?? [])];
+    localLore.push({
       key: "",
-      comment: `New Lore ${chat.localLore.length + 1}`,
+      comment: `New Lore ${localLore.length + 1}`,
       content: "",
       mode: "normal",
       insertorder: 100,
@@ -58,16 +96,19 @@ export function addLorebook(type: number) {
       secondkey: "",
       selective: false,
     });
-    void updateActiveChat({ localLore: chat.localLore });
+    await sql.chat.update(chatId, { localLore });
   }
 }
 
-export function addLorebookFolder(type: number) {
-  const char = activeCharacterState.character;
-  if (!char) return;
+export async function addLorebookFolder(type: number) {
+  const sql = await getSqlStorage();
+  const chaId = activeSelection.chaId;
+  if (!chaId) return;
   const id = v4();
   if (type === 0) {
-    char.globalLore.push({
+    const char = await sql.character.read(chaId, "globalLore");
+    const globalLore = [...(char.globalLore ?? [])];
+    globalLore.push({
       key: "\uf000folder:" + id,
       comment: `New Folder`,
       content: "",
@@ -77,11 +118,13 @@ export function addLorebookFolder(type: number) {
       secondkey: "",
       selective: false,
     });
-    void updateActiveCharacter({ globalLore: char.globalLore });
+    await sql.character.update(chaId, { globalLore });
   } else {
-    const chat = activeCharacterState.activeChat;
-    if (!chat) return;
-    chat.localLore.push({
+    const chatId = activeSelection.chatId;
+    if (!chatId) return;
+    const chat = await sql.chat.read(chatId, "localLore");
+    const localLore = [...(chat.localLore ?? [])];
+    localLore.push({
       key: "\uf000folder:" + id,
       comment: `New Folder`,
       content: "",
@@ -91,7 +134,7 @@ export function addLorebookFolder(type: number) {
       secondkey: "",
       selective: false,
     });
-    void updateActiveChat({ localLore: chat.localLore });
+    await sql.chat.update(chatId, { localLore });
   }
 }
 
@@ -109,30 +152,39 @@ export async function loadLoreBookV3Prompt(
     readOnly?: boolean;
   },
 ) {
+  const activeChaId = activeSelection.chaId;
+  const activeChatId = activeSelection.chatId;
   const targetActive =
     !target ||
-    (target.characterId === activeCharacterState.id &&
-      target.chatId === activeCharacterState.activeChatId);
-  let char: (CharacterFields & Record<string, unknown>) | null;
+    (target.characterId === activeChaId && target.chatId === activeChatId);
+  let char: CharacterFieldMap | null;
   let resolvedChat: Chat | null;
   if (targetActive) {
-    char = activeCharacterState.character as
-      | (CharacterFields & Record<string, unknown>)
-      | null;
-    resolvedChat = activeCharacterState.activeChat
-      ? ({
-          ...activeCharacterState.activeChat,
-          message: activeCharacterState.messages,
-        } as Chat)
-      : null;
+    if (!activeChaId || !activeChatId) {
+      char = null;
+      resolvedChat = null;
+    } else {
+      const sql = await getSqlStorage();
+      const [charFields, chatFields, messages] = await Promise.all([
+        sql.character
+          .read(activeChaId, ...CHARACTER_READ_KEYS)
+          .catch(() => null),
+        sql.chat.read(activeChatId, ...CHAT_READ_KEYS).catch(() => null),
+        sql.message
+          .list(activeChatId, { mode: "full" })
+          .catch(() => [] as Message[]),
+      ]);
+      char = (charFields ?? null) as CharacterFieldMap | null;
+      resolvedChat = chatFields
+        ? ({ ...chatFields, message: messages } as Chat)
+        : null;
+    }
   } else {
     const data = await loadChatDataForTarget(
       target.characterId,
       target.chatId,
     );
-    char = (data?.characterFields as
-      | (CharacterFields & Record<string, unknown>)
-      | null) ?? null;
+    char = (data?.characterFields as CharacterFieldMap | null) ?? null;
     resolvedChat = data
       ? ({ ...data.chatFields, message: data.messages } as Chat)
       : null;
@@ -151,28 +203,62 @@ export async function loadLoreBookV3Prompt(
         : "No chat is selected",
     );
   }
+  const targetChar = char;
   const sourceChat = generation?.chat ?? resolvedChat;
   const chatVarTarget: ChatExecutionTarget = {
-    characterId: char.chaId,
+    characterId: targetChar.chaId,
     chatId: resolvedChat.id,
     authorNoteContent: target?.authorNoteContent,
     globalVariables: generation?.chatVariables ?? target?.globalVariables,
   };
-  const userName = getUserName(chatVarTarget);
-  const characterLore = char.globalLore ?? [];
+  const userName = await getUserName(chatVarTarget);
+  const characterLore = targetChar.globalLore ?? [];
   const chatLore = sourceChat.localLore ?? [];
-  const moduleLorebook = getModuleLorebooks(char, generation?.moduleIds);
+  const moduleLorebook = await getModuleLorebooks(
+    targetChar,
+    generation?.moduleIds,
+  );
   const fullLore = safeStructuredClone(
     characterLore.concat(chatLore).concat(moduleLorebook),
   );
   const currentChat = sourceChat.message;
+  const sql = await getSqlStorage();
+  const globalSettings = await sql.setting.getMany([
+    "loreBookDepth",
+    "loreBookToken",
+  ]);
   const loreDepth =
-    char.loreSettings?.scanDepth ?? appSettings.loreBookDepth;
+    targetChar.loreSettings?.scanDepth ?? globalSettings.loreBookDepth ?? 5;
   const loreToken =
-    char.loreSettings?.tokenBudget ?? appSettings.loreBookToken;
-  const fullWordMatchingSetting = char.loreSettings?.fullWordMatching ?? false;
+    targetChar.loreSettings?.tokenBudget ?? globalSettings.loreBookToken ?? 800;
+  const sayingIds = [
+    ...new Set(
+      currentChat
+        .map((message) => message.saying)
+        .filter((id): id is string => Boolean(id)),
+    ),
+  ];
+  const characterNamesById = new Map<string, string>();
+  if (sayingIds.length > 0) {
+    const namedCharacters = await sql.character
+      .readMany(sayingIds, ["name"])
+      .catch(() => []);
+    for (const namedCharacter of namedCharacters) {
+      characterNamesById.set(namedCharacter.chaId, namedCharacter.name);
+    }
+  }
+  const fullWordMatchingSetting =
+    targetChar.loreSettings?.fullWordMatching ?? false;
   const chatLength = currentChat.length + 1; //includes first message
-  const recursiveScanning = char.loreSettings?.recursiveScanning ?? true;
+  const recursiveScanning = targetChar.loreSettings?.recursiveScanning ?? true;
+  const resolveMessageDisplayName = (msg: Message) => {
+    if (msg.name) return msg.name;
+    if (msg.saying) {
+      const found = characterNamesById.get(msg.saying);
+      if (found) return found;
+    }
+    return targetChar.name;
+  };
   const recursivePrompt: {
     prompt: string;
     source: string;
@@ -239,7 +325,7 @@ export async function loadLoreBookV3Prompt(
           return {
             source: `message ${i} by char`,
             prompt:
-              `\x01{{${msg.name ?? (msg.saying ? findCharacterbyId(msg.saying)?.name : null) ?? char.name}}}:` +
+              `\x01{{${resolveMessageDisplayName(msg)}}}:` +
               msg.data +
               "\x01",
             data: msg.data,
@@ -414,10 +500,7 @@ export async function loadLoreBookV3Prompt(
       (msg) => ({
         role: msg.role,
         data: msg.data,
-        displayName:
-          msg.name ??
-          (msg.saying ? findCharacterbyId(msg.saying)?.name : null) ??
-          char.name,
+        displayName: resolveMessageDisplayName(msg),
       }),
     );
 
@@ -426,7 +509,7 @@ export async function loadLoreBookV3Prompt(
         messages,
         requests: requestValues,
         username: userName,
-        charName: char.name,
+        charName: targetChar.name,
       });
       if (results.length !== requestKeys.length) return;
       precomputedMatchResults = new Map(
@@ -459,10 +542,7 @@ export async function loadLoreBookV3Prompt(
       (msg) => ({
         role: msg.role,
         data: msg.data,
-        displayName:
-          msg.name ??
-          (msg.saying ? findCharacterbyId(msg.saying)?.name : null) ??
-          char.name,
+        displayName: resolveMessageDisplayName(msg),
       }),
     );
 
@@ -471,7 +551,7 @@ export async function loadLoreBookV3Prompt(
         messages,
         entries: prepared,
         username: userName,
-        charName: char.name,
+        charName: targetChar.name,
       });
       return {
         entries: new Map(prepared.map((entry) => [entry.index, entry])),
@@ -537,8 +617,10 @@ export async function loadLoreBookV3Prompt(
       if (!entry) continue;
       activeTokenTexts.push(
         risuChatParser(entry.content, {
-          chara: char,
+          chara: targetChar,
           chatTarget: chatVarTarget,
+          userName,
+          moduleLorebooks: moduleLorebook,
         }),
       );
       actives.push({
@@ -570,7 +652,7 @@ export async function loadLoreBookV3Prompt(
         location: string;
         param: string;
         lore: boolean;
-      } = null;
+      } | null = null;
       let depth = 0;
       let scanDepth = loreDepth;
       const order = fullLore[i].insertorder;
@@ -851,7 +933,7 @@ export async function loadLoreBookV3Prompt(
           const result = searchMatch(currentChat, {
             keys: query.keys,
             searchDepth: scanDepth,
-            regex: fullLore[i].useRegex,
+            regex: fullLore[i].useRegex ?? false,
             fullWordMatching: fullWordMatching,
             all: query.all,
             dontSearchWhenRecursive: dontSearchWhenRecursive,
@@ -875,7 +957,12 @@ export async function loadLoreBookV3Prompt(
         // Evaluate CBS now to preserve the original chat-variable timing, then batch only
         // the expensive tokenizer work after activation is complete.
         activeTokenTexts.push(
-          risuChatParser(content, { chara: char, chatTarget: chatVarTarget }),
+          risuChatParser(content, {
+            chara: targetChar,
+            chatTarget: chatVarTarget,
+            userName,
+            moduleLorebooks: moduleLorebook,
+          }),
         );
         actives.push({
           depth: depth,
@@ -960,12 +1047,14 @@ export async function loadLoreBookV3Prompt(
 
   console.log("loreinjectionLores", loreinjectionLores);
   for (const lore of loreinjectionLores) {
+    const inject = lore.inject;
+    if (!inject) continue;
     const foundLoreIndex = activesResorted.findIndex((l) => {
-      return l.source === lore.inject.location;
+      return l.source === inject.location;
     });
     if (foundLoreIndex !== -1) {
       const foundLore = activesResorted[foundLoreIndex];
-      switch (lore.inject.operation) {
+      switch (inject.operation) {
         case "append": {
           foundLore.prompt += " " + lore.prompt;
           break;
@@ -976,7 +1065,7 @@ export async function loadLoreBookV3Prompt(
         }
         case "replace": {
           foundLore.prompt = foundLore.prompt.replace(
-            lore.inject.param,
+            inject.param,
             lore.prompt,
           );
           break;
@@ -992,13 +1081,18 @@ export async function loadLoreBookV3Prompt(
 }
 
 export async function importLoreBook(mode: "global" | "local" | "sglobal") {
-  const char = activeCharacterState.character;
-  if (!char) return;
-  const chat = activeCharacterState.activeChat;
-  if (mode !== "global" && !chat) return;
+  const sql = await getSqlStorage();
+  const chaId = activeSelection.chaId;
+  if (!chaId) return;
+  const chatId = activeSelection.chatId;
+  if (mode !== "global" && !chatId) return;
   const lore =
-    mode === "global" ? char.globalLore : chat!.localLore;
-  const lorebook = (await selectSingleFile(["json", "lorebook"])).data;
+    mode === "global"
+      ? [...((await sql.character.read(chaId, "globalLore")).globalLore ?? [])]
+      : [...((await sql.chat.read(chatId!, "localLore")).localLore ?? [])];
+  const loreFile = await selectSingleFile(["json", "lorebook"]);
+  if (!loreFile) return;
+  const lorebook = loreFile.data;
   if (!lorebook) return;
 
   try {
@@ -1011,11 +1105,9 @@ export async function importLoreBook(mode: "global" | "local" | "sglobal") {
       lore.push(...convertExternalLorebook(entries));
     }
     if (mode === "global") {
-      char.globalLore = lore;
-      void updateActiveCharacter({ globalLore: lore });
+      await sql.character.update(chaId, { globalLore: lore });
     } else {
-      chat!.localLore = lore;
-      void updateActiveChat({ localLore: lore });
+      await sql.chat.update(chatId!, { localLore: lore });
     }
   } catch (error) {
     alertError(error);
@@ -1085,10 +1177,25 @@ export function convertExternalLorebook(entries: {
 
 export async function exportLoreBook(mode: "global" | "local" | "sglobal") {
   try {
-    const char = activeCharacterState.character;
-    const chat = activeCharacterState.activeChat;
-    const lore =
-      mode === "global" ? char?.globalLore : chat?.localLore;
+    const sql = await getSqlStorage();
+    let lore: loreBook[] | undefined;
+    if (mode === "global") {
+      const chaId = activeSelection.chaId;
+      if (chaId) {
+        const char = await sql.character
+          .read(chaId, "globalLore")
+          .catch(() => null);
+        lore = char?.globalLore;
+      }
+    } else {
+      const chatId = activeSelection.chatId;
+      if (chatId) {
+        const chat = await sql.chat
+          .read(chatId, "localLore")
+          .catch(() => null);
+        lore = chat?.localLore;
+      }
+    }
     const stringl = Buffer.from(
       JSON.stringify({
         type: "risu",

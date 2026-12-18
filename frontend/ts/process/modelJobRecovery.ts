@@ -4,10 +4,7 @@ import {
   shouldRecoverDurableModelJob,
 } from "../network/durableModelJobs";
 import { notifyChatResponse } from "../chatNotifications";
-import {
-  activeCharacterState,
-  refreshActiveChat,
-} from "src/ts/storage/sql/activeCharacter.svelte";
+import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 import { saveChatMessage } from "../storage/sql/messagePersistence";
 import { getNodeServerProxyAuth } from "../storage/files/nodeStorage";
@@ -244,45 +241,96 @@ type LocatedChat = {
 };
 
 const remotePreviewGenerationIds = new Set<string>();
+const pendingPreviewTexts = new Map<string, string>();
+const previewFlushes = new Set<string>();
 
-function previewRecoveredText(job: DurableModelJobRecord, text: string): void {
+/**
+ * Schedules a serialized recovered-preview write for a running remote job.
+ * 실행 중인 원격 작업의 복구 미리보기 쓰기를 순차적으로 예약합니다.
+ *
+ * @param job - Remote job being recovered. 복구 중인 원격 작업입니다.
+ * @param text - Latest decoded preview text. 최신으로 디코딩된 미리보기 텍스트입니다.
+ */
+function schedulePreviewRecoveredText(
+  job: DurableModelJobRecord,
+  text: string,
+): void {
   if (!job.generationId || !text.trim()) return;
-  if (activeCharacterState.activeChat?.id !== job.chatId) return;
-  const existing = activeCharacterState.messages.find(
+  pendingPreviewTexts.set(job.id, text);
+  if (previewFlushes.has(job.id)) return;
+  previewFlushes.add(job.id);
+  void (async () => {
+    try {
+      while (true) {
+        const latest = pendingPreviewTexts.get(job.id);
+        if (latest === undefined) break;
+        pendingPreviewTexts.delete(job.id);
+        await previewRecoveredText(job, latest);
+      }
+    } catch (error) {
+      console.warn("[ModelJobRecovery] preview write failed", job.id, error);
+      pendingPreviewTexts.delete(job.id);
+    } finally {
+      previewFlushes.delete(job.id);
+    }
+  })();
+}
+
+async function previewRecoveredText(
+  job: DurableModelJobRecord,
+  text: string,
+): Promise<void> {
+  const generationId = job.generationId;
+  if (!generationId || !text.trim()) return;
+  const chatId = activeSelection.chatId;
+  if (!chatId || chatId !== job.chatId) return;
+  const sql = await getSqlStorage();
+  const messages = await sql.message.list(chatId, { mode: "full" });
+  const existing = messages.find(
     (message) =>
-      message?.chatId === job.generationId ||
-      message?.generationInfo?.generationId === job.generationId,
+      message?.chatId === generationId ||
+      message?.generationInfo?.generationId === generationId,
   );
   if (existing) {
-    if ((existing.data?.length ?? 0) <= text.length) existing.data = text;
+    if ((existing.data?.length ?? 0) <= text.length) {
+      existing.data = text;
+      existing.generationInfo ??= {};
+      existing.generationInfo.generationId = generationId;
+      if (job.model) existing.generationInfo.model = job.model;
+      await saveChatMessage(chatId, existing);
+    }
   } else {
     const message: Message = {
       role: "char",
       data: text,
       time: Date.now(),
-      chatId: job.generationId,
+      chatId: generationId,
       generationInfo: {
-        generationId: job.generationId,
+        generationId,
         model: job.model ?? undefined,
       },
     };
     if (job.speakerId) message.saying = job.speakerId;
-    activeCharacterState.messages = [...activeCharacterState.messages, message];
-    remotePreviewGenerationIds.add(job.generationId);
+    await saveChatMessage(chatId, message);
+    remotePreviewGenerationIds.add(generationId);
   }
 }
 
-function clearRecoveredPreview(job: DurableModelJobRecord): void {
-  if (
-    !job.generationId ||
-    !remotePreviewGenerationIds.delete(job.generationId)
-  ) {
+async function clearRecoveredPreview(
+  job: DurableModelJobRecord,
+): Promise<void> {
+  const generationId = job.generationId;
+  if (!generationId || !remotePreviewGenerationIds.delete(generationId)) {
     return;
   }
-  if (activeCharacterState.activeChat?.id !== job.chatId) return;
-  activeCharacterState.messages = activeCharacterState.messages.filter(
-    (message) => message?.chatId !== job.generationId,
-  );
+  pendingPreviewTexts.delete(job.id);
+  if (activeSelection.chatId !== job.chatId) return;
+  try {
+    const sql = await getSqlStorage();
+    await sql.message.delete(job.chatId, generationId);
+  } catch (error) {
+    console.warn("[ModelJobRecovery] preview cleanup failed", job.id, error);
+  }
 }
 
 async function slotRecoveredText(
@@ -290,8 +338,9 @@ async function slotRecoveredText(
   text: string,
 ): Promise<void> {
   if (!job.generationId || !text.trim()) return;
+  pendingPreviewTexts.delete(job.id);
   const storage = await getSqlStorage();
-  const messages = await storage.message.list(job.chatId);
+  const messages = await storage.message.list(job.chatId, { mode: "full" });
   const existing = messages.find(
     (message) =>
       message?.chatId === job.generationId ||
@@ -322,15 +371,12 @@ async function slotRecoveredText(
     if (job.speakerId) message.saying = job.speakerId;
     await saveChatMessage(job.chatId, message);
   }
-  if (activeCharacterState.activeChat?.id === job.chatId) {
-    await refreshActiveChat(job.chatId);
-  }
   await claimJob(job.id);
 }
 
 async function recoverTerminalJob(job: DurableModelJobRecord): Promise<void> {
   if (job.status === "failed") {
-    clearRecoveredPreview(job);
+    await clearRecoveredPreview(job);
     console.warn("[ModelJobRecovery] generation failed", job.id, job.error);
     await claimJob(job.id);
     return;
@@ -380,7 +426,7 @@ async function recoverActiveJob(job: DurableModelJobRecord): Promise<void> {
         partialRaw,
         job.streaming === true,
       );
-      previewRecoveredText(job, partialText);
+      schedulePreviewRecoveredText(job, partialText);
     });
     const terminal = await getJob(job.id);
     if (!terminal) return;
@@ -405,14 +451,14 @@ async function recoverActiveJob(job: DurableModelJobRecord): Promise<void> {
       if (text.trim()) await slotRecoveredText(terminal, text);
       else await claimJob(terminal.id);
     } else if (terminal.status === "failed") {
-      clearRecoveredPreview(terminal);
+      await clearRecoveredPreview(terminal);
       console.warn(
         "[ModelJobRecovery] background generation failed",
         terminal.id,
         terminal.error,
       );
       await claimJob(terminal.id);
-    } else if (terminal.status === "aborted") clearRecoveredPreview(terminal);
+    } else if (terminal.status === "aborted") await clearRecoveredPreview(terminal);
   } catch (error) {
     console.warn(
       "[ModelJobRecovery] active job reattach failed",

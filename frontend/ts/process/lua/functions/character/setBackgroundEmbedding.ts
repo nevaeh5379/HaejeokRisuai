@@ -1,5 +1,5 @@
 import { getLogger } from "@logtape/logtape";
-import { updateActiveCharacter } from "src/ts/storage/sql/activeCharacter.svelte";
+import { updateActiveCharacter } from "src/ts/storage/sql/characterActions";
 import type { ScriptingApiDefinition } from "../../types";
 
 const logger = getLogger(["haejeok", "lua", "character"]);

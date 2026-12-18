@@ -1,4 +1,4 @@
-import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
+import { readActivePresetFields } from "../../storage/sql/presetActions";
 import { risuChatParser } from "src/ts/parser/parser.svelte";
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
 import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
@@ -131,21 +131,25 @@ export function convertInterfaceToSchema(
   return schema;
 }
 
-export function getOpenAIJSONSchema(
+export async function getOpenAIJSONSchema(
   schema?: string,
   context: JSONSchemaParserContext = {},
 ) {
+  const presetFields = await readActivePresetFields([
+    "strictJsonSchema",
+    "jsonSchema",
+  ]);
   return {
     name: "format",
-    strict: activePreset.strictJsonSchema,
+    strict: presetFields?.strictJsonSchema ?? true,
     schema: convertInterfaceToSchema(
-      schema ?? activePreset.jsonSchema,
+      schema ?? presetFields?.jsonSchema ?? "",
       context,
     ),
   };
 }
 
-export function getGeneralJSONSchema(
+export async function getGeneralJSONSchema(
   schema?: string,
   excludes: string[] = [],
   context: JSONSchemaParserContext = {},
@@ -163,10 +167,11 @@ export function getGeneralJSONSchema(
     return data;
   }
 
-  const d = convertInterfaceToSchema(
-    schema ?? activePreset.jsonSchema,
-    context,
-  );
+  const schemaText =
+    schema ??
+    (await readActivePresetFields(["jsonSchema"]))?.jsonSchema ??
+    "";
+  const d = convertInterfaceToSchema(schemaText, context);
   return process(d);
 }
 

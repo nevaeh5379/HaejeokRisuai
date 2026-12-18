@@ -23,7 +23,7 @@ export async function requestChatDataMain(
   model: ModelModeExtended,
   abortSignal?: AbortSignal,
 ): Promise<requestDataResponse> {
-  const { prepared, messageFormatting } = prepareBrowserProviderContext(
+  const { prepared, messageFormatting } = await prepareBrowserProviderContext(
     arg,
     model,
   );
@@ -57,7 +57,7 @@ export async function requestChatDataMain(
   const label =
     targ.aiModel === "reverse_proxy" && targ.modelInfo.internalID
       ? targ.modelInfo.internalID
-      : getRequestModelLabel(targ.aiModel, targ.modelInfo.name);
+      : await getRequestModelLabel(targ.aiModel, targ.modelInfo.name);
   const finish = notifyModelRequest(label, model);
   return trackModelResponse(executeBrowserProvider(format, targ), finish);
 }

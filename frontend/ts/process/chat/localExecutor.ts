@@ -149,7 +149,7 @@ export class LocalChatExecutor implements ChatExecutor {
     if (!prompt.ok) return false;
     currentChat = prompt.currentChat;
 
-    const runtime = createLocalChatGenerationRuntime(tokenizer);
+    const runtime = await createLocalChatGenerationRuntime(tokenizer);
     const plan =
       (await tryCreateNodeChatGenerationPlan({
         formated: prompt.formated,
@@ -200,7 +200,7 @@ export class LocalChatExecutor implements ChatExecutor {
         generationId,
         selectedChar,
         selectedChat,
-        model: getRequestModelLabel(generationModel),
+        model: await getRequestModelLabel(generationModel),
         startedAt: generationStartedAt,
       });
     }
@@ -237,11 +237,12 @@ export class LocalChatExecutor implements ChatExecutor {
 
     console.log(req);
     if (req.model) {
-      generationInfo.model = runtime.getGenerationModel(req.model);
+      const resolvedModel = runtime.getGenerationModel(req.model);
+      generationInfo.model = resolvedModel;
       if (trackGeneration) {
         updateChatGenerationModel(
           generationId,
-          getRequestModelLabel(generationInfo.model),
+          await getRequestModelLabel(resolvedModel),
         );
       }
 

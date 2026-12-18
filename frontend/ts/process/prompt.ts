@@ -4,11 +4,8 @@ import { presetTemplate } from "../storage/presets/presetDefaults";
 import { alertError, alertNormal } from "../alert";
 import type { OobaChatCompletionRequestParams } from "@risuai/protocol/domain/ooba.ts";
 
-import {
-  activePreset,
-  presetMeta,
-  savePresetToStorage,
-} from "../storage/sql/presetStorage.svelte";
+import { savePresetToStorage } from "../storage/sql/presetActions";
+import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 
 import type {
   PromptItem,
@@ -114,9 +111,9 @@ type InstData = {
   name: string;
 };
 
-export function stChatConvert(pre: any) {
+export function stChatConvert(pre: any): PromptItem[] {
   //ST preset
-  const promptTemplate = [];
+  const promptTemplate: PromptItem[] = [];
 
   function findPrompt(identifier: number) {
     return pre.prompts.find((p: any) => p.identifier === identifier);
@@ -292,6 +289,16 @@ export async function promptConvertion(
 
   let samplers: string[] = [];
 
+  type PresetNumericParamKey =
+    | "temperature"
+    | "top_p"
+    | "top_k"
+    | "top_a"
+    | "min_p"
+    | "repetition_penalty"
+    | "frequencyPenalty"
+    | "PresensePenalty";
+
   const oobaData: OobaChatCompletionRequestParams = {
     mode: "instruct",
   };
@@ -301,26 +308,24 @@ export async function promptConvertion(
     const data = JSON.parse(file.content);
 
     const getParam = (
-      setname: keyof typeof preset,
+      setname: PresetNumericParamKey,
       getname: string = "",
       arg: {
         multiplier?: number;
       } = {},
     ) => {
-      if (getname === "") getname = setname;
-
+      const sourceName = getname || setname;
       const multiplier = arg.multiplier ?? 1;
-      if (samplers.includes(getname))
-      //@ts-expect-error dynamic key access on preset with value from parsed JSON
-      {
-        preset[setname] = data[getname] * multiplier;
-      } else
-      //@ts-expect-error dynamic key assignment to preset, -1000 indicates unset sampler
-      {
+      const rawValue = data[sourceName];
+      if (samplers.includes(sourceName)) {
+        preset[setname] = Number(rawValue) * multiplier;
+      } else {
         preset[setname] = -1000;
       }
 
-      if (OobaParams.includes(getname)) oobaData[getname] = data[getname];
+      if (OobaParams.includes(sourceName)) {
+        Object.assign(oobaData, { [sourceName]: rawValue });
+      }
     };
 
     preset.name ||= instData.name ?? "";
@@ -350,7 +355,7 @@ export async function promptConvertion(
             data[key] !== undefined &&
             data[key] !== null
           ) {
-            oobaData[key] = data[key];
+            Object.assign(oobaData, { [key]: data[key] });
           }
         }
 
@@ -380,7 +385,9 @@ export async function promptConvertion(
   if (type === "STCHAT") {
     preset.aiModel = "openrouter";
     preset.subModel = "openrouter";
-    await savePresetToStorage(preset, presetMeta.summaries.length);
+    const sql = await getSqlStorage();
+    const position = await sql.preset.count();
+    await savePresetToStorage(preset, position, sql);
 
     alertNormal(
       "Preset converted successfully. You can find it in bot setting presets",
@@ -463,7 +470,9 @@ export async function promptConvertion(
 
   preset.name ||= "Converted from JSON";
 
-  await savePresetToStorage(preset, presetMeta.summaries.length);
+  const sql = await getSqlStorage();
+  const position = await sql.preset.count();
+  await savePresetToStorage(preset, position, sql);
 
   alertNormal(
     "Preset converted successfully. You can find it in bot setting presets",

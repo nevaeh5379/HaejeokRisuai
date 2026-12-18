@@ -1,17 +1,16 @@
 import type {
   groupChat,
-  ChatState as Chat,
+  Message,
   MessageGenerationInfo,
   MessagePresetInfo,
   StreamingDisplayOptimizationMode,
 } from "@risuai/protocol/domain/database.ts";
+import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
-import {
-  activeCharacterState,
-  updateActiveChat,
-} from "src/ts/storage/sql/activeCharacter.svelte";
+import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
+import { updateActiveChat } from "src/ts/storage/sql/characterActions";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import type { ChatModelResponse } from "@risuai/chat-core/types.ts";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { addRerolls } from "../prereroll";
 import {
   commitTriggeredMessages,
@@ -25,6 +24,8 @@ import {
   runChatOutputListeners,
 } from "./responseShared.svelte";
 import { consumeStreamingDisplay } from "./streamingDisplay.svelte";
+
+type Chat = ChatFields & { message: Message[] };
 
 type StreamingRequest = Extract<ChatModelResponse, { type: "streaming" }>;
 
@@ -44,19 +45,19 @@ interface StreamingOptions {
   reformatContent: (data: string) => string;
 }
 
-function getMessages() {
-  return activeCharacterState.messages;
+function getMessages(options: StreamingOptions) {
+  return options.currentChat.message;
 }
 
-function prepareStreamingTarget(options: StreamingOptions) {
-  const messages = getMessages();
+async function prepareStreamingTarget(options: StreamingOptions) {
+  const messages = getMessages(options);
   let msgIndex = messages.length;
   let prefix = "";
   if (options.continueGeneration) {
     msgIndex -= 1;
-    prefix = messages[msgIndex].data;
+    prefix = messages[msgIndex]?.data ?? "";
   } else {
-    messages.push({
+    const message: Message = {
       role: "char",
       data: "",
       saying: options.currentChar.chaId,
@@ -64,7 +65,13 @@ function prepareStreamingTarget(options: StreamingOptions) {
       generationInfo: options.generationInfo,
       promptInfo: options.promptInfo,
       chatId: options.generationId,
-    });
+    };
+    messages.push(message);
+    const chatId = activeSelection.chatId ?? options.currentChat.id;
+    if (chatId) {
+      const sql = await getSqlStorage();
+      await sql.message.save(chatId, { ...message, position: msgIndex });
+    }
   }
 
   return { msgIndex, prefix, outputMessageId: messages[msgIndex]?.chatId };
@@ -78,9 +85,6 @@ function markStreamingActive(
     isStreaming: true,
     activeStreamingDisplayOptimizationMode: performanceMode,
   });
-  if (activeCharacterState.character) {
-    activeCharacterState.character.reloadKeys += 1;
-  }
 }
 
 async function applyStreamingInlay(
@@ -88,23 +92,42 @@ async function applyStreamingInlay(
   currentChat: Chat,
   outputMessageId?: string,
 ) {
-  const messages = activeCharacterState.messages;
+  const messages = currentChat.message;
   const messageIndex = outputMessageId
     ? messages.findIndex((m) => m.chatId === outputMessageId)
     : -1;
   const outputMessage = messages[messageIndex];
   if (!outputMessage) return currentChat;
+  const chatId = currentChat.id ?? activeSelection.chatId ?? options.currentChat.id;
 
   const inlay = runInlayScreen(options.currentChar, outputMessage.data);
   outputMessage.data = inlay.text;
-  if (!inlay.promise) return currentChat;
-
-  const resolved = await inlay.promise;
-  const asyncIndex = outputMessageId
-    ? messages.findIndex((m) => m.chatId === outputMessageId)
-    : -1;
-  if (asyncIndex !== -1) {
-    messages[asyncIndex].data = resolved;
+  if (chatId) {
+    const sql = await getSqlStorage();
+    await sql.message.save(chatId, {
+      ...outputMessage,
+      position: messageIndex,
+    });
+    if (!inlay.promise) return currentChat;
+    const resolved = await inlay.promise;
+    const asyncIndex = outputMessageId
+      ? messages.findIndex((m) => m.chatId === outputMessageId)
+      : -1;
+    if (asyncIndex !== -1) {
+      messages[asyncIndex].data = resolved;
+      await sql.message.save(chatId, {
+        ...messages[asyncIndex],
+        position: asyncIndex,
+      });
+    }
+  } else if (inlay.promise) {
+    const resolved = await inlay.promise;
+    const asyncIndex = outputMessageId
+      ? messages.findIndex((m) => m.chatId === outputMessageId)
+      : -1;
+    if (asyncIndex !== -1) {
+      messages[asyncIndex].data = resolved;
+    }
   }
   return currentChat;
 }
@@ -119,15 +142,13 @@ async function finalizeStreamingOutput(
     options.selectedChar,
     options.selectedChat,
   );
-  await applyStreamingInlay(options, triggered.currentChat, outputMessageId);
-  const currentChat = {
-    ...activeCharacterState.activeChat,
-    message: activeCharacterState.messages,
-  } as Chat;
-  const listenerChatId = activeCharacterState.activeChatId;
-  const messageSnapshot = snapshotTriggeredMessages(
-    activeCharacterState.messages,
+  const currentChat = await applyStreamingInlay(
+    options,
+    triggered.currentChat,
+    outputMessageId,
   );
+  const listenerChatId = currentChat.id ?? activeSelection.chatId;
+  const messageSnapshot = snapshotTriggeredMessages(currentChat.message);
   await runChatOutputListeners(
     options.currentChar,
     currentChat,
@@ -141,12 +162,14 @@ async function finalizeStreamingOutput(
     void commitTriggeredMessages(
       listenerChatId,
       messageSnapshot,
-      activeCharacterState.messages,
+      currentChat.message,
     ).catch((error) => {
       console.error("[streaming] Failed to persist listener rewrites:", error);
     });
   }
-  if (appSettings.ttsAutoSpeech) {
+  const sql = await getSqlStorage();
+  const ttsAutoSpeech = (await sql.setting.get("ttsAutoSpeech")) ?? false;
+  if (ttsAutoSpeech) {
     await sayTTS(options.currentChar, result);
   }
 
@@ -154,9 +177,10 @@ async function finalizeStreamingOutput(
 }
 
 async function streamResponseBody(options: StreamingOptions) {
-  const target = prepareStreamingTarget(options);
+  const target = await prepareStreamingTarget(options);
+  const sql = await getSqlStorage();
   const performanceMode: StreamingDisplayOptimizationMode =
-    appSettings.streamingDisplayOptimizationMode ?? "off";
+    (await sql.setting.get("streamingDisplayOptimizationMode")) ?? "off";
   markStreamingActive(options, performanceMode);
   const streamed = await consumeStreamingDisplay({
     reader: options.req.result.getReader(),
@@ -164,6 +188,10 @@ async function streamResponseBody(options: StreamingOptions) {
     selectedChar: options.selectedChar,
     selectedChat: options.selectedChat,
     nowChatroom: options.nowChatroom,
+    characterId:
+      activeSelection.chaId ?? options.nowChatroom.chaId ?? options.currentChar.chaId,
+    chatId: activeSelection.chatId ?? options.currentChat.id ?? "",
+    messages: options.currentChat.message,
     msgIndex: target.msgIndex,
     prefix: target.prefix,
     reformatContent: options.reformatContent,

@@ -1,5 +1,5 @@
-import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { language } from "src/lang";
 import { alertError } from "src/ts/alert";
 
@@ -30,9 +30,7 @@ import {
 import { matchesNodeOllamaCloudEndpoint } from "../ollamaTransport";
 import {
   getProviderModeOverride,
-  resolveProviderRoleModel,
   resolveProviderRoleModelForMode,
-  resolveProviderRoleSetting,
   resolveProviderRoleSettingForMode,
 } from "../providerRoleSettings";
 import {
@@ -127,7 +125,13 @@ async function buildResponseInputItems(
 ): Promise<ResponseItem[]> {
   const items: ResponseItem[] = [];
   const developerRole = arg.modelInfo.flags.includes(LLMFlags.DeveloperRole);
-  const db = appSettings;
+  const sql = await getSqlStorage();
+  const settings = await sql.setting.getMany([
+    "newOAIHandle",
+    "gptVisionQuality",
+  ]);
+  const newOAIHandle = settings.newOAIHandle ?? true;
+  const gptVisionQuality = settings.gptVisionQuality ?? "low";
 
   for (const content of arg.formated as OpenAIChatExtra[]) {
     switch (content.role) {
@@ -190,7 +194,7 @@ async function buildResponseInputItems(
         };
 
         const text = responseTextContentToString(content.content);
-        if (text || db.newOAIHandle === false) {
+        if (text || newOAIHandle === false) {
           item.content.push({ type: "input_text", text });
         }
 
@@ -199,8 +203,7 @@ async function buildResponseInputItems(
           if (multimodal.type === "image") {
             item.content.push({
               type: "input_image",
-              detail: (db.gptVisionQuality ?? "auto") as
-                "high" | "low" | "auto",
+              detail: gptVisionQuality as "high" | "low" | "auto",
               image_url: multimodal.base64,
             });
           } else {
@@ -221,24 +224,40 @@ async function buildResponseInputItems(
   return items;
 }
 
-function getResponsesRequestURL(arg: RequestDataArgumentExtended): {
+async function getResponsesRequestURL(arg: RequestDataArgumentExtended): Promise<{
   requestURL: string;
   risuIdentify: boolean;
-} {
-  const db = appSettings;
+}> {
+  const sql = await getSqlStorage();
+  const [settings, preset] = await Promise.all([
+    sql.setting.getMany([
+      "nanogptUseSubscriptionEndpoint",
+      "nanogptSubUseSubscriptionEndpoint",
+      "autofillRequestUrl",
+    ]),
+    readActivePresetFields(
+      ["seperateModelsForAxModels", "providerModelOverrides"],
+      sql,
+    ),
+  ]);
   const aiModel = arg.aiModel;
   const modeOverride = getProviderModeOverride(
-    activePreset.seperateModelsForAxModels,
-    activePreset.providerModelOverrides,
+    preset?.seperateModelsForAxModels ?? false,
+    preset?.providerModelOverrides,
     arg.mode,
   );
+  const nanogptUseSubscriptionEndpoint =
+    settings.nanogptUseSubscriptionEndpoint ?? false;
+  const nanogptSubUseSubscriptionEndpoint =
+    settings.nanogptSubUseSubscriptionEndpoint ??
+    nanogptUseSubscriptionEndpoint;
   let requestURL =
     aiModel === "nanogpt"
       ? resolveNanoGPTTransportUrl(
           "responses",
           resolveProviderRoleSettingForMode(
-            db.nanogptUseSubscriptionEndpoint,
-            db.nanogptSubUseSubscriptionEndpoint,
+            nanogptUseSubscriptionEndpoint,
+            nanogptSubUseSubscriptionEndpoint,
             arg.mode,
             modeOverride?.nanogptUseSubscriptionEndpoint,
           ),
@@ -252,7 +271,10 @@ function getResponsesRequestURL(arg: RequestDataArgumentExtended): {
     requestURL = requestURL.replace("risu::", "");
   }
 
-  if (aiModel === "reverse_proxy" && db.autofillRequestUrl) {
+  if (
+    aiModel === "reverse_proxy" &&
+    (settings.autofillRequestUrl ?? true)
+  ) {
     try {
       const url = new URL(requestURL);
       const pathSegments = url.pathname.split("/").filter(Boolean);
@@ -294,15 +316,34 @@ function getResponsesRequestURL(arg: RequestDataArgumentExtended): {
   return { requestURL, risuIdentify };
 }
 
-function buildResponsesHeaders(
+async function buildResponsesHeaders(
   arg: RequestDataArgumentExtended,
   risuIdentify: boolean,
-): Record<string, string> {
-  const db = appSettings;
+): Promise<Record<string, string>> {
+  const sql = await getSqlStorage();
+  const [settings, preset] = await Promise.all([
+    sql.setting.getMany([
+      "nanogptKey",
+      "openAIKey",
+      "OaiCompAPIKeys",
+      "nanogptProvider",
+      "nanogptSubProvider",
+      "nanogptUseSubscriptionEndpoint",
+      "nanogptSubUseSubscriptionEndpoint",
+    ]),
+    readActivePresetFields(
+      [
+        "seperateModelsForAxModels",
+        "providerModelOverrides",
+        "proxyKey",
+      ],
+      sql,
+    ),
+  ]);
   const aiModel = arg.aiModel;
   const modeOverride = getProviderModeOverride(
-    activePreset.seperateModelsForAxModels,
-    activePreset.providerModelOverrides,
+    preset?.seperateModelsForAxModels ?? false,
+    preset?.providerModelOverrides,
     arg.mode,
   );
   const headers: Record<string, string> = {
@@ -310,58 +351,76 @@ function buildResponsesHeaders(
       "Bearer " +
       (arg.key ??
         (aiModel === "nanogpt"
-          ? db.nanogptKey
+          ? (settings.nanogptKey ?? "")
           : aiModel === "reverse_proxy"
-            ? activePreset.proxyKey
-            : db.openAIKey)),
+            ? (preset?.proxyKey ?? "")
+            : (settings.openAIKey ?? ""))),
     "Content-Type": "application/json",
   };
 
   if (arg.modelInfo?.keyIdentifier) {
+    const apiKeys: Record<string, string> = settings.OaiCompAPIKeys ?? {};
     headers["Authorization"] =
-      "Bearer " + db.OaiCompAPIKeys[arg.modelInfo.keyIdentifier];
+      "Bearer " + (apiKeys[arg.modelInfo.keyIdentifier] ?? "");
   }
 
   if (risuIdentify) headers["X-Proxy-Risu"] = "RisuAI";
 
+  const nanogptProvider = resolveProviderRoleSettingForMode(
+    settings.nanogptProvider ?? "",
+    settings.nanogptSubProvider ?? settings.nanogptProvider ?? "",
+    arg.mode,
+    modeOverride?.nanogptProvider,
+  );
+  const nanogptUseSubscriptionEndpoint =
+    settings.nanogptUseSubscriptionEndpoint ?? false;
+  const nanogptSubUseSubscriptionEndpoint =
+    settings.nanogptSubUseSubscriptionEndpoint ??
+    nanogptUseSubscriptionEndpoint;
+
   if (
     aiModel === "nanogpt" &&
-    resolveProviderRoleSettingForMode(
-      db.nanogptProvider,
-      db.nanogptSubProvider,
-      arg.mode,
-      modeOverride?.nanogptProvider,
-    ) &&
+    nanogptProvider &&
     !resolveProviderRoleSettingForMode(
-      db.nanogptUseSubscriptionEndpoint,
-      db.nanogptSubUseSubscriptionEndpoint,
+      nanogptUseSubscriptionEndpoint,
+      nanogptSubUseSubscriptionEndpoint,
       arg.mode,
       modeOverride?.nanogptUseSubscriptionEndpoint,
     )
   ) {
-    headers["X-Provider"] = resolveProviderRoleSettingForMode(
-      db.nanogptProvider,
-      db.nanogptSubProvider,
-      arg.mode,
-      modeOverride?.nanogptProvider,
-    );
+    headers["X-Provider"] = nanogptProvider;
   }
 
   return headers;
 }
 
-function getResponsesRequestModel(arg: RequestDataArgumentExtended): string {
-  const db = appSettings;
+async function getResponsesRequestModel(
+  arg: RequestDataArgumentExtended,
+): Promise<string> {
   if (arg.aiModel === "nanogpt") {
+    const sql = await getSqlStorage();
+    const [settings, preset] = await Promise.all([
+      sql.setting.getMany([
+        "nanogptRequestModel",
+        "nanogptSubRequestModel",
+      ]),
+      readActivePresetFields(
+        ["seperateModelsForAxModels", "providerModelOverrides"],
+        sql,
+      ),
+    ]);
     const modeOverride = getProviderModeOverride(
-      activePreset.seperateModelsForAxModels,
-      activePreset.providerModelOverrides,
+      preset?.seperateModelsForAxModels ?? false,
+      preset?.providerModelOverrides,
       arg.mode,
     );
+    const nanogptRequestModel = settings.nanogptRequestModel ?? "";
+    const nanogptSubRequestModel =
+      settings.nanogptSubRequestModel ?? nanogptRequestModel;
     return (
       resolveProviderRoleModelForMode(
-        db.nanogptRequestModel,
-        db.nanogptSubRequestModel,
+        nanogptRequestModel,
+        nanogptSubRequestModel,
         arg.mode,
         modeOverride?.nanogptRequestModel,
       ) ||
@@ -443,7 +502,11 @@ function toExternalResponsesBody(
 async function buildResponsesBody(
   arg: RequestDataArgumentExtended,
 ): Promise<Record<string, any>> {
-  const db = appSettings;
+  const sql = await getSqlStorage();
+  const preset = await readActivePresetFields(
+    ["modelTools", "jsonSchemaEnabled"],
+    sql,
+  );
   const tools: any[] = [];
 
   if (arg.tools && arg.tools.length > 0) {
@@ -457,7 +520,7 @@ async function buildResponsesBody(
     );
   }
 
-  if (activePreset.modelTools.includes("search")) {
+  if ((preset?.modelTools ?? []).includes("search")) {
     tools.push({ type: "web_search_preview" });
   }
 
@@ -467,9 +530,9 @@ async function buildResponsesBody(
       isReasoningCapabilityParameter(p),
   );
 
-  const body = applyParameters(
+  const body = await applyParameters(
     {
-      model: getResponsesRequestModel(arg),
+      model: await getResponsesRequestModel(arg),
       input: await buildResponseInputItems(arg),
       max_output_tokens: arg.maxTokens,
       tools: tools,
@@ -494,11 +557,14 @@ async function buildResponsesBody(
   }
   if (arg.aiModel === "ollama-cloud") delete body.store;
 
-  if (activePreset.jsonSchemaEnabled || arg.schema) {
+  if ((preset?.jsonSchemaEnabled ?? false) || arg.schema) {
     body.text ??= {};
     body.text.format = {
       type: "json_schema",
-      ...getOpenAIJSONSchema(arg.schema, resolveRequestParserContext(arg)),
+      ...getOpenAIJSONSchema(
+        arg.schema,
+        await resolveRequestParserContext(arg),
+      ),
     };
   }
 
@@ -544,11 +610,10 @@ function extractResponsesReasoningTexts(item: any): string[] {
   return texts.filter((text) => text.length > 0);
 }
 
-function extractResponsesText(
+async function extractResponsesText(
   data: any,
   arg: RequestDataArgumentExtended,
-): string {
-  const db = appSettings;
+): Promise<string> {
   const texts: string[] = [];
   const refusals: string[] = [];
   const thoughts: string[] = [];
@@ -585,12 +650,16 @@ function extractResponsesText(
     result = `<Thoughts>\n\n${thoughts.join("\n\n")}\n\n</Thoughts>\n${result}`;
   }
 
-  if (arg.extractJson && (activePreset.jsonSchemaEnabled || arg.schema)) {
-    return extractJSON(
-      result,
-      arg.extractJson,
-      resolveRequestParserContext(arg),
-    );
+  if (arg.extractJson) {
+    const sql = await getSqlStorage();
+    const preset = await readActivePresetFields(["jsonSchemaEnabled"], sql);
+    if ((preset?.jsonSchemaEnabled ?? false) || arg.schema) {
+      return extractJSON(
+        result,
+        arg.extractJson,
+        await resolveRequestParserContext(arg),
+      );
+    }
   }
 
   return result;
@@ -615,13 +684,15 @@ async function appendResponsesToolOutputs(
   arg: RequestDataArgumentExtended,
   assistantText: string,
 ): Promise<string> {
-  const db = appSettings;
+  const sql = await getSqlStorage();
+  const simplifiedToolUse =
+    (await sql.setting.get("simplifiedToolUse")) ?? false;
   const input = body.input as ResponseItem[];
   for (const item of body.__lastOutput ?? []) {
     const sanitized = sanitizeResponsesContinuationItem(item);
     if (!sanitized) continue;
 
-    if (db.simplifiedToolUse && item?.type === "message") {
+    if (simplifiedToolUse && item?.type === "message") {
       input.push({ ...sanitized, content: [] });
     } else input.push(sanitized);
   }
@@ -669,7 +740,7 @@ async function appendResponsesToolOutputs(
   }
 
   return [
-    assistantText && !db.simplifiedToolUse ? assistantText : "",
+    assistantText && !simplifiedToolUse ? assistantText : "",
     callCodes.join("\n\n"),
   ]
     .filter(Boolean)
@@ -683,7 +754,8 @@ async function requestHTTPResponsesAPI(
   arg: RequestDataArgumentExtended,
   networkOptions: LocalNetworkRequestOptions,
 ): Promise<requestDataResponse> {
-  const db = appSettings;
+  const sql = await getSqlStorage();
+  const requestRetrys = (await sql.setting.get("requestRetrys")) ?? 2;
   const externalBody = toExternalResponsesBody(body);
   let nodeTransport: {
     format: LLMFormat;
@@ -751,7 +823,7 @@ async function requestHTTPResponsesAPI(
   }
 
   if (data?.status === "incomplete") {
-    const result = extractResponsesText(data, arg);
+    const result = await extractResponsesText(data, arg);
     const reason = data?.incomplete_details?.reason
       ? `Incomplete response: ${data.incomplete_details.reason}`
       : "Incomplete response";
@@ -761,7 +833,7 @@ async function requestHTTPResponsesAPI(
   const calls = extractResponsesFunctionCalls(data);
   if (calls.length > 0) {
     body.__lastOutput = data.output ?? [];
-    const assistantText = extractResponsesText(data, arg);
+    const assistantText = await extractResponsesText(data, arg);
     const prefix = await appendResponsesToolOutputs(
       body,
       calls,
@@ -782,7 +854,7 @@ async function requestHTTPResponsesAPI(
         networkOptions,
       );
       if (resRec.type !== "fail") break;
-    } while (attempt <= db.requestRetrys);
+    } while (attempt <= requestRetrys);
 
     if (resRec.type === "success") {
       return {
@@ -794,7 +866,7 @@ async function requestHTTPResponsesAPI(
     return resRec;
   }
 
-  const result = extractResponsesText(data, arg);
+  const result = await extractResponsesText(data, arg);
   if (!result) {
     const incomplete = data?.incomplete_details?.reason
       ? `Incomplete response: ${data.incomplete_details.reason}`
@@ -808,13 +880,15 @@ async function requestHTTPResponsesAPI(
 function getResponsesTranStream(
   arg: RequestDataArgumentExtended,
 ): TransformStream<Uint8Array, StreamResponseChunk> {
-  const db = appSettings;
   const decoder = new TextDecoder();
   let buffer = "";
   let text = "";
   let reasoning = "";
   let error = "";
   const calls: Record<string, ResponseFunctionCallItem> = {};
+  let jsonSchemaEnabledPromise: Promise<boolean> | null = null;
+  let parserContextPromise: ReturnType<typeof resolveRequestParserContext> | null =
+    null;
 
   const appendReasoning = (incoming?: string) => {
     if (!incoming) return;
@@ -826,7 +900,7 @@ function getResponsesTranStream(
     reasoning += incoming;
   };
 
-  const emit = (
+  const emit = async (
     controller: TransformStreamDefaultController<StreamResponseChunk>,
   ) => {
     let result = text;
@@ -834,15 +908,15 @@ function getResponsesTranStream(
       result = `<Thoughts>\n\n${reasoning}\n\n</Thoughts>\n${result}`;
     }
 
-    if (
-      arg.extractJson &&
-      (activePreset.jsonSchemaEnabled || arg.schema)
-    ) {
-      result = extractJSON(
-        result,
-        arg.extractJson,
-        resolveRequestParserContext(arg),
-      );
+    if (arg.extractJson) {
+      jsonSchemaEnabledPromise ??= readActivePresetFields([
+        "jsonSchemaEnabled",
+      ]).then((preset) => preset?.jsonSchemaEnabled ?? false);
+      if ((await jsonSchemaEnabledPromise) || arg.schema) {
+        const parserContext = await (parserContextPromise ??=
+          resolveRequestParserContext(arg));
+        result = extractJSON(result, arg.extractJson, parserContext);
+      }
     }
 
     const chunk: Record<string, string> = { "0": error || result };
@@ -853,7 +927,7 @@ function getResponsesTranStream(
     controller.enqueue(chunk);
   };
 
-  const applyEvent = (event: any) => {
+  const applyEvent = async (event: any) => {
     const type = event?.type;
     if (
       type === "response.output_text.delta" ||
@@ -907,7 +981,7 @@ function getResponsesTranStream(
     ) {
       error = JSON.stringify(event.error ?? event);
     } else if (type === "response.completed") {
-      const finalText = extractResponsesText(event.response, arg);
+      const finalText = await extractResponsesText(event.response, arg);
       if (finalText) {
         text = finalText;
         if (finalText.startsWith("<Thoughts>")) reasoning = "";
@@ -918,7 +992,7 @@ function getResponsesTranStream(
     }
   };
 
-  const processBufferedEvents = (
+  const processBufferedEvents = async (
     controller: TransformStreamDefaultController<StreamResponseChunk>,
     final = false,
   ) => {
@@ -939,27 +1013,29 @@ function getResponsesTranStream(
 
       const data = dataLines.join("\n");
       if (data === "[DONE]") {
-        emit(controller);
+        await emit(controller);
         emitted = true;
         continue;
       }
       try {
-        applyEvent(JSON.parse(data));
+        await applyEvent(JSON.parse(data));
       } catch {}
-      emit(controller);
+      await emit(controller);
       emitted = true;
     }
     return emitted;
   };
 
   return new TransformStream<Uint8Array, StreamResponseChunk>({
-    transform(chunk, controller) {
+    async transform(chunk, controller) {
       buffer += decoder.decode(chunk, { stream: true });
-      processBufferedEvents(controller);
+      await processBufferedEvents(controller);
     },
-    flush(controller) {
+    async flush(controller) {
       buffer += decoder.decode();
-      if (!processBufferedEvents(controller, true)) emit(controller);
+      if (!(await processBufferedEvents(controller, true))) {
+        await emit(controller);
+      }
     },
   });
 }
@@ -985,7 +1061,8 @@ function wrapResponsesToolStream(
 ): ReadableStream<StreamResponseChunk> {
   return new ReadableStream<StreamResponseChunk>({
     async start(controller) {
-      const db = appSettings;
+      const requestRetrys =
+        (await (await getSqlStorage()).setting.get("requestRetrys")) ?? 2;
       let reader = stream.getReader();
       let prefix = "";
       let lastValue: StreamResponseChunk = { "0": "" };
@@ -1045,7 +1122,7 @@ function wrapResponsesToolStream(
             Boolean(
               resRec.headers.get("Content-Type")?.includes("text/event-stream"),
             );
-        } while (!ok && attempt <= db.requestRetrys);
+        } while (!ok && attempt <= requestRetrys);
 
         if (!ok || !resRec.body) {
           alertError(`Failed to fetch model response after tool execution`);
@@ -1073,32 +1150,26 @@ function wrapResponsesToolStream(
 export async function requestOpenAIResponseAPI(
   arg: RequestDataArgumentExtended,
 ): Promise<requestDataResponse> {
-  const db = appSettings;
   const aiModel = arg.aiModel;
   let body = await buildResponsesBody(arg);
-  const { requestURL, risuIdentify } = getResponsesRequestURL(arg);
-  const headers = buildResponsesHeaders(arg, risuIdentify);
+  const { requestURL, risuIdentify } = await getResponsesRequestURL(arg);
+  const headers = await buildResponsesHeaders(arg, risuIdentify);
 
   if (aiModel === "reverse_proxy" || aiModel?.startsWith("xcustom:::")) {
     body = applyAdditionalParameters(
       body,
       headers,
-      getAdditionalParameters(aiModel),
+      await getAdditionalParameters(aiModel),
     );
   }
 
   if (!arg.useStreaming) body.stream = false;
 
-  const localNetworkOptions = getLocalNetworkRequestOptions(
-    requestURL,
-    undefined,
-    false,
-  );
-  const streamingLocalNetworkOptions = getLocalNetworkRequestOptions(
-    requestURL,
-    undefined,
-    true,
-  );
+  const [localNetworkOptions, streamingLocalNetworkOptions] =
+    await Promise.all([
+      getLocalNetworkRequestOptions(requestURL, undefined, false),
+      getLocalNetworkRequestOptions(requestURL, undefined, true),
+    ]);
 
   if (arg.previewBody) {
     return {

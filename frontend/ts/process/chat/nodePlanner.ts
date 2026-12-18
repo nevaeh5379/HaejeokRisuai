@@ -28,10 +28,10 @@ export async function tryCreateNodeChatGenerationPlan(
     return null;
   }
 
-  const encoding = getServerTiktokenEncoding();
+  const encoding = await getServerTiktokenEncoding();
   if (!encoding) return null;
 
-  const accounting = options.tokenizer.getTokenAccountingOptions(false);
+  const accounting = await options.tokenizer.getTokenAccountingOptions(false);
   const settings = options.runtime.getGenerationSettings();
   try {
     const remotePlan = await forageStorage.realStorage.planChatGeneration({
@@ -79,7 +79,7 @@ export async function tryCreateNodeAutoContinuationDecision(
     return null;
   }
 
-  const encoding = getServerTiktokenEncoding();
+  const encoding = await getServerTiktokenEncoding();
   if (!encoding) return null;
   try {
     return await forageStorage.realStorage.planChatContinuation({

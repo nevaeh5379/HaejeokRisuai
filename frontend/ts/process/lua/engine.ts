@@ -1,5 +1,4 @@
 import { LuaFactory } from "wasmoon";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { Mutex } from "../../mutex";
 import type { ScriptingEngineState } from "./types";
 
@@ -110,9 +109,10 @@ export function disposeScriptingEngineState(engineState: ScriptingEngineState) {
 /**
  * Evicts idle scripting engine instances beyond the configured memory cap.
  * 설정된 메모리 상한을 초과하는 유휴 스크립팅 엔진 인스턴스를 정리합니다.
+ *
+ * @param maxEntries - Maximum retained engine instances. 유지할 최대 엔진 인스턴스 수입니다.
  */
-export function trimScriptingEngines() {
-  const maxEntries = appSettings.lowSpecMode ? 4 : 8;
+export function trimScriptingEngines(maxEntries = 8) {
   if (ScriptingEngines.size <= maxEntries) return;
 
   for (const [key, engineState] of ScriptingEngines) {
@@ -139,6 +139,8 @@ function hashLuaCode(code: string): string {
 /**
  * Acquires or creates a pooled Lua engine state keyed by mode, sandbox/module scope, and script fingerprint.
  * 실행 모드, 샌드박스/모듈 범위, 스크립트 지문을 키로 사용하여 풀링된 Lua 엔진 상태를 가져오거나 생성합니다.
+ *
+ * @param maxEntries - Maximum retained engine instances. 유지할 최대 엔진 인스턴스 수입니다.
  */
 export function acquireScriptingEngineState(
   mode: string,
@@ -146,6 +148,7 @@ export function acquireScriptingEngineState(
   sourceModuleId?: string,
   sandboxOwnerModuleId?: string,
   sandboxGroupId?: string,
+  maxEntries = 8,
 ): ScriptingEngineState {
   const codeKey = hashLuaCode(code);
   const sandboxKey = sandboxGroupId
@@ -170,6 +173,6 @@ export function acquireScriptingEngineState(
     ScriptingEngines.set(key, engineState);
   }
   engineState.activeRuns += 1;
-  trimScriptingEngines();
+  trimScriptingEngines(maxEntries);
   return engineState;
 }

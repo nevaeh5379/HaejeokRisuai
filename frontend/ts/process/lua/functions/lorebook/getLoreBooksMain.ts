@@ -26,7 +26,7 @@ export const getLoreBooksMainApi: ScriptingApiDefinition = {
    * 주어진 스크립팅 컨텍스트에 바인딩된 `getLoreBooksMain` 핸들러를 생성합니다.
    */
   create: (ctx) => {
-    return (id: string, search: string) => {
+    return async (id: string, search: string) => {
       logger.debug("getLoreBooksMain called: search={search}", {
         search,
         mode: ctx.mode,
@@ -35,6 +35,19 @@ export const getLoreBooksMainApi: ScriptingApiDefinition = {
       if (!selectedChar || selectedChar.type === "group") {
         return JSON.stringify([]);
       }
+
+      const moduleLoreSources = await getModuleLorebooksWithSource(
+        selectedChar,
+        ctx.state.sandboxModuleIds?.length
+          ? ctx.state.sandboxModuleIds
+          : ctx.state.sandboxOwnerModuleId
+            ? [
+                ctx.state.sourceModuleId,
+                ctx.state.sandboxOwnerModuleId,
+              ].filter((id): id is string => Boolean(id))
+            : undefined,
+        ctx.state.chat,
+      );
 
       const loreSources = [
         ...(ctx.state.chat?.localLore ?? []).map((lorebook) => ({
@@ -45,18 +58,7 @@ export const getLoreBooksMainApi: ScriptingApiDefinition = {
           lorebook,
           sourceModuleId: undefined,
         })),
-        ...getModuleLorebooksWithSource(
-          selectedChar,
-          ctx.state.sandboxModuleIds?.length
-            ? ctx.state.sandboxModuleIds
-            : ctx.state.sandboxOwnerModuleId
-              ? [
-                  ctx.state.sourceModuleId,
-                  ctx.state.sandboxOwnerModuleId,
-                ].filter((id): id is string => Boolean(id))
-              : undefined,
-          ctx.state.chat,
-        ),
+        ...moduleLoreSources,
       ];
 
       const found = [];

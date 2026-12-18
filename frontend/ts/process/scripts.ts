@@ -1,11 +1,15 @@
 import { readNote } from "../authorNote";
-import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
-import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { readActivePresetFields } from "../storage/sql/presetActions";
+import { activeSelection } from "../storage/sql/activeSelection.svelte";
+import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 import { get } from "svelte/store";
 import { displayController } from "../chatRender";
 import { CharEmotion } from "../character/stores.svelte";
-import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
+import {
+  CHARACTER_KEYS,
+  type CharacterFields,
+} from "@risuai/protocol/domain/character.ts";
+import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
 import type {
   customscript,
   groupChat,
@@ -32,6 +36,40 @@ import { RegexCompileCache } from "./regexCompileCache";
 
 const dreg = /{{data}}/g;
 const randomness = /\|\|\|/g;
+const ALL_CHARACTER_READ_KEYS = [...CHARACTER_KEYS] as [
+  keyof CharacterFields,
+  ...(keyof CharacterFields)[],
+];
+const CHAT_READ_KEYS: [keyof ChatFields, ...(keyof ChatFields)[]] = [
+  "id",
+  "characterId",
+  "position",
+  "lastDate",
+  "activeBranchId",
+  "note",
+  "globalAuthorNoteId",
+  "name",
+  "localLore",
+  "sdData",
+  "supaMemoryData",
+  "hypaV2Data",
+  "lastMemory",
+  "suggestMessages",
+  "isStreaming",
+  "activeStreamingDisplayOptimizationMode",
+  "scriptstate",
+  "modules",
+  "bindedPersona",
+  "fmIndex",
+  "hypaV3Data",
+  "folderId",
+  "bookmarks",
+  "useLocallySetGlobalVariables",
+  "GLGlobalVariables",
+  "onboardingDone",
+  "btwSessions",
+  "activeBtwSessionId",
+];
 
 export type ScriptMode =
   "editinput" | "editoutput" | "editprocess" | "editdisplay";
@@ -54,9 +92,9 @@ export async function processScript(
   ).data;
 }
 
-export function exportRegex(s?: customscript[]) {
-  const db = appSettings;
-  const script = s ?? db.globalscript;
+export async function exportRegex(s?: customscript[]) {
+  const sql = await getSqlStorage();
+  const script = s ?? (await sql.setting.get("globalscript")) ?? [];
   const data = Buffer.from(
     JSON.stringify({
       type: "regex",
@@ -73,7 +111,6 @@ export async function importRegex(o?: customscript[]): Promise<customscript[]> {
   const filedata = (await selectSingleFile(["json"]))?.data;
   if (!filedata) return o;
 
-  const db = appSettings;
   try {
     const imported = JSON.parse(Buffer.from(filedata).toString("utf-8"));
     if (imported.type === "regex" && imported.data) {
@@ -174,21 +211,29 @@ export async function processScriptFull(
   cbsConditions: CbsConditions = {},
   chatTarget?: ChatExecutionTarget,
 ) {
-  const noteChat =
-    !chatTarget || activeCharacterState.activeChat?.id === chatTarget.chatId
-      ? activeCharacterState.activeChat
-      : null;
-  if (noteChat && chatTarget?.authorNoteContent === undefined) {
+  const selectedChaId = activeSelection.chaId;
+  const selectedChatId = activeSelection.chatId;
+  const sql = await getSqlStorage();
+  if (
+    selectedChatId &&
+    (!chatTarget || selectedChatId === chatTarget.chatId) &&
+    chatTarget?.authorNoteContent === undefined
+  ) {
+    const noteChat = await sql.chat.read(
+      selectedChatId,
+      "id",
+      "note",
+      "globalAuthorNoteId",
+    );
     const authorNoteContent = await readNote(noteChat);
     chatTarget = {
-      characterId: activeCharacterState.character?.chaId ?? "",
-      chatId: noteChat.id ?? "",
+      characterId: selectedChaId ?? "",
+      chatId: noteChat.id,
       ...chatTarget,
       authorNoteContent,
     };
   }
 
-  const db = appSettings;
   let emoChanged = false;
   data = await runLuaEditTrigger(
     char,
@@ -198,38 +243,54 @@ export async function processScriptFull(
     chatTarget,
   );
 
-  const activeChatWithMessages = activeCharacterState.activeChat
-    ? {
-        ...activeCharacterState.activeChat,
-        message: activeCharacterState.messages,
-      }
-    : null;
-  const resolvedTarget =
-    activeCharacterState.character && activeChatWithMessages
-      ? {
-          character: activeCharacterState.character,
-          chat: activeChatWithMessages,
-        }
-      : null;
+  let selectedModuleCharacter: Pick<CharacterFields, "modules"> | undefined;
+  let selectedModuleChat:
+    | Pick<ChatFields, "modules" | "bindedPersona">
+    | undefined;
+  if (selectedChaId && selectedChatId) {
+    try {
+      selectedModuleCharacter = await sql.character.read(
+        selectedChaId,
+        "modules",
+      );
+    } catch {
+      selectedModuleCharacter = undefined;
+    }
+    try {
+      selectedModuleChat = await sql.chat.read(
+        selectedChatId,
+        "modules",
+        "bindedPersona",
+      );
+    } catch {
+      selectedModuleChat = undefined;
+    }
+  }
 
-  if (mode === "editdisplay") {
-    const displayCharacter = resolvedTarget?.character;
-    const displayChat = resolvedTarget?.chat;
-    if (displayCharacter && displayChat) {
-      try {
-        const perf = performance.now();
-        const d = await runTrigger(displayCharacter, "display", {
-          chat: displayChat,
-          target: chatTarget,
-          displayMode: true,
-          displayData: data,
-        });
+  if (mode === "editdisplay" && selectedChaId && selectedChatId) {
+    try {
+      const perf = performance.now();
+      const [displayCharacter, displayChatFields, displayMessages] =
+        await Promise.all([
+          sql.character.read(selectedChaId, ...ALL_CHARACTER_READ_KEYS),
+          sql.chat.read(selectedChatId, ...CHAT_READ_KEYS),
+          sql.message.list(selectedChatId),
+        ]);
+      const displayChat = {
+        ...displayChatFields,
+        message: displayMessages,
+      };
+      const d = await runTrigger(displayCharacter, "display", {
+        chat: displayChat,
+        target: chatTarget,
+        displayMode: true,
+        displayData: data,
+      });
 
-        data = d?.displayData ?? data;
-        console.log("Trigger time", performance.now() - perf);
-      } catch (e) {
-        console.error(e);
-      }
+      data = d?.displayData ?? data;
+      console.log("Trigger time", performance.now() - perf);
+    } catch (e) {
+      console.error(e);
     }
   }
 
@@ -242,10 +303,19 @@ export async function processScriptFull(
 
   data = risuChatParser(data, { chatID: chatID, cbsConditions, chatTarget });
   const moduleRoom =
-    resolvedTarget?.character ?? (char.type === "simple" ? undefined : char);
-  const scripts = (activePreset.regex ?? [])
+    selectedModuleCharacter ?? (char.type === "simple" ? undefined : char);
+  const presetFields = await readActivePresetFields(["regex"], sql);
+  const scripts = (presetFields?.regex ?? [])
     .concat(char.customscript ?? [])
-    .concat(getModuleRegexScripts(moduleRoom, undefined, resolvedTarget?.chat))
+    .concat(
+      selectedModuleChat
+        ? await getModuleRegexScripts(
+            moduleRoom,
+            undefined,
+            selectedModuleChat,
+          )
+        : [],
+    )
     .filter((script): script is customscript => !!script);
   const hash = generateScriptCacheKey(
     scripts,
@@ -262,7 +332,7 @@ export async function processScriptFull(
     cacheScript(hash, data);
     return { data, emoChanged };
   }
-  function executeScript(pscript: pScript) {
+  async function executeScript(pscript: pScript) {
     const script = pscript.script;
 
     if (script.in === "") return;
@@ -340,8 +410,16 @@ export async function processScriptFull(
               pscript.actions.includes("inject")) &&
             chatID !== -1
           ) {
-            if (activeCharacterState.messages[chatID]) {
-              activeCharacterState.messages[chatID].data = data;
+            if (selectedChatId) {
+              const messages = await sql.message.list(selectedChatId);
+              const message = messages[chatID];
+              if (message) {
+                await sql.message.save(selectedChatId, {
+                  ...message,
+                  data,
+                  position: chatID,
+                });
+              }
             }
             data = data.replace(reg, "");
           } else if (
@@ -397,42 +475,51 @@ export async function processScriptFull(
           chatID !== -1
         ) {
           const v = outScript.split(" ", 2)[1];
-          const selchar = activeCharacterState.character;
-          const chat = activeCharacterState.activeChat;
-          const messages = activeCharacterState.messages;
-          if (selchar && chat && messages[chatID]) {
-            const fmIndex = chat.fmIndex ?? -1;
-            let lastChat =
-              fmIndex === -1
-                ? selchar.firstMessage
-                : (selchar.alternateGreetings[fmIndex] ?? selchar.firstMessage);
-            let pointer = chatID - 1;
-            while (pointer >= 0) {
-              if (messages[pointer]?.role === messages[chatID].role) {
-                lastChat = messages[pointer].data;
-                break;
+          if (selectedChaId && selectedChatId) {
+            const [selchar, chat, messages] = await Promise.all([
+              sql.character.read(
+                selectedChaId,
+                "firstMessage",
+                "alternateGreetings",
+              ),
+              sql.chat.read(selectedChatId, "fmIndex"),
+              sql.message.list(selectedChatId),
+            ]);
+            if (messages[chatID]) {
+              const fmIndex = chat.fmIndex ?? -1;
+              let lastChat =
+                fmIndex === -1
+                  ? selchar.firstMessage
+                  : (selchar.alternateGreetings[fmIndex] ??
+                    selchar.firstMessage);
+              let pointer = chatID - 1;
+              while (pointer >= 0) {
+                if (messages[pointer]?.role === messages[chatID].role) {
+                  lastChat = messages[pointer].data;
+                  break;
+                }
+                pointer--;
               }
-              pointer--;
-            }
 
-            reg.lastIndex = 0;
-            const r = lastChat.match(reg);
-            if (r) {
-              if (!v) data = data + r[0];
-              else if (r[0]) {
-                switch (v) {
-                  case "end":
-                    data = data + r[0];
-                    break;
-                  case "start":
-                    data = r[0] + data;
-                    break;
-                  case "end_nl":
-                    data = data + "\n" + r[0];
-                    break;
-                  case "start_nl":
-                    data = r[0] + "\n" + data;
-                    break;
+              reg.lastIndex = 0;
+              const r = lastChat.match(reg);
+              if (r) {
+                if (!v) data = data + r[0];
+                else if (r[0]) {
+                  switch (v) {
+                    case "end":
+                      data = data + r[0];
+                      break;
+                    case "start":
+                      data = r[0] + data;
+                      break;
+                    case "end_nl":
+                      data = data + "\n" + r[0];
+                      break;
+                    case "start_nl":
+                      data = r[0] + "\n" + data;
+                      break;
+                  }
                 }
               }
             }
@@ -489,73 +576,77 @@ export async function processScriptFull(
 
   for (const script of parsedScripts) {
     try {
-      executeScript(script);
+      await executeScript(script);
     } catch (error) {
       console.error(error);
     }
   }
 
+  const additionalAssets = char.additionalAssets;
   if (
-    db.dynamicAssets &&
     (char.type === "simple" || char.type === "character") &&
-    char.additionalAssets &&
-    char.additionalAssets.length > 0
+    additionalAssets &&
+    additionalAssets.length > 0
   ) {
-    if (
-      (!db.dynamicAssetsEditDisplay && mode === "editdisplay") ||
-      mode === "editinput" ||
-      mode === "editprocess"
-    ) {
-      cacheScript(hash, data);
-      return { data, emoChanged };
-    }
-    const assetNames = char.additionalAssets.map((v) => v[0]);
+    const dynamicSettings = await sql.setting.getMany([
+      "dynamicAssets",
+      "dynamicAssetsEditDisplay",
+    ]);
+    if (dynamicSettings.dynamicAssets) {
+      if (
+        (!dynamicSettings.dynamicAssetsEditDisplay && mode === "editdisplay") ||
+        mode === "editinput" ||
+        mode === "editprocess"
+      ) {
+        cacheScript(hash, data);
+        return { data, emoChanged };
+      }
+      const assetNames = additionalAssets.map((v) => v[0]);
 
-    const moduleAssets = getModuleAssets(
-      moduleRoom,
-      undefined,
-      resolvedTarget?.chat,
-    );
-    if (moduleAssets.length > 0) {
-      for (const asset of moduleAssets) assetNames.push(asset[0]);
-    }
+      const moduleAssets = selectedModuleChat
+        ? await getModuleAssets(moduleRoom, undefined, selectedModuleChat)
+        : [];
+      if (moduleAssets.length > 0) {
+        for (const asset of moduleAssets) assetNames.push(asset[0]);
+      }
 
-    const assetNameSet = new Set(assetNames);
-    let processer: HypaProcesser | null = null;
-    const getAssetProcesser = async () => {
-      if (processer) return processer;
-      processer = new HypaProcesser(
-        "auto",
-        undefined,
-        char.chaId ? `dynamic-assets:${char.chaId}` : undefined,
-      );
-      const serverReady = await processer.prepareServerTextIndex(assetNames);
-      if (!serverReady) await processer.addText(assetNames);
+      const assetNameSet = new Set(assetNames);
+      let processer: HypaProcesser | null = null;
+      const getAssetProcesser = async () => {
+        if (processer) return processer;
+        processer = new HypaProcesser(
+          "auto",
+          undefined,
+          char.chaId ? `dynamic-assets:${char.chaId}` : undefined,
+        );
+        const serverReady = await processer.prepareServerTextIndex(assetNames);
+        if (!serverReady) await processer.addText(assetNames);
 
-      return processer;
-    };
-    const matches = data.matchAll(assetRegex);
+        return processer;
+      };
+      const matches = data.matchAll(assetRegex);
 
-    for (const match of matches) {
-      const type = match[1];
-      const assetName = match[2];
-      const cacheKey = char.chaId + "::" + assetName;
-      if (type !== "emotion" && type !== "source") {
-        if (bestMatchCache.has(cacheKey)) {
-          data = data.replaceAll(
-            match[0],
-            `{{${type}::${bestMatchCache.get(cacheKey)}}}`,
-          );
-        } else if (!assetNameSet.has(assetName)) {
-          const searched = await (
-            await getAssetProcesser()
-          ).similaritySearch(assetName, 1);
-          const bestMatch = searched[0];
-          if (bestMatch) {
-            data = data.replaceAll(match[0], `{{${type}::${bestMatch}}}`);
-            bestMatchCache.set(cacheKey, bestMatch);
-            if (bestMatchCache.size > 128) {
-              bestMatchCache.delete(bestMatchCache.keys().next().value!);
+      for (const match of matches) {
+        const type = match[1];
+        const assetName = match[2];
+        const cacheKey = char.chaId + "::" + assetName;
+        if (type !== "emotion" && type !== "source") {
+          if (bestMatchCache.has(cacheKey)) {
+            data = data.replaceAll(
+              match[0],
+              `{{${type}::${bestMatchCache.get(cacheKey)}}}`,
+            );
+          } else if (!assetNameSet.has(assetName)) {
+            const searched = await (
+              await getAssetProcesser()
+            ).similaritySearch(assetName, 1);
+            const bestMatch = searched[0];
+            if (bestMatch) {
+              data = data.replaceAll(match[0], `{{${type}::${bestMatch}}}`);
+              bestMatchCache.set(cacheKey, bestMatch);
+              if (bestMatchCache.size > 128) {
+                bestMatchCache.delete(bestMatchCache.keys().next().value!);
+              }
             }
           }
         }

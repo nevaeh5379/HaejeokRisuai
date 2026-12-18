@@ -1,9 +1,10 @@
 import {
-  activeCharacterState,
-  selectCharacterById,
-  selectChatById,
-} from "src/ts/storage/sql/activeCharacter.svelte";
-import type { ChatState as Chat } from "@risuai/protocol/domain/database.ts";
+  activeSelection,
+  selectCharacter,
+  selectChat,
+} from "src/ts/storage/sql/activeSelection.svelte";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+import { saveChatMessage } from "src/ts/storage/sql/messagePersistence";
 import { downloadFile } from "src/ts/globalApi.svelte";
 import { isTauri } from "src/ts/platform";
 import { HypaProcesser } from "../memory/hypamemory";
@@ -21,30 +22,31 @@ async function sendPofile(arg: sendFileArg) {
   let note = "";
   let speaker = "";
   let parseMode = 0;
-  const targetCharacterId = activeCharacterState.id;
-  const targetChatId = activeCharacterState.activeChatId;
+  const targetCharacterId = activeSelection.chaId;
+  const targetChatId = activeSelection.chatId;
   if (!targetCharacterId || !targetChatId) {
     throw new Error("No chat is selected for multi-send");
   }
   const resolveTarget = async () => {
     // Re-activate the captured target if the selection moved during multi-send.
-    if (activeCharacterState.id !== targetCharacterId) {
-      await selectCharacterById(targetCharacterId);
+    if (activeSelection.chaId !== targetCharacterId) {
+      selectCharacter(targetCharacterId);
     }
-    if (activeCharacterState.activeChatId !== targetChatId) {
-      await selectChatById(targetChatId);
+    if (activeSelection.chatId !== targetChatId) {
+      selectChat(targetChatId);
     }
-    const currentChar = activeCharacterState.character;
-    const activeChat = activeCharacterState.activeChat;
-    if (!currentChar || !activeChat) {
+    const sql = await getSqlStorage();
+    const [currentChar, currentChat, messages] = await Promise.all([
+      sql.character.read(targetCharacterId, "chaId", "name").catch(() => null),
+      sql.chat.read(targetChatId, "id").catch(() => null),
+      sql.message.list(targetChatId, { mode: "full" }),
+    ]);
+    if (!currentChar || !currentChat) {
       throw new Error("The multi-send target chat is no longer available");
     }
     return {
       currentChar,
-      currentChat: {
-        ...activeChat,
-        message: activeCharacterState.messages,
-      } as Chat,
+      messages,
     };
   };
   const lines = arg.file.split("\n");
@@ -62,15 +64,15 @@ async function sendPofile(arg: sendFileArg) {
       if (note !== "") text = `Note: ${note}\n${text}`;
 
       let target = await resolveTarget();
-      target.currentChat.message.push({
+      await saveChatMessage(targetChatId, {
         role: "user",
         data: text,
       });
       const { sendChat } = await import("../index.svelte");
       await sendChat(-1, { targetCharacterId, targetChatId });
       target = await resolveTarget();
-      const res =
-        target.currentChat.message[target.currentChat.message.length - 1];
+      const res = target.messages[target.messages.length - 1];
+      if (!res) throw new Error("No response message was produced");
       const msgStr = res.data
         .split("\n")
         .filter((a) => {
@@ -215,7 +217,7 @@ export async function postChatFile(
         name: string;
         data: Uint8Array;
       },
-): Promise<postFileResult[]> {
+): Promise<postFileResult[] | null> {
   const files =
     typeof query === "string"
       ? await selectMultipleFile([

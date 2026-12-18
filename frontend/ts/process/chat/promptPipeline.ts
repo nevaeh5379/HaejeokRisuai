@@ -1,12 +1,14 @@
-import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
 import type {
-  ChatState as Chat,
+  Message,
   groupChat,
   MessagePresetInfo,
 } from "@risuai/protocol/domain/database.ts";
+import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
+import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { resolveIllustrationSettings } from "@risuai/protocol/src/illustration.ts";
+
+type Chat = ChatFields & { message: Message[] };
 import { ChatTokenizer } from "../../tokenizer";
 import { setChatProcessStage } from "./runtimeState";
 import { risuChatParser } from "../scripts";
@@ -79,6 +81,7 @@ function createRenderContext(
     getDescriptionPrompts: sections.getDescriptionPrompts,
     chatTarget,
     generation,
+    runtime: sections.runtime,
   };
 }
 
@@ -118,7 +121,7 @@ async function buildHistoryStage(
     usingPromptTemplate: sections.usingPromptTemplate,
     tokenizer: options.tokenizer,
     currentTokens:
-      activePreset.maxResponse +
+      sections.runtime.preset.maxResponse +
       50 +
       estimate.tokens +
       (await options.tokenizer.tokenizeChats(appendedInstructions)),
@@ -207,7 +210,7 @@ async function renderGenerationPrompt(
 }
 
 export interface BuildGenerationPromptOptions {
-  currentChar: character;
+  currentChar: character & Pick<CharacterFields, "illustration">;
   currentChat: Chat;
   nowChatroom: character | groupChat;
   tokenizer: ChatTokenizer;
@@ -250,10 +253,10 @@ export async function buildGenerationPrompt(
     options.generation,
   );
   const illustration = resolveIllustrationSettings(
-    appSettings.illustration,
+    sections.runtime.illustration,
     options.currentChar.illustration,
   );
-  illustration.enabled &&= appSettings.useChatIllustrations === true;
+  illustration.enabled &&= sections.runtime.useChatIllustrations === true;
   const markerInstructions: OpenAIChat[] =
     illustration.enabled &&
     options.nowChatroom.type !== "group" &&
@@ -294,7 +297,7 @@ export async function buildGenerationPrompt(
     ok: true as const,
     formated,
     biases: buildPromptBiases(
-      activePreset.bias.concat(options.currentChar.bias),
+      sections.runtime.preset.bias.concat(options.currentChar.bias),
       (text) =>
         risuChatParser(text, {
           chara: options.currentChar,

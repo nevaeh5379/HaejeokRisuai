@@ -1,5 +1,4 @@
-import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { loadActivePreset } from "src/ts/storage/sql/presetActions";
 import { invoke } from "@tauri-apps/api/core";
 import * as path from "@tauri-apps/api/path";
 import { exists, readTextFile } from "@tauri-apps/plugin-fs";
@@ -67,25 +66,24 @@ async function getLocalKey(retry = true) {
     const key = await readTextFile(keyPath);
     return key;
   } catch (error) {
-    if (!retry) throw `Error when getting local key: ${error}`;
+    const message = error instanceof Error ? error.message : String(error);
+    if (!retry) throw `Error when getting local key: ${message}`;
 
     //if is cors error
     if (
-      error.message.includes(
-        "NetworkError when attempting to fetch resource.",
-      ) ||
-      error.message.includes("Failed to fetch")
+      message.includes("NetworkError when attempting to fetch resource.") ||
+      message.includes("Failed to fetch")
     ) {
       await installPython();
       return await getLocalKey(false);
-    } else throw `Error when getting local key: ${error}`;
+    } else throw `Error when getting local key: ${message}`;
   }
 }
 
 export async function tokenizeGGUFModel(prompt: string): Promise<number[]> {
   const key = await getLocalKey();
-  const db = appSettings;
-  const modelPath = activePreset.aiModel.replace("local_", "");
+  const { settings } = await loadActivePreset();
+  const modelPath = settings.aiModel.replace("local_", "");
   const b = await fetch("http://localhost:10026/llamacpp/tokenize", {
     method: "POST",
     headers: {
@@ -94,7 +92,7 @@ export async function tokenizeGGUFModel(prompt: string): Promise<number[]> {
     },
     body: JSON.stringify({
       prompt: prompt,
-      n_ctx: activePreset.maxContext,
+      n_ctx: settings.maxContext,
       model_path: modelPath,
     }),
   });

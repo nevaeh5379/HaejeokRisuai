@@ -1,6 +1,6 @@
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { DEFAULT_HYPA_MODEL, normalizeHypaModel } from "./hypamemory";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import localforage from "localforage";
-import { normalizeHypaModel } from "./hypamemory";
 import type { HypaModel } from "@risuai/protocol/domain/hypaModel.ts";
 import { isContextModel, getContextProvider } from "./contextualEmbedding";
 import { TaskRateLimiter, TaskCanceledError } from "./taskRateLimiter";
@@ -45,6 +45,10 @@ type ResolvedHypaProcessorV2Options = Omit<
 export class HypaProcessorV2<TMetadata> {
   private static readonly LOG_PREFIX = "[HypaProcessorV2]";
   public readonly options: ResolvedHypaProcessorV2Options;
+  private readonly requestedModel?: HypaModel;
+  private readonly explicitCustomEmbeddingUrl?: string;
+  private readonly explicitOaiKey?: string;
+  private settingsLoaded = false;
   public progressCallback: (queuedCount: number) => void = () => {};
   public vectors: Map<string, EmbeddingResult<TMetadata>> = new Map();
   private forage: LocalForage = localforage.createInstance({
@@ -52,19 +56,54 @@ export class HypaProcessorV2<TMetadata> {
   });
 
   public constructor(options?: HypaProcessorV2Options) {
-    const db = appSettings;
-
-    const model = normalizeHypaModel(options?.model ?? db.hypaModel);
+    const model = normalizeHypaModel(
+      options?.model ?? DEFAULT_HYPA_MODEL,
+    );
+    this.requestedModel = options?.model;
+    this.explicitCustomEmbeddingUrl = options?.customEmbeddingUrl;
+    this.explicitOaiKey = options?.oaiKey;
     this.options = {
-      customEmbeddingUrl: db.hypaCustomSettings?.url?.trim() || "",
-      oaiKey: db.supaMemoryKey?.trim() || "",
+      customEmbeddingUrl: options?.customEmbeddingUrl ?? "",
+      oaiKey: options?.oaiKey ?? "",
       ...options,
       model,
       rateLimiter: options?.rateLimiter ?? new TaskRateLimiter(),
     };
   }
 
+  /**
+   * Loads embedding configuration lazily from SQL storage once per processor.
+   * SQL 저장소에서 프로세서당 한 번 임베딩 설정을 지연 로드합니다.
+   */
+  private async ensureSettings(): Promise<void> {
+    if (this.settingsLoaded) return;
+    const sql = await getSqlStorage();
+    const settings = await sql.setting.getMany([
+      "hypaModel",
+      "hypaCustomSettings",
+      "supaMemoryKey",
+    ]);
+    this.options.model = normalizeHypaModel(
+      this.requestedModel ?? settings.hypaModel ?? DEFAULT_HYPA_MODEL,
+    );
+    if (this.explicitCustomEmbeddingUrl === undefined) {
+      this.options.customEmbeddingUrl =
+        settings.hypaCustomSettings?.url?.trim() || "";
+    }
+    if (this.explicitOaiKey === undefined) {
+      this.options.oaiKey = settings.supaMemoryKey?.trim() || "";
+    }
+    this.hypaCustomSettings = settings.hypaCustomSettings ?? {};
+    this.supaMemoryKey = settings.supaMemoryKey ?? "";
+    this.settingsLoaded = true;
+  }
+
+  private hypaCustomSettings: { url?: string; key?: string; model?: string } =
+    {};
+  private supaMemoryKey = "";
+
   public async addTexts(ebdTexts: EmbeddingText<TMetadata>[]): Promise<void> {
+    await this.ensureSettings();
     await this.getEmbeds(ebdTexts, true);
   }
 
@@ -79,6 +118,7 @@ export class HypaProcessorV2<TMetadata> {
     queries: string[],
   ): Promise<[EmbeddingResult<TMetadata>, number][][]> {
     if (queries.length === 0) return [];
+    await this.ensureSettings();
 
     // Remove duplicate queries
     const uniqueQueries = Array.from(new Set(queries));
@@ -369,13 +409,12 @@ export class HypaProcessorV2<TMetadata> {
       return null;
     }
 
-    const db = appSettings;
     const indexId = [
       this.options.serverIndexId,
       this.options.model,
       this.options.model === "custom" ? this.options.customEmbeddingUrl : "",
       this.options.model === "custom"
-        ? db.hypaCustomSettings?.model?.trim() || ""
+        ? this.hypaCustomSettings?.model?.trim() || ""
         : "",
     ].join("|");
     const vectors = Array.from(this.vectors.values());
@@ -447,10 +486,10 @@ export class HypaProcessorV2<TMetadata> {
   }
 
   private getCacheKey(content: string, contextTexts?: string[]): string {
-    const db = appSettings;
     const suffix =
-      this.options.model === "custom" && db.hypaCustomSettings?.model?.trim()
-        ? `-${db.hypaCustomSettings.model.trim()}`
+      this.options.model === "custom" &&
+      this.hypaCustomSettings?.model?.trim()
+        ? `-${this.hypaCustomSettings.model.trim()}`
         : "";
 
     const ctxProvider = isContextModel(this.options.model)
@@ -478,7 +517,6 @@ export class HypaProcessorV2<TMetadata> {
   }
 
   private async getAPIEmbeds(contents: string[]): Promise<EmbeddingVector[]> {
-    const db = appSettings;
     let response = null;
 
     if (this.options.model === "custom") {
@@ -492,14 +530,14 @@ export class HypaProcessorV2<TMetadata> {
 
       const fetchArgs = {
         headers: {
-          ...(db.hypaCustomSettings?.key?.trim()
-            ? { Authorization: "Bearer " + db.hypaCustomSettings.key.trim() }
+          ...(this.hypaCustomSettings?.key?.trim()
+            ? { Authorization: "Bearer " + this.hypaCustomSettings.key.trim() }
             : {}),
         },
         body: {
           input: contents,
-          ...(db.hypaCustomSettings?.model?.trim()
-            ? { model: db.hypaCustomSettings.model.trim() }
+          ...(this.hypaCustomSettings?.model?.trim()
+            ? { model: this.hypaCustomSettings.model.trim() }
             : {}),
         },
       };
@@ -520,7 +558,7 @@ export class HypaProcessorV2<TMetadata> {
         headers: {
           Authorization:
             "Bearer " +
-            (this.options.oaiKey?.trim() || db.supaMemoryKey?.trim()),
+            (this.options.oaiKey?.trim() || this.supaMemoryKey?.trim()),
         },
         body: {
           input: contents,

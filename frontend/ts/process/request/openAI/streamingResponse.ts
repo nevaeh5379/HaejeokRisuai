@@ -1,5 +1,5 @@
-import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import {
   appendOpenAIStreamingFragment,
   mergeOpenAIStreamingToolCallDeltas,
@@ -32,8 +32,11 @@ export function getTranStream(
   let toolCallsMap: Record<string, any> = {};
   let hasToolCalls = false;
   let done = false;
+  let jsonSchemaEnabledPromise: Promise<boolean> | null = null;
+  let parserContextPromise: ReturnType<typeof resolveRequestParserContext> | null =
+    null;
 
-  function processBufferedLines(
+  async function processBufferedLines(
     control: TransformStreamDefaultController<StreamResponseChunk>,
   ) {
     if (done) return;
@@ -113,22 +116,33 @@ export function getTranStream(
 
     if (hasToolCalls) readed["__tool_calls"] = JSON.stringify(toolCallsMap);
 
-    if (
-      arg.extractJson &&
-      (activePreset.jsonSchemaEnabled || arg.schema)
-    ) {
-      const JSONreaded: Record<string, string> = {};
-      for (const key in readed) {
-        if (key === "__tool_calls") continue;
-        JSONreaded[key] = extractJSON(
-          readed[key],
-          arg.extractJson,
-          resolveRequestParserContext(arg),
-        );
-      }
-      if (hasToolCalls) JSONreaded["__tool_calls"] = readed["__tool_calls"];
+    if (arg.extractJson) {
+      jsonSchemaEnabledPromise ??= readActivePresetFields([
+        "jsonSchemaEnabled",
+      ]).then((preset) => preset?.jsonSchemaEnabled ?? false);
+      if ((await jsonSchemaEnabledPromise) || arg.schema) {
+        const parserContext = await (parserContextPromise ??=
+          resolveRequestParserContext(arg));
+        const JSONreaded: Record<string, string> = {};
+        for (const key in readed) {
+          if (key === "__tool_calls") continue;
+          JSONreaded[key] = extractJSON(
+            readed[key],
+            arg.extractJson,
+            parserContext,
+          );
+        }
+        if (hasToolCalls) JSONreaded["__tool_calls"] = readed["__tool_calls"];
 
-      control.enqueue(JSONreaded);
+        control.enqueue(JSONreaded);
+      } else if (currentReasoning) {
+        const chunkObj: Record<string, string> = {
+          "0": `<Thoughts>\n${currentReasoning}\n</Thoughts>\n${readed["0"] ?? ""}`,
+        };
+        if (hasToolCalls) chunkObj["__tool_calls"] = readed["__tool_calls"];
+
+        control.enqueue(chunkObj);
+      } else control.enqueue(readed);
     } else if (currentReasoning) {
       const chunkObj: Record<string, string> = {
         "0": `<Thoughts>\n${currentReasoning}\n</Thoughts>\n${readed["0"] ?? ""}`,
@@ -140,17 +154,17 @@ export function getTranStream(
   }
 
   return new TransformStream<Uint8Array, StreamResponseChunk>({
-    transform(chunk, control) {
+    async transform(chunk, control) {
       if (done) return;
       lineBuffer += decoder.decode(chunk, { stream: true });
-      processBufferedLines(control);
+      await processBufferedLines(control);
     },
-    flush(control) {
+    async flush(control) {
       if (done) return;
       lineBuffer += decoder.decode();
       if (!lineBuffer) return;
       lineBuffer += "\n";
-      processBufferedLines(control);
+      await processBufferedLines(control);
     },
   });
 }
@@ -165,7 +179,14 @@ export function wrapToolStream(
 ): ReadableStream<StreamResponseChunk> {
   return new ReadableStream<StreamResponseChunk>({
     async start(controller) {
-      const db = appSettings;
+      const sql = await getSqlStorage();
+      const [settings, preset] = await Promise.all([
+        sql.setting.getMany(["simplifiedToolUse", "requestRetrys"]),
+        readActivePresetFields(["deepseekThinkingType"], sql),
+      ]);
+      const simplifiedToolUse = settings.simplifiedToolUse ?? false;
+      const requestRetrys = settings.requestRetrys ?? 2;
+      const deepseekThinkingType = preset?.deepseekThinkingType ?? "off";
       let reader = stream.getReader();
       let prefix = "";
       let lastValue;
@@ -217,7 +238,7 @@ export function wrapToolStream(
             const shouldPassDeepSeekReasoning =
               arg.modelInfo.flags.includes(LLMFlags.deepSeekThinkingInput) ||
               (arg.modelInfo.flags.includes(LLMFlags.deepSeekThinkingToggle) &&
-                activePreset.deepseekThinkingType === "enabled");
+                deepseekThinkingType === "enabled");
 
             if (shouldPassDeepSeekReasoning) {
               const extracted = extractThoughts(content);
@@ -227,7 +248,7 @@ export function wrapToolStream(
 
             const assistantMessage: OpenAIChatExtra = {
               role: "assistant",
-              content: db.simplifiedToolUse ? "" : assistantContent,
+              content: simplifiedToolUse ? "" : assistantContent,
               tool_calls: toolCalls.map((call) => ({
                 id: call.id,
                 type: "function",
@@ -349,7 +370,7 @@ export function wrapToolStream(
                 errorFlag = false;
                 break;
               }
-            } while (attempt <= db.requestRetrys); // Retry up to db.requestRetrys times
+            } while (attempt <= requestRetrys); // Retry up to requestRetrys times
 
             if (errorFlag || !resRec?.body) {
               alertError(`Failed to fetch model response after tool execution`);
@@ -362,7 +383,7 @@ export function wrapToolStream(
             reader = transtream.readable.getReader();
 
             prefix +=
-              (content && !db.simplifiedToolUse ? content + "\n\n" : "") +
+              (content && !simplifiedToolUse ? content + "\n\n" : "") +
               callCodes.join("\n\n");
             controller.enqueue({ "0": prefix });
 

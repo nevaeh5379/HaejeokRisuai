@@ -1,9 +1,6 @@
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import type { OpenAIChat } from "@risuai/chat-core/types.ts";
-import type {
-  ChatState as Chat,
-  groupChat,
-} from "@risuai/protocol/domain/database.ts";
+import type { groupChat } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
@@ -21,7 +18,7 @@ export async function supaMemory(
   chats: OpenAIChat[],
   currentTokens: number,
   maxContextTokens: number,
-  room: Chat,
+  room: { id?: string; supaMemoryData?: string },
   char: character | groupChat,
   tokenizer: ChatTokenizer,
   arg: {
@@ -36,7 +33,32 @@ export async function supaMemory(
   memory?: string;
   lastId?: string;
 }> {
-  const db = appSettings;
+  const sql = await getSqlStorage();
+  const storedSettings = await sql.setting.getMany([
+    "hypaModel",
+    "supaModelType",
+    "supaMemoryPrompt",
+    "supaMemoryKey",
+    "maxSupaChunkSize",
+    "removePunctuationHypa",
+    "hypaCustomSettings",
+    "voyageApiKey",
+  ]);
+  const db = {
+    hypaModel: storedSettings.hypaModel ?? "openai3small",
+    supaModelType: storedSettings.supaModelType ?? "none",
+    supaMemoryPrompt: storedSettings.supaMemoryPrompt ?? "",
+    supaMemoryKey: storedSettings.supaMemoryKey ?? "",
+    maxSupaChunkSize: storedSettings.maxSupaChunkSize ?? 1200,
+    removePunctuationHypa: storedSettings.removePunctuationHypa ?? true,
+    hypaCustomSettings: storedSettings.hypaCustomSettings ?? {
+      url: "",
+      key: "",
+      model: "",
+    },
+    voyageApiKey: storedSettings.voyageApiKey ?? "",
+  };
+  const userName = await getUserName(arg.chatTarget);
 
   if (arg.asHyper) {
     const nodeResult = await tryRunNodeHypaMemory<{
@@ -60,7 +82,7 @@ export async function supaMemory(
           supaMemoryKey: db.supaMemoryKey,
           maxSupaChunkSize: db.maxSupaChunkSize,
           removePunctuationHypa: db.removePunctuationHypa,
-          userName: getUserName(arg.chatTarget),
+          userName,
           customEmbedding: {
             url: db.hypaCustomSettings?.url ?? "",
             key: db.hypaCustomSettings?.key ?? "",
@@ -395,17 +417,17 @@ export async function supaMemory(
         if (chunkSize + tokens > maxChunkSize) {
           if (stringlizedChat === "") {
             if (cont.role !== "function" && cont.role !== "system") {
-              stringlizedChat += `${cont.role === "assistant" ? (char.type === "group" ? "" : char.name) : getUserName(arg.chatTarget)}: ${cont.content}\n\n`;
+              stringlizedChat += `${cont.role === "assistant" ? (char.type === "group" ? "" : char.name) : userName}: ${cont.content}\n\n`;
               spiceLen += 1;
               currentTokens -= tokens;
               chunkSize += tokens;
             }
           }
 
-          lastId = cont.memo;
+          lastId = cont.memo ?? lastId;
           break;
         }
-        stringlizedChat += `${cont.role === "assistant" ? (char.type === "group" ? "" : char.name) : getUserName(arg.chatTarget)}: ${cont.content}\n\n`;
+        stringlizedChat += `${cont.role === "assistant" ? (char.type === "group" ? "" : char.name) : userName}: ${cont.content}\n\n`;
         spiceLen += 1;
         currentTokens -= tokens;
         chunkSize += tokens;

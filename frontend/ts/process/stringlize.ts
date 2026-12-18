@@ -1,5 +1,5 @@
-import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { readActivePresetFields } from "../storage/sql/presetActions";
+import { defaultOoba } from "../storage/presets/presetDefaults";
 import type { OpenAIChat } from "@risuai/chat-core/types.ts";
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
 
@@ -36,21 +36,27 @@ function appendWhitespace(prefix: string, seperator: string = " ") {
 
   return prefix;
 }
-export function stringlizeChatOba(
+export async function stringlizeChatOba(
   formated: OpenAIChat[],
   characterName: string,
   suggesting: boolean,
   continued: boolean,
   chatTarget?: ChatExecutionTarget,
 ) {
-  const db = appSettings;
+  const presetFields = await readActivePresetFields([
+    "ooba",
+    "autoSuggestPrefix",
+  ]);
+  const ooba = presetFields?.ooba ?? defaultOoba;
+  const autoSuggestPrefix = presetFields?.autoSuggestPrefix ?? "";
   const resultString: string[] = [];
   let { systemPrefix, userPrefix, assistantPrefix, seperator } =
-    activePreset.ooba.formating;
+    ooba.formating;
   systemPrefix = systemPrefix ?? "";
   userPrefix = userPrefix ?? "";
   assistantPrefix = assistantPrefix ?? "";
   seperator = seperator ?? "\n";
+  const userName = await getUserName(chatTarget);
 
   for (const form of formated) {
     if (form.content === "[Start a new chat]") {
@@ -64,7 +70,7 @@ export function stringlizeChatOba(
         suggesting ? assistantPrefix : userPrefix,
         seperator,
       );
-      name ??= `${getUserName(chatTarget)}`;
+      name ??= `${userName}`;
       name += ": ";
     } else if (form.role === "assistant") {
       prefix = appendWhitespace(
@@ -77,25 +83,25 @@ export function stringlizeChatOba(
       prefix = appendWhitespace(systemPrefix, seperator);
       name = "";
     }
-    if (activePreset.ooba.formating.useName) {
+    if (ooba.formating.useName) {
       console.log(name);
       resultString.push(prefix + name + form.content);
     } else resultString.push(prefix + form.content);
   }
   if (!continued) {
-    if (activePreset.ooba.formating.useName) {
+    if (ooba.formating.useName) {
       if (suggesting) {
         resultString.push(
           appendWhitespace(assistantPrefix, seperator) +
-            `${getUserName(chatTarget)}:\n` +
-            activePreset.autoSuggestPrefix,
+            `${userName}:\n` +
+            autoSuggestPrefix,
         );
       } else resultString.push(assistantPrefix + `${characterName}:`);
     } else if (suggesting) {
       resultString.push(
         appendWhitespace(assistantPrefix, seperator) +
           `\n` +
-          activePreset.autoSuggestPrefix,
+          autoSuggestPrefix,
       );
     } else resultString.push(assistantPrefix);
   }
@@ -108,12 +114,12 @@ const userStrings = ["user", "human", "input", "inst", "instruction"];
 function toTitleCase(s: string) {
   return s[0].toUpperCase() + s.slice(1).toLowerCase();
 }
-export function getStopStrings(suggesting: boolean = false) {
-  const db = appSettings;
-  let { userPrefix, seperator } = activePreset.ooba.formating;
+export async function getStopStrings(suggesting: boolean = false) {
+  const presetFields = await readActivePresetFields(["ooba"]);
+  let { userPrefix, seperator } = (presetFields?.ooba ?? defaultOoba).formating;
   if (!seperator) seperator = "\n";
 
-  const username = getUserName();
+  const username = await getUserName();
   const stopStrings = [
     "GPT4 User",
     "</s>",
@@ -139,7 +145,7 @@ export function getStopStrings(suggesting: boolean = false) {
   return Array.from(new Set(stopStrings));
 }
 
-export function unstringlizeChat(
+export async function unstringlizeChat(
   text: string,
   formated: OpenAIChat[],
   char: string = "",
@@ -147,11 +153,8 @@ export function unstringlizeChat(
 ) {
   let minIndex = -1;
 
-  const chunks = getUnstringlizerChunks(
-    formated,
-    char,
-    "normal",
-    chatTarget,
+  const chunks = (
+    await getUnstringlizerChunks(formated, char, "normal", chatTarget)
   ).chunks;
 
   for (const chunk of chunks) {
@@ -166,7 +169,7 @@ export function unstringlizeChat(
   return text;
 }
 
-export function getUnstringlizerChunks(
+export async function getUnstringlizerChunks(
   formated: OpenAIChat[],
   char: string,
   mode: "ain" | "normal" = "normal",
@@ -179,7 +182,6 @@ export function getUnstringlizerChunks(
     "system：",
   ];
   const charNames: string[] = [];
-  const db = appSettings;
   if (char) {
     charNames.push(char);
     if (mode === "ain") {
@@ -192,7 +194,7 @@ export function getUnstringlizerChunks(
       chunks.push(`${char}： `);
     }
   }
-  const userName = getUserName(chatTarget);
+  const userName = await getUserName(chatTarget);
   if (userName) {
     charNames.push(userName);
     if (mode === "ain") {
@@ -226,14 +228,14 @@ export function getUnstringlizerChunks(
   return { chunks, extChunk: charNames.concat(chunks) };
 }
 
-export function stringlizeAINChat(
+export async function stringlizeAINChat(
   formated: OpenAIChat[],
   char: string,
   continued: boolean,
   chatTarget?: ChatExecutionTarget,
 ) {
   const resultString: string[] = [];
-  const db = appSettings;
+  const userName = await getUserName(chatTarget);
 
   for (const form of formated) {
     console.log(form);
@@ -246,7 +248,7 @@ export function stringlizeAINChat(
     }
     if (form.role === "system") resultString.push(form.content);
     else if (form.role === "user") {
-      resultString.push(...formatToAIN(getUserName(chatTarget), form.content));
+      resultString.push(...formatToAIN(userName, form.content));
     } else if (form.name || form.role === "assistant") {
       resultString.push(...formatToAIN(form.name ?? char, form.content));
     } else resultString.push(form.content);
@@ -268,7 +270,7 @@ function extractAINOutputStrings(inputString: string, characters: string[]) {
 
   while (remainingString.length > 0) {
     let characterIndex = -1;
-    let character = null;
+    let character: string | null = null;
     for (let i = 0; i < characters.length; i++) {
       const index = remainingString.indexOf(characters[i] + "「");
       if (index >= 0 && (characterIndex == -1 || index < characterIndex)) {
@@ -291,6 +293,13 @@ function extractAINOutputStrings(inputString: string, characters: string[]) {
       });
       break;
     } else {
+      if (character === null) {
+        results.push({
+          content: remainingString.trim(),
+          character: "[narrator]",
+        });
+        break;
+      }
       const endQuoteIndex = remainingString.indexOf(
         "」",
         characterIndex + character.length,
@@ -318,14 +327,13 @@ function extractAINOutputStrings(inputString: string, characters: string[]) {
   return results;
 }
 
-export function unstringlizeAIN(
+export async function unstringlizeAIN(
   data: string,
   formated: OpenAIChat[],
   char: string = "",
   chatTarget?: ChatExecutionTarget,
 ) {
-  const db = appSettings;
-  const chunksResult = getUnstringlizerChunks(
+  const chunksResult = await getUnstringlizerChunks(
     formated,
     char,
     "ain",
@@ -333,6 +341,7 @@ export function unstringlizeAIN(
   );
   const chunks = chunksResult.chunks;
   const result: ["char" | "user", string][] = [];
+  const userName = await getUserName(chatTarget);
   data = `${char} 「` + data;
 
   for (const n of chunksResult.extChunk) {
@@ -349,7 +358,7 @@ export function unstringlizeAIN(
       else result[result.length - 1][1] += "\n" + cont.content;
     } else {
       const role =
-        cont.character.trim() === getUserName(chatTarget) ? "user" : "char";
+        cont.character.trim() === userName ? "user" : "char";
       result.push([role, `「${cont.content}」`]);
     }
   }

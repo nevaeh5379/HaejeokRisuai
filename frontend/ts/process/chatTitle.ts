@@ -1,9 +1,11 @@
 import { language } from "src/lang";
 import {
-  activeCharacterState,
-  refreshActiveCharacter,
-  updateActiveChat,
-} from "../storage/sql/activeCharacter.svelte";
+  CHARACTER_KEYS,
+  type CharacterFields,
+} from "@risuai/protocol/domain/character.ts";
+import type { character } from "@risuai/protocol/domain/legacy/character.ts";
+import { activeSelection } from "../storage/sql/activeSelection.svelte";
+import { updateActiveChat } from "../storage/sql/characterActions";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 import { requestChatData } from "./request/chatRequestOrchestrator";
 
@@ -32,12 +34,9 @@ export async function renameChatWithAI(target: ChatTitleTarget): Promise<void> {
   try {
     const sql = await getSqlStorage();
     const { name: originalName } = await sql.chat.read(target.chatId, "name");
-    const isCurrentChat = activeCharacterState.activeChatId === target.chatId;
-    const recent =
-      isCurrentChat && activeCharacterState.messages.length > 0
-        ? activeCharacterState.messages.slice(-recentCount)
-        : (await sql.message.page(target.chatId, undefined, recentCount))
-            .messages;
+    const recent = (
+      await sql.message.page(target.chatId, undefined, recentCount)
+    ).messages;
     const excerpt = recent
       .filter((m) => !m.isComment && !m.disabled && m.data.trim())
       .map((m) => `${m.role}: ${m.data.slice(0, 600)}`)
@@ -46,9 +45,15 @@ export async function renameChatWithAI(target: ChatTitleTarget): Promise<void> {
       throw new Error(language.aiChatTitleEmpty);
     }
 
-    const currentChar =
-      activeCharacterState.character?.chaId === target.characterId
-        ? activeCharacterState.character
+    const currentChar: character | undefined =
+      activeSelection.chaId === target.characterId
+        ? ((await sql.character.read(
+            target.characterId,
+            ...(CHARACTER_KEYS as [
+              keyof CharacterFields,
+              ...(keyof CharacterFields)[],
+            ]),
+          )) as unknown as character)
         : undefined;
 
     const response = await requestChatData(
@@ -87,13 +92,10 @@ export async function renameChatWithAI(target: ChatTitleTarget): Promise<void> {
     const latest = await sql.chat.read(target.chatId, "name");
     if (latest.name === originalName) {
       const nextName = Array.from(title).slice(0, 80).join("");
-      if (activeCharacterState.activeChatId === target.chatId) {
-        await updateActiveChat({ name: nextName });
+      if (activeSelection.chatId === target.chatId) {
+        await updateActiveChat({ name: nextName }, sql);
       } else {
         await sql.chat.update(target.chatId, { name: nextName });
-        if (activeCharacterState.characterId === target.characterId) {
-          await refreshActiveCharacter();
-        }
       }
     }
   } finally {

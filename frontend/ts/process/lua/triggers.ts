@@ -6,10 +6,13 @@ import type {
 } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
-import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte";
+import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import type { simpleCharacterArgument } from "../../parser/parser.svelte";
 import { getModuleTriggers } from "../modules";
-import { getActiveChatView } from "./helpers";
+import {
+  getActiveChatView,
+  loadActiveScriptingCharacter,
+} from "./helpers";
 import { runScripted } from "./index";
 
 /**
@@ -40,16 +43,15 @@ export async function runLuaEditTrigger<T extends string | OpenAIChat[]>(
   try {
     let data = content;
     const targetCharacter =
-      !chatTarget ||
-      activeCharacterState.character?.chaId === chatTarget.characterId
-        ? (activeCharacterState.character ?? undefined)
+      !chatTarget || activeSelection.chaId === chatTarget.characterId
+        ? await loadActiveScriptingCharacter()
         : undefined;
     const targetChat =
-      !chatTarget || activeCharacterState.activeChat?.id === chatTarget.chatId
-        ? getActiveChatView()
+      !chatTarget || activeSelection.chatId === chatTarget.chatId
+        ? await getActiveChatView()
         : undefined;
     const moduleCharacter = char.type === "simple" ? targetCharacter : char;
-    const moduleTriggers = getModuleTriggers(
+    const moduleTriggers = await getModuleTriggers(
       moduleCharacter,
       undefined,
       targetChat,
@@ -60,7 +62,8 @@ export async function runLuaEditTrigger<T extends string | OpenAIChat[]>(
       char.type === "group"
         ? moduleTriggers
         : (char.triggerscript || [])
-            .map((v) => {
+            .map((raw): triggerscript | null => {
+              let v: unknown = raw;
               if (typeof v === "string") {
                 try {
                   v = JSON.parse(v);
@@ -68,14 +71,12 @@ export async function runLuaEditTrigger<T extends string | OpenAIChat[]>(
               }
 
               if (v && typeof v === "object") {
-                return { ...v, lowLevelAccess: false };
+                return { ...(v as triggerscript), lowLevelAccess: false };
               }
 
-              return v;
+              return null;
             })
-            .filter((v): v is triggerscript =>
-              Boolean(v && typeof v === "object"),
-            )
+            .filter((v): v is triggerscript => v !== null)
             .concat(moduleTriggers);
 
     for (const trigger of triggers) {
@@ -126,25 +127,25 @@ export async function runLuaInteractionTrigger(
   let runResult;
   try {
     const targetCharacter =
-      !chatTarget ||
-      activeCharacterState.character?.chaId === chatTarget.characterId
-        ? (activeCharacterState.character ?? undefined)
+      !chatTarget || activeSelection.chaId === chatTarget.characterId
+        ? await loadActiveScriptingCharacter()
         : undefined;
     const targetChat =
-      !chatTarget || activeCharacterState.activeChat?.id === chatTarget.chatId
-        ? getActiveChatView()
+      !chatTarget || activeSelection.chatId === chatTarget.chatId
+        ? await getActiveChatView()
         : undefined;
     const moduleCharacter = char.type === "simple" ? targetCharacter : char;
-    const moduleTriggers = getModuleTriggers(
+    const moduleTriggers = await getModuleTriggers(
       moduleCharacter,
       undefined,
       targetChat,
     );
-    const triggers =
+    const triggers: triggerscript[] =
       char.type === "group"
         ? moduleTriggers
         : (char.triggerscript || [])
-            .map((v) => {
+            .map((raw): triggerscript | null => {
+              let v: unknown = raw;
               if (typeof v === "string") {
                 try {
                   v = JSON.parse(v);
@@ -154,14 +155,14 @@ export async function runLuaInteractionTrigger(
               if (!v || typeof v !== "object") return null;
 
               return {
-                ...v,
+                ...(v as triggerscript),
                 lowLevelAccess:
                   char.type !== "simple"
                     ? (char.lowLevelAccess ?? false)
                     : false,
-              } as triggerscript;
+              };
             })
-            .filter((v): v is triggerscript => !!v)
+            .filter((v): v is triggerscript => v !== null)
             .concat(moduleTriggers);
 
     for (const trigger of triggers) {
@@ -171,9 +172,8 @@ export async function runLuaInteractionTrigger(
           : [undefined];
         for (const sandboxOwnerModuleId of sandboxOwners) {
           const latestTargetChat =
-            !chatTarget ||
-            activeCharacterState.activeChat?.id === chatTarget.chatId
-              ? getActiveChatView()
+            !chatTarget || activeSelection.chatId === chatTarget.chatId
+              ? await getActiveChatView()
               : targetChat;
           runResult = await runScripted(trigger.effect[0].code, {
             char: char,

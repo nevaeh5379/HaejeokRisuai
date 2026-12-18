@@ -1,6 +1,6 @@
 import { getLogger } from "@logtape/logtape";
 import { AuthorNoteError } from "@risuai/protocol/src/authorNotes.ts";
-import { updateActiveChat } from "src/ts/storage/sql/activeCharacter.svelte";
+import { updateActiveChat } from "src/ts/storage/sql/characterActions";
 import { alertToast } from "../../../../alert";
 import { NoteSource } from "../../../../authorNote";
 import { getSqlStorage } from "../../../../storage/sql/sqlStorageFactory";
@@ -39,7 +39,7 @@ export const setAuthorsNoteMainApi: ScriptingApiDefinition = {
       const source = NoteSource.get(chat);
       if (source.mode === "local") {
         chat.note = content;
-        void updateActiveChat({ note: content });
+        await updateActiveChat({ note: content });
         return true;
       }
       if (ctx.editDisplayIds.has(id)) {

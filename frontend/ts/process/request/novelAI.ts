@@ -1,5 +1,6 @@
-import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { defaultNAI } from "@risuai/protocol/domain/providerDefaults.ts";
+import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { language } from "../../../lang";
 import { globalFetch } from "../../globalApi.svelte";
 import { LLMFormat } from "../../model/modellist";
@@ -35,13 +36,20 @@ export async function requestNovelAI(
   arg: RequestDataArgumentExtended,
 ): Promise<requestDataResponse> {
   const formated = arg.formated;
-  const db = appSettings;
+  const sql = await getSqlStorage();
+  const [settings, preset] = await Promise.all([
+    sql.setting.getMany(["novelai"]),
+    readActivePresetFields(["NAIadventure", "NAISettings"]),
+  ]);
+  const novelAiToken = settings.novelai?.token ?? "";
+  const naiAdventure = preset?.NAIadventure ?? false;
+  const naiSettings = preset?.NAISettings ?? defaultNAI;
   const aiModel = arg.aiModel;
   const temperature = arg.temperature;
   const maxTokens = arg.maxTokens;
   const biasString = arg.biasString ?? [];
-  const currentChar = resolveRequestCharacter(arg);
-  const prompt = stringlizeNAIChat(
+  const currentChar = await resolveRequestCharacter(arg);
+  const prompt = await stringlizeNAIChat(
     formated,
     currentChar?.name ?? "",
     arg.continue ?? false,
@@ -73,22 +81,22 @@ export async function requestNovelAI(
   const { variant, body: requestBody } = buildNovelAIRequest({
     prompt,
     modelId: aiModel ?? "",
-    adventureMode: activePreset.NAIadventure,
+    adventureMode: naiAdventure,
     temperature,
     maxTokens,
-    settings: activePreset.NAISettings,
+    settings: naiSettings,
     logitBiasExp: logit_bias_exp,
   });
   let body = requestBody;
 
   const headers = {
-    Authorization: "Bearer " + (arg.key ?? db.novelai.token),
+    Authorization: "Bearer " + (arg.key ?? novelAiToken),
   };
 
   body = applyAdditionalParameters(
     body,
     headers,
-    getAdditionalParameters(aiModel),
+    await getAdditionalParameters(aiModel),
   );
 
   const novelAIUrl = resolveNovelAIGenerateUrl(variant);
@@ -129,7 +137,7 @@ export async function requestNovelAI(
 
   return {
     type: "success",
-    result: unstringlizeChat(
+    result: await unstringlizeChat(
       da.data.output,
       formated,
       currentChar?.name ?? "",

@@ -1,5 +1,5 @@
-import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import {
   STABLE_HORDE_TEXT_ASYNC_URL,
   buildStableHordeStatusUrl,
@@ -33,13 +33,31 @@ export async function requestHorde(
   arg: RequestDataArgumentExtended,
 ): Promise<requestDataResponse> {
   const formated = arg.formated;
-  const db = appSettings;
+  const sql = await getSqlStorage();
+  const [settings, preset] = await Promise.all([
+    sql.setting.getMany(["hordeConfig"]),
+    readActivePresetFields([
+      "maxContext",
+      "maxResponse",
+      "temperature",
+      "top_k",
+      "top_p",
+    ]),
+  ]);
+  const hordeApiKey = settings.hordeConfig?.apiKey ?? "";
+  const maxContext = preset?.maxContext ?? 4000;
+  const maxResponse = preset?.maxResponse ?? 300;
+  const presetTemperature = preset?.temperature ?? 80;
+  const topK = preset?.top_k ?? 0;
+  const topP = preset?.top_p ?? 1;
   const aiModel = arg.aiModel;
-  const currentChar = resolveRequestCharacter(arg);
+  const currentChar = await resolveRequestCharacter(arg);
   const abortSignal = arg.abortSignal;
 
-  const prompt = applyChatTemplate(formated, {
-    currentChar,
+  const templateChar =
+    currentChar && "chats" in currentChar ? currentChar : undefined;
+  const prompt = await applyChatTemplate(formated, {
+    currentChar: templateChar,
     chatTarget: arg.triggerTarget,
   });
 
@@ -50,12 +68,12 @@ export async function requestHorde(
     prompt: prompt,
     params: {
       n: 1,
-      max_context_length: activePreset.maxContext + 100,
-      max_length: activePreset.maxResponse,
+      max_context_length: maxContext + 100,
+      max_length: maxResponse,
       singleline: false,
-      temperature: activePreset.temperature / 100,
-      top_k: activePreset.top_k,
-      top_p: activePreset.top_p,
+      temperature: presetTemperature / 100,
+      top_k: topK,
+      top_p: topP,
     },
     trusted_workers: false,
     workerslow_workers: true,
@@ -70,7 +88,7 @@ export async function requestHorde(
   if (realModel === "auto") delete argument.models;
 
   let apiKey = "0000000000";
-  if (db.hordeConfig.apiKey.length > 2) apiKey = db.hordeConfig.apiKey;
+  if (hordeApiKey.length > 2) apiKey = hordeApiKey;
 
   const headers: Record<string, string> = {
     "content-type": "application/json",
@@ -80,7 +98,7 @@ export async function requestHorde(
   const finalBody = applyAdditionalParameters(
     argument,
     headers,
-    getAdditionalParameters(arg.aiModel),
+    await getAdditionalParameters(arg.aiModel),
   );
 
   if (arg.previewBody) {
@@ -106,7 +124,7 @@ export async function requestHorde(
     if (remote.type !== "success") return remote;
     return {
       ...remote,
-      result: unstringlizeChat(
+      result: await unstringlizeChat(
         remote.result,
         formated,
         currentChar?.name ?? "",
@@ -173,7 +191,7 @@ export async function requestHorde(
         if (generations && generations.length > 0) {
           return {
             type: "success",
-            result: unstringlizeChat(
+            result: await unstringlizeChat(
               generations[0].text ?? "",
               formated,
               currentChar?.name ?? "",

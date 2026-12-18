@@ -1,6 +1,6 @@
-import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { Sha256 } from "@aws-crypto/sha256-js";
+import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { HttpRequest } from "@smithy/protocol-http";
 import { SignatureV4 } from "@smithy/signature-v4";
 import {
@@ -50,18 +50,43 @@ export async function requestClaude(
   arg: RequestDataArgumentExtended,
 ): Promise<requestDataResponse> {
   const formated = arg.formated;
-  const db = appSettings;
+  const sql = await getSqlStorage();
+  const [settings, preset] = await Promise.all([
+    sql.setting.getMany([
+      "claudeAPIKey",
+      "autofillRequestUrl",
+      "claude1HourCaching",
+      "usePlainFetch",
+      "claudeBatching",
+      "claudeRetrivalCaching",
+    ]),
+    readActivePresetFields([
+      "proxyKey",
+      "thinkingType",
+      "adaptiveThinkingEffort",
+      "jsonSchemaEnabled",
+      "jsonSchema",
+    ]),
+  ]);
+  const claudeAPIKey = settings.claudeAPIKey ?? "";
+  const proxyKey = preset?.proxyKey ?? "";
+  const autofillRequestUrl = settings.autofillRequestUrl ?? true;
+  const claude1HourCaching = settings.claude1HourCaching ?? false;
+  const usePlainFetch = settings.usePlainFetch ?? false;
+  const claudeBatching = settings.claudeBatching ?? false;
+  const claudeRetrivalCaching = settings.claudeRetrivalCaching ?? false;
+  const thinkingTypeSetting = preset?.thinkingType ?? "budget";
+  const adaptiveThinkingEffort = preset?.adaptiveThinkingEffort ?? "high";
+  const jsonSchemaEnabled = preset?.jsonSchemaEnabled ?? false;
+  const jsonSchema = preset?.jsonSchema ?? "";
   const aiModel = arg.aiModel;
   const useStreaming = arg.useStreaming;
   const ollamaCloudAnthropic = aiModel === "ollama-cloud";
   let replacerURL = arg.customURL ?? DEFAULT_ANTHROPIC_MESSAGES_URL;
   const apiKey =
-    arg.key ||
-    (aiModel === "reverse_proxy"
-      ? activePreset.proxyKey
-      : db.claudeAPIKey);
+    arg.key || (aiModel === "reverse_proxy" ? proxyKey : claudeAPIKey);
   const maxTokens = arg.maxTokens;
-  if (aiModel === "reverse_proxy" && db.autofillRequestUrl) {
+  if (aiModel === "reverse_proxy" && autofillRequestUrl) {
     if (replacerURL.endsWith("v1")) replacerURL += "/messages";
     else if (replacerURL.endsWith("v1/")) replacerURL += "messages";
     else if (!(
@@ -73,7 +98,7 @@ export async function requestClaude(
   }
 
   const preparedConversation = prepareAnthropicConversation(formated, {
-    oneHourCaching: db.claude1HourCaching,
+    oneHourCaching: claude1HourCaching,
   });
   if (preparedConversation.ok === false) {
     return {
@@ -171,7 +196,7 @@ export async function requestClaude(
   }
 
   console.log(arg.modelInfo.parameters);
-  let body = applyParameters(
+  let body = await applyParameters(
     {
       model: arg.modelInfo.internalID,
       messages: finalChat,
@@ -192,7 +217,7 @@ export async function requestClaude(
   // Handle thinking mode: off, adaptive, or budget
   const thinkingType = resolveClaudeThinkingType(
     arg.modelInfo.flags,
-    activePreset.thinkingType,
+    thinkingTypeSetting,
   );
 
   if (thinkingType === "off") {
@@ -206,7 +231,7 @@ export async function requestClaude(
     // Adaptive thinking mode
     delete body.thinking;
     body.thinking = { type: "adaptive", display: "summarized" };
-    let effort = activePreset.adaptiveThinkingEffort ?? "high";
+    let effort = adaptiveThinkingEffort;
     if (
       effort === "xhigh" &&
       !arg.modelInfo.flags.includes(LLMFlags.claudeXHighEffort)
@@ -224,7 +249,7 @@ export async function requestClaude(
   if (systemPrompt === "") delete body.system;
 
   const bedrock = arg.modelInfo.format === LLMFormat.AWSBedrockClaude;
-  const additionalParams = getAdditionalParameters(aiModel);
+  const additionalParams = await getAdditionalParameters(aiModel);
   const hasCustomAnthropicBeta = additionalParams.some(([key]) => {
     return (
       key.startsWith("header::") &&
@@ -385,13 +410,13 @@ export async function requestClaude(
 
     if (thinking) resText += "</Thoughts>\n\n";
 
-    if (arg.extractJson && activePreset.jsonSchemaEnabled) {
+    if (arg.extractJson && jsonSchemaEnabled) {
       return {
         type: "success",
         result: extractJSON(
           resText,
-          activePreset.jsonSchema,
-          resolveRequestParserContext(arg),
+          jsonSchema,
+          await resolveRequestParserContext(arg),
         ),
       };
     }
@@ -416,7 +441,7 @@ export async function requestClaude(
     delete headers["x-api-key"];
   }
 
-  if (db.usePlainFetch || (!isTauri && !isNodeServer)) {
+  if (usePlainFetch || (!isTauri && !isNodeServer)) {
     headers["anthropic-dangerous-direct-browser-access"] = "true";
   }
 
@@ -438,7 +463,7 @@ export async function requestClaude(
 
   if (body.max_tokens > 8192) betas.push("output-128k-2025-02-19");
 
-  if (db.claude1HourCaching) betas.push("extended-cache-ttl-2025-04-11");
+  if (claude1HourCaching) betas.push("extended-cache-ttl-2025-04-11");
 
   if (betas.length > 0 && !hasCustomAnthropicBeta) {
     headers["anthropic-beta"] = betas.join(",");
@@ -455,7 +480,7 @@ export async function requestClaude(
     };
   }
 
-  if (db.claudeBatching && !ollamaCloudAnthropic) {
+  if (claudeBatching && !ollamaCloudAnthropic) {
     if (body.stream !== undefined) delete body.stream;
 
     const id = v4();
@@ -739,7 +764,7 @@ export async function requestClaude(
     };
   }
 
-  if (db.claudeRetrivalCaching) {
+  if (claudeRetrivalCaching) {
     registerClaudeObserver({
       url: replacerURL,
       body: body,
@@ -756,6 +781,15 @@ async function requestClaudeHTTP(
   body: any,
   arg: RequestDataArgumentExtended,
 ): Promise<requestDataResponse> {
+  const sql = await getSqlStorage();
+  const [settings, preset] = await Promise.all([
+    sql.setting.getMany(["antiServerOverloads"]),
+    readActivePresetFields(["jsonSchemaEnabled", "jsonSchema"]),
+  ]);
+  const antiServerOverloads = settings.antiServerOverloads ?? false;
+  const jsonSchemaEnabled = preset?.jsonSchemaEnabled ?? false;
+  const jsonSchema = preset?.jsonSchema ?? "";
+
   if (arg.useStreaming) {
     const res = await fetchNative(replacerURL, {
       body: JSON.stringify(body),
@@ -831,7 +865,7 @@ async function requestClaudeHTTP(
               if (
                 errormsg &&
                 errormsg.toLocaleLowerCase().includes("overload") &&
-                db.antiServerOverloads
+                antiServerOverloads
               ) {
                 // console.log('Overload detected, retrying...')
                 controller.enqueue({
@@ -915,7 +949,6 @@ async function requestClaudeHTTP(
     };
   }
 
-  const db = appSettings;
   let nodeTransport: {
     format: LLMFormat;
     payload: Record<string, unknown>;
@@ -1105,15 +1138,15 @@ async function requestClaudeHTTP(
   if (thinking) resText += "</Thoughts>\n\n";
 
   arg.additionalOutput ??= "";
-  if (arg.extractJson && activePreset.jsonSchemaEnabled) {
+  if (arg.extractJson && jsonSchemaEnabled) {
     return {
       type: "success",
       result:
         arg.additionalOutput +
         extractJSON(
           resText,
-          activePreset.jsonSchema,
-          resolveRequestParserContext(arg),
+          jsonSchema,
+          await resolveRequestParserContext(arg),
         ),
     };
   }

@@ -1,9 +1,3 @@
-import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import {
-  activeCharacterState,
-  updateActiveCharacter,
-} from "src/ts/storage/sql/activeCharacter.svelte";
 import { language } from "src/lang";
 import {
   alertClear,
@@ -24,8 +18,11 @@ import type {
 } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 
-type ModuleCharacter = CharacterFields | character | groupChat;
-type ModuleChat = Pick<ChatFields, "modules">;
+type ModuleCharacter =
+  | Pick<CharacterFields, "modules">
+  | character
+  | groupChat;
+type ModuleChat = Pick<ChatFields, "modules" | "bindedPersona">;
 
 import {
   AppendableBuffer,
@@ -53,12 +50,16 @@ import {
 import { exportCharacterCard } from "../character/cards/export";
 import { importCharacterProcess } from "../character/cards/import";
 import {
-  getModuleById as getStoredModuleById,
   installModule,
+  listModuleCatalog,
   loadModuleById,
-  moduleState,
-} from "../storage/sql/moduleStorage.svelte";
-import { getCachedPersonaById } from "../storage/sql/activePersona.svelte";
+  loadModulesByIds,
+} from "../storage/sql/moduleActions";
+import { loadPersonaById } from "../storage/sql/personaActions";
+import { activeSelection } from "../storage/sql/activeSelection.svelte";
+import { updateActiveCharacter } from "../storage/sql/characterActions";
+import { readActivePresetFields } from "../storage/sql/presetActions";
+import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 
 import type {
   MCPModule,
@@ -333,6 +334,10 @@ export async function importModule() {
     try {
       const buf = Buffer.from(fileData);
       const module = await readModule(buf);
+      if (!module) {
+        alertError(language.errors.noData);
+        return;
+      }
       await installModule(module);
     } catch (error) {
       console.error(error);
@@ -403,22 +408,26 @@ export async function importModule() {
   alertNormal(language.errors.noData);
 }
 
-function getModuleById(id: string) {
-  const module = getStoredModuleById(id);
+async function getModuleById(id: string) {
+  const module = await loadModuleById(id);
   if (module) return module;
 
   if (id === "$embedded") {
-    const persona = checkPersonaBinded();
+    const persona = await checkPersonaBinded();
     if (persona && persona.embeddedModule) return persona.embeddedModule;
   }
   return null;
 }
 
-function getModuleByIds(ids: string[]) {
+async function getModuleByIds(ids: string[]) {
   const idSet = new Set(ids);
-  const modules = moduleState.list.filter(
-    (m) => idSet.has(m.id) || (m.namespace && idSet.has(m.namespace)),
-  );
+  const catalog = await listModuleCatalog();
+  const matchedIds = catalog
+    .filter(
+      (m) => idSet.has(m.id) || (m.namespace && idSet.has(m.namespace)),
+    )
+    .map((m) => m.id);
+  const modules = await loadModulesByIds(matchedIds);
   return deduplicateModuleById(modules);
 }
 
@@ -434,30 +443,40 @@ function deduplicateModuleById(modules: RisuModule[]) {
   return newModules;
 }
 
-function getModulesForCharacter(
+async function getModulesForCharacter(
   character: ModuleCharacter | undefined,
   chat?: ModuleChat,
 ) {
-  const db = appSettings;
-  const currentChat: ModuleChat | undefined =
-    chat ??
-    (character && "chats" in character
-      ? character.chats?.[character.chatPage]
-      : undefined);
+  const sql = await getSqlStorage();
+  let currentChat: ModuleChat | undefined = chat;
+  if (!currentChat && character && "chats" in character) {
+    const rawChat = character.chats?.[character.chatPage];
+    if (rawChat) {
+      currentChat = {
+        modules: "modules" in rawChat ? rawChat.modules : undefined,
+        bindedPersona:
+          "bindedPersona" in rawChat ? rawChat.bindedPersona : undefined,
+      };
+    }
+  }
   const persona = currentChat?.bindedPersona
-    ? getCachedPersonaById(currentChat.bindedPersona)
+    ? await loadPersonaById(currentChat.bindedPersona, sql)
     : null;
-  let ids = moduleState.enabledModules ?? [];
+  const [enabledModules, presetFields] = await Promise.all([
+    sql.setting.get("enabledModules"),
+    readActivePresetFields(["moduleIntergration"], sql),
+  ]);
+  let ids = enabledModules ?? [];
   if (currentChat) ids = ids.concat(currentChat.modules ?? []);
 
   if (character && character.modules) ids = ids.concat(character.modules);
 
   if (persona && persona.embeddedModule) {
-    ids = ids.concat([persona.embeddedModule?.id]);
+    ids = ids.concat([persona.embeddedModule.id]);
   }
 
-  if (activePreset.moduleIntergration) {
-    const intList = activePreset.moduleIntergration
+  if (presetFields?.moduleIntergration) {
+    const intList = presetFields.moduleIntergration
       .split(",")
       .map((s) => s.trim());
     ids = ids.concat(intList);
@@ -465,28 +484,49 @@ function getModulesForCharacter(
   return getModuleByIds(ids);
 }
 
-export function getModules(
+export async function getModules(
   character?: ModuleCharacter,
   overrideIds?: string[],
   chat?: ModuleChat,
 ) {
   if (overrideIds !== undefined) return getModuleByIds(overrideIds);
-  return getModulesForCharacter(
-    character ?? activeCharacterState.character ?? undefined,
-    chat ?? activeCharacterState.activeChat ?? undefined,
-  );
+
+  const chaId = activeSelection.chaId;
+  const chatId = activeSelection.chatId;
+  const sql = await getSqlStorage();
+  let resolvedCharacter = character;
+  if (resolvedCharacter === undefined && chaId) {
+    resolvedCharacter = await sql.character.read(chaId, "modules");
+  }
+  let resolvedChat = chat;
+  if (resolvedChat === undefined && chatId) {
+    resolvedChat = await sql.chat.read(
+      chatId,
+      "modules",
+      "bindedPersona",
+    );
+  }
+  return getModulesForCharacter(resolvedCharacter, resolvedChat);
 }
 
 /**
  * Resolves first-class sandbox groups. Module definitions stay
  * shared; each member keeps a separate instance id for runtime isolation.
  */
-export function getModuleSandboxes(): ResolvedModuleSandbox[] {
-  const definitions = new Map(
-    moduleState.list.map((module) => [module.id, module] as const),
-  );
+export async function getModuleSandboxes(): Promise<ResolvedModuleSandbox[]> {
+  const sql = await getSqlStorage();
+  const groups = (await sql.setting.get("moduleSandboxGroups")) ?? [];
+  if (groups.length === 0) return [];
 
-  return moduleState.sandboxGroups
+  const moduleIds = [
+    ...new Set(
+      groups.flatMap((group) => group.members.map((member) => member.moduleId)),
+    ),
+  ];
+  const modules = await loadModulesByIds(moduleIds, sql);
+  const definitions = new Map(modules.map((module) => [module.id, module]));
+
+  return groups
     .map((group) => ({
       id: group.id,
       name: group.name,
@@ -505,16 +545,21 @@ export function getModuleSandboxes(): ResolvedModuleSandbox[] {
  * visible modules (the unbundled ones) are listed as dependency members,
  * since the bundle only reads their lorebooks.
  */
-export function describeModuleSandbox(
+export async function describeModuleSandbox(
   groupId: string | undefined,
   visibleModuleIds?: readonly string[],
 ) {
-  const group = getModuleSandboxes().find((g) => g.id === groupId);
+  const group = (await getModuleSandboxes()).find((g) => g.id === groupId);
   if (!group) return null;
   const memberIds = new Set(group.members.map((member) => member.moduleId));
+  const catalog =
+    visibleModuleIds && visibleModuleIds.length > 0
+      ? await listModuleCatalog()
+      : [];
+  const catalogById = new Map(catalog.map((module) => [module.id, module]));
   const shared = (visibleModuleIds ?? []).flatMap((moduleId) => {
     if (memberIds.has(moduleId)) return [];
-    const module = getStoredModuleById(moduleId);
+    const module = catalogById.get(moduleId);
     return module
       ? [
           {
@@ -546,12 +591,12 @@ export interface ModuleLorebookSource {
   sourceModuleId: string;
 }
 
-export function getModuleLorebooksWithSource(
+export async function getModuleLorebooksWithSource(
   character?: ModuleCharacter,
   overrideIds?: string[],
   chat?: ModuleChat,
-): ModuleLorebookSource[] {
-  const modules = getModules(character, overrideIds, chat);
+): Promise<ModuleLorebookSource[]> {
+  const modules = await getModules(character, overrideIds, chat);
   const lorebooks: ModuleLorebookSource[] = [];
   for (const module of modules) {
     if (!module?.lorebook) continue;
@@ -563,22 +608,22 @@ export function getModuleLorebooksWithSource(
   return lorebooks;
 }
 
-export function getModuleLorebooks(
+export async function getModuleLorebooks(
   character?: ModuleCharacter,
   overrideIds?: string[],
   chat?: ModuleChat,
 ) {
-  return getModuleLorebooksWithSource(character, overrideIds, chat).map(
+  return (await getModuleLorebooksWithSource(character, overrideIds, chat)).map(
     ({ lorebook }) => lorebook,
   );
 }
 
-export function getModuleAssets(
+export async function getModuleAssets(
   character?: ModuleCharacter,
   overrideIds?: string[],
   chat?: ModuleChat,
 ) {
-  const modules = getModules(character, overrideIds, chat);
+  const modules = await getModules(character, overrideIds, chat);
   let assets: [string, string, string][] = [];
   for (const module of modules) {
     if (!module) continue;
@@ -602,7 +647,7 @@ function normalizeModuleTrigger(value: unknown): triggerscript | null {
   return { ...(value as triggerscript) };
 }
 
-export function getModuleTriggers(
+export async function getModuleTriggers(
   character?: ModuleCharacter,
   overrideIds?: string[],
   chat?: ModuleChat,
@@ -614,14 +659,17 @@ export function getModuleTriggers(
      */
     onePerModule?: boolean;
   },
-) {
-  const modules = getModules(character, overrideIds, chat);
+): Promise<triggerscript[]> {
+  const modules = await getModules(character, overrideIds, chat);
+  const enableModuleSubModel =
+    (await (await getSqlStorage()).setting.get("enableModuleSubModel")) ??
+    false;
   // A bundle runs a member only while that module is enabled for the chat.
   // Dependency members only lend their lorebooks to the bundle.
   const activeIds = new Set(modules.map((module) => module.id));
   const sandboxes =
     overrideIds === undefined
-      ? getModuleSandboxes()
+      ? (await getModuleSandboxes())
           .map((group) => ({
             ...group,
             members: group.members.filter((member) =>
@@ -649,7 +697,7 @@ export function getModuleTriggers(
     if (bundled && (options?.onePerModule || sharedLoreIds.length === 0)) {
       continue;
     }
-    const sandboxOwnerModuleIds = appSettings.enableModuleSubModel
+    const sandboxOwnerModuleIds = enableModuleSubModel
       ? modules
           .filter(
             (candidate) =>
@@ -667,7 +715,7 @@ export function getModuleTriggers(
         if (!trigger) return [];
         trigger.sourceModuleId = module.id;
         trigger.lowLevelAccess = module.lowLevelAccess;
-        if (appSettings.enableModuleSubModel && module.subModel) {
+        if (enableModuleSubModel && module.subModel) {
           trigger.subModel = module.subModel;
         }
 
@@ -735,12 +783,12 @@ export function getModuleTriggers(
   return triggers;
 }
 
-export function getModuleRegexScripts(
+export async function getModuleRegexScripts(
   character?: ModuleCharacter,
   overrideIds?: string[],
   chat?: ModuleChat,
 ) {
-  const modules = getModules(character, overrideIds, chat);
+  const modules = await getModules(character, overrideIds, chat);
   let customscripts: customscript[] = [];
   for (const module of modules) {
     if (!module) continue;
@@ -750,11 +798,11 @@ export function getModuleRegexScripts(
   return customscripts;
 }
 
-export function getModuleToggles(
+export async function getModuleToggles(
   character?: ModuleCharacter,
   overrideIds?: string[],
 ) {
-  const modules = getModules(character, overrideIds);
+  const modules = await getModules(character, overrideIds);
   let costomModuleToggles: string = "";
   for (const module of modules) {
     if (!module) continue;
@@ -766,11 +814,11 @@ export function getModuleToggles(
   return costomModuleToggles;
 }
 
-export function getModuleMcps(
+export async function getModuleMcps(
   character?: ModuleCharacter,
   overrideIds?: string[],
 ) {
-  const modules = getModules(character, overrideIds);
+  const modules = await getModules(character, overrideIds);
 
   return modules
     .map((v) => v.mcp?.url)
@@ -781,13 +829,19 @@ export async function applyModule() {
   const sel = await alertModuleSelect();
   if (!sel) return;
 
-  const resolved =
-    (await loadModuleById(sel)) ?? getModuleById(sel);
+  const resolved = await getModuleById(sel);
+  if (!resolved) return;
   const module = safeStructuredClone(resolved);
-  if (!module) return;
 
-  const currentChar = activeCharacterState.character;
-  if (!currentChar) return;
+  const chaId = activeSelection.chaId;
+  if (!chaId) return;
+  const sql = await getSqlStorage();
+  const currentChar = await sql.character.read(
+    chaId,
+    "globalLore",
+    "customscript",
+    "triggerscript",
+  );
 
   currentChar.globalLore ??= [];
   currentChar.customscript ??= [];
@@ -819,17 +873,34 @@ export async function applyModule() {
 
 let lastModuleIds: string = "";
 
-export function moduleUpdate(
+export async function moduleUpdate(
   _characterIndex?: number,
   options: {
     reloadMessages?: boolean;
   } = {},
 ) {
-  const character = activeCharacterState.character ?? undefined;
-  const m = getModulesForCharacter(
-    character,
-    activeCharacterState.activeChat ?? undefined,
-  );
+  const chaId = activeSelection.chaId;
+  const chatId = activeSelection.chatId;
+  const sql = await getSqlStorage();
+  let character:
+    | Pick<CharacterFields, "modules" | "hideChatIcon">
+    | undefined;
+  if (chaId) {
+    try {
+      character = await sql.character.read(chaId, "modules", "hideChatIcon");
+    } catch {
+      character = undefined;
+    }
+  }
+  let chat: ModuleChat | undefined;
+  if (chatId) {
+    try {
+      chat = await sql.chat.read(chatId, "modules", "bindedPersona");
+    } catch {
+      chat = undefined;
+    }
+  }
+  const m = await getModulesForCharacter(character, chat);
 
   const ids = m.map((m) => m.id).join("-");
 

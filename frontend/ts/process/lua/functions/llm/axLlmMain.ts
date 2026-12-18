@@ -126,10 +126,12 @@ export const axLlmMainApi: ScriptingApiDefinition = {
       }
 
       const sandboxOwner = ctx.state.sandboxOwnerModuleId
-        ? getModules(
-            ctx.getScriptingRequestCharacter(),
-            [ctx.state.sandboxOwnerModuleId],
-            ctx.state.chat,
+        ? (
+            await getModules(
+              ctx.getScriptingRequestCharacter(),
+              [ctx.state.sandboxOwnerModuleId],
+              ctx.state.chat,
+            )
           )[0]
         : undefined;
       const result = await requestChatData(

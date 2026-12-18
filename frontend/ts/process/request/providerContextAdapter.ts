@@ -1,58 +1,90 @@
-import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { prepareProviderExecutionContext } from "@risuai/chat-core/providerContext.ts";
-import { getModelInfo } from "../../model/modellist";
+import { getModelInfo, LLMFormat } from "../../model/modellist";
 
 import type { requestDataArgument } from "./requestContracts";
 import {
   getProviderModeOverride,
-  resolveProviderRoleModel,
   resolveProviderRoleModelForMode,
 } from "./providerRoleSettings";
 import type { ModelModeExtended } from "./shared";
 
-export function prepareBrowserProviderContext(
+export async function prepareBrowserProviderContext(
   arg: requestDataArgument,
   model: ModelModeExtended,
 ) {
-  const db = appSettings;
+  const sql = await getSqlStorage();
+  const [settings, preset] = await Promise.all([
+    sql.setting.getMany(["useStreaming", "genTime", "customModels"]),
+    readActivePresetFields(
+      [
+        "seperateModelsForAxModels",
+        "providerModelOverrides",
+        "aiModel",
+        "subModel",
+        "seperateModels",
+        "maxResponse",
+        "temperature",
+        "extractJson",
+        "customProxyRequestModel",
+        "customProxySubRequestModel",
+        "customAPIFormat",
+        "forceReplaceUrl",
+        "proxyKey",
+        "systemContentReplacement",
+        "systemRoleReplacement",
+      ],
+      sql,
+    ),
+  ]);
+  const separateModelsForAxModels =
+    preset?.seperateModelsForAxModels ?? false;
   const modeOverride = getProviderModeOverride(
-    activePreset.seperateModelsForAxModels,
-    activePreset.providerModelOverrides,
+    separateModelsForAxModels,
+    preset?.providerModelOverrides,
     model,
   );
+  const customProxyRequestModel = preset?.customProxyRequestModel ?? "";
+  const customProxySubRequestModel =
+    preset?.customProxySubRequestModel ?? customProxyRequestModel;
 
   return {
     prepared: prepareProviderExecutionContext(
       { ...arg, mode: model },
       {
-        primaryModel: activePreset.aiModel,
-        subModel: activePreset.subModel,
-        separateModelsForAxModels: activePreset.seperateModelsForAxModels,
-        separateModels: activePreset.seperateModels,
-        maxResponseTokens: activePreset.maxResponse,
-        temperaturePercent: activePreset.temperature,
-        useStreaming: db.useStreaming,
-        genTime: db.genTime,
-        extractJson: activePreset.extractJson,
+        primaryModel: preset?.aiModel ?? "gemini-3-flash-preview",
+        subModel: preset?.subModel ?? "gemini-3-flash-preview",
+        separateModelsForAxModels,
+        separateModels: preset?.seperateModels ?? {
+          memory: "",
+          emotion: "",
+          translate: "",
+          otherAx: "",
+        },
+        maxResponseTokens: preset?.maxResponse ?? 300,
+        temperaturePercent: preset?.temperature ?? 80,
+        useStreaming: settings.useStreaming ?? false,
+        genTime: settings.genTime ?? 1,
+        extractJson: preset?.extractJson ?? "",
         reverseProxy: {
           requestModel: resolveProviderRoleModelForMode(
-            activePreset.customProxyRequestModel,
-            activePreset.customProxySubRequestModel,
+            customProxyRequestModel,
+            customProxySubRequestModel,
             model,
             modeOverride?.customProxyRequestModel,
           ),
-          format: activePreset.customAPIFormat,
-          url: activePreset.forceReplaceUrl,
-          key: activePreset.proxyKey,
+          format: preset?.customAPIFormat ?? LLMFormat.OpenAICompatible,
+          url: preset?.forceReplaceUrl ?? "",
+          key: preset?.proxyKey ?? "",
         },
-        customModels: db.customModels,
+        customModels: settings.customModels ?? [],
       },
       getModelInfo,
     ),
     messageFormatting: {
-      systemContentReplacement: activePreset.systemContentReplacement,
-      systemRoleReplacement: activePreset.systemRoleReplacement,
+      systemContentReplacement: preset?.systemContentReplacement ?? "",
+      systemRoleReplacement: preset?.systemRoleReplacement ?? "user",
     },
   };
 }

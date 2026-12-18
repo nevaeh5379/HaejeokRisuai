@@ -1,5 +1,5 @@
-import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { type memoryVector, HypaProcesser, similarity } from "./hypamemory";
 import { isContextModel, getContextProvider } from "./contextualEmbedding";
 import {
@@ -79,10 +79,25 @@ export async function hypaMemoryV3(
   tokenizer: ChatTokenizer,
   context: HypaGenerationContext = {},
 ): Promise<HypaV3Result> {
-  const settings = getCurrentHypaV3Preset().settings;
+  const settings = (await getCurrentHypaV3Preset()).settings;
 
   try {
-    const db = appSettings;
+    const sql = await getSqlStorage();
+    const [dbSettings, preset] = await Promise.all([
+      sql.setting.getMany([
+        "hypaModel",
+        "supaMemoryKey",
+        "hypaCustomSettings",
+        "voyageApiKey",
+      ]),
+      readActivePresetFields(["maxResponse"], sql),
+    ]);
+    const db = {
+      hypaModel: dbSettings.hypaModel ?? "openai3small",
+      supaMemoryKey: dbSettings.supaMemoryKey ?? "",
+      hypaCustomSettings: dbSettings.hypaCustomSettings,
+      voyageApiKey: dbSettings.voyageApiKey ?? "",
+    };
     const nodeResult = await tryRunNodeHypaMemory<HypaV3Result>(
       {
         mode: "v3",
@@ -92,7 +107,7 @@ export async function hypaMemoryV3(
         room: { id: room.id, hypaV3Data: room.hypaV3Data },
         character: { id: char.chaId, name: char.name, type: char.type },
         config: {
-          maxResponse: activePreset.maxResponse,
+          maxResponse: preset?.maxResponse ?? 500,
           hypaModel: db.hypaModel,
           supaMemoryKey: db.supaMemoryKey,
           customEmbedding: {
@@ -161,8 +176,9 @@ async function hypaMemoryV3MainExp(
   tokenizer: ChatTokenizer,
   context: HypaGenerationContext,
 ): Promise<HypaV3Result> {
-  const db = appSettings;
-  const settings = getCurrentHypaV3Preset().settings;
+  const presetFields = await readActivePresetFields(["maxResponse"]);
+  const maxResponse = presetFields?.maxResponse ?? 500;
+  const settings = (await getCurrentHypaV3Preset()).settings;
 
   // Validate settings
   if (settings.recentMemoryRatio + settings.similarMemoryRatio > 1) {
@@ -174,7 +190,7 @@ async function hypaMemoryV3MainExp(
   }
 
   // Initial token correction
-  currentTokens -= activePreset.maxResponse;
+  currentTokens -= maxResponse;
 
   // Load existing hypa data if available
   const data: HypaV3Data = room.hypaV3Data
@@ -936,8 +952,13 @@ async function hypaMemoryV3Main(
   tokenizer: ChatTokenizer,
   context: HypaGenerationContext,
 ): Promise<HypaV3Result> {
-  const db = appSettings;
-  const settings = getCurrentHypaV3Preset().settings;
+  const sql = await getSqlStorage();
+  const [db, preset] = await Promise.all([
+    sql.setting.getMany(["hypaModel", "supaMemoryKey"]),
+    readActivePresetFields(["maxResponse"], sql),
+  ]);
+  const maxResponse = preset?.maxResponse ?? 500;
+  const settings = (await getCurrentHypaV3Preset()).settings;
 
   // Validate settings
   if (settings.recentMemoryRatio + settings.similarMemoryRatio > 1) {
@@ -949,7 +970,7 @@ async function hypaMemoryV3Main(
   }
 
   // Initial token correction
-  currentTokens -= activePreset.maxResponse;
+  currentTokens -= maxResponse;
 
   // Load existing hypa data if available
   const data: HypaV3Data = room.hypaV3Data
@@ -1326,11 +1347,11 @@ async function hypaMemoryV3Main(
 
     // Initialize embedding processor
     const processor = new HypaProcesserEx(
-      db.hypaModel,
+      db.hypaModel ?? "openai3small",
       undefined,
       `hypav3:${char.chaId}:${room.id}`,
     );
-    processor.oaikey = db.supaMemoryKey;
+    processor.oaikey = db.supaMemoryKey ?? "";
 
     // Add summaryChunks to processor for similarity search
     try {
@@ -1682,8 +1703,7 @@ export async function summarize(
   isResummarize: boolean = false,
   context: HypaGenerationContext = {},
 ): Promise<string> {
-  const db = appSettings;
-  const settings = getCurrentHypaV3Preset().settings;
+  const settings = (await getCurrentHypaV3Preset()).settings;
 
   const strMessages = oaiMessages
     .map((chat) => `${chat.role}: ${sanitizeSummaryContent(chat.content)}`)
@@ -1710,9 +1730,10 @@ export async function summarize(
     },
   ];
 
+  const preset = await readActivePresetFields(["subModel"]);
   console.log(
     logPrefix,
-    `Using ax model ${activePreset.subModel} for summarization.`,
+    `Using ax model ${preset?.subModel ?? ""} for summarization.`,
   );
 
   const response = await requestChatData(
@@ -1747,9 +1768,13 @@ export async function summarize(
   return result;
 }
 
-export function getCurrentHypaV3Preset(): HypaV3Preset {
-  const db = appSettings;
-  const preset = db.hypaV3Presets?.[db.hypaV3PresetId];
+export async function getCurrentHypaV3Preset(): Promise<HypaV3Preset> {
+  const sql = await getSqlStorage();
+  const { hypaV3Presets, hypaV3PresetId } = await sql.setting.getMany([
+    "hypaV3Presets",
+    "hypaV3PresetId",
+  ]);
+  const preset = hypaV3Presets?.[hypaV3PresetId ?? 0];
 
   if (!preset) {
     throw new Error("Preset not found. Please select a valid preset.");
@@ -1853,6 +1878,7 @@ class HypaProcesserEx extends HypaProcesser {
   private serverSummaryChunks: SummaryChunk[] | null = null;
 
   async addSummaryChunks(chunks: SummaryChunk[]): Promise<void> {
+    await this.ensureSettings();
     if (isContextModel(this.model)) {
       await this.addSummaryChunksContextual(chunks);
       return;

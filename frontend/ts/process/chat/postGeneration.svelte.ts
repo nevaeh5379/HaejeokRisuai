@@ -1,7 +1,7 @@
 import { get } from "svelte/store";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
-import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { CharEmotion } from "../../character/stores.svelte";
 import { tokenizeNum } from "../../tokenizer";
 import { language } from "../../../lang";
@@ -124,9 +124,10 @@ async function processEmbeddingEmotion(
 function buildModelEmotionPrompt(
   emotionList: string[],
   result: string,
+  emotionPrompt2: string | undefined,
 ): OpenAIChat[] {
   const instruction =
-    appSettings.emotionPrompt2 ||
+    emotionPrompt2 ||
     "From the list below, choose a word that best represents a character's outfit description, action, or emotion in their dialogue. Prioritize selecting words related to outfit first, then action, and lastly emotion. Print out the chosen word.";
   return [
     {
@@ -172,9 +173,11 @@ async function processModelEmotion(
   throwError: (error: string) => void,
 ) {
   const emotionList = state.assets.map((asset) => asset[0]);
+  const sql = await getSqlStorage();
+  const emotionPrompt2 = await sql.setting.get("emotionPrompt2");
   const response = await requestChatData(
     {
-      formated: buildModelEmotionPrompt(emotionList, result),
+      formated: buildModelEmotionPrompt(emotionList, result, emotionPrompt2),
       bias: await buildEmotionBias(emotionList, state.history),
       currentChar,
       maxTokens: 30,
@@ -191,8 +194,11 @@ async function processModelEmotion(
   );
 }
 
-function buildImageGenerationTranscript() {
-  const messages = activeCharacterState.messages;
+async function buildImageGenerationTranscript() {
+  const chatId = activeSelection.chatId;
+  if (!chatId) return "";
+  const sql = await getSqlStorage();
+  const messages = await sql.message.list(chatId, { mode: "full" });
   let transcript = "";
   for (let i = messages.length - 1; i >= 0; i--) {
     if (messages[i].role === "char") {
@@ -249,7 +255,10 @@ async function processEmotionEffects(
   }
 
   const state = getState();
-  if (appSettings.emotionProcesser === "embedding") {
+  const sql = await getSqlStorage();
+  const emotionProcesser =
+    (await sql.setting.get("emotionProcesser")) ?? "submodel";
+  if (emotionProcesser === "embedding") {
     await processEmbeddingEmotion(options.currentChar, state, options.result);
   } else {
     await processModelEmotion(
@@ -270,12 +279,15 @@ async function processImageGeneration(options: PostGenerationEffectsOptions) {
     options.throwError("Stable diffusion in group chat is not supported");
   }
 
+  const chatId = activeSelection.chatId;
+  if (!chatId) return;
+  const characterId = activeSelection.chaId ?? options.currentChar.chaId;
   await stableDiff(
     options.currentChar,
-    buildImageGenerationTranscript(),
+    await buildImageGenerationTranscript(),
     {
-      characterId: activeCharacterState.id!,
-      chatId: activeCharacterState.activeChatId!,
+      characterId,
+      chatId,
     },
   );
 }

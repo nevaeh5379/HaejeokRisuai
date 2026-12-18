@@ -1,4 +1,4 @@
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { normalizeOpenAIProviderMessages } from "@risuai/chat-core/openAIProvider.ts";
 import { prepareOpenAILogitBias } from "./biasPreparation";
 import { prepareOpenAIProviderMessages } from "./messagePreparation";
@@ -20,21 +20,26 @@ export async function requestOpenAI(
   arg: RequestDataArgumentExtended,
 ): Promise<requestDataResponse> {
   const formated = arg.formated;
-  const db = appSettings;
+  const sql = await getSqlStorage();
+  const settings = await sql.setting.getMany([
+    "gptVisionQuality",
+    "newOAIHandle",
+    "reverseProxyOobaMode",
+  ]);
   const aiModel = arg.aiModel;
   let formatedChat = await prepareOpenAIProviderMessages(
     formated as OpenAIChatExtra[],
-    db.gptVisionQuality,
+    settings.gptVisionQuality ?? "low",
   );
 
   formatedChat = normalizeOpenAIProviderMessages(formatedChat, {
-    newOAIHandle: db.newOAIHandle,
+    newOAIHandle: settings.newOAIHandle ?? true,
     deepSeekPrefix: arg.modelInfo.flags.includes(LLMFlags.deepSeekPrefix),
     deepSeekThinkingInput: arg.modelInfo.flags.includes(
       LLMFlags.deepSeekThinkingInput,
     ),
     reverseProxyOobaMode:
-      aiModel === "reverse_proxy" && db.reverseProxyOobaMode,
+      aiModel === "reverse_proxy" && (settings.reverseProxyOobaMode ?? false),
     developerRole: arg.modelInfo.flags.includes(LLMFlags.DeveloperRole),
   });
 

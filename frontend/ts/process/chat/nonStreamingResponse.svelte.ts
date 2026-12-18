@@ -1,15 +1,14 @@
 import type {
   groupChat,
-  ChatState as Chat,
+  Message,
   MessageGenerationInfo,
   MessagePresetInfo,
 } from "@risuai/protocol/domain/database.ts";
+import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
-import {
-  activeCharacterState,
-} from "src/ts/storage/sql/activeCharacter.svelte";
+import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import type { ChatModelResponse } from "@risuai/chat-core/types.ts";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { processScriptFull } from "../scripts";
 import { addRerolls } from "../prereroll";
 import {
@@ -25,12 +24,19 @@ import {
   runChatOutputListeners,
 } from "./responseShared.svelte";
 
+type Chat = ChatFields & { message: Message[] };
+
 type NonStreamingRequest = Exclude<
   ChatModelResponse,
   { type: "streaming" } | { type: "fail" }
 >;
 
 type ResponseTuple = readonly [string, string];
+
+interface NonStreamingSettings {
+  removeIncompleteResponse: boolean;
+  ttsAutoSpeech: boolean;
+}
 
 interface NonStreamingOptions {
   req: NonStreamingRequest;
@@ -52,16 +58,32 @@ function getResponses(req: NonStreamingRequest): readonly ResponseTuple[] {
   return [];
 }
 
-function getMessages() {
-  return activeCharacterState.messages;
+/**
+ * Persists one generated response message directly through SQL storage.
+ * 생성된 응답 메시지를 SQL 저장소에 직접 저장합니다.
+ *
+ * @param chatId - Owning chat identifier. 소유 채팅 ID입니다.
+ * @param message - Message payload to save. 저장할 메시지 데이터입니다.
+ * @param position - Zero-based message position. 0-기반 메시지 위치입니다.
+ */
+async function persistResponseMessage(
+  chatId: string,
+  message: Message,
+  position: number,
+) {
+  const sql = await getSqlStorage();
+  await sql.message.save(chatId, { ...message, position });
 }
 
 async function processResponseContent(
   options: NonStreamingOptions,
   content: string,
   msgIndex: number,
+  removeIncompleteResponse: boolean,
   previousContent = "",
 ) {
+  const characterId = activeSelection.chaId ?? options.currentChar.chaId;
+  const chatId = activeSelection.chatId ?? options.currentChat.id;
   const processed = await processScriptFull(
     options.nowChatroom,
     options.reformatContent(previousContent + content),
@@ -69,11 +91,11 @@ async function processResponseContent(
     msgIndex,
     {},
     {
-      characterId: activeCharacterState.id!,
-      chatId: activeCharacterState.activeChatId!,
+      characterId,
+      chatId,
     },
   );
-  if (appSettings.removeIncompleteResponse) {
+  if (removeIncompleteResponse) {
     processed.data = trimUntilPunctuation(processed.data);
   }
 
@@ -89,7 +111,7 @@ function createGeneratedMessage(
   options: NonStreamingOptions,
   role: string,
   data: string,
-) {
+): Message {
   return {
     role: role as "char",
     data,
@@ -107,26 +129,32 @@ async function storeFirstResponse(
   result: string,
   inlayPromise?: Promise<string>,
 ) {
-  const messages = getMessages();
+  const messages = options.currentChat.message;
+  const chatId = options.currentChat.id;
   if (options.continueGeneration) {
     const index = messages.length - 1;
-    messages[index] = createGeneratedMessage(options, "char", result);
-    if (inlayPromise) messages[index].data = await inlayPromise;
-    return messages[index]?.chatId;
+    const message = createGeneratedMessage(options, "char", result);
+    messages[index] = message;
+    if (inlayPromise) message.data = await inlayPromise;
+    await persistResponseMessage(chatId, message, index);
+    return message.chatId;
   }
 
   messages.push(createGeneratedMessage(options, response[0], result));
   const index = messages.length - 1;
-  if (inlayPromise) messages[index].data = await inlayPromise;
-  return messages[index]?.chatId;
+  const message = messages[index];
+  if (inlayPromise) message.data = await inlayPromise;
+  await persistResponseMessage(chatId, message, index);
+  return message.chatId;
 }
 
 async function processSingleResponse(
   options: NonStreamingOptions,
   response: ResponseTuple,
   index: number,
+  removeIncompleteResponse: boolean,
 ) {
-  const messages = getMessages();
+  const messages = options.currentChat.message;
   const isContinuation = index === 0 && !!options.continueGeneration;
   const msgIndex = isContinuation ? messages.length - 1 : messages.length;
   const previousContent = isContinuation ? messages[msgIndex].data : "";
@@ -134,6 +162,7 @@ async function processSingleResponse(
     options,
     response[1],
     msgIndex,
+    removeIncompleteResponse,
     previousContent,
   );
 }
@@ -156,6 +185,7 @@ async function notifyOutputListener(
 async function consumeNonStreamingResponses(
   options: NonStreamingOptions,
   responses: readonly ResponseTuple[],
+  settings: NonStreamingSettings,
 ) {
   const rerolls: string[] = [];
   let result = "";
@@ -167,6 +197,7 @@ async function consumeNonStreamingResponses(
       options,
       responses[index],
       index,
+      settings.removeIncompleteResponse,
     );
     result = processed.result;
     emoChanged = processed.emoChanged;
@@ -180,10 +211,7 @@ async function consumeNonStreamingResponses(
       if (!options.continueGeneration) rerolls.push(result);
     } else rerolls.push(result);
 
-    if (activeCharacterState.character) {
-      activeCharacterState.character.reloadKeys += 1;
-    }
-    if (appSettings.ttsAutoSpeech) {
+    if (settings.ttsAutoSpeech) {
       await sayTTS(options.currentChar, result);
     }
   }
@@ -193,9 +221,20 @@ async function consumeNonStreamingResponses(
 export async function processNonStreamingResponse(
   options: NonStreamingOptions,
 ) {
+  const sql = await getSqlStorage();
+  const settingValues = await sql.setting.getMany([
+    "removeIncompleteResponse",
+    "ttsAutoSpeech",
+  ]);
+  const settings: NonStreamingSettings = {
+    removeIncompleteResponse:
+      settingValues.removeIncompleteResponse ?? false,
+    ttsAutoSpeech: settingValues.ttsAutoSpeech ?? false,
+  };
   const consumed = await consumeNonStreamingResponses(
     options,
     getResponses(options.req),
+    settings,
   );
   if (consumed.rerolls.length > 1) {
     addRerolls(options.generationId, consumed.rerolls);
@@ -206,9 +245,9 @@ export async function processNonStreamingResponse(
     options.selectedChar,
     options.selectedChat,
   );
-  const listenerChatId = activeCharacterState.activeChatId;
+  const listenerChatId = activeSelection.chatId ?? options.currentChat.id;
   const messageSnapshot = snapshotTriggeredMessages(
-    activeCharacterState.messages,
+    options.currentChat.message,
   );
   await notifyOutputListener(
     options,
@@ -221,7 +260,7 @@ export async function processNonStreamingResponse(
     void commitTriggeredMessages(
       listenerChatId,
       messageSnapshot,
-      activeCharacterState.messages,
+      triggered.currentChat.message,
     ).catch((error) => {
       console.error("[nonStreaming] Failed to persist listener rewrites:", error);
     });

@@ -7,40 +7,23 @@ import { loadInitialData } from "../bootstrap/loadInitialData";
 import { initPresetDomain } from "../bootstrap/presetStartup";
 import { initRuntimeSettings } from "../bootstrap/runtimeSettings";
 import { isCapacitor, isNodeServer, isTauri } from "../platform";
-import { installStartupData } from "../storage/database/databaseLifecycle";
+import { installStartupData, loadCharacterSummaries } from "../storage/database/databaseLifecycle";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
-import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import { getNodeServerProxyAuth } from "../storage/files/nodeStorage";
 import {
-  activeCharacterState,
-  characterListState,
-  clearActiveCharacter,
-  flushPendingCharacterWrites,
-  hasPendingCharacterWrites,
-  refreshActiveChat,
-  refreshActiveCharacter,
-  refreshCharacterList,
-  selectCharacterById,
-} from "src/ts/storage/sql/activeCharacter.svelte";
+  activeSelection,
+  clearActiveSelection,
+  selectCharacter,
+} from "src/ts/storage/sql/activeSelection.svelte";
 import {
-  appSettings,
-  applyRemotePluginCustomStorageClear,
-  applyRemotePluginCustomStorageDelete,
-  applyRemotePluginCustomStorageKey,
-  applyRemoteSettingKey,
-  ensureDeferredSettingLoaded,
-  isDeferredSettingLoaded,
-  refreshLoadedDeferredSettings,
-} from "../storage/sql/settingsStorage.svelte";
-import {
+  notifySettingChanged,
   notifyStorageChanged,
   notifyStorageChangedAsync,
 } from "../storage/sql/storageEvents.svelte";
 import {
   PRESET_STORE_SETTING_KEYS,
   SETTINGS_STORE_EXCLUDED_KEYS,
-  getSqlDeferredDomain,
 } from "../storage/sql/sqlDeferredSettings";
 import { recoverDurableModelJobs } from "./modelJobRecovery";
 import { localGenerationController } from "./chat/generationCancellation";
@@ -108,72 +91,75 @@ async function pruneInvalidChatTabs(): Promise<void> {
   const openTabs = chatTabsStore.tabs;
   if (openTabs.length === 0) return;
 
-  const existingCharIds = new Set(
-    characterListState.items.map((item) => item.chaId).filter(Boolean),
-  );
+  const sql = await getSqlStorage();
   const tabCharacterIds = [
     ...new Set(
       openTabs
         .map((tab) => tab.characterId)
-        .filter((id): id is string => Boolean(id) && existingCharIds.has(id)),
+        .filter((id): id is string => Boolean(id)),
     ),
   ];
 
   const validTargets = new Set<string>();
-  if (tabCharacterIds.length > 0) {
-    const sql = await getSqlStorage();
-    await Promise.all(
-      tabCharacterIds.map(async (chaId) => {
-        try {
-          const chats = await sql.chat.list(chaId, { offset: 0, limit: 1000 });
-          for (const chat of chats) {
-            if (chat.id) validTargets.add(`${chaId}\0${chat.id}`);
-          }
-        } catch {
-          // Character may have been deleted concurrently; skip its chats.
+  await Promise.all(
+    tabCharacterIds.map(async (chaId) => {
+      try {
+        const chats = await sql.chat.list(chaId, { offset: 0, limit: 1000 });
+        for (const chat of chats) {
+          if (chat.id) validTargets.add(`${chaId}\u0000${chat.id}`);
         }
-      }),
-    );
-  }
+      } catch {
+        // Character may have been deleted concurrently; skip its chats.
+      }
+    }),
+  );
 
   chatTabsStore.pruneInvalidTargets((characterId, chatId) =>
-    validTargets.has(`${characterId}\0${chatId}`),
+    validTargets.has(`${characterId}\u0000${chatId}`),
   );
 }
 
 async function applyFullResync(storage: ISqlStorage): Promise<void> {
-  const selectedCharacterId = activeCharacterState.id;
+  const selectedCharacterId = activeSelection.chaId;
+  const selectedChatId = activeSelection.chatId;
   const startup = await loadInitialData(storage);
   if (!startup.initialized) {
     throw new Error("Cannot resync from an empty remote database");
   }
 
-  const loadedDeferredKeys = (startup.deferredSettingKeys ?? []).filter((key) =>
-    isDeferredSettingLoaded(key),
-  );
-
   await installStartupData(startup, storage);
   await pruneInvalidChatTabs();
   await initPresetDomain(storage);
-  await changeLanguage(appSettings.language);
-  await initRuntimeSettings(storage);
-  for (const key of loadedDeferredKeys) {
-    await ensureDeferredSettingLoaded(key);
+  if (startup.settings.language) {
+    await changeLanguage(startup.settings.language);
   }
+  await initRuntimeSettings(storage);
 
   applyStartupAppearance();
 
   const { selectedCharID } = await import("../stores.svelte");
-  const selectedIndex = selectedCharacterId
-    ? characterListState.items.findIndex(
-        (character) => character.chaId === selectedCharacterId,
-      )
-    : -1;
+  let selectedIndex = -1;
+  if (selectedCharacterId) {
+    const summaries = await loadCharacterSummaries(storage);
+    selectedIndex = summaries.findIndex(
+      (character) => character.chaId === selectedCharacterId,
+    );
+  }
   if (selectedIndex >= 0 && selectedCharacterId) {
-    await selectCharacterById(selectedCharacterId);
+    let chatIdToSelect: string | null = null;
+    if (selectedChatId) {
+      try {
+        await storage.chat.read(selectedChatId, "id");
+        chatIdToSelect = selectedChatId;
+      } catch {
+        chatIdToSelect = null;
+      }
+    }
+    selectCharacter(selectedCharacterId, chatIdToSelect);
+    selectedCharID.set(selectedIndex);
   } else {
     selectedCharID.set(-1);
-    clearActiveCharacter();
+    clearActiveSelection();
   }
 }
 
@@ -194,27 +180,6 @@ function uniqueStrings(
     }
   }
   return Array.from(set);
-}
-
-async function loadSettingValues(
-  storage: ISqlStorage,
-  keys: readonly (keyof SettingFields)[],
-): Promise<Map<keyof SettingFields, unknown>> {
-  const values = new Map<keyof SettingFields, unknown>();
-  for (let offset = 0; offset < keys.length; offset += 4) {
-    const end = Math.min(keys.length, offset + 4);
-    const promises: Promise<void>[] = [];
-    for (let i = offset; i < end; i++) {
-      const key = keys[i];
-      promises.push(
-        storage.setting.get(key).then((value) => {
-          values.set(key, value);
-        }),
-      );
-    }
-    await Promise.all(promises);
-  }
-  return values;
 }
 
 async function applyDatabaseChange(
@@ -243,22 +208,9 @@ async function applyDatabaseChange(
     change.modulesChanged || rootKeys.some((key) => MODULE_ROOT_KEYS.has(key));
   const presetsChanged =
     change.presetsChanged || rootKeys.some((key) => PRESET_ROOT_KEYS.has(key));
-  const deferredKeys = rootKeys.filter(
-    (key) => getSqlDeferredDomain(key) !== null && !PRESET_ROOT_KEYS.has(key),
-  );
-  const regularUpsertKeys = rootUpsertKeys.filter(
+  const settingKeysToNotify = rootKeys.filter(
     (key) =>
-      !EXCLUDED_SETTINGS_KEYS.has(key) &&
-      !PRESET_ROOT_KEYS.has(key) &&
-      getSqlDeferredDomain(key) === null &&
-      isDeferredSettingLoaded(key),
-  );
-  const regularDeleteKeys = rootDeleteKeys.filter(
-    (key) =>
-      !EXCLUDED_SETTINGS_KEYS.has(key) &&
-      !PRESET_ROOT_KEYS.has(key) &&
-      getSqlDeferredDomain(key) === null &&
-      isDeferredSettingLoaded(key),
+      !EXCLUDED_SETTINGS_KEYS.has(key) && !PRESET_ROOT_KEYS.has(key),
   );
 
   if (
@@ -272,42 +224,16 @@ async function applyDatabaseChange(
     return;
   }
 
-  const rootValues = await loadSettingValues(
-    storage,
-    regularUpsertKeys as Array<keyof SettingFields>,
-  );
-  for (const [key, value] of rootValues) {
-    applyRemoteSettingKey(key, value, value !== undefined);
+  if (settingKeysToNotify.length > 0) {
+    notifySettingChanged(...settingKeysToNotify);
   }
 
-  for (const key of regularDeleteKeys) {
-    applyRemoteSettingKey(key, undefined, false);
-  }
-
-  await refreshLoadedDeferredSettings(deferredKeys);
-
-  if (change.pluginStorageCleared) {
-    applyRemotePluginCustomStorageClear();
-  }
-
-  for (const key of pluginStorageDeleteKeys) {
-    applyRemotePluginCustomStorageDelete(key);
-  }
-
-  for (let offset = 0; offset < pluginStorageUpsertKeys.length; offset += 4) {
-    const end = Math.min(pluginStorageUpsertKeys.length, offset + 4);
-    const promises: Promise<void>[] = [];
-    for (let i = offset; i < end; i++) {
-      const key = pluginStorageUpsertKeys[i];
-      promises.push(
-        storage.pluginCustomStorage.get(key).then((value) => {
-          if (value === undefined) {
-            applyRemotePluginCustomStorageDelete(key);
-          } else applyRemotePluginCustomStorageKey(key, value);
-        }),
-      );
-    }
-    await Promise.all(promises);
+  if (
+    change.pluginStorageCleared ||
+    pluginStorageDeleteKeys.length > 0 ||
+    pluginStorageUpsertKeys.length > 0
+  ) {
+    notifyStorageChanged("pluginCustomStorage");
   }
 
   // Domain refreshes stay sequential so large persona/module/preset documents
@@ -335,38 +261,22 @@ async function applyDatabaseChange(
   const characterIndexChanged =
     change.charactersChanged ?? characterIds.length > 0;
   if (characterIndexChanged) {
-    await refreshCharacterList();
-    if (
-      activeCharacterState.id &&
-      (characterIds.length === 0 ||
-        characterIds.includes(activeCharacterState.id))
-    ) {
-      await refreshActiveCharacter(activeCharacterState.id);
-    }
+    await notifyStorageChangedAsync("character");
     // Remote deletions can remove characters/chats that local chat tabs are
     // still referencing; prune those tabs so activating one can never
     // deadlock the chat screen on its loading gate.
     await pruneInvalidChatTabs();
   }
 
-  await flushPendingCharacterWrites();
-  if (hasPendingCharacterWrites()) {
-    throw new Error("Cannot refresh chats while local changes are pending");
-  }
-
   const refreshableChatIds = chatIds.filter(
     (chatId) => !isLocalChatGenerationActive(chatId),
   );
-  for (let offset = 0; offset < refreshableChatIds.length; offset += 2) {
-    await Promise.all(
-      refreshableChatIds
-        .slice(offset, offset + 2)
-        .map((chatId) =>
-          chatId === activeCharacterState.activeChatId
-            ? refreshActiveChat(chatId)
-            : Promise.resolve(null),
-        ),
-    );
+  if (refreshableChatIds.length > 0) {
+    await notifyStorageChangedAsync("chat");
+    const activeChatId = activeSelection.chatId;
+    if (activeChatId && refreshableChatIds.includes(activeChatId)) {
+      await notifyStorageChangedAsync("message");
+    }
   }
 }
 
@@ -399,7 +309,10 @@ async function applyModelJob(event: RealtimeModelJobEvent): Promise<void> {
   void recoverDurableModelJobs();
 }
 
-function applyGenerationState(event: RealtimeGenerationState): void {
+function applyGenerationState(
+  event: RealtimeGenerationState,
+  inlayErrorResponse: boolean,
+): void {
   if (!event.chatId || !event.lifecycleId) return;
   if (event.sourceClientId === getNodeClientSessionId()) return;
   if (event.state === "aborted") {
@@ -421,20 +334,23 @@ function applyGenerationState(event: RealtimeGenerationState): void {
   if (
     event.state === "failed" &&
     event.error &&
-    !appSettings.inlayErrorResponse &&
-    activeCharacterState.activeChatId === event.chatId
+    !inlayErrorResponse &&
+    activeSelection.chatId === event.chatId
   ) {
     alertError(event.error);
   }
 }
 
-function applyReadyEvent(event: RealtimeReadyEvent): void {
+function applyReadyEvent(
+  event: RealtimeReadyEvent,
+  inlayErrorResponse: boolean,
+): void {
   for (const generation of event.activeGenerations) {
     const started: RealtimeGenerationState = {
       ...generation,
       state: "started" satisfies GenerationLifecycleState,
     };
-    applyGenerationState(started);
+    applyGenerationState(started, inlayErrorResponse);
   }
 }
 
@@ -514,10 +430,14 @@ async function dispatchEvent(
   if (frame.event === "model-job") {
     if (allowNodeFeatures) await applyModelJob(frame.data);
   } else if (frame.event === "generation-state") {
-    applyGenerationState(frame.data);
+    const inlayErrorResponse =
+      (await storage.setting.get("inlayErrorResponse")) ?? false;
+    applyGenerationState(frame.data, inlayErrorResponse);
   } else if (frame.event === "ready") {
     setNodeRealtimeConnected(true);
-    applyReadyEvent(frame.data);
+    const inlayErrorResponse =
+      (await storage.setting.get("inlayErrorResponse")) ?? false;
+    applyReadyEvent(frame.data, inlayErrorResponse);
   } else if (frame.event === "resync-required") {
     lastEventId = frame.data.latestEventId;
     databaseChangeQueue?.enqueue({

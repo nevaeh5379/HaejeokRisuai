@@ -1,4 +1,5 @@
 import type {
+  ComfyConfig,
   ImageGenerationRuntime,
   ImageGenerationSettings,
 } from "@risuai/protocol/src/imageGeneration.ts";
@@ -6,14 +7,21 @@ import {
   IMAGE_GENERATION_SETTING_KEYS,
   getComfyGenerationConfig,
 } from "@risuai/protocol/src/imageGeneration.ts";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
-import { PRESET_STORE_SETTING_KEYS } from "../storage/sql/sqlDeferredSettings";
+import { isPresetStoreSettingKey } from "../storage/sql/sqlDeferredSettings";
+import { loadActivePreset } from "../storage/sql/presetActions";
+import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 import { fetchNative, globalFetch, readImage } from "../globalApi.svelte";
 import { processZip } from "./processzip";
 import { safeStructuredClone } from "../polyfill";
 
-const PRESET_KEYS_SET = new Set<string>(PRESET_STORE_SETTING_KEYS);
+const FALLBACK_COMFY_CONFIG: ComfyConfig = {
+  workflow: "",
+  posNodeID: "",
+  posInputName: "",
+  negNodeID: "",
+  negInputName: "",
+  timeout: 0,
+};
 
 /**
  * Copies only image-provider settings from their owning global or preset stores.
@@ -22,16 +30,33 @@ const PRESET_KEYS_SET = new Set<string>(PRESET_STORE_SETTING_KEYS);
  *
  * @returns A detached settings snapshot for one generation request. / 생성 요청 하나에 사용할 독립 설정 사본.
  */
-export function getImageGenerationSettings(): ImageGenerationSettings {
+export async function getImageGenerationSettings(): Promise<ImageGenerationSettings> {
+  const sql = await getSqlStorage();
+  const settingKeys: (typeof IMAGE_GENERATION_SETTING_KEYS)[number][] = [];
+  const presetKeys: (typeof IMAGE_GENERATION_SETTING_KEYS)[number][] = [];
+  for (const key of IMAGE_GENERATION_SETTING_KEYS) {
+    if (isPresetStoreSettingKey(key)) presetKeys.push(key);
+    else settingKeys.push(key);
+  }
+  const [globalSettings, activePreset] = await Promise.all([
+    sql.setting.getMany(settingKeys),
+    presetKeys.length > 0 ? loadActivePreset(sql) : Promise.resolve(null),
+  ]);
+  const globalRecord: Record<string, unknown> = { ...globalSettings };
+  const presetRecord: Record<string, unknown> = activePreset
+    ? { ...activePreset.settings }
+    : {};
   const result: Record<string, unknown> = {};
   for (let i = 0; i < IMAGE_GENERATION_SETTING_KEYS.length; i++) {
     const key = IMAGE_GENERATION_SETTING_KEYS[i];
     const sourceValue =
       key === "comfyConfig"
-        ? getComfyGenerationConfig(appSettings.comfyConfig)
-        : PRESET_KEYS_SET.has(key)
-          ? activePreset[key]
-          : appSettings[key];
+        ? getComfyGenerationConfig(
+            globalSettings.comfyConfig ?? FALLBACK_COMFY_CONFIG,
+          )
+        : presetKeys.includes(key)
+          ? presetRecord[key]
+          : globalRecord[key];
     result[key] = safeStructuredClone(sourceValue);
   }
   return result as unknown as ImageGenerationSettings;

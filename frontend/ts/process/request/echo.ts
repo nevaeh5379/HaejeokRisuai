@@ -1,4 +1,4 @@
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { LLMFormat } from "../../model/modellist";
 
 import { sleep } from "../../util";
@@ -19,9 +19,10 @@ import { tryExecuteNodeProvider } from "./nodeProviderExecutor";
 export async function requestEcho(
   arg: RequestDataArgumentExtended,
 ): Promise<requestDataResponse> {
-  const db = appSettings;
-  const delay = db.echoDelay ?? 0;
-  const message = db.echoMessage ?? "Echo Message";
+  const sql = await getSqlStorage();
+  const settings = await sql.setting.getMany(["echoDelay", "echoMessage"]);
+  const delay = settings.echoDelay ?? 0;
+  const message = settings.echoMessage ?? "Echo Message";
   if (arg.previewBody) {
     return {
       type: "success",

@@ -1,48 +1,91 @@
-import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { getModelInfo } from "../../model/modellist";
 
-/** Display labels only; never substitute these into a provider request. */
-export function getRequestModelLabel(id: string, registeredName?: string) {
+/**
+ * Resolves a display label for a model identifier from current preset/global settings.
+ * 현재 프리셋·전역 설정에서 모델 식별자의 표시 레이블을 조회합니다.
+ *
+ * @param id - Internal or provider model identifier. 내부 또는 제공자 모델 식별자입니다.
+ * @param registeredName - Optional already-known display name. 선택적으로 이미 알려진 표시 이름입니다.
+ * @returns Display label; never substitute into a provider request. 표시 레이블이며 제공자 요청에는 대체하지 않습니다.
+ */
+export async function getRequestModelLabel(
+  id: string,
+  registeredName?: string,
+): Promise<string> {
   if (id.startsWith("xcustom:::") || id.startsWith("pluginmodel:::")) {
     const name = registeredName ?? getModelInfo(id).name;
     return name && name !== id ? name : id.split(":::")[1] || id;
   }
   if (id === "custom") {
-    return activePreset.currentPluginProvider || id;
+    const sql = await getSqlStorage();
+    const preset = await readActivePresetFields(["currentPluginProvider"], sql);
+    return preset?.currentPluginProvider || id;
   }
-  return getGenerationModelString(id);
+  return await getGenerationModelString(id);
 }
 
-export function getGenerationModelString(name?: string) {
-  const db = appSettings;
-  switch (name ?? activePreset.aiModel) {
+/**
+ * Resolves the runtime generation model string from current preset/global settings.
+ * 현재 프리셋·전역 설정에서 런타임 생성 모델 문자열을 결정합니다.
+ *
+ * @param name - Optional provider/model key overriding the active preset model. 활성 프리셋 모델을 덮어쓸 선택적 제공자·모델 키입니다.
+ * @returns Normalized model string used by generation code. 생성 코드가 사용하는 정규화된 모델 문자열입니다.
+ */
+export async function getGenerationModelString(name?: string): Promise<string> {
+  const sql = await getSqlStorage();
+  const [preset, settings] = await Promise.all([
+    readActivePresetFields(
+      [
+        "aiModel",
+        "customProxyRequestModel",
+        "openrouterRequestModel",
+      ],
+      sql,
+    ),
+    sql.setting.getMany([
+      "reverseProxyOobaMode",
+      "nanogptRequestModelName",
+      "nanogptRequestModel",
+      "nanogptUseSubscriptionEndpoint",
+      "ollamaCloudModelName",
+      "ollamaCloudModel",
+      "ollamaModelName",
+      "ollamaModel",
+    ]),
+  ]);
+  const resolvedName = name ?? preset?.aiModel ?? "";
+  switch (resolvedName) {
     case "reverse_proxy":
       return (
         "custom-" +
-        (db.reverseProxyOobaMode
+        (settings.reverseProxyOobaMode
           ? "ooba"
-          : activePreset.customProxyRequestModel)
+          : (preset?.customProxyRequestModel ?? ""))
       );
     case "openrouter":
-      return "openrouter-" + activePreset.openrouterRequestModel;
+      return "openrouter-" + (preset?.openrouterRequestModel ?? "");
     case "nanogpt": {
-      const modelLabel = db.nanogptRequestModelName || db.nanogptRequestModel;
+      const modelLabel =
+        settings.nanogptRequestModelName ||
+        settings.nanogptRequestModel ||
+        "";
       return (
         "NanoGPT " +
         modelLabel +
-        (db.nanogptUseSubscriptionEndpoint ? " [SUB]" : "")
+        (settings.nanogptUseSubscriptionEndpoint ? " [SUB]" : "")
       );
     }
     case "ollama-hosted":
     case "ollama-cloud": {
       const modelLabel =
-        name === "ollama-cloud"
-          ? db.ollamaCloudModelName || db.ollamaCloudModel
-          : db.ollamaModelName || db.ollamaModel;
-      return `Ollama ${name === "ollama-cloud" ? "Cloud" : "Local"} ${modelLabel}`;
+        resolvedName === "ollama-cloud"
+          ? settings.ollamaCloudModelName || settings.ollamaCloudModel || ""
+          : settings.ollamaModelName || settings.ollamaModel || "";
+      return `Ollama ${resolvedName === "ollama-cloud" ? "Cloud" : "Local"} ${modelLabel}`;
     }
     default:
-      return name ?? activePreset.aiModel;
+      return resolvedName;
   }
 }

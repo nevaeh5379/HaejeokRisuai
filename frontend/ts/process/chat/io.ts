@@ -3,20 +3,49 @@ import { language } from "src/lang";
 import { alertError, alertNormal } from "../../alert";
 import { changeChatTo, downloadFile } from "../../globalApi.svelte";
 import {
-  CHAT_READ_KEYS,
-  activeCharacterState,
-  getCharacterListItemByIndex,
-  refreshActiveCharacter,
-  selectChatById,
-} from "../../storage/sql/activeCharacter.svelte";
+  activeSelection,
+  selectChat,
+} from "../../storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "../../storage/sql/sqlStorageFactory";
 import { persistNewChatMessages } from "../../storage/sql/messagePersistence";
 import { toLegacyChat } from "../../plugins/legacyObjects";
 import { materializeChatNote } from "../../authorNote";
+import { safeStructuredClone } from "../../polyfill";
 import { getUserName, selectSingleFile } from "../../util";
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
 import type { Message, loreBook } from "@risuai/protocol/domain/database.ts";
 import type { Chat as LegacyChat } from "@risuai/protocol/domain/legacy/chat.ts";
+
+const CHAT_READ_KEYS: [keyof ChatFields, ...(keyof ChatFields)[]] = [
+  "id",
+  "characterId",
+  "position",
+  "lastDate",
+  "activeBranchId",
+  "note",
+  "globalAuthorNoteId",
+  "name",
+  "localLore",
+  "sdData",
+  "supaMemoryData",
+  "hypaV2Data",
+  "lastMemory",
+  "suggestMessages",
+  "isStreaming",
+  "activeStreamingDisplayOptimizationMode",
+  "scriptstate",
+  "modules",
+  "bindedPersona",
+  "fmIndex",
+  "hypaV3Data",
+  "folderId",
+  "bookmarks",
+  "useLocallySetGlobalVariables",
+  "GLGlobalVariables",
+  "onboardingDone",
+  "btwSessions",
+  "activeBtwSessionId",
+];
 
 interface ImportedChatPayload {
   name?: string;
@@ -56,14 +85,15 @@ export async function importChat(): Promise<void> {
   const dat = await selectSingleFile(["json", "jsonl", "txt", "html"]);
   if (!dat) return;
 
-  const activeChar = activeCharacterState.character;
-  if (!activeChar?.chaId) {
+  const chaId = activeSelection.chaId;
+  if (!chaId) {
     alertError(language.errors.noData);
     return;
   }
 
   try {
     const sql = await getSqlStorage();
+    const activeChar = await sql.character.read(chaId, "name");
     const rawText = Buffer.from(dat.data).toString("utf-8");
 
     if (dat.name.endsWith("jsonl")) {
@@ -76,7 +106,7 @@ export async function importChat(): Promise<void> {
           if (!isFirst) {
             messages.push({
               role: parsed.is_user ? "user" : "char",
-              data: formatTavernChat(parsed.mes, activeChar.name),
+              data: await formatTavernChat(parsed.mes, activeChar.name),
               chatId: v4(),
             });
           }
@@ -89,10 +119,9 @@ export async function importChat(): Promise<void> {
         return;
       }
 
-      const created = await sql.chat.create(activeChar.chaId, "Imported Chat");
-      await persistNewChatMessages(activeChar.chaId, created.id, messages);
-      await refreshActiveCharacter(activeChar.chaId);
-      await selectChatById(created.id);
+      const created = await sql.chat.create(chaId, "Imported Chat");
+      await persistNewChatMessages(chaId, created.id, messages);
+      selectChat(created.id);
       alertNormal(language.successImport);
       return;
     }
@@ -149,7 +178,7 @@ export async function importChat(): Promise<void> {
       let lastChatId: string | null = null;
       for (const chatData of chatsToImport) {
         const created = await sql.chat.create(
-          activeChar.chaId,
+          chaId,
           chatData.name || "Imported Chat",
         );
         await sql.chat.update(created.id, {
@@ -158,16 +187,15 @@ export async function importChat(): Promise<void> {
           fmIndex: chatData.fmIndex ?? -1,
         });
         await persistNewChatMessages(
-          activeChar.chaId,
+          chaId,
           created.id,
           chatData.message ?? [],
         );
         lastChatId = created.id;
       }
 
-      await refreshActiveCharacter(activeChar.chaId);
       if (lastChatId) {
-        await selectChatById(lastChatId);
+        selectChat(lastChatId);
       } else {
         changeChatTo(0);
       }
@@ -186,14 +214,15 @@ export async function importChat(): Promise<void> {
  */
 export async function exportAllChats(): Promise<void> {
   try {
-    const activeChar = activeCharacterState.character;
-    if (!activeChar?.chaId) return;
+    const chaId = activeSelection.chaId;
+    if (!chaId) return;
 
     const sql = await getSqlStorage();
+    const activeChar = await sql.character.read(chaId, "name");
     const refs: Array<{ id: string; position: number }> = [];
     const pageSize = 500;
     for (;;) {
-      const batch = await sql.chat.list(activeChar.chaId, {
+      const batch = await sql.chat.list(chaId, {
         offset: refs.length,
         limit: pageSize,
       });
@@ -231,9 +260,10 @@ export async function exportAllChats(): Promise<void> {
   }
 }
 
-function formatTavernChat(chat: string, charName: string): string {
+async function formatTavernChat(chat: string, charName: string): Promise<string> {
+  const userName = await getUserName();
   return chat
-    .replace(/<([Uu]ser)>|\{\{([Uu]ser)\}\}/g, getUserName())
+    .replace(/<([Uu]ser)>|\{\{([Uu]ser)\}\}/g, userName)
     .replace(/((\{\{)|<)([Cc]har)(=.+)?((\}\})|>)/g, charName);
 }
 
@@ -245,10 +275,15 @@ export async function duplicateChat(
   chatIndex: number,
   options: { selectNew?: boolean } = {},
 ): Promise<ChatFields | null> {
-  const item = getCharacterListItemByIndex(characterIndex);
+  const sql = await getSqlStorage();
+  const characterCount = await sql.character.count();
+  const characters = await sql.character.list({
+    offset: 0,
+    limit: characterCount,
+  });
+  const item = characters[characterIndex];
   if (!item) return null;
 
-  const sql = await getSqlStorage();
   const chatRefs = await sql.chat.list(item.chaId, {
     offset: chatIndex,
     limit: 1,
@@ -293,11 +328,8 @@ export async function duplicateChat(
   }));
   await persistNewChatMessages(item.chaId, created.id, clonedMessages);
 
-  if (activeCharacterState.character?.chaId === item.chaId) {
-    await refreshActiveCharacter(item.chaId);
-    if (options.selectNew) {
-      await selectChatById(created.id);
-    }
+  if (activeSelection.chaId === item.chaId && options.selectNew) {
+    selectChat(created.id);
   }
 
   return await sql.chat.read(created.id, ...CHAT_READ_KEYS);

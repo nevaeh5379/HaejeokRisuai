@@ -1,12 +1,20 @@
-import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { executeChatRequestFallbacks } from "@risuai/chat-core/requestLoop.ts";
 import { risuEscape, risuUnescape } from "../../parser/parser.svelte";
 import { pluginV2 } from "../../plugins/plugins.svelte";
 import { safeStructuredClone } from "../../polyfill";
 
 import { sleep } from "../../util";
-import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte";
+import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
+import type {
+  CharacterFields,
+} from "@risuai/protocol/domain/character.ts";
+import type { character } from "@risuai/protocol/domain/legacy/character.ts";
+import { CHARACTER_KEYS } from "@risuai/protocol/domain/character.ts";
+import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
+import type { Message } from "@risuai/protocol/domain/database.ts";
+import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
+import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { getTools } from "../mcp/mcp";
 import { runTrigger } from "../triggers";
 import { requestChatDataMain } from "./request";
@@ -19,47 +27,164 @@ import { getModules } from "../modules";
 import { resolveModuleRequestRules } from "../moduleRequestRules";
 import { captureModuleRequest } from "../moduleRequestCapture";
 
+const CHAT_READ_KEYS: [keyof ChatFields, ...(keyof ChatFields)[]] = [
+  "id",
+  "characterId",
+  "position",
+  "lastDate",
+  "activeBranchId",
+  "note",
+  "globalAuthorNoteId",
+  "name",
+  "localLore",
+  "sdData",
+  "supaMemoryData",
+  "hypaV2Data",
+  "lastMemory",
+  "suggestMessages",
+  "isStreaming",
+  "activeStreamingDisplayOptimizationMode",
+  "scriptstate",
+  "modules",
+  "bindedPersona",
+  "fmIndex",
+  "hypaV3Data",
+  "folderId",
+  "bookmarks",
+  "useLocallySetGlobalVariables",
+  "GLGlobalVariables",
+  "onboardingDone",
+  "btwSessions",
+  "activeBtwSessionId",
+];
+
+/**
+ * Loads all persisted fields of a character directly from SQL storage.
+ * SQL 저장소에서 캐릭터의 저장된 필드를 모두 직접 조회합니다.
+ *
+ * @param chaId - Character ID to read. 조회할 캐릭터 ID입니다.
+ * @param sql - SQL storage instance. SQL 저장소 인스턴스입니다.
+ * @returns Character fields, or `undefined` when the row cannot be read. 캐릭터 필드이며 조회할 수 없으면 `undefined`입니다.
+ */
+function toMcpCharacter(
+  char: CharacterFields | character | undefined,
+): character | undefined {
+  if (!char) return undefined;
+  return "chats" in char
+    ? char
+    : { ...char, chats: [], chatFolders: [], chatPage: 0 };
+}
+
+async function loadCharacterFieldsById(
+  chaId: string,
+  sql: ISqlStorage,
+): Promise<CharacterFields | undefined> {
+  const [firstKey, ...restKeys] = CHARACTER_KEYS;
+  if (!firstKey) return undefined;
+  try {
+    return await sql.character.read(chaId, firstKey, ...restKeys);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Loads chat metadata and active-branch messages directly from SQL storage.
+ * SQL 저장소에서 채팅 메타데이터와 활성 브랜치 메시지를 직접 조회합니다.
+ *
+ * @param chatId - Chat ID to read. 조회할 채팅 ID입니다.
+ * @param sql - SQL storage instance. SQL 저장소 인스턴스입니다.
+ * @returns Chat fields combined with ordered messages. 채팅 필드와 정렬된 메시지를 합친 뷰입니다.
+ */
+async function loadChatViewById(
+  chatId: string,
+  sql: ISqlStorage,
+): Promise<ChatFields & { message: Message[] }> {
+  const [fields, messages] = await Promise.all([
+    sql.chat.read(chatId, ...CHAT_READ_KEYS),
+    sql.message.list(chatId, { mode: "full" }),
+  ]);
+  return { ...fields, message: messages };
+}
+
 export async function requestChatData(
   arg: requestDataArgument,
   model: ModelModeExtended,
   abortSignal?: AbortSignal,
 ): Promise<requestDataResponse> {
-  const db = appSettings;
+  const selectedChaId = activeSelection.chaId;
+  const selectedChatId = activeSelection.chatId;
+  const sql = await getSqlStorage();
+  const [settings, preset] = await Promise.all([
+    sql.setting.getMany([
+      "enableModuleSubModel",
+      "requestRetrys",
+      "antiServerOverloads",
+      "banCharacterset",
+    ]),
+    readActivePresetFields([
+      "fallbackModels",
+      "seperateModelsForAxModels",
+      "seperateModels",
+      "fallbackWhenBlankResponse",
+      "aiModel",
+      "subModel",
+    ]),
+  ]);
+  const enableModuleSubModel = settings.enableModuleSubModel ?? false;
+  const requestRetrys = settings.requestRetrys ?? 2;
+  const antiServerOverloads = settings.antiServerOverloads ?? false;
+  const banCharacterset = settings.banCharacterset ?? [];
+  const seperateModelsForAxModels = preset?.seperateModelsForAxModels ?? false;
+  const seperateModels = preset?.seperateModels;
+  const fallbackWhenBlankResponse = preset?.fallbackWhenBlankResponse ?? false;
+  const presetAiModel = preset?.aiModel ?? "gemini-3-flash-preview";
+  const presetSubModel = preset?.subModel ?? "gemini-3-flash-preview";
   const fallbackKey = model === "submodel" ? "otherAx" : model;
   const fallBackModels: string[] = safeStructuredClone(
-    activePreset.fallbackModels?.[fallbackKey] ?? [],
+    preset?.fallbackModels?.[fallbackKey] ?? [],
   );
   const requestCharacter =
-    arg.currentChar ?? activeCharacterState.character ?? undefined;
-  const activeChatWithMessages = activeCharacterState.activeChat
-    ? {
-        ...activeCharacterState.activeChat,
-        message: activeCharacterState.messages,
-      }
-    : undefined;
-  const requestChat = arg.triggerTarget
-    ? activeChatWithMessages?.id === arg.triggerTarget.chatId
-      ? activeChatWithMessages
-      : undefined
-    : activeChatWithMessages;
+    arg.currentChar ??
+    (selectedChaId
+      ? await loadCharacterFieldsById(selectedChaId, sql)
+      : undefined);
   const useModuleRules =
-    db.enableModuleSubModel &&
+    enableModuleSubModel &&
     !arg.moduleSandboxOwnerId &&
     !arg.moduleSandboxGroupId &&
     (model === "submodel" || model === "otherAx");
+  let requestChat:
+    | Pick<ChatFields, "id" | "modules" | "bindedPersona">
+    | undefined;
+  if (
+    useModuleRules &&
+    requestCharacter &&
+    selectedChatId &&
+    (!arg.triggerTarget || selectedChatId === arg.triggerTarget.chatId)
+  ) {
+    requestChat = await sql.chat.read(
+      selectedChatId,
+      "id",
+      "modules",
+      "bindedPersona",
+    );
+  }
   // Snapshot configuration before asynchronous hooks or character switches.
   const ruleModules =
     useModuleRules && requestCharacter && (!arg.triggerTarget || requestChat)
-      ? getModules(requestCharacter, undefined, requestChat).map((module) => ({
-          id: module.id,
-          name: module.name,
-          subModel: module.subModel,
-          subModelRequestRules: safeStructuredClone(
-            module.subModelRequestRules,
-          ),
-        }))
+      ? (await getModules(requestCharacter, undefined, requestChat)).map(
+          (module) => ({
+            id: module.id,
+            name: module.name,
+            subModel: module.subModel,
+            subModelRequestRules: safeStructuredClone(
+              module.subModelRequestRules,
+            ),
+          }),
+        )
       : [];
-  const tools = arg.tools ?? (await getTools(requestCharacter));
+  const tools = arg.tools ?? (await getTools(toMcpCharacter(requestCharacter)));
 
   if (arg.escape) {
     arg.useStreaming = false;
@@ -82,12 +207,10 @@ export async function requestChatData(
           arg.sourceModuleId,
         ).model
       : undefined) ||
-    (activePreset.seperateModelsForAxModels
-      ? (activePreset.seperateModels as Record<string, string>)?.[model]
+    (seperateModelsForAxModels
+      ? (seperateModels as Record<string, string>)?.[model]
       : undefined) ||
-    (model === "model"
-      ? activePreset.aiModel
-      : activePreset.subModel);
+    (model === "model" ? presetAiModel : presetSubModel);
   const attemptModels = [
     "",
     ...fallBackModels.filter(
@@ -98,10 +221,10 @@ export async function requestChatData(
   return executeChatRequestFallbacks(
     {
       fallbackModels: attemptModels,
-      requestRetries: db.requestRetrys,
-      antiServerOverloads: db.antiServerOverloads,
-      fallbackWhenBlankResponse: activePreset.fallbackWhenBlankResponse,
-      bannedCharacterSets: db.banCharacterset,
+      requestRetries: requestRetrys,
+      antiServerOverloads: antiServerOverloads,
+      fallbackWhenBlankResponse: fallbackWhenBlankResponse,
+      bannedCharacterSets: banCharacterset,
     },
     {
       beginFallback: () => {
@@ -120,20 +243,12 @@ export async function requestChatData(
 
         try {
           const currentChar = requestCharacter;
+          const activeChatId = activeSelection.chatId;
           const triggerChat =
-            arg.triggerTarget && activeCharacterState.activeChat
-              ? activeCharacterState.activeChat.id === arg.triggerTarget.chatId
-                ? {
-                    ...activeCharacterState.activeChat,
-                    message: activeCharacterState.messages,
-                  }
-                : undefined
-              : activeCharacterState.activeChat
-                ? {
-                    ...activeCharacterState.activeChat,
-                    message: activeCharacterState.messages,
-                  }
-                : undefined;
+            activeChatId &&
+            (!arg.triggerTarget || activeChatId === arg.triggerTarget.chatId)
+              ? await loadChatViewById(activeChatId, sql)
+              : undefined;
           if (currentChar && triggerChat) {
             const perf = performance.now();
             const triggerResult = await runTrigger(currentChar, "request", {

@@ -1,5 +1,5 @@
-import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import {
   GOOGLE_GENERATION_PARAMETER_RENAMES,
   buildGoogleGenerateContentUrl,
@@ -52,7 +52,33 @@ export async function requestGoogleCloudVertex(
   arg: RequestDataArgumentExtended,
 ): Promise<requestDataResponse> {
   const formated = arg.formated;
-  const db = appSettings;
+  const sql = await getSqlStorage();
+  const [settings, preset] = await Promise.all([
+    sql.setting.getMany([
+      "saveSignatures",
+      "gptVisionQuality",
+      "google",
+      "vertexRegion",
+      "vertexAccessToken",
+      "vertexAccessTokenExpires",
+      "vertexClientEmail",
+      "vertexPrivateKey",
+    ]),
+    readActivePresetFields(["googleSafetySettings", "jsonSchemaEnabled"]),
+  ]);
+  const saveSignatures = settings.saveSignatures ?? false;
+  const gptVisionQuality = settings.gptVisionQuality ?? "low";
+  const googleSettings = settings.google ?? {
+    accessToken: "",
+    projectId: "",
+  };
+  const vertexRegion = settings.vertexRegion ?? "global";
+  const vertexAccessToken = settings.vertexAccessToken ?? "";
+  const vertexAccessTokenExpires = settings.vertexAccessTokenExpires ?? 0;
+  const vertexClientEmail = settings.vertexClientEmail ?? "";
+  const vertexPrivateKey = settings.vertexPrivateKey ?? "";
+  const googleSafetySettings = preset?.googleSafetySettings ?? {};
+  const jsonSchemaEnabled = preset?.jsonSchemaEnabled ?? false;
   const maxTokens = arg.maxTokens;
 
   const preparedConversation = prepareGoogleConversation(formated, {
@@ -60,7 +86,7 @@ export async function requestGoogleCloudVertex(
     hasAudioInput: arg.modelInfo.flags.includes(LLMFlags.hasAudioInput),
     hasVideoInput: arg.modelInfo.flags.includes(LLMFlags.hasVideoInput),
     resolveSignature: (modal) => {
-      if (modal.type !== "signature" || !db.saveSignatures) return null;
+      if (modal.type !== "signature" || !saveSignatures) return null;
       const sig: InlaySignature = JSON.parse(
         Buffer.from(modal.base64, "base64").toString("utf-8"),
       );
@@ -213,7 +239,7 @@ export async function requestGoogleCloudVertex(
     includeCivicIntegrity: !arg.modelInfo.flags.includes(
       LLMFlags.noCivilIntegrity,
     ),
-    settings: activePreset.googleSafetySettings,
+    settings: googleSafetySettings,
   });
 
   const para = selectGoogleGenerationParameters(arg.modelInfo.parameters, {
@@ -224,7 +250,7 @@ export async function requestGoogleCloudVertex(
 
   let body: any = {
     contents: reformatedChat,
-    generation_config: applyParameters(
+    generation_config: await applyParameters(
       {
         maxOutputTokens: maxTokens,
       },
@@ -272,7 +298,7 @@ export async function requestGoogleCloudVertex(
       hasAudioOutput: arg.modelInfo.flags.includes(LLMFlags.hasAudioOutput),
       hasImageOutput: arg.modelInfo.flags.includes(LLMFlags.hasImageOutput),
       imageResponse: arg.imageResponse,
-      highMediaResolution: db.gptVisionQuality === "high",
+      highMediaResolution: gptVisionQuality === "high",
     },
   );
   arg.useStreaming = finalizedGeneration.useStreaming;
@@ -281,8 +307,8 @@ export async function requestGoogleCloudVertex(
     "Content-Type": "application/json",
   };
 
-  const PROJECT_ID = db.google.projectId;
-  const REGION = db.vertexRegion;
+  const PROJECT_ID = googleSettings.projectId;
+  const REGION = vertexRegion;
   console.log(arg.modelInfo);
 
   async function generateToken(email: string, key: string) {
@@ -392,15 +418,14 @@ export async function requestGoogleCloudVertex(
 
     if (!token) throw new Error("No google access token in the response");
 
-    const db2 = appSettings;
-    db2.vertexAccessToken = token;
-    db2.vertexAccessTokenExpires = Date.now() + 3500 * 1000;
+    await sql.setting.set("vertexAccessToken", token);
+    await sql.setting.set("vertexAccessTokenExpires", Date.now() + 3500 * 1000);
     return token;
   }
 
   if (arg.modelInfo.format === LLMFormat.VertexAIGemini) {
-    if (db.vertexAccessTokenExpires < Date.now()) {
-      if (!db.vertexClientEmail || !db.vertexPrivateKey) {
+    if (vertexAccessTokenExpires < Date.now()) {
+      if (!vertexClientEmail || !vertexPrivateKey) {
         alertError(
           "Vertex AI authentication information is missing or incomplete. Please check your settings.",
         );
@@ -411,23 +436,22 @@ export async function requestGoogleCloudVertex(
         };
       }
       headers["Authorization"] =
-        "Bearer " +
-        (await generateToken(db.vertexClientEmail, db.vertexPrivateKey));
-    } else headers["Authorization"] = "Bearer " + db.vertexAccessToken;
+        "Bearer " + (await generateToken(vertexClientEmail, vertexPrivateKey));
+    } else headers["Authorization"] = "Bearer " + vertexAccessToken;
   }
 
-  if (activePreset.jsonSchemaEnabled || arg.schema) {
+  if (jsonSchemaEnabled || arg.schema) {
     body.generation_config.response_mime_type = "application/json";
-    body.generation_config.response_schema = getGeneralJSONSchema(
+    body.generation_config.response_schema = await getGeneralJSONSchema(
       arg.schema,
       ["$schema", "additionalProperties"],
-      resolveRequestParserContext(arg),
+      await resolveRequestParserContext(arg),
     );
     console.log(body.generation_config.response_schema);
   }
 
   let url = "";
-  const apiKey = arg.key || db.google.accessToken;
+  const apiKey = arg.key || googleSettings.accessToken;
 
   if (arg.customURL) {
     let baseURL = arg.customURL;
@@ -473,7 +497,7 @@ export async function requestGoogleCloudVertex(
   body = applyAdditionalParameters(
     body,
     headers,
-    getAdditionalParameters(arg.aiModel),
+    await getAdditionalParameters(arg.aiModel),
   );
 
   if (arg.previewBody) {
@@ -496,7 +520,20 @@ async function requestGoogle(
   headers: { [key: string]: string },
   arg: RequestDataArgumentExtended,
 ): Promise<requestDataResponse> {
-  const db = appSettings;
+  const sql = await getSqlStorage();
+  const [settings, preset] = await Promise.all([
+    sql.setting.getMany([
+      "simplifiedToolUse",
+      "requestRetrys",
+      "streamGeminiThoughts",
+      "google",
+    ]),
+    readActivePresetFields(["jsonSchemaEnabled"]),
+  ]);
+  const simplifiedToolUse = settings.simplifiedToolUse ?? false;
+  const requestRetrys = settings.requestRetrys ?? 2;
+  const googleAccessToken = settings.google?.accessToken ?? "";
+  const jsonSchemaEnabled = preset?.jsonSchemaEnabled ?? false;
 
   // Overloaded requests go back to the request loop, which waits, counts
   // retries and moves on to fallback models.
@@ -509,17 +546,20 @@ async function requestGoogle(
   });
 
   // process the text parts into a single text response
-  const processTextResponse = (
+  const processTextResponse = async (
     rDatas: { text: string; thought?: boolean }[],
   ) => {
     const extractJsonKey = arg.extractJson;
     const shouldExtractJson =
-      Boolean(extractJsonKey) && (activePreset.jsonSchemaEnabled || arg.schema);
+      Boolean(extractJsonKey) && (jsonSchemaEnabled || arg.schema);
+    const parserContext =
+      shouldExtractJson && extractJsonKey
+        ? await resolveRequestParserContext(arg)
+        : undefined;
     return formatGoogleTextResponse(rDatas, {
       transformText:
         shouldExtractJson && extractJsonKey
-          ? (text) =>
-              extractJSON(text, extractJsonKey, resolveRequestParserContext(arg))
+          ? (text) => extractJSON(text, extractJsonKey, parserContext)
           : undefined,
     });
   };
@@ -579,7 +619,7 @@ async function requestGoogle(
     };
   }
 
-  const googleApiKey = arg.key || db.google.accessToken;
+  const googleApiKey = arg.key || googleAccessToken;
   const remoteTransport =
     arg.modelInfo.format === LLMFormat.GoogleCloud && !arg.customURL
       ? await tryExecuteNodeProviderTransport(
@@ -732,7 +772,7 @@ async function requestGoogle(
     const chat = body.contents as GeminiChat[];
 
     // Add the model response part to the request content (only function calls if simplifiedToolUse is enabled)
-    if (db.simplifiedToolUse) {
+    if (simplifiedToolUse) {
       chat.push({
         role: "model",
         parts: calls.map((call) => {
@@ -850,11 +890,13 @@ async function requestGoogle(
       resRec = await requestGoogle(url, body, headers, arg);
 
       if (resRec.type != "fail") break;
-    } while (attempt <= db.requestRetrys); // Retry up to db.requestRetrys times
+    } while (attempt <= requestRetrys); // Retry up to requestRetrys times
 
     // Does not include the text response if simplifiedToolUse is enabled
     const result =
-      (db.simplifiedToolUse ? "" : processTextResponse(rDatas) + "\n\n") +
+      (simplifiedToolUse
+        ? ""
+        : (await processTextResponse(rDatas)) + "\n\n") +
       callCodes.join("\n\n");
 
     // If the next request fails, only the responses so far are returned
@@ -874,7 +916,7 @@ async function requestGoogle(
     return resRec;
   }
 
-  const result = processTextResponse(rDatas);
+  const result = await processTextResponse(rDatas);
 
   // fail if the result is empty
   if (!result) {
@@ -1017,7 +1059,19 @@ function wrapToolStream(
 ): ReadableStream<StreamResponseChunk> {
   return new ReadableStream<StreamResponseChunk>({
     async start(controller) {
-      const db = appSettings;
+      const sql = await getSqlStorage();
+      const [settings, preset] = await Promise.all([
+        sql.setting.getMany([
+          "simplifiedToolUse",
+          "requestRetrys",
+          "streamGeminiThoughts",
+        ]),
+        readActivePresetFields(["jsonSchemaEnabled"]),
+      ]);
+      const simplifiedToolUse = settings.simplifiedToolUse ?? false;
+      const requestRetrys = settings.requestRetrys ?? 2;
+      const streamGeminiThoughts = settings.streamGeminiThoughts ?? false;
+      const jsonSchemaEnabled = preset?.jsonSchemaEnabled ?? false;
       let reader = stream.getReader();
       let prefix = "";
       let lastValue = initStreamState();
@@ -1029,12 +1083,12 @@ function wrapToolStream(
 
         if (
           arg.extractJson &&
-          (activePreset.jsonSchemaEnabled || arg.schema)
+          (jsonSchemaEnabled || arg.schema)
         ) {
           value["0"] = extractJSON(
             value["0"],
             arg.extractJson,
-            resolveRequestParserContext(arg),
+            await resolveRequestParserContext(arg),
           );
         }
 
@@ -1062,7 +1116,7 @@ function wrapToolStream(
             const chat = body.contents as GeminiChat[];
 
             // Add the model response part to the request content (only function calls if simplifiedToolUse is enabled)
-            if (db.simplifiedToolUse) {
+            if (simplifiedToolUse) {
               chat.push({
                 role: "model",
                 parts: calls.map((call) => {
@@ -1215,7 +1269,7 @@ function wrapToolStream(
                 errorFlag = false;
                 break;
               }
-            } while (attempt <= db.requestRetrys); // Retry up to db.requestRetrys times
+            } while (attempt <= requestRetrys); // Retry up to requestRetrys times
 
             if (errorFlag || !resRec?.body) {
               alertError(`Failed to fetch model response after tool execution`);
@@ -1230,7 +1284,7 @@ function wrapToolStream(
 
             reader = transtream.readable.getReader();
 
-            if (db.simplifiedToolUse) prefix += callCodes.join("\n\n");
+            if (simplifiedToolUse) prefix += callCodes.join("\n\n");
             else {
               prefix +=
                 (thoughts + lastThought
@@ -1258,7 +1312,7 @@ function wrapToolStream(
 
         lastValue = value;
 
-        if (db.streamGeminiThoughts) {
+        if (streamGeminiThoughts) {
           controller.enqueue({
             "0":
               (prefix ? prefix + "\n\n" : "") +

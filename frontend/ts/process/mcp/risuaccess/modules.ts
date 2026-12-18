@@ -2,10 +2,13 @@ import { language } from "src/lang";
 import { alertConfirm } from "src/ts/alert";
 
 import {
+  listModuleCatalog,
   loadModuleById,
-  moduleState,
   setEnabledModules,
-} from "src/ts/storage/sql/moduleStorage.svelte";
+  updateModule,
+} from "src/ts/storage/sql/moduleActions";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+import type { ModuleUpdate } from "@risuai/protocol/domain/module.ts";
 import { pickHashRand } from "src/ts/util";
 import {
   type MCPTool,
@@ -376,8 +379,13 @@ export class ModuleHandler extends MCPToolHandler {
     if (count < 1) count = 1;
     if (offset < 0) offset = 0;
 
-    const modules = moduleState.catalog.filter((m) => !m.mcp);
-    const enabledModules = new Set(moduleState.enabledModules || []);
+    const sql = await getSqlStorage();
+    const [catalog, enabled] = await Promise.all([
+      listModuleCatalog(sql),
+      sql.setting.get("enabledModules"),
+    ]);
+    const modules = catalog.filter((m) => !m.mcp);
+    const enabledModules = new Set(enabled || []);
 
     const slicedModules = modules.slice(offset, offset + count);
 
@@ -404,7 +412,10 @@ export class ModuleHandler extends MCPToolHandler {
 
     if (!module || module.mcp) return moduleNotFound(id);
 
-    const enabledModules = new Set(moduleState.enabledModules || []);
+    const sql = await getSqlStorage();
+    const enabledModules = new Set(
+      (await sql.setting.get("enabledModules")) || [],
+    );
     const defaultFields = ["name", "description", "id", "enabled"];
     const targetFields = fields && fields.length > 0 ? fields : defaultFields;
 
@@ -419,13 +430,20 @@ export class ModuleHandler extends MCPToolHandler {
     ]);
 
     const obj: any = {};
+    const fieldValues: Record<string, unknown> = {
+      name: module.name,
+      description: module.description,
+      id: module.id,
+      lowLevelAccess: module.lowLevelAccess,
+      backgroundEmbedding: module.backgroundEmbedding,
+      customModuleToggle: module.customModuleToggle,
+    };
     for (const field of targetFields) {
-      // TODO: Guard against field
       if (!allowedFields.has(field)) continue;
 
       if (field === "enabled") obj.enabled = enabledModules.has(module.id);
       else {
-        const val = module[field];
+        const val = fieldValues[field];
         if (val !== undefined) obj[field] = val;
       }
     }
@@ -472,20 +490,45 @@ export class ModuleHandler extends MCPToolHandler {
       "customModuleToggle",
     ];
 
+    const patch: ModuleUpdate = {};
+    let enabledValue: boolean | undefined;
     for (const [key, value] of Object.entries(data)) {
       if (!allowedFields.includes(key)) continue;
 
-      if (key === "enabled") {
-        const enabledModules = new Set(moduleState.enabledModules || []);
-        if (value) enabledModules.add(id);
-        else enabledModules.delete(id);
-
-        await setEnabledModules(Array.from(enabledModules));
-      } else
-      // @ts-ignore
-      {
-        module[key] = value;
+      switch (key) {
+        case "enabled":
+          enabledValue = Boolean(value);
+          break;
+        case "name":
+          patch.name = String(value ?? "");
+          break;
+        case "description":
+          patch.description = String(value ?? "");
+          break;
+        case "lowLevelAccess":
+          patch.lowLevelAccess = Boolean(value);
+          break;
+        case "backgroundEmbedding":
+          patch.backgroundEmbedding = String(value ?? "");
+          break;
+        case "customModuleToggle":
+          patch.customModuleToggle = String(value ?? "");
+          break;
       }
+    }
+
+    if (Object.keys(patch).length > 0) {
+      await updateModule(id, patch);
+      Object.assign(module, patch);
+    }
+    if (enabledValue !== undefined) {
+      const sql = await getSqlStorage();
+      const enabledModules = new Set(
+        (await sql.setting.get("enabledModules")) || [],
+      );
+      if (enabledValue) enabledModules.add(id);
+      else enabledModules.delete(id);
+      await setEnabledModules(Array.from(enabledModules), sql);
     }
 
     return [
@@ -607,6 +650,7 @@ export class ModuleHandler extends MCPToolHandler {
         mode: "normal" as const,
       };
       module.lorebook.push(newEntry);
+      await updateModule(id, { lorebook: module.lorebook });
       return [
         {
           type: "text",
@@ -627,6 +671,8 @@ export class ModuleHandler extends MCPToolHandler {
       entry.alwaysActive = alwaysActive;
       if (alwaysActive) entry.key = "";
     }
+
+    await updateModule(id, { lorebook: module.lorebook });
 
     return [
       {
@@ -675,6 +721,7 @@ export class ModuleHandler extends MCPToolHandler {
     }
 
     module.lorebook.splice(index, 1);
+    await updateModule(id, { lorebook: module.lorebook });
 
     return [
       {
@@ -755,6 +802,7 @@ export class ModuleHandler extends MCPToolHandler {
         ableFlag: ableFlag !== undefined ? ableFlag : true,
       };
       module.regex.push(newScript);
+      await updateModule(id, { regex: module.regex });
       return [
         {
           type: "text",
@@ -771,6 +819,8 @@ export class ModuleHandler extends MCPToolHandler {
     if (type !== undefined) script.type = type;
     if (flag !== undefined) script.flag = flag;
     if (ableFlag !== undefined) script.ableFlag = ableFlag;
+
+    await updateModule(id, { regex: module.regex });
 
     return [
       {
@@ -819,6 +869,7 @@ export class ModuleHandler extends MCPToolHandler {
     }
 
     module.regex.splice(index, 1);
+    await updateModule(id, { regex: module.regex });
 
     return [
       {
@@ -875,9 +926,10 @@ export class ModuleHandler extends MCPToolHandler {
     }
 
     const firstTrigger = module.trigger?.[0];
-    if (firstTrigger?.effect?.[0]?.type === "triggerlua") {
-      // @ts-ignore
-      firstTrigger.effect[0].code = code;
+    const firstEffect = firstTrigger?.effect?.[0];
+    if (firstEffect?.type === "triggerlua") {
+      firstEffect.code = code;
+      await updateModule(id, { trigger: module.trigger });
       return [
         {
           type: "text",

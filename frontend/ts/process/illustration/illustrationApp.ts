@@ -32,14 +32,11 @@ import {
   readIllustrationHistory,
   readIllustrationMessage,
 } from "@risuai/protocol/src/illustrationStorage.ts";
-import {
-  activeCharacterState,
-} from "src/ts/storage/sql/activeCharacter.svelte";
 import { loadChatDataForTarget } from "../coldstorage.svelte";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
+import { readActivePresetFields } from "../../storage/sql/presetActions";
 import { commitChatMessages } from "../../storage/sql/messagePersistence";
 import { getSqlStorage } from "../../storage/sql/sqlStorageFactory";
+import type { IllustrationStorageReader } from "@risuai/protocol/src/illustrationStorage.ts";
 import { mutateSqlMessage } from "../../storage/sql/sqlCommitCoordinator";
 import { sqlMessageData } from "../../storage/sql/sqlCommit";
 import { safeStructuredClone } from "../../polyfill";
@@ -50,7 +47,9 @@ import { requestChatDataMain } from "../request/request";
 import { executeChatRequestFallbacks } from "@risuai/chat-core/requestLoop.ts";
 import { prepareBrowserProviderContext } from "../request/providerContextAdapter";
 import { LLMFormat } from "../../model/modellist";
-import type { Message, ChatState as Chat } from "@risuai/protocol/domain/database.ts";
+import type { Message } from "@risuai/protocol/domain/database.ts";
+import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
+import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import { v4 } from "uuid";
 import { getLogger } from "@logtape/logtape";
@@ -63,41 +62,49 @@ const submissions = new Set<string>();
 const actions = new Set<string>();
 const serverSubmissions = new IllustrationQueue();
 
+type IllustrationChat = ChatFields & { message: Message[] };
+type IllustrationCharacter = character &
+  Pick<CharacterFields, "illustration">;
+
+function illustrationReader(
+  storage: Awaited<ReturnType<typeof getSqlStorage>>,
+): IllustrationStorageReader {
+  return {
+    loadChat: async (chatId) => {
+      const chat = await storage.chat
+        .read(chatId, "activeBranchId")
+        .catch(() => null);
+      if (!chat) return null;
+      return { activeBranchId: chat.activeBranchId };
+    },
+    loadChatMessagePage: (chatId, before, limit) =>
+      storage.message.page(chatId, before, limit),
+  };
+}
+
 /**
- * Resolves a stable chat target from the resident active state or, when the
- * target is not resident, straight from {@link ISqlStorage}.
+ * Resolves a stable chat target straight from {@link ISqlStorage}.
  *
  * @param target - Character/chat identifiers of the illustration target.
  * @returns A one-to-one character/chat pair, or null for groups or missing targets.
  */
 async function resolveTarget(
   target: Pick<IllustrationTarget, "characterId" | "chatId">,
-): Promise<{ char: character; chat: Chat } | null> {
-  if (
-    target.characterId === activeCharacterState.id &&
-    target.chatId === activeCharacterState.activeChatId
-  ) {
-    const char = activeCharacterState.character;
-    const chat = activeCharacterState.activeChat;
-    if (!char || char.type === "group" || !chat) return null;
-    return {
-      char: char as unknown as character,
-      chat: {
-        ...chat,
-        message: activeCharacterState.messages,
-      } as Chat,
-    };
-  }
+): Promise<{ char: IllustrationCharacter; chat: IllustrationChat } | null> {
   const data = await loadChatDataForTarget(
     target.characterId,
     target.chatId,
   );
   if (!data?.characterFields || !data.chatFields) return null;
-  const char = data.characterFields as unknown as character;
-  if (char.type === "group") return null;
+  const char = data.characterFields as unknown as IllustrationCharacter;
+  const charType: string | undefined = char.type;
+  if (charType === "group") return null;
   return {
     char,
-    chat: { ...data.chatFields, message: data.messages } as Chat,
+    chat: {
+      ...(data.chatFields as unknown as ChatFields),
+      message: data.messages,
+    },
   };
 }
 
@@ -109,13 +116,18 @@ async function resolveTarget(
  * @throws When the resident chat no longer exists. / 적재된 대상 채팅이 사라진 경우.
  */
 async function getSettings(target: IllustrationTarget) {
-  if (!appSettings.useChatIllustrations) {
+  const storage = await getSqlStorage();
+  const settings = await storage.setting.getMany([
+    "useChatIllustrations",
+    "illustration",
+  ]);
+  if (!settings.useChatIllustrations) {
     throw new Error("Chat illustrations are disabled");
   }
   const resolved = await resolveTarget(target);
   if (!resolved) throw new Error("The illustration chat was removed");
   return resolveIllustrationSettings(
-    appSettings.illustration,
+    settings.illustration,
     resolved.char.illustration,
   );
 }
@@ -143,10 +155,7 @@ async function update(
     const resolved = await resolveTarget(target);
     if (!resolved) return null;
     const stored = await readIllustrationMessage(
-      {
-        loadChat: storage.chat.load,
-        loadChatMessagePage: storage.message.page,
-      },
+      illustrationReader(storage),
       target,
     );
     if (!stored || stored.branchId !== resolved.chat.activeBranchId) {
@@ -230,7 +239,7 @@ async function tagArguments(
 ) {
   const storage = await getSqlStorage();
   const located = await readIllustrationMessage(
-    { loadChat: storage.chat.load, loadChatMessagePage: storage.message.page },
+    illustrationReader(storage),
     target,
   );
   const resolved = await resolveTarget(target);
@@ -239,7 +248,7 @@ async function tagArguments(
   }
   const settings = await getSettings(target);
   const history = await readIllustrationHistory(
-    { loadChat: storage.chat.load, loadChatMessagePage: storage.message.page },
+    illustrationReader(storage),
     target.chatId,
     located.position,
     settings.recentMessages,
@@ -269,7 +278,9 @@ async function tagArguments(
     tools: [],
     extractJson: "",
   };
-  const { prepared } = prepareBrowserProviderContext(arg, "submodel");
+  const { prepared } = await prepareBrowserProviderContext(arg, "submodel");
+  const presetFields = await readActivePresetFields(["maxContext"], storage);
+  const maxContext = presetFields?.maxContext ?? 4000;
   const formated = await fitIllustrationPrompt(
     buildIllustrationPrompt(
       settings,
@@ -285,7 +296,7 @@ async function tagArguments(
       }
       return total;
     },
-    activePreset.maxContext,
+    maxContext,
   );
   return { ...arg, formated, staticModel: prepared.aiModel };
 }
@@ -297,9 +308,9 @@ async function tagArguments(
  *
  * @returns False only when Node storage can use a server-capable submodel. / Node 저장소에서 서버 지원 보조 모델을 사용하는 경우에만 false.
  */
-export function usesAppIllustrationExecutor(): boolean {
+export async function usesAppIllustrationExecutor(): Promise<boolean> {
   if (!(forageStorage.realStorage instanceof NodeStorage)) return true;
-  const { prepared } = prepareBrowserProviderContext(
+  const { prepared } = await prepareBrowserProviderContext(
     { formated: [], bias: {} },
     "submodel",
   );
@@ -322,13 +333,18 @@ const runner = createIllustrationRunner({
    */
   createTags: async (target, record) => {
     const tagArgs = await tagArguments(target, record);
+    const sql = await getSqlStorage();
+    const { requestRetrys, antiServerOverloads } = await sql.setting.getMany([
+      "requestRetrys",
+      "antiServerOverloads",
+    ]);
     // Retries failed tag requests (such as 429) as often as the global
     // "request retries" setting allows, like other submodel requests.
     const response = await executeChatRequestFallbacks(
       {
         fallbackModels: [""],
-        requestRetries: appSettings.requestRetrys,
-        antiServerOverloads: appSettings.antiServerOverloads,
+        requestRetries: requestRetrys ?? 2,
+        antiServerOverloads: antiServerOverloads ?? false,
         fallbackWhenBlankResponse: false,
       },
       {
@@ -373,7 +389,7 @@ const runner = createIllustrationRunner({
     const char = (await resolveTarget(target))?.char;
     if (!char) throw new Error("The illustration character was removed");
     const image = await executeImageGeneration(
-      getImageGenerationSettings(),
+      await getImageGenerationSettings(),
       browserImageRuntime,
       prompt,
       char,
@@ -389,10 +405,11 @@ const runner = createIllustrationRunner({
    */
   storeImage: async (data) => {
     const { writeInlayImageFromBytes } = await import("../files/inlays");
-    if (!/^data:image\/[a-z0-9.+-]+;base64,/i.test(data)) {
+    const mimeMatch = /^data:image\/([a-z0-9.+-]+);base64,/i.exec(data);
+    if (!mimeMatch) {
       throw new Error("The image provider returned invalid image data");
     }
-    const mime = /^data:image\/([a-z0-9.+-]+)/i.exec(data)[1];
+    const mime = mimeMatch[1];
     return writeInlayImageFromBytes(
       new Uint8Array(Buffer.from(data.slice(data.indexOf(",") + 1), "base64")),
       { ext: mime, durable: true },
@@ -470,7 +487,8 @@ async function submit(
   selectedImageId?: string,
 ) {
   const key = illustrationJobKey(target);
-  if (!appSettings.useChatIllustrations) {
+  const sql = await getSqlStorage();
+  if (!(await sql.setting.get("useChatIllustrations"))) {
     contexts.delete(key);
     return;
   }
@@ -483,7 +501,7 @@ async function submit(
       await serverSubmissions.enqueue(`${key}:${item.version}`, async () => {
         const sql = await getSqlStorage();
         const located = await readIllustrationMessage(
-          { loadChat: sql.chat.load, loadChatMessagePage: sql.message.page },
+          illustrationReader(sql),
           target,
         );
         const latestItem = located?.message.illustrations?.find(
@@ -586,28 +604,31 @@ export async function enqueueAnswerIllustrations(
   target: Omit<IllustrationTarget, "illustrationId">,
   context: IllustrationContext,
 ) {
-  if (!appSettings.useChatIllustrations) return;
+  if (!(await (await getSqlStorage()).setting.get("useChatIllustrations"))) {
+    return;
+  }
   const answerKey = JSON.stringify(target);
   if (scheduling.has(answerKey)) return;
   scheduling.add(answerKey);
   try {
-    const residentChar =
-      target.characterId === activeCharacterState.id
-        ? activeCharacterState.character
-        : null;
-    if (residentChar?.type === "group") {
+    const sql = await getSqlStorage();
+    const targetCharType = await sql.character
+      .read(target.characterId, "type")
+      .catch(() => null);
+    const targetCharTypeValue: string | undefined = targetCharType?.type;
+    if (targetCharTypeValue === "group") {
       logger.warn(`targetChar type is group: ${target.characterId}`);
       return;
     }
-    let resolved = await resolveTarget(target);
+    const resolved = await resolveTarget(target);
     if (!resolved) {
       throw new Error(
         `Illustration character not found: ${target.characterId}`,
       );
     }
-    let targetChat = resolved.chat;
+    const initialChat = resolved.chat;
 
-    let targetMessage = targetChat.message.find(
+    let targetMessage = initialChat.message.find(
       (message) => message.chatId === target.messageId,
     );
     if (!targetMessage) {
@@ -625,32 +646,30 @@ export async function enqueueAnswerIllustrations(
     // return;
     if (!findIllustrationMarkers(targetMessage.data).length) return;
     const answerData = targetMessage.data;
-    const branchId = targetChat.activeBranchId;
-    const storedChat = await (
-      await getSqlStorage()
-    ).chat.load(target.chatId, {
-      messageLimit: 1,
-    });
-    targetChat = (await resolveTarget(target))?.chat;
-    targetMessage = targetChat?.message.find(
+    const branchId = initialChat.activeBranchId;
+    const storedChat = await sql.chat
+      .read(target.chatId, "id", "activeBranchId")
+      .catch(() => null);
+    const refreshedChat = (await resolveTarget(target))?.chat;
+    targetMessage = refreshedChat?.message.find(
       (message) => message.chatId === target.messageId,
     );
     if (
       !storedChat ||
-      !targetChat ||
+      !refreshedChat ||
       !targetMessage ||
       targetMessage.data !== answerData ||
-      targetChat.activeBranchId !== branchId
+      refreshedChat.activeBranchId !== branchId
     ) {
       return;
     }
     // SQL materializes a root branch before a newly created resident chat has its ID.
-    targetChat.activeBranchId ??= storedChat.activeBranchId;
-    if (targetChat.activeBranchId !== storedChat.activeBranchId) return;
+    refreshedChat.activeBranchId ??= storedChat.activeBranchId;
+    if (refreshedChat.activeBranchId !== storedChat.activeBranchId) return;
     const items = prepareIllustrations(
       targetMessage,
-      targetChat.activeBranchId,
-      usesAppIllustrationExecutor() ? "app" : "server",
+      refreshedChat.activeBranchId,
+      (await usesAppIllustrationExecutor()) ? "app" : "server",
       appRunId,
     );
     await commitChatMessages(target.chatId, [targetMessage], [], true);
@@ -685,7 +704,9 @@ export async function illustrationAction(
   action: IllustrationAction,
   selectedImageId?: string,
 ) {
-  if (!appSettings.useChatIllustrations) return;
+  if (!(await (await getSqlStorage()).setting.get("useChatIllustrations"))) {
+    return;
+  }
   const key = illustrationJobKey(target);
   if (actions.has(key) || submissions.has(key) || runner.has(target)) return;
   actions.add(key);
@@ -697,7 +718,7 @@ export async function illustrationAction(
     let item = message?.illustrations?.find(
       (i) => i.id === target.illustrationId,
     );
-    if (!resolved || !item || !message.data.includes(item.token)) return;
+    if (!resolved || !message || !item || !message.data.includes(item.token)) return;
     if (
       item.executor === "server" &&
       isIllustrationBusy(item.status) &&
@@ -713,7 +734,7 @@ export async function illustrationAction(
       item = message?.illustrations?.find(
         (i) => i.id === target.illustrationId,
       );
-      if (!resolved || !item || !message.data.includes(item.token)) return;
+      if (!resolved || !message || !item || !message.data.includes(item.token)) return;
     }
     if (action === "regenerate") {
       prepareIllustrationRegeneration(
@@ -728,7 +749,7 @@ export async function illustrationAction(
     item.sourceHash = illustrationSourceHash(message);
     item.status = "queued";
     item.runId = appRunId;
-    item.executor = usesAppIllustrationExecutor() ? "app" : "server";
+    item.executor = (await usesAppIllustrationExecutor()) ? "app" : "server";
     delete item.error;
     delete item.errorDetails;
     if (action === "rewrite") {
@@ -774,7 +795,7 @@ export async function queryServerIllustration(
       const resident = resolved?.chat.message.find(
         (m) => m.chatId === target.messageId,
       );
-      if (resident) {
+      if (resident && resolved) {
         applyIllustrationProgress(
           resident,
           result.illustration,
@@ -844,6 +865,7 @@ export async function recoverIllustration(target: IllustrationTarget) {
     (i) => i.id === target.illustrationId,
   );
   if (
+    !message ||
     !item ||
     !isIllustrationBusy(item.status) ||
     scheduling.has(

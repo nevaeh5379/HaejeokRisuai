@@ -1,5 +1,5 @@
-import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { DEFAULT_OPENAI_COMPLETIONS_URL } from "@risuai/chat-core/openAIProvider.ts";
 import { language } from "src/lang";
 import { globalFetch } from "src/ts/globalApi.svelte";
@@ -57,7 +57,11 @@ export function buildOpenAILegacyInstructPrompt(
 export async function requestOpenAILegacyInstruct(
   arg: RequestDataArgumentExtended,
 ): Promise<requestDataResponse> {
-  const db = appSettings;
+  const sql = await getSqlStorage();
+  const [preset, openAIKey] = await Promise.all([
+    readActivePresetFields(["PresensePenalty", "frequencyPenalty"], sql),
+    sql.setting.get("openAIKey"),
+  ]);
   const prompt = buildOpenAILegacyInstructPrompt(arg.formated);
 
   let body: any = {
@@ -68,19 +72,19 @@ export async function requestOpenAILegacyInstruct(
     top_p: 1,
     stop: ["User:", " User:", "user:", " user:"],
     presence_penalty:
-      arg.PresensePenalty || activePreset.PresensePenalty / 100,
+      arg.PresensePenalty || (preset?.PresensePenalty ?? 70) / 100,
     frequency_penalty:
-      arg.frequencyPenalty || activePreset.frequencyPenalty / 100,
+      arg.frequencyPenalty || (preset?.frequencyPenalty ?? 70) / 100,
   };
 
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
-    Authorization: "Bearer " + (arg.key ?? db.openAIKey),
+    Authorization: "Bearer " + (arg.key ?? openAIKey ?? ""),
   };
   body = applyAdditionalParameters(
     body,
     headers,
-    getAdditionalParameters(arg.aiModel),
+    await getAdditionalParameters(arg.aiModel),
   );
 
   const requestURL = arg.customURL ?? DEFAULT_OPENAI_COMPLETIONS_URL;

@@ -9,31 +9,148 @@ import type {
 } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
+import {
+  CHARACTER_KEYS,
+  type CharacterFields,
+} from "@risuai/protocol/domain/character.ts";
+import type { PresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
 
-type Chat = ChatFields & { message: Message[] };
+type Chat = ChatFields & {
+  message: Message[];
+  messagesFullyLoaded?: boolean;
+  messagesLoaded?: boolean;
+  messageOffset?: number;
+  messageTotal?: number;
+  preventMessageCompaction?: boolean;
+};
 import { safeStructuredClone } from "../polyfill";
+import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
+import { updateActiveChat } from "src/ts/storage/sql/characterActions";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import {
-  activeCharacterState,
-  getSelectedCharacterId,
-  updateActiveChat,
-} from "src/ts/storage/sql/activeCharacter.svelte";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import {
-  activePreset,
-  getActivePresetSummaryRecord,
+  loadActivePreset,
   loadPresetById,
-  presetMeta,
-} from "../storage/sql/presetStorage.svelte";
-import {
-  ensureModulesLoaded,
-  moduleState,
-} from "../storage/sql/moduleStorage.svelte";
+} from "../storage/sql/presetActions";
 import { preLoadChat } from "./coldstorage.svelte";
 import { getModules, getModuleToggles } from "./modules";
 import { getGlobalChatVar } from "../parser/chatVar.svelte";
 import { parseToggleSyntax } from "../util";
-import { findCharacterbyId } from "../character/lookup";
+import { findCharacterIndexbyId } from "../character/lookup";
+import { createBlankChar } from "../character/defaults";
 import { ChatTokenizer } from "../tokenizer";
+
+const CHARACTER_READ_KEYS = CHARACTER_KEYS as [
+  keyof CharacterFields,
+  ...(keyof CharacterFields)[],
+];
+const GROUP_EXTRA_KEYS = [
+  "characters",
+  "characterTalks",
+  "characterActive",
+  "orderByOrder",
+  "autoMode",
+  "oneAtTime",
+] as const;
+const CHAT_READ_KEYS: [keyof ChatFields, ...(keyof ChatFields)[]] = [
+  "id",
+  "characterId",
+  "position",
+  "lastDate",
+  "activeBranchId",
+  "note",
+  "globalAuthorNoteId",
+  "name",
+  "localLore",
+  "sdData",
+  "supaMemoryData",
+  "hypaV2Data",
+  "lastMemory",
+  "suggestMessages",
+  "isStreaming",
+  "activeStreamingDisplayOptimizationMode",
+  "scriptstate",
+  "modules",
+  "bindedPersona",
+  "fmIndex",
+  "hypaV3Data",
+  "folderId",
+  "bookmarks",
+  "useLocallySetGlobalVariables",
+  "GLGlobalVariables",
+  "onboardingDone",
+  "btwSessions",
+  "activeBtwSessionId",
+];
+
+type SqlStorage = Awaited<ReturnType<typeof getSqlStorage>>;
+
+/**
+ * Loads the full character or group room row by ID directly from SQL storage.
+ * ID로 전체 캐릭터 또는 그룹 방 행을 SQL 저장소에서 직접 불러옵니다.
+ *
+ * @param chaId - Character or group ID to read. 조회할 캐릭터 또는 그룹 ID입니다.
+ * @param sql - SQL storage instance. SQL 저장소 인스턴스입니다.
+ * @returns Character or group room, or `null` when missing. 캐릭터 또는 그룹 방이며 없으면 `null`입니다.
+ */
+async function loadRoomByChaId(
+  chaId: string,
+  sql: SqlStorage,
+): Promise<character | groupChat | null> {
+  try {
+    const keys = [
+      ...CHARACTER_READ_KEYS,
+      ...GROUP_EXTRA_KEYS,
+    ] as unknown as [keyof CharacterFields, ...(keyof CharacterFields)[]];
+    const fields = await sql.character.read(chaId, ...keys);
+    return fields as unknown as character | groupChat;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Loads persisted chat fields together with all messages from SQL storage.
+ * 저장된 채팅 필드와 전체 메시지를 SQL 저장소에서 함께 불러옵니다.
+ *
+ * @param chatId - Chat ID to read. 조회할 채팅 ID입니다.
+ * @param sql - SQL storage instance. SQL 저장소 인스턴스입니다.
+ * @returns Chat view including its message list. 메시지 목록을 포함한 채팅 뷰입니다.
+ */
+async function loadChatView(chatId: string, sql: SqlStorage): Promise<Chat> {
+  const [chatFields, messages] = await Promise.all([
+    sql.chat.read(chatId, ...CHAT_READ_KEYS),
+    sql.message.list(chatId, { mode: "full" }),
+  ]);
+  return { ...chatFields, message: messages } as Chat;
+}
+
+/**
+ * Builds a synchronous per-session character lookup without retaining a global cache.
+ * 전역 캐시 없이 세션별 동기 캐릭터 조회 함수를 구성합니다.
+ *
+ * @param room - Active character or group room. 활성 캐릭터 또는 그룹 방입니다.
+ * @param sql - SQL storage instance. SQL 저장소 인스턴스입니다.
+ * @returns Synchronous lookup returning a blank character for unknown IDs. 알 수 없는 ID에는 빈 캐릭터를 반환하는 동기 조회 함수입니다.
+ */
+async function createCharacterLookup(
+  room: character | groupChat,
+  sql: SqlStorage,
+): Promise<(id: string) => character> {
+  const cache = new Map<string, character>();
+  if (room.type !== "group") {
+    cache.set(room.chaId, room);
+  } else {
+    for (const id of [...new Set(room.characters.filter(Boolean))]) {
+      try {
+        const fields = await sql.character.read(id, ...CHARACTER_READ_KEYS);
+        cache.set(id, fields as unknown as character);
+      } catch {
+        cache.set(id, createBlankChar());
+      }
+    }
+  }
+  return (id: string) => cache.get(id) ?? createBlankChar();
+}
 import { buildGenerationPrompt } from "./chat/promptPipeline";
 import type { ChatGenerationOverrides } from "./chat/generationContext";
 import {
@@ -76,39 +193,33 @@ function createStageTimings(): ChatStageTimings {
  * @returns The resident room and a live chat view, or `null` when the
  * coordinates no longer match the active selection.
  */
-export function resolveBtwTarget(
+export async function resolveBtwTarget(
   characterIndex: number,
   chatIndex: number,
-): { room: character | groupChat; chat: Chat } | null {
-  if (
-    characterIndex !== getSelectedCharacterId() ||
-    chatIndex !== activeCharacterState.activeChatIndex
-  ) {
-    return null;
-  }
-  const room = activeCharacterState.character as unknown as
-    | character
-    | groupChat
-    | null;
-  const chatFields = activeCharacterState.activeChat;
-  if (!room || !chatFields) return null;
+): Promise<{ room: character | groupChat; chat: Chat } | null> {
+  const chaId = activeSelection.chaId;
+  const chatId = activeSelection.chatId;
+  if (!chaId || !chatId) return null;
+  const sql = await getSqlStorage();
+  if (characterIndex !== (await findCharacterIndexbyId(chaId))) return null;
+  const chats = await sql.chat.list(chaId);
+  if (chatIndex !== chats.findIndex((item) => item.id === chatId)) return null;
+  const room = await loadRoomByChaId(chaId, sql);
+  if (!room) return null;
   return {
     room,
-    chat: {
-      ...chatFields,
-      message: activeCharacterState.messages,
-    } as Chat,
+    chat: await loadChatView(chatId, sql),
   };
 }
 
-function activeChat(characterIndex: number, chatIndex: number) {
-  return resolveBtwTarget(characterIndex, chatIndex)?.chat ?? null;
+async function activeChat(characterIndex: number, chatIndex: number) {
+  return (await resolveBtwTarget(characterIndex, chatIndex))?.chat ?? null;
 }
 
 function markBtwDirty(chat: Chat, session?: BtwSession) {
   if (session) session.updatedAt = Date.now();
-  const active = activeCharacterState.activeChat;
-  if (chat.id && active?.id === chat.id) {
+  const activeChatId = activeSelection.chatId;
+  if (chat.id && activeChatId === chat.id) {
     void updateActiveChat({
       btwSessions: chat.btwSessions,
       activeBtwSessionId: chat.activeBtwSessionId,
@@ -116,39 +227,59 @@ function markBtwDirty(chat: Chat, session?: BtwSession) {
   }
 }
 
+/**
+ * Converts the active preset record into a portable bot preset fallback.
+ * 활성 프리셋 레코드를 이식 가능한 봇 프리셋 대체 값으로 변환합니다.
+ *
+ * @param active - Loaded active preset metadata and settings. 불러온 활성 프리셋 메타데이터와 설정입니다.
+ * @returns Portable preset fallback. 이식 가능한 프리셋 대체 값입니다.
+ */
+function activeAsBotPreset(
+  active: Awaited<ReturnType<typeof loadActivePreset>>,
+): botPreset {
+  return {
+    ...active.settings,
+    name: active.name,
+    image: active.image,
+  };
+}
+
 async function loadPromptPreset(id?: string): Promise<botPreset | undefined> {
-  const targetId = id || presetMeta.activeId;
-  if (!targetId) return getActivePresetSummaryRecord();
+  const sql = await getSqlStorage();
+  const active = await loadActivePreset(sql);
+  const targetId = id || active.id;
+  if (!targetId) return activeAsBotPreset(active);
   try {
-    return await loadPresetById(targetId);
+    return await loadPresetById(targetId, sql);
   } catch (error) {
     console.warn(
       "[BTW] Failed to load prompt preset; using active prompt",
       error,
     );
-    return getActivePresetSummaryRecord();
+    return activeAsBotPreset(active);
   }
 }
 
 function promptOverridesFromPreset(
   preset: botPreset | undefined,
   config: BtwSessionConfig,
+  activeSettings: PresetSettings,
 ): ChatGenerationOverrides {
   return {
     ...(preset
       ? {
           promptTemplate: safeStructuredClone(preset.promptTemplate ?? null),
           promptSettings: safeStructuredClone(
-            preset.promptSettings ?? activePreset.promptSettings,
+            preset.promptSettings ?? activeSettings.promptSettings,
           ),
-          mainPrompt: preset.mainPrompt ?? activePreset.mainPrompt,
-          jailbreak: preset.jailbreak ?? activePreset.jailbreak,
-          globalNote: preset.globalNote ?? activePreset.globalNote,
+          mainPrompt: preset.mainPrompt ?? activeSettings.mainPrompt,
+          jailbreak: preset.jailbreak ?? activeSettings.jailbreak,
+          globalNote: preset.globalNote ?? activeSettings.globalNote,
           formatingOrder: safeStructuredClone(
-            preset.formatingOrder ?? activePreset.formatingOrder,
+            preset.formatingOrder ?? activeSettings.formatingOrder,
           ),
           promptPreprocess:
-            preset.promptPreprocess ?? activePreset.promptPreprocess,
+            preset.promptPreprocess ?? activeSettings.promptPreprocess,
         }
       : {}),
     jailbreakToggle: config.jailbreakToggle,
@@ -162,17 +293,12 @@ function promptOverridesFromPreset(
   };
 }
 
-function findCharacter(id: string): character | undefined {
-  const direct = findCharacterbyId(id);
-  if (direct?.type === "character") return direct;
-  return undefined;
-}
-
 function resolveBtwSpeaker(
   room: character | groupChat,
   baseMessages: Message[],
+  findCharacter: (id: string) => character,
 ): character {
-  if (room.type === "character") return room;
+  if (room.type !== "group") return room;
   const lastSpeaker = baseMessages.findLast(
     (message) => message.role === "char" && message.saying,
   )?.saying;
@@ -272,21 +398,18 @@ export async function getBtwToggleDefinitions(
   characterIndex: number,
   session: BtwSession,
 ): Promise<BtwToggleDefinition[]> {
-  if (characterIndex !== getSelectedCharacterId()) return [];
-  const room = activeCharacterState.character as unknown as
-    | character
-    | groupChat
-    | null;
+  const chaId = activeSelection.chaId;
+  if (!chaId) return [];
+  const sql = await getSqlStorage();
+  if (characterIndex !== (await findCharacterIndexbyId(chaId))) return [];
+  const room = await loadRoomByChaId(chaId, sql);
   if (!room) return [];
-  const [preset] = await Promise.all([
+  const [preset, moduleToggles] = await Promise.all([
     loadPromptPreset(session.config.promptPresetId),
-    ensureModulesLoaded(session.config.moduleIds),
+    getModuleToggles(room, session.config.moduleIds),
   ]);
   return parseToggleSyntax(
-    `${preset?.customPromptTemplateToggle ?? ""}\n${getModuleToggles(
-      room,
-      session.config.moduleIds,
-    )}`,
+    `${preset?.customPromptTemplateToggle ?? ""}\n${moduleToggles}`,
   );
 }
 
@@ -322,13 +445,16 @@ async function createSession(
   name?: string,
 ): Promise<BtwSession> {
   await preLoadChat({ full: true });
-  const target = resolveBtwTarget(characterIndex, chatIndex);
+  const target = await resolveBtwTarget(characterIndex, chatIndex);
   if (!target) throw new Error("BTW target chat not found");
   const { room, chat } = target;
-  const moduleIds = getModules(room).map((module) => module.id);
-  const preset = await loadPromptPreset(presetMeta.activeId);
+  const sql = await getSqlStorage();
+  const activePresetData = await loadActivePreset(sql);
+  const moduleIds = (await getModules(room)).map((module) => module.id);
+  const preset = await loadPromptPreset(activePresetData.id ?? undefined);
+  const moduleToggles = await getModuleToggles(room, moduleIds);
   const toggleDefinitions = parseToggleSyntax(
-    `${preset?.customPromptTemplateToggle ?? ""}\n${getModuleToggles(room, moduleIds)}`,
+    `${preset?.customPromptTemplateToggle ?? ""}\n${moduleToggles}`,
   );
   const toggleValues: Record<string, string> = {};
   for (const toggle of toggleDefinitions) {
@@ -356,10 +482,10 @@ async function createSession(
     baseMessageCount: chat.message.length,
     messages: [],
     config: {
-      promptPresetId: presetMeta.activeId || undefined,
+      promptPresetId: activePresetData.id || undefined,
       moduleIds,
       toggleValues,
-      jailbreakToggle: appSettings.jailbreakToggle,
+      jailbreakToggle: (await sql.setting.get("jailbreakToggle")) ?? false,
       pluginsEnabled: true,
     },
   };
@@ -444,7 +570,7 @@ export async function sendBtwMessage(
   const trimmed = text.trim();
   if (!trimmed || btwRuntime.generating[sessionId]) return;
   await preLoadChat({ full: true });
-  const target = resolveBtwTarget(characterIndex, chatIndex);
+  const target = await resolveBtwTarget(characterIndex, chatIndex);
   if (!target) throw new Error("BTW session not found");
   const { room, chat: parent } = target;
   const session = parent.btwSessions?.find((item) => item.id === sessionId);
@@ -478,8 +604,11 @@ export async function sendBtwMessage(
   delete btwRuntime.errors[sessionId];
 
   try {
+    const sql = await getSqlStorage();
+    const activePresetData = await loadActivePreset(sql);
     const baseMessages = parent.message.slice(0, session.baseMessageCount);
-    const currentChar = resolveBtwSpeaker(room, baseMessages);
+    const findCharacter = await createCharacterLookup(room, sql);
+    const currentChar = resolveBtwSpeaker(room, baseMessages, findCharacter);
     const syntheticChat = createSyntheticChat(
       parent,
       session,
@@ -487,45 +616,51 @@ export async function sendBtwMessage(
     );
     await syncBtwToggleValues(characterIndex, parent, session);
     const preset = await loadPromptPreset(session.config.promptPresetId);
-    const generation = promptOverridesFromPreset(preset, session.config);
+    const generation = promptOverridesFromPreset(
+      preset,
+      session.config,
+      activePresetData.settings,
+    );
     const tokenizer = new ChatTokenizer(
-      activePreset.aiModel.startsWith("gpt") ? 5 : 3,
-      activePreset.aiModel.startsWith("gpt") ? "noName" : "name",
+      activePresetData.settings.aiModel.startsWith("gpt") ? 5 : 3,
+      activePresetData.settings.aiModel.startsWith("gpt")
+        ? "noName"
+        : "name",
     );
     const prompt = await buildGenerationPrompt({
       currentChar,
       currentChat: syntheticChat,
       nowChatroom: room,
       tokenizer,
-      maxContextTokens: activePreset.maxContext,
+      maxContextTokens: activePresetData.settings.maxContext,
       selectedChar: characterIndex,
       selectedChat: chatIndex,
       stageTimings: createStageTimings(),
       promptInfo: buildPromptInfo(preset, session),
-      findCharacter: (id) => findCharacter(id)!,
+      findCharacter,
       throwError: (error) => {
         throw new Error(error);
       },
       chatTarget: {
         characterId: room.chaId,
-        chatId: chat.id!,
+        chatId: parent.id!,
         globalVariables: generation.chatVariables,
       },
       generation,
     });
     if (!prompt.ok) throw new Error("BTW prompt generation stopped");
 
-    const runtime = createLocalChatGenerationRuntime(tokenizer);
+    const runtime = await createLocalChatGenerationRuntime(tokenizer);
     const plan =
       (await tryCreateNodeChatGenerationPlan({
         formated: prompt.formated,
-        maxContextTokens: activePreset.maxContext,
+        maxContextTokens: activePresetData.settings.maxContext,
         tokenizer,
         runtime,
       })) ??
       (await createChatGenerationPlan(runtime, {
         formated: prompt.formated,
-        maxContextTokens: activePreset.maxContext,
+        maxContextTokens: activePresetData.settings.maxContext,
       }));
     if (!plan.ok) {
       throw new Error("BTW context is too large for the current model");
@@ -538,7 +673,7 @@ export async function sendBtwMessage(
         biases: prompt.biases,
         triggerTarget: {
           characterId: room.chaId,
-          chatId: chat.id!,
+          chatId: parent.id!,
         },
         currentChar,
         isGroupChat: room.type === "group",
@@ -561,7 +696,7 @@ export async function sendBtwMessage(
       generationId: plan.generationId,
       inputTokens: plan.inputTokens,
       outputTokens: plan.outputTokens,
-      maxContext: activePreset.maxContext,
+      maxContext: activePresetData.settings.maxContext,
     };
     if (session.config.pluginsEnabled) {
       await runChatOutputListeners(
@@ -598,7 +733,7 @@ export async function openBtwPanel(
   question = "",
 ) {
   await preLoadChat({ full: true });
-  const chat = activeChat(characterIndex, chatIndex);
+  const chat = await activeChat(characterIndex, chatIndex);
   if (!chat) throw new Error("BTW target chat not found");
   showBtwSidebar(characterIndex, chatIndex);
 
@@ -621,5 +756,4 @@ export async function openBtwPanel(
   return session;
 }
 
-export { moduleState, activePreset };
 export { btwRuntime } from "./btwRuntime.svelte";

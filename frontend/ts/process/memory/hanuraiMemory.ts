@@ -1,4 +1,4 @@
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { alertError } from "src/ts/alert";
 import type { OpenAIChat } from "@risuai/chat-core/types.ts";
 import { HypaProcesser } from "./hypamemory";
@@ -16,7 +16,11 @@ export async function hanuraiMemory(
     serverIndexId?: string;
   },
 ) {
-  const db = appSettings;
+  const sql = await getSqlStorage();
+  const { hanuraiSplit: hanuraiSplitSetting, hanuraiTokens: hanuraiTokensSetting } =
+    await sql.setting.getMany(["hanuraiSplit", "hanuraiTokens"]);
+  const hanuraiSplit = hanuraiSplitSetting ?? false;
+  const hanuraiTokens = hanuraiTokensSetting ?? 1000;
   const tokenizer = arg.tokenizer;
   const processer = new HypaProcesser(
     "auto",
@@ -32,7 +36,7 @@ export async function hanuraiMemory(
     const content = chat?.content?.trim();
     if (!content) continue;
 
-    if (db.hanuraiSplit) {
+    if (hanuraiSplit) {
       const splited = content.split("\n\n");
       for (let s = 0; s < splited.length; s++) {
         const trimmedSplit = splited[s].trim();
@@ -66,7 +70,7 @@ export async function hanuraiMemory(
     (a, b) => b[1] - a[1],
   );
 
-  let tokens = arg.currentTokens + db.hanuraiTokens;
+  let tokens = arg.currentTokens + hanuraiTokens;
 
   if (tokens > arg.maxContextTokens) {
     const chatTokenCounts = await tokenizer.tokenizeChatsDetailed(chats);
@@ -84,7 +88,7 @@ export async function hanuraiMemory(
     if (removeCount > 0) chats.splice(0, removeCount);
   }
 
-  tokens -= db.hanuraiTokens;
+  tokens -= hanuraiTokens;
 
   const existingContents = new Set<string>();
   for (let i = 0; i < chats.length; i++) {

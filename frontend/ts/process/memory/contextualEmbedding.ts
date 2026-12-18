@@ -1,5 +1,5 @@
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
 import { globalFetch } from "src/ts/globalApi.svelte";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 
 import { contextHash, type VectorArray } from "./hypamemory";
 
@@ -33,16 +33,16 @@ const MAX_INPUTS_PER_REQUEST = 1000;
 class VoyageContext3Provider implements ContextualEmbeddingProvider {
   readonly modelId = VOYAGE_MODEL;
 
-  private getApiKey(): string {
-    const db = appSettings;
-    const apiKey = db.voyageApiKey?.trim();
+  private async getApiKey(): Promise<string> {
+    const sql = await getSqlStorage();
+    const apiKey = (await sql.setting.get("voyageApiKey"))?.trim();
     if (!apiKey) throw new Error("Voyage Context 3 requires a Voyage API Key");
 
     return apiKey;
   }
 
   async embedDocumentGroups(groups: string[][]): Promise<VectorArray[][]> {
-    const apiKey = this.getApiKey();
+    const apiKey = await this.getApiKey();
     const batches = this.batchGroups(groups);
     const allResults: VectorArray[][] = new Array(groups.length);
 
@@ -78,7 +78,7 @@ class VoyageContext3Provider implements ContextualEmbeddingProvider {
   }
 
   async embedQueries(queries: string[]): Promise<VectorArray[]> {
-    const apiKey = this.getApiKey();
+    const apiKey = await this.getApiKey();
     const response = await globalFetch(VOYAGE_API_URL, {
       headers: {
         Authorization: "Bearer " + apiKey,

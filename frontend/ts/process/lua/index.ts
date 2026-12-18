@@ -1,9 +1,8 @@
 import { v4 } from "uuid";
+import { AuthorNoteError } from "@risuai/protocol/src/authorNotes.ts";
+import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { NoteSource } from "../../authorNote";
-import {
-  activeCharacterState,
-  getCachedAuthorNote,
-} from "src/ts/storage/sql/activeCharacter.svelte";
 import { getChatVar, setChatVar } from "../../parser/chatVar.svelte";
 import { commitChatMessages } from "../../storage/sql/messagePersistence";
 import {
@@ -16,7 +15,12 @@ import {
   releaseScriptingExecutionContext,
   trimScriptingEngines,
 } from "./engine";
-import { createScriptingApiContext, getActiveChatView } from "./helpers";
+import {
+  createScriptingApiContext,
+  getActiveChatView,
+  loadActiveScriptingCharacter,
+  loadChatFields,
+} from "./helpers";
 import { luaCodeWrapper } from "./wrapper";
 import { registerScriptingApis } from "./functions";
 import type { DeclareApiFn, RunScriptedArg } from "./types";
@@ -32,7 +36,11 @@ export {
  * 풀링되고 뮤텍스로 보호되는 엔진 상태 내에서 Lua 트리거 스크립트를 실행합니다.
  */
 export async function runScripted(code: string, arg: RunScriptedArg) {
-  const char = arg.char ?? activeCharacterState.character ?? undefined;
+  const sql = await getSqlStorage();
+  const char =
+    arg.char && arg.char.type !== "simple"
+      ? arg.char
+      : await loadActiveScriptingCharacter(sql);
   const data = arg.data ?? "";
   const baseSetVar =
     arg.setVar ??
@@ -52,8 +60,10 @@ export async function runScripted(code: string, arg: RunScriptedArg) {
   const meta = arg.meta ?? {};
   const mode = arg.mode ?? "manual";
 
-  let chat = arg.chat ?? getActiveChatView();
+  let chat = arg.chat ?? (await getActiveChatView(sql));
   const lowLevelAccess = arg.lowLevelAccess ?? false;
+  const lowSpecMode = (await sql.setting.get("lowSpecMode")) === true;
+  const maxEngineEntries = lowSpecMode ? 4 : 8;
 
   await ensureLuaFactory();
 
@@ -63,6 +73,7 @@ export async function runScripted(code: string, arg: RunScriptedArg) {
     arg.sourceModuleId,
     arg.sandboxOwnerModuleId,
     arg.sandboxGroupId,
+    maxEngineEntries,
   );
   const executionToken = Symbol();
   let invocationAccessKey: string | undefined;
@@ -77,9 +88,19 @@ export async function runScripted(code: string, arg: RunScriptedArg) {
     engineState.authorNote = undefined;
     engineState.authorNoteRaw = undefined;
     if (chat && NoteSource.get(chat).mode === "global") {
-      const cached = await getCachedAuthorNote(chat.globalAuthorNoteId!);
-      engineState.authorNote = cached.note;
-      engineState.authorNoteRaw = cached.fields?.content ?? "";
+      const noteId = chat.globalAuthorNoteId!;
+      try {
+        const fields = await sql.authorNote.read(noteId);
+        engineState.authorNote = sql.authorNote.ref(noteId);
+        engineState.authorNoteRaw = fields.content ?? "";
+      } catch (error) {
+        if (error instanceof AuthorNoteError && error.code === "missing") {
+          engineState.authorNote = null;
+          engineState.authorNoteRaw = "";
+        } else {
+          throw error;
+        }
+      }
     }
     engineState.chatTarget = arg.chatTarget;
     engineState.triggerId = arg.triggerId;
@@ -191,25 +212,32 @@ export async function runScripted(code: string, arg: RunScriptedArg) {
     ScriptingEditDisplayIds.delete(accessKey);
     ScriptingLowLevelIds.delete(accessKey);
     chat = engineState.chat;
-    if (chat?.id && activeCharacterState.activeChat?.id === chat.id) {
-      // Preserve live activeChat fields updated during execution (e.g. scriptstate /
-      // GLGlobalVariables via setChatVar/setGLChatVar) while keeping mutated messages
-      // and any scriptstate updates written by a custom arg.setVar (e.g. runTrigger).
-      // 실행 중 setChatVar/setGLChatVar 등으로 갱신된 최신 activeChat 필드
+    if (chat?.id && activeSelection.chatId === chat.id) {
+      // Preserve persisted active chat fields updated during execution (e.g.
+      // scriptstate / GLGlobalVariables via setChatVar/setGLChatVar) while keeping
+      // mutated messages and any scriptstate updates written by a custom
+      // arg.setVar (e.g. runTrigger).
+      // 실행 중 setChatVar/setGLChatVar 등으로 저장된 최신 채팅 필드
       // (scriptstate, GLGlobalVariables 등)를 보존하면서 수정된 message와
       // 커스텀 arg.setVar(예: runTrigger)가 기록한 scriptstate 변경분을 함께 유지합니다.
-      chat = {
-        ...activeCharacterState.activeChat,
-        ...(arg.setVar && chat.scriptstate
-          ? {
-              scriptstate: {
-                ...activeCharacterState.activeChat.scriptstate,
-                ...chat.scriptstate,
-              },
-            }
-          : {}),
-        message: chat.message,
-      };
+      try {
+        const persistedChat = await loadChatFields(chat.id, sql);
+        chat = {
+          ...persistedChat,
+          ...(arg.setVar && chat.scriptstate
+            ? {
+                scriptstate: {
+                  ...persistedChat.scriptstate,
+                  ...chat.scriptstate,
+                },
+              }
+            : {}),
+          message: chat.message,
+        };
+      } catch {
+        // Keep the in-memory chat when the active chat row cannot be re-read.
+        // 활성 채팅 행을 다시 읽을 수 없으면 메모리의 채팅을 유지합니다.
+      }
     }
 
     if (engineState.messagesMutated && chat?.id) {
@@ -238,6 +266,6 @@ export async function runScripted(code: string, arg: RunScriptedArg) {
       releaseScriptingExecutionContext(engineState);
       engineState.executionToken = undefined;
     }
-    trimScriptingEngines();
+    trimScriptingEngines(maxEngineEntries);
   });
 }

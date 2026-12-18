@@ -21,19 +21,17 @@ export const getPersonaDescriptionApi: ScriptingApiDefinition = {
    * 주어진 스크립팅 컨텍스트에 바인딩된 `getPersonaDescription` 핸들러를 생성합니다.
    */
   create: (ctx) => {
-    return (id: string) => {
+    return async (id: string) => {
       logger.debug("getPersonaDescription called: id={id}", {
         id,
         mode: ctx.mode,
       });
       const scriptingChar = ctx.getScriptingCharacter();
-      return risuChatParser(
-        getPersonaPrompt(ctx.state.chatTarget),
-        {
-          chara: scriptingChar,
-          chatTarget: ctx.state.chatTarget,
-        },
-      );
+      const personaPrompt = await getPersonaPrompt(ctx.state.chatTarget);
+      return risuChatParser(personaPrompt, {
+        chara: scriptingChar,
+        chatTarget: ctx.state.chatTarget,
+      });
     };
   },
 };

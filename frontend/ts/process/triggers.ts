@@ -2,10 +2,10 @@ import { alertToast } from "../alert";
 import { language } from "../../lang";
 import { NoteSource } from "../authorNote";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
-import { getCachedAuthorNote } from "../storage/sql/activeCharacter.svelte";
+import { getCachedAuthorNote } from "../storage/sql/character/authorNoteCache.svelte";
 import type { AuthorNote } from "@risuai/protocol/domain/authorNote.ts";
 import { AuthorNoteError } from "@risuai/protocol/src/authorNotes.ts";
-import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
+import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
 import { parseChatML } from "../parser/chatML";
 import { risuChatParser } from "../parser/parser.svelte";
 import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
@@ -17,16 +17,13 @@ type Chat = ChatFields & { message: Message[] };
 
 import { tokenize } from "../tokenizer";
 import { getModuleTriggers } from "./modules";
-import { get } from "svelte/store";
-import { selectedCharID } from "../stores.svelte";
 import { displayController } from "../chatRender";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import { activePersonaState } from "../storage/sql/activePersona.svelte";
+import { loadActivePersona } from "../storage/sql/personaActions";
+import { activeSelection } from "../storage/sql/activeSelection.svelte";
 import {
-  activeCharacterState,
   updateActiveCharacter,
   updateActiveChat,
-} from "src/ts/storage/sql/activeCharacter.svelte";
+} from "src/ts/storage/sql/characterActions";
 import { processMultiCommand } from "./command";
 import { parseKeyValue, sleep } from "../util";
 import { alertError, alertInput, alertNormal, alertSelect } from "../alert";
@@ -45,6 +42,28 @@ import type {
   triggerMode,
   triggerscript,
 } from "../../../shared/protocol/domain/triggers.ts";
+
+const TRIGGER_TYPES = new Set([
+  "start",
+  "manual",
+  "output",
+  "input",
+  "display",
+  "request",
+]);
+
+function isTriggerScript(value: unknown): value is triggerscript {
+  if (!value || typeof value !== "object") return false;
+  const candidate = value as Record<string, unknown>;
+  return (
+    typeof candidate.comment === "string" &&
+    typeof candidate.type === "string" &&
+    TRIGGER_TYPES.has(candidate.type) &&
+    Array.isArray(candidate.conditions) &&
+    Array.isArray(candidate.effect)
+  );
+}
+
 const safeSubset = [
   "v2GetAuthorNote",
   "v2SetVar",
@@ -146,49 +165,63 @@ export async function runTrigger(
     historyend: "",
     promptend: "",
   };
-  const db = appSettings;
-  const selectedChar = activeCharacterState.character;
-  const selectedChat: Chat | undefined = activeCharacterState.activeChat
-    ? {
-        ...activeCharacterState.activeChat,
-        message: activeCharacterState.messages,
-      }
-    : undefined;
+  const selectedChaId = activeSelection.chaId;
+  const selectedChatId = activeSelection.chatId;
+  const sql = await getSqlStorage();
+  let selectedChatModules:
+    | Pick<ChatFields, "modules" | "bindedPersona">
+    | undefined;
+  if (selectedChatId) {
+    try {
+      selectedChatModules = await sql.chat.read(
+        selectedChatId,
+        "modules",
+        "bindedPersona",
+      );
+    } catch {
+      selectedChatModules = undefined;
+    }
+  }
   const target: ChatExecutionTarget | undefined =
     arg.target ??
     (char.chaId && arg.chat?.id
       ? { characterId: char.chaId, chatId: arg.chat.id }
-      : selectedChar?.chaId && selectedChat?.id
-        ? { characterId: selectedChar.chaId, chatId: selectedChat.id }
+      : selectedChaId && selectedChatId
+        ? { characterId: selectedChaId, chatId: selectedChatId }
         : undefined);
-  const targetCharacter: CharacterFields | character | undefined =
-    target && activeCharacterState.character?.chaId === target.characterId
-      ? activeCharacterState.character
-      : undefined;
+  let targetCharacter: Pick<CharacterFields, "modules"> | undefined;
+  if (target && selectedChaId === target.characterId) {
+    try {
+      targetCharacter = await sql.character.read(selectedChaId, "modules");
+    } catch {
+      targetCharacter = undefined;
+    }
+  }
   const moduleRoom = targetCharacter ?? char;
-  const getTargetChat = (): Chat | undefined =>
-    target && activeCharacterState.activeChat?.id === target.chatId
-      ? {
-          ...activeCharacterState.activeChat,
-          message: activeCharacterState.messages,
-        }
-      : selectedChat;
-  const triggers: triggerscript[] = (char.triggerscript || [])
-    .map((v) => {
-      if (typeof v === "string") {
-        try {
-          v = JSON.parse(v);
-        } catch {}
+  const getTargetChat = () => selectedChatModules;
+  const characterTriggers: triggerscript[] = [];
+  for (const raw of char.triggerscript || []) {
+    let v: unknown = raw;
+    if (typeof v === "string") {
+      try {
+        v = JSON.parse(v);
+      } catch {
+        continue;
       }
+    }
 
-      if (v && typeof v === "object") {
-        return { ...v, lowLevelAccess: CharacterlowLevelAccess };
-      }
-
-      return v;
-    })
-    .filter((v): v is triggerscript => Boolean(v && typeof v === "object"))
-    .concat(getModuleTriggers(moduleRoom, undefined, getTargetChat()));
+    if (isTriggerScript(v)) {
+      characterTriggers.push({ ...v, lowLevelAccess: CharacterlowLevelAccess });
+    }
+  }
+  const moduleTriggers = await getModuleTriggers(
+    moduleRoom,
+    undefined,
+    getTargetChat(),
+  );
+  const triggers: triggerscript[] = characterTriggers.concat(moduleTriggers);
+  const enableModuleSubModel =
+    (await sql.setting.get("enableModuleSubModel")) ?? false;
   const persistGlobalLore = () => {
     void updateActiveCharacter({
       globalLore: safeStructuredClone(char.globalLore ?? []),
@@ -203,12 +236,16 @@ export async function runTrigger(
   const persistTargetAuthorNote = (value: string) => {
     void updateActiveChat({ note: value });
   };
+  const presetFields = await readActivePresetFields(
+    ["templateDefaultVariables"],
+    sql,
+  );
   const defaultVariables = parseKeyValue(char.defaultVariables ?? "").concat(
-    parseKeyValue(activePreset.templateDefaultVariables),
+    parseKeyValue(presetFields?.templateDefaultVariables ?? ""),
   );
   let chat: Chat = arg.displayMode
     ? arg.chat
-    : safeStructuredClone(arg.chat ?? selectedChat);
+    : safeStructuredClone(arg.chat);
 
   if (!triggers || triggers.length === 0) return null;
 
@@ -626,7 +663,7 @@ export async function runTrigger(
               noMultiGen: true,
               currentChar: char,
               triggerTarget: target,
-              staticModel: appSettings.enableModuleSubModel
+              staticModel: enableModuleSubModel
                 ? trigger.subModel
                 : undefined,
               sourceModuleId: trigger.sourceModuleId,
@@ -715,7 +752,7 @@ export async function runTrigger(
               chat: chat,
               chatTarget: target,
               triggerId: arg.triggerId,
-              subModel: appSettings.enableModuleSubModel
+              subModel: enableModuleSubModel
                 ? trigger.subModel
                 : undefined,
               sourceModuleId: trigger.sourceModuleId,
@@ -1123,8 +1160,7 @@ export async function runTrigger(
               currentChar: char,
               triggerTarget: target,
               staticModel:
-                effect.model === "submodel" &&
-                appSettings.enableModuleSubModel
+                effect.model === "submodel" && enableModuleSubModel
                   ? trigger.subModel
                   : undefined,
               sourceModuleId: trigger.sourceModuleId,
@@ -1464,9 +1500,10 @@ export async function runTrigger(
           break;
         }
         case "v2GetPersonaDesc": {
+          const activePersona = await loadActivePersona(sql);
           setVar(
             parseTriggerText(effect.outputVar, { chara: char }),
-            activePersonaState.active?.personaPrompt ?? "",
+            activePersona?.personaPrompt ?? "",
           );
           break;
         }

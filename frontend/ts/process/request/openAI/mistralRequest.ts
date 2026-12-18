@@ -1,4 +1,4 @@
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { language } from "src/lang";
 import {
   DEFAULT_MISTRAL_API_URL,
@@ -28,12 +28,16 @@ export async function requestMistral(
   arg: RequestDataArgumentExtended,
   formatedChat: OpenAIChatExtra[],
 ): Promise<requestDataResponse> {
-  const db = appSettings;
+  const sql = await getSqlStorage();
   const reformatedChat = formatMistralMessages(formatedChat);
   const requestURL = resolveMistralRequestUrl(arg.customURL);
-  const networkOptions = getLocalNetworkRequestOptions(requestURL);
+  const [mistralKey, networkOptions] = await Promise.all([
+    sql.setting.get("mistralKey"),
+    getLocalNetworkRequestOptions(requestURL),
+  ]);
+  const apiKey = arg.key ?? mistralKey ?? "";
 
-  const body = applyParameters(
+  const body = await applyParameters(
     {
       model: arg.modelInfo.internalID || arg.aiModel,
       messages: reformatedChat,
@@ -46,7 +50,7 @@ export async function requestMistral(
     { modelId: arg.modelInfo.id },
   );
   const headers = {
-    Authorization: "Bearer " + (arg.key ?? db.mistralKey),
+    Authorization: "Bearer " + apiKey,
   };
   if (arg.previewBody) {
     return {
@@ -60,7 +64,7 @@ export async function requestMistral(
       LLMFormat.Mistral,
       {
         body,
-        apiKey: arg.key ?? db.mistralKey,
+        apiKey,
         httpErrorPrefix: language.errors.httpError,
       },
       arg.abortSignal,

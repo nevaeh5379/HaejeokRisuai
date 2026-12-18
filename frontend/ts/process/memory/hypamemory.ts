@@ -1,4 +1,4 @@
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import localforage from "localforage";
 import { forageStorage, globalFetch } from "src/ts/globalApi.svelte";
 import { appendLastPath } from "src/ts/util";
@@ -43,6 +43,12 @@ export class HypaProcesser {
   customEmbeddingUrl: string;
   serverIndexId?: string;
   private serverIndexedContents: string[] | null = null;
+  private requestedModel: HypaModel | "auto";
+  private explicitCustomEmbeddingUrl?: string;
+  private hypaCustomSettings: { url?: string; key?: string; model?: string } =
+    {};
+  private supaMemoryKey = "";
+  private settingsLoaded = false;
 
   constructor(
     model: HypaModel | "auto" = "auto",
@@ -53,11 +59,38 @@ export class HypaProcesser {
       name: "hypaVector",
     });
     this.vectors = [];
-    const db = appSettings;
-    this.model = normalizeHypaModel(model === "auto" ? db.hypaModel : model);
-    this.customEmbeddingUrl =
-      customEmbeddingUrl?.trim() || db.hypaCustomSettings?.url?.trim() || "";
+    this.requestedModel = model;
+    this.model = normalizeHypaModel(
+      model === "auto" ? DEFAULT_HYPA_MODEL : model,
+    );
+    this.explicitCustomEmbeddingUrl = customEmbeddingUrl?.trim() || undefined;
+    this.customEmbeddingUrl = this.explicitCustomEmbeddingUrl ?? "";
     this.serverIndexId = serverIndexId;
+  }
+
+  /**
+   * Loads embedding configuration lazily from SQL storage once per processor.
+   * SQL 저장소에서 프로세서당 한 번 임베딩 설정을 지연 로드합니다.
+   */
+  protected async ensureSettings(): Promise<void> {
+    if (this.settingsLoaded) return;
+    const sql = await getSqlStorage();
+    const settings = await sql.setting.getMany([
+      "hypaModel",
+      "hypaCustomSettings",
+      "supaMemoryKey",
+    ]);
+    this.model = normalizeHypaModel(
+      this.requestedModel === "auto"
+        ? (settings.hypaModel ?? DEFAULT_HYPA_MODEL)
+        : this.requestedModel,
+    );
+    if (!this.explicitCustomEmbeddingUrl) {
+      this.customEmbeddingUrl = settings.hypaCustomSettings?.url?.trim() || "";
+    }
+    this.hypaCustomSettings = settings.hypaCustomSettings ?? {};
+    this.supaMemoryKey = settings.supaMemoryKey ?? "";
+    this.settingsLoaded = true;
   }
 
   async embedDocuments(texts: string[]): Promise<VectorArray[]> {
@@ -80,6 +113,7 @@ export class HypaProcesser {
     input: string[] | string,
     inputType: "query" | "document" = "query",
   ): Promise<VectorArray[]> {
+    await this.ensureSettings();
     if (isContextModel(this.model)) {
       const provider = getContextProvider(this.model);
       if (!provider) {
@@ -103,7 +137,7 @@ export class HypaProcesser {
         ? customEmbeddingUrl
         : appendLastPath(customEmbeddingUrl, "embeddings");
 
-      const db = appSettings;
+      const db = this;
       const fetchArgs = {
         headers: {
           ...(db.hypaCustomSettings?.key?.trim()
@@ -125,7 +159,6 @@ export class HypaProcesser {
       this.model === "openai3small" ||
       this.model === "openai3large"
     ) {
-      const db = appSettings;
       const models = {
         ada: "text-embedding-ada-002",
         openai3small: "text-embedding-3-small",
@@ -135,7 +168,7 @@ export class HypaProcesser {
       gf = await globalFetch("https://api.openai.com/v1/embeddings", {
         headers: {
           Authorization:
-            "Bearer " + (this.oaikey?.trim() || db.supaMemoryKey?.trim()),
+            "Bearer " + (this.oaikey?.trim() || this.supaMemoryKey.trim()),
         },
         body: {
           input: input,
@@ -157,6 +190,7 @@ export class HypaProcesser {
   }
 
   async testText(text: string) {
+    await this.ensureSettings();
     const forageResult = await this.forage.getItem<number[]>(text);
     if (forageResult) return forageResult;
 
@@ -166,28 +200,29 @@ export class HypaProcesser {
   }
 
   private getEmbeddingCacheKey(text: string): string {
-    const db = appSettings;
     const suffix =
-      this.model === "custom" && db.hypaCustomSettings?.model?.trim()
-        ? `-${db.hypaCustomSettings.model.trim()}`
+      this.model === "custom" && this.hypaCustomSettings?.model?.trim()
+        ? `-${this.hypaCustomSettings.model.trim()}`
         : "";
     return text + "|" + this.model + suffix;
   }
 
   private getServerVectorIndexId(): string | null {
     if (!this.serverIndexId || isContextModel(this.model)) return null;
-    const db = appSettings;
     return [
       this.serverIndexId,
       this.model,
       this.model === "custom" ? this.customEmbeddingUrl : "",
-      this.model === "custom" ? db.hypaCustomSettings?.model?.trim() || "" : "",
+      this.model === "custom"
+        ? this.hypaCustomSettings?.model?.trim() || ""
+        : "",
     ].join("|");
   }
 
   private async loadCachedVectors(
     texts: string[],
   ): Promise<Array<memoryVector | null>> {
+    await this.ensureSettings();
     const results: Array<memoryVector | null> = [];
     for (
       let offset = 0;
@@ -206,6 +241,7 @@ export class HypaProcesser {
   }
 
   private async saveCachedVectors(vectors: memoryVector[]): Promise<void> {
+    await this.ensureSettings();
     for (
       let offset = 0;
       offset < vectors.length;
@@ -252,6 +288,7 @@ export class HypaProcesser {
    * read from IndexedDB or requested from the embedding API.
    */
   async prepareServerTextIndex(texts: string[]): Promise<boolean> {
+    await this.ensureSettings();
     if (!isNodeServer || !(forageStorage.realStorage instanceof NodeStorage)) {
       return false;
     }
@@ -385,6 +422,7 @@ export class HypaProcesser {
     query: VectorArray,
     topK?: number,
   ): Promise<[string, number][] | null> {
+    await this.ensureSettings();
     if (!isNodeServer || !(forageStorage.realStorage instanceof NodeStorage)) {
       return null;
     }

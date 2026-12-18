@@ -1,7 +1,10 @@
-import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
+import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 import { alertError } from "../alert";
-import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
+import {
+  CHARACTER_KEYS,
+  type CharacterFields,
+} from "@risuai/protocol/domain/character.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 
 import { runTranslator, translateVox } from "../translator/translator";
@@ -20,6 +23,10 @@ import {
 } from "./ttsHooks";
 
 let sourceNode: AudioBufferSourceNode | null = null;
+const ALL_CHARACTER_READ_KEYS = [...CHARACTER_KEYS] as [
+  keyof CharacterFields,
+  ...(keyof CharacterFields)[],
+];
 
 /**
  * Run every registered TTS postprocessor hook against the audio bytes, honoring
@@ -99,16 +106,35 @@ export async function sayTTS(
   text: string,
 ) {
   try {
+    const sql = await getSqlStorage();
     if (!character) {
-      const v = activeCharacterState.character;
-      if (!v) return;
+      const chaId = activeSelection.chaId;
+      if (!chaId) return;
 
-      character = v;
+      character = await sql.character.read(
+        chaId,
+        ...ALL_CHARACTER_READ_KEYS,
+      );
     }
 
     if (!text) return;
 
-    const db = appSettings;
+    const settingValues = await sql.setting.getMany([
+      "elevenLabKey",
+      "voicevoxUrl",
+      "openAIKey",
+      "NAIApiKey",
+      "huggingfaceKey",
+      "fishSpeechKey",
+    ]);
+    const db = {
+      elevenLabKey: settingValues.elevenLabKey ?? "",
+      voicevoxUrl: settingValues.voicevoxUrl ?? "",
+      openAIKey: settingValues.openAIKey ?? "",
+      NAIApiKey: settingValues.NAIApiKey ?? "",
+      huggingfaceKey: settingValues.huggingfaceKey ?? "",
+      fishSpeechKey: settingValues.fishSpeechKey ?? "",
+    };
     text = text.replace(/\*/g, "");
 
     if (character.ttsReadOnlyQuoted) {
@@ -447,15 +473,17 @@ export async function sayTTS(
         break;
       }
       case "fishspeech": {
-        if (character.fishSpeechConfig.model._id === "") {
+        const fishSpeechConfig = character.fishSpeechConfig;
+        const modelId = fishSpeechConfig?.model?._id;
+        if (!fishSpeechConfig || !modelId) {
           throw new Error("FishSpeech Model is not selected");
         }
 
         const body = {
           text: text,
-          reference_id: character.fishSpeechConfig.model._id,
-          chunk_length: character.fishSpeechConfig.chunk_length,
-          normalize: character.fishSpeechConfig.normalize,
+          reference_id: modelId,
+          chunk_length: fishSpeechConfig.chunk_length,
+          normalize: fishSpeechConfig.normalize,
           format: "mp3",
           mp3_bitrate: 192,
         };
@@ -506,10 +534,11 @@ export function getWebSpeechTTSVoices() {
 }
 
 export async function getElevenTTSVoices() {
-  const db = appSettings;
+  const sql = await getSqlStorage();
+  const elevenLabKey = (await sql.setting.get("elevenLabKey")) ?? "";
 
   const data = await fetch("https://api.elevenlabs.io/v1/voices", {
-    headers: db.elevenLabKey ? { "xi-api-key": db.elevenLabKey } : undefined,
+    headers: elevenLabKey ? { "xi-api-key": elevenLabKey } : undefined,
   });
   const res = await data.json();
 
@@ -518,8 +547,9 @@ export async function getElevenTTSVoices() {
 }
 
 export async function getVOICEVOXVoices() {
-  const db = appSettings;
-  const speakerData = await fetch(`${db.voicevoxUrl}/speakers`);
+  const sql = await getSqlStorage();
+  const voicevoxUrl = (await sql.setting.get("voicevoxUrl")) ?? "";
+  const speakerData = await fetch(`${voicevoxUrl}/speakers`);
   const speakerList = (await speakerData.json()) as Array<{
     name: string;
     styles: Array<{ name: string; id: number | string }>;

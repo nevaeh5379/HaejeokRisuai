@@ -30,7 +30,7 @@ export const getPersonaImageMainApi: ScriptingApiDefinition = {
         mode: ctx.mode,
       });
       try {
-        const icon = getUserIcon(ctx.state.chatTarget);
+        const icon = await getUserIcon(ctx.state.chatTarget);
 
         if (!icon) return "";
 

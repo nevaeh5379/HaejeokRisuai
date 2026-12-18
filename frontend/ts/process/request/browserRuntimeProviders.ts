@@ -1,5 +1,5 @@
-import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { defaultOoba } from "@risuai/protocol/domain/providerDefaults.ts";
+import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
 import { language } from "../../../lang";
 import { pluginProcess, pluginV2 } from "../../plugins/plugins.svelte";
 
@@ -7,6 +7,7 @@ import { unstringlizeChat } from "../stringlize";
 import { applyChatTemplate } from "../templates/chatTemplate";
 import { runTransformers } from "../transformers";
 import { resolveRequestCharacter } from "./requestContext";
+import { toLegacyCharacter } from "../../plugins/legacyObjects";
 import type {
   RequestDataArgumentExtended,
   requestDataResponse,
@@ -21,16 +22,26 @@ import {
 export async function requestPlugin(
   arg: RequestDataArgumentExtended,
 ): Promise<requestDataResponse> {
-  const db = appSettings;
   const isV3Model = arg.aiModel.startsWith("pluginmodel:::");
   const responseModel = isV3Model ? arg.aiModel : "custom";
+  let currentPluginProvider = "";
   try {
+    const preset = await readActivePresetFields([
+      "currentPluginProvider",
+      "temperature",
+      "PresensePenalty",
+      "frequencyPenalty",
+    ]);
+    currentPluginProvider = preset?.currentPluginProvider ?? "";
+    const presetTemperature = preset?.temperature ?? 80;
+    const presencePenalty = preset?.PresensePenalty ?? 70;
+    const frequencyPenalty = preset?.frequencyPenalty ?? 70;
     const formated = arg.formated;
     const maxTokens = arg.maxTokens;
     const bias = arg.biasString;
     const model = isV3Model
       ? arg.aiModel.replace("pluginmodel:::", "")
-      : activePreset.currentPluginProvider;
+      : currentPluginProvider;
     const v2Function = pluginV2.providers.get(model);
 
     if (arg.previewBody) {
@@ -44,7 +55,7 @@ export async function requestPlugin(
 
     const d = v2Function
       ? await v2Function(
-          applyParameters(
+          (await applyParameters(
             {
               prompt_chat: formated,
               mode: arg.mode,
@@ -65,16 +76,16 @@ export async function requestPlugin(
             {
               modelId: arg.aiModel,
             },
-          ) as any,
+          )) as any,
           arg.abortSignal,
         )
       : await pluginProcess({
           bias: bias ?? [],
           prompt_chat: formated,
-          temperature: activePreset.temperature / 100,
+          temperature: presetTemperature / 100,
           max_tokens: maxTokens,
-          presence_penalty: activePreset.PresensePenalty / 100,
-          frequency_penalty: activePreset.frequencyPenalty / 100,
+          presence_penalty: presencePenalty / 100,
+          frequency_penalty: frequencyPenalty / 100,
         });
 
     if (!d) {
@@ -120,7 +131,7 @@ export async function requestPlugin(
     return {
       type: "fail",
       result:
-        `Plugin Error from ${activePreset.currentPluginProvider}: ` +
+        `Plugin Error from ${currentPluginProvider}: ` +
         JSON.stringify(error),
       model: responseModel,
     };
@@ -131,14 +142,17 @@ export async function requestWebLLM(
   arg: RequestDataArgumentExtended,
 ): Promise<requestDataResponse> {
   const formated = arg.formated;
-  const db = appSettings;
   const aiModel = arg.aiModel;
-  const currentChar = resolveRequestCharacter(arg);
+  const currentChar = await resolveRequestCharacter(arg);
+  const templateChar =
+    currentChar && !("chats" in currentChar)
+      ? toLegacyCharacter(currentChar, [], [], 0)
+      : currentChar;
   const maxTokens = arg.maxTokens;
   const temperature = arg.temperature;
   const realModel = aiModel.split(":::")[1];
-  const prompt = applyChatTemplate(formated, {
-    currentChar,
+  const prompt = await applyChatTemplate(formated, {
+    currentChar: templateChar,
     chatTarget: arg.triggerTarget,
   });
 
@@ -151,25 +165,27 @@ export async function requestWebLLM(
     };
   }
 
+  const preset = await readActivePresetFields(["ooba"]);
+  const ooba = preset?.ooba ?? defaultOoba;
   const transformersParams = {
     temperature: temperature,
     max_new_tokens: maxTokens,
-    top_k: activePreset.ooba.top_k,
-    top_p: activePreset.ooba.top_p,
-    repetition_penalty: activePreset.ooba.repetition_penalty,
-    typical_p: activePreset.ooba.typical_p,
+    top_k: ooba.top_k,
+    top_p: ooba.top_p,
+    repetition_penalty: ooba.repetition_penalty,
+    typical_p: ooba.typical_p,
   } as any;
 
   const finalParams = applyAdditionalParameters(
     transformersParams,
     {},
-    getAdditionalParameters(arg.aiModel),
+    await getAdditionalParameters(arg.aiModel),
   );
 
   const v = await runTransformers(prompt, realModel, finalParams);
   return {
     type: "success",
-    result: unstringlizeChat(
+    result: await unstringlizeChat(
       (v.generated_text as string) ?? "",
       formated,
       currentChar?.name ?? "",

@@ -1,5 +1,4 @@
-import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
 import { v4 } from "uuid";
 import { getImageType } from "src/ts/media";
 
@@ -116,7 +115,7 @@ async function readAllCachedInlays(): Promise<[string, InlayAsset][]> {
 }
 
 export async function postInlayAsset(img: { name: string; data: Uint8Array }) {
-  const extention = img.name.split(".").at(-1);
+  const extention = img.name.split(".").at(-1) ?? "";
 
   if (inlayImageExts.includes(extention)) {
     return await writeInlayImageFromBytes(img.data, {
@@ -412,11 +411,10 @@ async function getInlayStorageItem(id: string): Promise<InlayAsset | null> {
 
 export { clearInlayCache };
 
-export function supportsInlayImage() {
-  const db = appSettings;
-  return getModelInfo(activePreset.aiModel).flags.includes(
-    LLMFlags.hasImageInput,
-  );
+export async function supportsInlayImage(): Promise<boolean> {
+  const preset = await readActivePresetFields(["aiModel"]);
+  if (!preset) return false;
+  return getModelInfo(preset.aiModel).flags.includes(LLMFlags.hasImageInput);
 }
 
 export async function reencodeImage(img: Uint8Array) {
@@ -435,6 +433,7 @@ export async function reencodeImage(img: Uint8Array) {
     canvas.width = drawWidth;
     canvas.height = drawHeight;
     const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Could not get 2D canvas context");
     ctx.drawImage(imgObj, 0, 0, drawWidth, drawHeight);
     const b64 = canvas.toDataURL("image/png").split(",")[1];
     return Buffer.from(b64, "base64");

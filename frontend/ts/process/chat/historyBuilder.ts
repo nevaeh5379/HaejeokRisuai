@@ -1,20 +1,18 @@
-import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
 import type {
-  ChatState as Chat,
   groupChat,
   Message,
 } from "@risuai/protocol/domain/database.ts";
+import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
+import type { PresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
-import {
-  activeCharacterState,
-  updateActiveChat,
-} from "src/ts/storage/sql/activeCharacter.svelte";
+import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
+import { updateActiveChat } from "src/ts/storage/sql/characterActions";
+import { loadActivePreset } from "src/ts/storage/sql/presetActions";
 import {
   diffChatUpdate,
   snapshotChatFields,
 } from "src/ts/storage/sql/character/chatPatchDiff";
-import type { ChatUpdate } from "@risuai/protocol/domain/chat.ts";
 
 import { ChatTokenizer } from "../../tokenizer";
 import { getUserName } from "../../util";
@@ -39,6 +37,7 @@ type LorePrompt = Awaited<
   ReturnType<typeof import("../lorebook.svelte").loadLoreBookV3Prompt>
 >;
 type DepthPrompt = LorePrompt["actives"][number];
+type Chat = ChatFields & { message: Message[] };
 
 function getActiveMessages(chat: Chat) {
   const messages: Message[] = [];
@@ -62,6 +61,7 @@ async function addFirstMessage(
   currentChat: Chat,
   usingPromptTemplate: boolean,
   chatTarget: ChatExecutionTarget,
+  activePreset: PresetSettings,
   generation?: ChatGenerationOverrides,
 ) {
   const active = getActiveMessages(currentChat);
@@ -120,7 +120,11 @@ function extractInlayReferences(content: string, role: Message["role"]) {
   return { content, inlays };
 }
 
-async function resolveInlays(content: string, inlays: string[]) {
+async function resolveInlays(
+  content: string,
+  inlays: string[],
+  activePreset: PresetSettings,
+) {
   const multimodals: MultiModal[] = [];
   const modelInfo = getModelInfo(activePreset.aiModel);
   for (const inlay of inlays) {
@@ -164,7 +168,7 @@ async function resolveAssetPrompts(
   moduleIds?: string[],
 ) {
   const assetPromises: Promise<void>[] = [];
-  const moduleAssets = getModuleAssets(moduleRoom, moduleIds);
+  const moduleAssets = await getModuleAssets(moduleRoom, moduleIds);
   const assets = (currentChar.additionalAssets ?? []).concat(moduleAssets);
   content = content.replace(
     /\{\{asset_?prompt::(.+?)\}\}/gimsu,
@@ -199,6 +203,7 @@ function resolveMessageRole(
   findCharacter: (id: string) => character,
   content: string,
   chatTarget: ChatExecutionTarget,
+  activePreset: PresetSettings,
   generation?: ChatGenerationOverrides,
 ) {
   let role: "user" | "assistant" | "system" =
@@ -208,9 +213,9 @@ function resolveMessageRole(
     "promptSettings",
     activePreset.promptSettings,
   );
+  const speaker = findCharacter(message.saying ?? "");
   const shouldWrapName =
-    (nowChatroom.type === "group" &&
-      findCharacter(message.saying).chaId !== currentChar.chaId) ||
+    (nowChatroom.type === "group" && speaker.chaId !== currentChar.chaId) ||
     (nowChatroom.type === "group" &&
       activePreset.groupOtherBotRole === "assistant") ||
     (usingPromptTemplate && promptSettings.sendName);
@@ -221,7 +226,7 @@ function resolveMessageRole(
     activePreset.groupTemplate ||
     `<{{char}}\'s Message>\n{{slot}}\n</{{char}}\'s Message>`;
   content = risuChatParser(format, {
-    chara: findCharacter(message.saying).name,
+    chara: speaker.name,
     chatTarget,
   }).replace("{{slot}}", content);
   role = ["user", "assistant", "system"].includes(
@@ -236,6 +241,7 @@ function extractThoughts(
   content: string,
   index: number,
   messageCount: number,
+  activePreset: PresetSettings,
   generation?: ChatGenerationOverrides,
 ) {
   const thoughts: string[] = [];
@@ -263,6 +269,7 @@ async function resolveHistoryMessagePayload(
   currentChar: character,
   nowChatroom: character | groupChat,
   chatTarget: ChatExecutionTarget,
+  activePreset: PresetSettings,
   generation?: ChatGenerationOverrides,
 ) {
   const parsed = risuChatParser(message.data, {
@@ -281,7 +288,11 @@ async function resolveHistoryMessagePayload(
         chatTarget,
       );
   const extracted = extractInlayReferences(processed.data, message.role);
-  const resolved = await resolveInlays(extracted.content, extracted.inlays);
+  const resolved = await resolveInlays(
+    extracted.content,
+    extracted.inlays,
+    activePreset,
+  );
   const content = await resolveAssetPrompts(
     resolved.content,
     resolved.multimodals,
@@ -301,6 +312,7 @@ async function formatHistoryMessage(
   usingPromptTemplate: boolean,
   findCharacter: (id: string) => character,
   chatTarget: ChatExecutionTarget,
+  activePreset: PresetSettings,
   generation?: ChatGenerationOverrides,
 ): Promise<OpenAIChat> {
   message.chatId ??= v4();
@@ -310,6 +322,7 @@ async function formatHistoryMessage(
     currentChar,
     nowChatroom,
     chatTarget,
+    activePreset,
     generation,
   );
   const roleResult = resolveMessageRole(
@@ -320,12 +333,14 @@ async function formatHistoryMessage(
     findCharacter,
     payload.content,
     chatTarget,
+    activePreset,
     generation,
   );
   const thoughtResult = extractThoughts(
     roleResult.content,
     index,
     messageCount,
+    activePreset,
     generation,
   );
   const chat: OpenAIChat = {
@@ -354,10 +369,13 @@ export interface BuildChatHistoryOptions {
   generation?: ChatGenerationOverrides;
 }
 
-async function initializeHistory(options: BuildChatHistoryOptions) {
+async function initializeHistory(
+  options: BuildChatHistoryOptions,
+  activePreset: PresetSettings,
+) {
   const chats = exampleMessage(
     options.currentChar,
-    getUserName(options.chatTarget),
+    await getUserName(options.chatTarget),
     options.chatTarget,
   );
   let currentTokens =
@@ -385,6 +403,7 @@ async function initializeHistory(options: BuildChatHistoryOptions) {
     options.currentChat,
     options.usingPromptTemplate,
     options.chatTarget,
+    activePreset,
     options.generation,
   );
   if (firstMessage) {
@@ -426,16 +445,7 @@ async function runStartTrigger(
   }
 
   currentChat = triggerResult.chat;
-  if (
-    currentChat.id &&
-    currentChat.id === activeCharacterState.activeChatId
-  ) {
-    if (
-      Array.isArray(currentChat.message) &&
-      currentChat.message !== activeCharacterState.messages
-    ) {
-      activeCharacterState.messages = currentChat.message;
-    }
+  if (currentChat.id && currentChat.id === activeSelection.chatId) {
     const chatPatch = diffChatUpdate(beforeChat, currentChat);
     if (chatPatch) {
       void updateActiveChat(chatPatch);
@@ -457,6 +467,7 @@ async function appendHistoryMessages(
   chats: OpenAIChat[],
   messages: Message[],
   currentTokens: number,
+  activePreset: PresetSettings,
 ) {
   const historyStart = chats.length;
   for (let index = 0; index < messages.length; index++) {
@@ -470,6 +481,7 @@ async function appendHistoryMessages(
         options.usingPromptTemplate,
         options.findCharacter,
         options.chatTarget,
+        activePreset,
         options.generation,
       ),
     );
@@ -505,7 +517,8 @@ async function collectDepthPrompts(
 
 export async function buildChatHistory(options: BuildChatHistoryOptions) {
   let { currentChat } = options;
-  const initialized = await initializeHistory(options);
+  const activePreset = (await loadActivePreset()).settings;
+  const initialized = await initializeHistory(options, activePreset);
   let currentTokens = initialized.currentTokens;
   const chats = initialized.chats;
 
@@ -521,6 +534,7 @@ export async function buildChatHistory(options: BuildChatHistoryOptions) {
     chats,
     triggered.active.messages,
     currentTokens,
+    activePreset,
   );
   const depth = await collectDepthPrompts(options, currentTokens);
   return {

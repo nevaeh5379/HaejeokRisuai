@@ -1,8 +1,8 @@
 import type { MessageGenerationInfo } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte";
-import { commitChatMessages } from "../../storage/sql/messagePersistence";
+import { v4 } from "uuid";
+import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { tokenize } from "../../tokenizer";
 import { parseChatML } from "../../parser/chatML";
 import { requestChatData } from "../request/chatRequestOrchestrator";
@@ -36,8 +36,13 @@ function updateGenerationStageTimings(
 }
 
 async function shouldAutoContinue(result: string, usedContinueTokens: number) {
-  const minimumTokens = appSettings.autoContinueMinTokens;
-  const continueIncomplete = appSettings.autoContinueChat;
+  const sql = await getSqlStorage();
+  const settings = await sql.setting.getMany([
+    "autoContinueMinTokens",
+    "autoContinueChat",
+  ]);
+  const minimumTokens = settings.autoContinueMinTokens ?? 0;
+  const continueIncomplete = settings.autoContinueChat ?? false;
   const remote = await tryCreateNodeAutoContinuationDecision(
     result,
     usedContinueTokens,
@@ -59,11 +64,13 @@ async function appendIgpResult(
   currentChar: character,
   abortSignal: AbortSignal,
 ) {
-  const chatTarget = {
-    characterId: activeCharacterState.id!,
-    chatId: activeCharacterState.activeChatId!,
-  };
-  const igp = risuChatParser(appSettings.igpPrompt ?? "", {
+  const characterId = activeSelection.chaId;
+  const chatId = activeSelection.chatId;
+  if (!characterId || !chatId) return;
+  const sql = await getSqlStorage();
+  const igpPrompt = (await sql.setting.get("igpPrompt")) ?? "";
+  const chatTarget = { characterId, chatId };
+  const igp = risuChatParser(igpPrompt, {
     chara: currentChar,
     chatTarget,
   });
@@ -71,7 +78,7 @@ async function appendIgpResult(
 
   const response = await requestChatData(
     {
-      formated: parseChatML(igp),
+      formated: parseChatML(igp) ?? [{ role: "system", content: igp }],
       bias: {},
       currentChar,
       triggerTarget: chatTarget,
@@ -79,27 +86,50 @@ async function appendIgpResult(
     "emotion",
     abortSignal,
   );
-  const messages = activeCharacterState.messages;
-  messages[messages.length - 1].data += response;
+  const messages = await sql.message.list(chatId, { mode: "full" });
+  const lastMessage = messages.at(-1);
+  if (!lastMessage) return;
+  lastMessage.data += response;
+  if (!lastMessage.chatId) lastMessage.chatId = v4();
+  await sql.message.save(chatId, {
+    ...lastMessage,
+    position: messages.length - 1,
+  });
 }
 
-function attachGenerationInfoToLastMessage(
+async function attachGenerationInfoToLastMessage(
   generationInfo: MessageGenerationInfo,
 ) {
-  const messages = activeCharacterState.messages;
+  const chatId = activeSelection.chatId;
+  if (!chatId) return;
+  const sql = await getSqlStorage();
+  const messages = await sql.message.list(chatId, { mode: "full" });
   const lastMessage = messages.at(-1);
-  if (lastMessage?.generationInfo) lastMessage.generationInfo = generationInfo;
+  if (!lastMessage?.generationInfo) return;
+  lastMessage.generationInfo = generationInfo;
+  if (!lastMessage.chatId) lastMessage.chatId = v4();
+  await sql.message.save(chatId, {
+    ...lastMessage,
+    position: messages.length - 1,
+  });
 }
 
-function commitRecentMessages() {
-  const chatId = activeCharacterState.activeChatId;
+async function commitRecentMessages() {
+  const chatId = activeSelection.chatId;
   if (!chatId) return;
 
-  const messages = activeCharacterState.messages.slice(-2);
-  if (messages.length === 0) return;
-  void commitChatMessages(chatId, messages).catch((error) => {
+  try {
+    const sql = await getSqlStorage();
+    const messages = await sql.message.list(chatId, { mode: "full" });
+    const start = Math.max(0, messages.length - 2);
+    for (let index = start; index < messages.length; index++) {
+      const message = messages[index];
+      if (!message.chatId) message.chatId = v4();
+      await sql.message.save(chatId, { ...message, position: index });
+    }
+  } catch (error) {
     console.error("[requestProcess] Failed to commit chat messages:", error);
-  });
+  }
 }
 
 export interface FinalizeChatGenerationOptions {
@@ -138,12 +168,17 @@ async function handleResend(options: FinalizeChatGenerationOptions) {
   options.stageTimings.stage4Duration =
     Date.now() - options.stageTimings.stage4Start;
   updateGenerationStageTimings(options.generationInfo, options.stageTimings);
-  attachGenerationInfoToLastMessage(options.generationInfo);
+  await attachGenerationInfoToLastMessage(options.generationInfo);
   return options.resendGeneration();
 }
 
 async function runFinalEffects(options: FinalizeChatGenerationOptions) {
-  const notificationChat = activeCharacterState.activeChat;
+  const activeChatId = activeSelection.chatId;
+  const notificationChat = activeChatId
+    ? await (await getSqlStorage())
+        .chat.read(activeChatId, "id", "name")
+        .catch(() => null)
+    : null;
   await notifyChatResponse({
     chatId: notificationChat?.id,
     characterId: options.currentChar.chaId,
@@ -169,11 +204,11 @@ async function runFinalEffects(options: FinalizeChatGenerationOptions) {
   });
 }
 
-function completeGeneration(options: FinalizeChatGenerationOptions) {
+async function completeGeneration(options: FinalizeChatGenerationOptions) {
   options.stageTimings.stage4Duration =
     Date.now() - options.stageTimings.stage4Start;
   updateGenerationStageTimings(options.generationInfo, options.stageTimings);
-  commitRecentMessages();
+  await commitRecentMessages();
 }
 
 /**
@@ -206,7 +241,7 @@ export async function finalizeChatGeneration(
 
   const effects = await runFinalEffects(options);
   if (effects.returnEarly) return true;
-  completeGeneration(options);
+  await completeGeneration(options);
   if (
     options.illustrationContext &&
     options.illustrationTarget &&

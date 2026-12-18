@@ -1,8 +1,11 @@
 import { language } from "src/lang";
 import { alertConfirm } from "src/ts/alert";
 import type { groupChat, loreBook } from "@risuai/protocol/domain/database.ts";
-import type { character } from "@risuai/protocol/domain/legacy/character.ts";
-import { characterListState } from "src/ts/storage/sql/activeCharacter.svelte";
+import type {
+  CharacterFields,
+  CharacterUpdate,
+} from "@risuai/protocol/domain/character.ts";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { pickHashRand } from "src/ts/util";
 import {
   type MCPTool,
@@ -421,7 +424,7 @@ export class CharacterHandler extends MCPToolHandler {
     id: string,
     fields: string[],
   ): Promise<RPCToolCallContent[]> {
-    const char: character | groupChat = getCharacter(id);
+    const char: CharacterFields | groupChat | undefined = await getCharacter(id);
     if (!char) {
       return [
         {
@@ -479,7 +482,7 @@ export class CharacterHandler extends MCPToolHandler {
     count: number = 100,
     offset: number = 0,
   ): Promise<RPCToolCallContent[]> {
-    const char: character | groupChat = getCharacter(id);
+    const char: CharacterFields | groupChat | undefined = await getCharacter(id);
     if (!char) {
       return [
         {
@@ -523,7 +526,7 @@ export class CharacterHandler extends MCPToolHandler {
     id: string,
     entryNames: string[],
   ): Promise<RPCToolCallContent[]> {
-    const char: character | groupChat = getCharacter(id);
+    const char: CharacterFields | groupChat | undefined = await getCharacter(id);
     if (!char) {
       return [
         {
@@ -573,7 +576,7 @@ export class CharacterHandler extends MCPToolHandler {
   }
 
   async setCharacterInfo(id: string, data: any): Promise<RPCToolCallContent[]> {
-    const char: character | groupChat = getCharacter(id);
+    const char: CharacterFields | groupChat | undefined = await getCharacter(id);
     if (!char) {
       return [
         {
@@ -615,12 +618,12 @@ export class CharacterHandler extends MCPToolHandler {
       backgroundEmbedding: "backgroundHTML",
     } as const;
 
+    const patch: CharacterUpdate = {};
     for (const field of Object.keys(data)) {
       const value = (data as Record<string, unknown>)[field];
       if (fieldRemap[field as keyof typeof fieldRemap]) {
         const realField = fieldRemap[field as keyof typeof fieldRemap];
-        // @ts-ignore
-        char[realField] = value;
+        Object.assign(patch, { [realField]: value });
       } else {
         return [
           {
@@ -631,10 +634,15 @@ export class CharacterHandler extends MCPToolHandler {
       }
     }
 
+    const sql = await getSqlStorage();
+    await sql.character.update(char.chaId, patch);
+    const updatedName =
+      typeof patch.name === "string" ? patch.name : char.name;
+
     return [
       {
         type: "text",
-        text: `Successfully updated character ${char.name || char.chaId}`,
+        text: `Successfully updated character ${updatedName || char.chaId}`,
       },
     ];
   }
@@ -647,7 +655,7 @@ export class CharacterHandler extends MCPToolHandler {
     newName?: string,
     alwaysActive?: boolean,
   ): Promise<RPCToolCallContent[]> {
-    const char: character | groupChat = getCharacter(id);
+    const char: CharacterFields | groupChat | undefined = await getCharacter(id);
     if (!char) {
       return [
         {
@@ -697,6 +705,10 @@ export class CharacterHandler extends MCPToolHandler {
         mode: "normal",
       };
       char.globalLore.push(newEntry);
+      const sql = await getSqlStorage();
+      await sql.character.update(char.chaId, {
+        globalLore: char.globalLore,
+      });
       return [
         {
           type: "text",
@@ -718,6 +730,9 @@ export class CharacterHandler extends MCPToolHandler {
       if (alwaysActive) entry.key = "";
     }
 
+    const sql = await getSqlStorage();
+    await sql.character.update(char.chaId, { globalLore: char.globalLore });
+
     return [
       {
         type: "text",
@@ -730,7 +745,7 @@ export class CharacterHandler extends MCPToolHandler {
     id: string,
     name: string,
   ): Promise<RPCToolCallContent[]> {
-    const char: character | groupChat = getCharacter(id);
+    const char: CharacterFields | groupChat | undefined = await getCharacter(id);
     if (!char) {
       return [
         {
@@ -778,6 +793,8 @@ export class CharacterHandler extends MCPToolHandler {
     }
 
     char.globalLore.splice(entryIndex, 1);
+    const sql = await getSqlStorage();
+    await sql.character.update(char.chaId, { globalLore: char.globalLore });
 
     return [
       {
@@ -788,7 +805,7 @@ export class CharacterHandler extends MCPToolHandler {
   }
 
   async getCharacterRegexScripts(id: string): Promise<RPCToolCallContent[]> {
-    const char: character | groupChat = getCharacter(id);
+    const char: CharacterFields | groupChat | undefined = await getCharacter(id);
     if (!char) {
       return [
         {
@@ -838,7 +855,7 @@ export class CharacterHandler extends MCPToolHandler {
     flag?: string,
     ableFlag?: boolean,
   ): Promise<RPCToolCallContent[]> {
-    const char: character | groupChat = getCharacter(id);
+    const char: CharacterFields | groupChat | undefined = await getCharacter(id);
     if (!char) {
       return [
         {
@@ -890,6 +907,10 @@ export class CharacterHandler extends MCPToolHandler {
       };
 
       char.customscript.push(newScript);
+      const sql = await getSqlStorage();
+      await sql.character.update(char.chaId, {
+        customscript: char.customscript,
+      });
       return [
         {
           type: "text",
@@ -907,6 +928,9 @@ export class CharacterHandler extends MCPToolHandler {
     if (flag !== undefined) script.flag = flag;
     if (ableFlag !== undefined) script.ableFlag = ableFlag;
 
+    const sql = await getSqlStorage();
+    await sql.character.update(char.chaId, { customscript: char.customscript });
+
     return [
       {
         type: "text",
@@ -919,7 +943,7 @@ export class CharacterHandler extends MCPToolHandler {
     id: string,
     name: string,
   ): Promise<RPCToolCallContent[]> {
-    const char: character | groupChat = getCharacter(id);
+    const char: CharacterFields | groupChat | undefined = await getCharacter(id);
     if (!char) {
       return [
         {
@@ -970,6 +994,8 @@ export class CharacterHandler extends MCPToolHandler {
     }
 
     char.customscript.splice(scriptIndex, 1);
+    const sql = await getSqlStorage();
+    await sql.character.update(char.chaId, { customscript: char.customscript });
 
     return [
       {
@@ -982,7 +1008,7 @@ export class CharacterHandler extends MCPToolHandler {
   async getCharacterAdditionalAssets(
     id: string,
   ): Promise<RPCToolCallContent[]> {
-    const char: character | groupChat = getCharacter(id);
+    const char: CharacterFields | groupChat | undefined = await getCharacter(id);
     if (!char) {
       return [
         {
@@ -1019,7 +1045,7 @@ export class CharacterHandler extends MCPToolHandler {
     id: string,
     assetName: string,
   ): Promise<RPCToolCallContent[]> {
-    const char: character | groupChat = getCharacter(id);
+    const char: CharacterFields | groupChat | undefined = await getCharacter(id);
     if (!char) {
       return [
         {
@@ -1069,6 +1095,10 @@ export class CharacterHandler extends MCPToolHandler {
     }
 
     char.additionalAssets.splice(assetIndex, 1);
+    const sql = await getSqlStorage();
+    await sql.character.update(char.chaId, {
+      additionalAssets: char.additionalAssets,
+    });
 
     return [
       {
@@ -1079,7 +1109,7 @@ export class CharacterHandler extends MCPToolHandler {
   }
 
   async getCharacterLuaScript(id: string): Promise<RPCToolCallContent[]> {
-    const char: character | groupChat = getCharacter(id);
+    const char: CharacterFields | groupChat | undefined = await getCharacter(id);
     if (!char) {
       return [
         {
@@ -1123,7 +1153,7 @@ export class CharacterHandler extends MCPToolHandler {
     id: string,
     code: string,
   ): Promise<RPCToolCallContent[]> {
-    const char: character | groupChat = getCharacter(id);
+    const char: CharacterFields | groupChat | undefined = await getCharacter(id);
     if (!char) {
       return [
         {
@@ -1157,8 +1187,13 @@ export class CharacterHandler extends MCPToolHandler {
     }
 
     const firstTrigger = char.triggerscript?.[0];
-    if (firstTrigger?.effect?.[0]?.type === "triggerlua") {
-      firstTrigger.effect[0].code = code;
+    const firstEffect = firstTrigger?.effect?.[0];
+    if (firstEffect?.type === "triggerlua") {
+      firstEffect.code = code;
+      const sql = await getSqlStorage();
+      await sql.character.update(char.chaId, {
+        triggerscript: char.triggerscript,
+      });
       return [
         {
           type: "text",
@@ -1183,13 +1218,14 @@ export class CharacterHandler extends MCPToolHandler {
     if (count < 1) count = 1;
     if (offset < 0) offset = 0;
 
-    const characters = characterListState.items
-      .slice(offset, offset + count)
-      .map((char) => ({
-        id: char.chaId,
-        name: char.name || "Unnamed",
-        type: char.type,
-      }));
+    const sql = await getSqlStorage();
+    const characters = (
+      await sql.character.list({ offset, limit: count })
+    ).map((char) => ({
+      id: char.chaId,
+      name: char.name || "Unnamed",
+      type: char.type,
+    }));
 
     return [
       {

@@ -1,13 +1,11 @@
 import type {
+  Message,
   groupChat,
   StreamingDisplayOptimizationMode,
 } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
-import {
-  activeCharacterState,
-  updateActiveChat,
-} from "src/ts/storage/sql/activeCharacter.svelte";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { updateActiveChat } from "src/ts/storage/sql/characterActions";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { trimUntilPunctuation } from "../../util";
 import { processScriptFull } from "../scripts";
 import { recordChatGenerationText } from "./generationStats";
@@ -18,6 +16,9 @@ export interface StreamDisplayOptions {
   selectedChar: number;
   selectedChat: number;
   nowChatroom: character | groupChat;
+  characterId: string;
+  chatId: string;
+  messages: Message[];
   msgIndex: number;
   prefix: string;
   reformatContent: (data: string) => string;
@@ -31,10 +32,13 @@ export async function processStreamingRerollValues(
   values: string[],
   currentProcessedValue: string,
 ) {
+  const sql = await getSqlStorage();
+  const removeIncompleteResponse =
+    (await sql.setting.get("removeIncompleteResponse")) ?? false;
   const processedValues = [currentProcessedValue];
   for (const value of values.slice(1)) {
     let result = value;
-    if (appSettings.removeIncompleteResponse) {
+    if (removeIncompleteResponse) {
       result = trimUntilPunctuation(result);
     }
 
@@ -45,8 +49,8 @@ export async function processStreamingRerollValues(
       options.msgIndex,
       {},
       {
-        characterId: activeCharacterState.id!,
-        chatId: activeCharacterState.activeChatId!,
+        characterId: options.characterId,
+        chatId: options.chatId,
       },
     );
     processedValues.push(processed.data);
@@ -62,10 +66,21 @@ interface StreamDisplayState {
   receivedResult: boolean;
   pendingResult: string | null;
   flushError: unknown;
+  removeIncompleteResponse: boolean;
 }
 
-function targetMessage(options: StreamDisplayOptions) {
-  return activeCharacterState.messages[options.msgIndex];
+function targetMessage(options: StreamDisplayOptions): Message | undefined {
+  return options.messages[options.msgIndex];
+}
+
+async function persistTargetMessage(options: StreamDisplayOptions) {
+  const message = targetMessage(options);
+  if (!message) return;
+  const sql = await getSqlStorage();
+  await sql.message.save(options.chatId, {
+    ...message,
+    position: options.msgIndex,
+  });
 }
 
 async function writeDisplayResult(
@@ -74,10 +89,10 @@ async function writeDisplayResult(
   result: string,
   deferPostProcessing: boolean,
 ) {
+  const message = targetMessage(options);
+  if (!message) return;
   if (deferPostProcessing) {
-    targetMessage(options).data = options.reformatContent(
-      options.prefix + result,
-    );
+    message.data = options.reformatContent(options.prefix + result);
   } else {
     const processed = await processScriptFull(
       options.nowChatroom,
@@ -86,16 +101,14 @@ async function writeDisplayResult(
       options.msgIndex,
       {},
       {
-        characterId: activeCharacterState.id!,
-        chatId: activeCharacterState.activeChatId!,
+        characterId: options.characterId,
+        chatId: options.chatId,
       },
     );
-    targetMessage(options).data = processed.data;
+    message.data = processed.data;
     state.emoChanged = processed.emoChanged;
   }
-  if (activeCharacterState.character) {
-    activeCharacterState.character.reloadKeys = (activeCharacterState.character.reloadKeys ?? 0) + 1;
-  }
+  await persistTargetMessage(options);
 }
 
 interface FlushRuntime {
@@ -175,9 +188,12 @@ function createFlushController(
   return { flush, schedule };
 }
 
-function normalizeChunk(value: Record<string, string>) {
+function normalizeChunk(
+  value: Record<string, string>,
+  removeIncompleteResponse: boolean,
+) {
   let result = value[Object.keys(value)[0]] || "";
-  if (appSettings.removeIncompleteResponse) {
+  if (removeIncompleteResponse) {
     result = trimUntilPunctuation(result);
   }
 
@@ -209,7 +225,7 @@ async function applyStreamingChunk(
 ) {
   state.receivedResult = true;
   state.lastResponseChunk = value;
-  state.result = normalizeChunk(value);
+  state.result = normalizeChunk(value, state.removeIncompleteResponse);
   recordChatGenerationText(options.generationId, state.result);
   if (coalesceDisplay) {
     state.pendingResult = state.result;
@@ -248,6 +264,8 @@ async function applyFinalPostProcessing(
   options: StreamDisplayOptions,
   state: StreamDisplayState,
 ) {
+  const message = targetMessage(options);
+  if (!message) return;
   const processed = await processScriptFull(
     options.nowChatroom,
     options.reformatContent(options.prefix + state.result),
@@ -255,12 +273,13 @@ async function applyFinalPostProcessing(
     options.msgIndex,
     {},
     {
-      characterId: activeCharacterState.id!,
-      chatId: activeCharacterState.activeChatId!,
+      characterId: options.characterId,
+      chatId: options.chatId,
     },
   );
-  targetMessage(options).data = processed.data;
+  message.data = processed.data;
   state.emoChanged = processed.emoChanged;
+  await persistTargetMessage(options);
 }
 
 async function finishStreamingDisplay(
@@ -289,14 +308,12 @@ function resetStreamingState(options: StreamDisplayOptions) {
     isStreaming: false,
     activeStreamingDisplayOptimizationMode: undefined,
   });
-  if (activeCharacterState.character) {
-    activeCharacterState.character.reloadKeys = (activeCharacterState.character.reloadKeys ?? 0) + 1;
-  }
   void options.reader.cancel().catch(() => {});
 }
 
 function createStreamDisplayState(
   options: StreamDisplayOptions,
+  removeIncompleteResponse: boolean,
 ): StreamDisplayState {
   return {
     result: "",
@@ -306,6 +323,7 @@ function createStreamDisplayState(
     receivedResult: false,
     pendingResult: null,
     flushError: null,
+    removeIncompleteResponse,
   };
 }
 
@@ -320,7 +338,10 @@ function createAbortReader(
 }
 
 export async function consumeStreamingDisplay(options: StreamDisplayOptions) {
-  const state = createStreamDisplayState(options);
+  const sql = await getSqlStorage();
+  const removeIncompleteResponse =
+    (await sql.setting.get("removeIncompleteResponse")) ?? false;
+  const state = createStreamDisplayState(options, removeIncompleteResponse);
   const deferPostProcessing = options.performanceMode === "strong";
   const coalesceDisplay = options.performanceMode !== "off";
   const controller = createFlushController(options, state, deferPostProcessing);

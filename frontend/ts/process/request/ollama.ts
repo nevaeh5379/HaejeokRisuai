@@ -1,5 +1,5 @@
-import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { Ollama } from "ollama/dist/browser.mjs";
 import { fetchNative } from "../../globalApi.svelte";
 import { LLMFormat } from "../../model/modellist";
@@ -148,39 +148,67 @@ export async function requestOllama(
   arg: RequestDataArgumentExtended,
 ): Promise<requestDataResponse> {
   const formated = arg.formated;
-  const db = appSettings;
+  const sql = await getSqlStorage();
+  const [settings, preset] = await Promise.all([
+    sql.setting.getMany([
+      "ollamaRequestFormat",
+      "ollamaThinkingMode",
+      "ollamaApiKey",
+      "ollamaURL",
+      "ollamaModel",
+      "ollamaSubModel",
+      "ollamaCloudModel",
+      "ollamaCloudSubModel",
+    ]),
+    readActivePresetFields([
+      "seperateModelsForAxModels",
+      "providerModelOverrides",
+    ]),
+  ]);
+  const ollamaRequestFormat = settings.ollamaRequestFormat ?? LLMFormat.Ollama;
+  const ollamaThinkingMode = settings.ollamaThinkingMode ?? "auto";
+  const ollamaApiKey = settings.ollamaApiKey ?? "";
+  const ollamaURL = settings.ollamaURL ?? "";
+  const seperateModelsForAxModels = preset?.seperateModelsForAxModels ?? false;
+  const providerModelOverrides = preset?.providerModelOverrides;
+  const ollamaModelSettings = {
+    ollamaModel: settings.ollamaModel ?? "",
+    ollamaSubModel: settings.ollamaSubModel,
+    ollamaCloudModel: settings.ollamaCloudModel ?? "",
+    ollamaCloudSubModel: settings.ollamaCloudSubModel,
+  };
   const isCloud = arg.aiModel === "ollama-cloud";
-  const requestFormat = isCloud ? db.ollamaRequestFormat : LLMFormat.Ollama;
+  const requestFormat = isCloud ? ollamaRequestFormat : LLMFormat.Ollama;
   const modeOverride = getProviderModeOverride(
-    activePreset.seperateModelsForAxModels,
-    activePreset.providerModelOverrides,
+    seperateModelsForAxModels,
+    providerModelOverrides,
     arg.mode,
   );
   const ollamaModel = resolveOllamaRequestModel(
-    db,
+    ollamaModelSettings,
     isCloud ? "cloud" : "local",
     arg.mode,
     modeOverride,
   );
-  const ollamaThinkMode = getOllamaThinkMode(db.ollamaThinkingMode);
+  const ollamaThinkMode = getOllamaThinkMode(ollamaThinkingMode);
 
   if (isCloud && requestFormat === LLMFormat.OpenAICompatible) {
     arg.customURL = resolveOllamaCloudTransportUrl("openai-chat")!;
-    arg.key = db.ollamaApiKey;
+    arg.key = ollamaApiKey;
     arg.modelInfo.internalID = ollamaModel;
     return requestOpenAI(arg);
   }
 
   if (isCloud && requestFormat === LLMFormat.OpenAIResponseAPI) {
     arg.customURL = resolveOllamaCloudTransportUrl("responses")!;
-    arg.key = db.ollamaApiKey;
+    arg.key = ollamaApiKey;
     arg.modelInfo.internalID = ollamaModel;
     return requestOpenAIResponseAPI(arg);
   }
 
   if (isCloud && requestFormat === LLMFormat.Anthropic) {
     arg.customURL = resolveOllamaCloudTransportUrl("anthropic")!;
-    arg.key = db.ollamaApiKey;
+    arg.key = ollamaApiKey;
     arg.modelInfo = {
       ...arg.modelInfo,
       internalID: ollamaModel,
@@ -200,8 +228,8 @@ export async function requestOllama(
   }
 
   const customHeaders: Record<string, string> =
-    isCloud && db.ollamaApiKey
-      ? { Authorization: "Bearer " + db.ollamaApiKey }
+    isCloud && ollamaApiKey
+      ? { Authorization: "Bearer " + ollamaApiKey }
       : {};
 
   let requestBody: any = {
@@ -214,7 +242,7 @@ export async function requestOllama(
   requestBody = applyAdditionalParameters(
     requestBody,
     customHeaders,
-    getAdditionalParameters(arg.aiModel),
+    await getAdditionalParameters(arg.aiModel),
   );
 
   if (arg.previewBody) {
@@ -223,7 +251,7 @@ export async function requestOllama(
       result: JSON.stringify({
         url: isCloud
           ? DEFAULT_OLLAMA_CLOUD_CHAT_URL
-          : `${db.ollamaURL}/api/chat`,
+          : `${ollamaURL}/api/chat`,
         model: ollamaModel,
         source: isCloud ? "cloud" : "local",
         stream: arg.useStreaming,
@@ -236,7 +264,7 @@ export async function requestOllama(
   }
 
   const ollama = new Ollama({
-    host: isCloud ? "https://ollama.com" : db.ollamaURL,
+    host: isCloud ? "https://ollama.com" : ollamaURL,
     headers: Object.keys(customHeaders).length > 0 ? customHeaders : undefined,
     fetch: isCloud ? ollamaCloudFetch : undefined,
   });
@@ -281,7 +309,7 @@ export async function requestOllama(
     );
     return {
       type: "success",
-      result: unstringlizeChat(
+      result: await unstringlizeChat(
         result,
         formated,
         arg.currentChar?.name ?? "",

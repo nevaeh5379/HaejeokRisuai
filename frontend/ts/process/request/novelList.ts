@@ -1,5 +1,6 @@
-import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { defaultAIN } from "@risuai/protocol/domain/providerDefaults.ts";
+import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { globalFetch } from "../../globalApi.svelte";
 import { LLMFormat } from "../../model/modellist";
 
@@ -20,36 +21,44 @@ export async function requestNovelList(
   arg: RequestDataArgumentExtended,
 ): Promise<requestDataResponse> {
   const formated = arg.formated;
-  const db = appSettings;
+  const sql = await getSqlStorage();
+  const [settings, preset] = await Promise.all([
+    sql.setting.getMany(["novellistAPI"]),
+    readActivePresetFields(["temperature", "ainconfig"]),
+  ]);
   const maxTokens = arg.maxTokens;
   const temperature = arg.temperature;
   const biasString = arg.biasString;
-  const currentChar = resolveRequestCharacter(arg);
+  const currentChar = await resolveRequestCharacter(arg);
   const aiModel = arg.aiModel;
-  const auth_key = db.novellistAPI;
+  const auth_key = settings.novellistAPI ?? "";
+  const presetTemperature = preset?.temperature ?? 80;
+  const sampler = preset?.ainconfig ?? defaultAIN;
   const headers: Record<string, string> = {
     Authorization: `Bearer ${auth_key}`,
     "Content-Type": "application/json",
   };
 
-  let send_body: Record<string, unknown> = buildNovelListRequestBody({
-    text: stringlizeAINChat(
-      formated,
-      currentChar?.name ?? "",
-      arg.continue ?? false,
-      arg.triggerTarget,
-    ),
-    maxTokens,
-    temperature: temperature ?? activePreset.temperature / 100,
-    sampler: activePreset.ainconfig,
-    modelId: aiModel,
-    biasString,
-  });
+  let send_body: Record<string, unknown> = {
+    ...buildNovelListRequestBody({
+      text: await stringlizeAINChat(
+        formated,
+        currentChar?.name ?? "",
+        arg.continue ?? false,
+        arg.triggerTarget,
+      ),
+      maxTokens,
+      temperature: temperature ?? presetTemperature / 100,
+      sampler: sampler,
+      modelId: aiModel,
+      biasString,
+    }),
+  };
 
   send_body = applyAdditionalParameters(
     send_body,
     headers,
-    getAdditionalParameters(arg.aiModel),
+    await getAdditionalParameters(arg.aiModel),
   );
 
   if (arg.previewBody) {
@@ -81,22 +90,45 @@ export async function requestNovelList(
       abortSignal: arg.abortSignal,
     }));
 
+  const responseData: unknown = response.data;
+
   if (!response.ok) {
     return {
       type: "fail",
-      result: response.data,
+      result:
+        typeof responseData === "string"
+          ? responseData
+          : (JSON.stringify(responseData) ?? "Unknown error"),
     };
   }
 
-  if (response.data.error) {
+  if (
+    typeof responseData === "object" &&
+    responseData !== null &&
+    "error" in responseData &&
+    typeof responseData.error === "string" &&
+    responseData.error
+  ) {
     return {
       type: "fail",
-      result: `${response.data.error.replace("token", "api key")}`,
+      result: responseData.error.replace("token", "api key"),
     };
   }
 
-  const result = response.data.data[0];
-  const unstr = unstringlizeAIN(
+  const result =
+    typeof responseData === "object" &&
+    responseData !== null &&
+    "data" in responseData &&
+    Array.isArray(responseData.data)
+      ? responseData.data[0]
+      : undefined;
+  if (typeof result !== "string") {
+    return {
+      type: "fail",
+      result: JSON.stringify(responseData) ?? "Invalid NovelList response",
+    };
+  }
+  const unstr = await unstringlizeAIN(
     result,
     formated,
     currentChar?.name ?? "",

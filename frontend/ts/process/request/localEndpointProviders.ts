@@ -1,5 +1,8 @@
-import { activePreset } from "src/ts/storage/sql/presetStorage.svelte";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
+import { defaultOoba } from "@risuai/protocol/domain/providerDefaults.ts";
+import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
+import type { character } from "@risuai/protocol/domain/legacy/character.ts";
+import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { language } from "../../../lang";
 import { globalFetch } from "../../globalApi.svelte";
 import { risuChatParser } from "../../parser/parser.svelte";
@@ -21,61 +24,89 @@ import {
   getAdditionalParameters,
 } from "./shared";
 
+function toTemplateCharacter(
+  char: CharacterFields | character | undefined,
+): character | undefined {
+  if (!char) return undefined;
+  return "chats" in char
+    ? char
+    : { ...char, chats: [], chatFolders: [], chatPage: 0 };
+}
+
 export async function requestOobaLegacy(
   arg: RequestDataArgumentExtended,
 ): Promise<requestDataResponse> {
   const formated = arg.formated;
-  const db = appSettings;
+  const sql = await getSqlStorage();
+  const [settings, preset] = await Promise.all([
+    sql.setting.getMany(["mancerHeader"]),
+    readActivePresetFields([
+      "textgenWebUIStreamURL",
+      "textgenWebUIBlockingURL",
+      "localStopStrings",
+      "maxResponse",
+      "temperature",
+      "ooba",
+      "top_p",
+    ]),
+  ]);
+  const mancerHeader = settings.mancerHeader ?? "";
+  const textgenWebUIStreamURL =
+    preset?.textgenWebUIStreamURL ?? "wss://localhost/api/";
+  const textgenWebUIBlockingURL =
+    preset?.textgenWebUIBlockingURL ?? "https://localhost/api/";
+  const localStopStrings = preset?.localStopStrings;
+  const maxResponse = preset?.maxResponse ?? 300;
+  const presetTemperature = preset?.temperature ?? 80;
+  const ooba = preset?.ooba ?? defaultOoba;
+  const topP = preset?.top_p ?? 1;
   const aiModel = arg.aiModel;
   const maxTokens = arg.maxTokens;
-  const currentChar = resolveRequestCharacter(arg);
+  const currentChar = toTemplateCharacter(await resolveRequestCharacter(arg));
   const useStreaming = arg.useStreaming;
   const abortSignal = arg.abortSignal;
-  const streamUrl = activePreset.textgenWebUIStreamURL.replace(
+  const streamUrl = textgenWebUIStreamURL.replace(
     /\/api.*/,
     "/api/v1/stream",
   );
-  const blockingUrl = activePreset.textgenWebUIBlockingURL.replace(
+  const blockingUrl = textgenWebUIBlockingURL.replace(
     /\/api.*/,
     "/api/v1/generate",
   );
   let bodyTemplate: { [key: string]: any } = {};
-  const prompt = applyChatTemplate(formated, {
+  const prompt = await applyChatTemplate(formated, {
     currentChar,
     chatTarget: arg.triggerTarget,
   });
-  let stopStrings = getStopStrings(false);
-  if (activePreset.localStopStrings) {
-    stopStrings = activePreset.localStopStrings.map((v) => {
-      return risuChatParser(
-        v.replace(/\\n/g, "\n"),
-        resolveRequestParserContext(arg),
-      );
+  let stopStrings = await getStopStrings(false);
+  if (localStopStrings) {
+    const parserContext = await resolveRequestParserContext(arg);
+    stopStrings = localStopStrings.map((v) => {
+      return risuChatParser(v.replace(/\\n/g, "\n"), parserContext);
     });
   }
 
   bodyTemplate = {
-    max_new_tokens: activePreset.maxResponse,
-    do_sample: activePreset.ooba.do_sample,
-    temperature: activePreset.temperature / 100,
-    top_p: activePreset.ooba.top_p,
-    typical_p: activePreset.ooba.typical_p,
-    repetition_penalty: activePreset.ooba.repetition_penalty,
-    encoder_repetition_penalty:
-      activePreset.ooba.encoder_repetition_penalty,
-    top_k: activePreset.ooba.top_k,
-    min_length: activePreset.ooba.min_length,
-    no_repeat_ngram_size: activePreset.ooba.no_repeat_ngram_size,
-    num_beams: activePreset.ooba.num_beams,
-    penalty_alpha: activePreset.ooba.penalty_alpha,
-    length_penalty: activePreset.ooba.length_penalty,
+    max_new_tokens: maxResponse,
+    do_sample: ooba.do_sample,
+    temperature: presetTemperature / 100,
+    top_p: ooba.top_p,
+    typical_p: ooba.typical_p,
+    repetition_penalty: ooba.repetition_penalty,
+    encoder_repetition_penalty: ooba.encoder_repetition_penalty,
+    top_k: ooba.top_k,
+    min_length: ooba.min_length,
+    no_repeat_ngram_size: ooba.no_repeat_ngram_size,
+    num_beams: ooba.num_beams,
+    penalty_alpha: ooba.penalty_alpha,
+    length_penalty: ooba.length_penalty,
     early_stopping: false,
     truncation_length: maxTokens,
-    ban_eos_token: activePreset.ooba.ban_eos_token,
+    ban_eos_token: ooba.ban_eos_token,
     stopping_strings: stopStrings,
     seed: -1,
-    add_bos_token: activePreset.ooba.add_bos_token,
-    topP: activePreset.top_p,
+    add_bos_token: ooba.add_bos_token,
+    topP: topP,
     prompt: prompt,
   };
 
@@ -83,13 +114,13 @@ export async function requestOobaLegacy(
     aiModel === "textgen_webui"
       ? {}
       : {
-          "X-API-KEY": db.mancerHeader,
+          "X-API-KEY": mancerHeader,
         };
 
   bodyTemplate = applyAdditionalParameters(
     bodyTemplate,
     headers,
-    getAdditionalParameters(aiModel),
+    await getAdditionalParameters(aiModel),
   );
 
   if (arg.previewBody) {
@@ -167,7 +198,7 @@ export async function requestOobaLegacy(
 
       return {
         type: "success",
-        result: unstringlizeChat(
+        result: await unstringlizeChat(
           result,
           formated,
           currentChar?.name ?? "",
@@ -192,43 +223,55 @@ export async function requestOoba(
   arg: RequestDataArgumentExtended,
 ): Promise<requestDataResponse> {
   const formated = arg.formated;
-  const db = appSettings;
+  const preset = await readActivePresetFields([
+    "localStopStrings",
+    "PresensePenalty",
+    "frequencyPenalty",
+    "top_p",
+    "textgenWebUIBlockingURL",
+    "reverseProxyOobaArgs",
+  ]);
+  const localStopStrings = preset?.localStopStrings;
+  const presencePenalty = preset?.PresensePenalty ?? 70;
+  const frequencyPenalty = preset?.frequencyPenalty ?? 70;
+  const topP = preset?.top_p ?? 1;
+  const textgenWebUIBlockingURL =
+    preset?.textgenWebUIBlockingURL ?? "https://localhost/api/";
+  const reverseProxyOobaArgs = preset?.reverseProxyOobaArgs ?? {
+    mode: "instruct",
+  };
   const aiModel = arg.aiModel;
   const maxTokens = arg.maxTokens;
   const temperature = arg.temperature;
-  const currentChar = resolveRequestCharacter(arg);
-  const prompt = applyChatTemplate(formated, {
+  const currentChar = toTemplateCharacter(await resolveRequestCharacter(arg));
+  const prompt = await applyChatTemplate(formated, {
     currentChar,
     chatTarget: arg.triggerTarget,
   });
-  let stopStrings = getStopStrings(false);
-  if (activePreset.localStopStrings) {
-    stopStrings = activePreset.localStopStrings.map((v) => {
-      return risuChatParser(
-        v.replace(/\\n/g, "\n"),
-        resolveRequestParserContext(arg),
-      );
+  let stopStrings = await getStopStrings(false);
+  if (localStopStrings) {
+    const parserContext = await resolveRequestParserContext(arg);
+    stopStrings = localStopStrings.map((v) => {
+      return risuChatParser(v.replace(/\\n/g, "\n"), parserContext);
     });
   }
 
   let bodyTemplate: Record<string, any> = {
     prompt: prompt,
-    presence_penalty:
-      arg.PresensePenalty || activePreset.PresensePenalty / 100,
-    frequency_penalty:
-      arg.frequencyPenalty || activePreset.frequencyPenalty / 100,
+    presence_penalty: arg.PresensePenalty || presencePenalty / 100,
+    frequency_penalty: arg.frequencyPenalty || frequencyPenalty / 100,
     logit_bias: {},
     max_tokens: maxTokens,
     stop: stopStrings,
     temperature: temperature,
-    top_p: activePreset.top_p,
+    top_p: topP,
   };
 
-  const url = new URL(activePreset.textgenWebUIBlockingURL);
+  const url = new URL(textgenWebUIBlockingURL);
   url.pathname = "/v1/completions";
   const urlStr = url.toString();
 
-  const OobaBodyTemplate = activePreset.reverseProxyOobaArgs;
+  const OobaBodyTemplate = reverseProxyOobaArgs;
   for (const [key, value] of Object.entries(OobaBodyTemplate)) {
     if (value !== undefined && value !== null && OobaParams.includes(key)) {
       bodyTemplate[key] = value;
@@ -239,7 +282,7 @@ export async function requestOoba(
   bodyTemplate = applyAdditionalParameters(
     bodyTemplate,
     headers,
-    getAdditionalParameters(aiModel),
+    await getAdditionalParameters(aiModel),
   );
 
   if (arg.previewBody) {
@@ -278,23 +321,25 @@ export async function requestKobold(
   arg: RequestDataArgumentExtended,
 ): Promise<requestDataResponse> {
   const formated = arg.formated;
-  const db = appSettings;
+  const preset = await readActivePresetFields(["koboldURL", "maxContext"]);
+  const koboldURL = preset?.koboldURL ?? "";
+  const maxContext = preset?.maxContext ?? 4000;
   const maxTokens = arg.maxTokens;
   const abortSignal = arg.abortSignal;
-  const currentChar = resolveRequestCharacter(arg);
+  const currentChar = toTemplateCharacter(await resolveRequestCharacter(arg));
 
-  const prompt = applyChatTemplate(formated, {
+  const prompt = await applyChatTemplate(formated, {
     currentChar,
     chatTarget: arg.triggerTarget,
   });
-  const url = new URL(activePreset.koboldURL);
+  const url = new URL(koboldURL);
   if (url.pathname.length < 3) url.pathname = "api/v1/generate";
 
-  let body = applyParameters(
+  let body = (await applyParameters(
     {
       prompt: prompt,
       max_length: maxTokens,
-      max_context_length: activePreset.maxContext,
+      max_context_length: maxContext,
       n: 1,
     },
     ["temperature", "top_p", "repetition_penalty", "top_k", "top_a"],
@@ -305,7 +350,7 @@ export async function requestKobold(
     {
       modelId: arg.aiModel,
     },
-  ) as KoboldGenerationInputSchema;
+  )) as KoboldGenerationInputSchema;
 
   const headers: Record<string, string> = {
     "content-type": "application/json",
@@ -314,7 +359,7 @@ export async function requestKobold(
   body = applyAdditionalParameters(
     body,
     headers,
-    getAdditionalParameters(arg.aiModel),
+    await getAdditionalParameters(arg.aiModel),
   ) as KoboldGenerationInputSchema;
 
   if (arg.previewBody) {

@@ -2,12 +2,11 @@ import {
   toLegacyCharacterSnapshot,
   toLegacyChatSnapshot,
 } from "../../plugins/legacyObjects";
-import type { ChatState as Chat } from "@risuai/protocol/domain/database.ts";
+import type { Message } from "@risuai/protocol/domain/database.ts";
+import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
-import {
-  activeCharacterState,
-  updateActiveChat,
-} from "src/ts/storage/sql/activeCharacter.svelte";
+import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
+import { updateActiveChat } from "src/ts/storage/sql/characterActions";
 import {
   diffChatUpdate,
   snapshotChatFields,
@@ -16,10 +15,44 @@ import {
   commitTriggeredMessages,
   snapshotTriggeredMessages,
 } from "src/ts/storage/sql/messagePersistence";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { pluginV2 } from "../../plugins/plugins.svelte";
 import { risuChatParser } from "../scripts";
 import { runTrigger } from "../triggers";
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
+
+type Chat = ChatFields & { message: Message[] };
+
+const CHAT_READ_KEYS: [keyof ChatFields, ...(keyof ChatFields)[]] = [
+  "id",
+  "characterId",
+  "position",
+  "lastDate",
+  "activeBranchId",
+  "note",
+  "globalAuthorNoteId",
+  "name",
+  "localLore",
+  "sdData",
+  "supaMemoryData",
+  "hypaV2Data",
+  "lastMemory",
+  "suggestMessages",
+  "isStreaming",
+  "activeStreamingDisplayOptimizationMode",
+  "scriptstate",
+  "modules",
+  "bindedPersona",
+  "fmIndex",
+  "hypaV3Data",
+  "folderId",
+  "bookmarks",
+  "useLocallySetGlobalVariables",
+  "GLGlobalVariables",
+  "onboardingDone",
+  "btwSessions",
+  "activeBtwSessionId",
+];
 
 export function findMessageIndexByChatId(chat: Chat, chatId?: string) {
   if (!chatId) return -1;
@@ -72,18 +105,26 @@ export async function applyOutputTrigger(
   _selectedChar: number,
   _selectedChat: number,
 ) {
+  const chatId = activeSelection.chatId;
+  const characterId = activeSelection.chaId ?? currentChar.chaId;
+  if (!chatId) {
+    throw new Error("Output trigger requires an active chat");
+  }
+  const sql = await getSqlStorage();
   const chatTarget: ChatExecutionTarget = {
-    characterId: activeCharacterState.id!,
-    chatId: activeCharacterState.activeChatId!,
+    characterId,
+    chatId,
   };
-  let currentChat = {
-    ...activeCharacterState.activeChat,
-    message: activeCharacterState.messages,
+  const [chatFields, messages] = await Promise.all([
+    sql.chat.read(chatId, ...CHAT_READ_KEYS),
+    sql.message.list(chatId, { mode: "full" }),
+  ]);
+  let currentChat: Chat = {
+    ...chatFields,
+    id: chatFields.id ?? chatId,
+    message: messages,
   } as Chat;
-  const chatId = activeCharacterState.activeChatId!;
-  const messageSnapshot = snapshotTriggeredMessages(
-    activeCharacterState.messages,
-  );
+  const messageSnapshot = snapshotTriggeredMessages(messages);
   const beforeChat = snapshotChatFields(currentChat);
   runCurrentChatVariables(currentChat, currentChar, chatTarget);
   const triggerResult = await runTrigger(currentChar, "output", {
@@ -92,15 +133,9 @@ export async function applyOutputTrigger(
   });
   if (triggerResult?.chat) {
     const replaced = triggerResult.chat;
-    if (
-      Array.isArray(replaced.message) &&
-      replaced.message !== activeCharacterState.messages
-    ) {
-      activeCharacterState.messages = replaced.message;
-    }
     const chatPatch = diffChatUpdate(beforeChat, replaced);
     if (chatPatch) {
-      void updateActiveChat(chatPatch);
+      await updateActiveChat(chatPatch, sql);
     }
     currentChat = replaced;
   }
@@ -109,7 +144,7 @@ export async function applyOutputTrigger(
   void commitTriggeredMessages(
     chatId,
     messageSnapshot,
-    activeCharacterState.messages,
+    currentChat.message,
   ).catch((error) => {
     console.error("[applyOutputTrigger] Failed to persist rewrites:", error);
   });

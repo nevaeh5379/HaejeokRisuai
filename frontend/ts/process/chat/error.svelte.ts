@@ -1,13 +1,12 @@
 import type {
   Message,
   MessageGenerationInfo,
-  ChatState as Chat,
 } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
-import { appSettings } from "src/ts/storage/sql/settingsStorage.svelte";
-import { activeCharacterState } from "src/ts/storage/sql/activeCharacter.svelte";
+import { v4 } from "uuid";
+import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { alertError } from "../../alert";
-import { saveChatMessage } from "../../storage/sql/messagePersistence";
 import { reportNodeGenerationFailure } from "../nodeGenerationLifecycle";
 
 export interface ChatErrorContext {
@@ -18,24 +17,32 @@ export interface ChatErrorContext {
   generationInfo?: MessageGenerationInfo;
 }
 
-function resolveErrorChat(context: ChatErrorContext): Chat | null {
-  if (
-    context.targetChatId &&
-    context.targetChatId !== activeCharacterState.activeChatId
-  ) {
-    return null;
-  }
-  if (!activeCharacterState.activeChat) return null;
-  return {
-    ...activeCharacterState.activeChat,
-    message: activeCharacterState.messages,
-  } as Chat;
+interface ResolvedErrorChat {
+  id: string;
+  messages: Message[];
 }
 
-function resolveErrorMessages(context: ChatErrorContext) {
-  const chatRoom = resolveErrorChat(context);
-  if (!chatRoom || !Array.isArray(chatRoom.message)) return null;
-  return chatRoom.message;
+/**
+ * Resolves the active chat and its messages when it matches the error target.
+ * 오류 대상과 일치하는 활성 채팅과 해당 메시지를 조회합니다.
+ *
+ * @param context - Error handling context carrying the optional target chat ID. 선택적 대상 채팅 ID를 담은 오류 처리 문맥입니다.
+ * @returns Active chat ID and messages, or `null` when unavailable. 활성 채팅 ID와 메시지이며 사용할 수 없으면 `null`입니다.
+ */
+async function resolveErrorChat(
+  context: ChatErrorContext,
+): Promise<ResolvedErrorChat | null> {
+  const activeChatId = activeSelection.chatId;
+  if (context.targetChatId && context.targetChatId !== activeChatId) {
+    return null;
+  }
+  if (!activeChatId) return null;
+  const sql = await getSqlStorage();
+  const [chat, messages] = await Promise.all([
+    sql.chat.read(activeChatId, "id"),
+    sql.message.list(activeChatId, { mode: "full" }),
+  ]);
+  return { id: chat.id, messages };
 }
 
 function appendInlayError(
@@ -57,21 +64,28 @@ function appendInlayError(
   return message;
 }
 
-function handleChatError(context: ChatErrorContext, error: string) {
-  if (!appSettings?.inlayErrorResponse) {
-    alertError(error);
-    return;
-  }
-
+async function handleChatError(context: ChatErrorContext, error: string) {
+  let inlayErrorResponse = false;
   try {
-    const messages = resolveErrorMessages(context);
-    if (!messages) {
+    const sql = await getSqlStorage();
+    inlayErrorResponse =
+      (await sql.setting.get("inlayErrorResponse")) ?? false;
+    if (!inlayErrorResponse) {
       alertError(error);
       return;
     }
-    const chatId = resolveErrorChat(context)?.id;
-    const message = appendInlayError(messages, error, context);
-    if (chatId) void saveChatMessage(chatId, message);
+
+    const resolved = await resolveErrorChat(context);
+    if (!resolved) {
+      alertError(error);
+      return;
+    }
+    const message = appendInlayError(resolved.messages, error, context);
+    if (!message.chatId) message.chatId = v4();
+    await sql.message.save(resolved.id, {
+      ...message,
+      position: resolved.messages.length - 1,
+    });
   } catch (caught) {
     console.error(caught);
     alertError(error);
@@ -95,7 +109,13 @@ export function createChatErrorHandler(
 ) {
   return (error: string) => {
     if (signal?.aborted || isCancellationError(error)) return;
-    reportNodeGenerationFailure(resolveErrorChat(context)?.id, error);
-    handleChatError(context, error);
+    void (async () => {
+      const resolved = await resolveErrorChat(context).catch((caught) => {
+        console.error(caught);
+        return null;
+      });
+      reportNodeGenerationFailure(resolved?.id, error);
+      await handleChatError(context, error);
+    })();
   };
 }

@@ -1,5 +1,5 @@
 import { getLogger } from "@logtape/logtape";
-import { updateActiveChat } from "src/ts/storage/sql/activeCharacter.svelte";
+import { updateActiveChat } from "src/ts/storage/sql/characterActions";
 import type { ScriptingApiDefinition } from "../../types";
 
 const logger = getLogger(["haejeok", "lua", "lorebook"]);
@@ -31,7 +31,7 @@ export const upsertLocalLoreBookApi: ScriptingApiDefinition = {
    * 주어진 스크립팅 컨텍스트에 바인딩된 `upsertLocalLoreBook` 핸들러를 생성합니다.
    */
   create: (ctx) => {
-    return (
+    return async (
       id: string,
       name: string,
       content: string,
@@ -80,7 +80,7 @@ export const upsertLocalLoreBookApi: ScriptingApiDefinition = {
         useRegex: regex,
       });
       currentChat.localLore = newLocalLoreBooks;
-      void updateActiveChat({ localLore: newLocalLoreBooks });
+      await updateActiveChat({ localLore: newLocalLoreBooks });
     };
   },
 };

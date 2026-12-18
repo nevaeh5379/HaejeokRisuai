@@ -8,13 +8,15 @@ import {
 } from "@tauri-apps/plugin-fs";
 import { forageStorage } from "../globalApi.svelte";
 import { isTauri, isNodeServer } from "src/ts/platform";
-import {
-  activeCharacterState,
-  updateActiveChat,
-} from "src/ts/storage/sql/activeCharacter.svelte";
+import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage, hasSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-import type { ChatUpdate } from "@risuai/protocol/domain/chat.ts";
+import {
+  CHARACTER_KEYS,
+  type CharacterFields,
+} from "@risuai/protocol/domain/character.ts";
+import type { ChatFields, ChatUpdate } from "@risuai/protocol/domain/chat.ts";
 import type { Message } from "@risuai/protocol/domain/database.ts";
+import { commitChatMessages } from "../storage/sql/messagePersistence";
 import { NodeStorage } from "../storage/files/nodeStorage";
 import {
   compress as fflateCompress,
@@ -26,6 +28,45 @@ import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
 
 const SHARED_TEXT_ENCODER = new TextEncoder();
 const SHARED_TEXT_DECODER = new TextDecoder();
+const CHAT_READ_KEYS: [keyof ChatFields, ...(keyof ChatFields)[]] = [
+  "id",
+  "characterId",
+  "position",
+  "lastDate",
+  "activeBranchId",
+  "note",
+  "globalAuthorNoteId",
+  "name",
+  "localLore",
+  "sdData",
+  "supaMemoryData",
+  "hypaV2Data",
+  "lastMemory",
+  "suggestMessages",
+  "isStreaming",
+  "activeStreamingDisplayOptimizationMode",
+  "scriptstate",
+  "modules",
+  "bindedPersona",
+  "fmIndex",
+  "hypaV3Data",
+  "folderId",
+  "bookmarks",
+  "useLocallySetGlobalVariables",
+  "GLGlobalVariables",
+  "onboardingDone",
+  "btwSessions",
+  "activeBtwSessionId",
+];
+const CHARACTER_READ_KEYS: [keyof CharacterFields, ...(keyof CharacterFields)[]] = [
+  ...CHARACTER_KEYS,
+  "characters",
+  "characterTalks",
+  "characterActive",
+  "orderByOrder",
+  "autoMode",
+  "oneAtTime",
+] as unknown as [keyof CharacterFields, ...(keyof CharacterFields)[]];
 import {
   coldStorageHeader,
   getColdStorageAffectedCharacters,
@@ -139,7 +180,8 @@ export async function setColdStorageItem(
   if (nodeStorage) {
     try {
       if (nodeStorage.sql.isEnabled()) {
-        return await nodeStorage.sql.coldStorage.set(key, value);
+        await nodeStorage.sql.coldStorage.set(key, value);
+        return true;
       }
     } catch (error) {
       console.error("Cold storage PostgreSQL write failed:", error);
@@ -195,7 +237,14 @@ export async function listColdStorageItems(): Promise<{ items: string[] }> {
   const nodeStorage = getActiveNodeStorage();
   if (nodeStorage) {
     if (nodeStorage.sql.isEnabled()) {
-      return await nodeStorage.sql.coldStorage.list();
+      const coldStorage = nodeStorage.sql.coldStorage;
+      const total = await coldStorage.count();
+      const keys: string[] = [];
+      const pageSize = 500;
+      for (let offset = 0; offset < total; offset += pageSize) {
+        keys.push(...(await coldStorage.keys({ offset, limit: pageSize })));
+      }
+      return { items: keys };
     }
 
     const fullKeys = await nodeStorage.keys();
@@ -276,7 +325,7 @@ async function removeColdStorageItems(keys: string[]) {
   if (nodeStorage) {
     try {
       if (nodeStorage.sql.isEnabled()) {
-        await nodeStorage.sql.coldStorage.remove(keys);
+        await nodeStorage.sql.coldStorage.delete(keys);
         return;
       }
       const deleteKeys = keys.map((k) => "coldstorage/" + k);
@@ -452,52 +501,32 @@ export async function restoreColdStorageMessagesIfNeeded(
 export async function preLoadChat(
   options: { full?: boolean; generation?: boolean } = {},
 ) {
-  const chatId = activeCharacterState.activeChatId;
-  if (!chatId) return;
+  const chatId = activeSelection.chatId;
+  if (!chatId || !hasSqlStorage()) return;
 
-  const needsLoad =
-    activeCharacterState.messages.length === 0 ||
-    (options.full && !activeCharacterState.messagesFullyLoaded);
-  if (needsLoad) {
-    try {
-      if (options.full && hasSqlStorage()) {
-        const sql = await getSqlStorage();
-        const all = await sql.message.list(chatId, { mode: "full" });
-        activeCharacterState.messages = all;
-        activeCharacterState.messageOffset = 0;
-        activeCharacterState.messageTotal = all.length;
-        activeCharacterState.messagesFullyLoaded = true;
-      } else {
-        const { refreshActiveChat } = await import(
-          "src/ts/storage/sql/activeCharacter.svelte"
-        );
-        await refreshActiveChat(chatId);
-      }
-    } catch (error) {
-      console.error(`SQL loadChat failed for chat ${chatId}:`, error);
+  try {
+    const sql = await getSqlStorage();
+    const messages = await sql.message.list(chatId, {
+      mode: options.full ? "full" : "generation",
+    });
+    const { messages: restoredMessages, chatPatch } =
+      await restoreColdStorageMessagesIfNeeded(messages, chatId);
+    if (chatPatch) {
+      await sql.chat.update(chatId, chatPatch);
     }
-  }
-
-  const { messages: restoredMessages, chatPatch } =
-    await restoreColdStorageMessagesIfNeeded(
-      activeCharacterState.messages,
-      chatId,
-    );
-  if (chatPatch) {
-    try {
-      await updateActiveChat(chatPatch);
-    } catch (error) {
-      console.error(
-        `Failed to persist cold storage restore for ${chatId}:`,
-        error,
+    if (restoredMessages !== messages) {
+      const previousMessageIds = messages
+        .map((message) => message.chatId)
+        .filter((id): id is string => Boolean(id));
+      await commitChatMessages(
+        chatId,
+        restoredMessages,
+        previousMessageIds,
+        true,
       );
     }
-  }
-  if (restoredMessages !== activeCharacterState.messages) {
-    activeCharacterState.messages = restoredMessages;
-    activeCharacterState.messageTotal = restoredMessages.length;
-    activeCharacterState.messageOffset = 0;
-    activeCharacterState.messagesFullyLoaded = true;
+  } catch (error) {
+    console.error(`SQL loadChat failed for chat ${chatId}:`, error);
   }
 }
 
@@ -519,10 +548,6 @@ export async function loadChatDataForTarget(
 } | null> {
   if (!hasSqlStorage()) return null;
   const sql = await getSqlStorage();
-  const {
-    CHARACTER_READ_KEYS,
-    CHAT_READ_KEYS,
-  } = await import("src/ts/storage/sql/activeCharacter.svelte");
   const [characterFields, chatFields, messages] = await Promise.all([
     sql.character.read(characterId, ...CHARACTER_READ_KEYS).catch(() => null),
     sql.chat.read(chatId, ...CHAT_READ_KEYS).catch(() => null),
