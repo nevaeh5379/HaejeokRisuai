@@ -4,6 +4,7 @@ import {
   notifyAllStorageChanged,
   notifySettingChanged,
   notifyStorageChanged,
+  onStorageChanged,
   type StorageDomain,
 } from "./storageEvents.svelte";
 import { isCapacitor, isTauri, isNodeServer } from "../../platform";
@@ -141,6 +142,16 @@ function wrapDomainProxy<T extends object>(
  */
 function wrapWithStorageEvents(inner: ISqlStorage): ISqlStorage {
   const wrappedDomains = new Map<string, object>();
+  const invalidatable = inner as ISqlStorage & {
+    invalidateReadCache?: (domain?: string) => void;
+  };
+  if (typeof invalidatable.invalidateReadCache === "function") {
+    for (const domain of Object.keys(DOMAIN_MUTATION_METHODS) as StorageDomain[]) {
+      onStorageChanged(domain, () => {
+        invalidatable.invalidateReadCache?.(domain);
+      });
+    }
+  }
 
   return new Proxy(inner, {
     get(target, prop, receiver) {
