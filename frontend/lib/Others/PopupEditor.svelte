@@ -2,7 +2,9 @@
     
 import { onMount } from 'svelte';
     import { popUpEditorStore } from '../../ts/stores.svelte';
-    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
+    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import type MonacoEditorType from './MonacoEditor.svelte';
     import { language } from 'src/lang';
     import { ParseMarkdown, risuChatParser } from "src/ts/parser/parser.svelte";
@@ -16,17 +18,26 @@ import { onMount } from 'svelte';
     let MonacoComponent: (typeof MonacoEditorType)|null = $state(null)
     let showToggles = $state(false)
 
-    const settingsQuery = createSettingsQuery(
-        ["globalChatVariables"] as const,
-        { globalChatVariables: {} },
-    );
+    const settingsKeys = ["globalChatVariables"] as const;
+    const settingsDefaults = { globalChatVariables: {} };
+    const settingsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(settingsKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(settingsKeys);
+        },
+    });
+    const settings = $derived({
+        ...settingsDefaults,
+        ...(settingsQuery.data ?? {}),
+    });
 
     let chatParserValue = $derived.by(() => {
         if(!previewing){
             return ''
         }
 
-        void settingsQuery.values.globalChatVariables;
+        void settings.globalChatVariables;
         return risuChatParser(popUpEditorStore.value)
     })
 

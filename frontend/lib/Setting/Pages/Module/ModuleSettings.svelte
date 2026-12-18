@@ -2,24 +2,12 @@
 
   import { language } from "src/lang";
 
-    import { createSettingsQuery, createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { batchStorageNotifications, trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-    import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
     import { createCharacterFromLegacy } from "src/ts/plugins/legacyStorageBridge";
-    import {
-        addModuleFolder,
-        buildModuleRootItems,
-        installModule,
-        listModuleCatalog,
-        loadModuleById,
-        removeModule,
-        removeModuleFolder,
-        renameModuleFolder,
-        toggleModule,
-        updateModule,
-        type ModuleCatalogEntry,
-        type ModuleRootItem,
-    } from 'src/ts/storage/sql/moduleActions';
+    import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
+    import type { ModuleUpdate } from "@risuai/protocol/domain/module.ts";
     import { safeStructuredClone } from "src/ts/polyfill";
     import Button from "src/lib/UI/GUI/Button.svelte";
     import ModuleMenu from "src/lib/Setting/Pages/Module/ModuleMenu.svelte";
@@ -38,6 +26,255 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
     import { getModelInfo } from "src/ts/model/modellist";
     import { sortableOptions } from "src/ts/util";
 
+    type ModuleCatalogEntry = Pick<
+        RisuModule,
+        | "id"
+        | "name"
+        | "description"
+        | "namespace"
+        | "folderId"
+        | "hideIcon"
+        | "icon"
+        | "mcp"
+        | "subModel"
+        | "lowLevelAccess"
+        | "subModelRequestRules"
+    >;
+
+    type ModuleRootItem =
+        | {
+              type: "folder";
+              folder: ModuleFolder;
+              modules: ModuleCatalogEntry[];
+          }
+        | { type: "module"; module: ModuleCatalogEntry };
+
+    const MODULE_CATALOG_KEYS = [
+        "name",
+        "description",
+        "namespace",
+        "folderId",
+        "hideIcon",
+        "icon",
+        "mcp",
+        "subModel",
+        "lowLevelAccess",
+        "subModelRequestRules",
+    ] as const;
+
+    async function listModuleCatalog(storage?: ISqlStorage): Promise<ModuleCatalogEntry[]> {
+        const sql = storage ?? (await getSqlStorage());
+        const total = await sql.module.count();
+        if (total === 0) return [];
+        const rows = await sql.module.list(
+            { offset: 0, limit: total },
+            ...MODULE_CATALOG_KEYS,
+        );
+        return rows.map((row) => ({
+            id: row.id,
+            name: row.name,
+            description: row.description,
+            namespace: row.namespace,
+            folderId: row.folderId,
+            hideIcon: row.hideIcon,
+            icon: row.icon,
+            mcp: row.mcp,
+            subModel: row.subModel,
+            lowLevelAccess: row.lowLevelAccess,
+            subModelRequestRules: row.subModelRequestRules,
+        }));
+    }
+
+    async function loadModuleById(
+        id: string,
+        storage?: ISqlStorage,
+    ): Promise<RisuModule | null> {
+        const sql = storage ?? (await getSqlStorage());
+        try {
+            const { position: _position, ...module } = await sql.module.read(id);
+            return module;
+        } catch {
+            return null;
+        }
+    }
+
+    async function installModule(
+        module: RisuModule,
+        storage?: ISqlStorage,
+    ): Promise<string> {
+        const sql = storage ?? (await getSqlStorage());
+        return batchStorageNotifications(async () => {
+            const created = await sql.module.create(module.name || "Untitled Module");
+            const { id: _ignoredId, ...patch } = module;
+            await created.update(patch);
+            const currentOrder = (await sql.setting.get("moduleOrder")) ?? [];
+            if (!currentOrder.includes(created.id)) {
+                await sql.setting.set("moduleOrder", [...currentOrder, created.id]);
+            }
+            return created.id;
+        });
+    }
+
+    async function updateModule(
+        id: string,
+        patch: ModuleUpdate,
+        storage?: ISqlStorage,
+    ): Promise<void> {
+        const sql = storage ?? (await getSqlStorage());
+        await sql.module.update(id, patch);
+    }
+
+    async function removeModule(id: string, storage?: ISqlStorage): Promise<void> {
+        const sql = storage ?? (await getSqlStorage());
+        await batchStorageNotifications(async () => {
+            await sql.module.delete(id);
+            const settings = await sql.setting.getMany([
+                "enabledModules",
+                "moduleOrder",
+                "moduleSandboxGroups",
+            ]);
+            const enabled = (settings.enabledModules ?? []).filter((x) => x !== id);
+            await sql.setting.set("enabledModules", enabled);
+            if (settings.moduleOrder) {
+                await sql.setting.set(
+                    "moduleOrder",
+                    settings.moduleOrder.filter((x) => x !== id),
+                );
+            }
+            if (settings.moduleSandboxGroups) {
+                const nextGroups = settings.moduleSandboxGroups.map((group) => ({
+                    ...group,
+                    members: group.members.filter((member) => member.moduleId !== id),
+                }));
+                await sql.setting.set("moduleSandboxGroups", nextGroups);
+            }
+        });
+    }
+
+    async function toggleModule(id: string, storage?: ISqlStorage): Promise<boolean> {
+        const sql = storage ?? (await getSqlStorage());
+        const current = (await sql.setting.get("enabledModules")) ?? [];
+        const exists = current.includes(id);
+        const next = exists ? current.filter((x) => x !== id) : [...current, id];
+        await sql.setting.set("enabledModules", next);
+        return !exists;
+    }
+
+    function buildModuleRootItems(
+        catalog: readonly ModuleCatalogEntry[],
+        folders: readonly ModuleFolder[],
+        order: readonly string[],
+    ): ModuleRootItem[] {
+        const folderMap = new Map<string, ModuleFolder>();
+        for (const folder of folders) {
+            folderMap.set(folder.id, folder);
+        }
+        const modulesByFolder = new Map<string, ModuleCatalogEntry[]>();
+        const rootModules = new Map<string, ModuleCatalogEntry>();
+        for (const mod of catalog) {
+            if (mod.folderId && folderMap.has(mod.folderId)) {
+                const list = modulesByFolder.get(mod.folderId) ?? [];
+                list.push(mod);
+                modulesByFolder.set(mod.folderId, list);
+            } else {
+                rootModules.set(mod.id, mod);
+            }
+        }
+
+        const items: ModuleRootItem[] = [];
+        const seen = new Set<string>();
+        for (const id of order) {
+            if (seen.has(id)) continue;
+            const folder = folderMap.get(id);
+            if (folder) {
+                seen.add(id);
+                items.push({
+                    type: "folder",
+                    folder,
+                    modules: modulesByFolder.get(folder.id) ?? [],
+                });
+                continue;
+            }
+            const mod = rootModules.get(id);
+            if (mod) {
+                seen.add(id);
+                items.push({ type: "module", module: mod });
+            }
+        }
+        for (const folder of folders) {
+            if (!seen.has(folder.id)) {
+                items.push({
+                    type: "folder",
+                    folder,
+                    modules: modulesByFolder.get(folder.id) ?? [],
+                });
+            }
+        }
+        for (const mod of rootModules.values()) {
+            if (!seen.has(mod.id)) {
+                items.push({ type: "module", module: mod });
+            }
+        }
+        return items;
+    }
+
+    async function addModuleFolder(
+        name: string,
+        storage?: ISqlStorage,
+    ): Promise<ModuleFolder> {
+        const sql = storage ?? (await getSqlStorage());
+        const folder: ModuleFolder = { id: v4(), name, color: "" };
+        await batchStorageNotifications(async () => {
+            const settings = await sql.setting.getMany(["moduleFolders", "moduleOrder"]);
+            await sql.setting.set("moduleFolders", [
+                ...(settings.moduleFolders ?? []),
+                folder,
+            ]);
+            await sql.setting.set("moduleOrder", [
+                ...(settings.moduleOrder ?? []),
+                folder.id,
+            ]);
+        });
+        return folder;
+    }
+
+    async function renameModuleFolder(
+        folderId: string,
+        name: string,
+        storage?: ISqlStorage,
+    ): Promise<void> {
+        const sql = storage ?? (await getSqlStorage());
+        const folders = (await sql.setting.get("moduleFolders")) ?? [];
+        await sql.setting.set(
+            "moduleFolders",
+            folders.map((f) => (f.id === folderId ? { ...f, name } : f)),
+        );
+    }
+
+    async function removeModuleFolder(
+        folderId: string,
+        storage?: ISqlStorage,
+    ): Promise<void> {
+        const sql = storage ?? (await getSqlStorage());
+        await batchStorageNotifications(async () => {
+            const catalog = await listModuleCatalog(sql);
+            for (const mod of catalog) {
+                if (mod.folderId === folderId) {
+                    await sql.module.update(mod.id, { folderId: undefined });
+                }
+            }
+            const settings = await sql.setting.getMany(["moduleFolders", "moduleOrder"]);
+            await sql.setting.set(
+                "moduleFolders",
+                (settings.moduleFolders ?? []).filter((f) => f.id !== folderId),
+            );
+            await sql.setting.set(
+                "moduleOrder",
+                (settings.moduleOrder ?? []).filter((id) => id !== folderId),
+            );
+        });
+    }
+
     let tempModule:RisuModule = $state({
         name: '',
         description: '',
@@ -48,19 +285,25 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
     let moduleSearch = $state('')
     let charConversionMode = $state(false)
     let openFolders = $state<Set<string>>(new Set())
-    const settingsQuery = createSettingsQuery(
-        ["enableModuleSubModel"] as const,
-        { enableModuleSubModel: false },
-    );
-    const appSettings = $derived(settingsQuery.values);
+    const appSettingsKeys = ["enableModuleSubModel"] as const;
+    const appSettingsDefaults = { enableModuleSubModel: false };
+    const settingsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(appSettingsKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(appSettingsKeys);
+        },
+    });
+    const appSettings = $derived({ ...appSettingsDefaults, ...(settingsQuery.data ?? {}) });
+    const moduleSettingKeys = ["enabledModules", "moduleFolders", "moduleOrder"] as const;
     const moduleQuery = createSqlQuery({
         domains: ["module"],
-        settingKeys: ["enabledModules", "moduleFolders", "moduleOrder"],
         query: async () => {
+            trackSettingKeys(moduleSettingKeys);
             const sql = await getSqlStorage();
             const [catalog, settings] = await Promise.all([
                 listModuleCatalog(sql),
-                sql.setting.getMany(["enabledModules", "moduleFolders", "moduleOrder"]),
+                sql.setting.getMany(moduleSettingKeys),
             ]);
             return {
                 catalog,
@@ -72,7 +315,19 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
     });
     const presetQuery = createSqlQuery({
         domains: ["preset"],
-        query: () => readActivePresetFields(["moduleIntergration"]),
+        query: async () => {
+            const sql = await getSqlStorage();
+            const active = await sql.preset.active.get();
+            if (active) {
+                return { ...(await active.get("moduleIntergration")), id: active.id };
+            }
+            const first = await sql.preset.list({ offset: 0, limit: 1 });
+            if (first.length === 0) return null;
+            return {
+                ...(await sql.preset.read(first[0].id, "moduleIntergration")),
+                id: first[0].id,
+            };
+        },
     });
     let modules = $derived(moduleQuery.data?.catalog ?? [])
     let enabledModules = $derived(moduleQuery.data?.enabledModules ?? [])

@@ -1,12 +1,19 @@
 <script lang="ts">
-    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
+    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { openURL } from "src/ts/globalApi.svelte";
     
-    const settingsQuery = createSettingsQuery(
-        ["language"] as const,
-        { language: "en" },
-    );
-    const settings = $derived(settingsQuery.values);
+    const settingsKeys = ["language"] as const;
+    const settingsDefaults = { language: "en" };
+    const settingsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(settingsKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(settingsKeys);
+        },
+    });
+    const settings = $derived({ ...settingsDefaults, ...(settingsQuery.data ?? {}) });
     const today = new Date()
     let specialDay = $derived.by(() => {
         if (today.getMonth() === 11 && today.getDate() >= 19 && today.getDate() <= 25) {

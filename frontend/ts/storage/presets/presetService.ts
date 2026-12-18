@@ -7,12 +7,18 @@ import { prebuiltPresets } from "../../process/templates/templates";
 import { safeStructuredClone } from "../../polyfill";
 import { getSqlStorage } from "../sql/sqlStorageFactory";
 import {
-  activatePresetById,
-  listPresetSummaries,
-  loadPresetById,
-  savePresetToStorage,
-  updateActivePreset,
-} from "../sql/presetActions";
+  PRESET_SETTING_KEYS,
+  createPresetSettings,
+} from "@risuai/protocol/domain/presetSchema.ts";
+import type {
+  PresetFields,
+  PresetUpdate,
+} from "@risuai/protocol/domain/preset.ts";
+import type {
+  BotPresetSummary,
+  ISqlStorage,
+  StoredBotPreset,
+} from "@risuai/storage-core/sqlStorage";
 import {
   encode as encodeMsgpack,
   decode as decodeMsgpack,
@@ -26,6 +32,103 @@ export {
   createActivePresetSnapshot,
   createPresetSettingsState,
 } from "./presetState";
+
+const ALL_PRESET_READ_KEYS: [keyof PresetFields, ...(keyof PresetFields)[]] = [
+  "id",
+  "position",
+  "name",
+  "image",
+  ...PRESET_SETTING_KEYS,
+];
+
+async function listPresetSummaries(
+  storage?: ISqlStorage,
+): Promise<BotPresetSummary[]> {
+  const sql = storage ?? (await getSqlStorage());
+  const total = await sql.preset.count();
+  if (total === 0) return [];
+  const rows = await sql.preset.list(
+    { offset: 0, limit: total },
+    "name",
+    "image",
+    "apiType",
+    "aiModel",
+  );
+  return rows.map((row) => ({
+    id: row.id,
+    position: row.position,
+    name: row.name ?? "",
+    image: row.image ?? "",
+    apiType: row.apiType ?? "",
+    aiModel: row.aiModel ?? "",
+    hash: "",
+  }));
+}
+
+async function loadPresetById(
+  id: string,
+  storage?: ISqlStorage,
+): Promise<StoredBotPreset> {
+  const sql = storage ?? (await getSqlStorage());
+  const raw = await sql.preset.read(id, ...ALL_PRESET_READ_KEYS);
+  const parsed = createPresetSettings(raw);
+  return {
+    ...parsed,
+    id: raw.id,
+    name: raw.name ?? "",
+    image: raw.image ?? "",
+  } as StoredBotPreset;
+}
+
+async function updateActivePreset(
+  patch: PresetUpdate,
+  storage?: ISqlStorage,
+): Promise<void> {
+  if (Object.keys(patch).length === 0) return;
+  const sql = storage ?? (await getSqlStorage());
+  let active = await sql.preset.active.get();
+  if (!active) {
+    const first = await sql.preset.list({ offset: 0, limit: 1 });
+    if (first.length === 0) return;
+    active = sql.preset.ref(first[0].id);
+  }
+  await active.update(patch);
+}
+
+async function activatePresetById(
+  id: string,
+  storage?: ISqlStorage,
+): Promise<void> {
+  const sql = storage ?? (await getSqlStorage());
+  await sql.preset.active.set(id);
+}
+
+async function savePresetToStorage(
+  preset: Partial<botPreset> & { id?: string; name?: string },
+  position?: number,
+  storage?: ISqlStorage,
+): Promise<string> {
+  const sql = storage ?? (await getSqlStorage());
+  const normalized = createPresetSettings(preset);
+  const patch: PresetUpdate = {
+    ...normalized,
+    name: preset.name ?? "New Preset",
+    ...(preset.image !== undefined ? { image: preset.image } : {}),
+  };
+  if (preset.id) {
+    await sql.preset.update(preset.id, patch);
+    if (position !== undefined) {
+      await sql.preset.move(preset.id, position);
+    }
+    return preset.id;
+  }
+  const created = await sql.preset.create(patch.name ?? "New Preset");
+  await created.update(patch);
+  if (position !== undefined) {
+    await sql.preset.move(created.id, position);
+  }
+  return created.id;
+}
 
 export async function copyPreset(id: number) {
   const summaries = await listPresetSummaries();

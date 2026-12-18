@@ -13,7 +13,7 @@ import { importPreset } from "../../storage/presets/presetService";
 import { decryptBuffer, selectFileByDom, sleep } from "../../util";
 import { characterFormatUpdate } from "../operations";
 import { createCharacterFromLegacy } from "../../plugins/legacyStorageBridge";
-import { installModule } from "../../storage/sql/moduleActions";
+import { batchStorageNotifications } from "../../storage/sql/storageEvents.svelte";
 import { getSqlStorage } from "../../storage/sql/sqlStorageFactory";
 import { hasher } from "../../hash";
 import { normalizeOnboarding } from "../../onboarding";
@@ -29,6 +29,7 @@ import { checkCharOrder } from "../order";
 import { getHubResources } from "./hubApi";
 import { convertCharbook, convertOffSpecCards } from "./convert";
 import type { OnnxModelFiles } from "@risuai/protocol/domain/onnxModelFiles.ts";
+import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import type {
   charBookExtensions,
@@ -53,6 +54,20 @@ async function getLastCharacterIndex(): Promise<number> {
   const sql = await getSqlStorage();
   const count = await sql.character.count();
   return count - 1;
+}
+
+async function installModuleToStorage(module: RisuModule): Promise<string> {
+  const sql = await getSqlStorage();
+  return batchStorageNotifications(async () => {
+    const created = await sql.module.create(module.name || "Untitled Module");
+    const { id: _ignoredId, ...patch } = module;
+    await created.update(patch);
+    const currentOrder = (await sql.setting.get("moduleOrder")) ?? [];
+    if (!currentOrder.includes(created.id)) {
+      await sql.setting.set("moduleOrder", [...currentOrder, created.id]);
+    }
+    return created.id;
+  });
 }
 
 export async function importCharacter() {
@@ -452,7 +467,7 @@ export async function characterURLImport() {
       const conf = await alertConfirm(language.lowLevelAccessConfirm);
       if (!conf) return false;
     }
-    await installModule(importData);
+    await installModuleToStorage(importData);
     alertNormal(language.successImport);
     SettingsMenuIndex.set(14);
     settingsOpen.set(true);
@@ -490,7 +505,7 @@ export async function characterURLImport() {
       return;
     }
     md.id = v4();
-    await installModule(md);
+    await installModuleToStorage(md);
     alertNormal(language.successImport);
     SettingsMenuIndex.set(14);
     settingsOpen.set(true);
@@ -579,7 +594,7 @@ export async function characterURLImport() {
       const md = await readModule(Buffer.from(data));
       if (!md) return;
       md.id = v4();
-      await installModule(md);
+      await installModuleToStorage(md);
       alertNormal(language.successImport);
       SettingsMenuIndex.set(14);
       settingsOpen.set(true);

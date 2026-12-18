@@ -1,7 +1,7 @@
 <script lang="ts">
-    import { updateActiveChat } from "src/ts/storage/sql/characterActions";
     import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
-    import { createSettingsQuery, createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { XIcon, LinkIcon, SunIcon, BookCopyIcon, FolderIcon, FolderOpen, PlusIcon } from "@lucide/svelte";
     import { v4 } from "uuid";
@@ -70,13 +70,28 @@ import type { loreBook } from "@risuai/protocol/domain/database.ts";
             return fields.globalLore ?? [];
         },
     });
-    const settingsQuery = createSettingsQuery(
-        ["localActivationInGlobalLorebook"],
-        { localActivationInGlobalLorebook: false },
-    );
-    const settings = $derived(settingsQuery.values);
+    const settingsKeys = ["localActivationInGlobalLorebook"] as const;
+    const settingsDefaults = { localActivationInGlobalLorebook: false };
+    const settingsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(settingsKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(settingsKeys);
+        },
+    });
+    const settings = $derived({
+        ...settingsDefaults,
+        ...(settingsQuery.data ?? {}),
+    });
     let localLore = $derived(chatLoreQuery.data ?? []);
     let globalLore = $derived(charLoreQuery.data ?? []);
+
+    async function persistLocalLore(next: loreBook[]): Promise<void> {
+        const chatId = activeSelection.chatId;
+        if (!chatId) return;
+        const sql = await getSqlStorage();
+        await sql.chat.update(chatId, { localLore: next });
+    }
 
     async function getTokens(data:string){
         tokens = await tokenizeAccurate(data)
@@ -103,12 +118,12 @@ import type { loreBook } from "@risuai/protocol/domain/database.ts";
             selective: false,
             id: book.id,
         }
-        void updateActiveChat({ localLore: [...localLore, childLore] })
+        void persistLocalLore([...localLore, childLore])
     }
     function deactivateLocally(book: loreBook){
         if(!book.id) return
         if(localLore.some(e => e.id === book.id)){
-            void updateActiveChat({ localLore: localLore.filter(e => e.id !== book.id) })
+            void persistLocalLore(localLore.filter(e => e.id !== book.id))
         }
     }
     function toggleLocalActive(check: boolean, book: loreBook){

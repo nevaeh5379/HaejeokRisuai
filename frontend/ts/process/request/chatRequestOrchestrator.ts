@@ -12,8 +12,8 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import { CHARACTER_KEYS } from "@risuai/protocol/domain/character.ts";
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
 import type { Message } from "@risuai/protocol/domain/database.ts";
+import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
-import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { getTools } from "../mcp/mcp";
 import { runTrigger } from "../triggers";
@@ -88,6 +88,19 @@ async function loadCharacterFieldsById(
   }
 }
 
+async function readActivePresetValues<K extends keyof PresetFields>(
+  sql: ISqlStorage,
+  keys: readonly [K, ...K[]],
+): Promise<Pick<PresetFields, K> | null> {
+  const active = await sql.preset.active.get();
+  const targetId =
+    active?.id ??
+    (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ??
+    null;
+  if (!targetId) return null;
+  return sql.preset.read(targetId, ...keys);
+}
+
 /**
  * Loads chat metadata and active-branch messages directly from SQL storage.
  * SQL 저장소에서 채팅 메타데이터와 활성 브랜치 메시지를 직접 조회합니다.
@@ -122,7 +135,7 @@ export async function requestChatData(
       "antiServerOverloads",
       "banCharacterset",
     ]),
-    readActivePresetFields([
+    readActivePresetValues(sql, [
       "fallbackModels",
       "seperateModelsForAxModels",
       "seperateModels",

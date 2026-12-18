@@ -1,6 +1,5 @@
 import { loadPlugins } from "../plugins/plugins.svelte";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
-import { loadActivePersona } from "../storage/sql/personaActions";
 import { androidDiagnosticCheckpoint } from "../android/androidCrashDiagnostics";
 
 /**
@@ -14,7 +13,19 @@ export async function initRuntimeSettings(storage: ISqlStorage): Promise<void> {
 
   // Persona loading is correctness-critical because prompts depend on it.
   await androidDiagnosticCheckpoint("startup:personas");
-  await loadActivePersona(storage);
+  const activePersona = await storage.persona.active.get();
+  if (activePersona) {
+    await activePersona.get();
+  } else {
+    await storage.persona.list(
+      { offset: 0, limit: 1 },
+      "name",
+      "icon",
+      "personaPrompt",
+      "note",
+      "largePortrait",
+    );
+  }
 
   // The remaining runtime extras retain their historical best-effort
   // behavior. Persona loading above deliberately stays outside this catch.

@@ -1,7 +1,22 @@
-import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
 import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 
 import { isLocalNetworkUrl } from "src/ts/network/localNetwork";
+
+async function readPresetFields<K extends keyof PresetFields>(
+  keys: readonly [K, ...K[]],
+): Promise<(Pick<PresetFields, K> & { id: string }) | null> {
+  const sql = await getSqlStorage();
+  const active = await sql.preset.active.get();
+  if (active) {
+    const fields = await active.get(...keys);
+    return { ...fields, id: active.id };
+  }
+  const first = await sql.preset.list({ offset: 0, limit: 1 });
+  if (first.length === 0) return null;
+  const fields = await sql.preset.read(first[0].id, ...keys);
+  return { ...fields, id: first[0].id };
+}
 
 export interface LocalNetworkRequestOptions {
   networkRoute?: "auto" | "local_network";
@@ -15,7 +30,7 @@ export async function getLocalNetworkRequestOptions(
 ): Promise<LocalNetworkRequestOptions> {
   const config =
     db ??
-    (await readActivePresetFields([
+    (await readPresetFields([
       "localNetworkMode",
       "localNetworkTimeoutSec",
     ]));

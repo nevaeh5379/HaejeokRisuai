@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+  import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+  import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
+  import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
   import { getHordeModels } from "src/ts/horde/getModels";
   import Accordion from "./Accordion.svelte";
   import { language } from "src/lang";
@@ -33,11 +35,15 @@
 
   let openOptions = $state(false);
 
-  const settingsQuery = createSettingsQuery(
-    ["customModels"] as const,
-    { customModels: [] },
-  );
-  const customModels = $derived(settingsQuery.values.customModels ?? []);
+  const settingsKeys = ["customModels"] as const;
+  const settingsQuery = createSqlQuery({
+    query: async () => {
+      trackSettingKeys(settingsKeys);
+      const sql = await getSqlStorage();
+      return sql.setting.getMany(settingsKeys);
+    },
+  });
+  const customModels = $derived(settingsQuery.data?.customModels ?? []);
 
   function changeModel(name: string) {
     value = name;

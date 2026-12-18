@@ -1,6 +1,7 @@
 <script lang="ts">
     import { FileMusicIcon, PlusIcon } from "@lucide/svelte";
-    import { updateActiveCharacter } from "src/ts/storage/sql/characterActions";
+    import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
+    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { getFileSrc, saveAsset } from "src/ts/globalApi.svelte";
     import { selectMultipleFile } from "src/ts/util";
     import { getMimeType } from "src/ts/media";
@@ -47,7 +48,11 @@
                 const extension = name.split('.').pop() || 'png'
                 const imgp = await saveAsset(img,'',extension)
                 currentCharacter.additionalAssets.push([name,imgp,extension])
-                void updateActiveCharacter({ additionalAssets: currentCharacter.additionalAssets })
+                const chaId = activeSelection.chaId;
+                if (chaId) {
+                    const sql = await getSqlStorage();
+                    await sql.character.update(chaId, { additionalAssets: currentCharacter.additionalAssets });
+                }
             }
         }
     }}>

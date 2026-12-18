@@ -152,7 +152,10 @@ bind:this={textareaInput}
     import { sleep } from 'src/ts/util';
     import { onDestroy, onMount } from 'svelte';
     import { disableHighlight, popUpEditorStore } from 'src/ts/stores.svelte';
-    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
+    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+    import type { Hotkey } from "@risuai/protocol/domain/hotkeys.ts";
     import { isMobile } from 'src/ts/platform'
     import { hotkeyMatches } from 'src/ts/hotkey';
   import resizeIcon from 'src/etc/resizeIcon.svg?raw'
@@ -191,11 +194,20 @@ bind:this={textareaInput}
         onchange = () => {},
         popupLanguage = 'markdown'
     }: Props = $props();
-    const settingsQuery = createSettingsQuery(
-        ["resizeTextarea", "hotkeys", "longPressToPopupEditor"] as const,
-        { resizeTextarea: false, hotkeys: [], longPressToPopupEditor: false },
-    );
-    const settings = $derived(settingsQuery.values);
+    const settingsKeys = ["resizeTextarea", "hotkeys", "longPressToPopupEditor"] as const;
+    const settingsDefaults: {
+        resizeTextarea: boolean;
+        hotkeys: Hotkey[];
+        longPressToPopupEditor: boolean;
+    } = { resizeTextarea: false, hotkeys: [], longPressToPopupEditor: false };
+    const settingsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(settingsKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(settingsKeys);
+        },
+    });
+    const settings = $derived({ ...settingsDefaults, ...(settingsQuery.data ?? {}) });
     let selectingAutoComplete = $state(0)
     // TODO: Review if highlight prop can change dynamically - if so, this needs to be reactive
     // svelte-ignore state_referenced_locally

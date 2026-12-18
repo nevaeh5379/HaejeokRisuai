@@ -4,8 +4,37 @@ import { presetTemplate } from "../storage/presets/presetDefaults";
 import { alertError, alertNormal } from "../alert";
 import type { OobaChatCompletionRequestParams } from "@risuai/protocol/domain/ooba.ts";
 
-import { savePresetToStorage } from "../storage/sql/presetActions";
+import { createPresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
+import type { PresetUpdate } from "@risuai/protocol/domain/preset.ts";
+import type { botPreset } from "@risuai/protocol/domain/database.ts";
+import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
+
+async function saveConvertedPresetToStorage(
+  preset: Partial<botPreset> & { id?: string; name?: string },
+  position: number,
+  sql: ISqlStorage,
+): Promise<string> {
+  const normalized = createPresetSettings(preset);
+  const patch: PresetUpdate = {
+    ...normalized,
+    name: preset.name ?? "New Preset",
+    ...(preset.image !== undefined ? { image: preset.image } : {}),
+  };
+  if (preset.id) {
+    await sql.preset.update(preset.id, patch);
+    if (position !== undefined) {
+      await sql.preset.move(preset.id, position);
+    }
+    return preset.id;
+  }
+  const created = await sql.preset.create(patch.name ?? "New Preset");
+  await created.update(patch);
+  if (position !== undefined) {
+    await sql.preset.move(created.id, position);
+  }
+  return created.id;
+}
 
 import type {
   PromptItem,
@@ -387,7 +416,7 @@ export async function promptConvertion(
     preset.subModel = "openrouter";
     const sql = await getSqlStorage();
     const position = await sql.preset.count();
-    await savePresetToStorage(preset, position, sql);
+    await saveConvertedPresetToStorage(preset, position, sql);
 
     alertNormal(
       "Preset converted successfully. You can find it in bot setting presets",
@@ -472,7 +501,7 @@ export async function promptConvertion(
 
   const sql = await getSqlStorage();
   const position = await sql.preset.count();
-  await savePresetToStorage(preset, position, sql);
+  await saveConvertedPresetToStorage(preset, position, sql);
 
   alertNormal(
     "Preset converted successfully. You can find it in bot setting presets",

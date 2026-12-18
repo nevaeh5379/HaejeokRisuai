@@ -5,23 +5,28 @@
     
     import { exportRegex, importRegex } from "src/ts/process/scripts";
     import RegexList from "src/lib/SideBars/Scripts/RegexList.svelte";
-    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import type { customscript } from "@risuai/protocol/domain/database.ts";
     import { untrack } from "svelte";
 
-    const settingsQuery = createSettingsQuery(
-        ["globalscript"] as const,
-        { globalscript: [] },
-    );
+    const settingsKeys = ["globalscript"] as const;
+    const settingsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(settingsKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(settingsKeys);
+        },
+    });
     let globalscript = $state<customscript[]>([]);
     let hydrated = $state(false);
     let lastPersistedJson = "";
     let pendingWrites = 0;
 
     $effect(() => {
-        if (!settingsQuery.loaded) return;
-        const incoming = settingsQuery.values.globalscript ?? [];
+        if (settingsQuery.data == null) return;
+        const incoming = settingsQuery.data.globalscript ?? [];
         const incomingJson = JSON.stringify(incoming) ?? "";
         if (!untrack(() => hydrated)) {
             globalscript = incoming.map((script) => ({ ...script }));

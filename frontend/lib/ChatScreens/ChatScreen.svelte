@@ -2,7 +2,8 @@
     import { getCustomBackground } from "../../ts/util";
     import { getEmotion } from "../../ts/character/emotion";
     
-    import { createSettingsQuery, createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { MobileGUI, selectedCharID } from "../../ts/stores.svelte";
@@ -25,27 +26,35 @@
     let openChatList = $state(false)
     let openModuleList = $state(false)
 
-    const settingsQuery = createSettingsQuery(
-        [
-            "textScreenColor",
-            "textBorder",
-            "textScreenRounded",
-            "textScreenBorder",
-            "customBackground",
-            "theme",
-            "waifuWidth",
-            "waifuWidth2",
-            "classicMaxWidth",
-        ] as const,
-        {
-            customBackground: "",
-            theme: "default",
-            waifuWidth: 100,
-            waifuWidth2: 100,
-            classicMaxWidth: false,
+    const settingsKeys = [
+        "textScreenColor",
+        "textBorder",
+        "textScreenRounded",
+        "textScreenBorder",
+        "customBackground",
+        "theme",
+        "waifuWidth",
+        "waifuWidth2",
+        "classicMaxWidth",
+    ] as const;
+    const settingsDefaults = {
+        customBackground: "",
+        theme: "default",
+        waifuWidth: 100,
+        waifuWidth2: 100,
+        classicMaxWidth: false,
+    };
+    const settingsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(settingsKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(settingsKeys);
         },
-    );
-    const appSettings = $derived(settingsQuery.values);
+    });
+    const appSettings = $derived({
+        ...settingsDefaults,
+        ...(settingsQuery.data ?? {}),
+    });
     const currentCharacterQuery = createSqlQuery({
         domains: ["character"],
         query: async () => {

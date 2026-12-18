@@ -1,5 +1,4 @@
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
-import { updateActiveCharacter } from "src/ts/storage/sql/characterActions";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import {
@@ -150,12 +149,17 @@ export function createScriptingApiContext(
     | undefined => {
     const scriptingChar = getStoredScriptingCharacter();
     if (scriptingChar && scriptingChar.type !== "group") {
-      void updateActiveCharacter({
-        globalLore: scriptingChar.globalLore,
-        backgroundHTML: scriptingChar.backgroundHTML,
-        desc: scriptingChar.desc,
-        firstMessage: scriptingChar.firstMessage,
-      });
+      void (async () => {
+        const chaId = activeSelection.chaId;
+        if (!chaId) return;
+        const sql = await getSqlStorage();
+        await sql.character.update(chaId, {
+          globalLore: scriptingChar.globalLore,
+          backgroundHTML: scriptingChar.backgroundHTML,
+          desc: scriptingChar.desc,
+          firstMessage: scriptingChar.firstMessage,
+        });
+      })();
     }
     return scriptingChar;
   };

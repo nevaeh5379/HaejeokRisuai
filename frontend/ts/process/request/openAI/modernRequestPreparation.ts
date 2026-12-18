@@ -1,4 +1,3 @@
-import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import {
   applyOpenAIPostParameterBodyPolicies,
@@ -67,6 +66,20 @@ export async function prepareModernOpenAIRequest(
   formatedChat: OpenAIChatExtra[],
 ): Promise<OpenAIRequestPreparationResult> {
   const sql = await getSqlStorage();
+  const presetReadKeys = [
+    "seperateModelsForAxModels",
+    "providerModelOverrides",
+    "openrouterRequestModel",
+    "openrouterSubRequestModel",
+    "jsonSchemaEnabled",
+    "openrouterProvider",
+    "useInstructPrompt",
+    "deepseekThinkingType",
+    "deepseekReasoningEffort",
+    "reverseProxyOobaArgs",
+    "proxyRequestModel",
+    "proxyKey",
+  ] as const;
   const [settings, preset] = await Promise.all([
     sql.setting.getMany([
       "nanogptRequestModel",
@@ -88,23 +101,18 @@ export async function prepareModernOpenAIRequest(
       "openrouterKey",
       "OaiCompAPIKeys",
     ]),
-    readActivePresetFields(
-      [
-        "seperateModelsForAxModels",
-        "providerModelOverrides",
-        "openrouterRequestModel",
-        "openrouterSubRequestModel",
-        "jsonSchemaEnabled",
-        "openrouterProvider",
-        "useInstructPrompt",
-        "deepseekThinkingType",
-        "deepseekReasoningEffort",
-        "reverseProxyOobaArgs",
-        "proxyRequestModel",
-        "proxyKey",
-      ],
-      sql,
-    ),
+    (async () => {
+      const active = await sql.preset.active.get();
+      if (active) {
+        return { ...(await active.get(...presetReadKeys)), id: active.id };
+      }
+      const first = await sql.preset.list({ offset: 0, limit: 1 });
+      if (first.length === 0) return null;
+      return {
+        ...(await sql.preset.read(first[0].id, ...presetReadKeys)),
+        id: first[0].id,
+      };
+    })(),
   ]);
   const aiModel = arg.aiModel;
   const modeOverride = getProviderModeOverride(

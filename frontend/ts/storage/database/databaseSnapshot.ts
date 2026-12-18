@@ -1,9 +1,20 @@
 import { getSqlStorage } from "../sql/sqlStorageFactory";
-import { loadActivePersona } from "../sql/personaActions";
-import { loadActivePreset } from "../sql/presetActions";
-import { loadModulesByIds } from "../sql/moduleActions";
 import { safeStructuredClone } from "../../polyfill";
 import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
+import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
+import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
+import {
+  PRESET_SETTING_KEYS,
+  createPresetSettings,
+} from "@risuai/protocol/domain/presetSchema.ts";
+
+const ALL_PRESET_READ_KEYS: [keyof PresetFields, ...(keyof PresetFields)[]] = [
+  "id",
+  "position",
+  "name",
+  "image",
+  ...PRESET_SETTING_KEYS,
+];
 
 /**
  * Builds a detached legacy aggregate snapshot only at serialization and
@@ -12,21 +23,72 @@ import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
  */
 export async function createDatabaseSnapshot(): Promise<Database> {
   const sql = await getSqlStorage();
-  const settingKeys = await sql.setting.keys();
+  const persistedSettingKeys = await sql.setting.keys();
   const settings =
-    settingKeys.length > 0 ? await sql.setting.getMany(settingKeys) : {};
-  const activePreset = await loadActivePreset(sql);
-  const activePersona = await loadActivePersona(sql);
+    persistedSettingKeys.length > 0
+      ? await sql.setting.getMany(persistedSettingKeys)
+      : {};
+
+  const activePresetHandle = await sql.preset.active.get();
+  let presetId: string | null = activePresetHandle?.id ?? null;
+  if (!presetId) {
+    const first = await sql.preset.list({ offset: 0, limit: 1 });
+    presetId = first[0]?.id ?? null;
+  }
+  let activePreset: {
+    id: string | null;
+    name: string;
+    image: string;
+    settings: ReturnType<typeof createPresetSettings>;
+  };
+  if (!presetId) {
+    activePreset = {
+      id: null,
+      name: "",
+      image: "",
+      settings: createPresetSettings(),
+    };
+  } else {
+    const targetPresetId = presetId;
+    const raw = await sql.preset.read(
+      targetPresetId,
+      ...ALL_PRESET_READ_KEYS,
+    );
+    activePreset = {
+      id: targetPresetId,
+      name: raw.name ?? "",
+      image: raw.image ?? "",
+      settings: createPresetSettings(raw),
+    };
+  }
+
+  const activePersonaHandle = await sql.persona.active.get();
+  const activePersona = activePersonaHandle
+    ? await activePersonaHandle.get()
+    : (await sql.persona.list(
+        { offset: 0, limit: 1 },
+        "name",
+        "icon",
+        "personaPrompt",
+        "note",
+        "largePortrait",
+      ))[0] ?? null;
 
   const moduleCount = await sql.module.count();
   const moduleRows =
     moduleCount > 0
       ? await sql.module.list({ offset: 0, limit: moduleCount })
       : [];
-  const modules = await loadModulesByIds(
-    moduleRows.map((module) => module.id),
-    sql,
-  );
+  const moduleIds = [...new Set(moduleRows.map((module) => module.id))];
+  const modules: RisuModule[] = [];
+  for (const id of moduleIds) {
+    try {
+      const { position: _position, ...module } = await sql.module.read(id);
+      modules.push(module);
+    } catch {
+      // Missing module IDs are omitted from the snapshot.
+    }
+  }
 
   const enabledModules = Array.isArray(settings.enabledModules)
     ? settings.enabledModules

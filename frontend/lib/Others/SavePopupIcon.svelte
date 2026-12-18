@@ -2,13 +2,24 @@
   import { CheckIcon, OctagonAlert, SaveIcon } from "@lucide/svelte";
   import { alertMd } from "src/ts/alert";
   import { AccountWarning, saving } from "src/ts/stores.svelte";
-  import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+  import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+  import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
+  import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 
-  const settingsQuery = createSettingsQuery(
-    ["showSavingIcon"] as const,
-    { showSavingIcon: false },
-  );
-  const showSavingIcon = $derived(settingsQuery.values.showSavingIcon);
+  const settingsKeys = ["showSavingIcon"] as const;
+  const settingsDefaults = { showSavingIcon: false };
+  const settingsQuery = createSqlQuery({
+    query: async () => {
+      trackSettingKeys(settingsKeys);
+      const sql = await getSqlStorage();
+      return sql.setting.getMany(settingsKeys);
+    },
+  });
+  const settings = $derived({
+    ...settingsDefaults,
+    ...(settingsQuery.data ?? {}),
+  });
+  const showSavingIcon = $derived(settings.showSavingIcon);
 
   let savedVisible = $state(false);
   let hideTimer: ReturnType<typeof setTimeout> | null = null;

@@ -2,23 +2,39 @@
     import SelectInput from "src/lib/UI/GUI/SelectInput.svelte";
     import SliderInput from "src/lib/UI/GUI/SliderInput.svelte";
     import { language } from "src/lang";
-    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import {
         setLinuxWindowDecorationPreference,
         type LinuxWindowDecoration,
     } from "src/ts/linuxWindowIntegration";
 
-    const settingsQuery = createSettingsQuery(
-        ["linuxWindowDecoration", "linuxCsdSidebarOpacity"] as const,
-        { linuxWindowDecoration: "ssd", linuxCsdSidebarOpacity: 94 },
-    );
+    const settingsKeys = ["linuxWindowDecoration", "linuxCsdSidebarOpacity"] as const;
+    const settingsDefaults: {
+        linuxWindowDecoration: LinuxWindowDecoration;
+        linuxCsdSidebarOpacity: number;
+    } = {
+        linuxWindowDecoration: "ssd",
+        linuxCsdSidebarOpacity: 94,
+    };
+    const settingsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(settingsKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(settingsKeys);
+        },
+    });
+    const settings = $derived({
+        ...settingsDefaults,
+        ...(settingsQuery.data ?? {}),
+    });
     let requested = $state<LinuxWindowDecoration>("ssd");
     let opacity = $state(94);
 
     $effect(() => {
-        requested = settingsQuery.values.linuxWindowDecoration ?? "ssd";
-        opacity = settingsQuery.values.linuxCsdSidebarOpacity ?? 94;
+        requested = settings.linuxWindowDecoration ?? "ssd";
+        opacity = settings.linuxCsdSidebarOpacity ?? 94;
     });
 
     /**

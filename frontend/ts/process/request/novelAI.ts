@@ -1,5 +1,4 @@
 import { defaultNAI } from "@risuai/protocol/domain/providerDefaults.ts";
-import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { language } from "../../../lang";
 import { globalFetch } from "../../globalApi.svelte";
@@ -39,7 +38,18 @@ export async function requestNovelAI(
   const sql = await getSqlStorage();
   const [settings, preset] = await Promise.all([
     sql.setting.getMany(["novelai"]),
-    readActivePresetFields(["NAIadventure", "NAISettings"]),
+    (async () => {
+      const active = await sql.preset.active.get();
+      const targetId =
+        active?.id ?? (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ?? null;
+      if (!targetId) return null;
+      const fields = await sql.preset.read(
+        targetId,
+        "NAIadventure",
+        "NAISettings",
+      );
+      return { ...fields, id: targetId };
+    })(),
   ]);
   const novelAiToken = settings.novelai?.token ?? "";
   const naiAdventure = preset?.NAIadventure ?? false;

@@ -1,11 +1,9 @@
 <script lang="ts">
     import { Cog, PinIcon } from '@lucide/svelte'
     import { loadoutModalStore, openPersonaList, openPresetList, selectedCharID, settingsOpen, SettingsMenuIndex, MobileGUI, MobileSideBar, openMobileSettingsPage } from 'src/ts/stores.svelte';
-    import { createSettingsQuery, createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
-    import { updateActiveChat } from "src/ts/storage/sql/characterActions";
-    import { loadActivePersona, loadPersonaById } from "src/ts/storage/sql/personaActions";
-    import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import Button from '../UI/GUI/Button.svelte';
 import type { CustomSideBarItem } from "@risuai/protocol/domain/database.ts";
@@ -20,11 +18,19 @@ import type { CustomSideBarItem } from "@risuai/protocol/domain/database.ts";
     let configPage:'list'|'add'|'addSettingsSubmenu' = $state('list')
     let search = $state('')
 
-    const settingsQuery = createSettingsQuery(
-        ["customSidebarItems", "lastLoadedLoadoutName"],
-        { customSidebarItems: [], lastLoadedLoadoutName: "" },
-    );
-    const settings = $derived(settingsQuery.values);
+    const settingsKeys = ["customSidebarItems", "lastLoadedLoadoutName"] as const;
+    const settingsDefaults = { customSidebarItems: [], lastLoadedLoadoutName: "" };
+    const settingsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(settingsKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(settingsKeys);
+        },
+    });
+    const settings = $derived({
+        ...settingsDefaults,
+        ...(settingsQuery.data ?? {}),
+    });
 
     const bindedPersonaQuery = createSqlQuery({
         domains: ["chat", "persona"],
@@ -34,16 +40,41 @@ import type { CustomSideBarItem } from "@risuai/protocol/domain/database.ts";
             const sql = await getSqlStorage();
             const chat = await sql.chat.read(chatId, "bindedPersona");
             if (!chat.bindedPersona) return null;
-            return loadPersonaById(chat.bindedPersona, sql);
+            try {
+                return await sql.persona.read(chat.bindedPersona);
+            } catch {
+                return null;
+            }
         },
     });
     const activePersonaQuery = createSqlQuery({
         domains: ["persona"],
-        query: () => loadActivePersona(),
+        query: async () => {
+            const sql = await getSqlStorage();
+            const active = await sql.persona.active.get();
+            const persona = active
+                ? await active.get()
+                : (await sql.persona.list(
+                    { offset: 0, limit: 1 },
+                    "name",
+                    "icon",
+                    "personaPrompt",
+                    "note",
+                    "largePortrait",
+                ))[0] ?? null;
+            return persona;
+        },
     });
     const activePresetQuery = createSqlQuery({
         domains: ["preset"],
-        query: () => readActivePresetFields(["name", "aiModel"]),
+        query: async () => {
+            const sql = await getSqlStorage();
+            const active = await sql.preset.active.get();
+            const targetId = active?.id ?? (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ?? null;
+            if (!targetId) return null;
+            const fields = await sql.preset.read(targetId, "name", "aiModel");
+            return { ...fields, id: targetId };
+        },
     });
 
     let bindedPersona = $derived(bindedPersonaQuery.data ?? null);
@@ -105,7 +136,13 @@ import type { CustomSideBarItem } from "@risuai/protocol/domain/database.ts";
                     const currentPersona = activePersona
                     if(!currentPersona) return
                     const bound = await checkPersonaBinded()
-                    void updateActiveChat({ bindedPersona: bound ? '' : currentPersona.id })
+                    const chatId = activeSelection.chatId
+                    if (chatId) {
+                        void (async () => {
+                            const sql = await getSqlStorage()
+                            await sql.chat.update(chatId, { bindedPersona: bound ? '' : currentPersona.id })
+                        })()
+                    }
                 }}>
                     <PinIcon size={20} />
                 </button>

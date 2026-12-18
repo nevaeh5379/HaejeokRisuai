@@ -1,7 +1,8 @@
 <script lang="ts">
 import type { folder } from "@risuai/protocol/domain/database.ts";
 import type { SqlCharacterListItem } from "@risuai/storage-core/sqlStorage";
-import { createSettingsQuery, createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import BarIcon from "../SideBars/BarIcon.svelte";
     import { createNewCharacter, changeChar, removeChar, duplicateCharacter } from "src/ts/character/operations";
@@ -48,11 +49,19 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
         createdTime?: number;
     };
 
-    const settingsQuery = createSettingsQuery(
-        ["characterOrder"] as const,
-        { characterOrder: [] },
-    );
-    const settings = $derived(settingsQuery.values);
+    const settingsKeys = ["characterOrder"] as const;
+    const settingsDefaults = { characterOrder: [] as (string | folder)[] };
+    const settingsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(settingsKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(settingsKeys);
+        },
+    });
+    const settings = $derived({
+        ...settingsDefaults,
+        ...(settingsQuery.data ?? {}),
+    });
 
     const charactersQuery = createSqlQuery({
         domains: ["character"],

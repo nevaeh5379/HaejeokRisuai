@@ -1,7 +1,6 @@
 import { defaultOoba } from "@risuai/protocol/domain/providerDefaults.ts";
 import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
-import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { language } from "../../../lang";
 import { globalFetch } from "../../globalApi.svelte";
@@ -38,17 +37,25 @@ export async function requestOobaLegacy(
 ): Promise<requestDataResponse> {
   const formated = arg.formated;
   const sql = await getSqlStorage();
+  const activePreset = await sql.preset.active.get();
+  const presetId =
+    activePreset?.id ??
+    (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ??
+    null;
+  const presetKeys = [
+    "textgenWebUIStreamURL",
+    "textgenWebUIBlockingURL",
+    "localStopStrings",
+    "maxResponse",
+    "temperature",
+    "ooba",
+    "top_p",
+  ] as const;
   const [settings, preset] = await Promise.all([
     sql.setting.getMany(["mancerHeader"]),
-    readActivePresetFields([
-      "textgenWebUIStreamURL",
-      "textgenWebUIBlockingURL",
-      "localStopStrings",
-      "maxResponse",
-      "temperature",
-      "ooba",
-      "top_p",
-    ]),
+    presetId
+      ? sql.preset.read(presetId, ...presetKeys)
+      : Promise.resolve(null),
   ]);
   const mancerHeader = settings.mancerHeader ?? "";
   const textgenWebUIStreamURL =
@@ -223,14 +230,23 @@ export async function requestOoba(
   arg: RequestDataArgumentExtended,
 ): Promise<requestDataResponse> {
   const formated = arg.formated;
-  const preset = await readActivePresetFields([
-    "localStopStrings",
-    "PresensePenalty",
-    "frequencyPenalty",
-    "top_p",
-    "textgenWebUIBlockingURL",
-    "reverseProxyOobaArgs",
-  ]);
+  const sql = await getSqlStorage();
+  const activePreset = await sql.preset.active.get();
+  const presetId =
+    activePreset?.id ??
+    (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ??
+    null;
+  const preset = presetId
+    ? await sql.preset.read(
+        presetId,
+        "localStopStrings",
+        "PresensePenalty",
+        "frequencyPenalty",
+        "top_p",
+        "textgenWebUIBlockingURL",
+        "reverseProxyOobaArgs",
+      )
+    : null;
   const localStopStrings = preset?.localStopStrings;
   const presencePenalty = preset?.PresensePenalty ?? 70;
   const frequencyPenalty = preset?.frequencyPenalty ?? 70;
@@ -321,7 +337,15 @@ export async function requestKobold(
   arg: RequestDataArgumentExtended,
 ): Promise<requestDataResponse> {
   const formated = arg.formated;
-  const preset = await readActivePresetFields(["koboldURL", "maxContext"]);
+  const sql = await getSqlStorage();
+  const activePreset = await sql.preset.active.get();
+  const presetId =
+    activePreset?.id ??
+    (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ??
+    null;
+  const preset = presetId
+    ? await sql.preset.read(presetId, "koboldURL", "maxContext")
+    : null;
   const koboldURL = preset?.koboldURL ?? "";
   const maxContext = preset?.maxContext ?? 4000;
   const maxTokens = arg.maxTokens;

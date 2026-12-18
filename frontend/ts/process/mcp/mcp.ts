@@ -4,10 +4,11 @@ import {
   type MCPTool,
   type RPCToolCallContent,
 } from "./mcplib";
-import { installModule } from "src/ts/storage/sql/moduleActions";
+import { batchStorageNotifications } from "src/ts/storage/sql/storageEvents.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { getModuleMcps } from "../modules";
 import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
+import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
 import type { groupChat } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import { alertError, alertInput, alertNormal } from "src/ts/alert";
@@ -370,7 +371,7 @@ export async function importMCPModule() {
       alertError("MCP module not found or invalid URL");
       return;
     }
-    await installModule({
+    const installedModule: RisuModule = {
       name: meta.serverInfo.name,
       description: "MCP from " + x,
       mcp: {
@@ -389,6 +390,21 @@ export async function importMCPModule() {
           selective: false,
         },
       ],
+    };
+    const sql = await getSqlStorage();
+    await batchStorageNotifications(async () => {
+      const created = await sql.module.create(
+        installedModule.name || "Untitled Module",
+      );
+      const { id: _ignoredId, ...patch } = installedModule;
+      await created.update(patch);
+      const currentOrder = (await sql.setting.get("moduleOrder")) ?? [];
+      if (!currentOrder.includes(created.id)) {
+        await sql.setting.set("moduleOrder", [
+          ...currentOrder,
+          created.id,
+        ]);
+      }
     });
     alertNormal(
       `MCP module imported successfully!\nName: ${meta.serverInfo.name}`,

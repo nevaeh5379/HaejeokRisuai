@@ -4,8 +4,9 @@
   import { alertConfirm, alertInput } from "src/ts/alert";
   import type { ModuleSandboxGroup, ModuleSandboxMember } from "@risuai/protocol/domain/modules.ts";
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+  import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-  import { listModuleCatalog } from "src/ts/storage/sql/moduleActions";
+  import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
   import { v4 } from "uuid";
 
   type Position = { x: number; y: number };
@@ -17,14 +18,33 @@
     origin: Position;
   };
 
+  const MODULE_CATALOG_KEYS = [
+    "name",
+    "description",
+    "namespace",
+    "folderId",
+    "hideIcon",
+    "icon",
+    "mcp",
+    "subModel",
+    "lowLevelAccess",
+    "subModelRequestRules",
+  ] as const;
+
+  async function loadModuleCatalog(sql: ISqlStorage) {
+    const total = await sql.module.count();
+    if (total === 0) return [];
+    return sql.module.list({ offset: 0, limit: total }, ...MODULE_CATALOG_KEYS);
+  }
+
   const sandboxQuery = createSqlQuery({
     domains: ["module"],
-    settingKeys: ["moduleSandboxGroups"],
     query: async () => {
+      trackSettingKeys(["moduleSandboxGroups"]);
       const sql = await getSqlStorage();
       const [groups, catalog] = await Promise.all([
         sql.setting.get("moduleSandboxGroups"),
-        listModuleCatalog(sql),
+        loadModuleCatalog(sql),
       ]);
       return { groups: groups ?? [], modules: catalog };
     },

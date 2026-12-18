@@ -1,6 +1,5 @@
 <script lang="ts">
     import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
-    import { updateActiveChat } from "src/ts/storage/sql/characterActions";
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { CheckIcon, CompassIcon, XIcon } from "@lucide/svelte";
@@ -209,10 +208,17 @@ import type { OnboardingQuestion } from "@risuai/protocol/domain/database.ts";
         onboardingModalStore.open = false
     }
 
+    async function markOnboardingDone(){
+        const chatId = activeSelection.chatId
+        if(!chatId) return
+        const sql = await getSqlStorage()
+        await sql.chat.update(chatId, { onboardingDone: true })
+    }
+
     function skip(){
         if(!preview){
             if(chat){
-                void updateActiveChat({ onboardingDone: true })
+                void markOnboardingDone()
             }
         }
         close()
@@ -226,7 +232,7 @@ import type { OnboardingQuestion } from "@risuai/protocol/domain/database.ts";
         if(!preview){
             if(chat){
                 applyOnboardingAnswers($state.snapshot(answers), target)
-                void updateActiveChat({ onboardingDone: true })
+                void markOnboardingDone()
             }
         }
         close()

@@ -1,8 +1,8 @@
 <script lang="ts">
 import type { loreBook } from "@risuai/protocol/domain/database.ts";
-    import { createSettingsQuery, createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
-    import { updateActiveCharacter, updateActiveChat } from "src/ts/storage/sql/characterActions";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import LoreBookData from "./LoreBookData.svelte";
     import Sortable from 'sortablejs';
@@ -27,11 +27,19 @@ import type { loreBook } from "@risuai/protocol/domain/database.ts";
     let sorted = $state(0)
     let idgroup = 'a' + v4() //make should it starts with alphabetic character
 
-    const settingsQuery = createSettingsQuery(
-        ["loreBook", "loreBookPage"],
-        { loreBook: [], loreBookPage: 0 },
-    );
-    const settings = $derived(settingsQuery.values);
+    const settingsKeys = ["loreBook", "loreBookPage"] as const;
+    const settingsDefaults: { loreBook: { name: string; data: loreBook[] }[]; loreBookPage: number } = {
+        loreBook: [],
+        loreBookPage: 0,
+    };
+    const settingsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(settingsKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(settingsKeys);
+        },
+    });
+    const settings = $derived({ ...settingsDefaults, ...(settingsQuery.data ?? {}) });
 
     const globalLoreQuery = createSqlQuery({
         domains: ["character"],
@@ -87,7 +95,12 @@ import type { loreBook } from "@risuai/protocol/domain/database.ts";
         const timer = setTimeout(() => {
             const current = structuredClone($state.snapshot(globalLore));
             lastGlobalLoreJson = JSON.stringify(current);
-            void updateActiveCharacter({ globalLore: current });
+            void (async () => {
+                const chaIdAtSave = activeSelection.chaId;
+                if (!chaIdAtSave) return;
+                const sql = await getSqlStorage();
+                await sql.character.update(chaIdAtSave, { globalLore: current });
+            })();
         }, 400);
         return () => clearTimeout(timer);
     });
@@ -120,7 +133,12 @@ import type { loreBook } from "@risuai/protocol/domain/database.ts";
         const timer = setTimeout(() => {
             const current = structuredClone($state.snapshot(localLore));
             lastLocalLoreJson = JSON.stringify(current);
-            void updateActiveChat({ localLore: current });
+            void (async () => {
+                const chatIdAtSave = activeSelection.chatId;
+                if (!chatIdAtSave) return;
+                const sql = await getSqlStorage();
+                await sql.chat.update(chatIdAtSave, { localLore: current });
+            })();
         }, 400);
         return () => clearTimeout(timer);
     });

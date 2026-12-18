@@ -5,7 +5,6 @@ import {
 } from "@risuai/protocol/domain/character.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import { activeSelection } from "../storage/sql/activeSelection.svelte";
-import { updateActiveChat } from "../storage/sql/characterActions";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 import { requestChatData } from "./request/chatRequestOrchestrator";
 
@@ -92,11 +91,7 @@ export async function renameChatWithAI(target: ChatTitleTarget): Promise<void> {
     const latest = await sql.chat.read(target.chatId, "name");
     if (latest.name === originalName) {
       const nextName = Array.from(title).slice(0, 80).join("");
-      if (activeSelection.chatId === target.chatId) {
-        await updateActiveChat({ name: nextName }, sql);
-      } else {
-        await sql.chat.update(target.chatId, { name: nextName });
-      }
+      await sql.chat.update(target.chatId, { name: nextName });
     }
   } finally {
     pending.delete(target.chatId);

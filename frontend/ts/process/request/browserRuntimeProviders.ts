@@ -1,5 +1,5 @@
 import { defaultOoba } from "@risuai/protocol/domain/providerDefaults.ts";
-import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { language } from "../../../lang";
 import { pluginProcess, pluginV2 } from "../../plugins/plugins.svelte";
 
@@ -26,12 +26,21 @@ export async function requestPlugin(
   const responseModel = isV3Model ? arg.aiModel : "custom";
   let currentPluginProvider = "";
   try {
-    const preset = await readActivePresetFields([
-      "currentPluginProvider",
-      "temperature",
-      "PresensePenalty",
-      "frequencyPenalty",
-    ]);
+    const sql = await getSqlStorage();
+    const activePresetHandle = await sql.preset.active.get();
+    const targetPresetId =
+      activePresetHandle?.id ??
+      (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ??
+      null;
+    const preset = targetPresetId
+      ? await sql.preset.read(
+          targetPresetId,
+          "currentPluginProvider",
+          "temperature",
+          "PresensePenalty",
+          "frequencyPenalty",
+        )
+      : null;
     currentPluginProvider = preset?.currentPluginProvider ?? "";
     const presetTemperature = preset?.temperature ?? 80;
     const presencePenalty = preset?.PresensePenalty ?? 70;
@@ -165,7 +174,15 @@ export async function requestWebLLM(
     };
   }
 
-  const preset = await readActivePresetFields(["ooba"]);
+  const sql = await getSqlStorage();
+  const activePresetHandle = await sql.preset.active.get();
+  const targetPresetId =
+    activePresetHandle?.id ??
+    (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ??
+    null;
+  const preset = targetPresetId
+    ? await sql.preset.read(targetPresetId, "ooba")
+    : null;
   const ooba = preset?.ooba ?? defaultOoba;
   const transformersParams = {
     temperature: temperature,

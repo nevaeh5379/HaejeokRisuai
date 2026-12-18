@@ -8,7 +8,6 @@ import type {
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
-import { updateActiveChat } from "src/ts/storage/sql/characterActions";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import type { ChatModelResponse } from "@risuai/chat-core/types.ts";
 import { addRerolls } from "../prereroll";
@@ -81,10 +80,15 @@ function markStreamingActive(
   _options: StreamingOptions,
   performanceMode: StreamingDisplayOptimizationMode,
 ) {
-  void updateActiveChat({
-    isStreaming: true,
-    activeStreamingDisplayOptimizationMode: performanceMode,
-  });
+  void (async () => {
+    const chatId = activeSelection.chatId;
+    if (!chatId) return;
+    const sql = await getSqlStorage();
+    await sql.chat.update(chatId, {
+      isStreaming: true,
+      activeStreamingDisplayOptimizationMode: performanceMode,
+    });
+  })();
 }
 
 async function applyStreamingInlay(

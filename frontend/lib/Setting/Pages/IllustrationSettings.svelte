@@ -1,6 +1,7 @@
 <script lang="ts">
   import { language } from "src/lang";
-  import { createSettingsQuery, createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+  import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+  import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import {
   DEFAULT_ILLUSTRATION_SETTINGS,
@@ -14,10 +15,19 @@ import {
   import Help from "src/lib/Others/Help.svelte";
 
   let { characterId }: { characterId?: string } = $props();
-  const settingsQuery = createSettingsQuery(
-    ["illustration"] as const,
-    { illustration: { ...DEFAULT_ILLUSTRATION_SETTINGS } },
-  );
+  const settingsKeys = ["illustration"] as const;
+  const settingsDefaults = { illustration: { ...DEFAULT_ILLUSTRATION_SETTINGS } };
+  const settingsQuery = createSqlQuery({
+    query: async () => {
+      trackSettingKeys(settingsKeys);
+      const sql = await getSqlStorage();
+      return sql.setting.getMany(settingsKeys);
+    },
+  });
+  const settings = $derived({
+    ...settingsDefaults,
+    ...(settingsQuery.data ?? {}),
+  });
   const charQuery = createSqlQuery({
     domains: ["character"],
     query: async () => {
@@ -41,7 +51,7 @@ import {
       );
     },
   });
-  const globalIllustration = $derived(settingsQuery.values.illustration);
+  const globalIllustration = $derived(settings.illustration);
   const char = $derived(characterId ? charQuery.data ?? undefined : undefined);
   const own = $derived(
     characterId

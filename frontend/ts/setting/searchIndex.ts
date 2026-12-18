@@ -1,6 +1,5 @@
 import { createPresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
 import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
-import { readActivePresetFields } from "../storage/sql/presetActions";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 import { language } from "src/lang";
 import { languageEnglish } from "src/lang/en";
@@ -444,7 +443,17 @@ async function currentContext(): Promise<SettingContext> {
   const sql = await getSqlStorage();
   const [settingValues, presetFields] = await Promise.all([
     sql.setting.getMany(SETTING_CONTEXT_KEYS),
-    readActivePresetFields(PRESET_CONTEXT_KEYS, sql),
+    (async () => {
+      const active = await sql.preset.active.get();
+      if (active) {
+        const fields = await active.get(...PRESET_CONTEXT_KEYS);
+        return { ...fields, id: active.id };
+      }
+      const first = await sql.preset.list({ offset: 0, limit: 1 });
+      if (first.length === 0) return null;
+      const fields = await sql.preset.read(first[0].id, ...PRESET_CONTEXT_KEYS);
+      return { ...fields, id: first[0].id };
+    })(),
   ]);
   const preset: PresetFields = {
     ...createPresetSettings(),

@@ -8,8 +8,31 @@ import {
 } from "../../network/durableModelJobs";
 import { requestChatData } from "../request/chatRequestOrchestrator";
 import type { ChatGenerationRuntime } from "@risuai/chat-core/generation.ts";
-import { loadActivePreset } from "../../storage/sql/presetActions";
+import {
+  PRESET_SETTING_KEYS,
+  createPresetSettings,
+} from "@risuai/protocol/domain/presetSchema.ts";
+import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import { getSqlStorage } from "../../storage/sql/sqlStorageFactory";
+
+async function loadRuntimePresetSettings(sql: ISqlStorage) {
+  const active = await sql.preset.active.get();
+  let targetId = active?.id ?? null;
+  if (!targetId) {
+    const first = await sql.preset.list({ offset: 0, limit: 1 });
+    targetId = first[0]?.id ?? null;
+  }
+  if (!targetId) return createPresetSettings();
+  const raw = await sql.preset.read(
+    targetId,
+    "id",
+    "position",
+    "name",
+    "image",
+    ...PRESET_SETTING_KEYS,
+  );
+  return createPresetSettings(raw);
+}
 
 /**
  * Creates a local chat generation runtime with settings loaded directly from SQL storage.
@@ -22,8 +45,8 @@ export async function createLocalChatGenerationRuntime(
   tokenizer: ChatTokenizer,
 ): Promise<ChatGenerationRuntime<character, ChatModelResponse>> {
   const sql = await getSqlStorage();
-  const [preset, rememberToolUsage, modelSettings] = await Promise.all([
-    loadActivePreset(sql),
+  const [presetSettings, rememberToolUsage, modelSettings] = await Promise.all([
+    loadRuntimePresetSettings(sql),
     sql.setting.get("rememberToolUsage"),
     sql.setting.getMany([
       "reverseProxyOobaMode",
@@ -37,22 +60,22 @@ export async function createLocalChatGenerationRuntime(
     ]),
   ]);
   const generationSettings = {
-    maxResponseTokens: preset.settings.maxResponse,
-    imageResponse: preset.settings.outputImageModal,
+    maxResponseTokens: presetSettings.maxResponse,
+    imageResponse: presetSettings.outputImageModal,
     rememberToolUsage: rememberToolUsage ?? true,
   };
   const getGenerationModel = (name?: string): string => {
-    const resolvedName = name ?? preset.settings.aiModel ?? "";
+    const resolvedName = name ?? presetSettings.aiModel ?? "";
     switch (resolvedName) {
       case "reverse_proxy":
         return (
           "custom-" +
           (modelSettings.reverseProxyOobaMode
             ? "ooba"
-            : (preset.settings.customProxyRequestModel ?? ""))
+            : (presetSettings.customProxyRequestModel ?? ""))
         );
       case "openrouter":
-        return "openrouter-" + (preset.settings.openrouterRequestModel ?? "");
+        return "openrouter-" + (presetSettings.openrouterRequestModel ?? "");
       case "nanogpt": {
         const modelLabel =
           modelSettings.nanogptRequestModelName ||

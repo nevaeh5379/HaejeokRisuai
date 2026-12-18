@@ -1,6 +1,7 @@
 <script lang="ts">
   import { language } from "src/lang";
-  import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+  import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+  import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
   import { globalFetch } from "src/ts/globalApi.svelte";
   import {
@@ -32,19 +33,28 @@
     timeout: 30,
   };
 
-  const settingsQuery = createSettingsQuery(
-    ["comfyConfig", "comfyUiUrl"] as const,
-    { comfyConfig: defaultComfyConfig, comfyUiUrl: "" },
-  );
-  const comfyUiUrl = $derived(settingsQuery.values.comfyUiUrl);
+  const settingsKeys = ["comfyConfig", "comfyUiUrl"] as const;
+  const settingsDefaults = { comfyConfig: defaultComfyConfig, comfyUiUrl: "" };
+  const settingsQuery = createSqlQuery({
+    query: async () => {
+      trackSettingKeys(settingsKeys);
+      const sql = await getSqlStorage();
+      return sql.setting.getMany(settingsKeys);
+    },
+  });
+  const settings = $derived({
+    ...settingsDefaults,
+    ...(settingsQuery.data ?? {}),
+  });
+  const comfyUiUrl = $derived(settings.comfyUiUrl);
 
   let config = $state<ComfyConfig>(structuredClone($state.snapshot(defaultComfyConfig)));
   let configInitialized = $state(false);
   let lastSavedSnapshot = "";
 
   $effect(() => {
-    if (configInitialized || !settingsQuery.loaded) return;
-    const incoming = structuredClone($state.snapshot(settingsQuery.values.comfyConfig));
+    if (configInitialized || settingsQuery.data == null) return;
+    const incoming = structuredClone($state.snapshot(settings.comfyConfig));
     config = incoming;
     lastSavedSnapshot = JSON.stringify(incoming);
     configInitialized = true;

@@ -1,4 +1,3 @@
-import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { prepareProviderExecutionContext } from "@risuai/chat-core/providerContext.ts";
 import { getModelInfo, LLMFormat } from "../../model/modellist";
@@ -15,28 +14,33 @@ export async function prepareBrowserProviderContext(
   model: ModelModeExtended,
 ) {
   const sql = await getSqlStorage();
+  const activePreset = await sql.preset.active.get();
+  const presetId =
+    activePreset?.id ??
+    (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ??
+    null;
+  const presetKeys = [
+    "seperateModelsForAxModels",
+    "providerModelOverrides",
+    "aiModel",
+    "subModel",
+    "seperateModels",
+    "maxResponse",
+    "temperature",
+    "extractJson",
+    "customProxyRequestModel",
+    "customProxySubRequestModel",
+    "customAPIFormat",
+    "forceReplaceUrl",
+    "proxyKey",
+    "systemContentReplacement",
+    "systemRoleReplacement",
+  ] as const;
   const [settings, preset] = await Promise.all([
     sql.setting.getMany(["useStreaming", "genTime", "customModels"]),
-    readActivePresetFields(
-      [
-        "seperateModelsForAxModels",
-        "providerModelOverrides",
-        "aiModel",
-        "subModel",
-        "seperateModels",
-        "maxResponse",
-        "temperature",
-        "extractJson",
-        "customProxyRequestModel",
-        "customProxySubRequestModel",
-        "customAPIFormat",
-        "forceReplaceUrl",
-        "proxyKey",
-        "systemContentReplacement",
-        "systemRoleReplacement",
-      ],
-      sql,
-    ),
+    presetId
+      ? sql.preset.read(presetId, ...presetKeys)
+      : Promise.resolve(null),
   ]);
   const separateModelsForAxModels =
     preset?.seperateModelsForAxModels ?? false;

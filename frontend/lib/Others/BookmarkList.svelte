@@ -9,7 +9,6 @@
     import { createSimpleCharacter } from "src/ts/character/convert";
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
-    import { updateActiveChat } from "src/ts/storage/sql/characterActions";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
     import { CHARACTER_KEYS } from "@risuai/protocol/domain/character.ts";
@@ -184,7 +183,13 @@
         if (newName && newName.trim() !== '') {
             const next = [...bookmarks];
             next[index] = { ...bookmark, name: newName };
-            void updateActiveChat({ bookmarks: next });
+            const chatId = activeSelection.chatId;
+            if (chatId) {
+                void (async () => {
+                    const sql = await getSqlStorage();
+                    await sql.chat.update(chatId, { bookmarks: next });
+                })();
+            }
         }
     }
 
@@ -194,7 +199,13 @@
 
         const next = bookmarks.filter(v => v.messageId !== chatId);
         if (next.length !== bookmarks.length) {
-            void updateActiveChat({ bookmarks: next });
+            const activeChatId = activeSelection.chatId;
+            if (activeChatId) {
+                void (async () => {
+                    const sql = await getSqlStorage();
+                    await sql.chat.update(activeChatId, { bookmarks: next });
+                })();
+            }
         }
     }
 

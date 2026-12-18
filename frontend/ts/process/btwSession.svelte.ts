@@ -13,7 +13,13 @@ import {
   CHARACTER_KEYS,
   type CharacterFields,
 } from "@risuai/protocol/domain/character.ts";
-import type { PresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
+import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
+import {
+  PRESET_SETTING_KEYS,
+  createPresetSettings,
+  type PresetSettings,
+} from "@risuai/protocol/domain/presetSchema.ts";
+import type { StoredBotPreset } from "@risuai/storage-core/sqlStorage";
 
 type Chat = ChatFields & {
   message: Message[];
@@ -25,12 +31,7 @@ type Chat = ChatFields & {
 };
 import { safeStructuredClone } from "../polyfill";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
-import { updateActiveChat } from "src/ts/storage/sql/characterActions";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-import {
-  loadActivePreset,
-  loadPresetById,
-} from "../storage/sql/presetActions";
 import { preLoadChat } from "./coldstorage.svelte";
 import { getModules, getModuleToggles } from "./modules";
 import { getGlobalChatVar } from "../parser/chatVar.svelte";
@@ -83,6 +84,52 @@ const CHAT_READ_KEYS: [keyof ChatFields, ...(keyof ChatFields)[]] = [
 ];
 
 type SqlStorage = Awaited<ReturnType<typeof getSqlStorage>>;
+
+const ALL_PRESET_READ_KEYS: [keyof PresetFields, ...(keyof PresetFields)[]] = [
+  "id",
+  "position",
+  "name",
+  "image",
+  ...PRESET_SETTING_KEYS,
+];
+
+async function loadActivePresetData(sql: SqlStorage) {
+  const active = await sql.preset.active.get();
+  let targetId: string | null = active?.id ?? null;
+  if (!targetId) {
+    const first = await sql.preset.list({ offset: 0, limit: 1 });
+    targetId = first[0]?.id ?? null;
+  }
+  if (!targetId) {
+    return {
+      id: null,
+      name: "",
+      image: "",
+      settings: createPresetSettings(),
+    };
+  }
+  const raw = await sql.preset.read(targetId, ...ALL_PRESET_READ_KEYS);
+  return {
+    id: targetId,
+    name: raw.name ?? "",
+    image: raw.image ?? "",
+    settings: createPresetSettings(raw),
+  };
+}
+
+async function loadPresetByIdData(
+  id: string,
+  sql: SqlStorage,
+): Promise<StoredBotPreset> {
+  const raw = await sql.preset.read(id, ...ALL_PRESET_READ_KEYS);
+  const parsed = createPresetSettings(raw);
+  return {
+    ...parsed,
+    id: raw.id,
+    name: raw.name ?? "",
+    image: raw.image ?? "",
+  } as StoredBotPreset;
+}
 
 /**
  * Loads the full character or group room row by ID directly from SQL storage.
@@ -219,11 +266,15 @@ async function activeChat(characterIndex: number, chatIndex: number) {
 function markBtwDirty(chat: Chat, session?: BtwSession) {
   if (session) session.updatedAt = Date.now();
   const activeChatId = activeSelection.chatId;
-  if (chat.id && activeChatId === chat.id) {
-    void updateActiveChat({
-      btwSessions: chat.btwSessions,
-      activeBtwSessionId: chat.activeBtwSessionId,
-    });
+  const chatId = chat.id;
+  if (chatId && activeChatId === chatId) {
+    void (async () => {
+      const sql = await getSqlStorage();
+      await sql.chat.update(chatId, {
+        btwSessions: chat.btwSessions,
+        activeBtwSessionId: chat.activeBtwSessionId,
+      });
+    })();
   }
 }
 
@@ -235,7 +286,7 @@ function markBtwDirty(chat: Chat, session?: BtwSession) {
  * @returns Portable preset fallback. 이식 가능한 프리셋 대체 값입니다.
  */
 function activeAsBotPreset(
-  active: Awaited<ReturnType<typeof loadActivePreset>>,
+  active: Awaited<ReturnType<typeof loadActivePresetData>>,
 ): botPreset {
   return {
     ...active.settings,
@@ -246,11 +297,11 @@ function activeAsBotPreset(
 
 async function loadPromptPreset(id?: string): Promise<botPreset | undefined> {
   const sql = await getSqlStorage();
-  const active = await loadActivePreset(sql);
+  const active = await loadActivePresetData(sql);
   const targetId = id || active.id;
   if (!targetId) return activeAsBotPreset(active);
   try {
-    return await loadPresetById(targetId, sql);
+    return await loadPresetByIdData(targetId, sql);
   } catch (error) {
     console.warn(
       "[BTW] Failed to load prompt preset; using active prompt",
@@ -449,7 +500,7 @@ async function createSession(
   if (!target) throw new Error("BTW target chat not found");
   const { room, chat } = target;
   const sql = await getSqlStorage();
-  const activePresetData = await loadActivePreset(sql);
+  const activePresetData = await loadActivePresetData(sql);
   const moduleIds = (await getModules(room)).map((module) => module.id);
   const preset = await loadPromptPreset(activePresetData.id ?? undefined);
   const moduleToggles = await getModuleToggles(room, moduleIds);
@@ -605,7 +656,7 @@ export async function sendBtwMessage(
 
   try {
     const sql = await getSqlStorage();
-    const activePresetData = await loadActivePreset(sql);
+    const activePresetData = await loadActivePresetData(sql);
     const baseMessages = parent.message.slice(0, session.baseMessageCount);
     const findCharacter = await createCharacterLookup(room, sql);
     const currentChar = resolveBtwSpeaker(room, baseMessages, findCharacter);

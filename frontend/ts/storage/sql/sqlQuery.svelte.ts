@@ -1,8 +1,4 @@
-import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
-import { getSqlStorage } from "./sqlStorageFactory";
 import {
-  settingKeyVersions,
-  settingResetVersion,
   storageVersion,
   type StorageDomain,
 } from "./storageEvents.svelte";
@@ -15,8 +11,6 @@ export type SqlQueryOptions<T> = {
   query: () => Promise<T>;
   /** Storage domains that trigger a re-run when mutated. 변경 시 쿼리를 다시 실행할 저장소 도메인 목록입니다. */
   domains?: readonly StorageDomain[];
-  /** Specific root setting keys that trigger a re-run when mutated. 변경 시 쿼리를 다시 실행할 루트 설정 키 목록입니다. */
-  settingKeys?: readonly (keyof SettingFields)[];
 };
 
 /**
@@ -84,7 +78,7 @@ export type SqlQuery<T> = {
  * @returns Reactive handle exposing `data`, `loading`, `error`, and `refresh`. `data`, `loading`, `error`, `refresh`를 제공하는 반응형 핸들입니다.
  */
 export function createSqlQuery<T>(options: SqlQueryOptions<T>): SqlQuery<T> {
-  const { query, domains = [], settingKeys = [] } = options;
+  const { query, domains = [] } = options;
 
   let data = $state<T | undefined>(undefined);
   let loading = $state(false);
@@ -127,12 +121,6 @@ export function createSqlQuery<T>(options: SqlQueryOptions<T>): SqlQuery<T> {
     for (const domain of domains) {
       void storageVersion[domain];
     }
-    if (settingKeys.length > 0) {
-      void settingResetVersion.value;
-      for (const key of settingKeys) {
-        void settingKeyVersions[key];
-      }
-    }
     const capturedGeneration = generation;
     run(capturedGeneration);
     return () => {
@@ -152,63 +140,6 @@ export function createSqlQuery<T>(options: SqlQueryOptions<T>): SqlQuery<T> {
     },
     refresh(): void {
       manualTrigger += 1;
-    },
-  };
-}
-
-/**
- * Binds a subset of root settings from {@link ISqlStorage.setting} to a Svelte
- * component using per-key reactive invalidation, merging defaults until loaded.
- *
- * {@link ISqlStorage.setting}의 루트 설정 일부를 키별 반응형 무효화로 Svelte
- * 컴포넌트에 바인딩하며, 로드 전이나 누락된 키에는 기본값을 병합합니다.
- *
- * @typeParam K - Subset of {@link SettingFields} keys to read. 조회할 {@link SettingFields} 키 집합입니다.
- * @param keys - Setting keys to read and watch. 조회하고 감시할 설정 키 목록입니다.
- * @param defaults - Default values used when a key is absent or before the first load. 키가 없거나 최초 로드 전 사용할 기본값입니다.
- * @param enabled - Optional reactive predicate; returns `null` when `false`. 선택적 반응형 활성화 조건이며 `false`이면 조회를 건너뜁니다.
- * @returns Reactive handle exposing `values`, `loaded`, `loading`, `error`, and `refresh`. `values`, `loaded`, `loading`, `error`, `refresh`를 제공하는 반응형 핸들입니다.
- */
-export function createSettingsQuery<K extends keyof SettingFields>(
-  keys: readonly K[],
-  defaults: Pick<SettingFields, K>,
-  enabled?: () => boolean,
-): {
-  readonly values: Pick<SettingFields, K>;
-  readonly loaded: boolean;
-  readonly loading: boolean;
-  readonly error: Error | null;
-  readonly refresh: () => void;
-} {
-  const query = createSqlQuery({
-    settingKeys: keys,
-    query: async () => {
-      if (enabled && !enabled()) return null;
-      const sql = await getSqlStorage();
-      return sql.setting.getMany(keys);
-    },
-  });
-
-  const values = $derived({
-    ...defaults,
-    ...(query.data ?? {}),
-  } as Pick<SettingFields, K>);
-
-  return {
-    get values() {
-      return values;
-    },
-    get loaded() {
-      return query.data != null;
-    },
-    get loading() {
-      return query.loading;
-    },
-    get error() {
-      return query.error;
-    },
-    refresh() {
-      query.refresh();
     },
   };
 }

@@ -1,7 +1,8 @@
 <script lang="ts">
     import { language } from 'src/lang';
     import { alertError } from 'src/ts/alert';
-    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import Check from 'src/lib/UI/GUI/CheckInput.svelte';
     import {
@@ -13,15 +14,24 @@
         unsubscribeChatResponsePush,
     } from 'src/ts/network/pushSubscriptions';
 
-    const settingsQuery = createSettingsQuery(
-        ["notification"] as const,
-        { notification: false },
-    );
+    const settingsKeys = ["notification"] as const;
+    const settingsDefaults = { notification: false };
+    const settingsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(settingsKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(settingsKeys);
+        },
+    });
+    const settings = $derived({
+        ...settingsDefaults,
+        ...(settingsQuery.data ?? {}),
+    });
     let notification = $state(false);
     let notificationInitialized = $state(false);
     $effect(() => {
-        if (notificationInitialized || !settingsQuery.loaded) return;
-        notification = settingsQuery.values.notification;
+        if (notificationInitialized || settingsQuery.data == null) return;
+        notification = settings.notification;
         notificationInitialized = true;
     });
 

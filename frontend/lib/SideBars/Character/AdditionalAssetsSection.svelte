@@ -20,10 +20,13 @@
         EyeIcon
     } from "@lucide/svelte";
     import { assetManagerModalStore } from "src/ts/stores.svelte";
-    import { createSettingsQuery, createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
-    import { updateActiveChat, updateActiveCharacter } from "src/ts/storage/sql/characterActions";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+    import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
+    import type { CharacterUpdate } from "@risuai/protocol/domain/character.ts";
+    import type { ExactChatUpdate } from "@risuai/protocol/domain/chat.ts";
+    import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
     import { language } from "src/lang";
     import { getFileSrc } from "src/ts/globalApi.svelte";
     import { selectMultipleFile } from "src/ts/util";
@@ -51,11 +54,32 @@
     let currentPage = $state(0);
     const PAGE_SIZE = 24;
 
-    const settingsQuery = createSettingsQuery(
-        ["newImageHandlingBeta"],
-        { newImageHandlingBeta: false },
-    );
-    const settings = $derived(settingsQuery.values);
+    async function updateActiveCharacter(patch: CharacterUpdate, storage?: ISqlStorage) {
+        const chaId = activeSelection.chaId;
+        if (!chaId) return;
+        const sql = storage ?? (await getSqlStorage());
+        await sql.character.update(chaId, patch);
+    }
+
+    async function updateActiveChat<T extends ExactChatUpdate<T>>(patch: T, storage?: ISqlStorage) {
+        const chatId = activeSelection.chatId;
+        if (!chatId) return;
+        const sql = storage ?? (await getSqlStorage());
+        await sql.chat.update(chatId, patch);
+    }
+
+    const newImageHandlingBetaKeys = ["newImageHandlingBeta"] as const;
+    const settingsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(newImageHandlingBetaKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(newImageHandlingBetaKeys);
+        },
+    });
+    const settings = $derived({
+        newImageHandlingBeta: false,
+        ...(settingsQuery.data ?? {}),
+    });
 
     const characterQuery = createSqlQuery({
         domains: ["character"],

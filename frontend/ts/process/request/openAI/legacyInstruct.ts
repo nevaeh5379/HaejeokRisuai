@@ -1,4 +1,3 @@
-import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { DEFAULT_OPENAI_COMPLETIONS_URL } from "@risuai/chat-core/openAIProvider.ts";
 import { language } from "src/lang";
@@ -59,7 +58,21 @@ export async function requestOpenAILegacyInstruct(
 ): Promise<requestDataResponse> {
   const sql = await getSqlStorage();
   const [preset, openAIKey] = await Promise.all([
-    readActivePresetFields(["PresensePenalty", "frequencyPenalty"], sql),
+    (async () => {
+      const active = await sql.preset.active.get();
+      if (active) {
+        const fields = await active.get("PresensePenalty", "frequencyPenalty");
+        return { ...fields, id: active.id };
+      }
+      const first = await sql.preset.list({ offset: 0, limit: 1 });
+      if (first.length === 0) return null;
+      const fields = await sql.preset.read(
+        first[0].id,
+        "PresensePenalty",
+        "frequencyPenalty",
+      );
+      return { ...fields, id: first[0].id };
+    })(),
     sql.setting.get("openAIKey"),
   ]);
   const prompt = buildOpenAILegacyInstructPrompt(arg.formated);

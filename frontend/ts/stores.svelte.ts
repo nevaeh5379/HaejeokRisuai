@@ -1,6 +1,4 @@
 import { activeSelection, clearActiveSelection, selectCharacter } from "./storage/sql/activeSelection.svelte";
-import { updateActiveCharacter } from "./storage/sql/characterActions";
-import { readActivePresetFields } from "./storage/sql/presetActions";
 import { getSqlStorage } from "./storage/sql/sqlStorageFactory";
 import { storageVersion } from "./storage/sql/storageEvents.svelte";
 import { mobileSettingsReturnChar } from "./character/stores.svelte";
@@ -296,7 +294,10 @@ $effect.root(() => {
           settings.hypaV3Presets?.[settings.hypaV3PresetId ?? 0]?.settings
             ?.alwaysToggleOn
         ) {
-          await updateActiveCharacter({ supaMemory: true }, sql);
+          const chaId = activeSelection.chaId;
+          if (chaId) {
+            await sql.character.update(chaId, { supaMemory: true });
+          }
         }
       } catch {
         return;
@@ -317,7 +318,14 @@ $effect.root(() => {
         const [enabledModules, preset, chatFields, charFields] =
           await Promise.all([
             sql.setting.get("enabledModules"),
-            readActivePresetFields(["moduleIntergration"], sql),
+            (async () => {
+              const active = await sql.preset.active.get();
+              const targetId =
+                active?.id ?? (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ?? null;
+              if (!targetId) return null;
+              const fields = await sql.preset.read(targetId, "moduleIntergration");
+              return { ...fields, id: targetId };
+            })(),
             chatId ? sql.chat.read(chatId, "modules") : Promise.resolve(null),
             chaId
               ? sql.character.read(chaId, "modules", "hideChatIcon")

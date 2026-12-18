@@ -1,5 +1,4 @@
 import { Sha256 } from "@aws-crypto/sha256-js";
-import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { HttpRequest } from "@smithy/protocol-http";
 import { SignatureV4 } from "@smithy/signature-v4";
@@ -60,13 +59,34 @@ export async function requestClaude(
       "claudeBatching",
       "claudeRetrivalCaching",
     ]),
-    readActivePresetFields([
-      "proxyKey",
-      "thinkingType",
-      "adaptiveThinkingEffort",
-      "jsonSchemaEnabled",
-      "jsonSchema",
-    ]),
+    (async () => {
+      const active = await sql.preset.active.get();
+      if (active) {
+        return {
+          ...(await active.get(
+            "proxyKey",
+            "thinkingType",
+            "adaptiveThinkingEffort",
+            "jsonSchemaEnabled",
+            "jsonSchema",
+          )),
+          id: active.id,
+        };
+      }
+      const first = await sql.preset.list({ offset: 0, limit: 1 });
+      if (first.length === 0) return null;
+      return {
+        ...(await sql.preset.read(
+          first[0].id,
+          "proxyKey",
+          "thinkingType",
+          "adaptiveThinkingEffort",
+          "jsonSchemaEnabled",
+          "jsonSchema",
+        )),
+        id: first[0].id,
+      };
+    })(),
   ]);
   const claudeAPIKey = settings.claudeAPIKey ?? "";
   const proxyKey = preset?.proxyKey ?? "";
@@ -782,10 +802,17 @@ async function requestClaudeHTTP(
   arg: RequestDataArgumentExtended,
 ): Promise<requestDataResponse> {
   const sql = await getSqlStorage();
-  const [settings, preset] = await Promise.all([
+  const [settings, activePresetHandle] = await Promise.all([
     sql.setting.getMany(["antiServerOverloads"]),
-    readActivePresetFields(["jsonSchemaEnabled", "jsonSchema"]),
+    sql.preset.active.get(),
   ]);
+  const presetTargetId =
+    activePresetHandle?.id ??
+    (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ??
+    null;
+  const preset = presetTargetId
+    ? await sql.preset.read(presetTargetId, "jsonSchemaEnabled", "jsonSchema")
+    : null;
   const antiServerOverloads = settings.antiServerOverloads ?? false;
   const jsonSchemaEnabled = preset?.jsonSchemaEnabled ?? false;
   const jsonSchema = preset?.jsonSchema ?? "";

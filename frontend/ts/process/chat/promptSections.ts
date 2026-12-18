@@ -6,9 +6,12 @@ import type {
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
-import type { PresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
+import {
+  PRESET_SETTING_KEYS,
+  createPresetSettings,
+  type PresetSettings,
+} from "@risuai/protocol/domain/presetSchema.ts";
 import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
-import { loadActivePreset } from "src/ts/storage/sql/presetActions";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 
 type Chat = ChatFields & { message: Message[] };
@@ -545,8 +548,25 @@ export async function preparePromptSections(
     target?.authorNoteContent ?? readNote(currentChat),
     getSqlStorage(),
   ]);
-  const [activePreset, settingValues] = await Promise.all([
-    loadActivePreset(sql),
+  const [activePresetSettings, settingValues] = await Promise.all([
+    (async (): Promise<PresetSettings> => {
+      const active = await sql.preset.active.get();
+      let targetId: string | null = active?.id ?? null;
+      if (!targetId) {
+        const first = await sql.preset.list({ offset: 0, limit: 1 });
+        targetId = first[0]?.id ?? null;
+      }
+      if (!targetId) return createPresetSettings();
+      const raw = await sql.preset.read(
+        targetId,
+        "id",
+        "position",
+        "name",
+        "image",
+        ...PRESET_SETTING_KEYS,
+      );
+      return createPresetSettings(raw);
+    })(),
     sql.setting.getMany([
       "jailbreakToggle",
       "chainOfThought",
@@ -560,7 +580,7 @@ export async function preparePromptSections(
     ]),
   ]);
   const runtime: PromptRuntimeSettings = {
-    preset: activePreset.settings,
+    preset: activePresetSettings,
     jailbreakToggle: settingValues.jailbreakToggle ?? false,
     chainOfThought: settingValues.chainOfThought ?? false,
     additionalPrompt: settingValues.additionalPrompt ?? "",

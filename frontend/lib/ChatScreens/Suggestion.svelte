@@ -1,16 +1,15 @@
 <script lang="ts">
 
-import { createSqlQuery, createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
-import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
 import { CHARACTER_KEYS, type CharacterFields } from "@risuai/protocol/domain/character.ts";
 import { requestChatData } from "src/ts/process/request/chatRequestOrchestrator";
     import type { OpenAIChat } from "@risuai/chat-core/types.ts";
     import { activeGenerationChatIds } from "../../ts/process/chat/runtimeState";
 import type { Message, groupChat } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
-import { updateActiveChat } from "src/ts/storage/sql/characterActions";
     import { selectedCharID } from "../../ts/stores.svelte";
     import { isTauri } from 'src/ts/platform';
     import { translate } from "src/ts/translator/translator";
@@ -28,11 +27,16 @@ import { updateActiveChat } from "src/ts/storage/sql/characterActions";
     }
 
     let { send, messageInput }: Props = $props();
-    const settingsQuery = createSettingsQuery(
-        ["autoTranslate", "translator"] as const,
-        { autoTranslate: false, translator: "" },
-    );
-    const appSettings = $derived(settingsQuery.values);
+    const settingsKeys = ["autoTranslate", "translator"] as const;
+    const settingsDefaults = { autoTranslate: false, translator: "" };
+    const settingsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(settingsKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(settingsKeys);
+        },
+    });
+    const appSettings = $derived({ ...settingsDefaults, ...(settingsQuery.data ?? {}) });
     const suggestionsQuery = createSqlQuery({
         domains: ["chat", "message"],
         query: async () => {
@@ -96,7 +100,21 @@ import { updateActiveChat } from "src/ts/storage/sql/characterActions";
                 ...(CHARACTER_KEYS as [keyof CharacterFields, ...(keyof CharacterFields)[]]),
             ),
             sql.message.list(chatId),
-            readActivePresetFields(["autoSuggestPrompt", "subModel"], sql),
+            (async () => {
+                const active = await sql.preset.active.get();
+                if (active) {
+                    return {
+                        ...(await active.get("autoSuggestPrompt", "subModel")),
+                        id: active.id,
+                    };
+                }
+                const first = await sql.preset.list({ offset: 0, limit: 1 });
+                if (first.length === 0) return null;
+                return {
+                    ...(await sql.preset.read(first[0].id, "autoSuggestPrompt", "subModel")),
+                    id: first[0].id,
+                };
+            })(),
         ]);
         const currentChar = charFields as unknown as character | groupChat | undefined
         if(!currentChar){
@@ -155,12 +173,7 @@ import { updateActiveChat } from "src/ts/storage/sql/characterActions";
             const stillCurrentRequest = suggestionRequestId === requestId && $selectedCharID === requestCharId && activeSelection.chatId === chatId
             if(rq2.type !== 'fail' && rq2.type !== 'streaming' && rq2.type !== 'multiline' && progress && stillCurrentRequest){
                 var suggestMessagesNew = rq2.result.split('\n').filter(msg => msg.startsWith('-')).map(msg => msg.replace('-','').trim())
-                if (activeSelection.chatId === chatId) {
-                    await updateActiveChat({ suggestMessages: suggestMessagesNew })
-                } else {
-                    const storage = await getSqlStorage()
-                    await storage.chat.update(chatId, { suggestMessages: suggestMessagesNew })
-                }
+                await sql.chat.update(chatId, { suggestMessages: suggestMessagesNew });
                 suggestMessages = suggestMessagesNew
             }
         }).catch(error => {

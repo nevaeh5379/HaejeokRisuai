@@ -1,9 +1,11 @@
 
 <script lang="ts">
 
-  import { createSettingsQuery, createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+  import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+  import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-  import { loadActivePreset } from "src/ts/storage/sql/presetActions";
+  import { PRESET_SETTING_KEYS, createPresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
+  import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
   import { language } from "src/lang";
     import TextInput from "../UI/GUI/TextInput.svelte";
     import TextAreaInput from "../UI/GUI/TextAreaInput.svelte";
@@ -23,22 +25,59 @@
     let LLMModePrompt ="Transcribe and create a caption and timestamp of it, according to the user's audio or video input. inside a markdown code block. (prefix ```webvtt / postfix ```)\n\nFormat\n```\n[TIME] CONTENT\n```\n\nExample\n```\n[00:00] Hildy!\n[00:01] How are you?\n[00:03] Tell me, is the lord of the universe in?\n[00:07] Somebody must've stolen the crown jewels\n```\n\nStep 2. Generate another subtitle, this time, as a translation to {{slot}}, with same format with Step 1., using step 1 as ref.\n\n The translation must be in natural {{slot}}.\n\n Now, start (Hint: media length is {{slot::time}})"
     let WhisperModePrompt = "```\n{{slot::data}}\n``` Translate the following WEBVTT to natural {{slot}}, with keeping the timestamp and header, inside a markdown code block. (prefix ``` / postfix ```)"
 
-    const settingsQuery = createSettingsQuery(
-        ["language", "openAIKey", "useStreaming"] as const,
-        { language: "en", openAIKey: "", useStreaming: false },
-    );
-    const settings = $derived(settingsQuery.values);
+    const settingsKeys = ["language", "openAIKey", "useStreaming"] as const;
+    const settingsDefaults = { language: "en", openAIKey: "", useStreaming: false };
+    const settingsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(settingsKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(settingsKeys);
+        },
+    });
+    const settings = $derived({
+        ...settingsDefaults,
+        ...(settingsQuery.data ?? {}),
+    });
+    const ALL_PRESET_READ_KEYS: [keyof PresetFields, ...(keyof PresetFields)[]] = [
+        "id",
+        "position",
+        "name",
+        "image",
+        ...PRESET_SETTING_KEYS,
+    ];
     const presetQuery = createSqlQuery({
         domains: ["preset"],
-        query: () => loadActivePreset(),
+        query: async () => {
+            const sql = await getSqlStorage();
+            const active = await sql.preset.active.get();
+            const targetId =
+                active?.id ??
+                (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ??
+                null;
+            if (!targetId) {
+                return {
+                    id: null,
+                    name: "",
+                    image: "",
+                    settings: createPresetSettings(),
+                };
+            }
+            const raw = await sql.preset.read(targetId, ...ALL_PRESET_READ_KEYS);
+            return {
+                id: targetId,
+                name: raw.name ?? "",
+                image: raw.image ?? "",
+                settings: createPresetSettings(raw),
+            };
+        },
     });
 
     let selLang = $state("en")
     let langHydrated = false
     $effect(() => {
-        if (langHydrated || !settingsQuery.loaded) return
+        if (langHydrated || settingsQuery.data == null) return
         langHydrated = true
-        if (settingsQuery.values.language) selLang = settingsQuery.values.language
+        if (settings.language) selLang = settings.language
     })
     let prompt = $state(LLMModePrompt)
     let modelInfo = $derived(getModelInfo(presetQuery.data?.settings.aiModel))

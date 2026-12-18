@@ -1,17 +1,22 @@
 <script lang="ts">
     import { customSideBarConfigDialogStore } from "src/ts/stores.svelte";
-    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import Button from "../UI/GUI/Button.svelte";
     import { language } from "src/lang";
     import { getFullSettingsData, getLabel } from "src/ts/setting/utils";
     import TextInput from "../UI/GUI/TextInput.svelte";
 
-    const settingsQuery = createSettingsQuery(
-        ["customSidebarItems"] as const,
-        { customSidebarItems: [] },
-    );
-    let customSidebarItems = $derived(settingsQuery.values.customSidebarItems);
+    const settingsKeys = ["customSidebarItems"] as const;
+    const settingsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(settingsKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(settingsKeys);
+        },
+    });
+    let customSidebarItems = $derived(settingsQuery.data?.customSidebarItems ?? []);
 
     /**
      * Persists the custom sidebar item list to SQL storage.

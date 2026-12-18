@@ -2,8 +2,13 @@
     import { alertCardExport, alertConfirm, alertError } from "../../ts/alert";
     import { language } from "../../lang";
     import { changeToPreset, copyPreset, downloadPreset, importPreset } from "../../ts/storage/presets/presetService";
-    import { createSettingsQuery, createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+    import { PRESET_SETTING_KEYS, createPresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
+    import type { botPreset } from "@risuai/protocol/domain/database.ts";
+    import type { PresetFields, PresetUpdate } from "@risuai/protocol/domain/preset.ts";
+    import type { BotPresetSummary, StoredBotPreset } from "@risuai/storage-core/sqlStorage";
     import { CopyIcon, Share2Icon, PencilIcon, HardDriveUploadIcon, PlusIcon, TrashIcon, XIcon, GitCompare } from "@lucide/svelte";
     import TextInput from "../UI/GUI/TextInput.svelte";
     import { prebuiltPresets } from "src/ts/process/templates/templates";
@@ -11,30 +16,91 @@
     import PromptDiffModal from "../Others/PromptDiffModal.svelte";
     import { RISU_PRESET_DRAG_TYPE } from "src/ts/dragTypes";
     import { safeStructuredClone } from "src/ts/polyfill";
-    import {
-        deletePresetFromStorage,
-        listPresetSummaries,
-        loadPresetById,
-        reorderPresetsInStorage,
-        savePresetToStorage,
-    } from 'src/ts/storage/sql/presetActions';
 
-    const settingsQuery = createSettingsQuery(
-        ["showPromptComparison"] as const,
-        { showPromptComparison: false },
-    );
+    const ALL_PRESET_READ_KEYS: [keyof PresetFields, ...(keyof PresetFields)[]] = [
+        "id",
+        "position",
+        "name",
+        "image",
+        ...PRESET_SETTING_KEYS,
+    ];
+
+    async function loadPresetRecord(id: string): Promise<StoredBotPreset> {
+        const sql = await getSqlStorage();
+        const raw = await sql.preset.read(id, ...ALL_PRESET_READ_KEYS);
+        const parsed = createPresetSettings(raw);
+        return {
+            ...parsed,
+            id: raw.id,
+            name: raw.name ?? "",
+            image: raw.image ?? "",
+        } as StoredBotPreset;
+    }
+
+    async function savePresetRecord(
+        preset: Partial<botPreset> & { id?: string; name?: string },
+        position?: number,
+    ): Promise<string> {
+        const sql = await getSqlStorage();
+        const normalized = createPresetSettings(preset);
+        const patch: PresetUpdate = {
+            ...normalized,
+            name: preset.name ?? "New Preset",
+            ...(preset.image !== undefined ? { image: preset.image } : {}),
+        };
+        if (preset.id) {
+            await sql.preset.update(preset.id, patch);
+            if (position !== undefined) {
+                await sql.preset.move(preset.id, position);
+            }
+            return preset.id;
+        }
+        const created = await sql.preset.create(patch.name ?? "New Preset");
+        await created.update(patch);
+        if (position !== undefined) {
+            await sql.preset.move(created.id, position);
+        }
+        return created.id;
+    }
+
+    const settingsKeys = ["showPromptComparison"] as const;
+    const settingsDefaults = { showPromptComparison: false };
+    const settingsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(settingsKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(settingsKeys);
+        },
+    });
+    const settings = $derived({
+        ...settingsDefaults,
+        ...(settingsQuery.data ?? {}),
+    });
     const presetQuery = createSqlQuery({
         domains: ["preset"],
         query: async () => {
             const sql = await getSqlStorage();
-            const [summaries, active] = await Promise.all([
-                listPresetSummaries(sql),
-                sql.preset.active.get(),
-            ]);
+            const total = await sql.preset.count();
+            const summaries: BotPresetSummary[] = total > 0 ? (await sql.preset.list(
+                { offset: 0, limit: total },
+                "name",
+                "image",
+                "apiType",
+                "aiModel",
+            )).map((row) => ({
+                id: row.id,
+                position: row.position,
+                name: row.name ?? "",
+                image: row.image ?? "",
+                apiType: row.apiType ?? "",
+                aiModel: row.aiModel ?? "",
+                hash: "",
+            })) : [];
+            const active = await sql.preset.active.get();
             return { summaries, activeId: active?.id ?? null };
         },
     });
-    type PresetListSummary = Awaited<ReturnType<typeof listPresetSummaries>>[number];
+    type PresetListSummary = BotPresetSummary;
     let presetMeta = $state<{ summaries: PresetListSummary[]; activeId: string | null }>({
         summaries: [],
         activeId: null,
@@ -73,7 +139,11 @@
         const adjustedToIndex = fromIndex < toIndex ? toIndex - 1 : toIndex;
         botPresets.splice(adjustedToIndex, 0, movedItem);
 
-        await reorderPresetsInStorage(botPresets.map((preset) => preset.id));
+        const sql = await getSqlStorage();
+        const orderedIds = botPresets.map((preset) => preset.id);
+        for (let i = 0; i < orderedIds.length; i += 1) {
+            await sql.preset.move(orderedIds[i], i);
+        }
     }
 
     function isPresetDrag(e: DragEvent) {
@@ -100,7 +170,7 @@
 
 
     async function handleDiffMode(id: number) {
-        await loadPresetById(presetMeta.summaries[id].id)
+        await loadPresetRecord(presetMeta.summaries[id].id)
         if (selectedDiffPreset === id) {
             selectedDiffPreset = null
             firstPresetId = null
@@ -117,7 +187,7 @@
         }
 
         secondPresetId = id
-        await loadPresetById(presetMeta.summaries[firstPresetId].id)
+        await loadPresetRecord(presetMeta.summaries[firstPresetId].id)
         selectedDiffPreset = null
         showDiffModal = true
     }
@@ -222,7 +292,7 @@
             }}>
                 {#if editMode}
                     <TextInput bind:value={preset.name} placeholder="string" padding={false} onchange={async () => {
-                        const full = await loadPresetById(preset.id); full.name = preset.name; await savePresetToStorage(full)
+                        const full = await loadPresetRecord(preset.id); full.name = preset.name; await savePresetRecord(full)
                     }}/>
                 {:else}
                     {#if i < 9}
@@ -235,7 +305,7 @@
                     <span>{preset.name}</span>
                 {/if}
                 <div class="grow flex justify-end">
-                    {#if settingsQuery.values.showPromptComparison}
+                    {#if settings.showPromptComparison}
                         <div class="{selectedDiffPreset === i ? 'text-green-500' : 'text-textcolor2 hover:text-green-500'} cursor-pointer mr-2" role="button" tabindex="0" onclick={(e) => {
                             e.stopPropagation()
                             handleDiffMode(i)
@@ -283,7 +353,8 @@
                         }
                         const d = await alertConfirm(`${language.removeConfirm}${preset.name}`)
                         if(d){
-                            await deletePresetFromStorage(preset.id)
+                            const sql = await getSqlStorage();
+                            await sql.preset.delete(preset.id)
                         }
                     }} onkeydown={(e) => {
                         if(e.key === 'Enter' && e.currentTarget instanceof HTMLElement){
@@ -325,7 +396,7 @@
             <button class="text-textcolor2 hover:text-green-500 cursor-pointer mr-1" onclick={async () => {
                 let newPreset = safeStructuredClone(prebuiltPresets.OAI2)
                 newPreset.name = `New Preset`
-                await savePresetToStorage(newPreset, presetMeta.summaries.length)
+                await savePresetRecord(newPreset, presetMeta.summaries.length)
             }}>
                 <PlusIcon/>
             </button>

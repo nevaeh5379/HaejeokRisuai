@@ -2,17 +2,28 @@
     import { createDatabaseSnapshot } from "src/ts/storage/database/databaseSnapshot";
     import { language } from "src/lang";
     import Button from "src/lib/UI/GUI/Button.svelte";
-    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
+    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { alertError, alertMd, alertNormal } from "src/ts/alert";
     import { downloadFile, getRequestLog } from "src/ts/globalApi.svelte";
     
     import { isCapacitorAndroid, isNodeServer, isTauri } from "src/ts/platform";
     import { shareAndroidDiagnostics } from "src/ts/android/androidCrashDiagnostics";
 
-    const settingsQuery = createSettingsQuery(
-        ["statics"] as const,
-        { statics: { messages: 0, imports: 0 } },
-    );
+    const settingsKeys = ["statics"] as const;
+    const settingsDefaults = { statics: { messages: 0, imports: 0 } };
+    const settingsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(settingsKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(settingsKeys);
+        },
+    });
+    const appSettings = $derived({
+        ...settingsDefaults,
+        ...(settingsQuery.data ?? {}),
+    });
 
     const SHARED_TEXT_ENCODER = new TextEncoder();
     const KEYS_TO_REMOVE = new Set([
@@ -52,7 +63,7 @@
     className="mt-4"
     onclick={async () => {
         let mdTable = "| Type | Value |\n| --- | --- |\n"
-        const s = settingsQuery.values.statics
+        const s = appSettings.statics
         for (const key in s) {
             const value = s[key as keyof typeof s]
             mdTable += `| ${key} | ${value} |\n`

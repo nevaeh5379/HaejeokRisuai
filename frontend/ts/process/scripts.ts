@@ -1,5 +1,4 @@
 import { readNote } from "../authorNote";
-import { readActivePresetFields } from "../storage/sql/presetActions";
 import { activeSelection } from "../storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 import { get } from "svelte/store";
@@ -304,7 +303,11 @@ export async function processScriptFull(
   data = risuChatParser(data, { chatID: chatID, cbsConditions, chatTarget });
   const moduleRoom =
     selectedModuleCharacter ?? (char.type === "simple" ? undefined : char);
-  const presetFields = await readActivePresetFields(["regex"], sql);
+  const activePreset = await sql.preset.active.get();
+  const activePresetId = activePreset?.id ?? (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ?? null;
+  const presetFields = activePresetId
+    ? await sql.preset.read(activePresetId, "regex")
+    : null;
   const scripts = (presetFields?.regex ?? [])
     .concat(char.customscript ?? [])
     .concat(

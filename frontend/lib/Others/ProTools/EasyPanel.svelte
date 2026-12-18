@@ -1,9 +1,9 @@
 <script lang="ts">
 
-  import { createSettingsQuery, createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+  import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+  import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-  import { loadActivePreset, updateActivePreset } from "src/ts/storage/sql/presetActions";
-  import type { PresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
+  import { PRESET_SETTING_KEYS, createPresetSettings, type PresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
   import { language } from "src/lang";
     import ClaudeThinkingSeparateParams from "src/lib/Setting/Pages/ClaudeThinkingSeparateParams.svelte";
     import SegmentedControl from "src/lib/UI/GUI/SegmentedControl.svelte";
@@ -23,23 +23,62 @@
     let selectedParameterOption = $state('memory')
     let parameterModelSelection = $state('')
 
-    const settingsQuery = createSettingsQuery(
-        [
-            "doNotChangeSeperateModels",
-            "epEnabled",
-            "disableSeperateParameterChangeOnPresetChange",
-            "seperateParametersByModel",
-        ] as const,
-        {
-            doNotChangeSeperateModels: false,
-            epEnabled: false,
-            disableSeperateParameterChangeOnPresetChange: false,
-            seperateParametersByModel: false,
+    const rootKeys = [
+        "doNotChangeSeperateModels",
+        "epEnabled",
+        "disableSeperateParameterChangeOnPresetChange",
+        "seperateParametersByModel",
+    ] as const;
+    const settingsDefaults = {
+        doNotChangeSeperateModels: false,
+        epEnabled: false,
+        disableSeperateParameterChangeOnPresetChange: false,
+        seperateParametersByModel: false,
+    };
+    const settingsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(rootKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(rootKeys);
         },
-    );
+    });
+    const settings = $derived({
+        ...settingsDefaults,
+        ...(settingsQuery.data ?? {}),
+    });
     const presetQuery = createSqlQuery({
         domains: ["preset"],
-        query: () => loadActivePreset(),
+        query: async () => {
+            const sql = await getSqlStorage();
+            const active = await sql.preset.active.get();
+            let targetId = active?.id ?? null;
+            if (!targetId) {
+                const first = await sql.preset.list({ offset: 0, limit: 1 });
+                targetId = first[0]?.id ?? null;
+            }
+            if (!targetId) {
+                return {
+                    id: null,
+                    name: "",
+                    image: "",
+                    settings: createPresetSettings(),
+                };
+            }
+            const raw = await sql.preset.read(
+                targetId,
+                "id",
+                "position",
+                "name",
+                "image",
+                ...PRESET_SETTING_KEYS,
+            );
+            return {
+                id: targetId,
+                name: raw.name ?? "",
+                image: raw.image ?? "",
+                settings: createPresetSettings(raw),
+            };
+        },
     });
 
     let doNotChangeSeperateModels = $state(false);
@@ -64,8 +103,8 @@
     let lastPresetSnapshot = "";
 
     $effect(() => {
-        if (!settingsQuery.loaded || isPersistingSettings) return;
-        const data = settingsQuery.values;
+        if (settingsQuery.data == null || isPersistingSettings) return;
+        const data = settings;
         const snapshot = JSON.stringify(data);
         if (!settingsLoaded || snapshot !== lastSettingsSnapshot) {
             settingsLoaded = true;
@@ -133,13 +172,24 @@
         });
         if (!presetLoaded || snapshot === lastPresetSnapshot) return;
         lastPresetSnapshot = snapshot;
-        void updateActivePreset({
-            seperateParametersEnabled,
-            aiModel,
-            subModel,
-            seperateModels,
-            seperateParameters,
-        });
+        void (async () => {
+            const patch = {
+                seperateParametersEnabled,
+                aiModel,
+                subModel,
+                seperateModels,
+                seperateParameters,
+            };
+            const sql = await getSqlStorage();
+            const active = await sql.preset.active.get();
+            let targetId = active?.id ?? null;
+            if (!targetId) {
+                const first = await sql.preset.list({ offset: 0, limit: 1 });
+                targetId = first[0]?.id ?? null;
+            }
+            if (!targetId) return;
+            await sql.preset.update(targetId, patch);
+        })();
     });
 
     let hasEPRequirements = $derived.by(() => {

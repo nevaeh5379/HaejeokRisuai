@@ -1,6 +1,7 @@
 <script lang="ts">
     import { language } from 'src/lang';
-    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import {
         colorSchemeList,
@@ -10,12 +11,18 @@
         type ColorScheme,
     } from 'src/ts/gui/colorscheme';
 
-    const settingsQuery = createSettingsQuery(
-        ["colorSchemeName", "customColorScheme"] as const,
-        { colorSchemeName: "", customColorScheme: defaultColorScheme },
-    );
-    const colorSchemeName = $derived(settingsQuery.values.colorSchemeName);
-    const customColorScheme = $derived(settingsQuery.values.customColorScheme);
+    const settingsKeys = ["colorSchemeName", "customColorScheme"] as const;
+    const settingsDefaults = { colorSchemeName: "", customColorScheme: defaultColorScheme };
+    const settingsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(settingsKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(settingsKeys);
+        },
+    });
+    const settings = $derived({ ...settingsDefaults, ...(settingsQuery.data ?? {}) });
+    const colorSchemeName = $derived(settings.colorSchemeName);
+    const customColorScheme = $derived(settings.customColorScheme);
 
     /**
      * Persists a color scheme and its name, then applies it to the document.

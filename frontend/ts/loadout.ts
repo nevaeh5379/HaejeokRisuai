@@ -3,14 +3,6 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { changeUserPersona } from "./persona";
 
 import { safeStructuredClone } from "./polyfill";
-import {
-  activatePresetById,
-  listPresetSummaries,
-  readActivePresetFields,
-} from "./storage/sql/presetActions";
-import { loadActivePersona } from "./storage/sql/personaActions";
-import { setEnabledModules } from "./storage/sql/moduleActions";
-
 import type { Loadout } from "../../shared/protocol/domain/loadout.ts";
 
 export async function makeLoadout(options: { name: string }): Promise<Loadout> {
@@ -18,8 +10,27 @@ export async function makeLoadout(options: { name: string }): Promise<Loadout> {
   const chaId = activeSelection.chaId;
   const [character, preset, persona, settings] = await Promise.all([
     chaId ? sql.character.read(chaId, "image") : Promise.resolve(null),
-    readActivePresetFields(["name"], sql),
-    loadActivePersona(sql),
+    (async () => {
+      const active = await sql.preset.active.get();
+      const targetId =
+        active?.id ??
+        (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ??
+        null;
+      return targetId ? await sql.preset.read(targetId, "name") : null;
+    })(),
+    (async () => {
+      const active = await sql.persona.active.get();
+      return active
+        ? await active.get()
+        : (await sql.persona.list(
+            { offset: 0, limit: 1 },
+            "name",
+            "icon",
+            "personaPrompt",
+            "note",
+            "largePortrait",
+          ))[0] ?? null;
+    })(),
     sql.setting.getMany(["enabledModules", "globalChatVariables"]),
   ]);
   const id = crypto.randomUUID();
@@ -61,12 +72,21 @@ export async function applyLoadout(
     await changeUserPersona(loadout.personaId);
   }
   if (apply.includes("preset")) {
-    const summaries = await listPresetSummaries(sql);
+    const total = await sql.preset.count();
+    const summaries = total > 0
+      ? await sql.preset.list(
+          { offset: 0, limit: total },
+          "name",
+          "image",
+          "apiType",
+          "aiModel",
+        )
+      : [];
     const preset = summaries.find((p) => p.name === loadout.presetName);
-    if (preset) await activatePresetById(preset.id, sql);
+    if (preset) await sql.preset.active.set(preset.id);
   }
   if (apply.includes("modules")) {
-    await setEnabledModules(loadout.modules, sql);
+    await sql.setting.set("enabledModules", [...new Set(loadout.modules)]);
   }
 
   if (apply.includes("globalVariables")) {

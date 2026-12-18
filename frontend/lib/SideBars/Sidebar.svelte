@@ -22,7 +22,8 @@
     type DropPosition,
   } from "../../ts/sidebar/order";
 
-  import { createSettingsQuery, createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+  import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+  import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
   import { getCharacterListItemByIndex } from "src/ts/character/lookup";
   import type { folder } from "@risuai/protocol/domain/database.ts";
@@ -86,25 +87,33 @@
   let menuMode = $state(0);
   let devTool = $state(false);
 
-  const settingsQuery = createSettingsQuery(
-    [
-      "characterOrder",
-      "roundIcons",
-      "menuSideBar",
-      "hamburgerButtonBottom",
-      "showFolderName",
-      "enableDevTools",
-    ],
-    {
-      characterOrder: [],
-      roundIcons: false,
-      menuSideBar: false,
-      hamburgerButtonBottom: false,
-      showFolderName: false,
-      enableDevTools: false,
+  const settingsKeys = [
+    "characterOrder",
+    "roundIcons",
+    "menuSideBar",
+    "hamburgerButtonBottom",
+    "showFolderName",
+    "enableDevTools",
+  ] as const;
+  const settingsDefaults = {
+    characterOrder: [],
+    roundIcons: false,
+    menuSideBar: false,
+    hamburgerButtonBottom: false,
+    showFolderName: false,
+    enableDevTools: false,
+  };
+  const settingsQuery = createSqlQuery({
+    query: async () => {
+      trackSettingKeys(settingsKeys);
+      const sql = await getSqlStorage();
+      return sql.setting.getMany(settingsKeys);
     },
-  );
-  const settings = $derived(settingsQuery.values);
+  });
+  const settings = $derived({
+    ...settingsDefaults,
+    ...(settingsQuery.data ?? {}),
+  });
   const characterListQuery = createSqlQuery({
     domains: ["character"],
     query: async () => {

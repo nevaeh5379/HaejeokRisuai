@@ -2,16 +2,49 @@
   import { language } from "src/lang";
 import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
-  import { listModuleCatalog } from "src/ts/storage/sql/moduleActions";
+  import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
   import { resolveModuleRequestRules, type ModuleRuleDecision } from "src/ts/process/moduleRequestRules";
   import type { ModuleRequestRule } from "@risuai/protocol/domain/moduleRequestRules.ts";
   import { capturedModuleRequests, moduleRequestCaptureEnabled, recentModuleRuleDecisions, setModuleRequestCapture, clearModuleRequestCapture, type CapturedModuleRequest } from "src/ts/process/moduleRequestCapture";
   import Help from "src/lib/Others/Help.svelte";
 
   let { currentModule = $bindable() }: { currentModule: RisuModule } = $props();
+  const MODULE_CATALOG_KEYS = [
+    "name",
+    "description",
+    "namespace",
+    "folderId",
+    "hideIcon",
+    "icon",
+    "mcp",
+    "subModel",
+    "lowLevelAccess",
+    "subModelRequestRules",
+  ] as const;
   const moduleQuery = createSqlQuery({
     domains: ["module"],
-    query: () => listModuleCatalog(),
+    query: async () => {
+      const sql = await getSqlStorage();
+      const total = await sql.module.count();
+      if (total === 0) return [];
+      const rows = await sql.module.list(
+        { offset: 0, limit: total },
+        ...MODULE_CATALOG_KEYS,
+      );
+      return rows.map((row) => ({
+        id: row.id,
+        name: row.name,
+        description: row.description,
+        namespace: row.namespace,
+        folderId: row.folderId,
+        hideIcon: row.hideIcon,
+        icon: row.icon,
+        mcp: row.mcp,
+        subModel: row.subModel,
+        lowLevelAccess: row.lowLevelAccess,
+        subModelRequestRules: row.subModelRequestRules,
+      }));
+    },
   });
   const catalog = $derived(moduleQuery.data ?? []);
   let selectedText = $state("");
@@ -45,7 +78,8 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
   }
 
   function preview(request: CapturedModuleRequest) {
-    const modules = catalog.filter((module) => request.activeModuleIds.includes(module.id) && module.id !== currentModule.id);
+    const modules: Pick<RisuModule, "id" | "name" | "subModelRequestRules">[] =
+      catalog.filter((module) => request.activeModuleIds.includes(module.id) && module.id !== currentModule.id);
     if (request.activeModuleIds.includes(currentModule.id)) modules.push(currentModule);
     return resolveModuleRequestRules(modules, request.messages, request.sourceModuleId);
   }

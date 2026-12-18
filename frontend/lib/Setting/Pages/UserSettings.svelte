@@ -7,7 +7,8 @@
     import { LoadLocalBackup, SaveLocalBackup, SavePartialLocalBackup } from "src/ts/drive/backuplocal";
     import Button from "src/lib/UI/GUI/Button.svelte";
     import NumberInput from "src/lib/UI/GUI/NumberInput.svelte";
-    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
     import {
@@ -37,7 +38,17 @@
         localBackupWriterBufferKiB: DEFAULT_LOCAL_BACKUP_PERFORMANCE.writerBufferKiB,
         localBackupProgressUpdateMs: DEFAULT_LOCAL_BACKUP_PERFORMANCE.progressUpdateMs,
     };
-    const settingsQuery = createSettingsQuery(backupPerformanceKeys, defaultBackupPerformance);
+    const settingsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(backupPerformanceKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(backupPerformanceKeys);
+        },
+    });
+    const settings = $derived({
+        ...defaultBackupPerformance,
+        ...(settingsQuery.data ?? {}),
+    });
     let appSettings = $state<BackupPerformanceSettings>({
         ...defaultBackupPerformance,
     });
@@ -45,8 +56,8 @@
     let lastSettingsSnapshot = "";
 
     $effect(() => {
-        if (settingsInitialized || !settingsQuery.loaded) return;
-        const values = settingsQuery.values;
+        if (settingsInitialized || settingsQuery.data == null) return;
+        const values = settings;
         const merged: BackupPerformanceSettings = structuredClone($state.snapshot({
             localBackupDatabasePageRecords:
                 values.localBackupDatabasePageRecords ?? defaultBackupPerformance.localBackupDatabasePageRecords,

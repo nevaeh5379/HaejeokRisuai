@@ -41,11 +41,11 @@
     diffChatUpdate,
     snapshotChatFields,
   } from "src/ts/storage/sql/character/chatPatchDiff";
-  import { createSettingsQuery, createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+  import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+  import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
   import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
   import { CHARACTER_KEYS, type CharacterFields } from "@risuai/protocol/domain/character.ts";
   import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
-  import { updateActiveChat } from "src/ts/storage/sql/characterActions";
   import {
     deleteChatMessage,
     deleteChatMessages,
@@ -156,54 +156,62 @@
     chatTarget,
   }: Props = $props();
 
-  const settingsQuery = createSettingsQuery(
-    [
-      "askRemoval",
-      "instantRemove",
-      "translatorType",
-      "translateBeforeHTMLFormatting",
-      "legacyTranslation",
-      "chatLimitSize",
-      "requestInfoInsideChat",
-      "clickToEdit",
-      "zoomsize",
-      "lineHeight",
-      "enableBlockPartialEdit",
-      "enableDragPartialEdit",
-      "useChatCopy",
-      "translator",
-      "swipe",
-      "showFirstMessagePages",
-      "enableBookmark",
-      "iconsize",
-      "memoryLimitThickness",
-      "theme",
-      "guiHTML",
-      "roundIcons",
-    ] as const,
-    {
-      askRemoval: true,
-      instantRemove: false,
-      translatorType: "none",
-      translateBeforeHTMLFormatting: false,
-      legacyTranslation: false,
-      chatLimitSize: 1,
-      clickToEdit: false,
-      zoomsize: 100,
-      lineHeight: 1.25,
-      enableBlockPartialEdit: false,
-      enableDragPartialEdit: false,
-      useChatCopy: false,
-      translator: "",
-      swipe: false,
-      showFirstMessagePages: false,
-      iconsize: 100,
-      theme: "default",
-      guiHTML: "",
-      roundIcons: false,
+  const settingsKeys = [
+    "askRemoval",
+    "instantRemove",
+    "translatorType",
+    "translateBeforeHTMLFormatting",
+    "legacyTranslation",
+    "chatLimitSize",
+    "requestInfoInsideChat",
+    "clickToEdit",
+    "zoomsize",
+    "lineHeight",
+    "enableBlockPartialEdit",
+    "enableDragPartialEdit",
+    "useChatCopy",
+    "translator",
+    "swipe",
+    "showFirstMessagePages",
+    "enableBookmark",
+    "iconsize",
+    "memoryLimitThickness",
+    "theme",
+    "guiHTML",
+    "roundIcons",
+  ] as const;
+  const settingsDefaults = {
+    askRemoval: true,
+    instantRemove: false,
+    translatorType: "none",
+    translateBeforeHTMLFormatting: false,
+    legacyTranslation: false,
+    chatLimitSize: 1,
+    clickToEdit: false,
+    zoomsize: 100,
+    lineHeight: 1.25,
+    enableBlockPartialEdit: false,
+    enableDragPartialEdit: false,
+    useChatCopy: false,
+    translator: "",
+    swipe: false,
+    showFirstMessagePages: false,
+    iconsize: 100,
+    theme: "default",
+    guiHTML: "",
+    roundIcons: false,
+  };
+  const settingsQuery = createSqlQuery({
+    query: async () => {
+      trackSettingKeys(settingsKeys);
+      const sql = await getSqlStorage();
+      return sql.setting.getMany(settingsKeys);
     },
-  );
-  const appSettings = $derived(settingsQuery.values);
+  });
+  const appSettings = $derived({
+    ...settingsDefaults,
+    ...(settingsQuery.data ?? {}),
+  });
   const CHARACTER_RENDER_KEYS = ["type", "image", "ttsMode", "name"] as const;
   const CHAT_RENDER_KEYS = ["id", "bookmarks"] as const;
   const CHAT_READ_KEYS: [keyof ChatFields, ...(keyof ChatFields)[]] = [
@@ -434,7 +442,10 @@
         chatId: v4(),
         data: newData,
       };
-      void updateActiveChat({ activeBranchId: branch.id });
+      if (activeSelection.chatId) {
+        const sql = await getSqlStorage();
+        await sql.chat.update(activeSelection.chatId, { activeBranchId: branch.id });
+      }
       messages.splice(
         targetIndex,
         messages.length - targetIndex,
@@ -731,7 +742,11 @@
       }
       const chatPatch = diffChatUpdate(beforeChat, triggerResult.chat);
       if (chatPatch) {
-        void updateActiveChat(chatPatch);
+        const chatId = activeSelection.chatId;
+        if (chatId) {
+          const sql = await getSqlStorage();
+          await sql.chat.update(chatId, chatPatch);
+        }
       }
       displayController.reload();
     }
@@ -802,7 +817,11 @@
       }
       const chatPatch = diffChatUpdate(beforeChat, triggerResult.chat);
       if (chatPatch) {
-        void updateActiveChat(chatPatch);
+        const chatId = activeSelection.chatId;
+        if (chatId) {
+          const sql = await getSqlStorage();
+          await sql.chat.update(chatId, chatPatch);
+        }
       }
       displayController.reload();
     }
@@ -900,7 +919,11 @@
       }
     }
 
-    void updateActiveChat({ bookmarks });
+    const chatId = activeSelection.chatId;
+    if (chatId) {
+      const sql = await getSqlStorage();
+      await sql.chat.update(chatId, { bookmarks });
+    }
   }
 
   function getMaxWidth(): string {
@@ -1657,7 +1680,11 @@
         reason: "manual",
         createdAt: Date.now(),
       });
-      void updateActiveChat({ activeBranchId: branch.id });
+      const chatId = activeSelection.chatId;
+      if (chatId) {
+        const sql = await getSqlStorage();
+        await sql.chat.update(chatId, { activeBranchId: branch.id });
+      }
       messages.splice(targetIndex + 1);
     }}
   >

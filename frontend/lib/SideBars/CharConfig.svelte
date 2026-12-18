@@ -6,12 +6,12 @@
 import type { groupChat } from "@risuai/protocol/domain/database.ts";
     import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 
-    import { createSettingsQuery, createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { trackSettingKeys, batchStorageNotifications } from "src/ts/storage/sql/storageEvents.svelte";
     import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
-    import { updateActiveChat, updateActiveCharacter } from "src/ts/storage/sql/characterActions";
-    import { installModule } from "src/ts/storage/sql/moduleActions";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { CHARACTER_KEYS, type CharacterFields, type CharacterUpdate } from "@risuai/protocol/domain/character.ts";
+    import type { ExactChatUpdate } from "@risuai/protocol/domain/chat.ts";
     import { onDestroy } from 'svelte';
     import { CharConfigSubMenu } from "../../ts/character/stores.svelte";
     import { MobileGUI, ShowRealmFrameStore, selectedCharID, hypaV3ModalOpen } from "../../ts/stores.svelte";
@@ -50,6 +50,20 @@ import type { groupChat } from "@risuai/protocol/domain/database.ts";
     import { createDeferredTokenCalculator } from "src/ts/deferredTokenCalculator";
     import AdditionalAssetsSection from "./Character/AdditionalAssetsSection.svelte";
     import OnboardingEditor from "./OnboardingEditor.svelte";
+
+    async function updateActiveCharacter(patch: CharacterUpdate): Promise<void> {
+        const chaId = activeSelection.chaId;
+        if (!chaId) return;
+        const sql = await getSqlStorage();
+        await sql.character.update(chaId, patch);
+    }
+
+    async function updateActiveChat<T extends ExactChatUpdate<T>>(patch: T): Promise<void> {
+        const chatId = activeSelection.chatId;
+        if (!chatId) return;
+        const sql = await getSqlStorage();
+        await sql.chat.update(chatId, patch);
+    }
 
     let iconRemoveMode = $state(false)
     let viewSubMenu = $state(0)
@@ -285,27 +299,35 @@ import type { groupChat } from "@risuai/protocol/domain/database.ts";
         };
     }
 
-    const settingsQuery = createSettingsQuery(
-        [
-            "fishSpeechKey",
-            "useChatIllustrations",
-            "showUnrecommended",
-            "hideApiKey",
-            "supaModelType",
-            "hypav2",
-            "hypaV3",
-        ],
-        {
-            fishSpeechKey: "",
-            useChatIllustrations: false,
-            showUnrecommended: false,
-            hideApiKey: false,
-            supaModelType: "none",
-            hypav2: false,
-            hypaV3: false,
+    const rootKeys = [
+        "fishSpeechKey",
+        "useChatIllustrations",
+        "showUnrecommended",
+        "hideApiKey",
+        "supaModelType",
+        "hypav2",
+        "hypaV3",
+    ] as const;
+    const settingsDefaults = {
+        fishSpeechKey: "",
+        useChatIllustrations: false,
+        showUnrecommended: false,
+        hideApiKey: false,
+        supaModelType: "none",
+        hypav2: false,
+        hypaV3: false,
+    };
+    const settingsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(rootKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(rootKeys);
         },
-    );
-    const settings = $derived(settingsQuery.values);
+    });
+    const settings = $derived({
+        ...settingsDefaults,
+        ...(settingsQuery.data ?? {}),
+    });
 
     const characterQuery = createSqlQuery({
         domains: ["character"],
@@ -1659,7 +1681,16 @@ import type { groupChat } from "@risuai/protocol/domain/database.ts";
                     return
                 }
                 const m = convertCharacterToModule(toLegacyCharacter(char))
-                await installModule(m)
+                const sql = await getSqlStorage()
+                await batchStorageNotifications(async () => {
+                    const created = await sql.module.create(m.name || "Untitled Module")
+                    const { id: _ignoredId, ...patch } = m
+                    await created.update(patch)
+                    const currentOrder = (await sql.setting.get("moduleOrder")) ?? []
+                    if (!currentOrder.includes(created.id)) {
+                        await sql.setting.set("moduleOrder", [...currentOrder, created.id])
+                    }
+                })
                 alertNormal(language.successfullyConverted)
             }}
             className="mt-4"

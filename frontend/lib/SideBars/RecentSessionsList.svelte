@@ -1,6 +1,7 @@
 <script lang="ts">
     import { onMount } from 'svelte';
-    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { language } from 'src/lang';
@@ -102,15 +103,27 @@
 
     let allSessions = $state<SessionItem[]>([]);
     let refreshToken = 0;
-    const settingsQuery = createSettingsQuery(
-        ["preloadRecentSessionThumbnails", "animationSpeed", "roundIcons"],
-        {
-            preloadRecentSessionThumbnails: false,
-            animationSpeed: 0.2,
-            roundIcons: false,
+    const settingsKeys = [
+        "preloadRecentSessionThumbnails",
+        "animationSpeed",
+        "roundIcons",
+    ] as const;
+    const settingsDefaults = {
+        preloadRecentSessionThumbnails: false,
+        animationSpeed: 0.2,
+        roundIcons: false,
+    };
+    const settingsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(settingsKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(settingsKeys);
         },
-    );
-    const settings = $derived(settingsQuery.values);
+    });
+    const settings = $derived({
+        ...settingsDefaults,
+        ...(settingsQuery.data ?? {}),
+    });
     let eagerRecentSessionThumbnails = $derived(
         shouldEagerLoadRecentSessionThumbnails(
             isCapacitor,

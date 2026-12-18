@@ -6,12 +6,123 @@
     
     import { selectedCharID, SettingsMenuIndex, settingsOpen, MobileGUI, MobileSideBar, openMobileSettingsPage } from "src/ts/stores.svelte";
     import { displayController } from "src/ts/chatRender";
-    import { createSettingsQuery, createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
-    import { updateActiveCharacter, updateActiveChat } from "src/ts/storage/sql/characterActions";
-    import { buildModuleRootItems, listModuleCatalog, type ModuleCatalogEntry, type ModuleRootItem } from "src/ts/storage/sql/moduleActions";
+    import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
+    import type { ModuleFolder, RisuModule } from "@risuai/protocol/domain/modules.ts";
+    import type { CharacterUpdate } from "@risuai/protocol/domain/character.ts";
+    import type { ExactChatUpdate } from "@risuai/protocol/domain/chat.ts";
+    import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
     import { getModelInfo } from "src/ts/model/modellist";
+
+    type ModuleCatalogEntry = Pick<
+        RisuModule,
+        | "id"
+        | "name"
+        | "description"
+        | "namespace"
+        | "folderId"
+        | "hideIcon"
+        | "icon"
+        | "mcp"
+        | "subModel"
+        | "lowLevelAccess"
+        | "subModelRequestRules"
+    >;
+
+    type ModuleRootItem =
+        | {
+              type: "folder";
+              folder: ModuleFolder;
+              modules: ModuleCatalogEntry[];
+          }
+        | { type: "module"; module: ModuleCatalogEntry };
+
+    const MODULE_CATALOG_KEYS = [
+        "name",
+        "description",
+        "namespace",
+        "folderId",
+        "hideIcon",
+        "icon",
+        "mcp",
+        "subModel",
+        "lowLevelAccess",
+        "subModelRequestRules",
+    ] as const;
+
+    async function updateActiveCharacter(patch: CharacterUpdate, storage?: ISqlStorage) {
+        const chaId = activeSelection.chaId;
+        if (!chaId) return;
+        const sql = storage ?? (await getSqlStorage());
+        await sql.character.update(chaId, patch);
+    }
+
+    async function updateActiveChat<T extends ExactChatUpdate<T>>(patch: T, storage?: ISqlStorage) {
+        const chatId = activeSelection.chatId;
+        if (!chatId) return;
+        const sql = storage ?? (await getSqlStorage());
+        await sql.chat.update(chatId, patch);
+    }
+
+    function buildModuleRootItems(
+        catalog: readonly ModuleCatalogEntry[],
+        folders: readonly ModuleFolder[],
+        order: readonly string[],
+    ): ModuleRootItem[] {
+        const folderMap = new Map<string, ModuleFolder>();
+        for (const folder of folders) {
+            folderMap.set(folder.id, folder);
+        }
+        const modulesByFolder = new Map<string, ModuleCatalogEntry[]>();
+        const rootModules = new Map<string, ModuleCatalogEntry>();
+        for (const mod of catalog) {
+            if (mod.folderId && folderMap.has(mod.folderId)) {
+                const list = modulesByFolder.get(mod.folderId) ?? [];
+                list.push(mod);
+                modulesByFolder.set(mod.folderId, list);
+            } else {
+                rootModules.set(mod.id, mod);
+            }
+        }
+
+        const items: ModuleRootItem[] = [];
+        const seen = new Set<string>();
+        for (const id of order) {
+            if (seen.has(id)) continue;
+            const folder = folderMap.get(id);
+            if (folder) {
+                seen.add(id);
+                items.push({
+                    type: "folder",
+                    folder,
+                    modules: modulesByFolder.get(folder.id) ?? [],
+                });
+                continue;
+            }
+            const mod = rootModules.get(id);
+            if (mod) {
+                seen.add(id);
+                items.push({ type: "module", module: mod });
+            }
+        }
+        for (const folder of folders) {
+            if (!seen.has(folder.id)) {
+                items.push({
+                    type: "folder",
+                    folder,
+                    modules: modulesByFolder.get(folder.id) ?? [],
+                });
+            }
+        }
+        for (const mod of rootModules.values()) {
+            if (!seen.has(mod.id)) {
+                items.push({ type: "module", module: mod });
+            }
+        }
+        return items;
+    }
 
     interface Props {
         close?: any;
@@ -20,20 +131,42 @@
 
     let { close = (i:string) => {}, alertMode = false }: Props = $props();
     let moduleSearch = $state('')
-    const settingsQuery = createSettingsQuery(
-        ["enableModuleSubModel"] as const,
-        { enableModuleSubModel: false },
-    );
-    const appSettings = $derived(settingsQuery.values);
+    const moduleSubModelKeys = ["enableModuleSubModel"] as const;
+    const settingsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(moduleSubModelKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(moduleSubModelKeys);
+        },
+    });
+    const appSettings = $derived({
+        enableModuleSubModel: false,
+        ...(settingsQuery.data ?? {}),
+    });
+    const moduleSettingKeys = ["enabledModules", "moduleFolders", "moduleOrder"] as const;
     const moduleQuery = createSqlQuery({
         domains: ["module"],
-        settingKeys: ["enabledModules", "moduleFolders", "moduleOrder"],
         query: async () => {
+            trackSettingKeys(moduleSettingKeys);
             const sql = await getSqlStorage();
-            const [catalog, settings] = await Promise.all([
-                listModuleCatalog(sql),
-                sql.setting.getMany(["enabledModules", "moduleFolders", "moduleOrder"]),
-            ]);
+            const total = await sql.module.count();
+            const rows = total > 0
+                ? await sql.module.list({ offset: 0, limit: total }, ...MODULE_CATALOG_KEYS)
+                : [];
+            const catalog: ModuleCatalogEntry[] = rows.map((row) => ({
+                id: row.id,
+                name: row.name,
+                description: row.description,
+                namespace: row.namespace,
+                folderId: row.folderId,
+                hideIcon: row.hideIcon,
+                icon: row.icon,
+                mcp: row.mcp,
+                subModel: row.subModel,
+                lowLevelAccess: row.lowLevelAccess,
+                subModelRequestRules: row.subModelRequestRules,
+            }));
+            const settings = await sql.setting.getMany(moduleSettingKeys);
             return {
                 catalog,
                 enabledModules: settings.enabledModules ?? [],

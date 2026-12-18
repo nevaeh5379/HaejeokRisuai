@@ -1,7 +1,7 @@
 <script lang="ts">
 
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
-  import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
+  import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 
     import Help from "./Help.svelte";
     import { language } from "src/lang";
@@ -29,11 +29,19 @@ import type { SeparateParameters } from "@risuai/protocol/domain/database.ts";
 
     const presetQuery = createSqlQuery({
         domains: ["preset"],
-        query: () => readActivePresetFields([
-            "subModel",
-            "seperateModelsForAxModels",
-            "seperateModels",
-        ]),
+        query: async () => {
+            const sql = await getSqlStorage();
+            const active = await sql.preset.active.get();
+            const targetId = active?.id ?? (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ?? null;
+            if (!targetId) return null;
+            const fields = await sql.preset.read(
+                targetId,
+                "subModel",
+                "seperateModelsForAxModels",
+                "seperateModels",
+            );
+            return { ...fields, id: targetId };
+        },
     });
     let presetData = $derived(presetQuery.data);
 

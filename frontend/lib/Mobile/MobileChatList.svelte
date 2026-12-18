@@ -6,8 +6,6 @@
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-    import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
-    import { loadActivePersona } from "src/ts/storage/sql/personaActions";
     import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
     import { persistNewChatMessages } from 'src/ts/storage/sql/messagePersistence';
     import {
@@ -57,11 +55,35 @@
 
     const personaQuery = createSqlQuery({
         domains: ["persona"],
-        query: () => loadActivePersona(),
+        query: async () => {
+            const sql = await getSqlStorage();
+            const active = await sql.persona.active.get();
+            return active
+                ? await active.get()
+                : (await sql.persona.list(
+                    { offset: 0, limit: 1 },
+                    "name",
+                    "icon",
+                    "personaPrompt",
+                    "note",
+                    "largePortrait",
+                ))[0] ?? null;
+        },
     });
     const presetQuery = createSqlQuery({
         domains: ["preset"],
-        query: () => readActivePresetFields(["name", "aiModel"]),
+        query: async () => {
+            const sql = await getSqlStorage();
+            const active = await sql.preset.active.get();
+            if (active) {
+                const fields = await active.get("name", "aiModel");
+                return { ...fields, id: active.id };
+            }
+            const first = await sql.preset.list({ offset: 0, limit: 1 });
+            if (first.length === 0) return null;
+            const fields = await sql.preset.read(first[0].id, "name", "aiModel");
+            return { ...fields, id: first[0].id };
+        },
     });
     const chatsQuery = createSqlQuery({
         domains: ["chat", "character"],

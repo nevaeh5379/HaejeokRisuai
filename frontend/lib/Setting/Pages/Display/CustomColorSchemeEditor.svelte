@@ -1,5 +1,6 @@
 <script lang="ts">
-    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { alertError } from "src/ts/alert";
     import { BufferToText, selectSingleFile } from "src/ts/util";
@@ -29,18 +30,27 @@
 
     type ColorKey = typeof colors[number][0];
 
-    const settingsQuery = createSettingsQuery(
-        ["colorSchemeName", "customColorScheme"] as const,
-        { colorSchemeName: "", customColorScheme: defaultColorScheme },
-    );
-    const colorSchemeName = $derived(settingsQuery.values.colorSchemeName);
+    const settingsKeys = ["colorSchemeName", "customColorScheme"] as const;
+    const settingsDefaults = { colorSchemeName: "", customColorScheme: defaultColorScheme };
+    const settingsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(settingsKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(settingsKeys);
+        },
+    });
+    const settings = $derived({
+        ...settingsDefaults,
+        ...(settingsQuery.data ?? {}),
+    });
+    const colorSchemeName = $derived(settings.colorSchemeName);
 
     let customColorScheme = $state<ColorScheme>(structuredClone($state.snapshot(defaultColorScheme)));
     let colorSchemeInitialized = $state(false);
 
     $effect(() => {
-        if (colorSchemeInitialized || !settingsQuery.loaded) return;
-        customColorScheme = structuredClone($state.snapshot(settingsQuery.values.customColorScheme));
+        if (colorSchemeInitialized || settingsQuery.data == null) return;
+        customColorScheme = structuredClone($state.snapshot(settings.customColorScheme));
         colorSchemeInitialized = true;
     });
 

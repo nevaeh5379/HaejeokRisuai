@@ -9,7 +9,6 @@
   import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-  import { updateActiveChat } from "src/ts/storage/sql/characterActions";
   import type { SerializableHypaV3Data } from "@risuai/protocol/domain/hypaV3Data.ts";
   import type { TagManagerState } from "./types";
 
@@ -36,7 +35,10 @@
   );
 
   async function persistData(next: SerializableHypaV3Data) {
-    await updateActiveChat({ hypaV3Data: next });
+    const chatId = activeSelection.chatId;
+    if (!chatId) return;
+    const sql = await getSqlStorage();
+    await sql.chat.update(chatId, { hypaV3Data: next });
   }
 
   function closeTagManager() {

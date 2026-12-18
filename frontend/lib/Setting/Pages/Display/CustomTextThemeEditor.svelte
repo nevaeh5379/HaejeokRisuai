@@ -1,6 +1,7 @@
 <script lang="ts">
     import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
-    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { updateTextThemeAndCSS } from 'src/ts/gui/colorscheme';
     import ColorInput from 'src/lib/UI/GUI/ColorInput.svelte';
@@ -25,18 +26,30 @@
         FontColorQuote2: "#FFB86C",
     };
 
-    const settingsQuery = createSettingsQuery(
-        ["textTheme", "customTextTheme"] as const,
-        { textTheme: "standard", customTextTheme: defaultCustomTextTheme },
-    );
-    const textTheme = $derived(settingsQuery.values.textTheme);
+    const settingsKeys = ["textTheme", "customTextTheme"] as const;
+    const settingsDefaults = {
+        textTheme: "standard",
+        customTextTheme: defaultCustomTextTheme,
+    };
+    const settingsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(settingsKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(settingsKeys);
+        },
+    });
+    const settings = $derived({
+        ...settingsDefaults,
+        ...(settingsQuery.data ?? {}),
+    });
+    const textTheme = $derived(settings.textTheme);
 
     let customTextTheme = $state<CustomTextTheme>(structuredClone($state.snapshot(defaultCustomTextTheme)));
     let textThemeInitialized = $state(false);
 
     $effect(() => {
-        if (textThemeInitialized || !settingsQuery.loaded) return;
-        customTextTheme = structuredClone($state.snapshot(settingsQuery.values.customTextTheme));
+        if (textThemeInitialized || settingsQuery.data == null) return;
+        customTextTheme = structuredClone($state.snapshot(settings.customTextTheme));
         textThemeInitialized = true;
     });
 

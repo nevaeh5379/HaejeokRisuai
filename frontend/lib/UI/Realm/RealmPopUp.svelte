@@ -6,7 +6,8 @@
     import { type hubType } from "src/ts/hubCatalog";
     import { downloadRisuHub, getRealmInfo } from "src/ts/character/cards/hub";
     
-    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import RealmLicense from "./RealmLicense.svelte";
     import MultiLangDisplay from "../GUI/MultiLangDisplay.svelte";
@@ -20,11 +21,19 @@
 
     let { openedData = $bindable(), onBlock = () => {} }: Props = $props();
 
-    const settingsQuery = createSettingsQuery(
-        ["hideAllImages"] as const,
-        { hideAllImages: false },
-    );
-    const settings = $derived(settingsQuery.values);
+    const settingsKeys = ["hideAllImages"] as const;
+    const settingsDefaults = { hideAllImages: false };
+    const settingsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(settingsKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(settingsKeys);
+        },
+    });
+    const settings = $derived({
+        ...settingsDefaults,
+        ...(settingsQuery.data ?? {}),
+    });
 
 </script>
 

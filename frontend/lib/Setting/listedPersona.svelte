@@ -4,7 +4,6 @@
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { storageVersion } from "src/ts/storage/sql/storageEvents.svelte";
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
-    import { loadActivePersona } from "src/ts/storage/sql/personaActions";
     import { changeUserPersona } from "src/ts/persona";
 
     interface Props {
@@ -15,7 +14,20 @@
     let personas = $state<Array<{ id: string; position: number; name: string; note?: string }>>([]);
     const activePersonaQuery = createSqlQuery({
         domains: ["persona"],
-        query: () => loadActivePersona(),
+        query: async () => {
+            const sql = await getSqlStorage();
+            const active = await sql.persona.active.get();
+            return active
+                ? await active.get()
+                : (await sql.persona.list(
+                    { offset: 0, limit: 1 },
+                    "name",
+                    "icon",
+                    "personaPrompt",
+                    "note",
+                    "largePortrait",
+                ))[0] ?? null;
+        },
     });
     const activePersonaId = $derived(activePersonaQuery.data?.id ?? null);
 

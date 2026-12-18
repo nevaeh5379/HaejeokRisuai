@@ -2,11 +2,10 @@ import type {
   groupChat,
   Message,
 } from "@risuai/protocol/domain/database.ts";
-import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
+import type { ChatFields, ExactChatUpdate } from "@risuai/protocol/domain/chat.ts";
 import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
-import { updateActiveChat } from "src/ts/storage/sql/characterActions";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { language } from "../../../lang";
 import { ChatTokenizer } from "../../tokenizer";
@@ -27,6 +26,13 @@ interface MemoryState {
   chats: OpenAIChat[];
   currentTokens: number;
   currentChat: Chat;
+}
+
+async function updateChatFields<T extends ExactChatUpdate<T>>(patch: T): Promise<void> {
+  const chatId = activeSelection.chatId;
+  if (!chatId) return;
+  const sql = await getSqlStorage();
+  await sql.chat.update(chatId, patch);
 }
 
 function memoryEnabled(
@@ -102,7 +108,7 @@ async function applyWithoutMemory(
   state.chats = trimmed.chats;
   state.currentTokens = trimmed.currentTokens;
   state.currentChat.lastMemory = state.chats[0].memo;
-  void updateActiveChat({ lastMemory: state.currentChat.lastMemory });
+  void updateChatFields({ lastMemory: state.currentChat.lastMemory });
   return { ok: true as const, state };
 }
 
@@ -148,7 +154,7 @@ async function applyHypaV2Memory(
   }
 
   state.currentChat.hypaV2Data = result.memory ?? state.currentChat.hypaV2Data;
-  void updateActiveChat({ hypaV2Data: state.currentChat.hypaV2Data });
+  void updateChatFields({ hypaV2Data: state.currentChat.hypaV2Data });
   return {
     ok: true as const,
     state: {
@@ -181,14 +187,14 @@ async function applyHypaV3Memory(
   if (result.error) {
     if (result.memory) {
       state.currentChat.hypaV3Data = result.memory;
-      void updateActiveChat({ hypaV3Data: state.currentChat.hypaV3Data });
+      void updateChatFields({ hypaV3Data: state.currentChat.hypaV3Data });
     }
     options.throwError(result.error);
     return { ok: false as const };
   }
 
   state.currentChat.hypaV3Data = result.memory ?? state.currentChat.hypaV3Data;
-  void updateActiveChat({ hypaV3Data: state.currentChat.hypaV3Data });
+  void updateChatFields({ hypaV3Data: state.currentChat.hypaV3Data });
   return {
     ok: true as const,
     state: {
@@ -228,7 +234,7 @@ async function applySupaMemory(
   state.currentChat.supaMemoryData =
     result.memory ?? state.currentChat.supaMemoryData;
   state.currentChat.lastMemory = result.lastId ?? state.currentChat.lastMemory;
-  void updateActiveChat({
+  void updateChatFields({
     supaMemoryData: state.currentChat.supaMemoryData,
     lastMemory: state.currentChat.lastMemory,
   });

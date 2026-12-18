@@ -1,6 +1,7 @@
 <script lang="ts">
     import { language } from 'src/lang';
-    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import Check from 'src/lib/UI/GUI/CheckInput.svelte';
 
@@ -11,15 +12,19 @@
     }
 
     let { field, labelKey, defaultColor }: Props = $props();
-    const settingsQuery = createSettingsQuery(
-        ["textScreenColor", "textScreenBorder"] as const,
-        { textScreenColor: undefined, textScreenBorder: undefined },
-    );
+    const rootKeys = ["textScreenColor", "textScreenBorder"] as const;
+    const settingsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(rootKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(rootKeys);
+        },
+    });
     let currentValue = $state<string | undefined>(undefined);
     let colorInitialized = $state(false);
     $effect(() => {
-        if (colorInitialized || !settingsQuery.loaded) return;
-        currentValue = settingsQuery.values[field];
+        if (colorInitialized || settingsQuery.data == null) return;
+        currentValue = settingsQuery.data[field] ?? undefined;
         colorInitialized = true;
     });
 

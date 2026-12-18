@@ -2,9 +2,9 @@
 
 import { language } from 'src/lang';
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
-    import { loadActivePreset, updateActivePreset } from "src/ts/storage/sql/presetActions";
-    import { createPresetSettings, type PresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
-    import type { PresetUpdate } from "@risuai/protocol/domain/preset.ts";
+    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+    import { PRESET_SETTING_KEYS, createPresetSettings, type PresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
+    import type { PresetFields, PresetUpdate } from "@risuai/protocol/domain/preset.ts";
 
     import Accordion from 'src/lib/UI/Accordion.svelte';
     import CheckInput from 'src/lib/UI/GUI/CheckInput.svelte';
@@ -18,11 +18,55 @@ import { language } from 'src/lang';
     };
     const paramKeys = ["memory", "emotion", "translate", "otherAx"] as const;
     type ParamKey = (typeof paramKeys)[number];
+    const ALL_PRESET_READ_KEYS: [keyof PresetFields, ...(keyof PresetFields)[]] = [
+        "id",
+        "position",
+        "name",
+        "image",
+        ...PRESET_SETTING_KEYS,
+    ];
 
     const presetQuery = createSqlQuery({
         domains: ["preset"],
-        query: () => loadActivePreset(),
+        query: async () => {
+            const sql = await getSqlStorage();
+            const active = await sql.preset.active.get();
+            let targetId = active?.id ?? null;
+            if (!targetId) {
+                const first = await sql.preset.list({ offset: 0, limit: 1 });
+                targetId = first[0]?.id ?? null;
+            }
+            if (!targetId) {
+                return {
+                    id: null,
+                    name: "",
+                    image: "",
+                    settings: createPresetSettings(),
+                };
+            }
+            const raw = await sql.preset.read(
+                targetId,
+                ...ALL_PRESET_READ_KEYS,
+            );
+            return {
+                id: targetId,
+                name: raw.name ?? "",
+                image: raw.image ?? "",
+                settings: createPresetSettings(raw),
+            };
+        },
     });
+    async function persistActivePreset(patch: PresetUpdate) {
+        const sql = await getSqlStorage();
+        const active = await sql.preset.active.get();
+        let targetId = active?.id ?? null;
+        if (!targetId) {
+            const first = await sql.preset.list({ offset: 0, limit: 1 });
+            targetId = first[0]?.id ?? null;
+        }
+        if (!targetId) return;
+        await sql.preset.update(targetId, patch);
+    }
     let seperateParametersEnabled = $state(false);
     let seperateParameters = $state<PresetSettings["seperateParameters"]>(
         createPresetSettings().seperateParameters,
@@ -59,7 +103,7 @@ import { language } from 'src/lang';
         if (JSON.stringify(snapshot.seperateParameters) !== JSON.stringify(previous.seperateParameters)) {
             patch.seperateParameters = snapshot.seperateParameters;
         }
-        if (Object.keys(patch).length > 0) void updateActivePreset(patch);
+        if (Object.keys(patch).length > 0) void persistActivePreset(patch);
     });
 </script>
 

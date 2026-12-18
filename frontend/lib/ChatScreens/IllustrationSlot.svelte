@@ -3,15 +3,24 @@
   import { language } from "src/lang";
   import { illustrationViewer } from "src/ts/gui/illustrationViewer";
   import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
-  import { createSettingsQuery, createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+  import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+  import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
   import { describeIllustrationError, illustrationImageTags, isIllustrationBusy, type IllustrationAction, type IllustrationTarget, type IllustrationErrorDetails } from "@risuai/protocol/src/illustration.ts";
   let { target, width = 100, hideImages = false }: { target: IllustrationTarget; width?: number; hideImages?: boolean } = $props();
-  const settingsQuery = createSettingsQuery(
-    ["useChatIllustrations"] as const,
-    { useChatIllustrations: true },
-  );
-  const appSettings = $derived(settingsQuery.values);
+  const settingsKeys = ["useChatIllustrations"] as const;
+  const settingsDefaults = { useChatIllustrations: true };
+  const settingsQuery = createSqlQuery({
+    query: async () => {
+      trackSettingKeys(settingsKeys);
+      const sql = await getSqlStorage();
+      return sql.setting.getMany(settingsKeys);
+    },
+  });
+  const appSettings = $derived({
+    ...settingsDefaults,
+    ...(settingsQuery.data ?? {}),
+  });
   const itemQuery = createSqlQuery({
     domains: ["character", "chat", "message"],
     query: async () => {

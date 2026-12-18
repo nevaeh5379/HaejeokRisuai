@@ -1,7 +1,7 @@
 <script lang="ts">
-    import { createSettingsQuery, createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
-    import { updateActiveCharacter, updateActiveChat } from "src/ts/storage/sql/characterActions";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import type { loreSettings } from "@risuai/protocol/domain/database.ts";
     import { language } from "../../../lang";
@@ -12,16 +12,29 @@
     import LoreBookList from "./LoreBookList.svelte";
     import Help from "src/lib/Others/Help.svelte";
 
-    const settingsQuery = createSettingsQuery(
-        ["loreBookToken", "loreBookDepth", "useExperimental", "bulkEnabling"],
-        {
-            loreBookToken: 800,
-            loreBookDepth: 5,
-            useExperimental: false,
-            bulkEnabling: false,
+    const settingsKeys = [
+        "loreBookToken",
+        "loreBookDepth",
+        "useExperimental",
+        "bulkEnabling",
+    ] as const;
+    const settingsDefaults = {
+        loreBookToken: 800,
+        loreBookDepth: 5,
+        useExperimental: false,
+        bulkEnabling: false,
+    };
+    const settingsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(settingsKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(settingsKeys);
         },
-    );
-    const settings = $derived(settingsQuery.values);
+    });
+    const settings = $derived({
+        ...settingsDefaults,
+        ...(settingsQuery.data ?? {}),
+    });
 
     const characterQuery = createSqlQuery({
         domains: ["character"],
@@ -80,10 +93,13 @@
         const json = JSON.stringify(loreSettingsValue ?? null);
         if (json === lastLoreSettingsJson) return;
         lastLoreSettingsJson = json;
-        const timer = setTimeout(() => {
+        const timer = setTimeout(async () => {
             const current = loreSettingsValue ?? null;
             lastLoreSettingsJson = JSON.stringify(current);
-            void updateActiveCharacter({
+            const chaId = activeSelection.chaId;
+            if (!chaId) return;
+            const sql = await getSqlStorage();
+            await sql.character.update(chaId, {
                 loreSettings: current ? structuredClone($state.snapshot(current)) : undefined,
             });
         }, 400);
@@ -105,22 +121,26 @@
         return localLore.length > 0 ? localLore.every((book) => book.alwaysActive) : false;
     }
 
-    function toggleCharacterLoreAlwaysActive() {
+    async function toggleCharacterLoreAlwaysActive() {
         if (globalLore.length === 0) return;
+        const chaId = activeSelection.chaId;
+        if (!chaId) return;
         
         const allActive = globalLore.every((book) => book.alwaysActive);
-        
-        void updateActiveCharacter({
+        const sql = await getSqlStorage();
+        await sql.character.update(chaId, {
             globalLore: globalLore.map((book) => ({ ...book, alwaysActive: !allActive })),
         });
     }
 
-    function toggleChatLoreAlwaysActive() {
+    async function toggleChatLoreAlwaysActive() {
         if (localLore.length === 0) return;
+        const chatId = activeSelection.chatId;
+        if (!chatId) return;
 
         const allActive = localLore.every((book) => book.alwaysActive);
-
-        void updateActiveChat({
+        const sql = await getSqlStorage();
+        await sql.chat.update(chatId, {
             localLore: localLore.map((book) => ({ ...book, alwaysActive: !allActive })),
         });
     }
@@ -153,9 +173,12 @@
 {:else}
     {#if loreSettingsValue}
         <div class="flex items-center mt-4">
-            <Check check={false} onChange={() => {
+            <Check check={false} onChange={async () => {
                 loreSettingsValue = undefined
-                void updateActiveCharacter({ loreSettings: undefined })
+                const chaId = activeSelection.chaId
+                if (!chaId) return
+                const sql = await getSqlStorage()
+                await sql.character.update(chaId, { loreSettings: undefined })
             }}
             name={language.useGlobalSettings}
             />
@@ -172,8 +195,11 @@
         <NumberInput size="sm" min={0} max={4096} bind:value={loreSettingsValue.tokenBudget} />
     {:else}
         <div class="flex items-center mt-4">
-            <Check check={true} onChange={() => {
-                void updateActiveCharacter({
+            <Check check={true} onChange={async () => {
+                const chaId = activeSelection.chaId
+                if (!chaId) return
+                const sql = await getSqlStorage()
+                await sql.character.update(chaId, {
                     loreSettings: {
                         tokenBudget: settings.loreBookToken,
                         scanDepth: settings.loreBookDepth,
@@ -189,7 +215,12 @@
         {#if settings.useExperimental}
             <Check check={character?.lorePlus ?? false}
                 name={language.lorePlus}
-                onChange={(value: boolean) => void updateActiveCharacter({ lorePlus: value })}
+                onChange={async (value: boolean) => {
+                    const chaId = activeSelection.chaId
+                    if (!chaId) return
+                    const sql = await getSqlStorage()
+                    await sql.character.update(chaId, { lorePlus: value })
+                }}
             ><Help key="lorePlus"></Help><Help key="experimental"></Help></Check>
         {/if}
 

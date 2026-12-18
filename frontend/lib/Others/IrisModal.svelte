@@ -1,8 +1,10 @@
 <script lang="ts">
 
-    import { createSettingsQuery, createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
-    import { loadActivePreset } from "src/ts/storage/sql/presetActions";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+    import { PRESET_SETTING_KEYS, createPresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
+    import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
 import { fade, fly } from "svelte/transition";
     import { onMount } from "svelte";
     import IrisImage from "../../etc/Airisu.webp";
@@ -54,15 +56,53 @@ import { fade, fly } from "svelte/transition";
         storeName: "iris_dialogues",
     });
 
-    const settingsQuery = createSettingsQuery(
-        ["language"] as const,
-        { language: "en" },
-    );
-    const languageCode = $derived(settingsQuery.values.language || "en");
+    const settingsKeys = ["language"] as const;
+    const settingsDefaults = { language: "en" };
+    const settingsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(settingsKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(settingsKeys);
+        },
+    });
+    const settings = $derived({
+        ...settingsDefaults,
+        ...(settingsQuery.data ?? {}),
+    });
+    const languageCode = $derived(settings.language || "en");
 
+    const ALL_PRESET_READ_KEYS: [keyof PresetFields, ...(keyof PresetFields)[]] = [
+        "id",
+        "position",
+        "name",
+        "image",
+        ...PRESET_SETTING_KEYS,
+    ];
     const presetQuery = createSqlQuery({
         domains: ["preset"],
-        query: () => loadActivePreset(),
+        query: async () => {
+            const sql = await getSqlStorage();
+            const active = await sql.preset.active.get();
+            const targetId =
+                active?.id ??
+                (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ??
+                null;
+            if (!targetId) {
+                return {
+                    id: null,
+                    name: "",
+                    image: "",
+                    settings: createPresetSettings(),
+                };
+            }
+            const raw = await sql.preset.read(targetId, ...ALL_PRESET_READ_KEYS);
+            return {
+                id: targetId,
+                name: raw.name ?? "",
+                image: raw.image ?? "",
+                settings: createPresetSettings(raw),
+            };
+        },
     });
     const presetSettings = $derived(presetQuery.data?.settings);
 

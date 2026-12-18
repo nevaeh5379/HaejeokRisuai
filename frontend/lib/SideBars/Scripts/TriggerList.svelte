@@ -7,13 +7,23 @@ import type { triggerscript } from "@risuai/protocol/domain/database.ts";
     import { openURL } from "src/ts/globalApi.svelte";
     import { hubURL } from "src/ts/hub";
     import TriggerV2List from "./TriggerV2List.svelte";
-    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
+    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 
-    const settingsQuery = createSettingsQuery(
-        ["showDeprecatedTriggerV1"],
-        { showDeprecatedTriggerV1: false },
-    );
-    const settings = $derived(settingsQuery.values);
+    const settingsKeys = ["showDeprecatedTriggerV1"] as const;
+    const settingsDefaults = { showDeprecatedTriggerV1: false };
+    const settingsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(settingsKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(settingsKeys);
+        },
+    });
+    const settings = $derived({
+        ...settingsDefaults,
+        ...(settingsQuery.data ?? {}),
+    });
 
     interface Props {
         value?: triggerscript[];

@@ -8,10 +8,12 @@ import Check from "src/lib/UI/GUI/CheckInput.svelte";
     import { selectSingleFile } from "src/ts/util";
     import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
     import { normalizeSettingsDefaults } from "src/ts/storage/database/databaseDefaults";
-    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-    import { loadActivePreset } from "src/ts/storage/sql/presetActions";
     import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
+    import { createPresetSettings, PRESET_SETTING_KEYS } from "@risuai/protocol/domain/presetSchema.ts";
+    import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
     import { saveAsset, downloadFile, globalFetch } from "src/ts/globalApi.svelte";
     import { isTauri } from "src/ts/platform"
     import NumberInput from "src/lib/UI/GUI/NumberInput.svelte";
@@ -110,7 +112,24 @@ import Check from "src/lib/UI/GUI/CheckInput.svelte";
     const defaultOtherBotSettings = Object.fromEntries(
         otherBotSettingKeys.map((key) => [key, structuredClone($state.snapshot(allSettingsDefaults[key]))]),
     ) as Pick<SettingFields, OtherBotSettingKey>;
-    const settingsQuery = createSettingsQuery(otherBotSettingKeys, defaultOtherBotSettings);
+    const settingsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(otherBotSettingKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(otherBotSettingKeys);
+        },
+    });
+    const settingsValues = $derived({
+        ...defaultOtherBotSettings,
+        ...(settingsQuery.data ?? {}),
+    });
+    const presetReadKeys: [keyof PresetFields, ...(keyof PresetFields)[]] = [
+        "id",
+        "position",
+        "name",
+        "image",
+        ...PRESET_SETTING_KEYS,
+    ];
     let appSettings = $state<Pick<SettingFields, OtherBotSettingKey>>(
         structuredClone($state.snapshot(defaultOtherBotSettings)),
     );
@@ -119,8 +138,8 @@ import Check from "src/lib/UI/GUI/CheckInput.svelte";
     let submenuInitialized = $state(false);
 
     $effect(() => {
-        if (!settingsQuery.loaded) return;
-        const incoming = structuredClone($state.snapshot(settingsQuery.values));
+        if (settingsQuery.data == null) return;
+        const incoming = structuredClone($state.snapshot(settingsValues));
         if (incoming.NAIImgConfig.vibe_data && !incoming.NAIImgConfig.reference_strength_multiple) {
             incoming.NAIImgConfig.reference_strength_multiple = [0.7];
         }
@@ -135,7 +154,7 @@ import Check from "src/lib/UI/GUI/CheckInput.svelte";
     });
 
     $effect(() => {
-        if (!settingsQuery.loaded) return;
+        if (settingsQuery.data == null) return;
         const snapshot = $state.snapshot(appSettings);
         const serialized = JSON.stringify(snapshot);
         if (serialized === lastSettingsSnapshot) return;
@@ -196,7 +215,29 @@ import Check from "src/lib/UI/GUI/CheckInput.svelte";
         const chaId = activeSelection.chaId;
         const sql = await getSqlStorage();
         const [active, charFields] = await Promise.all([
-            loadActivePreset(sql),
+            (async () => {
+                const activePreset = await sql.preset.active.get();
+                let targetId = activePreset?.id ?? null;
+                if (!targetId) {
+                    const first = await sql.preset.list({ offset: 0, limit: 1 });
+                    targetId = first[0]?.id ?? null;
+                }
+                if (!targetId) {
+                    return {
+                        id: null,
+                        name: "",
+                        image: "",
+                        settings: createPresetSettings(),
+                    };
+                }
+                const raw = await sql.preset.read(targetId, ...presetReadKeys);
+                return {
+                    id: targetId,
+                    name: raw.name ?? "",
+                    image: raw.image ?? "",
+                    settings: createPresetSettings(raw),
+                };
+            })(),
             chaId ? sql.character.read(chaId, "loreSettings") : Promise.resolve(null),
         ]);
         const promptTemplateToken = await tokenizePreset(active.settings.promptTemplate ?? []);

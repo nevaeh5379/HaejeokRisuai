@@ -1,6 +1,7 @@
 <script lang="ts">
     import { OpenRealmStore } from "src/ts/stores.svelte";
-    import { createSettingsQuery, createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { getCharacterListItemByIndex } from "src/ts/character/lookup";
     import { ArrowLeft, StarIcon, SortAscIcon, SearchIcon } from "@lucide/svelte";
@@ -59,16 +60,24 @@
 
     let contextMenu = $state<{ x: number; y: number; index: number } | null>(null)
 
-    const settingsQuery = createSettingsQuery(
-        ["characterFavorites", "characterHidden", "hideAllImages", "blurHiddenCharacters"] as const,
-        {
-            characterFavorites: [],
-            characterHidden: [],
-            hideAllImages: false,
-            blurHiddenCharacters: false,
+    const settingsKeys = ["characterFavorites", "characterHidden", "hideAllImages", "blurHiddenCharacters"] as const;
+    const settingsDefaults = {
+        characterFavorites: [] as string[],
+        characterHidden: [] as string[],
+        hideAllImages: false,
+        blurHiddenCharacters: false,
+    };
+    const settingsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(settingsKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(settingsKeys);
         },
-    )
-    const settings = $derived(settingsQuery.values)
+    });
+    const settings = $derived({
+        ...settingsDefaults,
+        ...(settingsQuery.data ?? {}),
+    });
 
     const characterListQuery = createSqlQuery({
         domains: ["character"],

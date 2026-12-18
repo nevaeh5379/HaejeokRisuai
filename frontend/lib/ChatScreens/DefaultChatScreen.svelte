@@ -9,15 +9,14 @@
     import { get } from 'svelte/store';
     import Chat from "./Chat.svelte";
 import type { Message } from "@risuai/protocol/domain/database.ts";
-    import { createSettingsQuery, createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
-    import { updateActiveCharacter, updateActiveChat } from "src/ts/storage/sql/characterActions";
     import { diffChatUpdate, snapshotChatFields } from "src/ts/storage/sql/character/chatPatchDiff";
-    import { readActivePresetFields } from 'src/ts/storage/sql/presetActions';
     import { saveChatMessage, commitChatMessages } from 'src/ts/storage/sql/messagePersistence';
-    import { loadActivePersona, loadPersonaById } from 'src/ts/storage/sql/personaActions';
-    import { CHARACTER_KEYS, type CharacterFields } from "@risuai/protocol/domain/character.ts";
-    import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
+    import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
+    import { CHARACTER_KEYS, type CharacterFields, type CharacterUpdate } from "@risuai/protocol/domain/character.ts";
+    import type { ChatFields, ExactChatUpdate } from "@risuai/protocol/domain/chat.ts";
+    import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
     import { getCharImage } from "../../ts/character/image";
     import { activeGenerationChatIds, chatProcessStages, getChatProcessStage } from "../../ts/process/chat/runtimeState";
     import { sleep } from "../../ts/util";
@@ -54,6 +53,44 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
         getSelectedFirstMessage,
         normalizeFirstMessageIndex,
     } from 'src/ts/firstMessageSelection';
+
+    async function updateActiveCharacter(patch: CharacterUpdate, storage?: ISqlStorage) {
+        const chaId = activeSelection.chaId
+        if (!chaId) return
+        const sql = storage ?? (await getSqlStorage())
+        await sql.character.update(chaId, patch)
+    }
+
+    async function updateActiveChat<T extends ExactChatUpdate<T>>(patch: T, storage?: ISqlStorage) {
+        const chatId = activeSelection.chatId
+        if (!chatId) return
+        const sql = storage ?? (await getSqlStorage())
+        await sql.chat.update(chatId, patch)
+    }
+
+    async function loadActivePersona(storage?: ISqlStorage) {
+        const sql = storage ?? (await getSqlStorage())
+        const active = await sql.persona.active.get()
+        if (active) return active.get()
+        const first = await sql.persona.list(
+            { offset: 0, limit: 1 },
+            "name",
+            "icon",
+            "personaPrompt",
+            "note",
+            "largePortrait",
+        )
+        return first[0] ?? null
+    }
+
+    async function loadPersonaById(id: string, storage?: ISqlStorage) {
+        const sql = storage ?? (await getSqlStorage())
+        try {
+            return await sql.persona.read(id)
+        } catch {
+            return null
+        }
+    }
 
     async function openOnboarding() {
         const chaId = activeSelection.chaId
@@ -99,51 +136,59 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
         "activeBtwSessionId",
     ];
 
-    const settingsQuery = createSettingsQuery(
-        [
-            "lowSpecMode",
-            "chatEdgeFadeSize",
-            "chatEdgeFadeCurve",
-            "useSayNothing",
-            "useAutoTranslateInput",
-            "newMessageButtonStyle",
-            "showChatTabs",
-            "chatEdgeFade",
-            "fixedChatTextarea",
-            "chatEdgeFadeFromBottom",
-            "fixedChatTextareaBottomCover",
-            "useChatSticker",
-            "sendWithEnter",
-            "useLiquidLoadingSpinner",
-            "waitingMinigame",
-            "useAutoSuggestions",
-            "showMenuChatList",
-            "enableRisuaiProTools",
-            "showMenuHypaMemoryModal",
-            "supaModelType",
-            "hypav2",
-            "hypaV3",
-            "translator",
-            "sideMenuRerollButton",
-            "chatLoadInitialPages",
-            "chatLoadAdditionalPages",
-        ] as const,
-        {
-            useSayNothing: false,
-            useAutoTranslateInput: false,
-            showChatTabs: true,
-            fixedChatTextarea: false,
-            useChatSticker: false,
-            sendWithEnter: false,
-            useAutoSuggestions: false,
-            showMenuHypaMemoryModal: false,
-            supaModelType: "none",
-            hypav2: false,
-            hypaV3: false,
-            translator: "",
+    const chatSettingsKeys = [
+        "lowSpecMode",
+        "chatEdgeFadeSize",
+        "chatEdgeFadeCurve",
+        "useSayNothing",
+        "useAutoTranslateInput",
+        "newMessageButtonStyle",
+        "showChatTabs",
+        "chatEdgeFade",
+        "fixedChatTextarea",
+        "chatEdgeFadeFromBottom",
+        "fixedChatTextareaBottomCover",
+        "useChatSticker",
+        "sendWithEnter",
+        "useLiquidLoadingSpinner",
+        "waitingMinigame",
+        "useAutoSuggestions",
+        "showMenuChatList",
+        "enableRisuaiProTools",
+        "showMenuHypaMemoryModal",
+        "supaModelType",
+        "hypav2",
+        "hypaV3",
+        "translator",
+        "sideMenuRerollButton",
+        "chatLoadInitialPages",
+        "chatLoadAdditionalPages",
+    ] as const;
+    const chatSettingsDefaults = {
+        useSayNothing: false,
+        useAutoTranslateInput: false,
+        showChatTabs: true,
+        fixedChatTextarea: false,
+        useChatSticker: false,
+        sendWithEnter: false,
+        useAutoSuggestions: false,
+        showMenuHypaMemoryModal: false,
+        supaModelType: "none",
+        hypav2: false,
+        hypaV3: false,
+        translator: "",
+    };
+    const settingsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(chatSettingsKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(chatSettingsKeys);
         },
-    );
-    const appSettings = $derived(settingsQuery.values);
+    });
+    const appSettings = $derived({
+        ...chatSettingsDefaults,
+        ...(settingsQuery.data ?? {}),
+    });
     const activeCharacterQuery = createSqlQuery({
         domains: ["character"],
         query: async () => {
@@ -176,7 +221,15 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
     });
     const activePresetQuery = createSqlQuery({
         domains: ["preset"],
-        query: () => readActivePresetFields(["subModel", "autoSuggestClean"]),
+        query: async () => {
+            const sql = await getSqlStorage();
+            const active = await sql.preset.active.get();
+            const targetId =
+                active?.id ?? (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ?? null;
+            if (!targetId) return null;
+            const fields = await sql.preset.read(targetId, "subModel", "autoSuggestClean");
+            return { ...fields, id: targetId };
+        },
     });
     const activePreset = $derived({
         subModel: activePresetQuery.data?.subModel ?? "",

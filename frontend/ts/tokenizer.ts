@@ -1,6 +1,6 @@
 import { activeSelection } from "./storage/sql/activeSelection.svelte";
-import { readActivePresetFields } from "./storage/sql/presetActions";
 import { getSqlStorage } from "./storage/sql/sqlStorageFactory";
+import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
 import type { Tiktoken } from "@dqbd/tiktoken";
 import type { Tokenizer } from "@mlc-ai/web-tokenizers";
 import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
@@ -37,6 +37,17 @@ import {
 } from "./tokenizerRoutes.ts";
 
 const MAX_CACHE_SIZE = 128;
+
+async function readActivePresetProjection<K extends keyof PresetFields>(
+  sql: Awaited<ReturnType<typeof getSqlStorage>>,
+  keys: readonly [K, ...K[]],
+): Promise<(Pick<PresetFields, K> & { id: string }) | null> {
+  const active = await sql.preset.active.get();
+  const targetId = active?.id ?? (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ?? null;
+  if (!targetId) return null;
+  const fields = await sql.preset.read(targetId, ...keys);
+  return { ...fields, id: targetId };
+}
 
 const encodeCache = new LRUMap<string, number[] | Uint32Array | Int32Array>(
   MAX_CACHE_SIZE,
@@ -111,7 +122,7 @@ function resolveServerTiktokenEncoding(
 export async function getServerTiktokenEncoding(): Promise<TokenizerEncoding | null> {
   const sql = await getSqlStorage();
   const [preset, customTokenizer] = await Promise.all([
-    readActivePresetFields(["aiModel", "currentPluginProvider"], sql),
+    readActivePresetProjection(sql, ["aiModel", "currentPluginProvider"]),
     sql.setting.get("customTokenizer"),
   ]);
   const aiModel = preset?.aiModel ?? "";
@@ -131,7 +142,7 @@ export async function countTokenTexts(texts: string[]): Promise<number[]> {
   if (texts.length === 0) return [];
   const sql = await getSqlStorage();
   const [preset, settings] = await Promise.all([
-    readActivePresetFields(["aiModel", "currentPluginProvider"], sql),
+    readActivePresetProjection(sql, ["aiModel", "currentPluginProvider"]),
     sql.setting.getMany([
       "customTokenizer",
       "googleClaudeTokenizing",
@@ -240,7 +251,7 @@ export async function encode(
 ): Promise<number[] | Uint32Array | Int32Array> {
   const sql = await getSqlStorage();
   const [preset, settings] = await Promise.all([
-    readActivePresetFields(["aiModel", "currentPluginProvider"], sql),
+    readActivePresetProjection(sql, ["aiModel", "currentPluginProvider"]),
     sql.setting.getMany([
       "customTokenizer",
       "googleClaudeTokenizing",
@@ -312,7 +323,7 @@ const googleCloudTokenizedCache = new LRUMap<string, number>(128);
 async function tokenizeGoogleCloud(text: string) {
   const sql = await getSqlStorage();
   const [preset, google] = await Promise.all([
-    readActivePresetFields(["aiModel"], sql),
+    readActivePresetProjection(sql, ["aiModel"]),
     sql.setting.get("google"),
   ]);
   const model = getModelInfo(preset?.aiModel ?? "");
@@ -366,9 +377,9 @@ async function tokenizeWithRoute(
       return await tokenizeGoogleCloud(data);
     case "plugin": {
       const sql = await getSqlStorage();
-      const preset = await readActivePresetFields(
-        ["currentPluginProvider"],
+      const preset = await readActivePresetProjection(
         sql,
+        ["currentPluginProvider"],
       );
       const provider = preset?.currentPluginProvider ?? "";
       return (
@@ -418,7 +429,7 @@ async function tikJS(text: string, model = "cl100k_base") {
 async function geminiTokenizer(text: string) {
   const sql = await getSqlStorage();
   const [preset, google] = await Promise.all([
-    readActivePresetFields(["aiModel"], sql),
+    readActivePresetProjection(sql, ["aiModel"]),
     sql.setting.get("google"),
   ]);
   const aiModel = preset?.aiModel ?? "";

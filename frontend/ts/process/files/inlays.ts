@@ -1,4 +1,4 @@
-import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { v4 } from "uuid";
 import { getImageType } from "src/ts/media";
 
@@ -412,8 +412,14 @@ async function getInlayStorageItem(id: string): Promise<InlayAsset | null> {
 export { clearInlayCache };
 
 export async function supportsInlayImage(): Promise<boolean> {
-  const preset = await readActivePresetFields(["aiModel"]);
-  if (!preset) return false;
+  const sql = await getSqlStorage();
+  const active = await sql.preset.active.get();
+  const targetId =
+    active?.id ??
+    (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ??
+    null;
+  if (!targetId) return false;
+  const preset = await sql.preset.read(targetId, "aiModel");
   return getModelInfo(preset.aiModel).flags.includes(LLMFlags.hasImageInput);
 }
 

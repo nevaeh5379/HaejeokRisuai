@@ -8,7 +8,8 @@ import {
   getComfyGenerationConfig,
 } from "@risuai/protocol/src/imageGeneration.ts";
 import { isPresetStoreSettingKey } from "../storage/sql/sqlDeferredSettings";
-import { loadActivePreset } from "../storage/sql/presetActions";
+import { createPresetSettings, PRESET_SETTING_KEYS } from "@risuai/protocol/domain/presetSchema.ts";
+import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 import { fetchNative, globalFetch, readImage } from "../globalApi.svelte";
 import { processZip } from "./processzip";
@@ -23,6 +24,14 @@ const FALLBACK_COMFY_CONFIG: ComfyConfig = {
   timeout: 0,
 };
 
+const PRESET_READ_KEYS: [keyof PresetFields, ...(keyof PresetFields)[]] = [
+  "id",
+  "position",
+  "name",
+  "image",
+  ...PRESET_SETTING_KEYS,
+];
+
 /**
  * Copies only image-provider settings from their owning global or preset stores.
  *
@@ -32,15 +41,39 @@ const FALLBACK_COMFY_CONFIG: ComfyConfig = {
  */
 export async function getImageGenerationSettings(): Promise<ImageGenerationSettings> {
   const sql = await getSqlStorage();
-  const settingKeys: (typeof IMAGE_GENERATION_SETTING_KEYS)[number][] = [];
+  const globalSettingKeys: (typeof IMAGE_GENERATION_SETTING_KEYS)[number][] = [];
   const presetKeys: (typeof IMAGE_GENERATION_SETTING_KEYS)[number][] = [];
   for (const key of IMAGE_GENERATION_SETTING_KEYS) {
     if (isPresetStoreSettingKey(key)) presetKeys.push(key);
-    else settingKeys.push(key);
+    else globalSettingKeys.push(key);
   }
   const [globalSettings, activePreset] = await Promise.all([
-    sql.setting.getMany(settingKeys),
-    presetKeys.length > 0 ? loadActivePreset(sql) : Promise.resolve(null),
+    sql.setting.getMany(globalSettingKeys),
+    presetKeys.length > 0
+      ? (async () => {
+          const active = await sql.preset.active.get();
+          let targetId = active?.id ?? null;
+          if (!targetId) {
+            const first = await sql.preset.list({ offset: 0, limit: 1 });
+            targetId = first[0]?.id ?? null;
+          }
+          if (!targetId) {
+            return {
+              id: null,
+              name: "",
+              image: "",
+              settings: createPresetSettings(),
+            };
+          }
+          const raw = await sql.preset.read(targetId, ...PRESET_READ_KEYS);
+          return {
+            id: targetId,
+            name: raw.name ?? "",
+            image: raw.image ?? "",
+            settings: createPresetSettings(raw),
+          };
+        })()
+      : Promise.resolve(null),
   ]);
   const globalRecord: Record<string, unknown> = { ...globalSettings };
   const presetRecord: Record<string, unknown> = activePreset

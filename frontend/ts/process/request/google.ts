@@ -1,5 +1,6 @@
-import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
+import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import {
   GOOGLE_GENERATION_PARAMETER_RENAMES,
   buildGoogleGenerateContentUrl,
@@ -48,6 +49,21 @@ import {
 } from "./shared";
 import { bodyIntercepterStore } from "src/ts/stores.svelte";
 
+async function readPresetFields<K extends keyof PresetFields>(
+  keys: readonly [K, ...K[]],
+  sql: ISqlStorage,
+): Promise<(Pick<PresetFields, K> & { id: string }) | null> {
+  const active = await sql.preset.active.get();
+  if (active) {
+    const fields = await active.get(...keys);
+    return { ...fields, id: active.id };
+  }
+  const first = await sql.preset.list({ offset: 0, limit: 1 });
+  if (first.length === 0) return null;
+  const fields = await sql.preset.read(first[0].id, ...keys);
+  return { ...fields, id: first[0].id };
+}
+
 export async function requestGoogleCloudVertex(
   arg: RequestDataArgumentExtended,
 ): Promise<requestDataResponse> {
@@ -64,7 +80,7 @@ export async function requestGoogleCloudVertex(
       "vertexClientEmail",
       "vertexPrivateKey",
     ]),
-    readActivePresetFields(["googleSafetySettings", "jsonSchemaEnabled"]),
+    readPresetFields(["googleSafetySettings", "jsonSchemaEnabled"], sql),
   ]);
   const saveSignatures = settings.saveSignatures ?? false;
   const gptVisionQuality = settings.gptVisionQuality ?? "low";
@@ -528,7 +544,7 @@ async function requestGoogle(
       "streamGeminiThoughts",
       "google",
     ]),
-    readActivePresetFields(["jsonSchemaEnabled"]),
+    readPresetFields(["jsonSchemaEnabled"], sql),
   ]);
   const simplifiedToolUse = settings.simplifiedToolUse ?? false;
   const requestRetrys = settings.requestRetrys ?? 2;
@@ -1066,7 +1082,7 @@ function wrapToolStream(
           "requestRetrys",
           "streamGeminiThoughts",
         ]),
-        readActivePresetFields(["jsonSchemaEnabled"]),
+        readPresetFields(["jsonSchemaEnabled"], sql),
       ]);
       const simplifiedToolUse = settings.simplifiedToolUse ?? false;
       const requestRetrys = settings.requestRetrys ?? 2;

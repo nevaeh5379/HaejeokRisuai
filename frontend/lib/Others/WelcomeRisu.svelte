@@ -31,10 +31,10 @@ import { onMount } from 'svelte';
   import { applyPresetToCurrentState } from '../../ts/storage/presets/presetService';
   import { installStartupData } from 'src/ts/storage/database/databaseLifecycle';
   import { loadInitialData } from 'src/ts/bootstrap/loadInitialData';
-  import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
-  import { loadActivePersona } from 'src/ts/storage/sql/personaActions';
-  import { loadActivePreset, updateActivePreset } from 'src/ts/storage/sql/presetActions';
+  import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+  import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
   import type { PresetUpdate } from '@risuai/protocol/domain/preset.ts';
+  import { createPresetSettings } from '@risuai/protocol/domain/presetSchema.ts';
   import { prebuiltPresets } from 'src/ts/process/templates/templates';
   import { updateTextThemeAndCSS } from 'src/ts/gui/colorscheme';
   import { getSqlRuntime } from 'src/ts/storage/sql/sqlRuntime';
@@ -65,11 +65,19 @@ import { onMount } from 'svelte';
   // Reactive Language Tracking
   let langCodeState = $state('ko');
   let langTick = $state(0);
-  const settingsQuery = createSettingsQuery(
-    ["language", "settingsCloseButtonSize"] as const,
-    { language: "ko", settingsCloseButtonSize: 24 },
-  );
-  const settings = $derived(settingsQuery.values);
+  const settingsKeys = ["language", "settingsCloseButtonSize"] as const;
+  const settingsDefaults = { language: "ko", settingsCloseButtonSize: 24 };
+  const settingsQuery = createSqlQuery({
+    query: async () => {
+      trackSettingKeys(settingsKeys);
+      const sql = await getSqlStorage();
+      return sql.setting.getMany(settingsKeys);
+    },
+  });
+  const settings = $derived({
+    ...settingsDefaults,
+    ...(settingsQuery.data ?? {}),
+  });
 
   // Derived reactive language accessor
   let l = $derived.by(() => {
@@ -280,15 +288,30 @@ import { onMount } from 'svelte';
       langTick++;
     })().catch(() => {});
 
-    void loadActivePersona().then((active) => {
-      const activeName = active?.name;
+    void (async () => {
+      const sql = await getSqlStorage();
+      const active = await sql.persona.active.get();
+      const persona = active
+        ? await active.get()
+        : (await sql.persona.list({ offset: 0, limit: 1 }, "name", "icon", "personaPrompt", "note", "largePortrait"))[0] ?? null;
+      const activeName = persona?.name;
       if (activeName && username === 'User') username = activeName;
-    }).catch(() => {});
+    })().catch(() => {});
 
-    void loadActivePreset().then((preset) => {
-      if (preset.settings.maxContext) maxContext = preset.settings.maxContext;
-      if (preset.settings.maxResponse) maxResponse = preset.settings.maxResponse;
-    }).catch(() => {});
+    void (async () => {
+      const sql = await getSqlStorage();
+      const active = await sql.preset.active.get();
+      let targetId = active?.id ?? null;
+      if (!targetId) {
+        const first = await sql.preset.list({ offset: 0, limit: 1 });
+        targetId = first[0]?.id ?? null;
+      }
+      if (!targetId) return;
+      const raw = await sql.preset.read(targetId, "maxContext", "maxResponse");
+      const presetSettings = createPresetSettings(raw);
+      if (presetSettings.maxContext) maxContext = presetSettings.maxContext;
+      if (presetSettings.maxResponse) maxResponse = presetSettings.maxResponse;
+    })().catch(() => {});
 
     void detectLocalLegacyDatabase().then((info) => {
       if (info && info.stats.characterCount > 0) {
@@ -461,7 +484,17 @@ import { onMount } from 'svelte';
         await sql.setting.set("hordeConfig", { ...horde, apiKey: trimmedApiKey });
       }
     }
-    await updateActivePreset(presetPatch, sql);
+    if (Object.keys(presetPatch).length > 0) {
+      const activePreset = await sql.preset.active.get();
+      if (activePreset) {
+        await activePreset.update(presetPatch);
+      } else {
+        const first = await sql.preset.list({ offset: 0, limit: 1 });
+        if (first.length > 0) {
+          await sql.preset.update(first[0].id, presetPatch);
+        }
+      }
+    }
 
     // Translation setup
     if (chatLang !== 0) {

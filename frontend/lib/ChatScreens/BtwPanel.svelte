@@ -35,8 +35,6 @@ import type { BtwSession } from "@risuai/protocol/domain/database.ts";
   import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-  import { listPresetSummaries, readActivePresetFields } from "src/ts/storage/sql/presetActions";
-  import { listModuleCatalog } from "src/ts/storage/sql/moduleActions";
   import { CHARACTER_KEYS, type CharacterFields } from "@risuai/protocol/domain/character.ts";
   import ChatMessage from "./Chat.svelte";
 
@@ -129,18 +127,45 @@ import type { BtwSession } from "@risuai/protocol/domain/database.ts";
     domains: ["preset"],
     query: async () => {
       const sql = await getSqlStorage();
-      const [summaries, active] = await Promise.all([
-        listPresetSummaries(sql),
-        readActivePresetFields(["id"], sql),
-      ]);
-      return { summaries, activeId: active?.id ?? "" };
+      const total = await sql.preset.count();
+      const rows = total > 0
+        ? await sql.preset.list({ offset: 0, limit: total }, "name", "image", "apiType", "aiModel")
+        : [];
+      const summaries = rows.map((row) => ({
+        id: row.id,
+        name: row.name ?? "",
+      }));
+      const active = await sql.preset.active.get();
+      let activeId = active?.id ?? "";
+      if (!activeId) {
+        const first = await sql.preset.list({ offset: 0, limit: 1 });
+        activeId = first[0]?.id ?? "";
+      }
+      return { summaries, activeId };
     },
   });
   let presetSummaries = $derived(presetQuery.data?.summaries ?? []);
   let activePresetId = $derived(presetQuery.data?.activeId ?? "");
   const moduleCatalogQuery = createSqlQuery({
     domains: ["module"],
-    query: () => listModuleCatalog(),
+    query: async () => {
+      const sql = await getSqlStorage();
+      const total = await sql.module.count();
+      if (total === 0) return [];
+      return await sql.module.list(
+        { offset: 0, limit: total },
+        "name",
+        "description",
+        "namespace",
+        "folderId",
+        "hideIcon",
+        "icon",
+        "mcp",
+        "subModel",
+        "lowLevelAccess",
+        "subModelRequestRules",
+      );
+    },
   });
   let moduleCatalog = $derived(moduleCatalogQuery.data ?? []);
   let filteredModules = $derived(

@@ -2,7 +2,8 @@
     import { alertConfirm } from "../../ts/alert";
     import { language } from "../../lang";
     
-    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
     import { SquarePenIcon, PlusIcon, TrashIcon, XIcon } from "@lucide/svelte";
@@ -14,17 +15,26 @@
     let { close = () => {} }: Props = $props();
 
     type LoreBookState = Pick<SettingFields, "loreBook" | "loreBookPage">;
-    const settingsQuery = createSettingsQuery(
-        ["loreBook", "loreBookPage"] as const,
-        { loreBook: [], loreBookPage: 0 },
-    );
+    const settingsKeys = ["loreBook", "loreBookPage"] as const;
+    const settingsDefaults: LoreBookState = { loreBook: [], loreBookPage: 0 };
+    const settingsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(settingsKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(settingsKeys);
+        },
+    });
+    const settings = $derived({
+        ...settingsDefaults,
+        ...(settingsQuery.data ?? {}),
+    });
     let appSettings = $state<LoreBookState>({ loreBook: [], loreBookPage: 0 });
     let settingsInitialized = $state(false);
     let lastSettingsSnapshot = "";
 
     $effect(() => {
-        if (settingsInitialized || !settingsQuery.loaded) return;
-        const merged: LoreBookState = structuredClone($state.snapshot(settingsQuery.values));
+        if (settingsInitialized || settingsQuery.data == null) return;
+        const merged: LoreBookState = structuredClone($state.snapshot(settings));
         appSettings = merged;
         lastSettingsSnapshot = JSON.stringify($state.snapshot(merged));
         settingsInitialized = true;

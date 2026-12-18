@@ -28,7 +28,6 @@ import {
 } from "../parser/parser.svelte";
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
-import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { getModuleRegexScripts } from "../process/modules";
 import { getNodetextToSentence, sleep } from "../util";
@@ -109,7 +108,13 @@ export async function translate(text: string, reverse: boolean) {
       "translatorInputLanguage",
       "translator",
     ]),
-    readActivePresetFields(["aiModel"], sql),
+    (async () => {
+      const active = await sql.preset.active.get();
+      if (active) return await active.get("aiModel");
+      const first = await sql.preset.list({ offset: 0, limit: 1 });
+      if (first.length === 0) return null;
+      return await sql.preset.read(first[0].id, "aiModel");
+    })(),
   ]);
   const translatorType = settings.translatorType ?? "google";
   const translator = settings.translator ?? "";
@@ -452,7 +457,15 @@ export async function translateHTML(
     );
   }
   if (translatorType == "bergamot" && translatorSettings.htmlTranslation) {
-    const presetFields = await readActivePresetFields(["aiModel"], sql);
+    const activePreset = await sql.preset.active.get();
+    const presetFields = activePreset
+      ? await activePreset.get("aiModel")
+      : await (async () => {
+          const first = await sql.preset.list({ offset: 0, limit: 1 });
+          return first.length > 0
+            ? await sql.preset.read(first[0].id, "aiModel")
+            : null;
+        })();
     const from = (presetFields?.aiModel ?? "").startsWith("novellist")
       ? "ja"
       : "en";
@@ -857,7 +870,13 @@ export async function applyEdittransRegex(
   const activeChatId = activeSelection.chatId;
   const sql = await getSqlStorage();
   const [presetFields, targetCharacter, targetChat] = await Promise.all([
-    readActivePresetFields(["regex"], sql),
+    (async () => {
+      const active = await sql.preset.active.get();
+      if (active) return await active.get("regex");
+      const first = await sql.preset.list({ offset: 0, limit: 1 });
+      if (first.length === 0) return null;
+      return await sql.preset.read(first[0].id, "regex");
+    })(),
     chatTarget && activeChaId === chatTarget.characterId
       ? readTranslationCharacter(activeChaId)
       : Promise.resolve(undefined),

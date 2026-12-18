@@ -2,9 +2,9 @@
     import { XIcon } from "@lucide/svelte"
 import type { PromptDiffPrefs } from "@risuai/protocol/domain/database.ts";
 import type { PromptItem, PromptItemPlain, PromptItemChatML, PromptItemTyped, PromptItemAuthorNote, PromptItemChat } from "@risuai/protocol/domain/promptTypes.ts";
-    import { createSettingsQuery, createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-    import { listPresetSummaries, loadPresetById } from "src/ts/storage/sql/presetActions";
+    import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
 
     interface Props {
         firstPresetId: number;
@@ -150,10 +150,18 @@ import type { PromptItem, PromptItemPlain, PromptItemChatML, PromptItemTyped, Pr
         contextRadius: 3,
     }
 
-    const prefsQuery = createSettingsQuery(
-        ["promptDiffPrefs"] as const,
-        { promptDiffPrefs: DEFAULT_PROMPT_DIFF_PREFS },
-    );
+    const promptDiffPrefsKeys = ["promptDiffPrefs"] as const;
+    const prefsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(promptDiffPrefsKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(promptDiffPrefsKeys);
+        },
+    });
+    const prefsValues = $derived({
+        promptDiffPrefs: DEFAULT_PROMPT_DIFF_PREFS,
+        ...(prefsQuery.data ?? {}),
+    });
 
     let diffStyle = $state<DiffStyle>(DEFAULT_PROMPT_DIFF_PREFS.diffStyle)
     let formatStyle = $state<FormatStyle>(DEFAULT_PROMPT_DIFF_PREFS.formatStyle)
@@ -165,9 +173,9 @@ import type { PromptItem, PromptItemPlain, PromptItemChatML, PromptItemTyped, Pr
     let prefsHydrated = false
 
     $effect(() => {
-        if (prefsHydrated || !prefsQuery.loaded) return
+        if (prefsHydrated || prefsQuery.data == null) return
         prefsHydrated = true
-        const prefs = prefsQuery.values.promptDiffPrefs
+        const prefs = prefsValues.promptDiffPrefs
         diffStyle = prefs?.diffStyle ?? DEFAULT_PROMPT_DIFF_PREFS.diffStyle
         formatStyle = prefs?.formatStyle ?? DEFAULT_PROMPT_DIFF_PREFS.formatStyle
         viewStyle = prefs?.viewStyle ?? DEFAULT_PROMPT_DIFF_PREFS.viewStyle
@@ -256,12 +264,16 @@ import type { PromptItem, PromptItemPlain, PromptItemChatML, PromptItemTyped, Pr
         query: async () => {
             const firstIndex = firstPresetId
             const secondIndex = secondPresetId
-            const summaries = await listPresetSummaries()
+            const sql = await getSqlStorage()
+            const total = await sql.preset.count()
+            const summaries = total > 0
+                ? await sql.preset.list({ offset: 0, limit: total }, "name", "image", "apiType", "aiModel")
+                : []
             const firstId = summaries[firstIndex]?.id
             const secondId = summaries[secondIndex]?.id
             const [firstPreset, secondPreset] = await Promise.all([
-                firstId ? loadPresetById(firstId) : Promise.resolve(null),
-                secondId ? loadPresetById(secondId) : Promise.resolve(null),
+                firstId ? sql.preset.read(firstId, "promptTemplate") : Promise.resolve(null),
+                secondId ? sql.preset.read(secondId, "promptTemplate") : Promise.resolve(null),
             ])
             return {
                 first: getPromptCards(firstPreset?.promptTemplate ?? []),

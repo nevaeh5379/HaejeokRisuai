@@ -15,7 +15,6 @@
     import { getSqlStorage } from 'src/ts/storage/sql/sqlStorageFactory';
     import { storageVersion } from 'src/ts/storage/sql/storageEvents.svelte';
     import { createSqlQuery } from 'src/ts/storage/sql/sqlQuery.svelte';
-    import { loadActivePersona } from 'src/ts/storage/sql/personaActions';
     import type { PersonaFields, PersonaUpdate } from '@risuai/protocol/domain/persona.ts';
     import { onDestroy } from "svelte";
     import { 
@@ -45,7 +44,20 @@
     let personasReady = $state(false);
     const activePersonaQuery = createSqlQuery({
         domains: ["persona"],
-        query: () => loadActivePersona(),
+        query: async () => {
+            const storage = await getSqlStorage();
+            const active = await storage.persona.active.get();
+            return active
+                ? await active.get()
+                : (await storage.persona.list(
+                    { offset: 0, limit: 1 },
+                    'name',
+                    'icon',
+                    'personaPrompt',
+                    'note',
+                    'largePortrait',
+                ))[0] ?? null;
+        },
     });
     let activeId = $derived(activePersonaQuery.data?.id ?? personas[0]?.id ?? '');
     let selectedPersona = $derived(

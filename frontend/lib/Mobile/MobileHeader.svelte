@@ -21,8 +21,6 @@ import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { deleteChatMessages } from "src/ts/storage/sql/messagePersistence";
-    import { readActivePresetFields } from 'src/ts/storage/sql/presetActions';
-    import { loadActivePersona } from 'src/ts/storage/sql/personaActions';
     import {
         MobileGUIStack,
         MobileSearch,
@@ -66,11 +64,24 @@ import { deleteChatMessages } from "src/ts/storage/sql/messagePersistence";
     const currentChar = $derived(activeCharQuery.data);
     const personaQuery = createSqlQuery({
         domains: ["persona"],
-        query: () => loadActivePersona(),
+        query: async () => {
+            const sql = await getSqlStorage();
+            const active = await sql.persona.active.get();
+            return active
+                ? await active.get()
+                : (await sql.persona.list({ offset: 0, limit: 1 }, "name", "icon", "personaPrompt", "note", "largePortrait"))[0] ?? null;
+        },
     });
     const presetQuery = createSqlQuery({
         domains: ["preset"],
-        query: () => readActivePresetFields(["name", "aiModel"]),
+        query: async () => {
+            const sql = await getSqlStorage();
+            const active = await sql.preset.active.get();
+            const targetId = active?.id ?? (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ?? null;
+            return targetId
+                ? { ...(await sql.preset.read(targetId, "name", "aiModel")), id: targetId }
+                : null;
+        },
     });
 
     let activePersonaIcon = $derived(personaQuery.data?.icon ?? '');

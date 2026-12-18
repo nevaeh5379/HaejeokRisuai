@@ -1,10 +1,9 @@
 <script lang="ts">
     import { alertGenerationInfoStore } from "../../ts/alert";
     
-    import { createSettingsQuery, createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
-    import { readActivePresetFields } from 'src/ts/storage/sql/presetActions';
-    import { notifyStorageChanged } from "src/ts/storage/sql/storageEvents.svelte";
+    import { notifyStorageChanged, trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getCharImage } from '../../ts/character/image';
     import { ParseMarkdown } from '../../ts/parser/parser.svelte';
     import BarIcon from '../SideBars/BarIcon.svelte';
@@ -49,11 +48,20 @@
     let branchGraphLoading = $state(false);
     let branchGraphLoadGeneration = 0;
 
-    const settingsQuery = createSettingsQuery(
-        ["useExperimental"] as const,
-        { useExperimental: false },
-    );
-    let useExperimental = $derived(settingsQuery.values.useExperimental);
+    const settingsKeys = ["useExperimental"] as const;
+    const settingsDefaults = { useExperimental: false };
+    const settingsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(settingsKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(settingsKeys);
+        },
+    });
+    const settings = $derived({
+        ...settingsDefaults,
+        ...(settingsQuery.data ?? {}),
+    });
+    let useExperimental = $derived(settings.useExperimental);
 
     const charactersQuery = createSqlQuery({
         domains: ["character"],
@@ -115,7 +123,14 @@
 
     const presetMetaQuery = createSqlQuery({
         domains: ["preset"],
-        query: () => readActivePresetFields(["image", "regex"]),
+        query: async () => {
+            const sql = await getSqlStorage();
+            const active = await sql.preset.active.get();
+            const targetId = active?.id ?? (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ?? null;
+            if (!targetId) return null;
+            const fields = await sql.preset.read(targetId, "image", "regex");
+            return { ...fields, id: targetId };
+        },
     });
     let presetMetaData = $derived(presetMetaQuery.data);
     let osLabel = $state(getFallbackOSLabel());

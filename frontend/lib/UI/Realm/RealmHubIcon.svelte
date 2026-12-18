@@ -3,7 +3,9 @@
     import { alertNormal } from "src/ts/alert";
     import { hubURL } from 'src/ts/hub';
     import type { hubType } from 'src/ts/hubCatalog';
-    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
+    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { parseMultilangString } from "src/ts/util";
 
     interface Props {
@@ -13,11 +15,19 @@
 
     let { onClick = () => {}, chara }: Props = $props();
 
-    const settingsQuery = createSettingsQuery(
-        ["hideAllImages", "language"] as const,
-        { hideAllImages: false, language: "en" },
-    );
-    const settings = $derived(settingsQuery.values);
+    const settingsKeys = ["hideAllImages", "language"] as const;
+    const settingsDefaults = { hideAllImages: false, language: "en" };
+    const settingsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(settingsKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(settingsKeys);
+        },
+    });
+    const settings = $derived({
+        ...settingsDefaults,
+        ...(settingsQuery.data ?? {}),
+    });
 
 </script>
 

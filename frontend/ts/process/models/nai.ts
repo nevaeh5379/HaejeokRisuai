@@ -1,4 +1,3 @@
-import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 
 import { getUserName } from "src/ts/util";
@@ -11,10 +10,18 @@ export async function stringlizeNAIChat(
 ): Promise<string> {
   const sql = await getSqlStorage();
   const [preset, userName] = await Promise.all([
-    readActivePresetFields(
-      ["NAISettings", "NAIappendName", "NAIadventure"],
-      sql,
-    ),
+    (async () => {
+      const active = await sql.preset.active.get();
+      const targetId = active?.id ?? (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ?? null;
+      if (!targetId) return null;
+      const fields = await sql.preset.read(
+        targetId,
+        "NAISettings",
+        "NAIappendName",
+        "NAIadventure",
+      );
+      return { ...fields, id: targetId };
+    })(),
     getUserName(),
   ]);
   const seperator =

@@ -1,5 +1,6 @@
-import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
+import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import { type memoryVector, HypaProcesser, similarity } from "./hypamemory";
 import { isContextModel, getContextProvider } from "./contextualEmbedding";
 import {
@@ -57,6 +58,22 @@ const logPrefix = "[HypaV3]";
 const memoryPromptTag = "Past Events Summary";
 const summarySeparator = "\n\n";
 
+async function readPresetFields<K extends keyof PresetFields>(
+  keys: readonly [K, ...K[]],
+  storage?: ISqlStorage,
+): Promise<(Pick<PresetFields, K> & { id: string }) | null> {
+  const sql = storage ?? (await getSqlStorage());
+  const active = await sql.preset.active.get();
+  if (active) {
+    const fields = await active.get(...keys);
+    return { ...fields, id: active.id };
+  }
+  const first = await sql.preset.list({ offset: 0, limit: 1 });
+  if (first.length === 0) return null;
+  const fields = await sql.preset.read(first[0].id, ...keys);
+  return { ...fields, id: first[0].id };
+}
+
 function splitBySeparator(text: string, separator: string): string[] {
   try {
     const regexMatch = separator.match(/^\/(.+)\/([gimuy]*)$/);
@@ -90,7 +107,7 @@ export async function hypaMemoryV3(
         "hypaCustomSettings",
         "voyageApiKey",
       ]),
-      readActivePresetFields(["maxResponse"], sql),
+      readPresetFields(["maxResponse"], sql),
     ]);
     const db = {
       hypaModel: dbSettings.hypaModel ?? "openai3small",
@@ -176,7 +193,7 @@ async function hypaMemoryV3MainExp(
   tokenizer: ChatTokenizer,
   context: HypaGenerationContext,
 ): Promise<HypaV3Result> {
-  const presetFields = await readActivePresetFields(["maxResponse"]);
+  const presetFields = await readPresetFields(["maxResponse"]);
   const maxResponse = presetFields?.maxResponse ?? 500;
   const settings = (await getCurrentHypaV3Preset()).settings;
 
@@ -955,7 +972,7 @@ async function hypaMemoryV3Main(
   const sql = await getSqlStorage();
   const [db, preset] = await Promise.all([
     sql.setting.getMany(["hypaModel", "supaMemoryKey"]),
-    readActivePresetFields(["maxResponse"], sql),
+    readPresetFields(["maxResponse"], sql),
   ]);
   const maxResponse = preset?.maxResponse ?? 500;
   const settings = (await getCurrentHypaV3Preset()).settings;
@@ -1730,7 +1747,7 @@ export async function summarize(
     },
   ];
 
-  const preset = await readActivePresetFields(["subModel"]);
+  const preset = await readPresetFields(["subModel"]);
   console.log(
     logPrefix,
     `Using ax model ${preset?.subModel ?? ""} for summarization.`,

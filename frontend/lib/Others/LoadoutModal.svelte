@@ -10,7 +10,8 @@ import {
         TrashIcon,
     } from "@lucide/svelte";
     import { loadoutModalStore } from "src/ts/stores.svelte";
-    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { applyLoadout, saveCurrentLoadout } from "src/ts/loadout";
     import type { Loadout } from "@risuai/protocol/domain/loadout.ts";
@@ -18,20 +19,29 @@ import {
 
     type LoadoutApplyOption = 'modules' | 'globalVariables' | 'preset' | 'persona';
 
-    const loadoutsQuery = createSettingsQuery(
-        ["loadoutApplyOptions", "loadouts"] as const,
-        {
-            loadoutApplyOptions: {
-                modules: true,
-                globalVariables: true,
-                preset: true,
-                persona: true,
-            },
-            loadouts: [],
+    const settingsKeys = ["loadoutApplyOptions", "loadouts"] as const;
+    const settingsDefaults = {
+        loadoutApplyOptions: {
+            modules: true,
+            globalVariables: true,
+            preset: true,
+            persona: true,
         },
-    );
-    const loadOptions = $derived(loadoutsQuery.values.loadoutApplyOptions);
-    const loadouts = $derived(loadoutsQuery.values.loadouts ?? []);
+        loadouts: [] as Loadout[],
+    };
+    const loadoutsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(settingsKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(settingsKeys);
+        },
+    });
+    const settings = $derived({
+        ...settingsDefaults,
+        ...(loadoutsQuery.data ?? {}),
+    });
+    const loadOptions = $derived(settings.loadoutApplyOptions);
+    const loadouts = $derived(settings.loadouts);
 
     const loadOptionLabels: Record<LoadoutApplyOption, string> = {
         modules: 'Modules',

@@ -2,7 +2,9 @@
     import { ColorSchemeTypeStore } from "src/ts/gui/colorscheme";
     import { ParseMarkdown } from "src/ts/parser/parser.svelte";
     import { parseMultilangString, toLangName } from "src/ts/util";
-    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
+    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 
     interface Props {
         value: string;
@@ -10,11 +12,19 @@
     }
 
     let { value, markdown = false }: Props = $props();
-    const settingsQuery = createSettingsQuery(
-        ["language"] as const,
-        { language: "en" },
-    );
-    const settings = $derived(settingsQuery.values);
+    const settingsKeys = ["language"] as const;
+    const settingsDefaults = { language: "en" };
+    const settingsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(settingsKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(settingsKeys);
+        },
+    });
+    const settings = $derived({
+        ...settingsDefaults,
+        ...(settingsQuery.data ?? {}),
+    });
     let valueObject: {[code:string]:string} = $derived(parseMultilangString(value))
 
     let userLang = $derived(settings.language)

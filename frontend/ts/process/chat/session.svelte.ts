@@ -11,6 +11,9 @@ import {
 } from "@risuai/protocol/domain/character.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import { changeToPreset } from "../../storage/presets/presetService";
+import { PRESET_SETTING_KEYS, createPresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
+import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
+import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import {
   activeSelection,
   selectCharacter,
@@ -20,10 +23,6 @@ import {
   getSqlStorage,
   hasSqlStorage,
 } from "src/ts/storage/sql/sqlStorageFactory";
-import {
-  listPresetSummaries,
-  loadActivePreset,
-} from "../../storage/sql/presetActions";
 import { alertToast } from "../../alert";
 import { language } from "../../../lang";
 import { ChatTokenizer } from "../../tokenizer";
@@ -50,6 +49,61 @@ import type { ChatErrorContext } from "./error.svelte";
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
 
 type Chat = ChatFields & { message: Message[] };
+
+const ALL_PRESET_READ_KEYS: [keyof PresetFields, ...(keyof PresetFields)[]] = [
+  "id",
+  "position",
+  "name",
+  "image",
+  ...PRESET_SETTING_KEYS,
+];
+
+async function listPresetSummaries(storage?: ISqlStorage) {
+  const sql = storage ?? (await getSqlStorage());
+  const total = await sql.preset.count();
+  if (total === 0) return [];
+  const rows = await sql.preset.list(
+    { offset: 0, limit: total },
+    "name",
+    "image",
+    "apiType",
+    "aiModel",
+  );
+  return rows.map((row) => ({
+    id: row.id,
+    position: row.position,
+    name: row.name ?? "",
+    image: row.image ?? "",
+    apiType: row.apiType ?? "",
+    aiModel: row.aiModel ?? "",
+    hash: "",
+  }));
+}
+
+async function loadActivePreset(storage?: ISqlStorage) {
+  const sql = storage ?? (await getSqlStorage());
+  const active = await sql.preset.active.get();
+  let targetId: string | null = active?.id ?? null;
+  if (!targetId) {
+    const first = await sql.preset.list({ offset: 0, limit: 1 });
+    targetId = first[0]?.id ?? null;
+  }
+  if (!targetId) {
+    return {
+      id: null,
+      name: "",
+      image: "",
+      settings: createPresetSettings(),
+    };
+  }
+  const raw = await sql.preset.read(targetId, ...ALL_PRESET_READ_KEYS);
+  return {
+    id: targetId,
+    name: raw.name ?? "",
+    image: raw.image ?? "",
+    settings: createPresetSettings(raw),
+  };
+}
 
 const CHARACTER_READ_KEYS = CHARACTER_KEYS as [
   keyof CharacterFields,

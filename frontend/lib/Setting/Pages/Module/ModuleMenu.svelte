@@ -19,14 +19,24 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
     import { selectMultipleFile } from "src/ts/util";
     import { getMimeType } from "src/ts/media";
     
-    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
+    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { v4 } from "uuid";
 
-    const settingsQuery = createSettingsQuery(
-        ["useAdditionalAssetsPreview", "enableModuleSubModel"] as const,
-        { useAdditionalAssetsPreview: false, enableModuleSubModel: false },
-    );
-    const appSettings = $derived(settingsQuery.values);
+    const settingsKeys = ["useAdditionalAssetsPreview", "enableModuleSubModel"] as const;
+    const settingsDefaults = { useAdditionalAssetsPreview: false, enableModuleSubModel: false };
+    const settingsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(settingsKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(settingsKeys);
+        },
+    });
+    const appSettings = $derived({
+        ...settingsDefaults,
+        ...(settingsQuery.data ?? {}),
+    });
 
     let submenu = $state(0)
     interface Props {

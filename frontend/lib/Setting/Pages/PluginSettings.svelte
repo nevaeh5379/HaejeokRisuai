@@ -17,7 +17,6 @@ import { PlusIcon, TrashIcon, LinkIcon, CodeXmlIcon, PowerIcon, PowerOffIcon } f
     import TextAreaInput from "src/lib/UI/GUI/TextAreaInput.svelte";
     import { hotReloadPluginFiles } from "src/ts/plugins/apiV3/developMode";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-    import { loadActivePreset, updateActivePreset } from "src/ts/storage/sql/presetActions";
     import { downloadFile } from "src/ts/files/downloadFile";
 
     let showParams = $state<number[]>([])
@@ -159,11 +158,23 @@ import { PlusIcon, TrashIcon, LinkIcon, CodeXmlIcon, PowerIcon, PowerOffIcon } f
                             (plugin.displayName ?? plugin.name),
                     );
                     if (v) {
-                        const activePreset = await loadActivePreset();
-                        if (activePreset.settings.currentPluginProvider === plugin.name) {
-                            await updateActivePreset({ currentPluginProvider: "" });
-                        }
                         const storage = await getSqlStorage();
+                        const active = await storage.preset.active.get();
+                        const targetId =
+                            active?.id ??
+                            (await storage.preset.list({ offset: 0, limit: 1 }))[0]?.id ??
+                            null;
+                        if (targetId) {
+                            const fields = await storage.preset.read(
+                                targetId,
+                                "currentPluginProvider",
+                            );
+                            if (fields.currentPluginProvider === plugin.name) {
+                                await storage.preset.update(targetId, {
+                                    currentPluginProvider: "",
+                                });
+                            }
+                        }
                         await storage.plugin.delete(plugin.id);
                         await loadPlugins()
                     }

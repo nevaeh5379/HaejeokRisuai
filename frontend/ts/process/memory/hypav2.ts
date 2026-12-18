@@ -1,5 +1,6 @@
-import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
+import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import { parseChatML } from "src/ts/parser/chatML";
 import type { groupChat } from "@risuai/protocol/domain/database.ts";
 import type { ChatFields as Chat } from "@risuai/protocol/domain/chat.ts";
@@ -22,6 +23,21 @@ import type {
   SerializableHypaV2Data,
   OldHypaV2Data,
 } from "../../../../shared/protocol/domain/hypaV2Data.ts";
+
+async function readPresetFields<K extends keyof PresetFields>(
+  keys: readonly [K, ...K[]],
+  sql: ISqlStorage,
+): Promise<(Pick<PresetFields, K> & { id: string }) | null> {
+  const active = await sql.preset.active.get();
+  if (active) {
+    const fields = await active.get(...keys);
+    return { ...fields, id: active.id };
+  }
+  const first = await sql.preset.list({ offset: 0, limit: 1 });
+  if (first.length === 0) return null;
+  const fields = await sql.preset.read(first[0].id, ...keys);
+  return { ...fields, id: first[0].id };
+}
 async function summary(
   stringlizedChat: string,
   context: HypaGenerationContext,
@@ -123,7 +139,7 @@ async function summary(
       ...message,
       memo: "supaPrompt",
     }));
-    const preset = await readActivePresetFields(["subModel"], sql);
+    const preset = await readPresetFields(["subModel"], sql);
     console.log(
       "Using submodel: ",
       preset?.subModel ?? "",
@@ -361,7 +377,7 @@ export async function hypaMemoryV2(
       "hypaCustomSettings",
       "voyageApiKey",
     ]),
-    readActivePresetFields(["maxResponse"], sql),
+    readPresetFields(["maxResponse"], sql),
   ]);
   const db = {
     hypaAllocatedTokens: settings.hypaAllocatedTokens ?? 3000,

@@ -15,7 +15,8 @@
     import { onDestroy } from 'svelte';
     import { MobileGUI, sideBarClosing, sideBarStore, selectedCharID } from 'src/ts/stores.svelte';
     import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
-    import { createSettingsQuery, createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { activeGenerationChatIds } from 'src/ts/process/chat/runtimeState';
     import { isTauri, isTauriMacOS, isTauriWindows } from 'src/ts/platform';
@@ -57,8 +58,19 @@
     }
 
     let { groupId, reserveSidebarSpace = false, allowSplit = false }: Props = $props();
-    const settingsQuery = createSettingsQuery(["showChatTabs"] as const, { showChatTabs: true });
-    const appSettings = $derived(settingsQuery.values);
+    const settingsKeys = ["showChatTabs"] as const;
+    const settingsDefaults = { showChatTabs: true };
+    const settingsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(settingsKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(settingsKeys);
+        },
+    });
+    const appSettings = $derived({
+        ...settingsDefaults,
+        ...(settingsQuery.data ?? {}),
+    });
     const activeNamesQuery = createSqlQuery({
         domains: ["character", "chat"],
         query: async () => {

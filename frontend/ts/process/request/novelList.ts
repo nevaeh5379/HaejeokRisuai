@@ -1,5 +1,4 @@
 import { defaultAIN } from "@risuai/protocol/domain/providerDefaults.ts";
-import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { globalFetch } from "../../globalApi.svelte";
 import { LLMFormat } from "../../model/modellist";
@@ -24,7 +23,13 @@ export async function requestNovelList(
   const sql = await getSqlStorage();
   const [settings, preset] = await Promise.all([
     sql.setting.getMany(["novellistAPI"]),
-    readActivePresetFields(["temperature", "ainconfig"]),
+    (async () => {
+      const active = await sql.preset.active.get();
+      const targetId = active?.id ?? (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ?? null;
+      if (!targetId) return null;
+      const fields = await sql.preset.read(targetId, "temperature", "ainconfig");
+      return { ...fields, id: targetId };
+    })(),
   ]);
   const maxTokens = arg.maxTokens;
   const temperature = arg.temperature;

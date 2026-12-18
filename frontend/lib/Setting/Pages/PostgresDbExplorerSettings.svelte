@@ -10,7 +10,8 @@
     import Button from 'src/lib/UI/GUI/Button.svelte'
     import { forageStorage } from 'src/ts/globalApi.svelte'
     import { NodeStorage } from 'src/ts/storage/files/nodeStorage'
-    import { createSettingsQuery, createSqlQuery } from 'src/ts/storage/sql/sqlQuery.svelte'
+    import { createSqlQuery } from 'src/ts/storage/sql/sqlQuery.svelte'
+    import { trackSettingKeys } from 'src/ts/storage/sql/storageEvents.svelte'
     import { getSqlStorage } from 'src/ts/storage/sql/sqlStorageFactory'
     import { getMimeType } from 'src/ts/media'
     import DbExplorerTabNav from './DbExplorer/DbExplorerTabNav.svelte'
@@ -49,12 +50,16 @@
     let thumbnailCacheDisposed = false
     let remoteBotStats = $state<BotChatStats[] | null>(null)
 
-    const settingsQuery = createSettingsQuery(
-        ["loreBook", "lowSpecMode"] as const,
-        { loreBook: [], lowSpecMode: false },
-    )
-    const loreBook = $derived(settingsQuery.values.loreBook)
-    const lowSpecMode = $derived(settingsQuery.values.lowSpecMode)
+    const rootKeys = ["loreBook", "lowSpecMode"] as const
+    const settingsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(rootKeys)
+            const sql = await getSqlStorage()
+            return sql.setting.getMany(rootKeys)
+        },
+    })
+    const loreBook = $derived(settingsQuery.data?.loreBook ?? [])
+    const lowSpecMode = $derived(settingsQuery.data?.lowSpecMode ?? false)
     const moduleCountQuery = createSqlQuery({
         domains: ["module"],
         query: async () => {

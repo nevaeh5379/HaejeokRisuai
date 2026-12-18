@@ -1,4 +1,4 @@
-import { readActivePresetFields } from "../storage/sql/presetActions";
+import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 import { defaultOoba } from "../storage/presets/presetDefaults";
 import type { OpenAIChat } from "@risuai/chat-core/types.ts";
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
@@ -43,10 +43,16 @@ export async function stringlizeChatOba(
   continued: boolean,
   chatTarget?: ChatExecutionTarget,
 ) {
-  const presetFields = await readActivePresetFields([
-    "ooba",
-    "autoSuggestPrefix",
-  ]);
+  const sql = await getSqlStorage();
+  const activePreset = await sql.preset.active.get();
+  const presetFields = activePreset
+    ? await activePreset.get("ooba", "autoSuggestPrefix")
+    : await (async () => {
+        const first = await sql.preset.list({ offset: 0, limit: 1 });
+        return first.length > 0
+          ? await sql.preset.read(first[0].id, "ooba", "autoSuggestPrefix")
+          : null;
+      })();
   const ooba = presetFields?.ooba ?? defaultOoba;
   const autoSuggestPrefix = presetFields?.autoSuggestPrefix ?? "";
   const resultString: string[] = [];
@@ -115,7 +121,16 @@ function toTitleCase(s: string) {
   return s[0].toUpperCase() + s.slice(1).toLowerCase();
 }
 export async function getStopStrings(suggesting: boolean = false) {
-  const presetFields = await readActivePresetFields(["ooba"]);
+  const sql = await getSqlStorage();
+  const activePreset = await sql.preset.active.get();
+  const presetFields = activePreset
+    ? await activePreset.get("ooba")
+    : await (async () => {
+        const first = await sql.preset.list({ offset: 0, limit: 1 });
+        return first.length > 0
+          ? await sql.preset.read(first[0].id, "ooba")
+          : null;
+      })();
   let { userPrefix, seperator } = (presetFields?.ooba ?? defaultOoba).formating;
   if (!seperator) seperator = "\n";
 

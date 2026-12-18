@@ -12,14 +12,22 @@
     import { displayAllowList, requestAllowList } from "src/ts/process/triggers";
     import type { triggerEffectV2, triggerEffect, triggerscript, triggerV2IfAdvanced } from "@risuai/protocol/domain/triggers.ts";
     import { onDestroy, onMount } from "svelte";
-    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 
-    const settingsQuery = createSettingsQuery(
-        ["showDeprecatedTriggerV2"],
-        { showDeprecatedTriggerV2: false },
-    );
-    const settings = $derived(settingsQuery.values);
+    const rootKeys = ["showDeprecatedTriggerV2"] as const;
+    const settingsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(rootKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(rootKeys);
+        },
+    });
+    const settings = $derived({
+        showDeprecatedTriggerV2: false,
+        ...(settingsQuery.data ?? {}),
+    });
     import { RISU_EFFECT_DRAG_TYPE, RISU_TRIGGER_DRAG_TYPE } from "src/ts/dragTypes";
     import { downloadFile } from "src/ts/files/downloadFile";
 

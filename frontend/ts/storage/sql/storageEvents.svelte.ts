@@ -77,6 +77,24 @@ export const settingKeyVersions = $state<Record<string, number>>({});
  */
 export const settingResetVersion = $state({ value: 0 });
 
+/**
+ * Reads reactive version counters for the given root setting keys so the
+ * enclosing Svelte `$effect` or `$derived` re-runs only when one of those keys
+ * (or all settings) changes. Call synchronously before the first `await`.
+ *
+ * 지정한 루트 설정 키들의 반응형 버전 카운터를 읽어, 해당 키 중 하나(또는 전체
+ * 설정)가 변경될 때만 감싸고 있는 Svelte `$effect`나 `$derived`가 다시 실행되게
+ * 합니다. 첫 번째 `await` 이전에 동기적으로 호출해야 합니다.
+ *
+ * @param keys - Root setting keys to track. 추적할 루트 설정 키 목록입니다.
+ */
+export function trackSettingKeys(keys: readonly string[]): void {
+  void settingResetVersion.value;
+  for (const key of keys) {
+    void settingKeyVersions[key];
+  }
+}
+
 export type StorageChangeListener = () => void | Promise<unknown>;
 
 const domainListeners = new Map<StorageDomain, Set<StorageChangeListener>>();

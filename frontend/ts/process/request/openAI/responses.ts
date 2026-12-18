@@ -1,5 +1,6 @@
-import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
+import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import { language } from "src/lang";
 import { alertError } from "src/ts/alert";
 
@@ -51,6 +52,22 @@ import {
   getLocalNetworkRequestOptions,
   type LocalNetworkRequestOptions,
 } from "./shared";
+
+async function readPresetFields<K extends keyof PresetFields>(
+  keys: readonly [K, ...K[]],
+  storage?: ISqlStorage,
+): Promise<(Pick<PresetFields, K> & { id: string }) | null> {
+  const sql = storage ?? (await getSqlStorage());
+  const active = await sql.preset.active.get();
+  if (active) {
+    const fields = await active.get(...keys);
+    return { ...fields, id: active.id };
+  }
+  const first = await sql.preset.list({ offset: 0, limit: 1 });
+  if (first.length === 0) return null;
+  const fields = await sql.preset.read(first[0].id, ...keys);
+  return { ...fields, id: first[0].id };
+}
 
 function responseTextContentToString(content: any): string {
   if (typeof content === "string") return content;
@@ -235,7 +252,7 @@ async function getResponsesRequestURL(arg: RequestDataArgumentExtended): Promise
       "nanogptSubUseSubscriptionEndpoint",
       "autofillRequestUrl",
     ]),
-    readActivePresetFields(
+    readPresetFields(
       ["seperateModelsForAxModels", "providerModelOverrides"],
       sql,
     ),
@@ -331,7 +348,7 @@ async function buildResponsesHeaders(
       "nanogptUseSubscriptionEndpoint",
       "nanogptSubUseSubscriptionEndpoint",
     ]),
-    readActivePresetFields(
+    readPresetFields(
       [
         "seperateModelsForAxModels",
         "providerModelOverrides",
@@ -404,7 +421,7 @@ async function getResponsesRequestModel(
         "nanogptRequestModel",
         "nanogptSubRequestModel",
       ]),
-      readActivePresetFields(
+      readPresetFields(
         ["seperateModelsForAxModels", "providerModelOverrides"],
         sql,
       ),
@@ -503,7 +520,7 @@ async function buildResponsesBody(
   arg: RequestDataArgumentExtended,
 ): Promise<Record<string, any>> {
   const sql = await getSqlStorage();
-  const preset = await readActivePresetFields(
+  const preset = await readPresetFields(
     ["modelTools", "jsonSchemaEnabled"],
     sql,
   );
@@ -652,7 +669,7 @@ async function extractResponsesText(
 
   if (arg.extractJson) {
     const sql = await getSqlStorage();
-    const preset = await readActivePresetFields(["jsonSchemaEnabled"], sql);
+    const preset = await readPresetFields(["jsonSchemaEnabled"], sql);
     if ((preset?.jsonSchemaEnabled ?? false) || arg.schema) {
       return extractJSON(
         result,
@@ -909,7 +926,7 @@ function getResponsesTranStream(
     }
 
     if (arg.extractJson) {
-      jsonSchemaEnabledPromise ??= readActivePresetFields([
+      jsonSchemaEnabledPromise ??= readPresetFields([
         "jsonSchemaEnabled",
       ]).then((preset) => preset?.jsonSchemaEnabled ?? false);
       if ((await jsonSchemaEnabledPromise) || arg.schema) {

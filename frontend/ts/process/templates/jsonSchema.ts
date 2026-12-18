@@ -1,5 +1,6 @@
-import { readActivePresetFields } from "../../storage/sql/presetActions";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { risuChatParser } from "src/ts/parser/parser.svelte";
+import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
 import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import type { groupChat } from "@risuai/protocol/domain/database.ts";
@@ -11,6 +12,21 @@ export type JSONSchemaParserContext = {
   chara?: CharacterFields | character | groupChat;
   chatTarget?: ChatExecutionTarget;
 };
+
+async function readActivePresetValues<K extends keyof PresetFields>(
+  keys: readonly [K, ...K[]],
+): Promise<(Pick<PresetFields, K> & { id: string }) | null> {
+  const sql = await getSqlStorage();
+  const active = await sql.preset.active.get();
+  if (active) {
+    const fields = await active.get(...keys);
+    return { ...fields, id: active.id };
+  }
+  const first = await sql.preset.list({ offset: 0, limit: 1 });
+  if (first.length === 0) return null;
+  const fields = await sql.preset.read(first[0].id, ...keys);
+  return { ...fields, id: first[0].id };
+}
 
 export function convertInterfaceToSchema(
   int: string,
@@ -135,7 +151,7 @@ export async function getOpenAIJSONSchema(
   schema?: string,
   context: JSONSchemaParserContext = {},
 ) {
-  const presetFields = await readActivePresetFields([
+  const presetFields = await readActivePresetValues([
     "strictJsonSchema",
     "jsonSchema",
   ]);
@@ -169,7 +185,7 @@ export async function getGeneralJSONSchema(
 
   const schemaText =
     schema ??
-    (await readActivePresetFields(["jsonSchema"]))?.jsonSchema ??
+    (await readActivePresetValues(["jsonSchema"]))?.jsonSchema ??
     "";
   const d = convertInterfaceToSchema(schemaText, context);
   return process(d);

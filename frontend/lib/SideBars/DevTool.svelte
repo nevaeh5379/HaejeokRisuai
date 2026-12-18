@@ -1,7 +1,6 @@
 <script lang="ts">
 
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
-  import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
     import TextInput from "../UI/GUI/TextInput.svelte";
     import NumberInput from "../UI/GUI/NumberInput.svelte";
     import Button from "../UI/GUI/Button.svelte";
@@ -13,7 +12,6 @@
 
     
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
-import { saveActiveMessage, updateActiveChat } from "src/ts/storage/sql/characterActions";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { CHARACTER_KEYS, type CharacterFields } from "@risuai/protocol/domain/character.ts";
 import { v4 } from "uuid";
@@ -115,7 +113,18 @@ import { v4 } from "uuid";
 
     const presetQuery = createSqlQuery({
         domains: ["preset"],
-        query: () => readActivePresetFields(["promptTemplate"]),
+        query: async () => {
+            const sql = await getSqlStorage();
+            const active = await sql.preset.active.get();
+            if (active) {
+                const fields = await active.get("promptTemplate");
+                return { ...fields, id: active.id };
+            }
+            const first = await sql.preset.list({ offset: 0, limit: 1 });
+            if (first.length === 0) return null;
+            const fields = await sql.preset.read(first[0].id, "promptTemplate");
+            return { ...fields, id: first[0].id };
+        },
     });
     let promptTemplate = $derived(presetQuery.data?.promptTemplate);
 
@@ -178,9 +187,14 @@ import { v4 } from "uuid";
         const timer = setTimeout(() => {
             const current = scriptstate ?? null
             lastScriptStateJson = JSON.stringify(current)
-            void updateActiveChat({
-                scriptstate: current ? structuredClone($state.snapshot(current)) : undefined,
-            })
+            void (async () => {
+                const chatId = activeSelection.chatId
+                if (!chatId) return
+                const sql = await getSqlStorage()
+                await sql.chat.update(chatId, {
+                    scriptstate: current ? structuredClone($state.snapshot(current)) : undefined,
+                })
+            })()
         }, 400)
         return () => clearTimeout(timer)
     })
@@ -304,7 +318,7 @@ import { v4 } from "uuid";
             }
             const page = await sql.message.page(chatId, undefined, 1)
             const position = page.total
-            await saveActiveMessage(message, position)
+            await sql.message.save(chatId, { ...message, position })
             if($doingChat){
                 return
             }

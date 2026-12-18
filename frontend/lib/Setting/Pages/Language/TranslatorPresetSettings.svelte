@@ -5,9 +5,9 @@
     import TextAreaInput from "src/lib/UI/GUI/TextAreaInput.svelte";
     import { alertConfirm, alertError, alertInput, alertNormal } from "src/ts/alert";
     import { downloadFile } from "src/ts/globalApi.svelte";
-    import { createSettingsQuery, createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-    import { readActivePresetFields, setActivePresetSetting } from "src/ts/storage/sql/presetActions";
     import {
         createTranslatorPreset,
         decodeTranslatorPresetFile,
@@ -22,20 +22,41 @@
     import type { TranslatorPreset } from "@risuai/protocol/domain/translatorPresets.ts";
     import { untrack } from "svelte";
 
-    const settingsQuery = createSettingsQuery(
-        ["translatorPresets", "translatorPresetId", "translatorPrompt", "translatorMaxResponse"] as const,
-        {
-            translatorPresets: [],
-            translatorPresetId: 0,
-            translatorPrompt: "",
-            translatorMaxResponse: 1000,
+    const settingsKeys = [
+        "translatorPresets",
+        "translatorPresetId",
+        "translatorPrompt",
+        "translatorMaxResponse",
+    ] as const;
+    const settingsDefaults = {
+        translatorPresets: [] as TranslatorPreset[],
+        translatorPresetId: 0,
+        translatorPrompt: "",
+        translatorMaxResponse: 1000,
+    };
+    const settingsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(settingsKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(settingsKeys);
         },
-    );
+    });
+    const settings = $derived({
+        ...settingsDefaults,
+        ...(settingsQuery.data ?? {}),
+    });
     const maxResponseQuery = createSqlQuery({
         domains: ["preset"],
         query: async () => {
-            const fields = await readActivePresetFields(["maxResponse"]);
-            return fields?.maxResponse ?? 300;
+            const sql = await getSqlStorage();
+            const active = await sql.preset.active.get();
+            const targetId =
+                active?.id ??
+                (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ??
+                null;
+            if (!targetId) return 300;
+            const fields = await sql.preset.read(targetId, "maxResponse");
+            return fields.maxResponse ?? 300;
         },
     });
 
@@ -58,8 +79,8 @@
         const normalized = normalizeTranslatorPresetState({
             translatorPresets: nextPresets.map((preset) => ({ ...preset })),
             translatorPresetId: nextPresetId,
-            translatorPrompt: settingsQuery.values.translatorPrompt ?? "",
-            translatorMaxResponse: settingsQuery.values.translatorMaxResponse ?? 1000,
+            translatorPrompt: settings.translatorPrompt ?? "",
+            translatorMaxResponse: settings.translatorMaxResponse ?? 1000,
         });
         const normalizedPresets = normalized.translatorPresets;
         const normalizedId = normalized.translatorPresetId;
@@ -101,20 +122,27 @@
      * @param value - New max response value. 새 최대 응답 값입니다.
      */
     async function updateMaxResponse(value: number): Promise<void> {
-        await setActivePresetSetting("maxResponse", value);
+        const sql = await getSqlStorage();
+        const active = await sql.preset.active.get();
+        const targetId =
+            active?.id ??
+            (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ??
+            null;
+        if (!targetId) return;
+        await sql.preset.update(targetId, { maxResponse: value });
     }
 
     $effect(() => {
-        if (!settingsQuery.loaded) return;
+        if (settingsQuery.data == null) return;
         const incoming = normalizeTranslatorPresetState({
-            translatorPresets: (settingsQuery.values.translatorPresets ?? []).map((preset) => ({
+            translatorPresets: (settings.translatorPresets ?? []).map((preset) => ({
                 name: preset.name,
                 prompt: preset.prompt,
                 maxResponse: preset.maxResponse,
             })),
-            translatorPresetId: settingsQuery.values.translatorPresetId ?? 0,
-            translatorPrompt: settingsQuery.values.translatorPrompt ?? "",
-            translatorMaxResponse: settingsQuery.values.translatorMaxResponse ?? 1000,
+            translatorPresetId: settings.translatorPresetId ?? 0,
+            translatorPrompt: settings.translatorPrompt ?? "",
+            translatorMaxResponse: settings.translatorMaxResponse ?? 1000,
         });
         const incomingJson = JSON.stringify([
             incoming.translatorPresets,

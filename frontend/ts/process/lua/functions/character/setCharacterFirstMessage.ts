@@ -1,5 +1,6 @@
 import { getLogger } from "@logtape/logtape";
-import { updateActiveCharacter } from "src/ts/storage/sql/characterActions";
+import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import type { ScriptingApiDefinition } from "../../types";
 
 const logger = getLogger(["haejeok", "lua", "character"]);
@@ -33,7 +34,12 @@ export const setCharacterFirstMessageApi: ScriptingApiDefinition = {
       const scriptingChar = ctx.getStoredScriptingCharacter();
       if (!scriptingChar) return false;
       scriptingChar.firstMessage = data;
-      void updateActiveCharacter({ firstMessage: data });
+      void (async () => {
+        const chaId = activeSelection.chaId;
+        if (!chaId) return;
+        const sql = await getSqlStorage();
+        await sql.character.update(chaId, { firstMessage: data });
+      })();
       return true;
     };
   },

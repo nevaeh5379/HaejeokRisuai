@@ -1,4 +1,3 @@
-import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import {
   STABLE_HORDE_TEXT_ASYNC_URL,
@@ -36,13 +35,30 @@ export async function requestHorde(
   const sql = await getSqlStorage();
   const [settings, preset] = await Promise.all([
     sql.setting.getMany(["hordeConfig"]),
-    readActivePresetFields([
-      "maxContext",
-      "maxResponse",
-      "temperature",
-      "top_k",
-      "top_p",
-    ]),
+    (async () => {
+      const active = await sql.preset.active.get();
+      if (active) {
+        const fields = await active.get(
+          "maxContext",
+          "maxResponse",
+          "temperature",
+          "top_k",
+          "top_p",
+        );
+        return { ...fields, id: active.id };
+      }
+      const first = await sql.preset.list({ offset: 0, limit: 1 });
+      if (first.length === 0) return null;
+      const fields = await sql.preset.read(
+        first[0].id,
+        "maxContext",
+        "maxResponse",
+        "temperature",
+        "top_k",
+        "top_p",
+      );
+      return { ...fields, id: first[0].id };
+    })(),
   ]);
   const hordeApiKey = settings.hordeConfig?.apiKey ?? "";
   const maxContext = preset?.maxContext ?? 4000;

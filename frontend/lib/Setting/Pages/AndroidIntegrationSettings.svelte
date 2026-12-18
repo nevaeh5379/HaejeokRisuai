@@ -1,7 +1,8 @@
 <script lang="ts">
     import Button from '../../UI/GUI/Button.svelte';
     import NumberInput from '../../UI/GUI/NumberInput.svelte';
-    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import {
         DEFAULT_WIDGET_BOT_COUNT,
@@ -19,15 +20,19 @@
     let busy = $state(false);
     let status = $state('');
 
-    const settingsQuery = createSettingsQuery(
-        ["androidWidgetBotCount"] as const,
-        { androidWidgetBotCount: DEFAULT_WIDGET_BOT_COUNT },
-    );
+    const rootKeys = ["androidWidgetBotCount"] as const;
+    const settingsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(rootKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(rootKeys);
+        },
+    });
 
     let botCount = $state(DEFAULT_WIDGET_BOT_COUNT);
     $effect(() => {
-        const count = settingsQuery.values.androidWidgetBotCount;
-        if (count !== undefined) botCount = count;
+        const count = settingsQuery.data?.androidWidgetBotCount ?? DEFAULT_WIDGET_BOT_COUNT;
+        botCount = count;
     });
 
     /**

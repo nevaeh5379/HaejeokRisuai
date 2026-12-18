@@ -1,5 +1,6 @@
 <script lang="ts">
-    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { language } from "src/lang";
     import { getSafeNavigatorLanguage } from "src/ts/locale";
@@ -18,11 +19,20 @@
         'Khmr': "កខគ", 'Grek': "ΑΒΓ", 'Hebr': "אבג",
     };
 
-    const settingsQuery = createSettingsQuery(
-        ["banCharacterset"] as const,
-        { banCharacterset: [] },
-    );
-    const bannedCharacterSets = $derived(settingsQuery.values.banCharacterset);
+    const settingsKeys = ["banCharacterset"] as const;
+    const settingsDefaults = { banCharacterset: [] as string[] };
+    const settingsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(settingsKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(settingsKeys);
+        },
+    });
+    const settings = $derived({
+        ...settingsDefaults,
+        ...(settingsQuery.data ?? {}),
+    });
+    const bannedCharacterSets = $derived(settings.banCharacterset);
 
     /**
      * Persists the updated banned character set list to SQL storage.

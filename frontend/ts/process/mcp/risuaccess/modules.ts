@@ -2,19 +2,15 @@ import { language } from "src/lang";
 import { alertConfirm } from "src/ts/alert";
 
 import {
-  listModuleCatalog,
-  loadModuleById,
-  setEnabledModules,
-  updateModule,
-} from "src/ts/storage/sql/moduleActions";
-import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-import type { ModuleUpdate } from "@risuai/protocol/domain/module.ts";
-import { pickHashRand } from "src/ts/util";
-import {
   type MCPTool,
   MCPToolHandler,
   type RPCToolCallContent,
 } from "../mcplib";
+import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+import type { ModuleUpdate } from "@risuai/protocol/domain/module.ts";
+import { pickHashRand } from "src/ts/util";
+import { batchStorageNotifications } from "src/ts/storage/sql/storageEvents.svelte";
 
 const moduleNotFound = (id: string): RPCToolCallContent[] => [
   {
@@ -22,6 +18,37 @@ const moduleNotFound = (id: string): RPCToolCallContent[] => [
     text: `Error: Module with ID ${id} not found.`,
   },
 ];
+
+const CATALOG_KEYS = [
+  "name",
+  "description",
+  "namespace",
+  "folderId",
+  "hideIcon",
+  "icon",
+  "mcp",
+  "subModel",
+  "lowLevelAccess",
+  "subModelRequestRules",
+] as const;
+
+async function readModule(id: string): Promise<RisuModule | null> {
+  const sql = await getSqlStorage();
+  try {
+    const { position: _position, ...module } = await sql.module.read(id);
+    return module;
+  } catch {
+    return null;
+  }
+}
+
+async function updateModuleRecord(
+  id: string,
+  patch: ModuleUpdate,
+): Promise<void> {
+  const sql = await getSqlStorage();
+  await sql.module.update(id, patch);
+}
 
 export class ModuleHandler extends MCPToolHandler {
   private promptAccess(tool: string, action: string) {
@@ -380,10 +407,27 @@ export class ModuleHandler extends MCPToolHandler {
     if (offset < 0) offset = 0;
 
     const sql = await getSqlStorage();
-    const [catalog, enabled] = await Promise.all([
-      listModuleCatalog(sql),
+    const [rows, enabled] = await Promise.all([
+      (async () => {
+        const total = await sql.module.count();
+        if (total === 0) return [];
+        return sql.module.list({ offset: 0, limit: total }, ...CATALOG_KEYS);
+      })(),
       sql.setting.get("enabledModules"),
     ]);
+    const catalog = rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      description: row.description,
+      namespace: row.namespace,
+      folderId: row.folderId,
+      hideIcon: row.hideIcon,
+      icon: row.icon,
+      mcp: row.mcp,
+      subModel: row.subModel,
+      lowLevelAccess: row.lowLevelAccess,
+      subModelRequestRules: row.subModelRequestRules,
+    }));
     const modules = catalog.filter((m) => !m.mcp);
     const enabledModules = new Set(enabled || []);
 
@@ -408,7 +452,7 @@ export class ModuleHandler extends MCPToolHandler {
     id: string,
     fields?: string[],
   ): Promise<RPCToolCallContent[]> {
-    const module = await loadModuleById(id);
+    const module = await readModule(id);
 
     if (!module || module.mcp) return moduleNotFound(id);
 
@@ -457,7 +501,7 @@ export class ModuleHandler extends MCPToolHandler {
   }
 
   async setModuleInfo(id: string, data: any): Promise<RPCToolCallContent[]> {
-    const module = await loadModuleById(id);
+    const module = await readModule(id);
     if (!module || module.mcp) {
       return [
         {
@@ -517,18 +561,25 @@ export class ModuleHandler extends MCPToolHandler {
       }
     }
 
-    if (Object.keys(patch).length > 0) {
-      await updateModule(id, patch);
-      Object.assign(module, patch);
-    }
-    if (enabledValue !== undefined) {
+    if (Object.keys(patch).length > 0 || enabledValue !== undefined) {
       const sql = await getSqlStorage();
-      const enabledModules = new Set(
-        (await sql.setting.get("enabledModules")) || [],
-      );
-      if (enabledValue) enabledModules.add(id);
-      else enabledModules.delete(id);
-      await setEnabledModules(Array.from(enabledModules), sql);
+      await batchStorageNotifications(async () => {
+        if (Object.keys(patch).length > 0) {
+          await sql.module.update(id, patch);
+          Object.assign(module, patch);
+        }
+        if (enabledValue !== undefined) {
+          const enabledModules = new Set(
+            (await sql.setting.get("enabledModules")) || [],
+          );
+          if (enabledValue) enabledModules.add(id);
+          else enabledModules.delete(id);
+          await sql.setting.set(
+            "enabledModules",
+            Array.from(new Set(enabledModules)),
+          );
+        }
+      });
     }
 
     return [
@@ -544,7 +595,7 @@ export class ModuleHandler extends MCPToolHandler {
     count: number = 100,
     offset: number = 0,
   ): Promise<RPCToolCallContent[]> {
-    const module = await loadModuleById(id);
+    const module = await readModule(id);
     if (!module || module.mcp) return moduleNotFound(id);
 
     if (count > 100) count = 100;
@@ -572,7 +623,7 @@ export class ModuleHandler extends MCPToolHandler {
     id: string,
     names: string[],
   ): Promise<RPCToolCallContent[]> {
-    const module = await loadModuleById(id);
+    const module = await readModule(id);
     if (!module || module.mcp) return moduleNotFound(id);
 
     const entries = (module.lorebook || []).filter((l) => {
@@ -613,7 +664,7 @@ export class ModuleHandler extends MCPToolHandler {
     newName?: string,
     alwaysActive?: boolean,
   ): Promise<RPCToolCallContent[]> {
-    const module = await loadModuleById(id);
+    const module = await readModule(id);
     if (!module || module.mcp) return moduleNotFound(id);
 
     if (
@@ -650,7 +701,7 @@ export class ModuleHandler extends MCPToolHandler {
         mode: "normal" as const,
       };
       module.lorebook.push(newEntry);
-      await updateModule(id, { lorebook: module.lorebook });
+      await updateModuleRecord(id, { lorebook: module.lorebook });
       return [
         {
           type: "text",
@@ -672,7 +723,7 @@ export class ModuleHandler extends MCPToolHandler {
       if (alwaysActive) entry.key = "";
     }
 
-    await updateModule(id, { lorebook: module.lorebook });
+    await updateModuleRecord(id, { lorebook: module.lorebook });
 
     return [
       {
@@ -686,7 +737,7 @@ export class ModuleHandler extends MCPToolHandler {
     id: string,
     name: string,
   ): Promise<RPCToolCallContent[]> {
-    const module = await loadModuleById(id);
+    const module = await readModule(id);
     if (!module || module.mcp) return moduleNotFound(id);
 
     if (
@@ -721,7 +772,7 @@ export class ModuleHandler extends MCPToolHandler {
     }
 
     module.lorebook.splice(index, 1);
-    await updateModule(id, { lorebook: module.lorebook });
+    await updateModuleRecord(id, { lorebook: module.lorebook });
 
     return [
       {
@@ -732,7 +783,7 @@ export class ModuleHandler extends MCPToolHandler {
   }
 
   async getModuleRegexScripts(id: string): Promise<RPCToolCallContent[]> {
-    const module = await loadModuleById(id);
+    const module = await readModule(id);
 
     if (!module || module.mcp) return moduleNotFound(id);
 
@@ -767,7 +818,7 @@ export class ModuleHandler extends MCPToolHandler {
     flag?: string,
     ableFlag?: boolean,
   ): Promise<RPCToolCallContent[]> {
-    const module = await loadModuleById(id);
+    const module = await readModule(id);
     if (!module || module.mcp) return moduleNotFound(id);
 
     if (
@@ -802,7 +853,7 @@ export class ModuleHandler extends MCPToolHandler {
         ableFlag: ableFlag !== undefined ? ableFlag : true,
       };
       module.regex.push(newScript);
-      await updateModule(id, { regex: module.regex });
+      await updateModuleRecord(id, { regex: module.regex });
       return [
         {
           type: "text",
@@ -820,7 +871,7 @@ export class ModuleHandler extends MCPToolHandler {
     if (flag !== undefined) script.flag = flag;
     if (ableFlag !== undefined) script.ableFlag = ableFlag;
 
-    await updateModule(id, { regex: module.regex });
+    await updateModuleRecord(id, { regex: module.regex });
 
     return [
       {
@@ -834,7 +885,7 @@ export class ModuleHandler extends MCPToolHandler {
     id: string,
     name: string,
   ): Promise<RPCToolCallContent[]> {
-    const module = await loadModuleById(id);
+    const module = await readModule(id);
     if (!module || module.mcp) return moduleNotFound(id);
 
     if (
@@ -869,7 +920,7 @@ export class ModuleHandler extends MCPToolHandler {
     }
 
     module.regex.splice(index, 1);
-    await updateModule(id, { regex: module.regex });
+    await updateModuleRecord(id, { regex: module.regex });
 
     return [
       {
@@ -880,7 +931,7 @@ export class ModuleHandler extends MCPToolHandler {
   }
 
   async getModuleLuaScript(id: string): Promise<RPCToolCallContent[]> {
-    const module = await loadModuleById(id);
+    const module = await readModule(id);
     if (!module || module.mcp) return moduleNotFound(id);
 
     const firstTrigger = module.trigger?.[0];
@@ -908,7 +959,7 @@ export class ModuleHandler extends MCPToolHandler {
     id: string,
     code: string,
   ): Promise<RPCToolCallContent[]> {
-    const module = await loadModuleById(id);
+    const module = await readModule(id);
     if (!module || module.mcp) return moduleNotFound(id);
 
     if (
@@ -929,7 +980,7 @@ export class ModuleHandler extends MCPToolHandler {
     const firstEffect = firstTrigger?.effect?.[0];
     if (firstEffect?.type === "triggerlua") {
       firstEffect.code = code;
-      await updateModule(id, { trigger: module.trigger });
+      await updateModuleRecord(id, { trigger: module.trigger });
       return [
         {
           type: "text",

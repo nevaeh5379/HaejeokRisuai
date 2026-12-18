@@ -1,7 +1,7 @@
 import type { SettingItem, SettingContext, SettingKey } from "./types";
 import type { PresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
+import type { PresetUpdate } from "@risuai/protocol/domain/preset.ts";
 import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
-import { setActivePresetSetting } from "../storage/sql/presetActions";
 import { isPresetStoreSettingKey } from "../storage/sql/sqlDeferredSettings";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 import { language } from "src/lang";
@@ -49,10 +49,19 @@ async function setSetting(
   value: unknown,
 ): Promise<void> {
   if (isPresetStoreSettingKey(key)) {
-    await setActivePresetSetting(
-      key,
-      value as PresetSettings[typeof key],
-    );
+    const sql = await getSqlStorage();
+    const active = await sql.preset.active.get();
+    let targetId = active?.id ?? null;
+    if (!targetId) {
+      const first = await sql.preset.list({ offset: 0, limit: 1 });
+      targetId = first[0]?.id ?? null;
+    }
+    if (targetId) {
+      await sql.preset.update(
+        targetId,
+        { [key]: value as PresetSettings[typeof key] } as PresetUpdate,
+      );
+    }
     return;
   }
   const sql = await getSqlStorage();

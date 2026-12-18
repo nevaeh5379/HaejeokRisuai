@@ -1,7 +1,5 @@
 import { toLegacyLorebook } from "../../legacyObjects";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
-import { saveActiveMessage } from "src/ts/storage/sql/characterActions";
-import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { v4 } from "uuid";
 import {
@@ -118,8 +116,18 @@ export const pluginChat = {
       throw new Error("Message must be a string");
     }
 
-    const preset = await readActivePresetFields(["aiModel"]);
-    const aiModel = preset?.aiModel ?? "";
+    const sql = await getSqlStorage();
+    const activePreset = await sql.preset.active.get();
+    let aiModel = "";
+    if (activePreset) {
+      aiModel = (await activePreset.get("aiModel")).aiModel ?? "";
+    } else {
+      const firstPresets = await sql.preset.list({ offset: 0, limit: 1 });
+      if (firstPresets.length > 0) {
+        aiModel =
+          (await sql.preset.read(firstPresets[0].id, "aiModel")).aiModel ?? "";
+      }
+    }
     if (getModelInfo(aiModel).id.startsWith("pluginmodel:::"))
     // Executing plugin provider is block because it can be used for loopholes for ipc right now.
     {
@@ -145,11 +153,13 @@ export const pluginChat = {
         chatId: v4(),
         time: Date.now(),
       };
-      const sql = await getSqlStorage();
       const existingMessages = await sql.message.list(chatId, {
         mode: "full",
       });
-      await saveActiveMessage(appendedUserMessage, existingMessages.length);
+      await sql.message.save(chatId, {
+        ...appendedUserMessage,
+        position: existingMessages.length,
+      });
     }
 
     const { sendChat: processSendChat } =

@@ -49,17 +49,10 @@ import {
 } from "../character/convert";
 import { exportCharacterCard } from "../character/cards/export";
 import { importCharacterProcess } from "../character/cards/import";
-import {
-  installModule,
-  listModuleCatalog,
-  loadModuleById,
-  loadModulesByIds,
-} from "../storage/sql/moduleActions";
-import { loadPersonaById } from "../storage/sql/personaActions";
 import { activeSelection } from "../storage/sql/activeSelection.svelte";
-import { updateActiveCharacter } from "../storage/sql/characterActions";
-import { readActivePresetFields } from "../storage/sql/presetActions";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
+import { batchStorageNotifications } from "../storage/sql/storageEvents.svelte";
+import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 
 import type {
   MCPModule,
@@ -70,6 +63,95 @@ import type {
   ResolvedModuleSandboxMember,
   ResolvedModuleSandbox,
 } from "../../../shared/protocol/domain/modules.ts";
+
+const MODULE_CATALOG_KEYS = [
+  "name",
+  "description",
+  "namespace",
+  "folderId",
+  "hideIcon",
+  "icon",
+  "mcp",
+  "subModel",
+  "lowLevelAccess",
+  "subModelRequestRules",
+] as const;
+
+async function listModuleCatalog(storage?: ISqlStorage) {
+  const sql = storage ?? (await getSqlStorage());
+  const total = await sql.module.count();
+  if (total === 0) return [];
+  const rows = await sql.module.list(
+    { offset: 0, limit: total },
+    ...MODULE_CATALOG_KEYS,
+  );
+  return rows.map((row) => ({
+    id: row.id,
+    name: row.name,
+    description: row.description,
+    namespace: row.namespace,
+    folderId: row.folderId,
+    hideIcon: row.hideIcon,
+    icon: row.icon,
+    mcp: row.mcp,
+    subModel: row.subModel,
+    lowLevelAccess: row.lowLevelAccess,
+    subModelRequestRules: row.subModelRequestRules,
+  }));
+}
+
+async function loadModuleById(
+  id: string,
+  storage?: ISqlStorage,
+): Promise<RisuModule | null> {
+  const sql = storage ?? (await getSqlStorage());
+  try {
+    const { position: _position, ...module } = await sql.module.read(id);
+    return module;
+  } catch {
+    return null;
+  }
+}
+
+async function loadModulesByIds(
+  ids: readonly string[],
+  storage?: ISqlStorage,
+): Promise<RisuModule[]> {
+  const sql = storage ?? (await getSqlStorage());
+  const uniqueIds = [...new Set(ids.filter(Boolean))];
+  const result: RisuModule[] = [];
+  for (const id of uniqueIds) {
+    const mod = await loadModuleById(id, sql);
+    if (mod) result.push(mod);
+  }
+  return result;
+}
+
+async function installModule(
+  module: RisuModule,
+  storage?: ISqlStorage,
+): Promise<string> {
+  const sql = storage ?? (await getSqlStorage());
+  return batchStorageNotifications(async () => {
+    const created = await sql.module.create(module.name || "Untitled Module");
+    const { id: _ignoredId, ...patch } = module;
+    await created.update(patch);
+    const currentOrder = (await sql.setting.get("moduleOrder")) ?? [];
+    if (!currentOrder.includes(created.id)) {
+      await sql.setting.set("moduleOrder", [...currentOrder, created.id]);
+    }
+    return created.id;
+  });
+}
+
+async function loadPersonaById(id: string, storage?: ISqlStorage) {
+  const sql = storage ?? (await getSqlStorage());
+  try {
+    return await sql.persona.read(id);
+  } catch {
+    return null;
+  }
+}
 export async function exportModule(
   module: RisuModule,
   arg: {
@@ -464,7 +546,15 @@ async function getModulesForCharacter(
     : null;
   const [enabledModules, presetFields] = await Promise.all([
     sql.setting.get("enabledModules"),
-    readActivePresetFields(["moduleIntergration"], sql),
+    (async () => {
+      const active = await sql.preset.active.get();
+      if (active) {
+        return await active.get("moduleIntergration");
+      }
+      const first = await sql.preset.list({ offset: 0, limit: 1 });
+      if (first.length === 0) return null;
+      return await sql.preset.read(first[0].id, "moduleIntergration");
+    })(),
   ]);
   let ids = enabledModules ?? [];
   if (currentChat) ids = ids.concat(currentChat.modules ?? []);
@@ -862,7 +952,7 @@ export async function applyModule() {
     }
   }
 
-  await updateActiveCharacter({
+  await sql.character.update(chaId, {
     globalLore: currentChar.globalLore,
     customscript: currentChar.customscript,
     triggerscript: currentChar.triggerscript,

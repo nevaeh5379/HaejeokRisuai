@@ -1,7 +1,7 @@
 <script lang="ts">
     import { language } from "src/lang";
-    import { loadActivePreset, updateActivePreset } from "src/ts/storage/sql/presetActions";
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import {
         GOOGLE_SAFETY_CATEGORIES,
         GOOGLE_SAFETY_THRESHOLDS,
@@ -14,10 +14,17 @@
     const id = $props.id();
     const presetQuery = createSqlQuery({
         domains: ["preset"],
-        query: () => loadActivePreset(),
+        query: async () => {
+            const sql = await getSqlStorage();
+            const active = await sql.preset.active.get();
+            const targetId = active?.id ?? (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ?? null;
+            if (!targetId) return { googleSafetySettings: undefined };
+            const fields = await sql.preset.read(targetId, "googleSafetySettings");
+            return { googleSafetySettings: fields.googleSafetySettings };
+        },
     });
     const safetySettings = $derived(
-        presetQuery.data?.settings.googleSafetySettings,
+        presetQuery.data?.googleSafetySettings,
     );
 
     /**
@@ -36,9 +43,14 @@
         } else {
             next[category] = threshold;
         }
-        await updateActivePreset({
-            googleSafetySettings: next as Record<GoogleSafetyCategory, GoogleSafetyThreshold>,
-        });
+        const sql = await getSqlStorage();
+        const active = await sql.preset.active.get();
+        const targetId = active?.id ?? (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ?? null;
+        if (targetId) {
+            await sql.preset.update(targetId, {
+                googleSafetySettings: next as Record<GoogleSafetyCategory, GoogleSafetyThreshold>,
+            });
+        }
     }
 </script>
 

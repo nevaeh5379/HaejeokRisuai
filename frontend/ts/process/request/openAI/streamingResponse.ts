@@ -1,4 +1,5 @@
-import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
+import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
+import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import {
   appendOpenAIStreamingFragment,
@@ -20,6 +21,20 @@ import {
 } from "../requestContext";
 import type { OpenAIChatExtra, ToolCall } from "./types";
 import type { LocalNetworkRequestOptions } from "./shared";
+
+async function readActivePresetValues<K extends keyof PresetFields>(
+  keys: readonly [K, ...K[]],
+  storage?: ISqlStorage,
+): Promise<Pick<PresetFields, K> | null> {
+  const sql = storage ?? (await getSqlStorage());
+  const active = await sql.preset.active.get();
+  const targetId =
+    active?.id ??
+    (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ??
+    null;
+  if (!targetId) return null;
+  return sql.preset.read(targetId, ...keys);
+}
 
 export function getTranStream(
   arg: RequestDataArgumentExtended,
@@ -117,7 +132,7 @@ export function getTranStream(
     if (hasToolCalls) readed["__tool_calls"] = JSON.stringify(toolCallsMap);
 
     if (arg.extractJson) {
-      jsonSchemaEnabledPromise ??= readActivePresetFields([
+      jsonSchemaEnabledPromise ??= readActivePresetValues([
         "jsonSchemaEnabled",
       ]).then((preset) => preset?.jsonSchemaEnabled ?? false);
       if ((await jsonSchemaEnabledPromise) || arg.schema) {
@@ -182,7 +197,7 @@ export function wrapToolStream(
       const sql = await getSqlStorage();
       const [settings, preset] = await Promise.all([
         sql.setting.getMany(["simplifiedToolUse", "requestRetrys"]),
-        readActivePresetFields(["deepseekThinkingType"], sql),
+        readActivePresetValues(["deepseekThinkingType"], sql),
       ]);
       const simplifiedToolUse = settings.simplifiedToolUse ?? false;
       const requestRetrys = settings.requestRetrys ?? 2;

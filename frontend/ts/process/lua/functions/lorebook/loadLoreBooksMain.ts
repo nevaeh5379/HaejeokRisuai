@@ -1,6 +1,6 @@
 import { getLogger } from "@logtape/logtape";
 import { createPresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
-import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { loadLoreBookV3Prompt } from "../../../lorebook.svelte";
 import { risuChatParser } from "../../../../parser/parser.svelte";
 import { tokenize } from "../../../../tokenizer";
@@ -49,10 +49,21 @@ export const loadLoreBooksMainApi: ScriptingApiDefinition = {
       const fullLoreBooks = (
         await loadLoreBookV3Prompt(ctx.state.chatTarget)
       ).actives;
-      const activePreset = await readActivePresetFields(["maxContext"]);
+      const sql = await getSqlStorage();
+      const activePreset = await sql.preset.active.get();
+      let maxContextSetting: number | undefined;
+      if (activePreset) {
+        maxContextSetting = (await activePreset.get("maxContext")).maxContext;
+      } else {
+        const first = await sql.preset.list({ offset: 0, limit: 1 });
+        if (first.length > 0) {
+          maxContextSetting = (
+            await sql.preset.read(first[0].id, "maxContext")
+          ).maxContext;
+        }
+      }
       const maxContext =
-        (activePreset?.maxContext ?? createPresetSettings().maxContext) -
-        reserve;
+        (maxContextSetting ?? createPresetSettings().maxContext) - reserve;
       if (maxContext < 0) return JSON.stringify([]);
 
       let totalTokens = 0;

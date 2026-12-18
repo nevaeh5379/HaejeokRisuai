@@ -1,4 +1,3 @@
-import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
 import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
@@ -1078,7 +1077,18 @@ export async function getModelInfoAsync(
   const sql = await getSqlStorage();
   const [customModels, preset] = await Promise.all([
     sql.setting.get("customModels"),
-    readActivePresetFields(["enableCustomFlags", "customFlags"], sql),
+    (async () => {
+      const active = await sql.preset.active.get();
+      const targetId =
+        active?.id ?? (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ?? null;
+      if (!targetId) return null;
+      const fields = await sql.preset.read(
+        targetId,
+        "enableCustomFlags",
+        "customFlags",
+      );
+      return { ...fields, id: targetId };
+    })(),
   ]);
   return getModelInfo(id, { customModels, preset });
 }

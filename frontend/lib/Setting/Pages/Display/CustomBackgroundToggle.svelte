@@ -1,16 +1,26 @@
 <script lang="ts">
     import { language } from 'src/lang';
     import { saveImage } from '../../../../ts/storage/files/assetPersistence';
-    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { selectSingleFile } from 'src/ts/util';
     import Check from 'src/lib/UI/GUI/CheckInput.svelte';
 
-    const settingsQuery = createSettingsQuery(
-        ["customBackground"] as const,
-        { customBackground: "" },
-    );
-    const customBackground = $derived(settingsQuery.values.customBackground);
+    const settingsKeys = ["customBackground"] as const;
+    const settingsDefaults = { customBackground: "" };
+    const settingsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(settingsKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(settingsKeys);
+        },
+    });
+    const settings = $derived({
+        ...settingsDefaults,
+        ...(settingsQuery.data ?? {}),
+    });
+    const customBackground = $derived(settings.customBackground);
 
     /**
      * Persists the custom background setting value.

@@ -8,7 +8,9 @@
     import PluginSettings from "./Pages/PluginSettings.svelte";
     import AdvancedSettings from "./Pages/AdvancedSettings.svelte";
     import { additionalSettingsMenu, easyPanelStore, MobileGUI, SettingsMenuIndex, settingsOpen, mobileBotTargetStore } from "src/ts/stores.svelte";
-    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
+    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import Communities from "./Pages/Communities.svelte";
     import GlobalLoreBookSettings from "./Pages/GlobalLoreBookSettings.svelte";
     import Lorepreset from "./lorepreset.svelte";
@@ -36,16 +38,21 @@
         type SettingSearchResult,
     } from "src/ts/setting/searchIndex";
 
-    const settingsQuery = createSettingsQuery(
-        ["enableRisuaiProTools", "settingsCloseButtonSize"] as const,
-        { enableRisuaiProTools: false, settingsCloseButtonSize: 24 },
-    );
-    const enableRisuaiProTools = $derived(
-        settingsQuery.values.enableRisuaiProTools,
-    );
-    const settingsCloseButtonSize = $derived(
-        settingsQuery.values.settingsCloseButtonSize,
-    );
+    const settingsKeys = ["enableRisuaiProTools", "settingsCloseButtonSize"] as const;
+    const settingsDefaults = { enableRisuaiProTools: false, settingsCloseButtonSize: 24 };
+    const settingsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(settingsKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(settingsKeys);
+        },
+    });
+    const settings = $derived({
+        ...settingsDefaults,
+        ...(settingsQuery.data ?? {}),
+    });
+    const enableRisuaiProTools = $derived(settings.enableRisuaiProTools);
+    const settingsCloseButtonSize = $derived(settings.settingsCloseButtonSize);
 
     let openLoreList = $state(false)
     let dbExplorerOpen = $state(false)

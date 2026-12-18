@@ -1,4 +1,3 @@
-import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import type { PresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
 
@@ -164,8 +163,13 @@ export async function applyParameters(
 ): Promise<Record<string, any>> {
   const sql = await getSqlStorage();
   const [preset, settings] = await Promise.all([
-    readActivePresetFields(
-      [
+    (async () => {
+      const active = await sql.preset.active.get();
+      const targetId =
+        active?.id ?? (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ?? null;
+      if (!targetId) return null;
+      const fields = await sql.preset.read(
+        targetId,
         "seperateParametersEnabled",
         "seperateParameters",
         "top_k",
@@ -179,9 +183,9 @@ export async function applyParameters(
         "frequencyPenalty",
         "PresensePenalty",
         "thinkingTokens",
-      ],
-      sql,
-    ),
+      );
+      return { ...fields, id: targetId };
+    })(),
     sql.setting.get("seperateParametersByModel"),
   ]);
   const seperateParametersByModel = settings ?? false;

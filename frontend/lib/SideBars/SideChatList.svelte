@@ -20,10 +20,39 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
   } from "src/ts/stores.svelte";
   import { displayController } from "src/ts/chatRender";
   import { activeSelection, selectChat } from "src/ts/storage/sql/activeSelection.svelte";
-  import { updateActiveCharacter, updateActiveChat } from "src/ts/storage/sql/characterActions";
-  import { loadActivePersona } from "src/ts/storage/sql/personaActions";
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+  import type { ExactChatUpdate } from "@risuai/protocol/domain/chat.ts";
+  import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
+
+  async function updateActiveCharacter(patch: CharacterUpdate, storage?: ISqlStorage) {
+    const chaId = activeSelection.chaId;
+    if (!chaId) return;
+    const sql = storage ?? (await getSqlStorage());
+    await sql.character.update(chaId, patch);
+  }
+
+  async function updateActiveChat<T extends ExactChatUpdate<T>>(patch: T, storage?: ISqlStorage) {
+    const chatId = activeSelection.chatId;
+    if (!chatId) return;
+    const sql = storage ?? (await getSqlStorage());
+    await sql.chat.update(chatId, patch);
+  }
+
+  async function loadActivePersona(storage?: ISqlStorage) {
+    const sql = storage ?? (await getSqlStorage());
+    const active = await sql.persona.active.get();
+    if (active) return active.get();
+    const first = await sql.persona.list(
+      { offset: 0, limit: 1 },
+      "name",
+      "icon",
+      "personaPrompt",
+      "note",
+      "largePortrait",
+    );
+    return first[0] ?? null;
+  }
   import { persistNewChatMessages } from "src/ts/storage/sql/messagePersistence";
 
   import CheckInput from "../UI/GUI/CheckInput.svelte";

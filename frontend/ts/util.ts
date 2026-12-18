@@ -5,11 +5,9 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
 
 import { activeSelection } from "./storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "./storage/sql/sqlStorageFactory";
-import {
-  loadActivePersona,
-  loadPersonaById,
-} from "./storage/sql/personaActions";
-import { readActivePresetFields } from "./storage/sql/presetActions";
+import type { PersonaFields } from "@risuai/protocol/domain/persona.ts";
+import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
+import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import { open } from "@tauri-apps/plugin-dialog";
 import { readFile } from "@tauri-apps/plugin-fs";
 import { basename } from "@tauri-apps/api/path";
@@ -20,6 +18,51 @@ import type { Attachment } from "svelte/attachments";
 import { mount, unmount, type Snippet } from "svelte";
 import PopupList from "src/lib/UI/PopupList.svelte";
 const appWindow = isTauri ? getCurrentWebviewWindow() : null;
+
+async function readActivePersonaDirect(
+  storage?: ISqlStorage,
+): Promise<PersonaFields | null> {
+  const sql = storage ?? (await getSqlStorage());
+  const active = await sql.persona.active.get();
+  if (active) return active.get();
+  const first = await sql.persona.list(
+    { offset: 0, limit: 1 },
+    "name",
+    "icon",
+    "personaPrompt",
+    "note",
+    "largePortrait",
+  );
+  return first[0] ?? null;
+}
+
+async function readPersonaByIdDirect(
+  id: string,
+  storage?: ISqlStorage,
+): Promise<PersonaFields | null> {
+  const sql = storage ?? (await getSqlStorage());
+  try {
+    return await sql.persona.read(id);
+  } catch {
+    return null;
+  }
+}
+
+async function readActivePresetFieldsDirect<K extends keyof PresetFields>(
+  keys: readonly [K, ...K[]],
+  storage?: ISqlStorage,
+): Promise<(Pick<PresetFields, K> & { id: string }) | null> {
+  const sql = storage ?? (await getSqlStorage());
+  const active = await sql.preset.active.get();
+  if (active) {
+    const fields = await active.get(...keys);
+    return { ...fields, id: active.id };
+  }
+  const first = await sql.preset.list({ offset: 0, limit: 1 });
+  if (first.length === 0) return null;
+  const fields = await sql.preset.read(first[0].id, ...keys);
+  return { ...fields, id: first[0].id };
+}
 
 export interface Messagec extends Message {
   index: number;
@@ -134,7 +177,7 @@ export async function checkPersonaBinded(target?: ChatExecutionTarget) {
     const chat = await sql.chat.read(chatId, "bindedPersona");
     if (!chat.bindedPersona) return null;
 
-    return await loadPersonaById(chat.bindedPersona, sql);
+    return await readPersonaByIdDirect(chat.bindedPersona, sql);
   } catch {
     return null;
   }
@@ -144,21 +187,21 @@ export async function getUserName(target?: ChatExecutionTarget) {
   const bindedPersona = await checkPersonaBinded(target);
   if (bindedPersona) return bindedPersona.name;
 
-  return (await loadActivePersona())?.name ?? "User";
+  return (await readActivePersonaDirect())?.name ?? "User";
 }
 
 export async function getUserIcon(target?: ChatExecutionTarget) {
   const bindedPersona = await checkPersonaBinded(target);
   if (bindedPersona) return bindedPersona.icon;
 
-  return (await loadActivePersona())?.icon ?? "";
+  return (await readActivePersonaDirect())?.icon ?? "";
 }
 
 export async function getPersonaPrompt(target?: ChatExecutionTarget) {
   const bindedPersona = await checkPersonaBinded(target);
   if (bindedPersona) return bindedPersona.personaPrompt;
 
-  return (await loadActivePersona())?.personaPrompt ?? "";
+  return (await readActivePersonaDirect())?.personaPrompt ?? "";
 }
 
 export async function getUserIconProtrait(target?: ChatExecutionTarget) {
@@ -166,7 +209,7 @@ export async function getUserIconProtrait(target?: ChatExecutionTarget) {
     const bindedPersona = await checkPersonaBinded(target);
     if (bindedPersona) return bindedPersona.largePortrait;
 
-    return (await loadActivePersona())?.largePortrait ?? false;
+    return (await readActivePersonaDirect())?.largePortrait ?? false;
   } catch {
     return false;
   }
@@ -280,7 +323,7 @@ export async function getCustomBackground(
 }
 
 export async function getAuthorNoteDefaultText() {
-  const preset = await readActivePresetFields(["promptTemplate"]);
+  const preset = await readActivePresetFieldsDirect(["promptTemplate"]);
   const template = preset?.promptTemplate;
   if (!template) return "";
 

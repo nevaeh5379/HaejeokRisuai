@@ -1,9 +1,8 @@
 import { parseKeyValue } from "../util";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
-import { updateActiveChat } from "src/ts/storage/sql/characterActions";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
-import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
+import type { ChatFields, ExactChatUpdate } from "@risuai/protocol/domain/chat.ts";
 import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 
 /** Explicit data required to resolve chat variables without global caches. */
@@ -19,6 +18,15 @@ export type ChatVarSnapshot = {
 
 /** Execution target optionally carrying an explicit chat variable snapshot. */
 export type ChatVarTarget = ChatExecutionTarget & Partial<ChatVarSnapshot>;
+
+function persistActiveChat<T extends ExactChatUpdate<T>>(patch: T): void {
+  const chatId = activeSelection.chatId;
+  if (!chatId) return;
+  void (async () => {
+    const sql = await getSqlStorage();
+    await sql.chat.update(chatId, patch);
+  })();
+}
 
 function isActiveTarget(target?: ChatVarTarget): boolean {
   return (
@@ -97,7 +105,7 @@ export function setChatVar(
 
   scriptstate[stateKey] = value;
   chat.scriptstate = scriptstate;
-  void updateActiveChat({ scriptstate });
+  persistActiveChat({ scriptstate });
   return true;
 }
 
@@ -125,7 +133,7 @@ export function setGLChatVar(
 
   globals[key] = value;
   chat.GLGlobalVariables = globals;
-  void updateActiveChat({ GLGlobalVariables: globals });
+  persistActiveChat({ GLGlobalVariables: globals });
   return true;
 }
 
@@ -197,7 +205,7 @@ export function setGlobalChatVar(
     const globals = { ...chat.GLGlobalVariables };
     delete globals[key];
     chat.GLGlobalVariables = globals;
-    void updateActiveChat({ GLGlobalVariables: globals });
+    persistActiveChat({ GLGlobalVariables: globals });
   }
 
   const globals = { ...(target?.globalChatVariables ?? {}) };
@@ -235,7 +243,7 @@ export function removeLocallyHandledGlobalChatVar(
     const globals = { ...chat.GLGlobalVariables };
     delete globals[key];
     chat.GLGlobalVariables = globals;
-    void updateActiveChat({ GLGlobalVariables: globals });
+    persistActiveChat({ GLGlobalVariables: globals });
     return true;
   }
 

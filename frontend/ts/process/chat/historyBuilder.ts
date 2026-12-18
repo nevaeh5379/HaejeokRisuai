@@ -3,12 +3,12 @@ import type {
   Message,
 } from "@risuai/protocol/domain/database.ts";
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
-import type { PresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
+import { PRESET_SETTING_KEYS, createPresetSettings, type PresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
+import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
-import { updateActiveChat } from "src/ts/storage/sql/characterActions";
-import { loadActivePreset } from "src/ts/storage/sql/presetActions";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import {
   diffChatUpdate,
   snapshotChatFields,
@@ -448,7 +448,8 @@ async function runStartTrigger(
   if (currentChat.id && currentChat.id === activeSelection.chatId) {
     const chatPatch = diffChatUpdate(beforeChat, currentChat);
     if (chatPatch) {
-      void updateActiveChat(chatPatch);
+      const sql = await getSqlStorage();
+      await sql.chat.update(currentChat.id, chatPatch);
     }
   }
   active = getActiveMessages(currentChat);
@@ -517,7 +518,24 @@ async function collectDepthPrompts(
 
 export async function buildChatHistory(options: BuildChatHistoryOptions) {
   let { currentChat } = options;
-  const activePreset = (await loadActivePreset()).settings;
+  const sql = await getSqlStorage();
+  const activePresetHandle = await sql.preset.active.get();
+  const activePresetId =
+    activePresetHandle?.id ??
+    (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ??
+    null;
+  const ALL_PRESET_READ_KEYS: [keyof PresetFields, ...(keyof PresetFields)[]] = [
+    "id",
+    "position",
+    "name",
+    "image",
+    ...PRESET_SETTING_KEYS,
+  ];
+  const activePreset = activePresetId
+    ? createPresetSettings(
+        await sql.preset.read(activePresetId, ...ALL_PRESET_READ_KEYS),
+      )
+    : createPresetSettings();
   const initialized = await initializeHistory(options, activePreset);
   let currentTokens = initialized.currentTokens;
   const chats = initialized.chats;

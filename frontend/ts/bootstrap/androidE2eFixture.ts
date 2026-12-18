@@ -3,12 +3,7 @@ import { updateColorScheme } from "../gui/colorscheme";
 import { applyUITheme } from "../gui/uiTheme";
 import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
 import { createCharacterFromLegacy } from "../plugins/legacyStorageBridge";
-import {
-  installModule,
-  listModuleCatalog,
-  setEnabledModules,
-} from "../storage/sql/moduleActions";
-import { setActivePresetSetting } from "../storage/sql/presetActions";
+import { batchStorageNotifications } from "../storage/sql/storageEvents.svelte";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 
 const fixtureReadyKey = "risu_android_e2e_module_rendering_fixture_ready_v5";
@@ -78,7 +73,11 @@ export async function prepareAndroidE2eFixture(): Promise<"ready" | "reload"> {
   const existingCharacter = characters.find(
     (character) => character.name === fixtureCharacterName,
   );
-  const moduleCatalog = await listModuleCatalog(sql);
+  const moduleTotal = await sql.module.count();
+  const moduleCatalog =
+    moduleTotal > 0
+      ? await sql.module.list({ offset: 0, limit: moduleTotal })
+      : [];
   // The active list only holds activated modules, so installation checks must
   // consult the full catalog instead.
   // 활성 목록에는 활성화된 모듈만 있으므로, 설치 여부는 전체 카탈로그로
@@ -93,11 +92,29 @@ export async function prepareAndroidE2eFixture(): Promise<"ready" | "reload"> {
   await sql.setting.set("didFirstSetup", true);
 
   if (!isInstalled(moduleId)) {
-    await installModule(fixtureModule, sql);
+    await batchStorageNotifications(async () => {
+      const created = await sql.module.create(fixtureModule.name || "Untitled Module");
+      const { id: _ignoredId, ...patch } = fixtureModule;
+      await created.update(patch);
+      const currentOrder = (await sql.setting.get("moduleOrder")) ?? [];
+      if (!currentOrder.includes(created.id)) {
+        await sql.setting.set("moduleOrder", [...currentOrder, created.id]);
+      }
+    });
   }
 
   if (!isInstalled(promptModuleId)) {
-    await installModule(promptFixtureModule, sql);
+    await batchStorageNotifications(async () => {
+      const created = await sql.module.create(
+        promptFixtureModule.name || "Untitled Module",
+      );
+      const { id: _ignoredId, ...patch } = promptFixtureModule;
+      await created.update(patch);
+      const currentOrder = (await sql.setting.get("moduleOrder")) ?? [];
+      if (!currentOrder.includes(created.id)) {
+        await sql.setting.set("moduleOrder", [...currentOrder, created.id]);
+      }
+    });
   }
 
   const currentEnabledModules =
@@ -111,10 +128,19 @@ export async function prepareAndroidE2eFixture(): Promise<"ready" | "reload"> {
     enabledModules.length !== currentEnabledModules.length ||
     enabledModules.some((id, index) => id !== currentEnabledModules[index])
   ) {
-    await setEnabledModules(enabledModules, sql);
+    await sql.setting.set("enabledModules", [...new Set(enabledModules)]);
   }
 
-  await setActivePresetSetting("moduleIntergration", promptModuleNamespace, sql);
+  const activePreset = await sql.preset.active.get();
+  const targetPresetId =
+    activePreset?.id ??
+    (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ??
+    null;
+  if (targetPresetId) {
+    await sql.preset.update(targetPresetId, {
+      moduleIntergration: promptModuleNamespace,
+    });
+  }
 
   if (!existingCharacter) {
     const character = createBlankChar();

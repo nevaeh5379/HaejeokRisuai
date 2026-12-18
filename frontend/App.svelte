@@ -77,6 +77,7 @@
   import { refreshAndroidNativeSurfaces } from "./ts/android/androidNativeSurfaces";
   import { getSqlStorage } from "./ts/storage/sql/sqlStorageFactory";
   import { createSqlQuery } from "./ts/storage/sql/sqlQuery.svelte";
+  import { trackSettingKeys } from "./ts/storage/sql/storageEvents.svelte";
   import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
 
   const auxiliaryChatLaunch = isTauri
@@ -110,8 +111,8 @@
   };
 
   const appSettingsQuery = createSqlQuery({
-    settingKeys: appSettingsKeys,
     query: async () => {
+      trackSettingKeys(appSettingsKeys);
       if (!$appShellReady) return null;
 
       const sql = await getSqlStorage();
@@ -453,13 +454,19 @@
       ]);
       const data = new Uint8Array(await file.arrayBuffer());
       const { readModule } = await import("./ts/process/modules");
-      const { installModule } = await import("./ts/storage/sql/moduleActions");
       const module = await readModule(Buffer.from(data));
       if (!module) {
         alertError(language.errors.noData);
         return;
       }
-      await installModule(module);
+      const sql = await getSqlStorage();
+      const created = await sql.module.create(module.name || "Untitled Module");
+      const { id: _ignoredId, ...patch } = module;
+      await created.update(patch);
+      const currentOrder = (await sql.setting.get("moduleOrder")) ?? [];
+      if (!currentOrder.includes(created.id)) {
+        await sql.setting.set("moduleOrder", [...currentOrder, created.id]);
+      }
       alertNormal(language.successImport);
     } else {
       const { importCharacterProcess } =

@@ -4,19 +4,74 @@ import { language } from "src/lang";
     import Accordion from "src/lib/UI/Accordion.svelte";
     import Check from "src/lib/UI/GUI/CheckInput.svelte";
 
-    import { createSettingsQuery, createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-    import { loadActivePreset, updateActivePreset } from "src/ts/storage/sql/presetActions";
-    import { createPresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
+    import { PRESET_SETTING_KEYS, createPresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
+    import type { PresetFields, PresetUpdate } from "@risuai/protocol/domain/preset.ts";
     import ChatFormatSettings from "./ChatFormatSettings.svelte";
     import OpenrouterProviderList from "src/lib/UI/OpenrouterProviderList.svelte";
     import { PlusIcon, TrashIcon } from "@lucide/svelte";
     import { getOpenRouterProviders } from 'src/ts/model/openrouter'
 
-    const settingsQuery = createSettingsQuery(
-        ["openrouterFallback", "openrouterMiddleOut"] as const,
-        { openrouterFallback: false, openrouterMiddleOut: false },
-    );
+    const settingsKeys = ["openrouterFallback", "openrouterMiddleOut"] as const;
+    const settingsDefaults = { openrouterFallback: false, openrouterMiddleOut: false };
+    const settingsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(settingsKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(settingsKeys);
+        },
+    });
+    const settings = $derived({
+        ...settingsDefaults,
+        ...(settingsQuery.data ?? {}),
+    });
+    const ALL_PRESET_READ_KEYS: [keyof PresetFields, ...(keyof PresetFields)[]] = [
+        "id",
+        "position",
+        "name",
+        "image",
+        ...PRESET_SETTING_KEYS,
+    ];
+
+    async function loadActivePreset() {
+        const sql = await getSqlStorage();
+        const active = await sql.preset.active.get();
+        let targetId: string | null = active?.id ?? null;
+        if (!targetId) {
+            const first = await sql.preset.list({ offset: 0, limit: 1 });
+            targetId = first[0]?.id ?? null;
+        }
+        if (!targetId) {
+            return {
+                id: null,
+                name: "",
+                image: "",
+                settings: createPresetSettings(),
+            };
+        }
+        const raw = await sql.preset.read(targetId, ...ALL_PRESET_READ_KEYS);
+        return {
+            id: targetId,
+            name: raw.name ?? "",
+            image: raw.image ?? "",
+            settings: createPresetSettings(raw),
+        };
+    }
+
+    async function updateActivePreset(patch: PresetUpdate): Promise<void> {
+        if (Object.keys(patch).length === 0) return;
+        const sql = await getSqlStorage();
+        let active = await sql.preset.active.get();
+        if (!active) {
+            const first = await sql.preset.list({ offset: 0, limit: 1 });
+            if (first.length === 0) return;
+            active = sql.preset.ref(first[0].id);
+        }
+        await active.update(patch);
+    }
+
     const presetQuery = createSqlQuery({
         domains: ["preset"],
         query: () => loadActivePreset(),
@@ -91,10 +146,10 @@ import { language } from "src/lang";
 
 <Accordion name={`OpenRouter ${language.settings}`} styled>
     <div class="flex items-center mb-4">
-        <Check check={settingsQuery.values.openrouterFallback} onChange={(value) => { void persistSetting("openrouterFallback", value) }} name={language.openRouterFallback}/>
+        <Check check={settings.openrouterFallback} onChange={(value) => { void persistSetting("openrouterFallback", value) }} name={language.openRouterFallback}/>
     </div>
     <div class="flex items-center mb-4">
-        <Check check={settingsQuery.values.openrouterMiddleOut} onChange={(value) => { void persistSetting("openrouterMiddleOut", value) }} name={language.openRouterMiddleOut}/>
+        <Check check={settings.openrouterMiddleOut} onChange={(value) => { void persistSetting("openrouterMiddleOut", value) }} name={language.openRouterMiddleOut}/>
     </div>
     <div class="flex items-center mb-4">
         <Check check={activePreset.useInstructPrompt} onChange={(value) => { void updateActivePreset({ useInstructPrompt: value }) }} name={language.useInstructPrompt}/>

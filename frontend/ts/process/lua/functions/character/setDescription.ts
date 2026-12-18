@@ -1,5 +1,6 @@
 import { getLogger } from "@logtape/logtape";
-import { updateActiveCharacter } from "src/ts/storage/sql/characterActions";
+import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import type { ScriptingApiDefinition } from "../../types";
 
 const logger = getLogger(["haejeok", "lua", "character"]);
@@ -36,7 +37,13 @@ export const setDescriptionApi: ScriptingApiDefinition = {
       }
 
       scriptingChar.desc = desc;
-      void updateActiveCharacter({ desc });
+      const chaId = activeSelection.chaId;
+      if (chaId) {
+        void (async () => {
+          const sql = await getSqlStorage();
+          await sql.character.update(chaId, { desc });
+        })();
+      }
     };
   },
 };

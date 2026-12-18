@@ -14,13 +14,8 @@ import {
 } from "../../legacyStorageBridge";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { batchStorageNotifications } from "src/ts/storage/sql/storageEvents.svelte";
-import { setEnabledModules } from "src/ts/storage/sql/moduleActions";
-import { loadActivePersona } from "src/ts/storage/sql/personaActions";
+import type { PresetFields, PresetUpdate } from "@risuai/protocol/domain/preset.ts";
 import { changeUserPersona } from "src/ts/persona";
-import {
-  readActivePresetFields,
-  setActivePresetSetting,
-} from "src/ts/storage/sql/presetActions";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import type { RisuPlugin } from "@risuai/protocol/domain/legacy/plugin.ts";
 import type { RisuModule } from "@risuai/protocol/domain/legacy/module.ts";
@@ -60,6 +55,49 @@ const moduleCollectionSync = new ModuleCollectionSync();
 const personaCollectionSync = new PersonaCollectionSync();
 
 type SnapshotTarget = number | string;
+
+async function loadActivePersonaFromStorage(storage: ISqlStorage) {
+  const active = await storage.persona.active.get();
+  if (active) return active.get();
+  const first = await storage.persona.list(
+    { offset: 0, limit: 1 },
+    "name",
+    "icon",
+    "personaPrompt",
+    "note",
+    "largePortrait",
+  );
+  return first[0] ?? null;
+}
+
+async function readActivePresetField<K extends keyof PresetFields>(
+  key: K,
+  storage: ISqlStorage,
+): Promise<PresetFields[K] | undefined> {
+  const active = await storage.preset.active.get();
+  if (active) {
+    const fields = await active.get(key);
+    return fields[key];
+  }
+  const first = await storage.preset.list({ offset: 0, limit: 1 });
+  if (first.length === 0) return undefined;
+  const fields = await storage.preset.read(first[0].id, key);
+  return fields[key];
+}
+
+async function updateActivePresetFields(
+  patch: PresetUpdate,
+  storage: ISqlStorage,
+): Promise<void> {
+  if (Object.keys(patch).length === 0) return;
+  let active = await storage.preset.active.get();
+  if (!active) {
+    const first = await storage.preset.list({ offset: 0, limit: 1 });
+    if (first.length === 0) return;
+    active = storage.preset.ref(first[0].id);
+  }
+  await active.update(patch);
+}
 
 export async function loadPluginCharacter(
   target: SnapshotTarget,
@@ -312,11 +350,11 @@ async function readDatabaseKey(
     case "enabledModules":
       return (await storage.setting.get("enabledModules")) ?? [];
     case "personas": {
-      const active = await loadActivePersona(storage);
+      const active = await loadActivePersonaFromStorage(storage);
       return active ? [toLegacyPersona(active)] : [];
     }
     case "selectedPersona": {
-      const active = await loadActivePersona(storage);
+      const active = await loadActivePersonaFromStorage(storage);
       return active?.position ?? 0;
     }
     case "moduleIntergration":
@@ -327,7 +365,7 @@ async function readDatabaseKey(
     case "PresensePenalty":
     case "seperateModelsForAxModels":
     case "seperateModels":
-      return (await readActivePresetFields([key], storage))?.[key];
+      return await readActivePresetField(key, storage);
     case "pluginV2":
       return await storage.setting.get("pluginV2");
     case "pluginCustomStorage":
@@ -415,10 +453,10 @@ export async function setPluginDatabase(
         case "enabledModules": {
           const modules = value.enabledModules;
           requireArray(modules, key);
-          if (!modules.every((id) => typeof id === "string")) {
+          if (!modules.every((id): id is string => typeof id === "string")) {
             throw new TypeError("Module IDs must be strings");
           }
-          await setEnabledModules([...modules], storage);
+          await storage.setting.set("enabledModules", [...new Set(modules)]);
           break;
         }
         case "plugins": {
@@ -443,65 +481,57 @@ export async function setPluginDatabase(
           break;
         case "moduleIntergration":
           if (value.moduleIntergration !== undefined)
-            await setActivePresetSetting(
-              "moduleIntergration",
-              value.moduleIntergration,
+            await updateActivePresetFields(
+              { moduleIntergration: value.moduleIntergration },
               storage,
             );
           break;
         case "temperature":
           if (value.temperature !== undefined)
-            await setActivePresetSetting(
-              "temperature",
-              value.temperature,
+            await updateActivePresetFields(
+              { temperature: value.temperature },
               storage,
             );
           break;
         case "maxContext":
           if (value.maxContext !== undefined)
-            await setActivePresetSetting(
-              "maxContext",
-              value.maxContext,
+            await updateActivePresetFields(
+              { maxContext: value.maxContext },
               storage,
             );
           break;
         case "maxResponse":
           if (value.maxResponse !== undefined)
-            await setActivePresetSetting(
-              "maxResponse",
-              value.maxResponse,
+            await updateActivePresetFields(
+              { maxResponse: value.maxResponse },
               storage,
             );
           break;
         case "frequencyPenalty":
           if (value.frequencyPenalty !== undefined)
-            await setActivePresetSetting(
-              "frequencyPenalty",
-              value.frequencyPenalty,
+            await updateActivePresetFields(
+              { frequencyPenalty: value.frequencyPenalty },
               storage,
             );
           break;
         case "PresensePenalty":
           if (value.PresensePenalty !== undefined)
-            await setActivePresetSetting(
-              "PresensePenalty",
-              value.PresensePenalty,
+            await updateActivePresetFields(
+              { PresensePenalty: value.PresensePenalty },
               storage,
             );
           break;
         case "seperateModelsForAxModels":
           if (value.seperateModelsForAxModels !== undefined)
-            await setActivePresetSetting(
-              "seperateModelsForAxModels",
-              value.seperateModelsForAxModels,
+            await updateActivePresetFields(
+              { seperateModelsForAxModels: value.seperateModelsForAxModels },
               storage,
             );
           break;
         case "seperateModels":
           if (value.seperateModels !== undefined)
-            await setActivePresetSetting(
-              "seperateModels",
-              value.seperateModels,
+            await updateActivePresetFields(
+              { seperateModels: value.seperateModels },
               storage,
             );
           break;

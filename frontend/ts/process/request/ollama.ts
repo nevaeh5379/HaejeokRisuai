@@ -1,4 +1,3 @@
-import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { Ollama } from "ollama/dist/browser.mjs";
 import { fetchNative } from "../../globalApi.svelte";
@@ -160,10 +159,22 @@ export async function requestOllama(
       "ollamaCloudModel",
       "ollamaCloudSubModel",
     ]),
-    readActivePresetFields([
-      "seperateModelsForAxModels",
-      "providerModelOverrides",
-    ]),
+    (async () => {
+      const active = await sql.preset.active.get();
+      if (active) {
+        return await active.get(
+          "seperateModelsForAxModels",
+          "providerModelOverrides",
+        );
+      }
+      const first = await sql.preset.list({ offset: 0, limit: 1 });
+      if (first.length === 0) return null;
+      return await sql.preset.read(
+        first[0].id,
+        "seperateModelsForAxModels",
+        "providerModelOverrides",
+      );
+    })(),
   ]);
   const ollamaRequestFormat = settings.ollamaRequestFormat ?? LLMFormat.Ollama;
   const ollamaThinkingMode = settings.ollamaThinkingMode ?? "auto";

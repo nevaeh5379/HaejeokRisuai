@@ -1,11 +1,10 @@
 <script lang="ts">
 
-  import { createSettingsQuery, createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+  import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
 import { getModuleToggles } from "src/ts/process/modules";
     import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
-import { updateActiveChat, updateActiveCharacter } from "src/ts/storage/sql/characterActions";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-    import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
+    import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { parseToggleSyntax, type sidebarToggle, type sidebarToggleGroup } from "src/ts/util";
     import { language } from "src/lang";
 import type { PromptItem } from "@risuai/protocol/domain/promptTypes.ts";
@@ -48,20 +47,36 @@ import type { PromptItem } from "@risuai/protocol/domain/promptTypes.ts";
             return false
         })
 
-    const settingsQuery = createSettingsQuery(
-        ["jailbreakToggle", "supaModelType", "hanuraiEnable", "hypaV3", "hypaMemory"],
-        {
-            jailbreakToggle: false,
-            supaModelType: "none",
-            hanuraiEnable: false,
-            hypaV3: false,
-            hypaMemory: false,
+    const settingsKeys = ["jailbreakToggle", "supaModelType", "hanuraiEnable", "hypaV3", "hypaMemory"] as const;
+    const settingsDefaults = {
+        jailbreakToggle: false,
+        supaModelType: "none",
+        hanuraiEnable: false,
+        hypaV3: false,
+        hypaMemory: false,
+    };
+    const settingsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(settingsKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(settingsKeys);
         },
-    );
-    const settings = $derived(settingsQuery.values);
+    });
+    const settings = $derived({ ...settingsDefaults, ...(settingsQuery.data ?? {}) });
     const presetQuery = createSqlQuery({
         domains: ["preset"],
-        query: () => readActivePresetFields(["promptTemplate", "jailbreak", "customPromptTemplateToggle"]),
+        query: async () => {
+            const sql = await getSqlStorage();
+            const active = await sql.preset.active.get();
+            if (active) {
+                const fields = await active.get("promptTemplate", "jailbreak", "customPromptTemplateToggle");
+                return { ...fields, id: active.id };
+            }
+            const first = await sql.preset.list({ offset: 0, limit: 1 });
+            if (first.length === 0) return null;
+            const fields = await sql.preset.read(first[0].id, "promptTemplate", "jailbreak", "customPromptTemplateToggle");
+            return { ...fields, id: first[0].id };
+        },
     });
     const charQuery = createSqlQuery({
         domains: ["character"],
@@ -227,7 +242,12 @@ import type { PromptItem } from "@risuai/protocol/domain/promptTypes.ts";
         {@render toggles(groupedToggles, true)}
         {#if charData && (settings.supaModelType !== 'none' || settings.hanuraiEnable || settings.hypaV3)}
             <div class="flex mt-2 items-center w-full">
-                <CheckInput check={charData?.supaMemory ?? false} onChange={() => void updateActiveCharacter({ supaMemory: !(charData?.supaMemory ?? false) })} reverse name={settings.hypaV3 ? language.ToggleHypaMemory : settings.hanuraiEnable ? language.hanuraiMemory : settings.hypaMemory ? language.ToggleHypaMemory : language.ToggleSuperMemory}/>
+                <CheckInput check={charData?.supaMemory ?? false} onChange={() => void (async () => {
+                    const chaId = activeSelection.chaId;
+                    if (!chaId) return;
+                    const sql = await getSqlStorage();
+                    await sql.character.update(chaId, { supaMemory: !(charData?.supaMemory ?? false) });
+                })()} reverse name={settings.hypaV3 ? language.ToggleHypaMemory : settings.hanuraiEnable ? language.hanuraiMemory : settings.hypaMemory ? language.ToggleHypaMemory : language.ToggleSuperMemory}/>
             </div>
         {/if}
     </div>
@@ -245,13 +265,25 @@ import type { PromptItem } from "@risuai/protocol/domain/promptTypes.ts";
     {@render toggles(groupedToggles)}
     {#if charData && (settings.supaModelType !== 'none' || settings.hanuraiEnable || settings.hypaV3)}
         <div class="flex mt-2 items-center">
-            <CheckInput check={charData?.supaMemory ?? false} onChange={() => void updateActiveCharacter({ supaMemory: !(charData?.supaMemory ?? false) })} name={settings.hypaV3 ? language.ToggleHypaMemory : settings.hanuraiEnable ? language.hanuraiMemory : settings.hypaMemory ? language.ToggleHypaMemory : language.ToggleSuperMemory}/>
+            <CheckInput check={charData?.supaMemory ?? false} onChange={() => void (async () => {
+                    const chaId = activeSelection.chaId;
+                    if (!chaId) return;
+                    const sql = await getSqlStorage();
+                    await sql.character.update(chaId, { supaMemory: !(charData?.supaMemory ?? false) });
+                })()} name={settings.hypaV3 ? language.ToggleHypaMemory : settings.hanuraiEnable ? language.hanuraiMemory : settings.hypaMemory ? language.ToggleHypaMemory : language.ToggleSuperMemory}/>
         </div>
     {/if}
     {#if charData}
         <div class="flex mt-2 items-center w-full">
             <CheckInput check={activeChatQuery.data?.useLocallySetGlobalVariables ?? false} name={language.localToggles} onChange={() => {
-                void updateActiveChat({ useLocallySetGlobalVariables: !(activeChatQuery.data?.useLocallySetGlobalVariables ?? false) })
+                void (async () => {
+                    const chatId = activeSelection.chatId;
+                    if (!chatId) return;
+                    const sql = await getSqlStorage();
+                    await sql.chat.update(chatId, {
+                        useLocallySetGlobalVariables: !(activeChatQuery.data?.useLocallySetGlobalVariables ?? false),
+                    });
+                })();
             }} />
         </div>
     {/if}

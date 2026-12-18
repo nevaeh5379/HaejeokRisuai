@@ -1,7 +1,9 @@
 <script lang="ts">
     import { CheckIcon, XIcon } from '@lucide/svelte';
     import { createEventDispatcher, onDestroy } from 'svelte';
-    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
+    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { language } from 'src/lang';
     import { 
         findAllOriginalRangesFromHtml,
@@ -32,11 +34,19 @@
         getTranslationEditContext,
     }: Props = $props();
 
-    const settingsQuery = createSettingsQuery(
-        ["zoomsize", "lineHeight"] as const,
-        { zoomsize: 100, lineHeight: 1.25 },
-    );
-    const appSettings = $derived(settingsQuery.values);
+    const settingsKeys = ["zoomsize", "lineHeight"] as const;
+    const settingsDefaults = { zoomsize: 100, lineHeight: 1.25 };
+    const settingsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(settingsKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(settingsKeys);
+        },
+    });
+    const appSettings = $derived({
+        ...settingsDefaults,
+        ...(settingsQuery.data ?? {}),
+    });
 
     const dispatch = createEventDispatcher<{
         save: { newData: string; target: 'original' | 'translation'; translationKey?: string };

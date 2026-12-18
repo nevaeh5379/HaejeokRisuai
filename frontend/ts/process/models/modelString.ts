@@ -1,6 +1,22 @@
-import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
+import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import { getModelInfo } from "../../model/modellist";
+
+async function readActivePresetFields<K extends keyof PresetFields>(
+  keys: readonly [K, ...K[]],
+  sql: ISqlStorage,
+): Promise<(Pick<PresetFields, K> & { id: string }) | null> {
+  const active = await sql.preset.active.get();
+  if (active) {
+    const fields = await active.get(...keys);
+    return { ...fields, id: active.id };
+  }
+  const first = await sql.preset.list({ offset: 0, limit: 1 });
+  if (first.length === 0) return null;
+  const fields = await sql.preset.read(first[0].id, ...keys);
+  return { ...fields, id: first[0].id };
+}
 
 /**
  * Resolves a display label for a model identifier from current preset/global settings.

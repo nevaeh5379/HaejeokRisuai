@@ -2,7 +2,9 @@
     import Check from "src/lib/UI/GUI/CheckInput.svelte";
     import SelectInput from "src/lib/UI/GUI/SelectInput.svelte";
     import { language } from "src/lang";
-    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
+    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { changeColorScheme } from "src/ts/gui/colorscheme";
     import { isWindowsFluentTheme, setUITheme } from "src/ts/gui/uiTheme";
     import {
@@ -13,11 +15,20 @@
         type WindowsTransparencyPreferences,
     } from "src/ts/windowsTransparency";
 
-    const settingsQuery = createSettingsQuery(
-        ["colorSchemeName"] as const,
-        { colorSchemeName: "" },
-    );
-    const colorSchemeName = $derived(settingsQuery.values.colorSchemeName);
+    const settingsKeys = ["colorSchemeName"] as const;
+    const settingsDefaults = { colorSchemeName: "" };
+    const settingsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(settingsKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(settingsKeys);
+        },
+    });
+    const settings = $derived({
+        ...settingsDefaults,
+        ...(settingsQuery.data ?? {}),
+    });
+    const colorSchemeName = $derived(settings.colorSchemeName);
 
     let preferences = $state(getWindowsTransparencyPreferences());
 

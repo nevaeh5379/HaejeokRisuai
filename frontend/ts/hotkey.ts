@@ -29,7 +29,6 @@ import { updateTextThemeAndCSS } from "./gui/colorscheme";
 import { defaultHotkeys } from "./defaulthotkeys";
 import type { Hotkey } from "@risuai/protocol/domain/hotkeys.ts";
 import { RISU_SIDEBAR_DRAG_TYPE } from "./dragTypes";
-import { listPresetSummaries } from "./storage/sql/presetActions";
 
 export function initHotkey() {
   document.addEventListener("keydown", async (ev) => {
@@ -518,10 +517,15 @@ export function initMobileGesture() {
 
 async function changeToPreset(num: number) {
   if (!doingAlert()) {
-    const summaries = await listPresetSummaries();
+    const sql = await getSqlStorage();
+    const total = await sql.preset.count();
+    const summaries =
+      total > 0
+        ? await sql.preset.list({ offset: 0, limit: total }, "name")
+        : [];
     const summary = summaries[num];
     if (summary) {
-      alertToast(`Changed to Preset: ${summary.name}`);
+      alertToast(`Changed to Preset: ${summary.name ?? ""}`);
       void changeToPreset2(num);
     }
   }

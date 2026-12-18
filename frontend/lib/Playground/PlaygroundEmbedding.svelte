@@ -5,17 +5,24 @@
     import SelectInput from "../UI/GUI/SelectInput.svelte";
     import Button from "../UI/GUI/Button.svelte";
     import { HypaProcesser } from "src/ts/process/memory/hypamemory";
-    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 
-    const settingsQuery = createSettingsQuery(
-        ["supaMemoryKey", "hypaCustomSettings", "voyageApiKey"] as const,
-        {
-            supaMemoryKey: "",
-            hypaCustomSettings: { url: "", key: "", model: "" },
-            voyageApiKey: "",
+    const settingsKeys = ["supaMemoryKey", "hypaCustomSettings", "voyageApiKey"] as const;
+    const settingsDefaults = {
+        supaMemoryKey: "",
+        hypaCustomSettings: { url: "", key: "", model: "" },
+        voyageApiKey: "",
+    };
+    const settingsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(settingsKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(settingsKeys);
         },
-    );
+    });
+    const settings = $derived({ ...settingsDefaults, ...(settingsQuery.data ?? {}) });
     let supaMemoryKey = $state("");
     let hypaCustom = $state({ url: "", key: "", model: "" });
     let voyageApiKey = $state("");
@@ -24,8 +31,8 @@
     let lastPersistedSnapshot = "";
 
     $effect(() => {
-        if (!settingsQuery.loaded || isPersistingSettings) return;
-        const data = settingsQuery.values;
+        if (settingsQuery.data == null || isPersistingSettings) return;
+        const data = settings;
         const custom = data.hypaCustomSettings ?? { url: "", key: "", model: "" };
         const snapshot = JSON.stringify({
             supaMemoryKey: data.supaMemoryKey ?? "",

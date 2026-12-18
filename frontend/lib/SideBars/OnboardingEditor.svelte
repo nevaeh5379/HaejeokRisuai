@@ -14,7 +14,6 @@ import type { CharacterOnboarding, OnboardingQuestion } from "@risuai/protocol/d
     import SegmentedControl from "../UI/GUI/SegmentedControl.svelte";
     import Button from "../UI/GUI/Button.svelte";
 
-    import { updateActiveCharacter } from "src/ts/storage/sql/characterActions";
     import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
@@ -134,10 +133,16 @@ import type { CharacterOnboarding, OnboardingQuestion } from "@risuai/protocol/d
       if (onboardingPersistTimer) clearTimeout(onboardingPersistTimer);
       onboardingPersistTimer = setTimeout(() => {
         onboardingPersistTimer = null;
+        const chaId = activeSelection.chaId;
+        if (!chaId) return;
         const current = char.onboarding;
-        void updateActiveCharacter({
-          onboarding: current ? structuredClone($state.snapshot(current)) : undefined,
-        });
+        const onboarding = current
+          ? structuredClone($state.snapshot(current))
+          : undefined;
+        void (async () => {
+          const sql = await getSqlStorage();
+          await sql.character.update(chaId, { onboarding });
+        })();
       }, 400);
       return () => {
         if (onboardingPersistTimer) {

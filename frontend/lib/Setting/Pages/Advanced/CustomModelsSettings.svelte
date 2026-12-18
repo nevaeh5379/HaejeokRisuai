@@ -1,6 +1,7 @@
 <script lang="ts">
     import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
-    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { language } from "src/lang";
     import Button from "src/lib/UI/GUI/Button.svelte";
@@ -17,17 +18,26 @@
 
     type CustomModel = SettingFields["customModels"][number];
 
-    const settingsQuery = createSettingsQuery(
-        ["customModels"] as const,
-        { customModels: [] },
-    );
+    const settingsKeys = ["customModels"] as const;
+    const settingsDefaults = { customModels: [] };
+    const settingsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(settingsKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(settingsKeys);
+        },
+    });
+    const settings = $derived({
+        ...settingsDefaults,
+        ...(settingsQuery.data ?? {}),
+    });
 
     let models = $state<CustomModel[]>([]);
     let modelsInitialized = $state(false);
 
     $effect(() => {
-        if (modelsInitialized || !settingsQuery.loaded) return;
-        models = structuredClone($state.snapshot(settingsQuery.values.customModels));
+        if (modelsInitialized || settingsQuery.data == null) return;
+        models = structuredClone($state.snapshot(settings.customModels));
         modelsInitialized = true;
     });
 

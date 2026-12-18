@@ -2,18 +2,31 @@
   import type { Message } from "@risuai/protocol/domain/database.ts";
   import { onDestroy } from "svelte";
   import { selectedCharID } from "src/ts/stores.svelte";
-  import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+  import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+  import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
+  import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
   import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
   import { ChatListRenderer } from "src/ts/chatRender";
   import { get } from "svelte/store";
   import { getLogger } from "@logtape/logtape";
 
   const logger = getLogger(["haejeok", "chats"]);
-  const settingsQuery = createSettingsQuery(
-    ["autoScrollToNewMessage", "alwaysScrollToNewMessage"] as const,
-    {},
-  );
-  const appSettings = $derived(settingsQuery.values);
+  const rootKeys = ["autoScrollToNewMessage", "alwaysScrollToNewMessage"] as const;
+  const settingsDefaults = {
+    autoScrollToNewMessage: false,
+    alwaysScrollToNewMessage: false,
+  };
+  const settingsQuery = createSqlQuery({
+    query: async () => {
+      trackSettingKeys(rootKeys);
+      const sql = await getSqlStorage();
+      return sql.setting.getMany(rootKeys);
+    },
+  });
+  const appSettings = $derived({
+    ...settingsDefaults,
+    ...(settingsQuery.data ?? {}),
+  });
   const getCurrentChatRoomId = () => {
     if (targetCharacterIndex < 0 || targetChatIndex < 0) return null;
     return activeSelection.chatId;

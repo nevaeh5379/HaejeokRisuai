@@ -1,15 +1,22 @@
 <script lang="ts">
     import { language } from "src/lang";
     import { defaultHotkeys } from "src/ts/defaulthotkeys";
-    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import type { Hotkey } from "@risuai/protocol/domain/hotkeys.ts";
     import { untrack } from "svelte";
 
-    const settingsQuery = createSettingsQuery(
-        ["hotkeys"] as const,
-        { hotkeys: defaultHotkeys },
-    );
+    const settingsKeys = ["hotkeys"] as const;
+    const settingsDefaults = { hotkeys: defaultHotkeys };
+    const settingsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(settingsKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(settingsKeys);
+        },
+    });
+    const settings = $derived({ ...settingsDefaults, ...(settingsQuery.data ?? {}) });
     let hotkeys = $state<Hotkey[]>([]);
     let hydrated = $state(false);
     let pendingWrites = 0;
@@ -45,8 +52,8 @@
     }
 
     $effect(() => {
-        if (!settingsQuery.loaded) return;
-        const incoming = settingsQuery.values.hotkeys ?? defaultHotkeys;
+        if (settingsQuery.data == null) return;
+        const incoming = settings.hotkeys ?? defaultHotkeys;
         const incomingJson = JSON.stringify(incoming) ?? "";
         if (!untrack(() => hydrated)) {
             hotkeys = incoming.map((hotkey) => ({ ...hotkey }));

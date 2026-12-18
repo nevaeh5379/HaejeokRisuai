@@ -33,7 +33,6 @@ import {
   readIllustrationMessage,
 } from "@risuai/protocol/src/illustrationStorage.ts";
 import { loadChatDataForTarget } from "../coldstorage.svelte";
-import { readActivePresetFields } from "../../storage/sql/presetActions";
 import { commitChatMessages } from "../../storage/sql/messagePersistence";
 import { getSqlStorage } from "../../storage/sql/sqlStorageFactory";
 import type { IllustrationStorageReader } from "@risuai/protocol/src/illustrationStorage.ts";
@@ -279,8 +278,18 @@ async function tagArguments(
     extractJson: "",
   };
   const { prepared } = await prepareBrowserProviderContext(arg, "submodel");
-  const presetFields = await readActivePresetFields(["maxContext"], storage);
-  const maxContext = presetFields?.maxContext ?? 4000;
+  let maxContext = 4000;
+  const activePreset = await storage.preset.active.get();
+  if (activePreset) {
+    maxContext = (await activePreset.get("maxContext")).maxContext ?? 4000;
+  } else {
+    const first = await storage.preset.list({ offset: 0, limit: 1 });
+    if (first[0]) {
+      maxContext =
+        (await storage.preset.read(first[0].id, "maxContext")).maxContext ??
+        4000;
+    }
+  }
   const formated = await fitIllustrationPrompt(
     buildIllustrationPrompt(
       settings,

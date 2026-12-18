@@ -7,12 +7,11 @@
 
     import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
     import type { ProviderModelOverride } from "@risuai/protocol/domain/database.ts";
-    import type { PresetUpdate } from "@risuai/protocol/domain/preset.ts";
-    import { createPresetSettings, type PresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
-    import { createSqlQuery, createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import type { PresetFields, PresetUpdate } from "@risuai/protocol/domain/preset.ts";
+    import { PRESET_SETTING_KEYS, createPresetSettings, type PresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-    import { batchStorageNotifications } from "src/ts/storage/sql/storageEvents.svelte";
-    import { loadActivePreset, updateActivePreset } from "src/ts/storage/sql/presetActions";
+    import { batchStorageNotifications, trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { customProviderStore } from "src/ts/plugins/plugins.svelte";
     import { downloadFile } from "src/ts/globalApi.svelte";
     import { isTauri } from "src/ts/platform"
@@ -235,10 +234,33 @@
         };
     }
 
-    const settingsQuery = createSettingsQuery(
-        botSettingKeys,
-        createBotSettingsDefaults(),
-    );
+    const ALL_PRESET_READ_KEYS: [keyof PresetFields, ...(keyof PresetFields)[]] = [
+        "id",
+        "position",
+        "name",
+        "image",
+        ...PRESET_SETTING_KEYS,
+    ];
+
+    async function updateActivePreset(patch: PresetUpdate) {
+        if (Object.keys(patch).length === 0) return;
+        const sql = await getSqlStorage();
+        let active = await sql.preset.active.get();
+        if (!active) {
+            const first = await sql.preset.list({ offset: 0, limit: 1 });
+            if (first.length === 0) return;
+            active = sql.preset.ref(first[0].id);
+        }
+        await active.update(patch);
+    }
+
+    const settingsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(botSettingKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(botSettingKeys);
+        },
+    });
     let appSettings = $state<BotSettings>(createBotSettingsDefaults());
     let settingsInitialized = $state(false);
     let lastSettingsSnapshot = "";
@@ -246,8 +268,8 @@
     const pendingSettingKeys = new Set<BotSettingKey>();
 
     $effect(() => {
-        if (settingsInitialized || !settingsQuery.loaded) return;
-        const values = settingsQuery.values;
+        if (settingsInitialized || settingsQuery.data == null) return;
+        const values = settingsQuery.data;
         const normalized: BotSettings = {
             ...createBotSettingsDefaults(),
             ...values,
@@ -291,7 +313,30 @@
 
     const activePresetQuery = createSqlQuery({
         domains: ["preset"],
-        query: () => loadActivePreset(),
+        query: async () => {
+            const sql = await getSqlStorage();
+            const active = await sql.preset.active.get();
+            let targetId: string | null = active?.id ?? null;
+            if (!targetId) {
+                const first = await sql.preset.list({ offset: 0, limit: 1 });
+                targetId = first[0]?.id ?? null;
+            }
+            if (!targetId) {
+                return {
+                    id: null,
+                    name: "",
+                    image: "",
+                    settings: createPresetSettings(),
+                };
+            }
+            const raw = await sql.preset.read(targetId, ...ALL_PRESET_READ_KEYS);
+            return {
+                id: targetId,
+                name: raw.name ?? "",
+                image: raw.image ?? "",
+                settings: createPresetSettings(raw),
+            };
+        },
     });
     let activePreset = $state<BotPresetSettings>(normalizePresetSettings(createPresetSettings()));
     let activePresetMeta = $state<{ id: string | null; name: string; image: string }>({

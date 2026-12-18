@@ -3,7 +3,6 @@ import {
   selectCharacter,
   selectChat,
 } from "src/ts/storage/sql/activeSelection.svelte";
-import { updateActiveChat } from "src/ts/storage/sql/characterActions";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import {
   diffChatUpdate,
@@ -316,7 +315,7 @@ async function processCommand(
       chat.scriptstate["$" + namedArg["key"]] = arg;
       console.log(chat.scriptstate);
 
-      await updateActiveChat({ scriptstate: chat.scriptstate });
+      await sql.chat.update(currentChat.id, { scriptstate: chat.scriptstate });
       return "";
     }
     case "addvar": {
@@ -327,7 +326,7 @@ async function processCommand(
         Number(chat.scriptstate["$" + namedArg["key"]]) + Number(arg)
       ).toString();
 
-      await updateActiveChat({ scriptstate: chat.scriptstate });
+      await sql.chat.update(currentChat.id, { scriptstate: chat.scriptstate });
       return "";
     }
     case "getvar": {
@@ -361,7 +360,7 @@ async function processCommand(
         }
         const chatPatch = diffChatUpdate(beforeChat, replaced);
         if (chatPatch) {
-          await updateActiveChat(chatPatch);
+          await sql.chat.update(triggeredChatId, chatPatch);
         }
       }
       if (triggeredChatId) {

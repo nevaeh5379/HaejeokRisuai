@@ -1,4 +1,3 @@
-import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { language } from "src/lang";
 import {
@@ -33,8 +32,15 @@ export async function interpretOpenAINonStreamingResponse(
 ): Promise<requestDataResponse> {
   const { ok, data, body, arg, retry } = options;
   const sql = await getSqlStorage();
+  const activePreset = await sql.preset.active.get();
+  const targetPresetId =
+    activePreset?.id ??
+    (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ??
+    null;
   const [preset, settings] = await Promise.all([
-    readActivePresetFields(["jsonSchemaEnabled"], sql),
+    targetPresetId
+      ? sql.preset.read(targetPresetId, "jsonSchemaEnabled")
+      : Promise.resolve(null),
     sql.setting.getMany(["simplifiedToolUse", "requestRetrys"]),
   ]);
   const jsonSchemaEnabled = preset?.jsonSchemaEnabled ?? false;

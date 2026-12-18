@@ -5,7 +5,6 @@ import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 import { getCachedAuthorNote } from "../storage/sql/character/authorNoteCache.svelte";
 import type { AuthorNote } from "@risuai/protocol/domain/authorNote.ts";
 import { AuthorNoteError } from "@risuai/protocol/src/authorNotes.ts";
-import { readActivePresetFields } from "src/ts/storage/sql/presetActions";
 import { parseChatML } from "../parser/chatML";
 import { risuChatParser } from "../parser/parser.svelte";
 import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
@@ -18,12 +17,7 @@ type Chat = ChatFields & { message: Message[] };
 import { tokenize } from "../tokenizer";
 import { getModuleTriggers } from "./modules";
 import { displayController } from "../chatRender";
-import { loadActivePersona } from "../storage/sql/personaActions";
 import { activeSelection } from "../storage/sql/activeSelection.svelte";
-import {
-  updateActiveCharacter,
-  updateActiveChat,
-} from "src/ts/storage/sql/characterActions";
 import { processMultiCommand } from "./command";
 import { parseKeyValue, sleep } from "../util";
 import { alertError, alertInput, alertNormal, alertSelect } from "../alert";
@@ -223,23 +217,40 @@ export async function runTrigger(
   const enableModuleSubModel =
     (await sql.setting.get("enableModuleSubModel")) ?? false;
   const persistGlobalLore = () => {
-    void updateActiveCharacter({
+    const chaId = activeSelection.chaId;
+    if (!chaId) return;
+    void sql.character.update(chaId, {
       globalLore: safeStructuredClone(char.globalLore ?? []),
     });
   };
   const persistCharacterDescription = () => {
-    void updateActiveCharacter({ desc: char.desc });
+    const chaId = activeSelection.chaId;
+    if (!chaId) return;
+    void sql.character.update(chaId, { desc: char.desc });
   };
   const persistReplaceGlobalNote = () => {
-    void updateActiveCharacter({ replaceGlobalNote: char.replaceGlobalNote });
+    const chaId = activeSelection.chaId;
+    if (!chaId) return;
+    void sql.character.update(chaId, {
+      replaceGlobalNote: char.replaceGlobalNote,
+    });
   };
   const persistTargetAuthorNote = (value: string) => {
-    void updateActiveChat({ note: value });
+    const chatId = activeSelection.chatId;
+    if (!chatId) return;
+    void sql.chat.update(chatId, { note: value });
   };
-  const presetFields = await readActivePresetFields(
-    ["templateDefaultVariables"],
-    sql,
-  );
+  const activePresetHandle = await sql.preset.active.get();
+  const targetPresetId =
+    activePresetHandle?.id ??
+    (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ??
+    null;
+  const presetFields = targetPresetId
+    ? {
+        ...(await sql.preset.read(targetPresetId, "templateDefaultVariables")),
+        id: targetPresetId,
+      }
+    : null;
   const defaultVariables = parseKeyValue(char.defaultVariables ?? "").concat(
     parseKeyValue(presetFields?.templateDefaultVariables ?? ""),
   );
@@ -1500,7 +1511,17 @@ export async function runTrigger(
           break;
         }
         case "v2GetPersonaDesc": {
-          const activePersona = await loadActivePersona(sql);
+          const active = await sql.persona.active.get();
+          const activePersona = active
+            ? await active.get()
+            : (await sql.persona.list(
+                { offset: 0, limit: 1 },
+                "name",
+                "icon",
+                "personaPrompt",
+                "note",
+                "largePortrait",
+              ))[0] ?? null;
           setVar(
             parseTriggerText(effect.outputVar, { chara: char }),
             activePersona?.personaPrompt ?? "",
@@ -2508,7 +2529,10 @@ export async function runTrigger(
   }
 
   if (varChanged) {
-    void updateActiveChat({ scriptstate: chat.scriptstate });
+    const chatId = activeSelection.chatId;
+    if (chatId) {
+      void sql.chat.update(chatId, { scriptstate: chat.scriptstate });
+    }
     displayController.reload();
   }
 

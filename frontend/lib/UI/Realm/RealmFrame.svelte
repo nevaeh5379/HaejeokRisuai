@@ -4,10 +4,8 @@
     import { downloadPreset } from "../../../ts/storage/presets/presetService";
     
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
-    import { updateActiveCharacter } from "src/ts/storage/sql/characterActions";
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-    import { loadModuleById, listModuleCatalog } from 'src/ts/storage/sql/moduleActions';
     import { ShowRealmFrameStore } from "src/ts/stores.svelte";
     import { sleep } from "src/ts/util";
     import { onDestroy, onMount } from "svelte";
@@ -56,7 +54,7 @@ import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
                         const fields = await sql.character.read(chaId, "type")
                         if (fields.type === 'character') {
                             loadingStage = 0
-                            await updateActiveCharacter({ realmId: e.data.id })
+                            await sql.character.update(chaId, { realmId: e.data.id })
                         }
                     } catch {
                         // Ignore non-character or missing selections.
@@ -107,10 +105,33 @@ import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
             }
         }
         else if($ShowRealmFrameStore.startsWith('module')){
-            const catalog = await listModuleCatalog()
+            const sql = await getSqlStorage()
+            const total = await sql.module.count()
+            const catalog = total > 0
+                ? await sql.module.list(
+                    { offset: 0, limit: total },
+                    "name",
+                    "description",
+                    "namespace",
+                    "folderId",
+                    "hideIcon",
+                    "icon",
+                    "mcp",
+                    "subModel",
+                    "lowLevelAccess",
+                    "subModelRequestRules",
+                )
+                : []
             const entry = catalog[Number($ShowRealmFrameStore.split(':')[1])]
-            const predata = entry ? ((await loadModuleById(entry.id)) ?? entry) : undefined
-            if (!predata) return
+            if (!entry) return
+            const { position: _entryPosition, ...entryData } = entry
+            let predata = entryData
+            try {
+                const { position: _position, ...module } = await sql.module.read(entry.id)
+                predata = module
+            } catch {
+                // Fall back to the catalog entry when the full module cannot be read.
+            }
             const encodedPredata = new TextEncoder().encode(JSON.stringify({
                 ...predata,
                 type: 'risuModule'

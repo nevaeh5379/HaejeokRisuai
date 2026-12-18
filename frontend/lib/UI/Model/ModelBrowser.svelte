@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+  import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+  import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
+  import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
   import { getHordeModels } from "src/ts/horde/getModels";
   import { language } from "src/lang";
   import CheckInput from "../GUI/CheckInput.svelte";
@@ -41,11 +43,19 @@
   let selectedProvider = $state<string>('all');
   let showUnrecommended = $state(false);
 
-  const settingsQuery = createSettingsQuery(
-    ["customModels"] as const,
-    { customModels: [] },
-  );
-  const settings = $derived(settingsQuery.values);
+  const settingsKeys = ["customModels"] as const;
+  const settingsDefaults = { customModels: [] };
+  const settingsQuery = createSqlQuery({
+    query: async () => {
+      trackSettingKeys(settingsKeys);
+      const sql = await getSqlStorage();
+      return sql.setting.getMany(settingsKeys);
+    },
+  });
+  const settings = $derived({
+    ...settingsDefaults,
+    ...(settingsQuery.data ?? {}),
+  });
   const customModels = $derived(settings.customModels ?? []);
 
   function selectModel(modelId: string) {

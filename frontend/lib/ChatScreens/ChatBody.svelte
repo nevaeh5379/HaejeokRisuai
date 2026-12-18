@@ -1,6 +1,7 @@
 <script lang="ts">
     import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
-    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import isEqual from "lodash/isEqual"
@@ -56,29 +57,37 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
     }: Props =  $props()
 
     let translationLoadingHtml = $state('')
-    const settingsQuery = createSettingsQuery(
-        [
-            "autoTranslate",
-            "autoTranslateCachedOnly",
-            "translatorType",
-            "translateBeforeHTMLFormatting",
-            "legacyTranslation",
-            "showTranslationLoading",
-            "newImageHandlingBeta",
-            "illustration",
-            "hideAllImages",
-        ] as const,
-        {
-            autoTranslate: false,
-            autoTranslateCachedOnly: false,
-            translatorType: "none",
-            translateBeforeHTMLFormatting: false,
-            legacyTranslation: false,
-            showTranslationLoading: false,
-            newImageHandlingBeta: false,
+    const settingsKeys = [
+        "autoTranslate",
+        "autoTranslateCachedOnly",
+        "translatorType",
+        "translateBeforeHTMLFormatting",
+        "legacyTranslation",
+        "showTranslationLoading",
+        "newImageHandlingBeta",
+        "illustration",
+        "hideAllImages",
+    ] as const;
+    const settingsDefaults = {
+        autoTranslate: false,
+        autoTranslateCachedOnly: false,
+        translatorType: "none",
+        translateBeforeHTMLFormatting: false,
+        legacyTranslation: false,
+        showTranslationLoading: false,
+        newImageHandlingBeta: false,
+    };
+    const settingsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(settingsKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(settingsKeys);
         },
-    );
-    const appSettings = $derived(settingsQuery.values);
+    });
+    const appSettings = $derived({
+        ...settingsDefaults,
+        ...(settingsQuery.data ?? {}),
+    });
     const BODY_CHARACTER_KEYS = [
         "type",
         "illustration",

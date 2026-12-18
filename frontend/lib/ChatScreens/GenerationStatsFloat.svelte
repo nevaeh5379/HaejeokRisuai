@@ -3,7 +3,9 @@
     import { language } from '../../lang'
     import { createDeferredTokenCalculator } from '../../ts/deferredTokenCalculator'
     import { calculateChatGenerationMetrics, chatGenerationStats, getChatGenerationStats } from '../../ts/process/chat/generationStats'
-    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
+    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { modelRequestNoticeHosts, modelRequestNotices } from '../../ts/process/request/modelRequestNotices'
     import GenerationToastCard from './GenerationToastCard.svelte'
     import ModelRequestNoticeStack from './ModelRequestNoticeStack.svelte'
@@ -14,11 +16,19 @@
     }
 
     let { selectedChar, selectedChat }: Props = $props()
-    const settingsQuery = createSettingsQuery(
-        ["generationStatsPosition"] as const,
-        { generationStatsPosition: "bottom-right" },
-    );
-    const appSettings = $derived(settingsQuery.values);
+    const settingsKeys = ["generationStatsPosition"] as const;
+    const settingsDefaults = { generationStatsPosition: "bottom-right" };
+    const settingsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(settingsKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(settingsKeys);
+        },
+    });
+    const appSettings = $derived({
+        ...settingsDefaults,
+        ...(settingsQuery.data ?? {}),
+    });
     let now = $state(Date.now())
     let outputTokens = $state<number | null>(null)
     let activeId = $state('')

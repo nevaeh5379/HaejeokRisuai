@@ -1,24 +1,53 @@
 <script lang="ts">
 
-  import { createSettingsQuery, createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+  import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+  import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-  import { loadActivePreset, readActivePresetFields, updateActivePreset } from "src/ts/storage/sql/presetActions";
+  import type { PresetUpdate } from "@risuai/protocol/domain/preset.ts";
   import type { PresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
   import Check from "src/lib/UI/GUI/CheckInput.svelte";
   import { language } from 'src/lang';
   import ModelList from 'src/lib/UI/ModelList.svelte';
   import { BrainIcon, GlobeIcon, SmileIcon, CpuIcon } from "@lucide/svelte";
 
-  const settingsQuery = createSettingsQuery(
-    ["doNotChangeSeperateModels"] as const,
-    { doNotChangeSeperateModels: false },
-  );
+  const rootKeys = ["doNotChangeSeperateModels"] as const;
+  const settingsQuery = createSqlQuery({
+    query: async () => {
+      trackSettingKeys(rootKeys);
+      const sql = await getSqlStorage();
+      return sql.setting.getMany(rootKeys);
+    },
+  });
   const presetQuery = createSqlQuery({
     domains: ["preset"],
-    query: () => loadActivePreset(),
+    query: async () => {
+      const sql = await getSqlStorage();
+      const active = await sql.preset.active.get();
+      const targetId =
+        active?.id ??
+        (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ??
+        null;
+      if (!targetId) return null;
+      const raw = await sql.preset.read(
+        targetId,
+        "seperateModelsForAxModels",
+        "seperateModels",
+      );
+      return {
+        settings: {
+          seperateModelsForAxModels: raw.seperateModelsForAxModels ?? false,
+          seperateModels: raw.seperateModels ?? {
+            memory: "",
+            emotion: "",
+            translate: "",
+            otherAx: "",
+          },
+        },
+      };
+    },
   });
   const doNotChangeSeperateModels = $derived(
-    settingsQuery.values.doNotChangeSeperateModels ?? false,
+    settingsQuery.data?.doNotChangeSeperateModels ?? false,
   );
   const separateModelsForAxModels = $derived(
     presetQuery.data?.settings.seperateModelsForAxModels ?? false,
@@ -32,6 +61,18 @@
     },
   );
 
+  async function updateActivePresetFields(patch: PresetUpdate): Promise<void> {
+    const sql = await getSqlStorage();
+    const active = await sql.preset.active.get();
+    let targetId = active?.id ?? null;
+    if (!targetId) {
+      const first = await sql.preset.list({ offset: 0, limit: 1 });
+      targetId = first[0]?.id ?? null;
+    }
+    if (!targetId) return;
+    await sql.preset.update(targetId, patch);
+  }
+
   /**
    * Updates the active preset's auxiliary model separation toggle.
    * 활성 프리셋의 보조 모델 분리 토글을 갱신합니다.
@@ -39,7 +80,7 @@
    * @param enabled - Whether to use separate auxiliary models. 별도 보조 모델 사용 여부입니다.
    */
   async function updateSeperateModelsForAxModels(enabled: boolean): Promise<void> {
-    await updateActivePreset({ seperateModelsForAxModels: enabled });
+    await updateActivePresetFields({ seperateModelsForAxModels: enabled });
   }
 
   /**
@@ -53,14 +94,22 @@
     key: keyof PresetSettings["seperateModels"],
     value: string,
   ): Promise<void> {
-    const fields = await readActivePresetFields(["seperateModels"]);
+    const sql = await getSqlStorage();
+    const active = await sql.preset.active.get();
+    const targetId =
+      active?.id ??
+      (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ??
+      null;
+    const fields = targetId
+      ? await sql.preset.read(targetId, "seperateModels")
+      : null;
     const current = fields?.seperateModels ?? {
       memory: "",
       emotion: "",
       translate: "",
       otherAx: "",
     };
-    await updateActivePreset({
+    await updateActivePresetFields({
       seperateModels: { ...current, [key]: value },
     });
   }

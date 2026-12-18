@@ -7,7 +7,6 @@ import { summarize } from "src/ts/process/memory/hypav3";
   import { hypaV3ModalOpen } from "src/ts/stores.svelte";
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
   import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
-  import { updateActiveChat } from "src/ts/storage/sql/characterActions";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
   import { language } from "src/lang";
   import { translateHTML } from "src/ts/translator/translator";
@@ -58,6 +57,15 @@ import { summarize } from "src/ts/process/memory/hypav3";
     },
   });
 
+  async function persistActiveChatData(data: SerializableHypaV3Data): Promise<void> {
+    const chatId = activeSelection.chatId;
+    if (!chatId) return;
+    const sql = await getSqlStorage();
+    await sql.chat.update(chatId, {
+      hypaV3Data: structuredClone($state.snapshot(data)),
+    });
+  }
+
   let hypaV3Data = $state<SerializableHypaV3Data>({
     summaries: [],
     categories: [{ id: "", name: language.hypaV3Modal.unclassified }],
@@ -81,7 +89,7 @@ import { summarize } from "src/ts/process/memory/hypav3";
     hypaV3Data = loaded;
     lastHypaV3Json = JSON.stringify(loaded);
     if (!data?.hypaV3Data) {
-      void updateActiveChat({ hypaV3Data: structuredClone($state.snapshot(loaded)) });
+      void persistActiveChatData(loaded);
     }
   });
 
@@ -93,9 +101,7 @@ import { summarize } from "src/ts/process/memory/hypav3";
     lastHypaV3Json = json;
     const timer = setTimeout(() => {
       lastHypaV3Json = JSON.stringify(hypaV3Data);
-      void updateActiveChat({
-        hypaV3Data: structuredClone($state.snapshot(hypaV3Data)),
-      });
+      void persistActiveChatData(hypaV3Data);
     }, 400);
     return () => clearTimeout(timer);
   });
@@ -421,9 +427,7 @@ import { summarize } from "src/ts/process/memory/hypav3";
       };
       hypaV3Data = resetData;
       lastHypaV3Json = JSON.stringify(resetData);
-      void updateActiveChat({
-        hypaV3Data: structuredClone($state.snapshot(resetData)),
-      });
+      void persistActiveChatData(resetData);
     }
   }
 
@@ -707,7 +711,7 @@ import { summarize } from "src/ts/process/memory/hypav3";
         categories: hypaV3Data.categories,
         lastSelectedSummaries: hypaV3Data.lastSelectedSummaries,
       };
-      void updateActiveChat({ hypaV3Data: structuredClone($state.snapshot(hypaV3Data)) });
+      void persistActiveChatData(hypaV3Data);
 
       return {
         success: true,

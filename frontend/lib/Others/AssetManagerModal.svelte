@@ -29,10 +29,13 @@
         HomeIcon
     } from "@lucide/svelte";
     import { assetManagerModalStore } from "src/ts/stores.svelte";
-    import { createSettingsQuery, createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
-    import { updateActiveCharacter, updateActiveChat } from "src/ts/storage/sql/characterActions";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+    import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
+    import type { CharacterUpdate } from "@risuai/protocol/domain/character.ts";
+    import type { ExactChatUpdate } from "@risuai/protocol/domain/chat.ts";
+    import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
     import { language } from "src/lang";
     import { getFileSrc } from "src/ts/globalApi.svelte";
     import { selectMultipleFile } from "src/ts/util";
@@ -56,6 +59,20 @@
     } from "src/ts/assetManagerUtils";
 
     // View & layout states
+    async function updateActiveCharacter(patch: CharacterUpdate, storage?: ISqlStorage) {
+        const chaId = activeSelection.chaId;
+        if (!chaId) return;
+        const sql = storage ?? (await getSqlStorage());
+        await sql.character.update(chaId, patch);
+    }
+
+    async function updateActiveChat<T extends ExactChatUpdate<T>>(patch: T, storage?: ISqlStorage) {
+        const chatId = activeSelection.chatId;
+        if (!chatId) return;
+        const sql = storage ?? (await getSqlStorage());
+        await sql.chat.update(chatId, patch);
+    }
+
     let viewMode: "grid" | "list" = $state("grid");
     let gridSize: "sm" | "md" | "lg" = $state("md");
     let searchQuery = $state("");
@@ -95,11 +112,15 @@
     let copiedTagKey: string | null = $state(null);
     let isDraggingFiles = $state(false);
 
-    const settingsQuery = createSettingsQuery(
-        ["lowSpecMode"] as const,
-        { lowSpecMode: false },
-    );
-    let lowSpecMode = $derived(settingsQuery.values.lowSpecMode);
+    const lowSpecModeKeys = ["lowSpecMode"] as const;
+    const settingsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(lowSpecModeKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(lowSpecModeKeys);
+        },
+    });
+    let lowSpecMode = $derived(settingsQuery.data?.lowSpecMode ?? false);
 
     const characterQuery = createSqlQuery({
         domains: ["character"],

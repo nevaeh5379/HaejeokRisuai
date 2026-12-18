@@ -5,12 +5,12 @@ import { ArrowLeft, PlusIcon, TrashIcon, ChevronsUpDown, ChevronDown } from "@lu
     import PromptDataItem from "src/lib/UI/PromptDataItem.svelte";
 import { tokenizePreset } from "src/ts/process/prompt";
     import type { PromptItem } from "@risuai/protocol/domain/promptTypes.ts";
-    import type { PresetUpdate } from "@risuai/protocol/domain/preset.ts";
-    import { createPresetSettings, type PresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
+    import type { PresetFields, PresetUpdate } from "@risuai/protocol/domain/preset.ts";
+    import { PRESET_SETTING_KEYS, createPresetSettings, type PresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
     import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
-    import { createSettingsQuery, createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-    import { loadActivePreset, updateActivePreset } from "src/ts/storage/sql/presetActions";
+    import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { templateCheck } from "src/ts/process/templates/templateCheck";
 
     import Check from "src/lib/UI/GUI/CheckInput.svelte";
@@ -57,14 +57,63 @@ import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts
         auxModelUnderModelSettings: false,
         doNotChangeFallbackModels: false,
     };
-    const settingsQuery = createSettingsQuery(promptSettingKeys, defaultPromptSettings);
+    const ALL_PRESET_READ_KEYS: [keyof PresetFields, ...(keyof PresetFields)[]] = [
+        "id",
+        "position",
+        "name",
+        "image",
+        ...PRESET_SETTING_KEYS,
+    ];
+
+    async function updateActivePreset(patch: PresetUpdate) {
+        if (Object.keys(patch).length === 0) return;
+        const sql = await getSqlStorage();
+        let active = await sql.preset.active.get();
+        if (!active) {
+            const first = await sql.preset.list({ offset: 0, limit: 1 });
+            if (first.length === 0) return;
+            active = sql.preset.ref(first[0].id);
+        }
+        await active.update(patch);
+    }
+
+    const settingsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(promptSettingKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(promptSettingKeys);
+        },
+    });
     let appSettings = $state<Pick<SettingFields, PromptSettingKey>>(
         structuredClone($state.snapshot(defaultPromptSettings)),
     );
     let lastSettingsSnapshot = "";
     const presetQuery = createSqlQuery({
         domains: ["preset"],
-        query: () => loadActivePreset(),
+        query: async () => {
+            const sql = await getSqlStorage();
+            const active = await sql.preset.active.get();
+            let targetId: string | null = active?.id ?? null;
+            if (!targetId) {
+                const first = await sql.preset.list({ offset: 0, limit: 1 });
+                targetId = first[0]?.id ?? null;
+            }
+            if (!targetId) {
+                return {
+                    id: null,
+                    name: "",
+                    image: "",
+                    settings: createPresetSettings(),
+                };
+            }
+            const raw = await sql.preset.read(targetId, ...ALL_PRESET_READ_KEYS);
+            return {
+                id: targetId,
+                name: raw.name ?? "",
+                image: raw.image ?? "",
+                settings: createPresetSettings(raw),
+            };
+        },
     });
 
     $effect(() => {
@@ -99,8 +148,8 @@ import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts
     });
 
     $effect(() => {
-        if (!settingsQuery.loaded) return;
-        const incoming = structuredClone($state.snapshot({ ...defaultPromptSettings, ...settingsQuery.values }));
+        if (settingsQuery.data == null) return;
+        const incoming = structuredClone($state.snapshot({ ...defaultPromptSettings, ...settingsQuery.data }));
         const serialized = JSON.stringify(incoming);
         if (serialized === lastSettingsSnapshot) return;
         appSettings = incoming;
@@ -108,7 +157,7 @@ import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts
     });
 
     $effect(() => {
-        if (!settingsQuery.loaded) return;
+        if (settingsQuery.data == null) return;
         const snapshot = $state.snapshot(appSettings);
         const serialized = JSON.stringify(snapshot);
         if (serialized === lastSettingsSnapshot) return;

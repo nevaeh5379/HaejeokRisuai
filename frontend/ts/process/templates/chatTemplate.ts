@@ -1,4 +1,3 @@
-import { readActivePresetFields } from "../../storage/sql/presetActions";
 import { activeSelection } from "../../storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "../../storage/sql/sqlStorageFactory";
 import { Template } from "@huggingface/jinja";
@@ -67,10 +66,20 @@ export const applyChatTemplate = async (
       }
     }
   }
-  const presetFields = await readActivePresetFields([
-    "instructChatTemplate",
-    "JinjaTemplate",
-  ]);
+  const presetFields = await (async () => {
+    const sql = await getSqlStorage();
+    const active = await sql.preset.active.get();
+    if (active) {
+      return active.get("instructChatTemplate", "JinjaTemplate");
+    }
+    const first = await sql.preset.list({ offset: 0, limit: 1 });
+    if (first.length === 0) return null;
+    return sql.preset.read(
+      first[0].id,
+      "instructChatTemplate",
+      "JinjaTemplate",
+    );
+  })();
   const type = arg.type ?? presetFields?.instructChatTemplate;
   if (!type) throw new Error("Template type is not set");
 

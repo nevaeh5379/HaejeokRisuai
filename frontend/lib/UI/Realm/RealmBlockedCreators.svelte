@@ -2,8 +2,9 @@
     import { TrashIcon, XIcon } from "@lucide/svelte";
     import { language } from "src/lang";
     import { removeBlockedRealmCreator } from "src/ts/realmBlocking";
-    import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+    import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
 
     interface Props {
         onClose?: () => void;
@@ -12,11 +13,15 @@
 
     let { onClose = () => {}, onUnblock = () => {} }: Props = $props();
 
-    const settingsQuery = createSettingsQuery(
-        ["blockedRealmCreators"] as const,
-        { blockedRealmCreators: [] },
-    );
-    const blockedCreators = $derived(settingsQuery.values.blockedRealmCreators ?? []);
+    const blockedCreatorsKeys = ["blockedRealmCreators"] as const;
+    const settingsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(blockedCreatorsKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(blockedCreatorsKeys);
+        },
+    });
+    const blockedCreators = $derived(settingsQuery.data?.blockedRealmCreators ?? []);
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events -->

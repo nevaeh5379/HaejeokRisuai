@@ -1,5 +1,6 @@
 import { getLogger } from "@logtape/logtape";
-import { updateActiveChat } from "src/ts/storage/sql/characterActions";
+import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import type { ScriptingApiDefinition } from "../../types";
 
 const logger = getLogger(["haejeok", "lua", "lorebook"]);
@@ -80,7 +81,11 @@ export const upsertLocalLoreBookApi: ScriptingApiDefinition = {
         useRegex: regex,
       });
       currentChat.localLore = newLocalLoreBooks;
-      await updateActiveChat({ localLore: newLocalLoreBooks });
+      const chatId = activeSelection.chatId;
+      if (chatId) {
+        const sql = await getSqlStorage();
+        await sql.chat.update(chatId, { localLore: newLocalLoreBooks });
+      }
     };
   },
 };

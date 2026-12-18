@@ -1,7 +1,7 @@
 <script lang="ts">
 
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
-  import { readActivePresetFields, updateActivePreset } from "src/ts/storage/sql/presetActions";
+  import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import type { PromptItem, PromptItemChat, PromptRole } from "@risuai/protocol/domain/promptTypes.ts";
     import OptionInput from "./GUI/OptionInput.svelte";
     import TextAreaInput from "./GUI/TextAreaInput.svelte";
@@ -47,8 +47,15 @@ import type { PromptItem, PromptItemChat, PromptRole } from "@risuai/protocol/do
     const promptSettingsQuery = createSqlQuery({
         domains: ["preset"],
         query: async () => {
-            const fields = await readActivePresetFields(["promptSettings"])
-            return fields?.promptSettings ?? null
+            const sql = await getSqlStorage();
+            const active = await sql.preset.active.get();
+            const targetId =
+                active?.id ??
+                (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ??
+                null;
+            if (!targetId) return null;
+            const fields = await sql.preset.read(targetId, "promptSettings");
+            return fields.promptSettings ?? null;
         },
     })
     const promptSettings = $derived(promptSettingsQuery.data)
@@ -120,7 +127,15 @@ import type { PromptItem, PromptItemChat, PromptRole } from "@risuai/protocol/do
             return
         }
 
-        const fields = await readActivePresetFields(["promptTemplate"])
+        const sql = await getSqlStorage();
+        const active = await sql.preset.active.get();
+        const targetId =
+            active?.id ??
+            (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ??
+            null;
+        const fields = targetId
+            ? await sql.preset.read(targetId, "promptTemplate")
+            : null;
         const template = [...(fields?.promptTemplate ?? [])]
 
         const ind = template.findIndex((item) => {
@@ -139,7 +154,9 @@ import type { PromptItem, PromptItemChat, PromptRole } from "@risuai/protocol/do
         else {
             template.push(prompt)
         }
-        await updateActivePreset({ promptTemplate: template })
+        if (targetId) {
+            await sql.preset.update(targetId, { promptTemplate: template })
+        }
 
     }
 

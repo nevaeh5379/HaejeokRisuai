@@ -6,7 +6,6 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
-import { updateActiveChat } from "src/ts/storage/sql/characterActions";
 import {
   diffChatUpdate,
   snapshotChatFields,
@@ -135,7 +134,7 @@ export async function applyOutputTrigger(
     const replaced = triggerResult.chat;
     const chatPatch = diffChatUpdate(beforeChat, replaced);
     if (chatPatch) {
-      await updateActiveChat(chatPatch, sql);
+      await sql.chat.update(chatId, chatPatch);
     }
     currentChat = replaced;
   }
