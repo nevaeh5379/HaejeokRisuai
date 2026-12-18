@@ -70,7 +70,7 @@
             output = translatedChunks.join('\n\n')
             console.log(output)
         }
-        let preChunks = []
+        let preChunks: string[] = []
         let prContexts:string[] = []
         let translatedChunks: string[] = []
         let jsonMode = false

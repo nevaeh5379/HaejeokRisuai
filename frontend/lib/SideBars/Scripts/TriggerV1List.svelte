@@ -11,20 +11,23 @@ import type { triggerscript } from "@risuai/protocol/domain/database.ts";import 
   }
 
   let { value = $bindable([]), lowLevelAble = false }: Props = $props()
-  let stb: Sortable = null
-  let ele: HTMLDivElement = $state()
+  let stb: Sortable | null = null
+  let ele: HTMLDivElement | undefined = $state()
   let sorted = $state(0)
   let opened = 0
 
   const createStb = () => {
-    if (!ele) {
+    const element = ele
+    if (!element) {
       return
     }
-    stb = Sortable.create(ele, {
+    stb = Sortable.create(element, {
       onEnd: async () => {
         let idx: number[] = []
-        ele.querySelectorAll('[data-risu-idx2]').forEach((e, i) => {
-          idx.push(parseInt(e.getAttribute('data-risu-idx2')))
+        element.querySelectorAll('[data-risu-idx2]').forEach((e, i) => {
+          const idxAttr = e.getAttribute('data-risu-idx2')
+          if (idxAttr === null) return
+          idx.push(parseInt(idxAttr))
         })
         let newValue: triggerscript[] = []
         idx.forEach((i) => {
@@ -32,7 +35,7 @@ import type { triggerscript } from "@risuai/protocol/domain/database.ts";import 
         })
         value = newValue
         try {
-          stb.destroy()
+          stb?.destroy()
         } catch (error) {}
         sorted += 1
         await sleep(1)

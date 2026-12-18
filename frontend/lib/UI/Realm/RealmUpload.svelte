@@ -43,8 +43,8 @@
         <span class="text-textcolor2 text-sm">You can choose license for the downloaders to limit the usages of your card's prompt.</span>
         <SelectInput bind:value={license}>
             <OptionInput value="">None</OptionInput>
-            {#each Object.keys(CCLicenseData) as ccl}
-                <OptionInput value={ccl}>{CCLicenseData[ccl][2]} ({CCLicenseData[ccl][1]})</OptionInput>
+            {#each Object.entries(CCLicenseData) as [ccl, data]}
+                <OptionInput value={ccl}>{data[2]} ({data[1]})</OptionInput>
             {/each}
         </SelectInput>
 

@@ -166,7 +166,12 @@ export const languageSettingsItems: SettingItem[] = [
     id: "lang.deeplKey",
     type: "text",
     labelKey: "deeplKey",
-    bindPath: "deeplOptions.key",
+    getValue: (ctx) => ctx.db.deeplOptions.key,
+    setValue: (ctx, value: unknown) => {
+      if (typeof value === "string") {
+        ctx.db.deeplOptions = { ...ctx.db.deeplOptions, key: value };
+      }
+    },
     classes: "mt-4",
     condition: (ctx) =>
       !!ctx.db.translator && ctx.db.translatorType === "deepl",
@@ -176,7 +181,12 @@ export const languageSettingsItems: SettingItem[] = [
     id: "lang.deeplFree",
     type: "check",
     labelKey: "deeplFreeKey",
-    bindPath: "deeplOptions.freeApi",
+    getValue: (ctx) => ctx.db.deeplOptions.freeApi,
+    setValue: (ctx, value: unknown) => {
+      if (typeof value === "boolean") {
+        ctx.db.deeplOptions = { ...ctx.db.deeplOptions, freeApi: value };
+      }
+    },
     classes: "mt-2",
     condition: (ctx) =>
       !!ctx.db.translator && ctx.db.translatorType === "deepl",
@@ -186,7 +196,12 @@ export const languageSettingsItems: SettingItem[] = [
     id: "lang.deeplXUrl",
     type: "text",
     labelKey: "deeplXUrl",
-    bindPath: "deeplXOptions.url",
+    getValue: (ctx) => ctx.db.deeplXOptions.url,
+    setValue: (ctx, value: unknown) => {
+      if (typeof value === "string") {
+        ctx.db.deeplXOptions = { ...ctx.db.deeplXOptions, url: value };
+      }
+    },
     classes: "mt-4",
     condition: (ctx) =>
       !!ctx.db.translator && ctx.db.translatorType === "deeplX",
@@ -196,7 +211,12 @@ export const languageSettingsItems: SettingItem[] = [
     id: "lang.deeplXToken",
     type: "text",
     labelKey: "deeplXToken",
-    bindPath: "deeplXOptions.token",
+    getValue: (ctx) => ctx.db.deeplXOptions.token,
+    setValue: (ctx, value: unknown) => {
+      if (typeof value === "string") {
+        ctx.db.deeplXOptions = { ...ctx.db.deeplXOptions, token: value };
+      }
+    },
     classes: "mt-4",
     condition: (ctx) =>
       !!ctx.db.translator && ctx.db.translatorType === "deeplX",

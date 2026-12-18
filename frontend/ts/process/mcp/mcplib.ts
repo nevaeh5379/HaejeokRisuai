@@ -219,7 +219,9 @@ export class MCPClient {
           } else {
             try {
               const jsonData = JSON.parse(data) as JsonRPC | JsonPing;
-              if (this.sseIdDone.has(jsonData.id)) continue;
+              const jsonDataId = jsonData.id;
+              if (jsonDataId === undefined) continue;
+              if (this.sseIdDone.has(jsonDataId)) continue;
 
               //@ts-expect-error JsonRPC type doesn't have method property, but JsonPing does
               if (jsonData.method === "ping") {
@@ -229,10 +231,10 @@ export class MCPClient {
                   {
                     notifications: true,
                     initMethod: "none",
-                    id: jsonData.id,
+                    id: jsonDataId,
                   },
                 );
-                this.sseIdDone.add(jsonData.id);
+                this.sseIdDone.add(jsonDataId);
                 continue;
               }
 
@@ -245,7 +247,7 @@ export class MCPClient {
                   detail: sseEventDetail,
                 }),
               );
-              this.sseIdDone.add(jsonData.id);
+              this.sseIdDone.add(jsonDataId);
             } catch (error) {}
           }
         }

@@ -87,7 +87,7 @@ export function convertOffSpecCards(
 export function convertCharbook(arg: {
   lorebook: loreBook[];
   charbook: CharacterBook;
-  loresettings: loreSettings;
+  loresettings?: loreSettings;
   loreExt: charBookExtensions | undefined;
 }) {
   let { lorebook, loresettings, loreExt, charbook } = arg;
@@ -197,7 +197,7 @@ export function convertCharbook(arg: {
       mode: (book.mode as any) ?? "normal",
       alwaysActive: book.constant ?? false,
       selective: book.selective ?? false,
-      extentions: { ...extensions, risu_case_sensitive: book.case_sensitive },
+      extentions: { ...extensions, risu_case_sensitive: book.case_sensitive ?? false },
       activationPercent: book.extensions?.risu_activationPercent,
       loreCache: book.extensions?.risu_loreCache ?? null,
       useRegex: book.use_regex ?? false,

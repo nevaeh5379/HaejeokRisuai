@@ -39,10 +39,7 @@
 
 </script>
 
-<div class={{
-    "w-5 h-5": !className,
-    [className]: className,
-}}>
+<div class={className || 'w-5 h-5'}>
     {#if ico.iconType === 'html'}
         {@html iconPurify(ico.icon)}
     {:else if ico.iconType === 'img'}

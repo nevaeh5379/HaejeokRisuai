@@ -307,7 +307,7 @@ export class FileSystemClient extends MCPClientLike {
       return [
         {
           type: "text",
-          text: `Error: ${error.message}`,
+          text: `Error: ${error instanceof Error ? error.message : String(error)}`,
         },
       ];
     }
@@ -355,7 +355,7 @@ export class FileSystemClient extends MCPClientLike {
       return [
         {
           type: "text",
-          text: `Error reading file: ${error.message}. Only text/code files and images are supported.`,
+          text: `Error reading file: ${error instanceof Error ? error.message : String(error)}. Only text/code files and images are supported.`,
         },
       ];
     }

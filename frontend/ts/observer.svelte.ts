@@ -73,13 +73,14 @@ function nodeObserve(node: HTMLElement) {
       case "bgm": {
         const volume = split[1] === "auto" ? 0.5 : parseFloat(split[1]);
         if (!bgmElement) {
-          bgmElement = new Audio(split[2]);
-          bgmElement.volume = volume;
-          bgmElement.addEventListener("ended", () => {
-            bgmElement.remove();
-            bgmElement = null;
+          const audio = new Audio(split[2]);
+          bgmElement = audio;
+          audio.volume = volume;
+          audio.addEventListener("ended", () => {
+            audio.remove();
+            if (bgmElement === audio) bgmElement = null;
           });
-          bgmElement.play();
+          audio.play();
         }
         break;
       }

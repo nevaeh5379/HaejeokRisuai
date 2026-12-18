@@ -20,9 +20,9 @@
             const values = JSON.parse(json);
             output = template.render(values);
         } catch (e) {
-            //log error stack of e
-            console.error(e.stack);
-            output = `Error: ${e}`
+            // Log the stack when available, otherwise log the thrown value.
+            console.error(e instanceof Error ? (e.stack ?? e.message) : e);
+            output = `Error: ${String(e)}`
         }
     }
 </script>

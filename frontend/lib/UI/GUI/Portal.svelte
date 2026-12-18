@@ -11,13 +11,16 @@
 	
 	const context = getAllContexts();
 
-	let instance;
+	let instance: Record<string, unknown> | undefined;
 
 	$effect(() => {
 		instance = mount(PortalConsumer, { target, props: { children }, context })
 
 		return () =>  {
-			unmount(instance);
+			if (instance) {
+				unmount(instance);
+				instance = undefined;
+			}
 		}
 	});
 </script>

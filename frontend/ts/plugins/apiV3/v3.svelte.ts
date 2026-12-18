@@ -289,7 +289,7 @@ const makeRisuaiAPIV3 = (iframe: HTMLIFrameElement, plugin: PluginMetadata) => {
         }
       }
 
-      return services.nativeFetch(url, options);
+      return services.nativeFetch(url, options ?? {});
     },
     getChar: services.getChar,
     setChar: services.setChar,

@@ -40,7 +40,7 @@
         alt={name}
         bind:checked={check}
         onchange={() => {
-            onChange(check)
+            onChange(check ?? false)
         }}
         aria-describedby="{name} {check ? 'abled' : 'disabled'}"
         aria-labelledby="{name} {check ? 'abled' : 'disabled'}"

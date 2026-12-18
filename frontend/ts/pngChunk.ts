@@ -167,6 +167,9 @@ export const PngChunk = {
     async function slice(start: number, end: number): Promise<Uint8Array> {
       if (data instanceof Uint8Array) return data.slice(start, end);
       else {
+        if (!reader) {
+          throw new Error("ReadableStream reader is unavailable");
+        }
         while (end > readableStreamData.length()) {
           const rs = await reader.read();
           if (!rs.value && rs.done) return new Uint8Array(0);

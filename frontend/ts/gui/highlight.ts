@@ -30,10 +30,11 @@ export const highlighter = (highlightDom: HTMLElement, id: number) => {
       let fullText = "";
       let pointer = 0;
       while (currentNode) {
-        pointer += currentNode.textContent.length;
+        const textContent = currentNode.textContent ?? "";
+        pointer += textContent.length;
         nodes.push(currentNode);
         nodePointers.push(pointer);
-        fullText += currentNode.textContent;
+        fullText += textContent;
         currentNode = walker.nextNode();
       }
 
@@ -74,7 +75,7 @@ export const highlighter = (highlightDom: HTMLElement, id: number) => {
             startNode,
             start - (startNodeIndex > 0 ? nodePointers[startNodeIndex - 1] : 0),
           );
-          startNodeRange.setEnd(startNode, startNode.textContent.length);
+          startNodeRange.setEnd(startNode, startNode.textContent?.length ?? 0);
           endNodeRange.setStart(endNode, 0);
           endNodeRange.setEnd(
             endNode,

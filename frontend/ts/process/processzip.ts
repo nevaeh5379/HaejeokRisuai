@@ -62,7 +62,11 @@ export class CharXWriter {
     private writer:
       LocalWriter | WritableStreamDefaultWriter<Uint8Array> | VirtualWriter,
   ) {
-    const handlerAsync = (err: Error, dat: Uint8Array, final: boolean) => {
+    const handlerAsync: fflate.AsyncFlateStreamHandler = (
+      _err,
+      dat,
+      final,
+    ) => {
       if (dat) this.apb.append(dat);
 
       if (final) this.writeEnd = true;
@@ -89,8 +93,11 @@ export class CharXWriter {
       canvas.width = imgElement.width;
       canvas.height = imgElement.height;
       ctx.drawImage(imgElement, 0, 0);
-      const blob = await new Promise((res: BlobCallback, rej) => {
-        canvas.toBlob(res, "image/jpeg");
+      const blob = await new Promise<Blob>((resolve, reject) => {
+        canvas.toBlob((result) => {
+          if (result) resolve(result);
+          else reject(new Error("Failed to encode image as JPEG."));
+        }, "image/jpeg");
       });
       const buf = await blob.arrayBuffer();
       this.apb.append(new Uint8Array(buf));

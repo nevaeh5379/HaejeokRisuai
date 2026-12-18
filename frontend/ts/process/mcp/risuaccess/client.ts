@@ -105,7 +105,7 @@ backgroundEmbedding is an HTML string mainly for custom styling. It can, and mos
       return [
         {
           type: "text",
-          text: `Error: ${error.message}`,
+          text: `Error: ${error instanceof Error ? error.message : String(error)}`,
         },
       ];
     }

@@ -98,7 +98,7 @@ export class ExecutableNodeDTO implements ExecutableLGraphNode {
   }
 
   get subgraphId() {
-    return this.subgraphNode?.subgraph.id;
+    return this.subgraphNode?.subgraph?.id;
   }
 
   constructor(
@@ -119,7 +119,7 @@ export class ExecutableNodeDTO implements ExecutableLGraphNode {
     this.inputs = this.node.inputs.map((x, index) => ({
       linkId: inputLinkId(node.graph!, node.id, index) ?? null,
       name: x.name,
-      type: x.type,
+      type: x.type ?? "*",
     }));
 
     // Only create a wrapper if the node has an applyToGraph method
@@ -148,7 +148,7 @@ export class ExecutableNodeDTO implements ExecutableLGraphNode {
     visited = new Set<string>(),
     type?: SlotType,
   ): ResolvedInput | undefined {
-    const uniqueId = `${this.subgraphNode?.subgraph.id}:${this.node.id}[I]${slot}`;
+    const uniqueId = `${this.subgraphNode?.subgraph?.id}:${this.node.id}[I]${slot}`;
     if (visited.has(uniqueId)) {
       const nodeInfo = `${this.node.id}${this.node.title ? ` (${this.node.title})` : ""}`;
       const pathInfo =
@@ -270,7 +270,7 @@ export class ExecutableNodeDTO implements ExecutableLGraphNode {
     type: SlotType,
     visited: Set<string>,
   ): ResolvedInput | undefined {
-    const uniqueId = `${this.subgraphNode?.subgraph.id}:${this.node.id}[O]${slot}`;
+    const uniqueId = `${this.subgraphNode?.subgraph?.id}:${this.node.id}[O]${slot}`;
     if (visited.has(uniqueId)) {
       const nodeInfo = `${this.node.id}${this.node.title ? ` (${this.node.title})` : ""}`;
       const pathInfo =
@@ -371,7 +371,8 @@ export class ExecutableNodeDTO implements ExecutableLGraphNode {
   private _getBypassSlotIndex(slot: number, type: SlotType) {
     const { inputs } = this;
     const oppositeInput = inputs.at(slot);
-    const outputType = this.node.outputs[slot].type;
+    const oppositeType = oppositeInput?.type ?? "*";
+    const outputType = this.node.outputs[slot].type ?? "*";
 
     // Any type short circuit - match slot ID, fallback to first slot
     if (type === "*" || type === "") return inputs.length > slot ? slot : 0;
@@ -379,21 +380,23 @@ export class ExecutableNodeDTO implements ExecutableLGraphNode {
     // Prefer input with the same slot ID
     if (
       oppositeInput &&
-      LiteGraph.isValidConnection(oppositeInput.type, outputType) &&
-      LiteGraph.isValidConnection(oppositeInput.type, type)
+      LiteGraph.isValidConnection(oppositeType, outputType) &&
+      LiteGraph.isValidConnection(oppositeType, type)
     ) {
       return slot;
     }
 
     // Preserve legacy behaviour; use exact match first.
-    const exactMatch = inputs.findIndex((input) => input.type === type);
+    const exactMatch = inputs.findIndex(
+      (input) => (input.type ?? "*") === type,
+    );
     if (exactMatch !== -1) return exactMatch;
 
     // Find first matching slot - prefer exact type
     return inputs.findIndex(
       (input) =>
-        LiteGraph.isValidConnection(input.type, outputType) &&
-        LiteGraph.isValidConnection(input.type, type),
+        LiteGraph.isValidConnection(input.type ?? "*", outputType) &&
+        LiteGraph.isValidConnection(input.type ?? "*", type),
     );
   }
 

@@ -40,7 +40,12 @@ export class WorkflowLink implements SerializedLink {
           type: value[5],
         }
       : value;
-    Object.assign(this, data);
+    this.id = data.id;
+    this.origin_id = data.origin_id;
+    this.origin_slot = data.origin_slot;
+    this.target_id = data.target_id;
+    this.target_slot = data.target_slot;
+    this.type = data.type;
     this.originIsIoNode =
       String(this.origin_id) === String(graph.source.inputNode?.id ?? -10);
   }

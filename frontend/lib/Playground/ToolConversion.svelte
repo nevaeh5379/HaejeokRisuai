@@ -8,9 +8,9 @@
 
     const addFile = async () => {
         const selFiles = await selectMultipleFile(['json'])
+        if (!selFiles) return
 
-        for(let i = 0; i < selFiles.length; i++) {
-            const file = selFiles[i]
+        for (const file of selFiles) {
             const text = new TextDecoder().decode(file.data)
             files.push({
                 name: file.name,

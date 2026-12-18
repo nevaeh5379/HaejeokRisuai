@@ -7,7 +7,7 @@
     }
 
     let tree:CustomTree[] = $state([]) //children of the main tree
-    let mainTree:HTMLDivElement = $state()
+    let mainTree:HTMLDivElement | undefined = $state()
     let menuOpen:boolean = $state(false)
     let subMenu = $state(0)
     let selectedContatiner = $state('root')
@@ -132,9 +132,11 @@
     }
 
     function renderMainTree(tree:CustomTree[]) {
-        mainTree.innerHTML = ""
+        const treeElement = mainTree
+        if (!treeElement) return
+        treeElement.innerHTML = ""
         tree.forEach((child, i) => {
-            renderTree(mainTree, child, i.toString())
+            renderTree(treeElement, child, i.toString())
         })
     }
 

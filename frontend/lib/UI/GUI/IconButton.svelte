@@ -14,10 +14,7 @@
     const { children, onclick, name, className, id }: Props = $props();
 </script>
 
-<button class={{
-    "flex items-center hover:text-blue-500 transition-colors": true,
-    [className]: !!className
-}} id={id} onclick={onclick}>
+<button class={"flex items-center hover:text-blue-500 transition-colors" + (className ? " " + className : "")} id={id} onclick={onclick}>
     {@render children?.()}
 
     {#if name}

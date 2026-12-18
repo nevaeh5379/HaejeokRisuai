@@ -3,8 +3,8 @@
     import { Ellipsis, GitBranch, Maximize, ZoomIn, ZoomOut, XIcon } from '@lucide/svelte'
 
     import { language } from 'src/lang'
-    import { buildChatGraphGitRows, buildChatGraphPackedLanes, getChatBranches, getChatBranchesFromPersistentGraph, type ChatGraphDensity } from 'src/ts/gui/branches'
-    import type { ChatState as Chat } from '@risuai/protocol/domain/database.ts'
+    import { buildChatGraphGitRows, buildChatGraphPackedLanes, buildChatMessageGraph, getChatBranches, getChatBranchesFromPersistentGraph, type ChatBranchGraph, type ChatGraphDensity } from 'src/ts/gui/branches'
+    import type { Chat } from '@risuai/protocol/domain/legacy/chat.ts'
     import type { SqlChatBranchGraphData } from '@risuai/storage-core/sqlStorage'
 
     interface Props {
@@ -31,9 +31,20 @@
     const cardHeight = $derived(layout === 'git' ? 104 : layout === 'radial' ? 108 : 116)
     const gapX = $derived(layout === 'git' ? 18 : layout === 'timeline' ? 36 : 28)
     const gapY = $derived(layout === 'git' ? 18 : layout === 'timeline' ? 22 : 32)
+    let loadedGraph = $state<ChatBranchGraph | null>(null)
     const graph = $derived(branchGraph
         ? getChatBranchesFromPersistentGraph(branchGraph, { density })
-        : getChatBranches(chat, { density }))
+        : loadedGraph ?? buildChatMessageGraph([], { density }))
+    $effect(() => {
+        if (branchGraph) return
+        let cancelled = false
+        void getChatBranches(chat, { density }).then((next) => {
+            if (!cancelled) loadedGraph = next
+        })
+        return () => {
+            cancelled = true
+        }
+    })
     const nodesById = $derived(new Map(graph.nodes.map((node) => [node.id, node])))
     const gitRows = $derived(buildChatGraphGitRows(graph))
     // Lanes are packed against the layout's flow axis so branches that do not
@@ -294,6 +305,7 @@
         if(!pinch) return
         const first = pinch.first
         const second = pinch.second
+        if(!first || !second) return
         const distance = Math.hypot(second.x - first.x, second.y - first.y)
         if(distance === 0) return
         lastPinchDistance = distance
@@ -375,6 +387,7 @@
                 if(!pinch) return
                 const first = pinch.first
                 const second = pinch.second
+                if(!first || !second) return
                 const distance = Math.hypot(second.x - first.x, second.y - first.y)
                 const currentCenter = {
                     x: (first.x + second.x) / 2,

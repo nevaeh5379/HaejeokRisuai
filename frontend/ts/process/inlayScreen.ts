@@ -14,16 +14,20 @@ export function runInlayScreen(
     }
 
     if (char.viewScreen === "imggen") {
+      const newGenData = char.newGenData;
+      if (!newGenData) {
+        return { text: data };
+      }
       return {
         text: data
           .replace(imggenRegex[0], "[Generating...]")
           .replace(imggenRegex[1], "[Generating...]"),
         promise: (async () => {
           for (const regex of imggenRegex) {
-            const promises: Promise<string | false>[] = [];
-            const neg = char.newGenData.negative;
+            const promises: Promise<string>[] = [];
+            const neg = newGenData.negative;
             data.replace(regex, (match, p1) => {
-              const prompt = char.newGenData.prompt.replaceAll("{{slot}}", p1);
+              const prompt = newGenData.prompt.replaceAll("{{slot}}", p1);
               promises.push(
                 (async () => {
                   const v = await generateAIImage(prompt, char, neg, "inlay");
@@ -40,7 +44,7 @@ export function runInlayScreen(
             const d = await Promise.all(promises);
             data = data.replace(regex, () => {
               const result = d.shift();
-              if (result === false) return "";
+              if (!result) return "";
 
               return result;
             });

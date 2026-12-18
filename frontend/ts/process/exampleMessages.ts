@@ -12,7 +12,7 @@ export function exampleMessage(
 
   const messages = char.exampleMessage.split("\n");
   let result: OpenAIChat[] = [];
-  let currentMessage: OpenAIChat;
+  let currentMessage: OpenAIChat | null = null;
 
   function add() {
     if (currentMessage) result.push(currentMessage);

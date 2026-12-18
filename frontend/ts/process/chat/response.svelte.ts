@@ -1,13 +1,16 @@
 import type {
   groupChat,
-  ChatState as Chat,
+  Message,
   MessageGenerationInfo,
   MessagePresetInfo,
 } from "@risuai/protocol/domain/database.ts";
+import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import type { ChatModelResponse } from "@risuai/chat-core/types.ts";
 import { processStreamingResponse } from "./streamingResponse.svelte";
 import { processNonStreamingResponse } from "./nonStreamingResponse.svelte";
+
+type Chat = ChatFields & { message: Message[] };
 
 export interface ProcessChatResponseOptions {
   req: ChatModelResponse;

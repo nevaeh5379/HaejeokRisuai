@@ -3,7 +3,7 @@
     import NumberInput from "./NumberInput.svelte";
     import TextInput from "./TextInput.svelte";
     interface Props {
-        value: string|number|boolean;
+        value: string|number|boolean|null|undefined;
         numberMode?: boolean;
         boolMode?: boolean;
         marginBottom?: boolean;

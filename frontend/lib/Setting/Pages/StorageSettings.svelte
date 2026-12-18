@@ -109,6 +109,9 @@ HTTPS 페이지에서 HTTP 서버로 연결하는 것은 브라우저의 mixed-c
         activeRuntime.assets.getStorageSyncAssetReader().then((reader) => summarizeStorageSyncAssets(reader)),
         connection.storage.getStorageSyncSummary(),
       ]);
+      if (!localSql) {
+        throw new Error('로컬 SQL 저장소 동기화 요약을 불러올 수 없습니다.');
+      }
       syncPreview = {
         local: { revision: localSql.revision, records: localSql.records, assets: localAssets },
         remote: { revision: remote.revision, records: remote.records, assets: remote.assets },

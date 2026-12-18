@@ -428,7 +428,7 @@
 
                 <div>
                     <label for="setting-image-align" class="block text-xs font-medium text-textcolor/90 mb-1.5">정렬</label>
-                    <SelectInput id="setting-image-align" value={settings.imageAlign} size="sm" onchange={(e) => onChange('imageAlign', e.currentTarget.value as ImageAlign)}>
+                    <SelectInput id="setting-image-align" value={settings.imageAlign ?? 'left'} size="sm" onchange={(e) => onChange('imageAlign', e.currentTarget.value as ImageAlign)}>
                         {#each IMAGE_ALIGN_OPTIONS as opt (opt.value)}
                             <option value={opt.value}>{opt.label}</option>
                         {/each}
@@ -437,7 +437,7 @@
 
                 <div>
                     <label for="setting-image-style" class="block text-xs font-medium text-textcolor/90 mb-1.5">프레임 스타일</label>
-                    <SelectInput id="setting-image-style" value={settings.imageStyle} size="sm" onchange={(e) => onChange('imageStyle', e.currentTarget.value as ImageStyle)}>
+                    <SelectInput id="setting-image-style" value={settings.imageStyle ?? 'none'} size="sm" onchange={(e) => onChange('imageStyle', e.currentTarget.value as ImageStyle)}>
                         {#each IMAGE_STYLE_OPTIONS as opt (opt.value)}
                             <option value={opt.value}>{opt.label}</option>
                         {/each}
@@ -466,7 +466,7 @@
                         <div class="space-y-2.5 bg-darkbutton/40 p-3 rounded-lg border border-darkborderc/80">
                             <div>
                                 <label for="setting-crop-ratio" class="block text-[11px] font-medium text-textcolor/90 mb-1">크롭 비율</label>
-                                <SelectInput id="setting-crop-ratio" value={settings.imageCropAspectRatio} size="sm" onchange={(e) => onChange('imageCropAspectRatio', e.currentTarget.value as ImageCropAspectRatio)}>
+                                <SelectInput id="setting-crop-ratio" value={settings.imageCropAspectRatio ?? 'original'} size="sm" onchange={(e) => onChange('imageCropAspectRatio', e.currentTarget.value as ImageCropAspectRatio)}>
                                     {#each CROP_ASPECT_RATIO_OPTIONS as opt (opt.value)}
                                         <option value={opt.value}>{opt.label}</option>
                                     {/each}
@@ -483,7 +483,7 @@
                             {#if settings.imageCropAspectRatio === 'custom'}
                                 <div>
                                     <label for="setting-crop-height" class="block text-[11px] font-medium text-textcolor/90 mb-1">사용자 지정 세로 배율</label>
-                                    <NumberInput id="setting-crop-height" value={settings.imageCropHeight} size="sm" min={0.5} onChange={(e) => onChange('imageCropHeight', Number((e.currentTarget as HTMLInputElement).value) || 1)} fullwidth />
+                                    <NumberInput id="setting-crop-height" value={settings.imageCropHeight ?? 1} size="sm" min={0.5} onChange={(e) => onChange('imageCropHeight', Number((e.currentTarget as HTMLInputElement).value) || 1)} fullwidth />
                                 </div>
                             {/if}
                         </div>

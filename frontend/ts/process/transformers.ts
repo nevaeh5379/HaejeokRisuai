@@ -5,7 +5,7 @@ import type {
   TextGenerationOutput,
   ImageToTextOutput,
 } from "@huggingface/transformers";
-import { unzip } from "fflate";
+import { unzip, type Unzipped } from "fflate";
 import { loadAsset, saveAsset } from "src/ts/globalApi.svelte";
 import { selectSingleFile, asBuffer } from "src/ts/util";
 import { v4 } from "uuid";
@@ -13,14 +13,15 @@ type TextGenerationConfig = NonNullable<
   Parameters<TextGenerationPipeline["_call"]>[1]
 >;
 
-let tfCache: Cache = null;
+let tfCache: Cache | null = null;
 let tfLoaded = false;
 const tfMap: { [key: string]: string } = {};
 async function initTransformers() {
   if (tfLoaded) return;
 
   const { env } = await import("@huggingface/transformers");
-  tfCache = await caches.open("tfCache");
+  const cache = await caches.open("tfCache");
+  tfCache = cache;
   env.localModelPath = "https://sv.risuai.xyz/transformers/";
   env.useBrowserCache = false;
   env.useFSCache = false;
@@ -28,7 +29,7 @@ async function initTransformers() {
   env.allowLocalModels = true;
   env.customCache = {
     put: async (url: URL | string, response: Response) => {
-      await tfCache.put(url, response);
+      await cache.put(url, response);
     },
     match: async (url: URL | string) => {
       if (typeof url === "string") {
@@ -38,7 +39,7 @@ async function initTransformers() {
         }
       }
 
-      return await tfCache.match(url);
+      return await cache.match(url);
     },
   };
   tfLoaded = true;
@@ -84,8 +85,8 @@ export const runImageEmbedding = async (dataurl: string) => {
   return output as ImageToTextOutput;
 };
 
-let synthesizer: TextToAudioPipeline = null;
-let lastSynth: string = null;
+let synthesizer: TextToAudioPipeline | null = null;
+let lastSynth: string | null = null;
 
 import type { OnnxModelFiles } from "../../../shared/protocol/domain/onnxModelFiles.ts";
 
@@ -121,6 +122,10 @@ export const runVITS = async (
     );
   }
 
+  if (!synthesizer) {
+    throw new Error("Failed to initialize text-to-speech pipeline.");
+  }
+
   const out = await synthesizer(text, {});
   const wav = new WaveFile();
   wav.fromScratch(1, out.sampling_rate, "32f", out.audio);
@@ -136,14 +141,16 @@ export const runVITS = async (
   );
 };
 
-export const registerOnnxModel = async (): Promise<OnnxModelFiles> => {
+export const registerOnnxModel = async (): Promise<
+  OnnxModelFiles | undefined
+> => {
   const id = v4().replace(/-/g, "");
 
   const modelFile = await selectSingleFile(["zip"]);
 
   if (!modelFile) return;
 
-  const unziped = await new Promise((res, rej) => {
+  const unziped = await new Promise<Unzipped>((res, rej) => {
     unzip(
       modelFile.data,
       {

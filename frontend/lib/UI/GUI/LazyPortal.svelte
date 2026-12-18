@@ -13,7 +13,7 @@ interface Props {
     let paddingEle = null
 	const context = getAllContexts();
 
-	let instance;
+	let instance: ReturnType<typeof mount> | null = null;
     let seen = $state(false)
 
     onMount(() => {

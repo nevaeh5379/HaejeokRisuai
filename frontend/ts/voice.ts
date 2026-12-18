@@ -1,10 +1,10 @@
 class voiceDetector {
-  private userMedia: MediaStream;
-  private audioContext: AudioContext;
-  private analyser: AnalyserNode;
-  private mediaRecorder: MediaRecorder;
-  private intervalID: number;
-  private audioChunks: {
+  private userMedia!: MediaStream;
+  private audioContext!: AudioContext;
+  private analyser!: AnalyserNode;
+  private mediaRecorder!: MediaRecorder;
+  private intervalID!: number;
+  private audioChunks!: {
     data: Blob;
     time: number;
   }[];
@@ -28,7 +28,7 @@ class voiceDetector {
     const start = Date.now();
     this.analyser.fftSize = 2048;
     const dataArray = new Uint8Array(this.analyser.frequencyBinCount);
-    this.intervalID = setInterval(() => {
+    this.intervalID = window.setInterval(() => {
       this.analyser.getByteTimeDomainData(dataArray);
       let sum = 0;
       for (let i = 0; i < dataArray.length; i++) sum += dataArray[i];
@@ -38,6 +38,6 @@ class voiceDetector {
         this.mediaRecorder.stop();
         clearInterval(this.intervalID);
       }
-    }, 100) as any as number;
+    }, 100);
   }
 }

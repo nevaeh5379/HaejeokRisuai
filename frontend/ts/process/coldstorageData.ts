@@ -30,6 +30,14 @@ export {
 };
 
 function replaceData(
+  data: string,
+  replacer: { [key: string]: string },
+): string;
+function replaceData(
+  data: string | undefined,
+  replacer: { [key: string]: string },
+): string | undefined;
+function replaceData(
   data: string | undefined,
   replacer: { [key: string]: string },
 ) {

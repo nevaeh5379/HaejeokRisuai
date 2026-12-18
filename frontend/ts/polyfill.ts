@@ -6,6 +6,13 @@ import { isIOS } from "./platform";
  * Falls back to rfdc (Really Fast Deep Clone) if structuredClone throws an error.
  */
 
+type PolyfillGlobalObject = typeof globalThis & {
+  polyfilledDragDrop?: boolean;
+  safeStructuredClone: <T>(data: T) => T;
+};
+
+const polyfillGlobal = globalThis as PolyfillGlobalObject;
+
 const rfdcClone = rfdc({
   circles: false,
 });
@@ -24,7 +31,7 @@ try {
   testDom.remove();
 
   if (!supports || isIOS()) {
-    globalThis.polyfilledDragDrop = true;
+    polyfillGlobal.polyfilledDragDrop = true;
     void Promise.all([
       import("mobile-drag-drop"),
       import("mobile-drag-drop/scroll-behaviour"),
@@ -37,7 +44,7 @@ try {
   }
 } catch (error) {}
 
-globalThis.safeStructuredClone = safeStructuredClone;
+polyfillGlobal.safeStructuredClone = safeStructuredClone;
 
 globalThis.Buffer ??= BufferPolyfill;
 

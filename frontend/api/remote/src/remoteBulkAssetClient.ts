@@ -268,16 +268,17 @@ export class RemoteBulkAssetClient {
     const results = new Map<string, Buffer>();
     const receivingChunks = new Map<string, Buffer[]>();
 
-    const cache = isCacheableBulkImageRequest(options)
-      ? await this.openBulkImageCache()
+    const cacheOptions = isCacheableBulkImageRequest(options)
+      ? options
       : null;
+    const cache = cacheOptions ? await this.openBulkImageCache() : null;
     const missingKeys: string[] = [];
-    if (cache) {
+    if (cache && cacheOptions) {
       await Promise.all(
         keys.map(async (key) => {
           try {
             const cached = await cache.match(
-              getBulkImageCacheUrl(key, options),
+              getBulkImageCacheUrl(key, cacheOptions),
             );
             if (cached) {
               const data = Buffer.from(await cached.arrayBuffer());
@@ -320,11 +321,11 @@ export class RemoteBulkAssetClient {
           const data = Buffer.concat(chunks);
           results.set(name, data);
           receivingChunks.delete(name);
-          if (cache && options) {
+          if (cache && cacheOptions) {
             cacheWrites.push(
               cache
                 .put(
-                  getBulkImageCacheUrl(name, options),
+                  getBulkImageCacheUrl(name, cacheOptions),
                   new Response(data as unknown as BodyInit, {
                     headers: { "content-type": "application/octet-stream" },
                   }),

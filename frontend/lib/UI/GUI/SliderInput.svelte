@@ -75,7 +75,7 @@
   import { language } from "src/lang";
   import CheckInput from "./CheckInput.svelte";
 
-    let slider: HTMLDivElement = $state()
+    let slider: HTMLDivElement | undefined = $state()
     let mouseDown = $state(false)
   interface Props {
     min?: number;
@@ -91,8 +91,8 @@
   }
 
   let {
-    min = undefined,
-    max = undefined,
+    min = 0,
+    max = 100,
     value = $bindable(),
     marginBottom = false,
     step = 1,
@@ -109,6 +109,7 @@
   let displayText = $derived(customText === undefined ? (isDisabledValue ? language.disabled : (value * multiple).toFixed(fixed)) : customText);
 
     function changeValue(event: PointerEvent) {
+        if (!slider) return;
         const rect = slider.getBoundingClientRect();
         const x = event.clientX - rect.left;
         console.log(x, rect.width);

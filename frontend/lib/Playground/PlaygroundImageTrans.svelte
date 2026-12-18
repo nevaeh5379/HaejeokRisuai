@@ -18,7 +18,6 @@
     let selLang = $state("en");
     let prompt = $state(autoPrompt);
     let canvas: HTMLCanvasElement;
-    let ctx: CanvasRenderingContext2D;
     let inputImage: HTMLImageElement;
     let inputImageObjectUrl: string | null = null;
     let output = $state('')
@@ -33,8 +32,10 @@
             return;
         };
 
-        if(!ctx){
-            ctx = canvas.getContext('2d');
+        const context = canvas.getContext('2d');
+        if(!context){
+            alertError('Failed to create canvas context');
+            return;
         }
         const img = new Image();
         inputImage = img;
@@ -58,8 +59,8 @@
         canvas.width = img.width;
         canvas.height = img.height;
 
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        context.clearRect(0, 0, canvas.width, canvas.height);
+        context.drawImage(img, 0, 0, canvas.width, canvas.height);
 
         output = ''
     }
@@ -246,12 +247,13 @@
         if(!inputImage){
             return
         }
-        if(!ctx){
-            ctx = canvas.getContext('2d');
+        const context = canvas.getContext('2d');
+        if(!context){
+            return;
         }
 
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-        ctx.drawImage(inputImage, 0, 0, canvas.width, canvas.height);
+        context.clearRect(0, 0, canvas.width, canvas.height);
+        context.drawImage(inputImage, 0, 0, canvas.width, canvas.height);
 
         const data = JSON.parse(output);
 
@@ -265,10 +267,10 @@
                 y_max *= canvas.height;
             }
 
-            ctx.fillStyle = item.bg_hex_color;
-            ctx.fillRect(x_min, y_min, x_max - x_min, y_max - y_min);
-            // ctx.fillStyle = item.text_hex_color;
-            // ctx.fillText(item.translation, x_min, y_min);
+            context.fillStyle = item.bg_hex_color;
+            context.fillRect(x_min, y_min, x_max - x_min, y_max - y_min);
+            // context.fillStyle = item.text_hex_color;
+            // context.fillText(item.translation, x_min, y_min);
 
             //make text wrap, and fit the text in the box
             const text = item.translation;
@@ -282,7 +284,7 @@
                 if(item.fontSize && item.fontSize < fontSize){
                     fontSize = item.fontSize;
                 }
-                ctx.font = `${fontSize}px ${fontFamily}`;
+                context.font = `${fontSize}px ${fontFamily}`;
                 fillText = [];
                 lineHeight = fontSize * 1.2;
                 let words = text.split(/[\n\r\s]+/);
@@ -290,18 +292,18 @@
                 let y = y_min + lineHeight;
                 for (let n = 0; n < words.length; n++) {
                     let testLine = line + words[n] + ' ';
-                    let metrics = ctx.measureText(testLine);
+                    let metrics = context.measureText(testLine);
                     let testWidth = metrics.width;
 
-                    if(ctx.measureText(words[n]).width > maxWidth){
+                    if(context.measureText(words[n]).width > maxWidth){
                         y = y_max+1 //to avoid rendering text that is too long
                         continue
                     }
                     if (testWidth > maxWidth && n > 0) {
-                        ctx.fillStyle = item.text_hex_color;
+                        context.fillStyle = item.text_hex_color;
                         let x = x_min
                         if(item.center){
-                            x = x_min + (maxWidth - ctx.measureText(line).width) / 2;
+                            x = x_min + (maxWidth - context.measureText(line).width) / 2;
                         }
                         fillText.push([line, x, y]);
                         line = words[n] + ' ';
@@ -313,17 +315,17 @@
                 if(y > y_max){
                     continue
                 }
-                ctx.fillStyle = item.text_hex_color;
+                context.fillStyle = item.text_hex_color;
                 let x = x_min;
                 if(item.center){
-                    x = x_min + (maxWidth - ctx.measureText(line).width) / 2;
+                    x = x_min + (maxWidth - context.measureText(line).width) / 2;
                 }
                 fillText.push([line, x, y]);
                 break
             }
 
             for(const [textLine, x, y] of fillText){
-                ctx.fillText(textLine, x, y);
+                context.fillText(textLine, x, y);
             }
 
         }

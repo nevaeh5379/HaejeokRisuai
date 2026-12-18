@@ -10,7 +10,7 @@ interface HordeModel {
   count: number;
 }
 
-let modelList: HordeModel[] | "loading" = null;
+let modelList: HordeModel[] | "loading" | null = null;
 
 //until horde is ready
 // modelList = []

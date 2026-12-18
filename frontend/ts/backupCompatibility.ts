@@ -6,7 +6,6 @@ import {
   makeLegacyCompatibleDatabase as makeLegacyCompatibleDatabaseCore,
   materializeColdCharacterForCompatibility as materializeColdCharacterCore,
   type ColdStorageValueMap,
-  type ExpandedChatBackup,
   type LegacyCharacterLike,
   type LegacyChatLike,
 } from "@risuai/backup-core/compatibility";
@@ -15,7 +14,11 @@ import { coldStorageHeader } from "./process/coldstorageData";
 
 type IdFactory = () => string;
 type BackupCharacter = LegacyCharacterLike;
-export type { ColdStorageValueMap, ExpandedChatBackup };
+export interface ExpandedChatBackup {
+  chats: LegacyChatLike[];
+  activeIndex: number;
+}
+export type { ColdStorageValueMap };
 
 export const compatibilityOptions = {
   cloneValue: safeStructuredClone,

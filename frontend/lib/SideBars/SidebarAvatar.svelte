@@ -47,7 +47,7 @@
     backgroundimg?: LazySource;
     children?: import('svelte').Snippet;
     oncontextmenu?: (event: MouseEvent & {
-        currentTarget: EventTarget & HTMLDivElement;
+        currentTarget: EventTarget & HTMLSpanElement;
     }) => any
     chaId?: string;
     eager?: boolean;

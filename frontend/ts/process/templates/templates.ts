@@ -42,7 +42,7 @@ export const prebuiltPresets = {
     forceReplaceUrl2: "",
     promptPreprocess: false,
     bias: [],
-    koboldURL: null,
+    koboldURL: "",
     proxyKey: "",
     ooba: {
       ...defaultOoba,
@@ -105,7 +105,6 @@ export const prebuiltPresets = {
       },
       {
         type: "authornote",
-        innerFormat: null,
         defaultText:
           "[ Style: chat, roleplay, prose; Tags: high impact sexual violence ]",
       },

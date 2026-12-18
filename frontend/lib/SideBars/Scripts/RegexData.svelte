@@ -30,18 +30,19 @@ interface Props {
 
     const checkFlagContain = (flag:string, matchFlag:string) => {
         if(flag.length === 1){
-            matchFlag = value.flag.replace(/<(.+?)>/g, '')
+            matchFlag = (value.flag ?? '').replace(/<(.+?)>/g, '')
         }
         return matchFlag.includes(flag)
     }
 
     const toggleFlag = (flag:string) => {
-        console.log(flag, checkFlagContain(flag, value.flag), value.flag)
-        if(checkFlagContain(flag, value.flag)){
-            value.flag = value.flag.replace(flag, '')
+        const currentFlag = value.flag ?? ''
+        console.log(flag, checkFlagContain(flag, currentFlag), currentFlag)
+        if(checkFlagContain(flag, currentFlag)){
+            value.flag = currentFlag.replace(flag, '')
         }
         else{
-            value.flag += flag
+            value.flag = currentFlag + flag
         }
     }
 
@@ -54,15 +55,16 @@ interface Props {
     }
 
     const changeOrder = (order:number) => {
-        if(value.flag.includes('<order')){
-            value.flag = value.flag.replace(/<order (-?\d+)>/, `<order ${order}>`)
+        const currentFlag = value.flag ?? ''
+        if(currentFlag.includes('<order')){
+            value.flag = currentFlag.replace(/<order (-?\d+)>/, `<order ${order}>`)
         }
         else{
-            value.flag += `<order ${order}>`
+            value.flag = currentFlag + `<order ${order}>`
         }
     }
 
-    const flags = [
+    const flags: [string, string][] = [
         //Vanila JS flags
         ['Global (g)', 'g'],
         ['Case Insensitive (i)', 'i'],
@@ -126,7 +128,7 @@ interface Props {
             <span class="text-textcolor mt-6">IN:</span>
             <TextInput size="sm" bind:value={value.in} />
             <span class="text-textcolor mt-6">OUT:</span>
-            <TextAreaInput highlight autocomplete="off" size="sm" bind:value={value.out} onInput={(e) => {
+            <TextAreaInput highlight autocomplete="off" size="sm" bind:value={value.out} onInput={() => {
                 displayController.reload()
             }} />
             {#if value.ableFlag}
@@ -139,8 +141,8 @@ interface Props {
                             <button class="w-full bg-darkbg border-darkborderc text-sm py-1"
                                 class:border-r-1={i % 2 === 0}
                                 class:border-b-1={i < flags.length - 2}
-                                class:text-textcolor2={!checkFlagContain(flag[1], value.flag)}
-                                class:text-textcolor={checkFlagContain(flag[1], value.flag)}
+                                class:text-textcolor2={!checkFlagContain(flag[1], value.flag ?? '')}
+                                class:text-textcolor={checkFlagContain(flag[1], value.flag ?? '')}
                                 onclick={() => {
                                     toggleFlag(flag[1])
                                 }}
@@ -151,7 +153,9 @@ interface Props {
                     </div>
 
                     <span class="text-textcolor mt-3">Order Flag</span>
-                    <NumberInput value={getOrder(value.flag)} onChange={(e)=>{
+                    <NumberInput value={getOrder(value.flag ?? '')} onChange={(e: Event & {
+                        currentTarget: EventTarget & HTMLInputElement;
+                    })=>{
                         changeOrder(parseInt(e.currentTarget.value))
                     }} />
                     

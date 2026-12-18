@@ -223,7 +223,9 @@
                     }
                 }
                 const id = input.split("?").at(-1)
-                downloadRisuHub(id)
+                if (id) {
+                    downloadRisuHub(id)
+                }
 
             })}>Import Character from URL or ID</button>
         </div>

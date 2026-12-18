@@ -36,7 +36,11 @@
     {:else}
       <p>{language.globalAuthorNote.saveFailed}</p>
       {#each $failedAuthorNoteDrafts as editor}
-        <p class="mt-2">{editor.note.name}</p>
+        {#await editor.note.get() then fields}
+          <p class="mt-2">{fields.name}</p>
+        {:catch}
+          <p class="mt-2">{editor.note.id}</p>
+        {/await}
         <textarea class="mt-1 w-full bg-darkbg" readonly value={editor.draft} aria-label={language.globalAuthorNote.unsaved}></textarea>
         <div class="flex flex-wrap gap-2">
           <button onclick={async () => { try { if (await alertConfirm(language.globalAuthorNote.discardConfirm)) await editor.reload(); } catch (e) { alertError(String(e)); } }}>{language.globalAuthorNote.reload}</button>

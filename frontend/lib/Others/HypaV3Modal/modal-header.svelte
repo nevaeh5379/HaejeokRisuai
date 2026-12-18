@@ -23,8 +23,14 @@
   } from "src/ts/stores.svelte";
   import type { SearchState, BulkEditState, CategoryManagerState, FilterState, UIState } from "./types";
 
+  /** Search state with a nullable input ref before the input mounts.
+   * 입력 요소가 마운트되기 전 null 참조를 허용하는 검색 상태입니다. */
+  type HeaderSearchState = Omit<SearchState, "ref"> & {
+    ref: HTMLInputElement | null;
+  };
+
   interface Props {
-    searchState: SearchState;
+    searchState: HeaderSearchState | null;
     filterImportant: boolean;
     dropdownOpen: boolean;
     filterSelected: boolean;

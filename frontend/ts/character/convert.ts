@@ -82,10 +82,13 @@ export function convertModuleToCharacter(m: RisuModule): character {
 }
 
 export function convertCharacterToModule(c: character): RisuModule {
+  const lorebook: NonNullable<RisuModule["lorebook"]> = c.globalLore
+    ? [...c.globalLore]
+    : [];
   const mod: RisuModule = {
     name: c.name,
     description: c.creatorNotes,
-    lorebook: c.globalLore ? [...c.globalLore] : [],
+    lorebook,
     regex: c.customscript || [],
     trigger: c.triggerscript || [],
     lowLevelAccess: c.lowLevelAccess,
@@ -107,7 +110,7 @@ export function convertCharacterToModule(c: character): RisuModule {
   };
 
   if (c.desc) {
-    mod.lorebook.push({
+    lorebook.push({
       key: "",
       secondkey: "",
       insertorder: 0,
@@ -129,7 +132,7 @@ export function convertCharacterToModule(c: character): RisuModule {
       firstMessages += `\n<FM_alt>\n${c.alternateGreetings[i]}\n</FM_alt>`;
     }
 
-    mod.lorebook.push({
+    lorebook.push({
       key: "",
       secondkey: "",
       insertorder: 0,
@@ -142,7 +145,7 @@ export function convertCharacterToModule(c: character): RisuModule {
   }
 
   if (c.replaceGlobalNote) {
-    mod.lorebook.push({
+    lorebook.push({
       key: "",
       secondkey: "",
       insertorder: 0,
@@ -173,7 +176,7 @@ export function convertPersonaToCharacter(p: RisuPersona): character {
 export function convertCharacterToPersona(c: character): RisuPersona {
   const p: RisuPersona = {
     name: c.name,
-    icon: c.image,
+    icon: c.image ?? "",
     personaPrompt: c.desc,
     note: c.creatorNotes,
     embeddedModule: convertCharacterToModule(c),
