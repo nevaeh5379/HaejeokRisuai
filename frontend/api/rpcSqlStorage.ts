@@ -22,6 +22,11 @@ import {
   type CharacterUpdate,
 } from "../../shared/protocol/domain/character.ts";
 import {
+  GroupChat,
+  type GroupChatFields,
+  type GroupChatUpdate,
+} from "../../shared/protocol/domain/groupChat.ts";
+import {
   Chat,
   type ChatFields,
   type ChatFolder,
@@ -169,7 +174,7 @@ export class RpcSqlStorage implements ISqlStorage {
   private readonly pendingRecordReads = new Map<
     string,
     {
-      domain: "character" | "chat";
+      domain: "character" | "group" | "chat";
       id: string;
       fields: Set<string>;
       waiters: Array<{
@@ -409,7 +414,7 @@ export class RpcSqlStorage implements ISqlStorage {
    * @returns Partial record containing only the requested keys. 요청한 키만 담은 부분 레코드입니다.
    */
   private readRecordFieldsBatched<T extends object>(
-    domain: "character" | "chat",
+    domain: "character" | "group" | "chat",
     id: string,
     keys: readonly string[],
   ): Promise<T> {
@@ -766,6 +771,42 @@ export class RpcSqlStorage implements ISqlStorage {
     position: {
       max: (): Promise<number> => this.rpc("character.position", "max"),
     },
+  };
+
+  group: ISqlStorage["group"] = {
+    ref: (id: string): GroupChat =>
+      new GroupChat(
+        id,
+        (...keys) => this.group.read(id, ...keys),
+        (patch) => this.group.update(id, patch),
+      ),
+    load: async (id: string): Promise<GroupChat> => {
+      await this.rpc("group", "load", [id]);
+      return this.group.ref(id);
+    },
+    create: async (name: string, chaId?: string): Promise<GroupChat> => {
+      const handle = await this.rpc<{ id: string }>("group", "create", [
+        name,
+        chaId,
+      ]);
+      return this.group.ref(handle.id);
+    },
+    read: <K extends keyof GroupChatFields>(
+      id: string,
+      ...keys: [K, ...K[]]
+    ): Promise<Pick<GroupChatFields, K>> =>
+      this.readRecordFieldsBatched<Pick<GroupChatFields, K>>(
+        "group",
+        id,
+        keys as readonly string[],
+      ),
+    readMany: <K extends keyof GroupChatFields>(
+      ids: readonly string[],
+      keys: readonly K[],
+    ): Promise<Array<Pick<GroupChatFields, K> & { chaId: string }>> =>
+      this.rpc("group", "readMany", [ids, keys]),
+    update: (id: string, patch: GroupChatUpdate): Promise<void> =>
+      this.rpc("group", "update", [id, patch]),
   };
 
   chat = {

@@ -77,6 +77,15 @@ const DESCRIBERS: Readonly<Record<string, MutationDescriber>> = {
     );
   },
   "character.update": (call) => character(idAt(call, 0), "character-update"),
+  "group.create": (call) => {
+    const created = call.result;
+    const id =
+      created && typeof created === "object"
+        ? (created as Record<string, unknown>).id
+        : undefined;
+    return character(typeof id === "string" ? id : null, "group-create");
+  },
+  "group.update": (call) => character(idAt(call, 0), "group-update"),
 
   "authorNote.create": () => ({ action: "author-note-create" }),
   "authorNote.update": () => ({ action: "author-note-update" }),

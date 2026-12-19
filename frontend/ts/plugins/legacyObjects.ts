@@ -1,4 +1,5 @@
 import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
+import type { GroupChatFields } from "@risuai/protocol/domain/groupChat.ts";
 import type { ChatBookmark, ChatFields } from "@risuai/protocol/domain/chat.ts";
 import type {
   Message,
@@ -506,6 +507,27 @@ export function toLegacyCharacter(
 ): character {
   return structuredClone(
     legacyCharacter({ ...value, chats: [...chats], chatFolders, chatPage }),
+  );
+}
+/**
+ * Converts a SQL `GroupChatFields` record plus its chats and folders into a legacy
+ * Plugin V3 `groupChat` object.
+ * SQL `GroupChatFields` 레코드와 채팅·폴더 목록을 레거시 Plugin V3 `groupChat` 객체로 변환합니다.
+ *
+ * @param value - Group chat domain fields. 그룹 채팅 도메인 필드입니다.
+ * @param chats - Legacy chats owned by this group. 이 그룹이 소유한 레거시 채팅 목록입니다.
+ * @param chatFolders - Chat folders owned by this group. 이 그룹이 소유한 채팅 폴더 목록입니다.
+ * @param chatPage - Active chat page index. 활성 채팅 페이지 인덱스입니다.
+ * @returns Cloned legacy group chat object. 복제된 레거시 그룹 채팅 객체입니다.
+ */
+export function toLegacyGroup(
+  value: GroupChatFields,
+  chats: readonly LegacyChat[],
+  chatFolders: LegacyGroup["chatFolders"],
+  chatPage: number,
+): LegacyGroup {
+  return structuredClone(
+    legacyGroup({ ...value, chats: [...chats], chatFolders, chatPage }),
   );
 }
 export function toLegacyCharacterSnapshot(

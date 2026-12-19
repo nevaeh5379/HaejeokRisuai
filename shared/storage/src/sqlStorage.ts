@@ -13,6 +13,11 @@ import type {
 } from "../../protocol/domain/database.ts";
 import type { Database } from "../../protocol/domain/legacy/database.ts";
 import type {
+  GroupChat,
+  GroupChatFields,
+  GroupChatUpdate,
+} from "../../protocol/domain/groupChat.ts";
+import type {
   AuthorNote,
   AuthorNoteFields,
   AuthorNoteUpdate,
@@ -575,6 +580,45 @@ export interface ISqlStorage {
     ): Promise<Array<Pick<CharacterFields, K> & { chaId: string }>>;
     update(id: string, patch: CharacterUpdate): Promise<void>;
     position: { max(): Promise<number> };
+  };
+
+  group: {
+    /**
+     * Creates a reference without querying or checking whether the group chat exists.
+     * 그룹 채팅 존재 여부를 조회하거나 확인하지 않고 참조 핸들을 생성합니다.
+     */
+    ref(id: string): GroupChat;
+    /**
+     * Loads the canonical handle for the id; rejects if the ID is not a group chat.
+     * 해당 ID의 정규 핸들을 로드하며, 그룹 채팅이 아니면 거부합니다.
+     */
+    load(id: string): Promise<GroupChat>;
+    /**
+     * Creates a new group chat row (`kind = 'group'`) and returns its handle.
+     * 새 그룹 채팅 행(`kind = 'group'`)을 생성하고 핸들을 반환합니다.
+     */
+    create(name: string, chaId?: string): Promise<GroupChat>;
+    /**
+     * Reads exactly the requested fields of a group chat in one query.
+     * 단일 쿼리로 그룹 채팅의 요청된 필드만 정확히 읽습니다.
+     */
+    read<K extends keyof GroupChatFields>(
+      id: string,
+      ...keys: [K, ...K[]]
+    ): Promise<Pick<GroupChatFields, K>>;
+    /**
+     * Batch-reads requested fields for multiple group chats; missing and non-group IDs are omitted.
+     * 여러 그룹 채팅의 요청된 필드를 일괄 조회하며, 없거나 그룹이 아닌 ID는 제외됩니다.
+     */
+    readMany<K extends keyof GroupChatFields>(
+      ids: readonly string[],
+      keys: readonly K[],
+    ): Promise<Array<Pick<GroupChatFields, K> & { chaId: string }>>;
+    /**
+     * Partially updates a group chat atomically.
+     * 그룹 채팅을 원자적으로 부분 수정합니다.
+     */
+    update(id: string, patch: GroupChatUpdate): Promise<void>;
   };
 
   authorNote: {

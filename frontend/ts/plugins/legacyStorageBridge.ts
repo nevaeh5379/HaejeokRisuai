@@ -3,6 +3,11 @@ import {
   type CharacterFields,
   type CharacterUpdate,
 } from "@risuai/protocol/domain/character.ts";
+import {
+  GROUP_CHAT_KEYS,
+  type GroupChatFields,
+  type GroupChatUpdate,
+} from "@risuai/protocol/domain/groupChat.ts";
 import type {
   ChatFields,
   ChatUpdate,
@@ -18,6 +23,7 @@ import {
   fromLegacyChat,
   toLegacyCharacter,
   toLegacyChat,
+  toLegacyGroup,
   type DomainChatSnapshot,
   type LegacyCharacter,
 } from "./legacyObjects";
@@ -27,6 +33,10 @@ const logger = getLogger(["haejeok", "plugin"]);
 const CHARACTER_READ_KEYS = CHARACTER_KEYS as [
   keyof CharacterFields,
   ...(keyof CharacterFields)[],
+];
+const GROUP_READ_KEYS = GROUP_CHAT_KEYS as [
+  keyof GroupChatFields,
+  ...(keyof GroupChatFields)[],
 ];
 const CHAT_READ_KEYS: [keyof ChatFields, ...(keyof ChatFields)[]] = [
   "id",
@@ -308,14 +318,22 @@ export async function loadCharacterSnapshot(
 
   const load = async (): Promise<LegacyCharacter | null> => {
     try {
-      const [fields, chatRows, chatFolders] = await Promise.all([
-        sql.character.read(chaId, ...CHARACTER_READ_KEYS),
+      const [record, chatRows, chatFolders] = await Promise.all([
+        sql.character
+          .read(chaId, ...CHARACTER_READ_KEYS)
+          .then((fields) => ({ kind: "character" as const, fields }))
+          .catch(async () => ({
+            kind: "group" as const,
+            fields: await sql.group.read(chaId, ...GROUP_READ_KEYS),
+          })),
         sql.chat.list(chaId),
         sql.chat.folder.list(chaId),
       ]);
       const chatIds = chatRows.map((row) => row.id);
       if (chatIds.length === 0) {
-        return toLegacyCharacter(fields, [], chatFolders, 0);
+        return record.kind === "group"
+          ? toLegacyGroup(record.fields, [], chatFolders, 0)
+          : toLegacyCharacter(record.fields, [], chatFolders, 0);
       }
 
       const [chatList, messageList] = await Promise.all([
@@ -331,7 +349,9 @@ export async function loadCharacterSnapshot(
         return toLegacyChat(chat, messages);
       });
 
-      return toLegacyCharacter(fields, legacyChats, chatFolders, 0);
+      return record.kind === "group"
+        ? toLegacyGroup(record.fields, legacyChats, chatFolders, 0)
+        : toLegacyCharacter(record.fields, legacyChats, chatFolders, 0);
     } catch (error) {
       logger.error("Failed to load Character Snapshot: {error}", { error });
       return null;
@@ -435,11 +455,51 @@ export async function saveCharacterSnapshot(
   storage?: ISqlStorage,
 ): Promise<void> {
   logger.debug("saving Character Snapshot: {chaId}", { chaId });
+  const sql = storage ?? (await getSqlStorage());
   if (value.type === "group") {
-    logger.debug("skipping group character save: {chaId}", { chaId });
+    const groupPatch: GroupChatUpdate = {
+      name: value.name,
+      image: value.image,
+      firstMessage: value.firstMessage,
+      viewScreen: value.viewScreen,
+      characters: value.characters,
+      characterTalks: value.characterTalks,
+      characterActive: value.characterActive,
+      globalLore: value.globalLore,
+      autoMode: value.autoMode,
+      useCharacterLore: value.useCharacterLore,
+      emotionImages: value.emotionImages,
+      customscript: value.customscript,
+      alternateGreetings: value.alternateGreetings,
+      creatorNotes: value.creatorNotes,
+      removedQuotes: value.removedQuotes,
+      firstMsgIndex: value.firstMsgIndex,
+      loreSettings: value.loreSettings,
+      supaMemory: value.supaMemory,
+      ttsMode: value.ttsMode,
+      suggestMessages: value.suggestMessages,
+      orderByOrder: value.orderByOrder,
+      backgroundHTML: value.backgroundHTML,
+      reloadKeys: value.reloadKeys,
+      backgroundCSS: value.backgroundCSS,
+      oneAtTime: value.oneAtTime,
+      virtualscript: value.virtualscript,
+      lorePlus: value.lorePlus,
+      trashTime: value.trashTime,
+      nickname: value.nickname,
+      defaultVariables: value.defaultVariables,
+      lowLevelAccess: value.lowLevelAccess,
+      hideChatIcon: value.hideChatIcon,
+      lastInteraction: value.lastInteraction,
+    };
+    await sql.group.update(chaId, groupPatch);
+    for (const chat of value.chats ?? []) {
+      if (chat.id) {
+        await saveChatSnapshot(chaId, chat.id, chat, sql);
+      }
+    }
     return;
   }
-  const sql = storage ?? (await getSqlStorage());
   const patch: CharacterUpdate = {
     name: value.name,
     image: value.image,
@@ -545,21 +605,22 @@ export async function createCharacterFromLegacy(
   const sql = storage ?? (await getSqlStorage());
   logger.debug("creating Character From Plugin: {value}", { value });
 
-  const created = await sql.character.create(value.name || "New Character");
+  const created =
+    value.type === "group"
+      ? await sql.group.create(value.name || "New Group")
+      : await sql.character.create(value.name || "New Character");
   const chaId = created.id;
 
-  if (value.type !== "group") {
-    const withoutChats: LegacyCharacter = { ...value, chaId, chats: [] };
-    await saveCharacterSnapshot(chaId, withoutChats, sql);
-    for (const chat of value.chats ?? []) {
-      const createdChat = await sql.chat.create(chaId, chat.name || "New Chat");
-      await saveChatSnapshot(
-        chaId,
-        createdChat.id,
-        { ...chat, id: createdChat.id },
-        sql,
-      );
-    }
+  const withoutChats: LegacyCharacter = { ...value, chaId, chats: [] };
+  await saveCharacterSnapshot(chaId, withoutChats, sql);
+  for (const chat of value.chats ?? []) {
+    const createdChat = await sql.chat.create(chaId, chat.name || "New Chat");
+    await saveChatSnapshot(
+      chaId,
+      createdChat.id,
+      { ...chat, id: createdChat.id },
+      sql,
+    );
   }
 
   return chaId;

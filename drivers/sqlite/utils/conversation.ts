@@ -7,7 +7,16 @@ import {
   characterDefault,
   type CharacterFields,
   type CharacterUpdate,
+  validateCharacterKeys,
+  validateCharacterUpdate,
 } from "../../../shared/protocol/domain/character.ts";
+import {
+  groupChatDefault,
+  type GroupChatFields,
+  type GroupChatUpdate,
+  validateGroupChatKeys,
+  validateGroupChatUpdate,
+} from "../../../shared/protocol/domain/groupChat.ts";
 import type {
   ChatFields,
   ChatFolder,
@@ -183,7 +192,7 @@ export async function assertCharacterExists(
   id: string,
 ): Promise<void> {
   const rows = await db.query<{ id: string }>(
-    "SELECT id FROM characters WHERE id = ?",
+    "SELECT id FROM characters WHERE id = ? AND kind = 'character'",
     [id],
   );
   if (rows.length === 0) throw new Error(`Character not found: ${id}`);
@@ -284,17 +293,19 @@ export async function readCharacter<K extends keyof CharacterFields>(
   id: string,
   keys: readonly [K, ...K[]],
 ): Promise<Pick<CharacterFields, K>> {
+  const unique = validateCharacterKeys(keys) as K[];
   const rows = await db.query<{
     id: string;
     kind: "character" | "group";
     name: string;
     image: string | null;
     data_json: string;
-  }>("SELECT id, kind, name, image, data_json FROM characters WHERE id = ?", [
-    id,
-  ]);
+  }>(
+    "SELECT id, kind, name, image, data_json FROM characters WHERE id = ? AND kind = 'character'",
+    [id],
+  );
   if (rows.length === 0) throw new Error(`Character not found: ${id}`);
-  return projectCharacterRow(rows[0], keys);
+  return projectCharacterRow(rows[0], unique);
 }
 
 /**
@@ -312,6 +323,7 @@ export async function readManyCharacters<K extends keyof CharacterFields>(
 ): Promise<Array<Pick<CharacterFields, K> & { chaId: string }>> {
   const unique = [...new Set(ids.filter(Boolean))];
   if (unique.length === 0) return [];
+  const uniqueKeys = validateCharacterKeys(keys) as K[];
   const placeholders = unique.map(() => "?").join(", ");
   const rows = await db.query<{
     id: string;
@@ -320,11 +332,11 @@ export async function readManyCharacters<K extends keyof CharacterFields>(
     image: string | null;
     data_json: string;
   }>(
-    `SELECT id, kind, name, image, data_json FROM characters WHERE id IN (${placeholders})`,
+    `SELECT id, kind, name, image, data_json FROM characters WHERE id IN (${placeholders}) AND kind = 'character'`,
     unique,
   );
   return rows.map((row) => ({
-    ...projectCharacterRow(row, keys),
+    ...projectCharacterRow(row, uniqueKeys),
     chaId: row.id,
   }));
 }
@@ -344,6 +356,7 @@ export async function updateCharacter(
   onRevision?: (rev: number) => void,
 ): Promise<void> {
   if (!patch || Object.keys(patch).length === 0) return;
+  validateCharacterUpdate(id, patch);
 
   await db.transaction(async (tx) => {
     const rows = await tx.query<{
@@ -354,7 +367,7 @@ export async function updateCharacter(
       last_interaction_time: number | null;
       trash_time: number | null;
       data_json: string;
-    }>("SELECT * FROM characters WHERE id = ?", [id]);
+    }>("SELECT * FROM characters WHERE id = ? AND kind = 'character'", [id]);
     if (rows.length === 0) throw new Error(`Character not found: ${id}`);
 
     const prev = rows[0];
@@ -409,6 +422,242 @@ export async function maxCharacterPosition(db: ISqliteExecutor): Promise<number>
     "SELECT MAX(position) AS maxPos FROM characters",
   );
   return rows[0]?.maxPos ?? -1;
+}
+
+// ── Group Chat Domain ────────────────────────────────────────────────────
+
+const VALID_GROUP_VIEW_SCREENS = new Set(["single", "multiple", "none", "emp"]);
+
+/**
+ * Verifies that a group chat row (`kind = 'group'`) exists in SQLite.
+ * SQLite에 그룹 채팅 행(`kind = 'group'`)이 존재하는지 검증합니다.
+ *
+ * @param db - SQLite executor. SQLite 실행기입니다.
+ * @param id - Group chat ID. 그룹 채팅 ID입니다.
+ */
+export async function assertGroupExists(
+  db: ISqliteExecutor,
+  id: string,
+): Promise<void> {
+  const rows = await db.query<{ id: string }>(
+    "SELECT id FROM characters WHERE id = ? AND kind = 'group'",
+    [id],
+  );
+  if (rows.length === 0) throw new Error(`Group chat not found: ${id}`);
+}
+
+/**
+ * Creates a new group chat row (`kind = 'group'`) appended at the end and returns its ID.
+ * 새 그룹 채팅 행(`kind = 'group'`)을 끝에 추가하고 그 ID를 반환합니다.
+ *
+ * @param db - SQLite executor. SQLite 실행기입니다.
+ * @param name - Display name. 표시 이름입니다.
+ * @param onRevision - Optional callback invoked with the new storage revision. 새 저장소 리비전을 전달받는 선택적 콜백입니다.
+ * @param chaId - Optional explicit group chat ID. 선택적 명시 그룹 채팅 ID입니다.
+ * @returns Created group chat ID. 생성된 그룹 채팅 ID입니다.
+ */
+export async function createGroup(
+  db: ISqliteExecutor,
+  name: string,
+  onRevision?: (rev: number) => void,
+  chaId?: string,
+): Promise<string> {
+  const id = chaId ?? crypto.randomUUID();
+  const payload: Record<string, unknown> = {
+    chaId: id,
+    type: "group",
+    name,
+    firstMessage: "",
+    viewScreen: "none",
+    characters: [],
+    characterTalks: [],
+    characterActive: [],
+    globalLore: [],
+    autoMode: false,
+    useCharacterLore: false,
+    emotionImages: [],
+    customscript: [],
+  };
+
+  await db.transaction(async (tx) => {
+    const maxRows = await tx.query<{ maxPos: number | null }>(
+      "SELECT MAX(position) AS maxPos FROM characters",
+    );
+    const pos = (maxRows[0]?.maxPos ?? -1) + 1;
+    const rev = await beginSqliteRevision(tx, "group:create");
+    onRevision?.(rev.storageRevision);
+    await tx.execute(
+      `INSERT INTO characters (id, position, kind, name, image, last_interaction_time, trash_time, data_json, updated_at)
+       VALUES (?, ?, 'group', ?, NULL, NULL, NULL, ?, ?)`,
+      [id, pos, name, JSON.stringify(payload), Date.now()],
+    );
+  });
+
+  return id;
+}
+
+/**
+ * Projects requested group chat fields from a SQLite row, applying protocol
+ * defaults for missing fields to match the PostgreSQL driver.
+ * SQLite 행에서 요청된 그룹 채팅 필드를 투영하며, PostgreSQL 드라이버와 일치하도록
+ * 누락된 필드에 프로토콜 기본값을 적용합니다.
+ *
+ * @param row - Raw group row from the `characters` table. `characters` 테이블의 원시 그룹 행입니다.
+ * @param keys - Validated field names to project. 투영할 검증된 필드 이름 목록입니다.
+ * @returns Projected group chat fields. 투영된 그룹 채팅 필드입니다.
+ */
+function projectGroupRow<K extends keyof GroupChatFields>(
+  row: {
+    id: string;
+    kind: "character" | "group";
+    name: string;
+    image: string | null;
+    data_json: string;
+  },
+  keys: readonly K[],
+): Pick<GroupChatFields, K> {
+  const data = JSON.parse(row.data_json) as Record<string, unknown>;
+  const full: Record<string, unknown> = {
+    ...data,
+    chaId: row.id,
+    type: "group",
+    name: row.name,
+    image: row.image ?? data.image,
+  };
+  const out: Record<string, unknown> = {};
+  for (const k of keys) {
+    const raw = full[k as string];
+    let value: unknown = raw === undefined ? groupChatDefault(k) : raw;
+    if (
+      k === "viewScreen" &&
+      (typeof value !== "string" || !VALID_GROUP_VIEW_SCREENS.has(value))
+    ) {
+      value = "none";
+    }
+    out[k as string] = value;
+  }
+  return out as Pick<GroupChatFields, K>;
+}
+
+/**
+ * Reads only the requested fields of a group chat by ID.
+ * ID로 그룹 채팅의 요청된 필드만 읽습니다.
+ *
+ * @param db - SQLite executor. SQLite 실행기입니다.
+ * @param id - Group chat ID. 그룹 채팅 ID입니다.
+ * @param keys - Non-empty list of fields to project. 투영할 비어 있지 않은 필드 목록입니다.
+ * @returns Projected group chat fields. 투영된 그룹 채팅 필드입니다.
+ */
+export async function readGroup<K extends keyof GroupChatFields>(
+  db: ISqliteExecutor,
+  id: string,
+  keys: readonly [K, ...K[]],
+): Promise<Pick<GroupChatFields, K>> {
+  const unique = validateGroupChatKeys(keys) as K[];
+  const rows = await db.query<{
+    id: string;
+    kind: "character" | "group";
+    name: string;
+    image: string | null;
+    data_json: string;
+  }>(
+    "SELECT id, kind, name, image, data_json FROM characters WHERE id = ? AND kind = 'group'",
+    [id],
+  );
+  if (rows.length === 0) throw new Error(`Group chat not found: ${id}`);
+  return projectGroupRow(rows[0], unique);
+}
+
+/**
+ * Batch-reads requested fields for multiple group chats in one query; missing and non-group IDs are omitted.
+ * 여러 그룹 채팅의 요청된 필드를 단일 쿼리로 일괄 조회하며, 없거나 그룹이 아닌 ID는 제외됩니다.
+ *
+ * @param db - SQLite executor. SQLite 실행기입니다.
+ * @param ids - Group chat IDs to read. 조회할 그룹 채팅 ID 목록입니다.
+ * @param keys - Fields to project. 투영할 필드 목록입니다.
+ * @returns Projected group chat records. 투영된 그룹 채팅 레코드 목록입니다.
+ */
+export async function readManyGroups<K extends keyof GroupChatFields>(
+  db: ISqliteExecutor,
+  ids: readonly string[],
+  keys: readonly K[],
+): Promise<Array<Pick<GroupChatFields, K> & { chaId: string }>> {
+  const unique = [...new Set(ids.filter(Boolean))];
+  if (unique.length === 0) return [];
+  const uniqueKeys = validateGroupChatKeys(keys) as K[];
+  const placeholders = unique.map(() => "?").join(", ");
+  const rows = await db.query<{
+    id: string;
+    kind: "character" | "group";
+    name: string;
+    image: string | null;
+    data_json: string;
+  }>(
+    `SELECT id, kind, name, image, data_json FROM characters WHERE id IN (${placeholders}) AND kind = 'group'`,
+    unique,
+  );
+  return rows.map((row) => ({
+    ...projectGroupRow(row, uniqueKeys),
+    chaId: row.id,
+  }));
+}
+
+/**
+ * Partially updates a group chat atomically in SQLite.
+ * SQLite에서 그룹 채팅을 원자적으로 부분 수정합니다.
+ *
+ * @param db - SQLite executor. SQLite 실행기입니다.
+ * @param id - Group chat ID. 그룹 채팅 ID입니다.
+ * @param patch - Partial group chat fields to merge. 병합할 부분 그룹 채팅 필드입니다.
+ * @param onRevision - Optional callback invoked with the new storage revision. 새 저장소 리비전을 전달받는 선택적 콜백입니다.
+ */
+export async function updateGroup(
+  db: ISqliteExecutor,
+  id: string,
+  patch: GroupChatUpdate,
+  onRevision?: (rev: number) => void,
+): Promise<void> {
+  if (!patch || Object.keys(patch).length === 0) return;
+  validateGroupChatUpdate(id, patch);
+
+  await db.transaction(async (tx) => {
+    const rows = await tx.query<{
+      id: string;
+      kind: "character" | "group";
+      name: string;
+      image: string | null;
+      last_interaction_time: number | null;
+      trash_time: number | null;
+      data_json: string;
+    }>("SELECT * FROM characters WHERE id = ? AND kind = 'group'", [id]);
+    if (rows.length === 0) throw new Error(`Group chat not found: ${id}`);
+
+    const prev = rows[0];
+    const data = JSON.parse(prev.data_json) as Record<string, unknown>;
+    for (const [k, v] of Object.entries(patch)) {
+      if (k === "chaId" || k === "type") continue;
+      if (v === undefined) delete data[k];
+      else data[k] = v;
+    }
+
+    const name = typeof data.name === "string" ? data.name : prev.name;
+    const image = typeof data.image === "string" ? data.image : null;
+    const lastInteraction =
+      typeof data.lastInteraction === "number"
+        ? data.lastInteraction
+        : prev.last_interaction_time;
+    const trashTime =
+      typeof data.trashTime === "number" ? data.trashTime : null;
+
+    const rev = await beginSqliteRevision(tx, "group:update");
+    onRevision?.(rev.storageRevision);
+    await tx.execute(
+      `UPDATE characters
+       SET name = ?, image = ?, last_interaction_time = ?, trash_time = ?, data_json = ?, updated_at = ?
+       WHERE id = ? AND kind = 'group'`,
+      [name, image, lastInteraction, trashTime, JSON.stringify(data), Date.now(), id],
+    );
+  });
 }
 
 // ── Chat Domain ──────────────────────────────────────────────────────────

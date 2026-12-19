@@ -22,6 +22,11 @@ import {
   type CharacterUpdate,
 } from "../../shared/protocol/domain/character.ts";
 import {
+  GroupChat,
+  type GroupChatFields,
+  type GroupChatUpdate,
+} from "../../shared/protocol/domain/groupChat.ts";
+import {
   Chat,
   type ChatFields,
   type ChatFolder,
@@ -411,6 +416,45 @@ export class SqliteStorage implements ISqlStorage {
       max: async (): Promise<number> =>
         conversationUtils.maxCharacterPosition(this.executor),
     },
+  };
+
+  group: ISqlStorage["group"] = {
+    ref: (id: string): GroupChat =>
+      new GroupChat(
+        id,
+        (...keys) => this.group.read(id, ...keys),
+        (patch) => this.group.update(id, patch),
+      ),
+    load: async (id: string): Promise<GroupChat> => {
+      await conversationUtils.assertGroupExists(this.executor, id);
+      return this.group.ref(id);
+    },
+    create: async (name: string, chaId?: string): Promise<GroupChat> => {
+      const id = await conversationUtils.createGroup(
+        this.executor,
+        name,
+        this.setCurrentRevision,
+        chaId,
+      );
+      return this.group.ref(id);
+    },
+    read: async <K extends keyof GroupChatFields>(
+      id: string,
+      ...keys: [K, ...K[]]
+    ): Promise<Pick<GroupChatFields, K>> =>
+      conversationUtils.readGroup(this.executor, id, keys),
+    readMany: async <K extends keyof GroupChatFields>(
+      ids: readonly string[],
+      keys: readonly K[],
+    ): Promise<Array<Pick<GroupChatFields, K> & { chaId: string }>> =>
+      conversationUtils.readManyGroups(this.executor, ids, keys),
+    update: async (id: string, patch: GroupChatUpdate): Promise<void> =>
+      conversationUtils.updateGroup(
+        this.executor,
+        id,
+        patch,
+        this.setCurrentRevision,
+      ),
   };
 
   chat = {

@@ -7,19 +7,17 @@ import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { saveChatMessage } from "src/ts/storage/sql/messagePersistence";
 import { saveImage } from "../storage/files/assetPersistence";
-import { defaultSdDataFunc } from "../storage/presets/presetDefaults";
 import { getCharImage } from "../character/image";
-import type { groupChat } from "@risuai/protocol/domain/database.ts";
-import type { CharacterFields, CharacterUpdate } from "@risuai/protocol/domain/character.ts";
+import type { GroupChatFields } from "@risuai/protocol/domain/groupChat.ts";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import { orderGroupSpeakers } from "@risuai/chat-core/group.ts";
 
 type GroupFields = Pick<
-  groupChat,
-  "type" | "name" | "image" | "characters" | "characterTalks" | "characterActive"
-> & { chaId: string };
+  GroupChatFields,
+  "chaId" | "type" | "name" | "image" | "characters" | "characterTalks" | "characterActive"
+>;
 
-const GROUP_READ_KEYS = [
+const GROUP_READ_KEYS: [keyof GroupFields, ...(keyof GroupFields)[]] = [
   "chaId",
   "type",
   "name",
@@ -27,19 +25,14 @@ const GROUP_READ_KEYS = [
   "characters",
   "characterTalks",
   "characterActive",
-] as const;
+];
 
 async function readGroupFields(
   sql: ISqlStorage,
   chaId: string,
 ): Promise<GroupFields | null> {
   try {
-    const keys = GROUP_READ_KEYS as unknown as [
-      keyof CharacterFields,
-      ...(keyof CharacterFields)[],
-    ];
-    const fields = await sql.character.read(chaId, ...keys);
-    return fields as unknown as GroupFields;
+    return await sql.group.read(chaId, ...GROUP_READ_KEYS);
   } catch {
     return null;
   }
@@ -71,11 +64,11 @@ export async function addGroupChar() {
         group.characters.push(res);
         group.characterTalks.push((1 / 6) * 4);
         group.characterActive.push(true);
-        await sql.character.update(chaId, {
+        await sql.group.update(chaId, {
           characters: group.characters,
           characterTalks: group.characterTalks,
           characterActive: group.characterActive,
-        } as unknown as CharacterUpdate);
+        });
       }
     }
   }
@@ -90,11 +83,11 @@ export async function rmCharFromGroup(index: number) {
     group.characters.splice(index, 1);
     group.characterTalks.splice(index, 1);
     group.characterActive.splice(index, 1);
-    await sql.character.update(chaId, {
+    await sql.group.update(chaId, {
       characters: group.characters,
       characterTalks: group.characterTalks,
       characterActive: group.characterActive,
-    } as unknown as CharacterUpdate);
+    });
   }
 }
 
@@ -134,8 +127,7 @@ export async function groupOrder(
  */
 export async function createNewGroup(): Promise<number> {
   const sql = await getSqlStorage();
-  const created = await sql.character.create("New Group");
-  await created.update({ sdData: defaultSdDataFunc() });
+  const created = await sql.group.create("New Group");
   await sql.chat.create(created.id, "Chat 1");
   await checkCharOrder();
   const total = await sql.character.count();
@@ -145,14 +137,15 @@ export async function createNewGroup(): Promise<number> {
 }
 
 /**
- * Generates a composite avatar image for the active character when applicable.
+ * Generates a composite avatar image for the active group when applicable.
+ * 활성 그룹 채팅의 아바타 이미지를 생성하여 저장합니다.
  */
 export async function makeGroupImage(): Promise<void> {
   const chaId = activeSelection.chaId;
   if (!chaId) return;
   const sql = await getSqlStorage();
-  const activeChar = await sql.character.read(chaId, "image").catch(() => null);
-  if (!activeChar?.image) return;
+  const activeGroup = await sql.group.read(chaId, "image").catch(() => null);
+  if (!activeGroup?.image) return;
 
   const canvas = document.createElement("canvas");
   canvas.width = 256;
@@ -161,8 +154,8 @@ export async function makeGroupImage(): Promise<void> {
   if (!ctx) return;
 
   const images: HTMLImageElement[] = [];
-  if (activeChar.image) {
-    const url = await getCharImage(activeChar.image, "plain");
+  if (activeGroup.image) {
+    const url = await getCharImage(activeGroup.image, "plain");
     if (url) {
       await new Promise<void>((resolve) => {
         const img = new Image();
@@ -184,5 +177,5 @@ export async function makeGroupImage(): Promise<void> {
   if (!matches || !matches[1]) return;
 
   const saved = await saveImage(Buffer.from(matches[1], "base64"));
-  await sql.character.update(chaId, { image: saved });
+  await sql.group.update(chaId, { image: saved });
 }

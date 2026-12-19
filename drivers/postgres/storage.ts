@@ -26,6 +26,7 @@ import { AssetCatalogStorage } from "./domains/assetCatalog.ts";
 import { AuthorNoteStorage } from "./domains/authorNote.ts";
 import { BranchStorage } from "./domains/branch.ts";
 import { CharacterStorage } from "./domains/character.ts";
+import { GroupStorage } from "./domains/group.ts";
 import { ChatStorage } from "./domains/chat.ts";
 import { ChatReaders } from "./domains/chatReaders.ts";
 import { ColdStorage } from "./domains/coldStorage.ts";
@@ -101,6 +102,7 @@ export class PostgresStorage implements ISqlStorage {
   readonly branch: ISqlStorage["branch"];
   readonly plugin: IPluginStorage;
   readonly character: ISqlStorage["character"];
+  readonly group: ISqlStorage["group"];
   readonly authorNote: ISqlStorage["authorNote"];
   readonly persona: ISqlStorage["persona"];
   readonly preset: ISqlStorage["preset"];
@@ -144,6 +146,7 @@ export class PostgresStorage implements ISqlStorage {
     this.branch = new BranchStorage(this.domainContext);
     this.plugin = new PluginStorage(this.domainContext);
     this.character = new CharacterStorage(this.domainContext);
+    this.group = new GroupStorage(this.domainContext);
     this.authorNote = new AuthorNoteStorage(this.domainContext);
     this.persona = new PersonaStorage(this.domainContext);
     this.preset = new PresetStorage(this.domainContext);
