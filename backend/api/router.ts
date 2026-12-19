@@ -46,9 +46,45 @@ export interface BackendApiContext {
   onStorageRpc?: (invocation: StorageRpcInvocation) => void;
 }
 
+/**
+ * Serialized outcome of a single storage RPC invocation, shared across HTTP
+ * single-call, HTTP batch, and WebSocket transports.
+ * 단일 저장소 RPC 호출의 직렬화 결과로, HTTP 단건·HTTP 배치·WebSocket 전송
+ * 계층이 공통으로 사용합니다.
+ */
+export type StorageRpcDispatchResult =
+  | {
+      readonly ok: true;
+      readonly body:
+        | { readonly __type: "undefined" }
+        | { readonly __type: "Map"; readonly entries: [unknown, unknown][] }
+        | { readonly result: unknown };
+    }
+  | {
+      readonly ok: false;
+      readonly status: number;
+      readonly error: string;
+      readonly code: string;
+    };
+
+/** Input payload for a single storage RPC call. 단일 저장소 RPC 호출의 입력 페이로드입니다. */
+export interface StorageRpcCallInput {
+  readonly domain?: string;
+  readonly method?: string;
+  readonly args?: unknown[];
+  readonly sourceClientId?: string | null;
+}
+
 /** Platform-agnostic Web Standard HTTP request handler. */
 export interface BackendApiRouter {
   fetch(request: Request): Promise<Response>;
+  /**
+   * Executes one storage RPC call directly against the active storage without
+   * wrapping it in an HTTP `Request`/`Response` pair.
+   * HTTP `Request`/`Response` 쌍으로 감싸지 않고 활성 저장소에 단일 저장소
+   * RPC 호출을 직접 실행합니다.
+   */
+  dispatchRpc(call: StorageRpcCallInput): Promise<StorageRpcDispatchResult>;
 }
 
 function jsonResponse(data: unknown, status = 200): Response {
@@ -124,7 +160,136 @@ export function createBackendApiRouter(
     return (fn as (...a: unknown[]) => unknown).apply(target, args);
   }
 
+  const MAX_RPC_BATCH_SIZE = 256;
+
+  /**
+   * Decodes JSON-encoded RPC arguments (restoring `{ __type: "undefined" }` sentinels).
+   * JSON으로 인코딩된 RPC 인자를 복원합니다(`{ __type: "undefined" }` 센티넬 복구).
+   *
+   * @param rawArgs - Raw arguments array from a JSON payload. JSON 페이로드의 원시 인자 배열입니다.
+   * @returns Decoded arguments array. 복원된 인자 배열입니다.
+   */
+  function decodeRpcArgs(rawArgs: unknown): unknown[] {
+    if (!Array.isArray(rawArgs)) return [];
+    return rawArgs.map((arg) =>
+      arg &&
+      typeof arg === "object" &&
+      !Array.isArray(arg) &&
+      (arg as { __type?: unknown }).__type === "undefined"
+        ? undefined
+        : arg,
+    );
+  }
+
+  /**
+   * Maps a thrown storage error to its HTTP status code, message, and error name.
+   * 저장소 오류를 HTTP 상태 코드, 메시지, 오류 이름으로 변환합니다.
+   *
+   * @param error - Unknown error value thrown during RPC execution. RPC 실행 중 발생한 오류 값입니다.
+   * @returns Normalized error descriptor. 정규화된 오류 정보입니다.
+   */
+  function classifyRpcError(error: unknown): {
+    status: number;
+    error: string;
+    code: string;
+  } {
+    const message = error instanceof Error ? error.message : String(error);
+    const name = error instanceof Error ? error.name : "Error";
+    const status =
+      name === "PostgresRevisionConflictError" ||
+      name === "StorageRevisionConflictError"
+        ? 409
+        : name === "PostgresPayloadError" || name === "StoragePayloadError"
+          ? 400
+          : 500;
+    return { status, error: message, code: name };
+  }
+
+  /**
+   * Executes a single storage RPC call against the given storage, notifies
+   * `ctx.onStorageRpc`, and encodes the result for wire transport.
+   * 지정한 저장소에 단일 저장소 RPC 호출을 실행하고 `ctx.onStorageRpc`에 알린 뒤
+   * 전송용 결과 형식으로 인코딩합니다.
+   *
+   * @param storage - Active storage instance. 활성 저장소 인스턴스입니다.
+   * @param call - RPC call descriptor. RPC 호출 정보입니다.
+   * @returns Serialized dispatch result. 직렬화된 실행 결과입니다.
+   */
+  async function executeSingleRpc(
+    storage: ISqlStorage,
+    call: StorageRpcCallInput,
+  ): Promise<StorageRpcDispatchResult> {
+    if (!call.domain || !call.method) {
+      return {
+        ok: false,
+        status: 400,
+        error: "domain and method are required",
+        code: "BadRequest",
+      };
+    }
+
+    try {
+      const decodedArgs = decodeRpcArgs(call.args);
+      const result = await handleStorageRpc(
+        storage,
+        call.domain,
+        call.method,
+        decodedArgs,
+      );
+
+      if (ctx.onStorageRpc) {
+        try {
+          ctx.onStorageRpc({
+            domain: call.domain,
+            method: call.method,
+            args: decodedArgs,
+            result,
+            revision: readRevision(storage),
+            sourceClientId: call.sourceClientId ?? null,
+          });
+        } catch (error) {
+          // Observation must never turn a committed write into an error.
+          // 관찰 때문에 이미 커밋된 쓰기가 오류가 되어서는 안 됩니다.
+          console.warn("[storage-rpc] observer failed:", error);
+        }
+      }
+
+      if (result === undefined) {
+        return { ok: true, body: { __type: "undefined" } };
+      }
+
+      if (result instanceof Map) {
+        return {
+          ok: true,
+          body: {
+            __type: "Map",
+            entries: Array.from(result.entries()),
+          },
+        };
+      }
+
+      return { ok: true, body: { result } };
+    } catch (error) {
+      return { ok: false, ...classifyRpcError(error) };
+    }
+  }
+
   return {
+    async dispatchRpc(
+      call: StorageRpcCallInput,
+    ): Promise<StorageRpcDispatchResult> {
+      const storage = ctx.getStorage();
+      if (!storage) {
+        return {
+          ok: false,
+          status: 503,
+          error: "No active storage driver configured",
+          code: "ServiceUnavailable",
+        };
+      }
+      return executeSingleRpc(storage, call);
+    },
+
     async fetch(request: Request): Promise<Response> {
       try {
         const url = new URL(request.url, "http://localhost");
@@ -200,70 +365,77 @@ export function createBackendApiRouter(
             args?: unknown[];
           }>(request);
 
-          if (!body.domain || !body.method) {
-            return errorResponse("domain and method are required", 400);
+          const outcome = await executeSingleRpc(storage, {
+            domain: body.domain,
+            method: body.method,
+            args: body.args,
+            sourceClientId: request.headers.get("x-risu-client-id"),
+          });
+
+          if (!outcome.ok) {
+            return jsonResponse(
+              { error: outcome.error, code: outcome.code },
+              outcome.status,
+            );
           }
 
-          const rawArgs = Array.isArray(body.args) ? body.args : [];
-          const decodedArgs = rawArgs.map((arg) =>
-            arg &&
-            typeof arg === "object" &&
-            !Array.isArray(arg) &&
-            (arg as { __type?: unknown }).__type === "undefined"
-              ? undefined
-              : arg,
-          );
+          return jsonResponse(outcome.body);
+        }
 
-          const result = await handleStorageRpc(
-            storage,
-            body.domain,
-            body.method,
-            decodedArgs,
-          );
+        if (method === "POST" && pathname === "/api/v1/storage/rpc/batch") {
+          const body = await readJsonBody<{
+            calls?: Array<{
+              domain?: string;
+              method?: string;
+              args?: unknown[];
+            }>;
+          }>(request);
 
-          if (ctx.onStorageRpc) {
-            try {
-              ctx.onStorageRpc({
-                domain: body.domain,
-                method: body.method,
-                args: decodedArgs,
-                result,
-                revision: readRevision(storage),
-                sourceClientId: request.headers.get("x-risu-client-id"),
+          if (!Array.isArray(body.calls)) {
+            return errorResponse("calls array is required", 400);
+          }
+          if (body.calls.length > MAX_RPC_BATCH_SIZE) {
+            return errorResponse(
+              `Batch size ${body.calls.length} exceeds limit of ${MAX_RPC_BATCH_SIZE}`,
+              400,
+            );
+          }
+
+          const sourceClientId = request.headers.get("x-risu-client-id");
+          const results: Array<
+            | ({ ok: true } & Extract<StorageRpcDispatchResult, { ok: true }>["body"])
+            | { ok: false; error: string; code: string; status: number }
+          > = [];
+
+          for (const call of body.calls) {
+            const outcome = await executeSingleRpc(storage, {
+              domain: call?.domain,
+              method: call?.method,
+              args: call?.args,
+              sourceClientId,
+            });
+            if (outcome.ok) {
+              results.push({ ok: true, ...outcome.body });
+            } else {
+              results.push({
+                ok: false,
+                error: outcome.error,
+                code: outcome.code,
+                status: outcome.status,
               });
-            } catch (error) {
-              // Observation must never turn a committed write into an error.
-              // 관찰 때문에 이미 커밋된 쓰기가 오류가 되어서는 안 됩니다.
-              console.warn("[storage-rpc] observer failed:", error);
             }
           }
 
-          if (result === undefined) {
-            return jsonResponse({ __type: "undefined" });
-          }
-
-          if (result instanceof Map) {
-            return jsonResponse({
-              __type: "Map",
-              entries: Array.from(result.entries()),
-            });
-          }
-
-          return jsonResponse({ result });
+          return jsonResponse({ results });
         }
 
         return errorResponse(`Not found: ${method} ${pathname}`, 404);
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        const name = error instanceof Error ? error.name : "Error";
-        const status =
-          name === "PostgresRevisionConflictError" ||
-          name === "StorageRevisionConflictError"
-            ? 409
-            : name === "PostgresPayloadError" || name === "StoragePayloadError"
-              ? 400
-              : 500;
-        return jsonResponse({ error: message, code: name }, status);
+        const classified = classifyRpcError(error);
+        return jsonResponse(
+          { error: classified.error, code: classified.code },
+          classified.status,
+        );
       }
     },
   };

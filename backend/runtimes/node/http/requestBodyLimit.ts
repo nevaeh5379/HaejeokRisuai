@@ -72,7 +72,11 @@ export function createRequestBodyLimitMiddleware(): MiddlewareHandler {
         ));
     if (streamingUpload) return next();
 
-    if (c.req.method === "POST" && requestPath === "/api/v1/storage/rpc") {
+    if (
+      c.req.method === "POST" &&
+      (requestPath === "/api/v1/storage/rpc" ||
+        requestPath === "/api/v1/storage/rpc/batch")
+    ) {
       return storageRpcLimit(c, next);
     }
     return normalLimit(c, next);

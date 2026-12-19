@@ -254,7 +254,11 @@ export async function createNodeServices(): Promise<NodeServices> {
   let largeJsonTail: Promise<void> = Promise.resolve();
   const storageRpcFetch = async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
-    if (request.method !== "POST" || url.pathname !== "/api/v1/storage/rpc") {
+    if (
+      request.method !== "POST" ||
+      (url.pathname !== "/api/v1/storage/rpc" &&
+        url.pathname !== "/api/v1/storage/rpc/batch")
+    ) {
       return await storageRpcRouter.fetch(request);
     }
     const previous = largeJsonTail;

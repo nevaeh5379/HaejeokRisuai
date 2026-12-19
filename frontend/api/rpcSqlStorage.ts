@@ -148,6 +148,35 @@ const MESSAGE_COALESCE_TTL_MS = 5_000;
 const COALESCE_MAX_ENTRIES = 64;
 const MESSAGE_COALESCE_MAX_ENTRIES = 4;
 const RECORD_FIELD_CACHE_MAX = 16;
+const RPC_BATCH_WINDOW_MS = 8;
+const RPC_BATCH_MAX_SIZE = 32;
+const UNBATCHED_ROOT_METHODS: ReadonlySet<string> = new Set([
+  "init",
+  "close",
+  "commit",
+  "replace",
+]);
+
+interface PendingHttpBatchItem {
+  domain: string;
+  method: string;
+  encodedArgs: unknown[];
+  resolve: (value: unknown) => void;
+  reject: (reason: unknown) => void;
+}
+
+interface RpcWirePayload {
+  result?: unknown;
+  __type?: string;
+  entries?: [unknown, unknown][];
+  error?: string;
+}
+
+interface BatchRpcWireItem extends RpcWirePayload {
+  ok?: boolean;
+  code?: string;
+  status?: number;
+}
 
 interface RecordFieldCacheEntry {
   domainRoot: string;
@@ -199,6 +228,9 @@ export class RpcSqlStorage implements ISqlStorage {
     }
   >();
   private recordBatchScheduled = false;
+  private httpBatchSupported = true;
+  private pendingHttpBatch: PendingHttpBatchItem[] = [];
+  private httpBatchTimer: ReturnType<typeof setTimeout> | null = null;
 
   /**
    * Creates an {@link RpcSqlStorage} client backed by the given {@link FetchTransport}.
@@ -711,15 +743,37 @@ export class RpcSqlStorage implements ISqlStorage {
     return task;
   }
 
-  private async executeRpc<T>(
+  /**
+   * Decodes a wire RPC payload into its JavaScript value (`undefined`, `Map`, or plain result).
+   * 와이어 RPC 페이로드를 JavaScript 값(`undefined`, `Map`, 일반 결과)으로 복원합니다.
+   *
+   * @param body - Wire response payload. 와이어 응답 페이로드입니다.
+   * @returns Decoded result value. 복원된 결과 값입니다.
+   */
+  private decodeRpcPayload<T>(body: RpcWirePayload): T {
+    if (body.__type === "undefined") {
+      return undefined as T;
+    }
+    if (body.__type === "Map" && Array.isArray(body.entries)) {
+      return new Map(body.entries) as unknown as T;
+    }
+    return body.result as T;
+  }
+
+  /**
+   * Sends a single RPC call over `POST /api/v1/storage/rpc`.
+   * 단일 RPC 호출을 `POST /api/v1/storage/rpc`로 전송합니다.
+   *
+   * @param domain - Target storage domain. 대상 저장소 도메인입니다.
+   * @param method - Target method name. 대상 메서드 이름입니다.
+   * @param encodedArgs - Wire-encoded argument array. 와이어 인코딩된 인자 배열입니다.
+   * @returns Decoded RPC result. 복원된 RPC 결과입니다.
+   */
+  private async executeSingleHttpRpc<T>(
     domain: string,
     method: string,
-    args: unknown[] = [],
-    preEncodedArgs?: unknown[],
+    encodedArgs: unknown[],
   ): Promise<T> {
-    const encodedArgs =
-      preEncodedArgs ??
-      args.map((arg) => (arg === undefined ? { __type: "undefined" } : arg));
     // Relative path so every transport resolves it: the worker ignores the host
     // and the HTTP transport prefixes its base, which keeps the call same-origin
     // and therefore free of CORS preflighting.
@@ -731,23 +785,149 @@ export class RpcSqlStorage implements ISqlStorage {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ domain, method, args: encodedArgs }),
     });
-    const body = (await res.json()) as {
-      result?: unknown;
-      __type?: string;
-      entries?: [unknown, unknown][];
-      error?: string;
-    };
+    const body = (await res.json()) as RpcWirePayload;
     if (!res.ok) {
       const detail = body.error ?? `status ${res.status}`;
       throw new Error(`Storage RPC failed (${domain}.${method}): ${detail}`);
     }
-    if (body.__type === "undefined") {
-      return undefined as T;
+    return this.decodeRpcPayload<T>(body);
+  }
+
+  /**
+   * Flushes all queued HTTP RPC calls in one `/api/v1/storage/rpc/batch`
+   * request (or a single `/api/v1/storage/rpc` call when only one item is
+   * queued), falling back to sequential single calls if the server returns 404.
+   * 대기 중인 HTTP RPC 호출을 단일 `/api/v1/storage/rpc/batch` 요청(단건일 경우
+   * `/api/v1/storage/rpc`)으로 전송하며, 서버가 404를 반환하면 개별 호출로
+   * 자동 폴백합니다.
+   */
+  private async flushPendingHttpBatch(): Promise<void> {
+    if (this.httpBatchTimer !== null) {
+      clearTimeout(this.httpBatchTimer);
+      this.httpBatchTimer = null;
     }
-    if (body.__type === "Map" && Array.isArray(body.entries)) {
-      return new Map(body.entries) as unknown as T;
+    if (this.pendingHttpBatch.length === 0) return;
+
+    const batch = this.pendingHttpBatch;
+    this.pendingHttpBatch = [];
+
+    if (batch.length === 1 || !this.httpBatchSupported) {
+      for (const item of batch) {
+        try {
+          const value = await this.executeSingleHttpRpc(
+            item.domain,
+            item.method,
+            item.encodedArgs,
+          );
+          item.resolve(value);
+        } catch (error) {
+          item.reject(error);
+        }
+      }
+      return;
     }
-    return body.result as T;
+
+    try {
+      const res = await this.transport("/api/v1/storage/rpc/batch", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          calls: batch.map((item) => ({
+            domain: item.domain,
+            method: item.method,
+            args: item.encodedArgs,
+          })),
+        }),
+      });
+
+      if (res.status === 404) {
+        this.httpBatchSupported = false;
+        for (const item of batch) {
+          try {
+            const value = await this.executeSingleHttpRpc(
+              item.domain,
+              item.method,
+              item.encodedArgs,
+            );
+            item.resolve(value);
+          } catch (error) {
+            item.reject(error);
+          }
+        }
+        return;
+      }
+
+      const body = (await res.json()) as {
+        results?: BatchRpcWireItem[];
+        error?: string;
+      };
+      if (!res.ok || !Array.isArray(body.results)) {
+        const detail = body.error ?? `status ${res.status}`;
+        const batchError = new Error(`Storage RPC batch failed: ${detail}`);
+        for (const item of batch) {
+          item.reject(batchError);
+        }
+        return;
+      }
+
+      for (let i = 0; i < batch.length; i++) {
+        const item = batch[i];
+        const entry = body.results[i];
+        if (!entry || entry.ok === false) {
+          const detail = entry?.error ?? "missing batch result";
+          item.reject(
+            new Error(
+              `Storage RPC failed (${item.domain}.${item.method}): ${detail}`,
+            ),
+          );
+        } else {
+          item.resolve(this.decodeRpcPayload(entry));
+        }
+      }
+    } catch (error) {
+      for (const item of batch) {
+        item.reject(error);
+      }
+    }
+  }
+
+  private async executeRpc<T>(
+    domain: string,
+    method: string,
+    args: unknown[] = [],
+    preEncodedArgs?: unknown[],
+  ): Promise<T> {
+    const encodedArgs =
+      preEncodedArgs ??
+      args.map((arg) => (arg === undefined ? { __type: "undefined" } : arg));
+
+    const isUnbatchedRoot =
+      domain === "root" && UNBATCHED_ROOT_METHODS.has(method);
+    if (!this.httpBatchSupported || isUnbatchedRoot) {
+      if (this.pendingHttpBatch.length > 0) {
+        await this.flushPendingHttpBatch();
+      }
+      return this.executeSingleHttpRpc<T>(domain, method, encodedArgs);
+    }
+
+    return new Promise<T>((resolve, reject) => {
+      this.pendingHttpBatch.push({
+        domain,
+        method,
+        encodedArgs,
+        resolve: resolve as (value: unknown) => void,
+        reject,
+      });
+
+      const isMutation = !READ_RPC_METHODS.has(method);
+      if (isMutation || this.pendingHttpBatch.length >= RPC_BATCH_MAX_SIZE) {
+        void this.flushPendingHttpBatch();
+      } else if (this.httpBatchTimer === null) {
+        this.httpBatchTimer = setTimeout(() => {
+          void this.flushPendingHttpBatch();
+        }, RPC_BATCH_WINDOW_MS);
+      }
+    });
   }
 
   isEnabled(): boolean {
