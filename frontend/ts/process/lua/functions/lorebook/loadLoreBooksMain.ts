@@ -3,7 +3,7 @@ import { createPresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { loadLoreBookV3Prompt } from "../../../lorebook.svelte";
 import { risuChatParser } from "../../../../parser/parser.svelte";
-import { tokenize } from "../../../../tokenizer";
+import { countTokenTexts } from "../../../../tokenizer";
 import type { ScriptingApiDefinition } from "../../types";
 
 const logger = getLogger(["haejeok", "lua", "lorebook"]);
@@ -66,24 +66,33 @@ export const loadLoreBooksMainApi: ScriptingApiDefinition = {
         (maxContextSetting ?? createPresetSettings().maxContext) - reserve;
       if (maxContext < 0) return JSON.stringify([]);
 
-      let totalTokens = 0;
-      const loreBooks = [];
-
+      const candidates: Array<{ parsed: string; role: "char" | "user" | "system" }> = [];
       for (const book of fullLoreBooks) {
         const parsed = risuChatParser(book.prompt, {
           chara: selectedChar,
           chatTarget: ctx.state.chatTarget,
         }).trim();
         if (parsed.length === 0) continue;
+        candidates.push({
+          parsed,
+          role: book.role === "assistant" ? "char" : book.role,
+        });
+      }
 
-        const tokens = await tokenize(parsed);
+      const tokenCounts =
+        candidates.length > 0
+          ? await countTokenTexts(candidates.map((c) => c.parsed))
+          : [];
 
+      let totalTokens = 0;
+      const loreBooks = [];
+      for (let i = 0; i < candidates.length; i++) {
+        const tokens = tokenCounts[i] ?? 0;
         if (totalTokens + tokens > maxContext) break;
-
         totalTokens += tokens;
         loreBooks.push({
-          data: parsed,
-          role: book.role === "assistant" ? "char" : book.role,
+          data: candidates[i].parsed,
+          role: candidates[i].role,
         });
       }
 

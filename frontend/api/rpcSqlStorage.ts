@@ -99,7 +99,9 @@ import protocolSettings from "../../shared/protocol/settings.ts";
 import type { FetchTransport } from "./transport.ts";
 
 const HEAVY_SETTING_KEYS: ReadonlySet<string> = new Set<string>(
-  protocolSettings.DEFERRED_SETTING_KEYS,
+  protocolSettings.DEFERRED_SETTING_KEYS.filter(
+    (key) => key !== "customTokenizer",
+  ),
 );
 
 const SETTING_KEY_CACHE_MAX = 256;

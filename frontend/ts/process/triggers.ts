@@ -14,7 +14,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 
 type Chat = ChatFields & { message: Message[] };
 
-import { tokenize } from "../tokenizer";
+import { countTokenTexts, tokenize } from "../tokenizer";
 import { getModuleTriggers } from "./modules";
 import { displayController } from "../chatRender";
 import { activeSelection } from "../storage/sql/activeSelection.svelte";
@@ -2516,16 +2516,14 @@ export async function runTrigger(
   }
 
   let caculatedTokens = 0;
-  if (additonalSysPrompt.start) {
-    caculatedTokens += await tokenize(additonalSysPrompt.start);
-  }
-
-  if (additonalSysPrompt.historyend) {
-    caculatedTokens += await tokenize(additonalSysPrompt.historyend);
-  }
-
-  if (additonalSysPrompt.promptend) {
-    caculatedTokens += await tokenize(additonalSysPrompt.promptend);
+  const sysPromptTexts = [
+    additonalSysPrompt.start,
+    additonalSysPrompt.historyend,
+    additonalSysPrompt.promptend,
+  ].filter((t): t is string => Boolean(t));
+  if (sysPromptTexts.length > 0) {
+    const counts = await countTokenTexts(sysPromptTexts);
+    for (const c of counts) caculatedTokens += c;
   }
 
   if (varChanged) {

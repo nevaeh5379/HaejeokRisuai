@@ -138,6 +138,66 @@ export async function getServerTiktokenEncoding(): Promise<TokenizerEncoding | n
   );
 }
 
+const pendingServerTokenBatches = new Map<
+  TokenizerEncoding,
+  {
+    texts: string[];
+    waiters: Array<{
+      offset: number;
+      length: number;
+      resolve: (counts: number[]) => void;
+      reject: (error: unknown) => void;
+    }>;
+  }
+>();
+
+/**
+ * Coalesces concurrent `/api/tokenize-count` requests for the same encoding
+ * issued within the same microtask tick into a single HTTP batch request.
+ * 동일 마이크로태스크 틱 안에서 같은 인코딩으로 들어온 `/api/tokenize-count`
+ * 요청들을 단일 HTTP 배치 요청으로 병합합니다.
+ *
+ * @param storage - Active NodeStorage instance. 활성 NodeStorage 인스턴스입니다.
+ * @param texts - Texts to count. 토큰 수를 계산할 텍스트 배열입니다.
+ * @param encoding - Tiktoken encoding name. Tiktoken 인코딩 이름입니다.
+ * @returns Token count per text in matching order. 입력 순서에 대응하는 토큰 수 배열입니다.
+ */
+function coalescedServerTokenizeCount(
+  storage: NodeStorage,
+  texts: string[],
+  encoding: TokenizerEncoding,
+): Promise<number[]> {
+  return new Promise<number[]>((resolve, reject) => {
+    let batch = pendingServerTokenBatches.get(encoding);
+    if (!batch) {
+      batch = { texts: [], waiters: [] };
+      pendingServerTokenBatches.set(encoding, batch);
+      queueMicrotask(() => {
+        const current = pendingServerTokenBatches.get(encoding);
+        if (!current) return;
+        pendingServerTokenBatches.delete(encoding);
+        void storage.tokenizeCountBatch(current.texts, encoding).then(
+          (allCounts) => {
+            for (const waiter of current.waiters) {
+              waiter.resolve(
+                allCounts.slice(waiter.offset, waiter.offset + waiter.length),
+              );
+            }
+          },
+          (error) => {
+            for (const waiter of current.waiters) {
+              waiter.reject(error);
+            }
+          },
+        );
+      });
+    }
+    const offset = batch.texts.length;
+    batch.texts.push(...texts);
+    batch.waiters.push({ offset, length: texts.length, resolve, reject });
+  });
+}
+
 export async function countTokenTexts(texts: string[]): Promise<number[]> {
   if (texts.length === 0) return [];
   const sql = await getSqlStorage();
@@ -195,7 +255,8 @@ export async function countTokenTexts(texts: string[]): Promise<number[]> {
       forageStorage.realStorage instanceof NodeStorage
     ) {
       try {
-        counts = await forageStorage.realStorage.tokenizeCountBatch(
+        counts = await coalescedServerTokenizeCount(
+          forageStorage.realStorage,
           missingTexts,
           encoding,
         );

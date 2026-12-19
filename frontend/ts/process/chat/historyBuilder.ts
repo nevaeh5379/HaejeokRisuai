@@ -519,14 +519,15 @@ async function collectDepthPrompts(
       (prompt.pos === "depth" && prompt.depth > 0) ||
       prompt.pos === "reverse_depth",
   );
-  for (const depthPrompt of depthPrompts) {
-    currentTokens += await options.tokenizer.tokenizeChat({
+  if (depthPrompts.length > 0) {
+    const depthPromptChats: OpenAIChat[] = depthPrompts.map((depthPrompt) => ({
       role: depthPrompt.role,
       content: risuChatParser(options.resolvePosition(depthPrompt.prompt), {
         chara: options.currentChar,
         chatTarget: options.chatTarget,
       }),
-    });
+    }));
+    currentTokens += await options.tokenizer.tokenizeChats(depthPromptChats);
   }
 
   return { depthPrompts: depthPrompts as DepthPrompt[], currentTokens };
