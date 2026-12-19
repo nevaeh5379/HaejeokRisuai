@@ -79,15 +79,103 @@ type pScript = {
   actions: string[];
 };
 
+/**
+ * Preloaded SQL context shared across repeated `processScript` / `processScriptFull`
+ * calls within a single prompt build or streaming turn to avoid redundant RPC round-trips.
+ * 단일 프롬프트 생성이나 스트리밍 턴 안에서 반복되는 `processScript` / `processScriptFull`
+ * 호출 간에 공유하여 중복 RPC 왕복을 막는 사전 로드 SQL 컨텍스트입니다.
+ */
+export interface ScriptExecutionContext {
+  authorNoteContent?: string;
+  moduleCharacter?: Pick<CharacterFields, "modules">;
+  moduleChat?: Pick<ChatFields, "modules" | "bindedPersona">;
+  presetRegex?: customscript[];
+  moduleRegexScripts?: customscript[];
+}
+
+/**
+ * Loads script execution dependencies once so loops (e.g. history formatting or
+ * streaming display ticks) can reuse them without repeating SQL queries.
+ * 루프(히스토리 포맷팅, 스트리밍 표시 틱 등)에서 SQL 조회를 반복하지 않도록
+ * 스크립트 실행 의존성을 한 번만 로드합니다.
+ *
+ * @param char - Active character, group, or simple character target. 활성 캐릭터, 그룹 또는 단순 캐릭터 대상입니다.
+ * @param chatTarget - Optional chat execution target. 선택적 채팅 실행 대상입니다.
+ * @returns Reusable script execution context. 재사용 가능한 스크립트 실행 컨텍스트입니다.
+ */
+export async function prepareScriptExecutionContext(
+  char: CharacterFields | character | groupChat | simpleCharacterArgument,
+  chatTarget?: ChatExecutionTarget,
+): Promise<ScriptExecutionContext> {
+  const selectedChaId = activeSelection.chaId;
+  const selectedChatId = activeSelection.chatId;
+  const sql = await getSqlStorage();
+
+  const [noteChat, moduleCharacter, moduleChat, activePreset] = await Promise.all([
+    selectedChatId &&
+    (!chatTarget || selectedChatId === chatTarget.chatId) &&
+    chatTarget?.authorNoteContent === undefined
+      ? sql.chat
+          .read(selectedChatId, "id", "note", "globalAuthorNoteId")
+          .catch(() => undefined)
+      : Promise.resolve(undefined),
+    selectedChaId && selectedChatId
+      ? sql.character.read(selectedChaId, "modules").catch(() => undefined)
+      : Promise.resolve(undefined),
+    selectedChaId && selectedChatId
+      ? sql.chat
+          .read(selectedChatId, "modules", "bindedPersona")
+          .catch(() => undefined)
+      : Promise.resolve(undefined),
+    sql.preset.active.get().catch(() => null),
+  ]);
+
+  const activePresetId =
+    activePreset?.id ??
+    (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ??
+    null;
+
+  const moduleRoom =
+    moduleCharacter ?? (char.type === "simple" ? undefined : char);
+
+  const [authorNoteContent, presetFields, moduleRegexScripts] =
+    await Promise.all([
+      noteChat ? readNote(noteChat) : Promise.resolve(chatTarget?.authorNoteContent),
+      activePresetId
+        ? sql.preset.read(activePresetId, "regex").catch(() => null)
+        : Promise.resolve(null),
+      moduleChat
+        ? getModuleRegexScripts(moduleRoom, undefined, moduleChat)
+        : Promise.resolve<customscript[]>([]),
+    ]);
+
+  return {
+    authorNoteContent,
+    moduleCharacter,
+    moduleChat,
+    presetRegex: presetFields?.regex ?? [],
+    moduleRegexScripts,
+  };
+}
+
 export async function processScript(
   char: CharacterFields | character | groupChat,
   data: string,
   mode: ScriptMode,
   cbsConditions: CbsConditions = {},
   chatTarget?: ChatExecutionTarget,
+  scriptContext?: ScriptExecutionContext,
 ) {
   return (
-    await processScriptFull(char, data, mode, -1, cbsConditions, chatTarget)
+    await processScriptFull(
+      char,
+      data,
+      mode,
+      -1,
+      cbsConditions,
+      chatTarget,
+      scriptContext,
+    )
   ).data;
 }
 
@@ -209,6 +297,7 @@ export async function processScriptFull(
   chatID = -1,
   cbsConditions: CbsConditions = {},
   chatTarget?: ChatExecutionTarget,
+  scriptContext?: ScriptExecutionContext,
 ) {
   const selectedChaId = activeSelection.chaId;
   const selectedChatId = activeSelection.chatId;
@@ -218,19 +307,28 @@ export async function processScriptFull(
     (!chatTarget || selectedChatId === chatTarget.chatId) &&
     chatTarget?.authorNoteContent === undefined
   ) {
-    const noteChat = await sql.chat.read(
-      selectedChatId,
-      "id",
-      "note",
-      "globalAuthorNoteId",
-    );
-    const authorNoteContent = await readNote(noteChat);
-    chatTarget = {
-      characterId: selectedChaId ?? "",
-      chatId: noteChat.id,
-      ...chatTarget,
-      authorNoteContent,
-    };
+    if (scriptContext && scriptContext.authorNoteContent !== undefined) {
+      chatTarget = {
+        characterId: selectedChaId ?? "",
+        chatId: selectedChatId,
+        ...chatTarget,
+        authorNoteContent: scriptContext.authorNoteContent,
+      };
+    } else {
+      const noteChat = await sql.chat.read(
+        selectedChatId,
+        "id",
+        "note",
+        "globalAuthorNoteId",
+      );
+      const authorNoteContent = await readNote(noteChat);
+      chatTarget = {
+        characterId: selectedChaId ?? "",
+        chatId: noteChat.id,
+        ...chatTarget,
+        authorNoteContent,
+      };
+    }
   }
 
   let emoChanged = false;
@@ -242,11 +340,12 @@ export async function processScriptFull(
     chatTarget,
   );
 
-  let selectedModuleCharacter: Pick<CharacterFields, "modules"> | undefined;
+  let selectedModuleCharacter: Pick<CharacterFields, "modules"> | undefined =
+    scriptContext?.moduleCharacter;
   let selectedModuleChat:
     | Pick<ChatFields, "modules" | "bindedPersona">
-    | undefined;
-  if (selectedChaId && selectedChatId) {
+    | undefined = scriptContext?.moduleChat;
+  if (!scriptContext && selectedChaId && selectedChatId) {
     try {
       selectedModuleCharacter = await sql.character.read(
         selectedChaId,
@@ -303,22 +402,33 @@ export async function processScriptFull(
   data = risuChatParser(data, { chatID: chatID, cbsConditions, chatTarget });
   const moduleRoom =
     selectedModuleCharacter ?? (char.type === "simple" ? undefined : char);
-  const activePreset = await sql.preset.active.get();
-  const activePresetId = activePreset?.id ?? (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ?? null;
-  const presetFields = activePresetId
-    ? await sql.preset.read(activePresetId, "regex")
-    : null;
-  const scripts = (presetFields?.regex ?? [])
-    .concat(char.customscript ?? [])
-    .concat(
-      selectedModuleChat
+  let presetRegex: customscript[];
+  if (scriptContext?.presetRegex !== undefined) {
+    presetRegex = scriptContext.presetRegex;
+  } else {
+    const activePreset = await sql.preset.active.get();
+    const activePresetId =
+      activePreset?.id ??
+      (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ??
+      null;
+    const presetFields = activePresetId
+      ? await sql.preset.read(activePresetId, "regex")
+      : null;
+    presetRegex = presetFields?.regex ?? [];
+  }
+  const moduleRegexScripts =
+    scriptContext?.moduleRegexScripts !== undefined
+      ? scriptContext.moduleRegexScripts
+      : selectedModuleChat
         ? await getModuleRegexScripts(
             moduleRoom,
             undefined,
             selectedModuleChat,
           )
-        : [],
-    )
+        : [];
+  const scripts = presetRegex
+    .concat(char.customscript ?? [])
+    .concat(moduleRegexScripts)
     .filter((script): script is customscript => !!script);
   const hash = generateScriptCacheKey(
     scripts,

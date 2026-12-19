@@ -20,7 +20,13 @@ import { getModelInfo, LLMFlags } from "../../model/modellist";
 import { readImage } from "../../globalApi.svelte";
 import { v4 } from "uuid";
 import { exampleMessage } from "../exampleMessages";
-import { processScript, processScriptFull, risuChatParser } from "../scripts";
+import {
+  prepareScriptExecutionContext,
+  processScript,
+  processScriptFull,
+  risuChatParser,
+  type ScriptExecutionContext,
+} from "../scripts";
 import { runTrigger } from "../triggers";
 
 import { getInlayAsset } from "../files/inlays";
@@ -63,6 +69,7 @@ async function addFirstMessage(
   chatTarget: ChatExecutionTarget,
   activePreset: PresetSettings,
   generation?: ChatGenerationOverrides,
+  scriptContext?: ScriptExecutionContext,
 ) {
   const active = getActiveMessages(currentChat);
   if (nowChatroom.type === "group" || active.reset) return null;
@@ -86,6 +93,7 @@ async function addFirstMessage(
           "editprocess",
           {},
           chatTarget,
+          scriptContext,
         ),
   };
   const promptSettings = generationOverride(
@@ -271,6 +279,7 @@ async function resolveHistoryMessagePayload(
   chatTarget: ChatExecutionTarget,
   activePreset: PresetSettings,
   generation?: ChatGenerationOverrides,
+  scriptContext?: ScriptExecutionContext,
 ) {
   const parsed = risuChatParser(message.data, {
     chara: currentChar,
@@ -286,6 +295,7 @@ async function resolveHistoryMessagePayload(
         index,
         { chatRole: message.role },
         chatTarget,
+        scriptContext,
       );
   const extracted = extractInlayReferences(processed.data, message.role);
   const resolved = await resolveInlays(
@@ -314,6 +324,7 @@ async function formatHistoryMessage(
   chatTarget: ChatExecutionTarget,
   activePreset: PresetSettings,
   generation?: ChatGenerationOverrides,
+  scriptContext?: ScriptExecutionContext,
 ): Promise<OpenAIChat> {
   message.chatId ??= v4();
   const payload = await resolveHistoryMessagePayload(
@@ -324,6 +335,7 @@ async function formatHistoryMessage(
     chatTarget,
     activePreset,
     generation,
+    scriptContext,
   );
   const roleResult = resolveMessageRole(
     message,
@@ -372,6 +384,7 @@ export interface BuildChatHistoryOptions {
 async function initializeHistory(
   options: BuildChatHistoryOptions,
   activePreset: PresetSettings,
+  scriptContext?: ScriptExecutionContext,
 ) {
   const chats = exampleMessage(
     options.currentChar,
@@ -405,6 +418,7 @@ async function initializeHistory(
     options.chatTarget,
     activePreset,
     options.generation,
+    scriptContext,
   );
   if (firstMessage) {
     currentTokens += await options.tokenizer.tokenizeChat(firstMessage);
@@ -469,6 +483,7 @@ async function appendHistoryMessages(
   messages: Message[],
   currentTokens: number,
   activePreset: PresetSettings,
+  scriptContext?: ScriptExecutionContext,
 ) {
   const historyStart = chats.length;
   for (let index = 0; index < messages.length; index++) {
@@ -484,6 +499,7 @@ async function appendHistoryMessages(
         options.chatTarget,
         activePreset,
         options.generation,
+        scriptContext,
       ),
     );
   }
@@ -536,7 +552,17 @@ export async function buildChatHistory(options: BuildChatHistoryOptions) {
         await sql.preset.read(activePresetId, ...ALL_PRESET_READ_KEYS),
       )
     : createPresetSettings();
-  const initialized = await initializeHistory(options, activePreset);
+  const scriptContext = options.generation?.suppressTriggers
+    ? undefined
+    : await prepareScriptExecutionContext(
+        options.nowChatroom,
+        options.chatTarget,
+      );
+  const initialized = await initializeHistory(
+    options,
+    activePreset,
+    scriptContext,
+  );
   let currentTokens = initialized.currentTokens;
   const chats = initialized.chats;
 
@@ -553,6 +579,7 @@ export async function buildChatHistory(options: BuildChatHistoryOptions) {
     triggered.active.messages,
     currentTokens,
     activePreset,
+    scriptContext,
   );
   const depth = await collectDepthPrompts(options, currentTokens);
   return {

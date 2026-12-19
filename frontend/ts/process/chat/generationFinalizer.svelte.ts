@@ -3,6 +3,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import { v4 } from "uuid";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+import { batchStorageNotifications } from "src/ts/storage/sql/storageEvents.svelte";
 import { tokenize } from "../../tokenizer";
 import { parseChatML } from "../../parser/chatML";
 import { requestChatData } from "../request/chatRequestOrchestrator";
@@ -122,11 +123,13 @@ async function commitRecentMessages() {
     const sql = await getSqlStorage();
     const messages = await sql.message.list(chatId, { mode: "full" });
     const start = Math.max(0, messages.length - 2);
-    for (let index = start; index < messages.length; index++) {
-      const message = messages[index];
-      if (!message.chatId) message.chatId = v4();
-      await sql.message.save(chatId, { ...message, position: index });
-    }
+    await batchStorageNotifications(async () => {
+      for (let index = start; index < messages.length; index++) {
+        const message = messages[index];
+        if (!message.chatId) message.chatId = v4();
+        await sql.message.save(chatId, { ...message, position: index });
+      }
+    });
   } catch (error) {
     console.error("[requestProcess] Failed to commit chat messages:", error);
   }

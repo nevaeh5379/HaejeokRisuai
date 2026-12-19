@@ -7,7 +7,11 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { trimUntilPunctuation } from "../../util";
-import { processScriptFull } from "../scripts";
+import {
+  prepareScriptExecutionContext,
+  processScriptFull,
+  type ScriptExecutionContext,
+} from "../scripts";
 import { recordChatGenerationText } from "./generationStats";
 
 export interface StreamDisplayOptions {
@@ -36,6 +40,13 @@ export async function processStreamingRerollValues(
   const removeIncompleteResponse =
     (await sql.setting.get("removeIncompleteResponse")) ?? false;
   const processedValues = [currentProcessedValue];
+  const scriptContext =
+    values.length > 1
+      ? await prepareScriptExecutionContext(options.nowChatroom, {
+          characterId: options.characterId,
+          chatId: options.chatId,
+        })
+      : undefined;
   for (const value of values.slice(1)) {
     let result = value;
     if (removeIncompleteResponse) {
@@ -52,11 +63,14 @@ export async function processStreamingRerollValues(
         characterId: options.characterId,
         chatId: options.chatId,
       },
+      scriptContext,
     );
     processedValues.push(processed.data);
   }
   return processedValues;
 }
+
+const STREAM_PERSIST_MIN_INTERVAL_MS = 400;
 
 interface StreamDisplayState {
   result: string;
@@ -67,20 +81,35 @@ interface StreamDisplayState {
   pendingResult: string | null;
   flushError: unknown;
   removeIncompleteResponse: boolean;
+  scriptContext?: ScriptExecutionContext;
+  lastPersistedAt: number;
 }
 
 function targetMessage(options: StreamDisplayOptions): Message | undefined {
   return options.messages[options.msgIndex];
 }
 
-async function persistTargetMessage(options: StreamDisplayOptions) {
+async function persistTargetMessage(
+  options: StreamDisplayOptions,
+  state?: StreamDisplayState,
+  force = true,
+) {
   const message = targetMessage(options);
   if (!message) return;
+  const now = Date.now();
+  if (
+    !force &&
+    state &&
+    now - state.lastPersistedAt < STREAM_PERSIST_MIN_INTERVAL_MS
+  ) {
+    return;
+  }
   const sql = await getSqlStorage();
   await sql.message.save(options.chatId, {
     ...message,
     position: options.msgIndex,
   });
+  if (state) state.lastPersistedAt = Date.now();
 }
 
 async function writeDisplayResult(
@@ -104,11 +133,12 @@ async function writeDisplayResult(
         characterId: options.characterId,
         chatId: options.chatId,
       },
+      state.scriptContext,
     );
     message.data = processed.data;
     state.emoChanged = processed.emoChanged;
   }
-  await persistTargetMessage(options);
+  await persistTargetMessage(options, state, false);
 }
 
 interface FlushRuntime {
@@ -276,10 +306,11 @@ async function applyFinalPostProcessing(
       characterId: options.characterId,
       chatId: options.chatId,
     },
+    state.scriptContext,
   );
   message.data = processed.data;
   state.emoChanged = processed.emoChanged;
-  await persistTargetMessage(options);
+  await persistTargetMessage(options, state, true);
 }
 
 async function finishStreamingDisplay(
@@ -300,7 +331,10 @@ async function finishStreamingDisplay(
   if (state.flushError !== null) throw state.flushError;
   if (deferPostProcessing && state.receivedResult) {
     await applyFinalPostProcessing(options, state);
+  } else if (state.receivedResult) {
+    await persistTargetMessage(options, state, true);
   }
+  state.scriptContext = undefined;
 }
 
 function resetStreamingState(options: StreamDisplayOptions) {
@@ -320,6 +354,7 @@ function resetStreamingState(options: StreamDisplayOptions) {
 function createStreamDisplayState(
   options: StreamDisplayOptions,
   removeIncompleteResponse: boolean,
+  scriptContext?: ScriptExecutionContext,
 ): StreamDisplayState {
   return {
     result: "",
@@ -330,6 +365,8 @@ function createStreamDisplayState(
     pendingResult: null,
     flushError: null,
     removeIncompleteResponse,
+    scriptContext,
+    lastPersistedAt: 0,
   };
 }
 
@@ -345,9 +382,18 @@ function createAbortReader(
 
 export async function consumeStreamingDisplay(options: StreamDisplayOptions) {
   const sql = await getSqlStorage();
-  const removeIncompleteResponse =
-    (await sql.setting.get("removeIncompleteResponse")) ?? false;
-  const state = createStreamDisplayState(options, removeIncompleteResponse);
+  const [removeIncompleteResponse, scriptContext] = await Promise.all([
+    sql.setting.get("removeIncompleteResponse").then((v) => v ?? false),
+    prepareScriptExecutionContext(options.nowChatroom, {
+      characterId: options.characterId,
+      chatId: options.chatId,
+    }),
+  ]);
+  const state = createStreamDisplayState(
+    options,
+    removeIncompleteResponse,
+    scriptContext,
+  );
   const deferPostProcessing = options.performanceMode === "strong";
   const coalesceDisplay = options.performanceMode !== "off";
   const controller = createFlushController(options, state, deferPostProcessing);
