@@ -10,12 +10,25 @@
     }
 
     let { value = $bindable(), className = "", onInput = () => {} }: Props = $props();
-    let parsed = parseMultilangString(value)
-    if(parsed["en"] === undefined){
-        parsed["en"] = parsed["xx"]
-        delete parsed["xx"]
-    }
-    let valueObject: {[code:string]:string} = $state(parsed)
+    /**
+     * Parses a multilang string into an editable language map without mutating
+     * the bound parent `value` on mount.
+     *
+     * 마운트 시 부모와 바인딩된 `value`를 변경하지 않고 다국어 문자열을 편집
+     * 가능한 언어 맵으로 파싱합니다.
+     *
+     * @param raw - Raw multilang string. 원본 다국어 문자열입니다.
+     * @returns Normalized language-to-text map. 정규화된 언어별 텍스트 맵입니다.
+     */
+    const parseForEdit = (raw: string): { [code: string]: string } => {
+        const next = parseMultilangString(raw);
+        if (next["en"] === undefined) {
+            next["en"] = next["xx"] ?? "";
+            delete next["xx"];
+        }
+        return next;
+    };
+    let valueObject: {[code:string]:string} = $state(parseForEdit(value))
     const updateValue = () => {
         for(let lang in valueObject){
             if(valueObject[lang] === "" && lang !== selectedLang && lang!=="en" ){
@@ -31,9 +44,8 @@
         valueObject = valueObject // force update
         value = encodeMultilangString(valueObject)
     }
-    updateValue()
     $effect.pre(() => {
-        valueObject = parseMultilangString(value)
+        valueObject = parseForEdit(value)
     });
 </script>
 

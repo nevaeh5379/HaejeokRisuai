@@ -32,7 +32,10 @@
   import { installStartupData } from "src/ts/storage/database/databaseLifecycle";
   import { loadInitialData } from "src/ts/bootstrap/loadInitialData";
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
-  import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
+  import {
+    batchStorageNotifications,
+    trackSettingKeys,
+  } from "src/ts/storage/sql/storageEvents.svelte";
   import type { PresetUpdate } from "@risuai/protocol/domain/preset.ts";
   import { createPresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
   import { prebuiltPresets } from "src/ts/process/templates/templates";
@@ -458,140 +461,142 @@
   async function finishAndEnterApp() {
     applyPresetToCurrentState(prebuiltPresets.OAI2);
     const sql = await getSqlStorage();
-    await sql.setting.set("textTheme", "highcontrast");
-    updateTextThemeAndCSS();
+    await batchStorageNotifications(async () => {
+      await sql.setting.set("textTheme", "highcontrast");
 
-    const trimmedUsername = username.trim();
-    const trimmedModel = modelName.trim();
-    const trimmedUrl = customURL.trim();
-    const trimmedApiKey = apiKey.trim();
-    const contextTokens = Number(maxContext);
-    const responseTokens = Number(maxResponse);
+      const trimmedUsername = username.trim();
+      const trimmedModel = modelName.trim();
+      const trimmedUrl = customURL.trim();
+      const trimmedApiKey = apiKey.trim();
+      const contextTokens = Number(maxContext);
+      const responseTokens = Number(maxResponse);
 
-    if (trimmedUsername) {
-      const active = await sql.persona.active.get();
-      if (active) {
-        await active.update({ name: trimmedUsername });
-      } else {
-        const created = await sql.persona.create(trimmedUsername);
-        await sql.persona.active.set(created.id);
-      }
-    }
-
-    // Match the limits enforced by the numeric inputs even when values are set programmatically.
-    const presetPatch: PresetUpdate = {};
-    presetPatch.maxContext = Number.isFinite(contextTokens)
-      ? Math.min(2_000_000, Math.max(1_000, contextTokens))
-      : 16_000;
-    presetPatch.maxResponse = Number.isFinite(responseTokens)
-      ? Math.min(8_192, Math.max(100, responseTokens))
-      : 1_000;
-
-    // Provider & model setup. aiModel stores Risu's registry ID, not always the API model slug.
-    if (selectedProvider === "claude") {
-      const targetModel = trimmedModel || "claude-sonnet-4-6";
-      presetPatch.aiModel = targetModel;
-      presetPatch.subModel = targetModel;
-      if (trimmedApiKey) await sql.setting.set("claudeAPIKey", trimmedApiKey);
-      await sql.setting.set("claudeCachingExperimental", true);
-    } else if (selectedProvider === "openai") {
-      const apiModel = trimmedModel || "gpt-4o";
-      const targetModel =
-        apiModel === "gpt-4o"
-          ? "gpt4o"
-          : apiModel === "gpt-4o-mini"
-            ? "gpt4om"
-            : apiModel;
-      presetPatch.aiModel = targetModel;
-      presetPatch.subModel = targetModel;
-      if (trimmedApiKey) await sql.setting.set("openAIKey", trimmedApiKey);
-    } else if (selectedProvider === "gemini") {
-      const targetModel = trimmedModel || "gemini-2.5-flash";
-      presetPatch.aiModel = targetModel;
-      presetPatch.subModel = targetModel;
-      if (trimmedApiKey) {
-        const google = (await sql.setting.get("google")) ?? {
-          accessToken: "",
-          projectId: "",
-        };
-        await sql.setting.set("google", {
-          ...google,
-          accessToken: trimmedApiKey,
-        });
-      }
-    } else if (selectedProvider === "openrouter") {
-      const targetModel = trimmedModel || "anthropic/claude-sonnet-4.6";
-      presetPatch.aiModel = "openrouter";
-      presetPatch.subModel = "openrouter";
-      presetPatch.openrouterRequestModel = targetModel;
-      presetPatch.openrouterSubRequestModel = targetModel;
-      if (trimmedApiKey) await sql.setting.set("openrouterKey", trimmedApiKey);
-    } else if (selectedProvider === "reverse_proxy") {
-      presetPatch.aiModel = "reverse_proxy";
-      presetPatch.subModel = "reverse_proxy";
-      if (trimmedUrl) presetPatch.forceReplaceUrl = trimmedUrl;
-      if (trimmedModel) {
-        presetPatch.customProxyRequestModel = trimmedModel;
-        presetPatch.customProxySubRequestModel = trimmedModel;
-      }
-      if (trimmedApiKey) presetPatch.proxyKey = trimmedApiKey;
-    } else if (selectedProvider === "ollama") {
-      presetPatch.aiModel = "ollama-hosted";
-      presetPatch.subModel = "ollama-hosted";
-      if (trimmedModel) {
-        await sql.setting.set("ollamaModel", trimmedModel);
-        await sql.setting.set("ollamaSubModel", trimmedModel);
-      }
-      if (trimmedUrl) await sql.setting.set("ollamaURL", trimmedUrl);
-      await sql.setting.set("ollamaModelSource", "local");
-    } else if (selectedProvider === "horde") {
-      presetPatch.aiModel = "horde:::auto";
-      presetPatch.subModel = "horde:::auto";
-      if (trimmedApiKey) {
-        const horde = (await sql.setting.get("hordeConfig")) ?? {
-          apiKey: "",
-          model: "",
-          softPrompt: "",
-        };
-        await sql.setting.set("hordeConfig", {
-          ...horde,
-          apiKey: trimmedApiKey,
-        });
-      }
-    }
-    if (Object.keys(presetPatch).length > 0) {
-      const activePreset = await sql.preset.active.get();
-      if (activePreset) {
-        await activePreset.update(presetPatch);
-      } else {
-        const first = await sql.preset.list({ offset: 0, limit: 1 });
-        if (first.length > 0) {
-          await sql.preset.update(first[0].id, presetPatch);
+      if (trimmedUsername) {
+        const active = await sql.persona.active.get();
+        if (active) {
+          await active.update({ name: trimmedUsername });
+        } else {
+          const created = await sql.persona.create(trimmedUsername);
+          await sql.persona.active.set(created.id);
         }
       }
-    }
 
-    // Translation setup
-    if (chatLang !== 0) {
-      const curLang = (await sql.setting.get("language")) || langCodeState;
-      await sql.setting.set(
-        "translator",
-        curLang === "zh-Hant" ? "zh-TW" : curLang === "cn" ? "zh" : curLang,
-      );
-    }
-    if (chatLang === 1) {
-      await sql.setting.set("autoTranslate", true);
-      await sql.setting.set("translatorType", "google");
-      await sql.setting.set("useAutoTranslateInput", true);
-    }
+      // Match the limits enforced by the numeric inputs even when values are set programmatically.
+      const presetPatch: PresetUpdate = {};
+      presetPatch.maxContext = Number.isFinite(contextTokens)
+        ? Math.min(2_000_000, Math.max(1_000, contextTokens))
+        : 16_000;
+      presetPatch.maxResponse = Number.isFinite(responseTokens)
+        ? Math.min(8_192, Math.max(100, responseTokens))
+        : 1_000;
 
-    // Persist the storage profile chosen (or defaulted) during onboarding so
-    // the next refresh resolves it directly instead of re-probing.
-    if (!isNodeServer && storageMode === "local") {
-      saveStorageProfile({ version: 1, mode: "local" });
-    }
+      // Provider & model setup. aiModel stores Risu's registry ID, not always the API model slug.
+      if (selectedProvider === "claude") {
+        const targetModel = trimmedModel || "claude-sonnet-4-6";
+        presetPatch.aiModel = targetModel;
+        presetPatch.subModel = targetModel;
+        if (trimmedApiKey) await sql.setting.set("claudeAPIKey", trimmedApiKey);
+        await sql.setting.set("claudeCachingExperimental", true);
+      } else if (selectedProvider === "openai") {
+        const apiModel = trimmedModel || "gpt-4o";
+        const targetModel =
+          apiModel === "gpt-4o"
+            ? "gpt4o"
+            : apiModel === "gpt-4o-mini"
+              ? "gpt4om"
+              : apiModel;
+        presetPatch.aiModel = targetModel;
+        presetPatch.subModel = targetModel;
+        if (trimmedApiKey) await sql.setting.set("openAIKey", trimmedApiKey);
+      } else if (selectedProvider === "gemini") {
+        const targetModel = trimmedModel || "gemini-2.5-flash";
+        presetPatch.aiModel = targetModel;
+        presetPatch.subModel = targetModel;
+        if (trimmedApiKey) {
+          const google = (await sql.setting.get("google")) ?? {
+            accessToken: "",
+            projectId: "",
+          };
+          await sql.setting.set("google", {
+            ...google,
+            accessToken: trimmedApiKey,
+          });
+        }
+      } else if (selectedProvider === "openrouter") {
+        const targetModel = trimmedModel || "anthropic/claude-sonnet-4.6";
+        presetPatch.aiModel = "openrouter";
+        presetPatch.subModel = "openrouter";
+        presetPatch.openrouterRequestModel = targetModel;
+        presetPatch.openrouterSubRequestModel = targetModel;
+        if (trimmedApiKey) await sql.setting.set("openrouterKey", trimmedApiKey);
+      } else if (selectedProvider === "reverse_proxy") {
+        presetPatch.aiModel = "reverse_proxy";
+        presetPatch.subModel = "reverse_proxy";
+        if (trimmedUrl) presetPatch.forceReplaceUrl = trimmedUrl;
+        if (trimmedModel) {
+          presetPatch.customProxyRequestModel = trimmedModel;
+          presetPatch.customProxySubRequestModel = trimmedModel;
+        }
+        if (trimmedApiKey) presetPatch.proxyKey = trimmedApiKey;
+      } else if (selectedProvider === "ollama") {
+        presetPatch.aiModel = "ollama-hosted";
+        presetPatch.subModel = "ollama-hosted";
+        if (trimmedModel) {
+          await sql.setting.set("ollamaModel", trimmedModel);
+          await sql.setting.set("ollamaSubModel", trimmedModel);
+        }
+        if (trimmedUrl) await sql.setting.set("ollamaURL", trimmedUrl);
+        await sql.setting.set("ollamaModelSource", "local");
+      } else if (selectedProvider === "horde") {
+        presetPatch.aiModel = "horde:::auto";
+        presetPatch.subModel = "horde:::auto";
+        if (trimmedApiKey) {
+          const horde = (await sql.setting.get("hordeConfig")) ?? {
+            apiKey: "",
+            model: "",
+            softPrompt: "",
+          };
+          await sql.setting.set("hordeConfig", {
+            ...horde,
+            apiKey: trimmedApiKey,
+          });
+        }
+      }
+      if (Object.keys(presetPatch).length > 0) {
+        const activePreset = await sql.preset.active.get();
+        if (activePreset) {
+          await activePreset.update(presetPatch);
+        } else {
+          const first = await sql.preset.list({ offset: 0, limit: 1 });
+          if (first.length > 0) {
+            await sql.preset.update(first[0].id, presetPatch);
+          }
+        }
+      }
 
-    await sql.setting.set("didFirstSetup", true);
+      // Translation setup
+      if (chatLang !== 0) {
+        const curLang = (await sql.setting.get("language")) || langCodeState;
+        await sql.setting.set(
+          "translator",
+          curLang === "zh-Hant" ? "zh-TW" : curLang === "cn" ? "zh" : curLang,
+        );
+      }
+      if (chatLang === 1) {
+        await sql.setting.set("autoTranslate", true);
+        await sql.setting.set("translatorType", "google");
+        await sql.setting.set("useAutoTranslateInput", true);
+      }
+
+      // Persist the storage profile chosen (or defaulted) during onboarding so
+      // the next refresh resolves it directly instead of re-probing.
+      if (!isNodeServer && storageMode === "local") {
+        saveStorageProfile({ version: 1, mode: "local" });
+      }
+
+      await sql.setting.set("didFirstSetup", true);
+    });
+    updateTextThemeAndCSS();
   }
 </script>
 

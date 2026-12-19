@@ -12,6 +12,7 @@ import {
   selectCharacter,
 } from "../storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
+import { batchStorageNotifications } from "../storage/sql/storageEvents.svelte";
 import {
   createCharacterFromLegacy,
   loadCharacterSnapshot,
@@ -45,12 +46,14 @@ type CharacterFormatTarget =
  */
 export async function createNewCharacter(): Promise<number> {
   const sql = await getSqlStorage();
-  const created = await sql.character.create("");
-  await created.update({ sdData: defaultSdDataFunc() });
-  await sql.chat.create(created.id, "Chat 1");
-  await checkCharOrder();
-  const total = await sql.character.count();
-  return total - 1;
+  return batchStorageNotifications(async () => {
+    const created = await sql.character.create("");
+    await created.update({ sdData: defaultSdDataFunc() });
+    await sql.chat.create(created.id, "Chat 1");
+    await checkCharOrder();
+    const total = await sql.character.count();
+    return total - 1;
+  });
 }
 
 /**
@@ -223,9 +226,9 @@ export async function changeChar(
     return;
   }
 
+  const sql = await getSqlStorage();
   let chatId = arg.chatId;
   if (!chatId) {
-    const sql = await getSqlStorage();
     const chatOffset = Math.max(0, arg.chatIndex ?? 0);
     const [chat] = await sql.chat.list(item.chaId, {
       offset: chatOffset,
@@ -233,10 +236,13 @@ export async function changeChar(
     });
     chatId = chat?.id;
   }
+
+  // Persist lastInteraction before switching activeSelection so newly mounted
+  // chat views do not immediately re-query every character field twice.
+  await sql.character.update(item.chaId, { lastInteraction: Date.now() });
   selectCharacter(item.chaId, chatId);
   selectedCharID.set(index);
 
-  await characterFormatUpdate(index, { interactionTime: Date.now() });
   moduleUpdate(index);
 }
 
