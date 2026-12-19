@@ -1,8 +1,5 @@
 <script lang="ts">
-  import {
-    CharEmotion,
-    pendingCharID,
-  } from "../../ts/character/stores.svelte";
+  import { CharEmotion, pendingCharID } from "../../ts/character/stores.svelte";
   import {
     DynamicGUI,
     botMakerMode,
@@ -42,7 +39,10 @@
     SearchIcon,
     PanelLeft,
   } from "@lucide/svelte";
-  import { getCharImage, preloadCharacterImage } from "../../ts/character/image";
+  import {
+    getCharImage,
+    preloadCharacterImage,
+  } from "../../ts/character/image";
   import { language } from "../../lang";
   import isEqual from "lodash/isEqual";
   import SidebarAvatar from "./SidebarAvatar.svelte";
@@ -126,7 +126,9 @@
   let characterItems = $derived(characterListQuery.data ?? []);
   let characterOrder = $state<(string | folder)[]>([]);
   $effect(() => {
-    characterOrder = structuredClone($state.snapshot(settings.characterOrder ?? []));
+    characterOrder = structuredClone(
+      $state.snapshot(settings.characterOrder ?? []),
+    );
   });
 
   /**
@@ -135,7 +137,10 @@
    */
   async function persistCharacterOrder(): Promise<void> {
     const sql = await getSqlStorage();
-    await sql.setting.set("characterOrder", structuredClone($state.snapshot(characterOrder)));
+    await sql.setting.set(
+      "characterOrder",
+      structuredClone($state.snapshot(characterOrder)),
+    );
     await checkCharOrder();
   }
 
@@ -436,9 +441,7 @@
 
     for (const item of charImages) {
       if (item.type === "folder") {
-        const foundChar = item.folder.find(
-          (c) => c.id === characterId,
-        );
+        const foundChar = item.folder.find((c) => c.id === characterId);
         if (foundChar) {
           targetFolderId = item.id;
           break;
@@ -668,7 +671,8 @@
       <button
         class="rs-sidebar-menu-button rs-sidebar-toggle-button relative z-30 flex h-8 min-h-8 w-14 min-w-14 cursor-pointer text-white mt-2 items-center justify-center rounded-md bg-textcolor2 transition-colors hover:bg-blue-500"
         onclick={toggleHamburgerMenu}
-        ><ListIcon />
+      >
+        <ListIcon />
       </button>
       <div
         class="rs-sidebar-top-menu-anchor mt-2 border-b border-b-selected w-full relative text-white"
@@ -687,8 +691,10 @@
                   reseter();
                   settingsOpen.set(true);
                 }
-              }}><Settings /></BarIcon
+              }}
             >
+              <Settings />
+            </BarIcon>
             <div class="rs-sidebar-menu-gap mt-2"></div>
             <BarIcon
               onClick={() => {
@@ -696,8 +702,10 @@
                 selectedCharID.set(-1);
                 PlaygroundStore.set(0);
                 OpenRealmStore.set(false);
-              }}><HomeIcon /></BarIcon
+              }}
             >
+              <HomeIcon />
+            </BarIcon>
             <div class="rs-sidebar-menu-gap mt-2"></div>
             <BarIcon
               onClick={() => {
@@ -708,15 +716,19 @@
                 }
                 selectedCharID.set(-1);
                 PlaygroundStore.set(1);
-              }}><ShellIcon /></BarIcon
+              }}
             >
+              <ShellIcon />
+            </BarIcon>
             <div class="rs-sidebar-menu-gap mt-2"></div>
             <BarIcon
               onClick={() => {
                 reseter();
                 messageSearchOpen.set(true);
-              }}><SearchIcon /></BarIcon
+              }}
             >
+              <SearchIcon />
+            </BarIcon>
             {#each additionalHamburgerMenu as menu}
               <div class="rs-sidebar-menu-gap mt-2"></div>
               <BarIcon
@@ -733,16 +745,17 @@
               onClick={() => {
                 reseter();
                 openGrid();
-              }}><LayoutGridIcon /></BarIcon
+              }}
             >
+              <LayoutGridIcon />
+            </BarIcon>
           </div>
         {/if}
       </div>
     {/if}
     <div
       class="rs-sidebar-scroll scrollbar-none flex grow w-full flex-col items-center overflow-x-hidden overflow-y-auto pr-0"
-      class:rs-sidebar-scroll-floating-menu={settings
-        .hamburgerButtonBottom}
+      class:rs-sidebar-scroll-floating-menu={settings.hamburgerButtonBottom}
     >
       <div
         class="h-4 min-h-4 w-14"
@@ -929,9 +942,9 @@
                       <div
                         class="h-full w-full flex justify-center items-center"
                       >
-                        <span class="hyphens-auto truncate font-bold"
-                          >{char.name}</span
-                        >
+                        <span class="hyphens-auto truncate font-bold">
+                          {char.name}
+                        </span>
                       </div>
                     {:else if openFolders.includes(char.id)}
                       <FolderOpenIcon />
@@ -1130,20 +1143,22 @@
       {/each}
       <div class="flex flex-col items-center gap-2 px-2">
         <BaseRoundedButton
+          data-testid="char-create-button"
           onClick={async () => {
             void addNewCharacter();
           }}
-          ><svg viewBox="0 0 24 24" width="1.2em" height="1.2em"
-            ><path
+        >
+          <svg viewBox="0 0 24 24" width="1.2em" height="1.2em">
+            <path
               fill="none"
               stroke="currentColor"
               stroke-linecap="round"
               stroke-linejoin="round"
               stroke-width="2"
               d="M12 6v6m0 0v6m0-6h6m-6 0H6"
-            /></svg
-          ></BaseRoundedButton
-        >
+            />
+          </svg>
+        </BaseRoundedButton>
       </div>
     </div>
     {#if settings.hamburgerButtonBottom}
@@ -1164,8 +1179,10 @@
                   reseter();
                   settingsOpen.set(true);
                 }
-              }}><Settings /></BarIcon
+              }}
             >
+              <Settings />
+            </BarIcon>
             <div class="rs-sidebar-menu-gap mt-2"></div>
             <BarIcon
               onClick={() => {
@@ -1173,8 +1190,10 @@
                 selectedCharID.set(-1);
                 PlaygroundStore.set(0);
                 OpenRealmStore.set(false);
-              }}><HomeIcon /></BarIcon
+              }}
             >
+              <HomeIcon />
+            </BarIcon>
             <div class="rs-sidebar-menu-gap mt-2"></div>
             <BarIcon
               onClick={() => {
@@ -1185,15 +1204,19 @@
                 }
                 selectedCharID.set(-1);
                 PlaygroundStore.set(1);
-              }}><ShellIcon /></BarIcon
+              }}
             >
+              <ShellIcon />
+            </BarIcon>
             <div class="rs-sidebar-menu-gap mt-2"></div>
             <BarIcon
               onClick={() => {
                 reseter();
                 messageSearchOpen.set(true);
-              }}><SearchIcon /></BarIcon
+              }}
             >
+              <SearchIcon />
+            </BarIcon>
             {#each additionalHamburgerMenu as menu}
               <div class="rs-sidebar-menu-gap mt-2"></div>
               <BarIcon
@@ -1210,15 +1233,18 @@
               onClick={() => {
                 reseter();
                 openGrid();
-              }}><LayoutGridIcon /></BarIcon
+              }}
             >
+              <LayoutGridIcon />
+            </BarIcon>
           </div>
         {/if}
       </div>
       <button
         class="rs-sidebar-menu-button flex h-8 min-h-8 w-14 min-w-14 cursor-pointer text-white mb-2 mt-2 items-center justify-center rounded-md bg-textcolor2 transition-colors hover:bg-blue-500"
         onclick={toggleHamburgerMenu}
-        ><ListIcon />
+      >
+        <ListIcon />
       </button>
     {/if}
   </div>
@@ -1305,8 +1331,10 @@
           }}
           class="grow border-r border-r-selected rounded-bl-md"
           class:text-textcolor2={$botMakerMode || devTool}
-          aria-pressed={!$botMakerMode && !devTool}>{language.Chat}</button
+          aria-pressed={!$botMakerMode && !devTool}
         >
+          {language.Chat}
+        </button>
         <button
           onclick={() => {
             void loadCharConfig();
@@ -1315,8 +1343,10 @@
           }}
           class="grow rounded-br-md"
           class:text-textcolor2={!$botMakerMode || devTool}
-          aria-pressed={$botMakerMode && !devTool}>{language.character}</button
+          aria-pressed={$botMakerMode && !devTool}
         >
+          {language.character}
+        </button>
         {#if settings.enableDevTools}
           <button
             onclick={() => {

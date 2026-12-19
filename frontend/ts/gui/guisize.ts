@@ -19,6 +19,7 @@ export async function updateGuisize(): Promise<void> {
   const root = document.querySelector(":root") as HTMLElement;
   if (!root) return;
 
+  //TODO 이거 optional 변수가 아닌데 ?? 0 넣을 필요가 없는 것 같은데
   const resolvedTextAreaSize = settings.textAreaSize ?? 0;
   const resolvedSideBarSize = settings.sideBarSize ?? 0;
   const resolvedTextAreaTextSize = settings.textAreaTextSize ?? 0;
