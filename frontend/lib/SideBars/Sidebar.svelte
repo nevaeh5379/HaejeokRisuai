@@ -1336,6 +1336,7 @@
           {language.Chat}
         </button>
         <button
+          data-testid="sidebar-character-menu-button"
           onclick={() => {
             void loadCharConfig();
             devTool = false;
