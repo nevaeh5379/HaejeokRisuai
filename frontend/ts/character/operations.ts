@@ -48,6 +48,7 @@ export async function createNewCharacter(): Promise<number> {
   const created = await sql.character.create("");
   await created.update({ sdData: defaultSdDataFunc() });
   await sql.chat.create(created.id, "Chat 1");
+  await checkCharOrder();
   const total = await sql.character.count();
   return total - 1;
 }
@@ -263,6 +264,7 @@ export async function duplicateCharacter(
   }
 
   const newChaId = await createCharacterFromLegacy(cloned);
+  await checkCharOrder();
   const newIndex = await findCharacterIndexbyId(newChaId);
   return newIndex >= 0 ? newIndex : null;
 }

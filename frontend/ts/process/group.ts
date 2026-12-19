@@ -1,4 +1,5 @@
 import { findCharacterbyId } from "../character/lookup";
+import { checkCharOrder } from "../character/order";
 import { alertConfirm, alertError, alertSelectChar } from "../alert";
 import { language } from "src/lang";
 
@@ -136,6 +137,7 @@ export async function createNewGroup(): Promise<number> {
   const created = await sql.character.create("New Group");
   await created.update({ sdData: defaultSdDataFunc() });
   await sql.chat.create(created.id, "Chat 1");
+  await checkCharOrder();
   const total = await sql.character.count();
   const items = await sql.character.list({ offset: 0, limit: total });
   const idx = items.findIndex((item) => item.chaId === created.id);
