@@ -91,10 +91,13 @@ function sameRelationRows(
  */
 
 export class ChatStorage implements ISqlStorageDomain<"chat"> {
-  constructor(
-    private readonly ctx: PostgresDomainContext,
-    private readonly readers: ChatReaders,
-  ) {}
+  private readonly ctx: PostgresDomainContext;
+  private readonly readers: ChatReaders;
+
+  constructor(ctx: PostgresDomainContext, readers: ChatReaders) {
+    this.ctx = ctx;
+    this.readers = readers;
+  }
 
 
   /**

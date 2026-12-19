@@ -13,7 +13,11 @@ import type { PostgresDomainContext } from "./shared.ts";
  */
 
 export class ChatReaders {
-  constructor(private readonly ctx: PostgresDomainContext) {}
+  private readonly ctx: PostgresDomainContext;
+
+  constructor(ctx: PostgresDomainContext) {
+    this.ctx = ctx;
+  }
 
 
   /**

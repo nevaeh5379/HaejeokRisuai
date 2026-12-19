@@ -15,7 +15,11 @@ const assetCatalogLog = namespaceLogger("assetCatalog");
  */
 
 export class AssetCatalogStorage implements ISqlStorageDomain<"assetCatalog"> {
-  constructor(private readonly ctx: PostgresDomainContext) {}
+  private readonly ctx: PostgresDomainContext;
+
+  constructor(ctx: PostgresDomainContext) {
+    this.ctx = ctx;
+  }
 
 
   /**

@@ -39,7 +39,11 @@ const characterLog = namespaceLogger("character");
  */
 
 export class CharacterStorage implements ISqlStorageDomain<"character"> {
-  constructor(private readonly ctx: PostgresDomainContext) {}
+  private readonly ctx: PostgresDomainContext;
+
+  constructor(ctx: PostgresDomainContext) {
+    this.ctx = ctx;
+  }
 
   /**
    * Batch loader of character attributes grouped by `character_id`.

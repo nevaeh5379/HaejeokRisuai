@@ -17,7 +17,11 @@ const pluginLog = namespaceLogger("plugin");
  */
 
 export class PluginStorage implements IPluginStorage {
-  constructor(private readonly ctx: PostgresDomainContext) {}
+  private readonly ctx: PostgresDomainContext;
+
+  constructor(ctx: PostgresDomainContext) {
+    this.ctx = ctx;
+  }
 
 
   readonly script = {

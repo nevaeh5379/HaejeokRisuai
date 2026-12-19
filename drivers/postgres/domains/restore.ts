@@ -17,7 +17,11 @@ type RestoreOps = ReturnType<typeof restoreUtils.createPostgresRestore>;
  */
 
 export class RestoreStorage implements ISqlStorageDomain<"restore"> {
-  constructor(private readonly getRestoreOps: () => RestoreOps) {}
+  private readonly getRestoreOps: () => RestoreOps;
+
+  constructor(getRestoreOps: () => RestoreOps) {
+    this.getRestoreOps = getRestoreOps;
+  }
 
 
   async begin(input: {

@@ -13,7 +13,11 @@ const promptLog = namespaceLogger("prompt");
  */
 
 export class PromptStorage implements ISqlStorageDomain<"prompt"> {
-  constructor(private readonly ctx: PostgresDomainContext) {}
+  private readonly ctx: PostgresDomainContext;
+
+  constructor(ctx: PostgresDomainContext) {
+    this.ctx = ctx;
+  }
 
 
   /**

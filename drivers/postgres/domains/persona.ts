@@ -14,7 +14,11 @@ const personaLog = namespaceLogger("persona");
  */
 
 export class PersonaStorage implements ISqlStorageDomain<"persona"> {
-  constructor(private readonly ctx: PostgresDomainContext) {}
+  private readonly ctx: PostgresDomainContext;
+
+  constructor(ctx: PostgresDomainContext) {
+    this.ctx = ctx;
+  }
 
 
   /**

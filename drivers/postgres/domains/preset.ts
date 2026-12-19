@@ -18,7 +18,11 @@ const presetLog = namespaceLogger("preset");
  */
 
 export class PresetStorage implements ISqlStorageDomain<"preset"> {
-  constructor(private readonly ctx: PostgresDomainContext) {}
+  private readonly ctx: PostgresDomainContext;
+
+  constructor(ctx: PostgresDomainContext) {
+    this.ctx = ctx;
+  }
 
   private selectPresets(plan: presetUtils.PresetReadPlan) {
     let query = this.ctx.db

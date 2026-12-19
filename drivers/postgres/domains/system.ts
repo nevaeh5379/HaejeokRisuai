@@ -21,7 +21,11 @@ const revisionLog = namespaceLogger("revision");
  * `ISqlStorage["table"]` 계약을 구현하는 PostgreSQL `TableStorage` 클래스입니다.
  */
 export class TableStorage implements ISqlStorageDomain<"table"> {
-  constructor(private readonly ctx: PostgresDomainContext) {}
+  private readonly ctx: PostgresDomainContext;
+
+  constructor(ctx: PostgresDomainContext) {
+    this.ctx = ctx;
+  }
 
 
   /**
@@ -83,7 +87,11 @@ export class TableStorage implements ISqlStorageDomain<"table"> {
  * `ISqlStorage["stats"]` 계약을 구현하는 PostgreSQL `StatsStorage` 클래스입니다.
  */
 export class StatsStorage implements ISqlStorageDomain<"stats"> {
-  constructor(private readonly ctx: PostgresDomainContext) {}
+  private readonly ctx: PostgresDomainContext;
+
+  constructor(ctx: PostgresDomainContext) {
+    this.ctx = ctx;
+  }
 
 
   /**
@@ -121,7 +129,11 @@ export class StatsStorage implements ISqlStorageDomain<"stats"> {
  * `ISqlStorage["revision"]` 계약을 구현하는 PostgreSQL `RevisionStorage` 클래스입니다.
  */
 export class RevisionStorage implements ISqlStorageDomain<"revision"> {
-  constructor(private readonly ctx: PostgresDomainContext) {}
+  private readonly ctx: PostgresDomainContext;
+
+  constructor(ctx: PostgresDomainContext) {
+    this.ctx = ctx;
+  }
 
 
   /**

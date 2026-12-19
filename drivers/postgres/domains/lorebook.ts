@@ -16,7 +16,11 @@ const lorebookLog = namespaceLogger("lorebook");
  * `ISqlStorage["lorebook"]` 계약을 구현하는 PostgreSQL `LorebookStorage` 클래스입니다.
  */
 export class LorebookStorage implements ISqlStorageDomain<"lorebook"> {
-  constructor(private readonly ctx: PostgresDomainContext) {}
+  private readonly ctx: PostgresDomainContext;
+
+  constructor(ctx: PostgresDomainContext) {
+    this.ctx = ctx;
+  }
 
 
   /**

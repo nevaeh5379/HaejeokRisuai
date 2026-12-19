@@ -10,7 +10,11 @@ const settingLog = namespaceLogger("setting");
  */
 
 export class SettingStorage implements ISqlStorageDomain<"setting"> {
-  constructor(private readonly ctx: PostgresDomainContext) {}
+  private readonly ctx: PostgresDomainContext;
+
+  constructor(ctx: PostgresDomainContext) {
+    this.ctx = ctx;
+  }
 
 
   /**

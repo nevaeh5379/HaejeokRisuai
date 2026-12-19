@@ -18,7 +18,11 @@ const authorNoteLog = namespaceLogger("authorNote");
  */
 
 export class AuthorNoteStorage implements ISqlStorageDomain<"authorNote"> {
-  constructor(private readonly ctx: PostgresDomainContext) {}
+  private readonly ctx: PostgresDomainContext;
+
+  constructor(ctx: PostgresDomainContext) {
+    this.ctx = ctx;
+  }
 
 
   /**
