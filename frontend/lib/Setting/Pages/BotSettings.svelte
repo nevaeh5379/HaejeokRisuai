@@ -248,8 +248,13 @@
         let active = await sql.preset.active.get();
         if (!active) {
             const first = await sql.preset.list({ offset: 0, limit: 1 });
-            if (first.length === 0) return;
-            active = sql.preset.ref(first[0].id);
+            if (first.length === 0) {
+                active = await sql.preset.create(activePresetMeta.name || "Default");
+            } else {
+                active = sql.preset.ref(first[0].id);
+            }
+            await sql.preset.active.set(active.id);
+            activePresetMeta = { ...activePresetMeta, id: active.id };
         }
         await active.update(patch);
     }
@@ -282,6 +287,29 @@
         settingsInitialized = true;
     });
 
+    /**
+     * Immediately persists all pending bot setting changes and clears any scheduled debounce timer.
+     * 대기 중인 모든 봇 설정 변경 사항을 즉시 저장하고 예약된 디바운스 타이머를 정리합니다.
+     */
+    function flushSettingsSave() {
+        if (settingsSaveTimer) {
+            clearTimeout(settingsSaveTimer);
+            settingsSaveTimer = null;
+        }
+        if (pendingSettingKeys.size === 0) return;
+        const keys = [...pendingSettingKeys];
+        pendingSettingKeys.clear();
+        const toSave = $state.snapshot(appSettings);
+        void (async () => {
+            const sql = await getSqlStorage();
+            await batchStorageNotifications(async () => {
+                for (const key of keys) {
+                    await sql.setting.set(key, toSave[key]);
+                }
+            });
+        })();
+    }
+
     $effect(() => {
         if (!settingsInitialized) return;
         const serialized = JSON.stringify(appSettings);
@@ -295,20 +323,7 @@
         }
         if (pendingSettingKeys.size === 0) return;
         if (settingsSaveTimer) clearTimeout(settingsSaveTimer);
-        settingsSaveTimer = setTimeout(() => {
-            settingsSaveTimer = null;
-            const keys = [...pendingSettingKeys];
-            pendingSettingKeys.clear();
-            const toSave = $state.snapshot(appSettings);
-            void (async () => {
-                const sql = await getSqlStorage();
-                await batchStorageNotifications(async () => {
-                    for (const key of keys) {
-                        await sql.setting.set(key, toSave[key]);
-                    }
-                });
-            })();
-        }, 150);
+        settingsSaveTimer = setTimeout(flushSettingsSave, 150);
     });
 
     const activePresetQuery = createSqlQuery({
@@ -368,6 +383,30 @@
         presetInitialized = true;
     });
 
+    /**
+     * Immediately persists all pending active preset changes and clears any scheduled debounce timer.
+     * 대기 중인 모든 활성 프리셋 변경 사항을 즉시 저장하고 예약된 디바운스 타이머를 정리합니다.
+     */
+    function flushPresetSave() {
+        if (presetSaveTimer) {
+            clearTimeout(presetSaveTimer);
+            presetSaveTimer = null;
+        }
+        if (pendingPresetKeys.size === 0) return;
+        const keys = [...pendingPresetKeys];
+        pendingPresetKeys.clear();
+        const current = {
+            ...$state.snapshot(activePreset),
+            name: activePresetMeta.name,
+            image: activePresetMeta.image,
+        } as Record<string, unknown>;
+        const patch: PresetUpdate = {};
+        for (const key of keys) {
+            Object.assign(patch, { [key]: current[key] });
+        }
+        void updateActivePreset(patch);
+    }
+
     $effect(() => {
         if (!presetInitialized) return;
         const snapshot = $state.snapshot(activePreset);
@@ -387,26 +426,12 @@
         }
         if (pendingPresetKeys.size === 0) return;
         if (presetSaveTimer) clearTimeout(presetSaveTimer);
-        presetSaveTimer = setTimeout(() => {
-            presetSaveTimer = null;
-            const keys = [...pendingPresetKeys];
-            pendingPresetKeys.clear();
-            const current = {
-                ...$state.snapshot(activePreset),
-                name: activePresetMeta.name,
-                image: activePresetMeta.image,
-            } as Record<string, unknown>;
-            const patch: PresetUpdate = {};
-            for (const key of keys) {
-                Object.assign(patch, { [key]: current[key] });
-            }
-            void updateActivePreset(patch);
-        }, 150);
+        presetSaveTimer = setTimeout(flushPresetSave, 150);
     });
 
     onDestroy(() => {
-        if (settingsSaveTimer) clearTimeout(settingsSaveTimer);
-        if (presetSaveTimer) clearTimeout(presetSaveTimer);
+        flushSettingsSave();
+        flushPresetSave();
     });
 
     let modelTab = $state<'main' | 'sub' | 'provider'>('main');
