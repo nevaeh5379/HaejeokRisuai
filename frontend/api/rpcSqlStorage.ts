@@ -144,7 +144,9 @@ const COALESCE_DOMAINS: ReadonlySet<string> = new Set([
 ]);
 
 const COALESCE_TTL_MS = 60_000;
+const MESSAGE_COALESCE_TTL_MS = 5_000;
 const COALESCE_MAX_ENTRIES = 64;
+const MESSAGE_COALESCE_MAX_ENTRIES = 4;
 const RECORD_FIELD_CACHE_MAX = 16;
 
 interface RecordFieldCacheEntry {
@@ -172,6 +174,7 @@ export class RpcSqlStorage implements ISqlStorage {
   private currentRevision = 0;
   private readonly inFlightReads = new Map<string, Promise<unknown>>();
   private readonly recentReads = new Map<string, CoalescedEntry>();
+  private readonly recentMessageReads = new Map<string, CoalescedEntry>();
   private readonly recordFieldCache = new Map<string, RecordFieldCacheEntry>();
   private readonly settingKeyCache = new Map<string, unknown>();
   private readonly inFlightSettingKeys = new Map<string, Promise<unknown>>();
@@ -215,6 +218,27 @@ export class RpcSqlStorage implements ISqlStorage {
   }
 
   /**
+   * Evicts `recentReads` and `inFlightReads` for a domain without dropping
+   * unaffected fields in `recordFieldCache` (used for targeted write-through patches).
+   * 대상 레코드의 영향받지 않은 `recordFieldCache` 필드는 유지한 채 지정 도메인의
+   * `recentReads`와 `inFlightReads`만 비웁니다(부분 패치 write-through 용도).
+   *
+   * @param root - Root domain name. 루트 도메인 이름입니다.
+   */
+  private invalidateDomainRpcReadsOnly(root: string): void {
+    for (const [key, entry] of this.recentReads) {
+      if (entry.domainRoot === root) {
+        this.recentReads.delete(key);
+      }
+    }
+    for (const key of this.inFlightReads.keys()) {
+      if (key.startsWith(`${root}.`) || key.startsWith(`${root}:`)) {
+        this.inFlightReads.delete(key);
+      }
+    }
+  }
+
+  /**
    * Invalidates short-lived read coalescing entries for a storage domain (or all domains when omitted).
    * When `domain` is `"setting"` and `changedKey` is provided, only that setting key is evicted
    * so unrelated cached settings remain warm.
@@ -230,12 +254,16 @@ export class RpcSqlStorage implements ISqlStorage {
     if (!domain) {
       this.inFlightReads.clear();
       this.recentReads.clear();
+      this.recentMessageReads.clear();
       this.recordFieldCache.clear();
       this.settingKeyCache.clear();
       this.inFlightSettingKeys.clear();
       return;
     }
     const root = domain.split(".")[0];
+    if (root === "message" || root === "branch") {
+      this.recentMessageReads.clear();
+    }
     if (root === "setting") {
       if (changedKey) {
         this.settingKeyCache.delete(changedKey);
@@ -448,7 +476,8 @@ export class RpcSqlStorage implements ISqlStorage {
     if (cachedEntry && cachedEntry.expiresAt > now) {
       for (const key of keys) {
         if (cachedEntry.fields.has(key)) {
-          cachedResult[key] = cachedEntry.fields.get(key);
+          const val = cachedEntry.fields.get(key);
+          if (val !== undefined) cachedResult[key] = val;
         } else {
           missingKeys.push(key);
         }
@@ -531,9 +560,10 @@ export class RpcSqlStorage implements ISqlStorage {
               entry.expiresAt = now + COALESCE_TTL_MS;
             }
             for (const key of mergedFields) {
-              if (key in fullRecord) {
-                entry.fields.set(key, fullRecord[key]);
-              }
+              entry.fields.set(
+                key,
+                key in fullRecord ? fullRecord[key] : undefined,
+              );
             }
           }
           for (const waiter of batch.waiters) {
@@ -567,6 +597,13 @@ export class RpcSqlStorage implements ISqlStorage {
 
     if (!isRead) {
       // Any mutation invalidates coalesced reads for this domain (or all domains on commit/replace).
+      const isRecordPatch =
+        (domain === "character" || domain === "group" || domain === "chat") &&
+        method === "update" &&
+        typeof args[0] === "string" &&
+        typeof args[1] === "object" &&
+        args[1] !== null;
+
       if (domain === "root" && (method === "commit" || method === "replace")) {
         this.invalidateReadCache();
       } else if (
@@ -575,19 +612,56 @@ export class RpcSqlStorage implements ISqlStorage {
         typeof args[0] === "string"
       ) {
         this.invalidateReadCache("setting", args[0]);
+      } else if (isRecordPatch) {
+        const recordId = args[0] as string;
+        const patch = args[1] as Record<string, unknown>;
+        this.invalidateDomainRpcReadsOnly(domainRoot);
+        const entry = this.recordFieldCache.get(`${domain}:${recordId}`);
+        if (entry) {
+          for (const key of Object.keys(patch)) {
+            entry.fields.delete(key);
+          }
+        }
+        return this.executeRpc<T>(domain, method, args).then((result) => {
+          const current = this.recordFieldCache.get(`${domain}:${recordId}`);
+          if (current && current.expiresAt > Date.now()) {
+            for (const [key, value] of Object.entries(patch)) {
+              current.fields.set(key, value);
+            }
+          }
+          return result;
+        });
       } else {
         this.invalidateReadCache(domainRoot);
       }
       return this.executeRpc<T>(domain, method, args);
     }
 
-    const encodedArgs = args.map((arg) =>
+    const normalizedArgs =
+      domain === "message" &&
+      method === "list" &&
+      (args.length === 1 ||
+        args[1] === undefined ||
+        (typeof args[1] === "object" &&
+          args[1] !== null &&
+          Object.keys(args[1]).length === 0))
+        ? [args[0], { mode: "full" }]
+        : args;
+    const encodedArgs = normalizedArgs.map((arg) =>
       arg === undefined ? { __type: "undefined" } : arg,
     );
     const cacheKey = `${domain}:${method}:${JSON.stringify(encodedArgs)}`;
     const now = Date.now();
 
-    if (COALESCE_DOMAINS.has(domain)) {
+    if (domain === "message") {
+      const cached = this.recentMessageReads.get(cacheKey);
+      if (cached && cached.expiresAt > now) {
+        return cached.value as T;
+      }
+      if (cached) {
+        this.recentMessageReads.delete(cacheKey);
+      }
+    } else if (COALESCE_DOMAINS.has(domain)) {
       const cached = this.recentReads.get(cacheKey);
       if (cached && cached.expiresAt > now) {
         return cached.value as T;
@@ -604,7 +678,17 @@ export class RpcSqlStorage implements ISqlStorage {
 
     const task = this.executeRpc<T>(domain, method, args, encodedArgs)
       .then((result) => {
-        if (COALESCE_DOMAINS.has(domain)) {
+        if (domain === "message") {
+          if (this.recentMessageReads.size >= MESSAGE_COALESCE_MAX_ENTRIES) {
+            const oldestKey = this.recentMessageReads.keys().next().value;
+            if (oldestKey !== undefined) this.recentMessageReads.delete(oldestKey);
+          }
+          this.recentMessageReads.set(cacheKey, {
+            domainRoot,
+            expiresAt: Date.now() + MESSAGE_COALESCE_TTL_MS,
+            value: result,
+          });
+        } else if (COALESCE_DOMAINS.has(domain)) {
           if (this.recentReads.size >= COALESCE_MAX_ENTRIES) {
             const oldestKey = this.recentReads.keys().next().value;
             if (oldestKey !== undefined) this.recentReads.delete(oldestKey);

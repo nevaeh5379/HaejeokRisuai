@@ -131,10 +131,67 @@ describe("RPC optimization & module.readMany (real SQLite + BackendApiRouter + R
       });
       expect(getRpcCount()).toBe(2);
 
-      // Mutation immediately invalidates the character field cache
+      // Mutation updates only patched fields via write-through (0 extra RPCs for cached fields)
+      resetRpcCount();
       await rpc.character.update(char.id, { name: "Alice Liddell" });
-      const afterUpdate = await rpc.character.read(char.id, "name");
-      expect(afterUpdate).toEqual({ name: "Alice Liddell" });
+      expect(getRpcCount()).toBe(1);
+      const afterUpdate = await rpc.character.read(char.id, "name", "desc");
+      expect(afterUpdate).toEqual({
+        name: "Alice Liddell",
+        desc: "Wonderland",
+      });
+      expect(getRpcCount()).toBe(1);
+    } finally {
+      await rpc.close();
+    }
+  });
+
+  test("caches absent optional chat fields and coalesces message.list with immediate invalidation on save", async () => {
+    const { rpc, getRpcCount, resetRpcCount } = await openRpcPair();
+    try {
+      const char = await rpc.character.create("Bob");
+      const chat = await rpc.chat.create(char.id, "Session");
+
+      // Chat read with optional undefined fields (e.g. hypaV2Data, activeBtwSessionId)
+      resetRpcCount();
+      const firstChat = await rpc.chat.read(
+        chat.id,
+        "id",
+        "name",
+        "hypaV2Data",
+        "activeBtwSessionId",
+      );
+      expect(firstChat.name).toBe("Session");
+      expect(getRpcCount()).toBe(1);
+
+      // Repeating the same read including undefined optional fields hits cache (0 extra RPCs)
+      const secondChat = await rpc.chat.read(
+        chat.id,
+        "id",
+        "name",
+        "hypaV2Data",
+        "activeBtwSessionId",
+      );
+      expect(secondChat.name).toBe("Session");
+      expect(getRpcCount()).toBe(1);
+
+      // message.list normalizes omitted options and { mode: "full" } to the same cache key
+      resetRpcCount();
+      const list1 = await rpc.message.list(chat.id);
+      const list2 = await rpc.message.list(chat.id, { mode: "full" });
+      expect(list1).toEqual([]);
+      expect(list2).toEqual([]);
+      expect(getRpcCount()).toBe(1);
+
+      await rpc.message.save(chat.id, {
+        role: "user",
+        data: "Hello",
+        chatId: "msg-1",
+        position: 0,
+      });
+      const list3 = await rpc.message.list(chat.id, { mode: "full" });
+      expect(list3).toHaveLength(1);
+      expect(list3[0].data).toBe("Hello");
     } finally {
       await rpc.close();
     }
