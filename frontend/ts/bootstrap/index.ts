@@ -58,13 +58,17 @@ import {
 } from "../storage/runtime/storageProfileGate";
 
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
+import type { State } from "@risuai/storage-core/sqlStorage";
 import { getCurrentStorageProfilePlatform } from "../storage/runtime/storageProfileConnection";
 import { NodeStorage } from "../storage/files/nodeStorage";
 import { androidDiagnosticCheckpoint } from "../android/androidCrashDiagnostics";
 import { listen } from "@tauri-apps/api/event";
 import { enqueueFiles } from "../character/cards/import";
 
-async function resolveBootstrapStorageProfile(): Promise<StorageProfile | null> {
+async function resolveBootstrapStorageProfile(): Promise<{
+  profile: StorageProfile;
+  initialState?: State;
+} | null> {
   await androidDiagnosticCheckpoint("startup:storage-profile");
   const androidE2eRemoteUrl =
     import.meta.env.VITE_ANDROID_E2E === "TRUE"
@@ -72,23 +76,27 @@ async function resolveBootstrapStorageProfile(): Promise<StorageProfile | null> 
       : "";
   if (androidE2eRemoteUrl) {
     return {
-      version: 1,
-      mode: "remote",
-      baseUrl: normalizeRemoteBaseUrl(androidE2eRemoteUrl, {
+      profile: {
+        version: 1,
+        mode: "remote",
+        baseUrl: normalizeRemoteBaseUrl(androidE2eRemoteUrl, {
+          allowInsecureHttp: true,
+          platform: getCurrentStorageProfilePlatform(),
+          pageProtocol: globalThis.location?.protocol,
+        }),
         allowInsecureHttp: true,
-        platform: getCurrentStorageProfilePlatform(),
-        pageProtocol: globalThis.location?.protocol,
-      }),
-      allowInsecureHttp: true,
+      },
     };
   }
 
   if (isNodeServer) {
     return {
-      version: 1,
-      mode: "remote",
-      baseUrl: location.origin,
-      allowInsecureHttp: location.protocol === "http:",
+      profile: {
+        version: 1,
+        mode: "remote",
+        baseUrl: location.origin,
+        allowInsecureHttp: location.protocol === "http:",
+      },
     };
   }
 
@@ -96,16 +104,18 @@ async function resolveBootstrapStorageProfile(): Promise<StorageProfile | null> 
   if (stored) {
     if (stored.mode === "remote") {
       return {
-        ...stored,
-        baseUrl: normalizeRemoteBaseUrl(stored.baseUrl, {
-          allowInsecureHttp: stored.allowInsecureHttp,
-          platform: getCurrentStorageProfilePlatform(),
-          pageProtocol: globalThis.location?.protocol,
-        }),
+        profile: {
+          ...stored,
+          baseUrl: normalizeRemoteBaseUrl(stored.baseUrl, {
+            allowInsecureHttp: stored.allowInsecureHttp,
+            platform: getCurrentStorageProfilePlatform(),
+            pageProtocol: globalThis.location?.protocol,
+          }),
+        },
       };
     }
 
-    return stored;
+    return { profile: stored };
   }
   const local = { version: 1, mode: "local" } as const;
   await forageStorage.Init({ profile: local });
@@ -113,20 +123,20 @@ async function resolveBootstrapStorageProfile(): Promise<StorageProfile | null> 
   const initialized = await localSql.init();
   if (!initialized) {
     saveStorageProfile(local);
-    return local;
+    return { profile: local };
   }
   const state = await localSql.getState();
   const hasExistingData =
     state.initialized || (await forageStorage.hasStoredData());
   if (hasExistingData) {
     saveStorageProfile(local);
-    return local;
+    return { profile: local, initialState: state };
   }
   // Fresh install: default to local storage and let the welcome UI offer
   // connecting a self-hosted server instead of a blocking pre-welcome gate.
   // The profile is not persisted until onboarding finishes so a refresh
   // retries the same decision path.
-  return local;
+  return { profile: local, initialState: state };
 }
 
 /**
@@ -162,8 +172,9 @@ export async function loadData() {
           },
         ],
       });
-      storageProfile = await resolveBootstrapStorageProfile();
-      if (!storageProfile) return;
+      const resolvedStorage = await resolveBootstrapStorageProfile();
+      if (!resolvedStorage) return;
+      storageProfile = resolvedStorage.profile;
       let nodeApiClient: NodeApiClient | null = null;
       if (storageProfile.mode === "remote") {
         nodeApiClient = await createRemoteNodeApiClient(
@@ -206,14 +217,19 @@ export async function loadData() {
       // ── Step 2: Load startup domains ─────────────────────────────
       LoadingStatusState.text = "Loading Database...";
       await androidDiagnosticCheckpoint("startup:sql-domains");
-      let startup = await loadInitialData(storage);
+      let startup = await loadInitialData(
+        storage,
+        resolvedStorage.initialState,
+      );
 
       if (!startup.initialized) {
         // ── Step 3: Check for legacy migration ──────────────────────
         await androidDiagnosticCheckpoint("startup:legacy-migration");
-        await migrateLegacyDataIfNeeded(storage);
-        LoadingStatusState.text = "Loading Database...";
-        startup = await loadInitialData(storage);
+        const migrated = await migrateLegacyDataIfNeeded(storage);
+        if (migrated) {
+          LoadingStatusState.text = "Loading Database...";
+          startup = await loadInitialData(storage);
+        }
       }
 
       await androidDiagnosticCheckpoint("startup:install-domains");
