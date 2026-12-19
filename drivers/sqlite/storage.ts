@@ -948,6 +948,8 @@ export class SqliteStorage implements ISqlStorage {
     },
     read: async (id: string): Promise<ModuleFields> =>
       catalogUtils.readModule(this.executor, id),
+    readMany: async (ids: readonly string[]): Promise<ModuleFields[]> =>
+      catalogUtils.readManyModules(this.executor, ids),
     update: async (id: string, patch: ModuleUpdate): Promise<void> =>
       catalogUtils.updateModule(
         this.executor,

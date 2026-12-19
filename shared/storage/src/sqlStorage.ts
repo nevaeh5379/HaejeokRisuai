@@ -716,6 +716,12 @@ export interface ISqlStorage {
     /** Checks existence; rejects if missing. */
     load(id: string): Promise<Module>;
     read(id: string): Promise<ModuleFields>;
+    /**
+     * Batch-reads full module fields for multiple IDs in one query; missing IDs are omitted
+     * and the requested order is preserved.
+     * 여러 ID의 전체 모듈 필드를 단일 쿼리로 일괄 조회하며, 누락된 ID는 제외되고 요청 순서가 유지됩니다.
+     */
+    readMany(ids: readonly string[]): Promise<ModuleFields[]>;
     update(id: string, patch: ModuleUpdate): Promise<void>;
     create(name: string): Promise<Module>;
     delete(id: string): Promise<void>;

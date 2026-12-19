@@ -700,6 +700,49 @@ export async function readModule(
 }
 
 /**
+ * Batch-reads full module fields for multiple IDs in one SQLite query,
+ * omitting missing IDs and preserving requested order.
+ * 단일 SQLite 쿼리로 여러 ID의 전체 모듈 필드를 일괄 조회하며, 누락된 ID는 제외하고 요청 순서를 유지합니다.
+ *
+ * @param db - SQLite executor. SQLite 실행기입니다.
+ * @param ids - Module IDs to read. 조회할 모듈 ID 목록입니다.
+ * @returns Full module fields in requested order. 요청 순서대로 정렬된 전체 모듈 필드 목록입니다.
+ */
+export async function readManyModules(
+  db: ISqliteExecutor,
+  ids: readonly string[],
+): Promise<ModuleFields[]> {
+  const uniqueIds = [...new Set(ids.filter(Boolean))];
+  if (uniqueIds.length === 0) return [];
+  const placeholders = uniqueIds.map(() => "?").join(", ");
+  const rows = await db.query<{
+    module_id: string;
+    position: number;
+    data_json: string;
+  }>(
+    `SELECT module_id, position, data_json FROM modules WHERE module_id IN (${placeholders})`,
+    uniqueIds,
+  );
+  const byId = new Map<string, ModuleFields>();
+  for (const row of rows) {
+    const raw = JSON.parse(row.data_json) as Record<string, unknown>;
+    byId.set(row.module_id, {
+      ...(raw as unknown as ModuleFields),
+      id: row.module_id,
+      position: Number(row.position),
+      name: typeof raw.name === "string" ? raw.name : "",
+      description: typeof raw.description === "string" ? raw.description : "",
+    });
+  }
+  const result: ModuleFields[] = [];
+  for (const id of uniqueIds) {
+    const mod = byId.get(id);
+    if (mod) result.push(mod);
+  }
+  return result;
+}
+
+/**
  * Partially updates a module atomically.
  *
  * @param db - SQLite executor.

@@ -131,6 +131,7 @@ const READ_RPC_METHODS: ReadonlySet<string> = new Set([
 const COALESCE_DOMAINS: ReadonlySet<string> = new Set([
   "setting",
   "character",
+  "group",
   "chat",
   "preset",
   "preset.active",
@@ -140,8 +141,15 @@ const COALESCE_DOMAINS: ReadonlySet<string> = new Set([
   "prompt",
 ]);
 
-const COALESCE_TTL_MS = 1000;
+const COALESCE_TTL_MS = 60_000;
 const COALESCE_MAX_ENTRIES = 64;
+const RECORD_FIELD_CACHE_MAX = 16;
+
+interface RecordFieldCacheEntry {
+  domainRoot: string;
+  expiresAt: number;
+  fields: Map<string, unknown>;
+}
 
 interface CoalescedEntry {
   domainRoot: string;
@@ -162,6 +170,7 @@ export class RpcSqlStorage implements ISqlStorage {
   private currentRevision = 0;
   private readonly inFlightReads = new Map<string, Promise<unknown>>();
   private readonly recentReads = new Map<string, CoalescedEntry>();
+  private readonly recordFieldCache = new Map<string, RecordFieldCacheEntry>();
   private readonly settingKeyCache = new Map<string, unknown>();
   private readonly inFlightSettingKeys = new Map<string, Promise<unknown>>();
   private pendingSettingKeys = new Set<string>();
@@ -219,6 +228,7 @@ export class RpcSqlStorage implements ISqlStorage {
     if (!domain) {
       this.inFlightReads.clear();
       this.recentReads.clear();
+      this.recordFieldCache.clear();
       this.settingKeyCache.clear();
       this.inFlightSettingKeys.clear();
       return;
@@ -236,6 +246,11 @@ export class RpcSqlStorage implements ISqlStorage {
     for (const [key, entry] of this.recentReads) {
       if (entry.domainRoot === root) {
         this.recentReads.delete(key);
+      }
+    }
+    for (const [key, entry] of this.recordFieldCache) {
+      if (entry.domainRoot === root) {
+        this.recordFieldCache.delete(key);
       }
     }
     for (const key of this.inFlightReads.keys()) {
@@ -423,6 +438,27 @@ export class RpcSqlStorage implements ISqlStorage {
     }
 
     const batchKey = `${domain}:${id}`;
+    const now = Date.now();
+    const cachedEntry = this.recordFieldCache.get(batchKey);
+    const cachedResult: Record<string, unknown> = {};
+    const missingKeys: string[] = [];
+
+    if (cachedEntry && cachedEntry.expiresAt > now) {
+      for (const key of keys) {
+        if (cachedEntry.fields.has(key)) {
+          cachedResult[key] = cachedEntry.fields.get(key);
+        } else {
+          missingKeys.push(key);
+        }
+      }
+      if (missingKeys.length === 0) {
+        return Promise.resolve(cachedResult as T);
+      }
+    } else {
+      if (cachedEntry) this.recordFieldCache.delete(batchKey);
+      missingKeys.push(...keys);
+    }
+
     return new Promise<T>((resolve, reject) => {
       let entry = this.pendingRecordReads.get(batchKey);
       if (!entry) {
@@ -434,12 +470,13 @@ export class RpcSqlStorage implements ISqlStorage {
         };
         this.pendingRecordReads.set(batchKey, entry);
       }
-      for (const key of keys) {
+      for (const key of missingKeys) {
         entry.fields.add(key);
       }
       entry.waiters.push({
-        keys,
-        resolve: (result) => resolve(result as T),
+        keys: missingKeys,
+        resolve: (fetched) =>
+          resolve({ ...cachedResult, ...fetched } as T),
         reject,
       });
 
@@ -453,12 +490,13 @@ export class RpcSqlStorage implements ISqlStorage {
   }
 
   /**
-   * Flushes all queued `character.read` / `chat.read` batches as one RPC per
-   * `(domain, id)` pair and slices each response to the keys requested by each
-   * waiter.
+   * Flushes all queued `character.read` / `group.read` / `chat.read` batches as one RPC per
+   * `(domain, id)` pair, merges fetched fields into the bounded per-record field cache,
+   * and slices each response to the keys requested by each waiter.
    *
-   * 대기 중인 `character.read` / `chat.read` 배치를 `(domain, id)` 쌍당 단일
-   * RPC로 실행하고, 각 대기자가 요청한 키만 응답에서 추출해 전달합니다.
+   * 대기 중인 `character.read` / `group.read` / `chat.read` 배치를 `(domain, id)` 쌍당 단일
+   * RPC로 실행하고, 조회된 필드를 상한이 있는 레코드별 필드 캐시에 병합한 뒤 각 대기자가
+   * 요청한 키만 응답에서 추출해 전달합니다.
    */
   private flushPendingRecordReads(): void {
     this.recordBatchScheduled = false;
@@ -467,11 +505,35 @@ export class RpcSqlStorage implements ISqlStorage {
 
     for (const batch of batches) {
       const mergedFields = [...batch.fields].sort();
+      const cacheKey = `${batch.domain}:${batch.id}`;
       void this.rpc<Record<string, unknown>>(batch.domain, "read", [
         batch.id,
         ...mergedFields,
       ]).then(
         (fullRecord) => {
+          if (fullRecord && typeof fullRecord === "object") {
+            let entry = this.recordFieldCache.get(cacheKey);
+            const now = Date.now();
+            if (!entry || entry.expiresAt <= now) {
+              if (!entry && this.recordFieldCache.size >= RECORD_FIELD_CACHE_MAX) {
+                const oldest = this.recordFieldCache.keys().next().value;
+                if (oldest !== undefined) this.recordFieldCache.delete(oldest);
+              }
+              entry = {
+                domainRoot: batch.domain,
+                expiresAt: now + COALESCE_TTL_MS,
+                fields: new Map<string, unknown>(),
+              };
+              this.recordFieldCache.set(cacheKey, entry);
+            } else {
+              entry.expiresAt = now + COALESCE_TTL_MS;
+            }
+            for (const key of mergedFields) {
+              if (key in fullRecord) {
+                entry.fields.set(key, fullRecord[key]);
+              }
+            }
+          }
           for (const waiter of batch.waiters) {
             const sliced: Record<string, unknown> = {};
             if (fullRecord && typeof fullRecord === "object") {
@@ -1145,6 +1207,8 @@ export class RpcSqlStorage implements ISqlStorage {
     },
     read: (id: string): Promise<ModuleFields> =>
       this.rpc("module", "read", [id]),
+    readMany: (ids: readonly string[]): Promise<ModuleFields[]> =>
+      this.rpc("module", "readMany", [ids]),
     update: (id: string, patch: ModuleUpdate): Promise<void> =>
       this.rpc("module", "update", [id, patch]),
     create: async (name: string): Promise<Module> => {

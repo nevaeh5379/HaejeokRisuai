@@ -58,6 +58,21 @@ export class ModuleStorage implements ISqlStorageDomain<"module"> {
   }
 
   /**
+   * Batch-reads full module fields for multiple IDs.
+   * 여러 ID의 전체 모듈 필드를 일괄 조회합니다.
+   */
+  async readMany(ids: readonly string[]): Promise<ModuleFields[]> {
+    const startedAt = Date.now();
+    moduleLog.debug("module.readMany start", { count: ids.length });
+    const items = await moduleUtils.readManyModules(this.ctx.db, ids);
+    moduleLog.debug("module.readMany done", {
+      count: items.length,
+      ms: Date.now() - startedAt,
+    });
+    return items;
+  }
+
+  /**
    * Update module
    */
   async update(id: string, patch: ModuleUpdate): Promise<void> {

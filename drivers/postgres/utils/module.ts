@@ -174,6 +174,69 @@ export async function readModule(
 }
 
 /**
+ * Batch-reads full module records for multiple IDs in two queries (`module_records` + `module_values`),
+ * omitting missing IDs and preserving the requested order.
+ * 여러 모듈 ID의 전체 레코드를 일괄 조회하며, 존재하지 않는 ID는 제외하고 요청 순서를 유지합니다.
+ *
+ * @param db - Database or transaction handle. 데이터베이스 또는 트랜잭션 핸들입니다.
+ * @param ids - Module IDs to read. 조회할 모듈 ID 목록입니다.
+ * @returns Full module fields in requested order. 요청 순서대로 정렬된 전체 모듈 필드 목록입니다.
+ */
+export async function readManyModules(
+  db: DbOrTrx,
+  ids: readonly string[],
+): Promise<ModuleFields[]> {
+  const uniqueIds = [...new Set(ids.filter(Boolean))];
+  if (uniqueIds.length === 0) return [];
+
+  const records = await db
+    .selectFrom("system.module_records")
+    .select(["module_id", "position"])
+    .where("module_id", "in", uniqueIds)
+    .execute();
+  if (records.length === 0) return [];
+
+  const foundIds = records.map((record) => record.module_id);
+  const positionById = new Map(
+    records.map((record) => [record.module_id, Number(record.position)] as const),
+  );
+
+  const valueRows = await db
+    .selectFrom("system.module_values")
+    .select([
+      "module_id as setting_key",
+      "node_id",
+      "parent_node_id",
+      "member_key",
+      "encoded_member_key",
+      "position",
+      "value_type",
+      "text_value",
+      "encoded_text_value",
+      "number_value",
+      "boolean_value",
+    ])
+    .where("module_id", "in", foundIds)
+    .orderBy("module_id", "asc")
+    .orderBy("node_id", "asc")
+    .execute();
+
+  const rebuilt = rebuildSettings(
+    foundIds.map((key) => ({ key })),
+    valueRows as unknown as Parameters<typeof rebuildSettings>[1],
+  );
+
+  const result: ModuleFields[] = [];
+  for (const id of uniqueIds) {
+    const position = positionById.get(id);
+    if (position === undefined) continue;
+    const raw = (rebuilt[id] as Record<string, unknown> | undefined) ?? {};
+    result.push(buildModuleFields(id, position, raw));
+  }
+  return result;
+}
+
+/**
  * Partially updates a module record atomically.
  *
  * @param db - Kysely database instance.

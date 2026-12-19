@@ -117,14 +117,11 @@ async function loadModulesByIds(
   ids: readonly string[],
   storage?: ISqlStorage,
 ): Promise<RisuModule[]> {
-  const sql = storage ?? (await getSqlStorage());
   const uniqueIds = [...new Set(ids.filter(Boolean))];
-  const result: RisuModule[] = [];
-  for (const id of uniqueIds) {
-    const mod = await loadModuleById(id, sql);
-    if (mod) result.push(mod);
-  }
-  return result;
+  if (uniqueIds.length === 0) return [];
+  const sql = storage ?? (await getSqlStorage());
+  const rows = await sql.module.readMany(uniqueIds);
+  return rows.map(({ position: _position, ...module }) => module);
 }
 
 async function installModule(
