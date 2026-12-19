@@ -59,6 +59,8 @@ const CHAT_READ_KEYS: [keyof ChatFields, ...(keyof ChatFields)[]] = [
   "activeBtwSessionId",
 ];
 let cachedLegacySnapshot: Partial<Database> | null = null;
+let legacySnapshotGeneration = 0;
+let activeLegacySnapshotLoads = 0;
 const inFlightLegacySnapshot = new InFlightGroup<
   "snapshot",
   Partial<Database> | null
@@ -68,18 +70,7 @@ const inFlightCharacterSnapshots = new InFlightGroup<
   LegacyCharacter | null
 >();
 
-/**
- * Clears the cached legacy aggregate snapshot used by Plugin V3 APIs.
- * 플러그인 V3 API가 사용하는 레거시 통합 스냅샷 캐시를 비웁니다.
- */
-export function invalidateLegacySnapshotCache(): void {
-  logger.debug("invalidating Legacy Snapshot cache");
-  cachedLegacySnapshot = null;
-  inFlightLegacySnapshot.clear();
-  inFlightCharacterSnapshots.clear();
-}
-
-for (const domain of [
+const LEGACY_CACHE_DOMAINS = [
   "character",
   "chat",
   "message",
@@ -88,8 +79,54 @@ for (const domain of [
   "module",
   "preset",
   "persona",
-] as const) {
-  onStorageChanged(domain, invalidateLegacySnapshotCache);
+] as const;
+
+let legacyInvalidationUnsubscribers: Array<() => void> = [];
+
+/**
+ * Lazily subscribes legacy snapshot cache invalidation listeners so apps
+ * without active plugins or legacy snapshot reads incur zero listener overhead
+ * on SQL mutations.
+ *
+ * 활성 플러그인이나 레거시 스냅샷 조회가 없는 환경에서는 SQL 쓰기 시 리스너
+ * 오버헤드가 발생하지 않도록 레거시 스냅샷 캐시 무효화 리스너를 지연 구독합니다.
+ */
+function ensureLegacyInvalidationListeners(): void {
+  if (legacyInvalidationUnsubscribers.length > 0) return;
+  legacyInvalidationUnsubscribers = LEGACY_CACHE_DOMAINS.map((domain) =>
+    onStorageChanged(domain, invalidateLegacySnapshotCache),
+  );
+}
+
+/**
+ * Unsubscribes all active legacy snapshot cache invalidation listeners.
+ * 등록된 모든 레거시 스냅샷 캐시 무효화 리스너의 구독을 해제합니다.
+ */
+function detachLegacyInvalidationListeners(): void {
+  if (legacyInvalidationUnsubscribers.length === 0) return;
+  for (const unsubscribe of legacyInvalidationUnsubscribers) {
+    unsubscribe();
+  }
+  legacyInvalidationUnsubscribers = [];
+}
+
+/**
+ * Clears the cached legacy aggregate snapshot used by Plugin V3 APIs and
+ * detaches invalidation listeners until the next legacy snapshot read.
+ * 플러그인 V3 API가 사용하는 레거시 통합 스냅샷 캐시를 비우고, 다음 레거시
+ * 스냅샷 조회가 발생할 때까지 무효화 리스너 구독을 해제합니다.
+ */
+export function invalidateLegacySnapshotCache(): void {
+  legacySnapshotGeneration += 1;
+  const hadActiveState =
+    cachedLegacySnapshot !== null || legacyInvalidationUnsubscribers.length > 0;
+  cachedLegacySnapshot = null;
+  inFlightLegacySnapshot.clear();
+  inFlightCharacterSnapshots.clear();
+  detachLegacyInvalidationListeners();
+  if (hadActiveState) {
+    logger.debug("invalidating Legacy Snapshot cache");
+  }
 }
 
 /**
@@ -112,15 +149,26 @@ export async function loadLegacyDatabaseSnapshot(
   logger.debug("loading Legacy Database Snapshot....");
   if (cachedLegacySnapshot) return cachedLegacySnapshot;
 
-  return inFlightLegacySnapshot.run("snapshot", async () => {
-    const sql = storage ?? (await getSqlStorage());
-    const result = await sql.exportSnapshot();
-    const db = result?.database ?? null;
-    if (db) {
-      cachedLegacySnapshot = db;
+  ensureLegacyInvalidationListeners();
+  const capturedGeneration = legacySnapshotGeneration;
+  activeLegacySnapshotLoads += 1;
+
+  try {
+    return await inFlightLegacySnapshot.run("snapshot", async () => {
+      const sql = storage ?? (await getSqlStorage());
+      const result = await sql.exportSnapshot();
+      const db = result?.database ?? null;
+      if (db && capturedGeneration === legacySnapshotGeneration) {
+        cachedLegacySnapshot = db;
+      }
+      return db;
+    });
+  } finally {
+    activeLegacySnapshotLoads -= 1;
+    if (cachedLegacySnapshot === null && activeLegacySnapshotLoads === 0) {
+      detachLegacyInvalidationListeners();
     }
-    return db;
-  });
+  }
 }
 
 /**
@@ -290,9 +338,21 @@ export async function loadCharacterSnapshot(
     }
   };
 
-  const result = storage
-    ? await load()
-    : await inFlightCharacterSnapshots.run(chaId, load);
+  let result: LegacyCharacter | null;
+  if (storage) {
+    result = await load();
+  } else {
+    ensureLegacyInvalidationListeners();
+    activeLegacySnapshotLoads += 1;
+    try {
+      result = await inFlightCharacterSnapshots.run(chaId, load);
+    } finally {
+      activeLegacySnapshotLoads -= 1;
+      if (cachedLegacySnapshot === null && activeLegacySnapshotLoads === 0) {
+        detachLegacyInvalidationListeners();
+      }
+    }
+  }
   return result ? structuredClone(result) : null;
 }
 
