@@ -1,6 +1,10 @@
 import type { groupChat } from "@risuai/protocol/domain/database.ts";
 import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import { CHARACTER_KEYS } from "@risuai/protocol/domain/character.ts";
+import {
+  GROUP_CHAT_KEYS,
+  type GroupChatFields,
+} from "@risuai/protocol/domain/groupChat.ts";
 
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
@@ -8,6 +12,10 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 const CHARACTER_READ_KEYS = [...CHARACTER_KEYS] as [
   keyof CharacterFields,
   ...(keyof CharacterFields)[],
+];
+const GROUP_READ_KEYS = [...GROUP_CHAT_KEYS] as [
+  keyof GroupChatFields,
+  ...(keyof GroupChatFields)[],
 ];
 
 /**
@@ -38,8 +46,13 @@ export async function getCharacter(
   if (!targetId) return undefined;
   try {
     const fields = await sql.character.read(targetId, ...CHARACTER_READ_KEYS);
-    return fields as unknown as CharacterFields | groupChat;
+    return fields;
   } catch {
-    return undefined;
+    try {
+      const fields = await sql.group.read(targetId, ...GROUP_READ_KEYS);
+      return fields as unknown as groupChat;
+    } catch {
+      return undefined;
+    }
   }
 }

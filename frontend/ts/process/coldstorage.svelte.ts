@@ -14,6 +14,10 @@ import {
   CHARACTER_KEYS,
   type CharacterFields,
 } from "@risuai/protocol/domain/character.ts";
+import {
+  GROUP_CHAT_KEYS,
+  type GroupChatFields,
+} from "@risuai/protocol/domain/groupChat.ts";
 import type { ChatFields, ChatUpdate } from "@risuai/protocol/domain/chat.ts";
 import type { Message } from "@risuai/protocol/domain/database.ts";
 import { commitChatMessages } from "../storage/sql/messagePersistence";
@@ -58,15 +62,14 @@ const CHAT_READ_KEYS: [keyof ChatFields, ...(keyof ChatFields)[]] = [
   "btwSessions",
   "activeBtwSessionId",
 ];
-const CHARACTER_READ_KEYS: [keyof CharacterFields, ...(keyof CharacterFields)[]] = [
-  ...CHARACTER_KEYS,
-  "characters",
-  "characterTalks",
-  "characterActive",
-  "orderByOrder",
-  "autoMode",
-  "oneAtTime",
-] as unknown as [keyof CharacterFields, ...(keyof CharacterFields)[]];
+const CHARACTER_READ_KEYS = CHARACTER_KEYS as [
+  keyof CharacterFields,
+  ...(keyof CharacterFields)[],
+];
+const GROUP_READ_KEYS = GROUP_CHAT_KEYS as [
+  keyof GroupChatFields,
+  ...(keyof GroupChatFields)[],
+];
 import {
   coldStorageHeader,
   getColdStorageAffectedCharacters,
@@ -549,7 +552,11 @@ export async function loadChatDataForTarget(
   if (!hasSqlStorage()) return null;
   const sql = await getSqlStorage();
   const [characterFields, chatFields, messages] = await Promise.all([
-    sql.character.read(characterId, ...CHARACTER_READ_KEYS).catch(() => null),
+    sql.character
+      .read(characterId, ...CHARACTER_READ_KEYS)
+      .catch(() =>
+        sql.group.read(characterId, ...GROUP_READ_KEYS).catch(() => null),
+      ),
     sql.chat.read(chatId, ...CHAT_READ_KEYS).catch(() => null),
     sql.message.list(chatId, { mode: "full" }).catch(() => [] as Message[]),
   ]);

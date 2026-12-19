@@ -9,6 +9,10 @@ import {
   CHARACTER_KEYS,
   type CharacterFields,
 } from "@risuai/protocol/domain/character.ts";
+import {
+  GROUP_CHAT_KEYS,
+  type GroupChatFields,
+} from "@risuai/protocol/domain/groupChat.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import { changeToPreset } from "../../storage/presets/presetService";
 import { PRESET_SETTING_KEYS, createPresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
@@ -109,14 +113,10 @@ const CHARACTER_READ_KEYS = CHARACTER_KEYS as [
   keyof CharacterFields,
   ...(keyof CharacterFields)[],
 ];
-const GROUP_EXTRA_KEYS = [
-  "characters",
-  "characterTalks",
-  "characterActive",
-  "orderByOrder",
-  "autoMode",
-  "oneAtTime",
-] as const;
+const GROUP_READ_KEYS = GROUP_CHAT_KEYS as [
+  keyof GroupChatFields,
+  ...(keyof GroupChatFields)[],
+];
 const CHAT_READ_KEYS: [keyof ChatFields, ...(keyof ChatFields)[]] = [
   "id",
   "characterId",
@@ -348,16 +348,20 @@ async function loadSelectedChat(options: PrepareChatSessionOptions) {
   const chatId = activeSelection.chatId;
   if (!characterId || !chatId) return null;
 
-  const room = await (async () => {
+  const room = await (async (): Promise<character | groupChat | null> => {
     try {
-      const keys = [
+      const fields = await sql.character.read(
+        characterId,
         ...CHARACTER_READ_KEYS,
-        ...GROUP_EXTRA_KEYS,
-      ] as unknown as [keyof CharacterFields, ...(keyof CharacterFields)[]];
-      const fields = await sql.character.read(characterId, ...keys);
-      return fields as unknown as character | groupChat;
+      );
+      return fields as unknown as character;
     } catch {
-      return null;
+      try {
+        const fields = await sql.group.read(characterId, ...GROUP_READ_KEYS);
+        return fields as unknown as groupChat;
+      } catch {
+        return null;
+      }
     }
   })();
   if (!room) return null;
@@ -367,11 +371,13 @@ async function loadSelectedChat(options: PrepareChatSessionOptions) {
   if (hasSqlStorage()) {
     const timestamp = Date.now();
     room.lastInteraction = timestamp;
-    void sql.character
-      .update(characterId, { lastInteraction: timestamp })
-      .catch((error) =>
-        console.error("[session] Failed to touch interaction:", error),
-      );
+    const touch =
+      room.type === "group"
+        ? sql.group.update(characterId, { lastInteraction: timestamp })
+        : sql.character.update(characterId, { lastInteraction: timestamp });
+    void touch.catch((error) =>
+      console.error("[session] Failed to touch interaction:", error),
+    );
   }
   const chatList = await sql.chat.list(characterId);
   const selectedChat = chatList.findIndex((item) => item.id === chatId);

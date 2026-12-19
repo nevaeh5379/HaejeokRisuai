@@ -13,6 +13,10 @@ import {
   CHARACTER_KEYS,
   type CharacterFields,
 } from "@risuai/protocol/domain/character.ts";
+import {
+  GROUP_CHAT_KEYS,
+  type GroupChatFields,
+} from "@risuai/protocol/domain/groupChat.ts";
 import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
 import {
   PRESET_SETTING_KEYS,
@@ -44,14 +48,10 @@ const CHARACTER_READ_KEYS = CHARACTER_KEYS as [
   keyof CharacterFields,
   ...(keyof CharacterFields)[],
 ];
-const GROUP_EXTRA_KEYS = [
-  "characters",
-  "characterTalks",
-  "characterActive",
-  "orderByOrder",
-  "autoMode",
-  "oneAtTime",
-] as const;
+const GROUP_READ_KEYS = GROUP_CHAT_KEYS as [
+  keyof GroupChatFields,
+  ...(keyof GroupChatFields)[],
+];
 const CHAT_READ_KEYS: [keyof ChatFields, ...(keyof ChatFields)[]] = [
   "id",
   "characterId",
@@ -144,14 +144,15 @@ async function loadRoomByChaId(
   sql: SqlStorage,
 ): Promise<character | groupChat | null> {
   try {
-    const keys = [
-      ...CHARACTER_READ_KEYS,
-      ...GROUP_EXTRA_KEYS,
-    ] as unknown as [keyof CharacterFields, ...(keyof CharacterFields)[]];
-    const fields = await sql.character.read(chaId, ...keys);
-    return fields as unknown as character | groupChat;
+    const fields = await sql.character.read(chaId, ...CHARACTER_READ_KEYS);
+    return fields as unknown as character;
   } catch {
-    return null;
+    try {
+      const fields = await sql.group.read(chaId, ...GROUP_READ_KEYS);
+      return fields as unknown as groupChat;
+    } catch {
+      return null;
+    }
   }
 }
 
