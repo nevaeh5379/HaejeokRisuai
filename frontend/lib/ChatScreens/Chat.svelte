@@ -42,6 +42,7 @@
     snapshotChatFields,
   } from "src/ts/storage/sql/character/chatPatchDiff";
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+  import { getChatScreenContext } from "./chatScreenContext.svelte";
   import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
   import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
   import { CHARACTER_KEYS, type CharacterFields } from "@risuai/protocol/domain/character.ts";
@@ -244,29 +245,35 @@
     "btwSessions",
     "activeBtwSessionId",
   ];
-  const characterQuery = createSqlQuery({
-    domains: ["character"],
-    query: async () => {
-      const chaId = activeSelection.chaId;
-      if (!chaId) return null;
-      const sql = await getSqlStorage();
-      return sql.character.read(
-        chaId,
-        ...CHARACTER_RENDER_KEYS,
-      );
-    },
-  });
-  const chatQuery = createSqlQuery({
-    domains: ["chat"],
-    query: async () => {
-      const chatId = activeSelection.chatId;
-      if (!chatId) return null;
-      const sql = await getSqlStorage();
-      return sql.chat.read(chatId, ...CHAT_RENDER_KEYS);
-    },
-  });
-  let activeCharacter = $derived(characterQuery.data ?? null);
-  let activeChatSession = $derived(chatQuery.data ?? null);
+  const sharedChatScreen = getChatScreenContext();
+  const characterQuery = sharedChatScreen
+    ? null
+    : createSqlQuery({
+        domains: ["character"],
+        query: async () => {
+          const chaId = activeSelection.chaId;
+          if (!chaId) return null;
+          const sql = await getSqlStorage();
+          return sql.character.read(chaId, ...CHARACTER_RENDER_KEYS);
+        },
+      });
+  const chatQuery = sharedChatScreen
+    ? null
+    : createSqlQuery({
+        domains: ["chat"],
+        query: async () => {
+          const chatId = activeSelection.chatId;
+          if (!chatId) return null;
+          const sql = await getSqlStorage();
+          return sql.chat.read(chatId, ...CHAT_RENDER_KEYS);
+        },
+      });
+  let activeCharacter = $derived(
+    sharedChatScreen ? sharedChatScreen.character : (characterQuery?.data ?? null),
+  );
+  let activeChatSession = $derived(
+    sharedChatScreen ? sharedChatScreen.chat : (chatQuery?.data ?? null),
+  );
 
   let rawChatTarget = $derived.by(() => {
     if (chatTarget) return chatTarget;

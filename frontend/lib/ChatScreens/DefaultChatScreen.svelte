@@ -45,6 +45,7 @@
   import Chat from "./Chat.svelte";
   import type { Message } from "@risuai/protocol/domain/database.ts";
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+  import { setChatScreenContext } from "./chatScreenContext.svelte";
   import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
   import {
     diffChatUpdate,
@@ -288,6 +289,14 @@
       if (!chatId) return null;
       const sql = await getSqlStorage();
       return sql.chat.read(chatId, ...CHAT_READ_KEYS);
+    },
+  });
+  setChatScreenContext({
+    get character() {
+      return activeCharacterQuery.data ?? null;
+    },
+    get chat() {
+      return activeChatQuery.data ?? null;
     },
   });
   const messagesQuery = createSqlQuery({

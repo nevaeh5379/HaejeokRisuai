@@ -1,6 +1,7 @@
 <script lang="ts">
     import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { getChatScreenContext } from "./chatScreenContext.svelte";
     import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
@@ -102,13 +103,20 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
         additionalAssets?: BodyCharacterFields["additionalAssets"];
     };
 
+    const sharedChatScreen = getChatScreenContext();
+
     /**
-     * Reads the minimal character fields ChatBody needs from SQL storage.
-     * ChatBody에 필요한 최소 캐릭터 필드만 SQL 저장소에서 읽습니다.
+     * Reads the minimal character fields ChatBody needs from SQL storage,
+     * reusing the parent `DefaultChatScreen` context when available.
+     * ChatBody에 필요한 최소 캐릭터 필드를 SQL 저장소에서 읽으며,
+     * 상위 `DefaultChatScreen` 컨텍스트가 있으면 이를 재사용합니다.
      *
      * @returns Minimal character fields, or null when no character is selected. 최소 캐릭터 필드이며, 선택된 캐릭터가 없으면 null입니다.
      */
     async function readBodyCharacter(): Promise<BodyCharacterFields | null> {
+        if (sharedChatScreen?.character) {
+            return sharedChatScreen.character;
+        }
         const chaId = activeSelection.chaId;
         if (!chaId) return null;
         const sql = await getSqlStorage();
