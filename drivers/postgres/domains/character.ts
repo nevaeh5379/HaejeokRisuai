@@ -1,0 +1,635 @@
+import { sql, type Selectable, type Transaction } from "kysely";
+import {
+  Character,
+  validateCharacterKeys,
+  validateCharacterUpdate,
+  type CharacterFields,
+  type CharacterUpdate,
+} from "../../../shared/protocol/domain/character.ts";
+import type { NodePostgresCharacterSearchResult } from "../../../shared/protocol/databaseApi.ts";
+import type {
+  SqlCharacterListItem,
+} from "../../../shared/storage/src/sqlStorage.ts";
+import type { CharactersTable } from "../../../shared/protocol/tables/character.ts";
+import { encodeJsonValue } from "../jsonCodec.ts";
+import { characterPatch } from "../patch/character/index.ts";
+import {
+  CHARACTER_FIELD_COLUMNS,
+  CHARACTER_RELATIONS,
+  containsNul,
+  decodeCharacterReadRow,
+  isCharacterAttributeKey,
+  type CharacterReadRow,
+} from "../relationalCodec.ts";
+import type { PostgresDatabase } from "../type.ts";
+import * as characterUtils from "../utils/character.ts";
+import { typedKeys } from "../utils/keys.ts";
+import { beginRevision } from "../utils/revision.ts";
+import { type ISqlStorageDomain,
+  insertBatched,
+  namespaceLogger,
+  type PostgresDomainContext,
+} from "./shared.ts";
+
+const characterLog = namespaceLogger("character");
+
+/**
+ * PostgreSQL `CharacterStorage` implementation conforming to `ISqlStorage["character"]`.
+ * `ISqlStorage["character"]` 계약을 구현하는 PostgreSQL `CharacterStorage` 클래스입니다.
+ */
+
+export class CharacterStorage implements ISqlStorageDomain<"character"> {
+  constructor(private readonly ctx: PostgresDomainContext) {}
+
+  /**
+   * Batch loader of character attributes grouped by `character_id`.
+   * `character_id`별로 묶인 캐릭터 속성 배치 로더입니다.
+   *
+   * @param ids - Character IDs to load. 조회할 캐릭터 ID 목록입니다.
+   * @param keys - Attribute keys to select. 조회할 속성 키 목록입니다.
+   * @returns Map of character ID to key/value attribute object. 캐릭터 ID별 속성 키/값 맵입니다.
+   */
+  private async readCharacterAttributesMany(
+    ids: readonly string[],
+    keys: readonly (keyof CharacterFields)[],
+  ): Promise<Map<string, Record<string, unknown>>> {
+    const map = new Map<string, Record<string, unknown>>();
+    if (ids.length === 0 || keys.length === 0) return map;
+    const rows = await this.ctx.db
+      .selectFrom("character.attributes")
+      .select(["character_id", "key", "value"])
+      .where("character_id", "in", ids)
+      .where("key", "in", keys)
+      .execute();
+    for (const row of rows) {
+      const entry = map.get(row.character_id) ?? {};
+      entry[row.key] = row.value;
+      map.set(row.character_id, entry);
+    }
+    return map;
+  }
+
+  /**
+   * Batch loader of requested character relation tables grouped by `character_id`.
+   * 요청된 캐릭터 관계 테이블을 `character_id`별로 묶어 배치 조회합니다.
+   *
+   * @param ids - Character IDs to load. 조회할 캐릭터 ID 목록입니다.
+   * @param keys - Relation field keys to load. 조회할 관계 필드 키 목록입니다.
+   * @returns Map of character ID to relation rows keyed by field name. 캐릭터 ID별 관계 행 맵입니다.
+   */
+  private async readCharacterRelationsMany(
+    ids: readonly string[],
+    keys: readonly (keyof typeof CHARACTER_RELATIONS)[],
+  ): Promise<Map<string, Record<string, Record<string, unknown>[]>>> {
+    const result = new Map<string, Record<string, Record<string, unknown>[]>>();
+    if (ids.length === 0 || keys.length === 0) return result;
+
+    const entries = await Promise.all(
+      keys.map(async (key) => {
+        const relation = CHARACTER_RELATIONS[key];
+        let rows: Array<{ character_id: string } & Record<string, unknown>>;
+        switch (relation.table) {
+          case "character.greetings":
+            rows = await this.ctx.db
+              .selectFrom("character.greetings")
+              .selectAll()
+              .where("character_id", "in", ids)
+              .where("greeting_type", "=", relation.discriminator[1])
+              .orderBy("character_id", "asc")
+              .orderBy("position", "asc")
+              .execute();
+            break;
+          case "character.scripts":
+            rows = await this.ctx.db
+              .selectFrom("character.scripts")
+              .selectAll()
+              .where("character_id", "in", ids)
+              .where("script_kind", "=", relation.discriminator[1])
+              .orderBy("character_id", "asc")
+              .orderBy("position", "asc")
+              .execute();
+            break;
+          case "character.assets":
+            rows = await this.ctx.db
+              .selectFrom("character.assets")
+              .selectAll()
+              .where("character_id", "in", ids)
+              .where("asset_source", "=", relation.discriminator[1])
+              .orderBy("character_id", "asc")
+              .orderBy("position", "asc")
+              .execute();
+            break;
+          default:
+            rows = await this.ctx.db
+              .selectFrom(relation.table)
+              .selectAll()
+              .where("character_id", "in", ids)
+              .orderBy("character_id", "asc")
+              .orderBy("position", "asc")
+              .execute();
+            break;
+        }
+        return [key, rows] as const;
+      }),
+    );
+
+    for (const [key, rows] of entries) {
+      for (const row of rows) {
+        const entry = result.get(row.character_id) ?? {};
+        const list = entry[key] ?? [];
+        list.push(row);
+        entry[key] = list;
+        result.set(row.character_id, entry);
+      }
+    }
+    return result;
+  }
+
+  /**
+   * Checks whether a character row exists, locking the row when run inside a transaction.
+   * 캐릭터 행의 존재 여부를 확인하며, 트랜잭션 내부에서는 행을 잠급니다.
+   *
+   * @param id - Character ID to check. 확인할 캐릭터 ID입니다.
+   * @param trx - Optional active transaction. 선택적 활성 트랜잭션입니다.
+   * @returns `true` if the character exists. 캐릭터가 존재하면 `true`입니다.
+   */
+  private async characterExists(
+    id: string,
+    trx?: Transaction<PostgresDatabase>,
+  ): Promise<boolean> {
+    const startedAt = Date.now();
+    characterLog.debug("character.exists start", { id });
+    let query = (trx ?? this.ctx.db)
+      .selectFrom("character.characters")
+      .select("id")
+      .where("id", "=", id)
+      .where("kind", "=", "character");
+
+    if (trx) query = query.forUpdate();
+
+    const exists = (await query.executeTakeFirst()) !== undefined;
+    characterLog.debug("character.exists done", {
+      id,
+      exists,
+      ms: Date.now() - startedAt,
+    });
+    return exists;
+  }
+
+
+  /**
+   * Number of stored character and group rows, without hydrating documents
+   */
+  async count(): Promise<number> {
+    const startedAt = Date.now();
+    characterLog.debug("character.count start");
+    const result = await this.ctx.db
+      .selectFrom("character.characters")
+      .select((eb) => eb.fn.countAll<string>().as("count"))
+      .executeTakeFirstOrThrow();
+    const count = Number(result.count);
+    characterLog.debug("character.count done", {
+      count,
+      ms: Date.now() - startedAt,
+    });
+    return count;
+  }
+
+  /**
+   * Bounded range ordered by position, then ID; no chats or detailed fields
+   */
+  async list(options: {
+      offset: number;
+      limit: number;
+    }): Promise<SqlCharacterListItem[]> {
+    const startedAt = Date.now();
+    characterLog.debug("character.list start", {
+      offset: options.offset,
+      limit: options.limit,
+    });
+    const { offset, limit } = characterUtils.validateListPagination(options);
+    if (limit === 0) {
+      characterLog.debug("character.list done", {
+        count: 0,
+        ms: Date.now() - startedAt,
+      });
+      return [];
+    }
+
+    const rows = await this.ctx.db
+      .selectFrom("character.characters as c")
+      .select([
+        "c.id",
+        "c.position",
+        "c.name",
+        "c.image",
+        "c.kind",
+        "c.trash_time",
+        "c.last_interaction_time",
+      ])
+      .orderBy("c.position", "asc")
+      .orderBy("c.id", "asc")
+      .offset(offset)
+      .limit(limit)
+      .execute();
+
+    const items = rows.map((row) => {
+      return {
+        chaId: row.id,
+        position: row.position,
+        name: row.name,
+        image: row.image,
+        type: row.kind,
+        // The contract keeps both timestamps optional; the row reports bigint
+        // strings, so they are normalized to numbers here.
+        // 계약에서 두 타임스탬프는 선택 값입니다. 행은 bigint 문자열로 보고하므로
+        // 여기서 숫자로 정규화합니다.
+        trashTime: row.trash_time === null ? null : Number(row.trash_time),
+        lastInteraction:
+          row.last_interaction_time === null
+            ? null
+            : Number(row.last_interaction_time),
+      };
+    });
+    characterLog.debug("character.list done", {
+      count: items.length,
+      ms: Date.now() - startedAt,
+    });
+    return items;
+  }
+
+  /**
+   * Search characters by tag
+   */
+  async searchByTag(
+      tag: string,
+      limit?: number,
+    ): Promise<NodePostgresCharacterSearchResult[]> {
+    const startedAt = Date.now();
+    characterLog.debug("character.searchByTag start", {
+      tagLength: tag?.length ?? 0,
+      limit: limit ?? null,
+    });
+    const normalized = characterUtils.normalizeSearchQuery(tag, "tag");
+    const maxRows = characterUtils.normalizeSearchLimit(limit);
+    if (normalized.includes("\0")) return [];
+
+    const pattern = `%${characterUtils.escapeLikePattern(normalized)}%`;
+    const rows = await this.ctx.db
+      .selectFrom("character.characters as c")
+      .select(["c.id", "c.name", "c.image", "c.kind"])
+      .where((eb) =>
+        eb.exists(
+          eb
+            .selectFrom("character.tags as t")
+            .select(sql.lit(1).as("one"))
+            .whereRef("t.character_id", "=", "c.id")
+            .where(sql<boolean>`t.tag ILIKE ${pattern} ESCAPE '\\'`),
+        ),
+      )
+      .orderBy("c.name", "asc")
+      .orderBy("c.id", "asc")
+      .limit(maxRows)
+      .execute();
+
+    const results = rows.map((row) => {
+      return {
+        id: row.id,
+        name: row.name,
+        image: row.image,
+        kind: row.kind,
+      };
+    });
+    characterLog.debug("character.searchByTag done", {
+      count: results.length,
+      ms: Date.now() - startedAt,
+    });
+    return results;
+  }
+
+  /**
+   * Search characters by name
+   */
+  async searchByName(
+      name: string,
+      limit?: number,
+    ): Promise<NodePostgresCharacterSearchResult[]> {
+    const startedAt = Date.now();
+    characterLog.debug("character.searchByName start", {
+      nameLength: name?.length ?? 0,
+      limit: limit ?? null,
+    });
+    const normalized = characterUtils.normalizeSearchQuery(name, "name");
+    const maxRows = characterUtils.normalizeSearchLimit(limit);
+    if (normalized.includes("\0")) return [];
+
+    const pattern = `%${characterUtils.escapeLikePattern(normalized)}%`;
+    const rows = await this.ctx.db
+      .selectFrom("character.characters as c")
+      .select(["c.id", "c.name", "c.image", "c.kind"])
+      .where(sql<boolean>`c.name ILIKE ${pattern} ESCAPE '\\'`)
+      .orderBy("c.name", "asc")
+      .orderBy("c.id", "asc")
+      .limit(maxRows)
+      .execute();
+
+    const results = rows.map((row) => {
+      return {
+        id: row.id,
+        name: row.name,
+        image: row.image,
+        kind: row.kind,
+      };
+    });
+    characterLog.debug("character.searchByName done", {
+      count: results.length,
+      ms: Date.now() - startedAt,
+    });
+    return results;
+  }
+
+  ref(id: string): Character {
+    return new Character(
+      id,
+      (...keys) => this.read(id, ...keys),
+      (patch) => this.update(id, patch),
+    );
+  }
+  async load(id: string): Promise<Character> {
+    const startedAt = Date.now();
+    characterLog.debug("character.load start", { id });
+    const query = this.ctx.db
+      .selectFrom("character.characters")
+      .select(["id", "kind"])
+      .where("id", "=", id)
+      .compile();
+
+    if ((await this.ctx.db.executeQuery(query)).rows[0]?.kind !== "character") {
+      throw new Error(`Character not found: ${id}`);
+    }
+    characterLog.debug("character.load done", {
+      id,
+      ms: Date.now() - startedAt,
+    });
+    return this.ref(id);
+  }
+  async create(name: string, chaId?: string): Promise<Character> {
+    const startedAt = Date.now();
+    characterLog.debug("character.create start", {
+      name,
+      chaId: chaId ?? null,
+    });
+    const query = this.ctx.db
+      .selectFrom(
+        sql<{ id: string; storage_revision: string }>`
+      system.character_apply_create(${JSON.stringify(encodeJsonValue(name))}::jsonb, ${JSON.stringify(encodeJsonValue(chaId ?? ""))}::jsonb)
+    `.as("result"),
+      )
+      .selectAll()
+      .compile();
+    const { id } = (await this.ctx.db.executeQuery(query)).rows[0];
+    characterLog.debug("character.create done", {
+      id,
+      ms: Date.now() - startedAt,
+    });
+    return this.ref(id);
+  }
+  async read<K extends keyof CharacterFields>(
+      id: string,
+      ...keys: [K, ...K[]]
+    ): Promise<Pick<CharacterFields, K>> {
+    const startedAt = Date.now();
+    characterLog.debug("character.read start", { id, keys });
+    const unique = validateCharacterKeys(keys) as K[];
+    const columns = new Set<keyof CharactersTable>(["id", "kind"]);
+    const attributeKeys: (keyof CharacterFields)[] = [];
+    const relationKeys: (keyof typeof CHARACTER_RELATIONS)[] = [];
+    for (const key of unique) {
+      if (Object.hasOwn(CHARACTER_FIELD_COLUMNS, key)) {
+        columns.add(
+          CHARACTER_FIELD_COLUMNS[
+            key as keyof typeof CHARACTER_FIELD_COLUMNS
+          ],
+        );
+      }
+      if (Object.hasOwn(CHARACTER_RELATIONS, key)) {
+        relationKeys.push(key as keyof typeof CHARACTER_RELATIONS);
+      }
+      if (isCharacterAttributeKey(key)) {
+        attributeKeys.push(key);
+      }
+    }
+
+    const row = (await this.ctx.db
+      .selectFrom("character.characters")
+      .select([...columns])
+      .where("id", "=", id)
+      .executeTakeFirst()) satisfies
+      Partial<Selectable<CharactersTable>> | undefined;
+    if (row?.kind !== "character") {
+      throw new Error(`Character not found: ${id}`);
+    }
+
+    const [attributesByChar, relationsByChar] = await Promise.all([
+      this.readCharacterAttributesMany([id], attributeKeys),
+      this.readCharacterRelationsMany([id], relationKeys),
+    ]);
+    const values = decodeCharacterReadRow(
+      {
+        ...row,
+        ...relationsByChar.get(id),
+        __attributes: attributesByChar.get(id),
+        __revision: 0,
+      } as CharacterReadRow,
+      unique,
+    );
+    characterLog.debug("character.read done", {
+      id,
+      ms: Date.now() - startedAt,
+    });
+    return structuredClone(values);
+  }
+  async readMany<K extends keyof CharacterFields>(
+      ids: readonly string[],
+      keys: readonly K[],
+    ): Promise<Array<Pick<CharacterFields, K> & { chaId: string }>> {
+    const startedAt = Date.now();
+    characterLog.debug("character.readMany start", {
+      count: ids.length,
+      keys,
+    });
+    const unique = validateCharacterKeys(keys) as K[];
+    const uniqueIds = [...new Set(ids.filter(Boolean))];
+    if (uniqueIds.length === 0) {
+      characterLog.debug("character.readMany done", {
+        count: 0,
+        ms: Date.now() - startedAt,
+      });
+      return [];
+    }
+
+    const columns = new Set<keyof CharactersTable>(["id", "kind"]);
+    const attributeKeys: (keyof CharacterFields)[] = [];
+    const relationKeys: (keyof typeof CHARACTER_RELATIONS)[] = [];
+    for (const key of unique) {
+      if (Object.hasOwn(CHARACTER_FIELD_COLUMNS, key)) {
+        columns.add(
+          CHARACTER_FIELD_COLUMNS[
+            key as keyof typeof CHARACTER_FIELD_COLUMNS
+          ],
+        );
+      }
+      if (Object.hasOwn(CHARACTER_RELATIONS, key)) {
+        relationKeys.push(key as keyof typeof CHARACTER_RELATIONS);
+      }
+      if (isCharacterAttributeKey(key)) {
+        attributeKeys.push(key);
+      }
+    }
+
+    const rows = await this.ctx.db
+      .selectFrom("character.characters")
+      .select([...columns])
+      .where("id", "in", uniqueIds)
+      .where("kind", "=", "character")
+      .execute();
+    if (rows.length === 0) {
+      characterLog.debug("character.readMany done", {
+        count: 0,
+        ms: Date.now() - startedAt,
+      });
+      return [];
+    }
+
+    const foundIds = rows.map((row) => String(row.id));
+    const [attributesByChar, relationsByChar] = await Promise.all([
+      this.readCharacterAttributesMany(foundIds, attributeKeys),
+      this.readCharacterRelationsMany(foundIds, relationKeys),
+    ]);
+    const items = rows.map((row) => {
+      const chaId = String(row.id);
+      const values = decodeCharacterReadRow(
+        {
+          ...row,
+          ...relationsByChar.get(chaId),
+          __attributes: attributesByChar.get(chaId),
+          __revision: 0,
+        } as CharacterReadRow,
+        unique,
+      );
+      return structuredClone({ ...values, chaId });
+    });
+    characterLog.debug("character.readMany done", {
+      count: items.length,
+      ms: Date.now() - startedAt,
+    });
+    return items;
+  }
+  async update(id: string, patch: CharacterUpdate): Promise<void> {
+    const startedAt = Date.now();
+    const patchKeys = Object.keys(patch);
+    characterLog.debug("character.update start", { id, patchKeys });
+    validateCharacterUpdate(id, patch);
+    if (patchKeys.length === 0) {
+      characterLog.warn(
+        "character.update: patch has no keys; skipping character update.",
+        { id },
+      );
+      return;
+    }
+
+    if (containsNul(patch)) {
+      throw new Error("includes \\0.");
+    }
+
+    const encoded = characterPatch(id, patch);
+    await this.ctx.db.transaction().execute(async (trx) => {
+      if (!(await this.characterExists(id, trx))) {
+        throw new Error(`Character not found: ${id}`);
+      }
+
+      await beginRevision(trx, "character:update");
+
+      await trx
+        .updateTable("character.characters")
+        .set({ ...encoded.columns, updated_at: sql`now()` })
+        .where("id", "=", id)
+        .execute();
+
+      // Delete all patched relations first so asset kinds can share position keys.
+      for (const key of typedKeys(encoded.relations)) {
+        const relation = CHARACTER_RELATIONS[key];
+        let deletion = trx
+          .deleteFrom(relation.table)
+          .where(sql.ref("character_id"), "=", id);
+        if ("discriminator" in relation) {
+          deletion = deletion.where(
+            sql.ref(relation.discriminator[0]),
+            "=",
+            relation.discriminator[1],
+          );
+        }
+        await deletion.execute();
+      }
+      for (const key of typedKeys(encoded.relations)) {
+        const relation = CHARACTER_RELATIONS[key];
+        const rows = encoded.relations[key];
+        if (!rows?.length) continue;
+        let offset = 0;
+        if (relation.table === "character.assets") {
+          const remaining = await trx
+            .selectFrom("character.assets")
+            .select((eb) => eb.fn.max<number>("position").as("position"))
+            .where("character_id", "=", id)
+            .executeTakeFirstOrThrow();
+          offset = (remaining.position ?? -1) + 1;
+        }
+        if (relation.table === "character.assets" && offset) {
+          for (const row of rows) row.position += offset;
+        }
+        await insertBatched(trx, relation.table, rows);
+      }
+      if (encoded.attributes.length) {
+        await trx
+          .insertInto("character.attributes")
+          .values(encoded.attributes)
+          .onConflict((oc) =>
+            oc
+              .columns(["character_id", "key"])
+              .doUpdateSet((eb) => ({ value: eb.ref("excluded.value") }))
+              .where((eb) =>
+                eb(
+                  eb.ref("character.attributes.value"),
+                  "is distinct from",
+                  eb.ref("excluded.value"),
+                ),
+              ),
+          )
+          .execute();
+      }
+    });
+    characterLog.debug("character.update done", {
+      id,
+      ms: Date.now() - startedAt,
+    });
+  }
+  readonly position = {
+    max: async (): Promise<number> => {
+      const startedAt = Date.now();
+      characterLog.debug("character.position.max start");
+      const query = this.ctx.db
+        .selectFrom("character.characters")
+        .select((eb) =>
+          eb.fn.coalesce(eb.fn.max<number>("position"), eb.lit(-1)).as("max"),
+        )
+        .compile();
+      const max = Number((await this.ctx.db.executeQuery(query)).rows[0].max);
+      characterLog.debug("character.position.max done", {
+        max,
+        ms: Date.now() - startedAt,
+      });
+      return max;
+    },
+  };
+
+}

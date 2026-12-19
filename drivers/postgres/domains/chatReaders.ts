@@ -1,0 +1,269 @@
+import type { Selectable } from "kysely";
+import type {
+  AttributesTable,
+  LoreEntriesTable,
+} from "../../../shared/protocol/tables/chat.ts";
+import type { ChatRelationKey } from "../relationalCodec.ts";
+import type { PostgresDomainContext } from "./shared.ts";
+
+/**
+ * Shared chat relation, attribute, and active-branch loaders used by
+ * both `ChatStorage` and `BranchStorage`.
+ * `ChatStorage`와 `BranchStorage`에서 공유하는 채팅 관계, 속성, 활성 브랜치 로더 클래스입니다.
+ */
+
+export class ChatReaders {
+  constructor(private readonly ctx: PostgresDomainContext) {}
+
+
+  /**
+   * Loader of every chat relation, keyed by the relation name used in
+   * `CHAT_FIELD_STORAGE`. `Record<ChatRelationKey, …>` makes an added relation
+   * a compile error until its reader exists.
+   */
+  readonly chatRelationReaders = {
+    lore: (id: string) => this.readChatLore(id),
+    suggestions: (id: string) => this.readChatSuggestions(id),
+    modules: (id: string) => this.readChatModules(id),
+    scriptState: (id: string) => this.readChatScriptState(id),
+    bookmarks: (id: string) => this.readChatBookmarks(id),
+    memory: (id: string) => this.readChatMemory(id),
+  } satisfies Record<ChatRelationKey, (id: string) => Promise<unknown[]>>;
+
+  /** Reads only the relations the requested fields need, in one round trip. */
+  async readChatRelations<K extends ChatRelationKey>(
+    id: string,
+    keys: readonly K[],
+  ) {
+    const entries = await Promise.all(
+      keys.map(
+        async (key) => [key, await this.chatRelationReaders[key](id)] as const,
+      ),
+    );
+
+    return Object.fromEntries(entries) as Partial<{
+      [P in K]: Awaited<ReturnType<(typeof this.chatRelationReaders)[P]>>;
+    }>;
+  }
+
+  readChatAttributes(
+    id: string,
+    keys: readonly string[],
+  ): Promise<Selectable<Pick<AttributesTable, "key" | "value">>[]> {
+    if (keys.length === 0) return Promise.resolve([]);
+    return this.ctx.db
+      .selectFrom("chat.attributes")
+      .select(["key", "value"])
+      .where("chat_id", "=", id)
+      .where("key", "in", keys)
+      .execute();
+  }
+
+  readChatLore(id: string): Promise<Selectable<LoreEntriesTable>[]> {
+    return this.ctx.db
+      .selectFrom("chat.lore_entries")
+      .selectAll()
+      .where("chat_id", "=", id)
+      .orderBy("position", "asc")
+      .execute();
+  }
+
+  readChatSuggestions(id: string) {
+    return this.ctx.db
+      .selectFrom("chat.suggestions")
+      .selectAll()
+      .where("chat_id", "=", id)
+      .orderBy("position", "asc")
+      .execute();
+  }
+
+  readChatModules(id: string) {
+    return this.ctx.db
+      .selectFrom("chat.modules")
+      .selectAll()
+      .where("chat_id", "=", id)
+      .orderBy("position", "asc")
+      .execute();
+  }
+
+  readChatScriptState(id: string) {
+    return this.ctx.db
+      .selectFrom("chat.script_state")
+      .selectAll()
+      .where("chat_id", "=", id)
+      .execute();
+  }
+
+  readChatBookmarks(id: string) {
+    return this.ctx.db
+      .selectFrom("chat.bookmarks")
+      .selectAll()
+      .where("chat_id", "=", id)
+      .orderBy("position", "asc")
+      .execute();
+  }
+
+  readChatMemory(id: string) {
+    return this.ctx.db
+      .selectFrom("chat.memory")
+      .selectAll()
+      .where("chat_id", "=", id)
+      .where("memory_type", "in", ["hypa-v2", "hypa-v3"])
+      .execute();
+  }
+
+  readChatActiveBranch(id: string) {
+    return this.ctx.db
+      .selectFrom("chat.active_branches")
+      .select("branch_id")
+      .where("chat_id", "=", id)
+      .executeTakeFirst();
+  }
+
+  /**
+   * Batch loader of chat attributes grouped by `chat_id`.
+   * `chat_id`별로 그룹화된 채팅 속성 배치 로더입니다.
+   */
+  async readChatAttributesMany(
+    ids: readonly string[],
+    keys: readonly string[],
+  ): Promise<
+    Map<string, Selectable<Pick<AttributesTable, "key" | "value">>[]>
+  > {
+    const map = new Map<
+      string,
+      Selectable<Pick<AttributesTable, "key" | "value">>[]
+    >();
+    if (ids.length === 0 || keys.length === 0) return map;
+    const rows = await this.ctx.db
+      .selectFrom("chat.attributes")
+      .select(["chat_id", "key", "value"])
+      .where("chat_id", "in", ids)
+      .where("key", "in", keys)
+      .execute();
+    for (const row of rows) {
+      const list = map.get(row.chat_id) ?? [];
+      list.push({ key: row.key, value: row.value });
+      map.set(row.chat_id, list);
+    }
+    return map;
+  }
+
+  /**
+   * Batch loader of requested chat relations grouped by `chat_id`.
+   * 요청된 채팅 관계 테이블을 `chat_id`별로 묶어 배치 조회합니다.
+   */
+  async readChatRelationsMany<K extends ChatRelationKey>(
+    ids: readonly string[],
+    keys: readonly K[],
+  ): Promise<
+    Map<
+      string,
+      Partial<{
+        [P in K]: Awaited<ReturnType<(typeof this.chatRelationReaders)[P]>>;
+      }>
+    >
+  > {
+    const result = new Map<
+      string,
+      Partial<{
+        [P in K]: Awaited<ReturnType<(typeof this.chatRelationReaders)[P]>>;
+      }>
+    >();
+    if (ids.length === 0 || keys.length === 0) return result;
+
+    const batchReaders = {
+      lore: () =>
+        this.ctx.db
+          .selectFrom("chat.lore_entries")
+          .selectAll()
+          .where("chat_id", "in", ids)
+          .orderBy("chat_id", "asc")
+          .orderBy("position", "asc")
+          .execute(),
+      suggestions: () =>
+        this.ctx.db
+          .selectFrom("chat.suggestions")
+          .selectAll()
+          .where("chat_id", "in", ids)
+          .orderBy("chat_id", "asc")
+          .orderBy("position", "asc")
+          .execute(),
+      modules: () =>
+        this.ctx.db
+          .selectFrom("chat.modules")
+          .selectAll()
+          .where("chat_id", "in", ids)
+          .orderBy("chat_id", "asc")
+          .orderBy("position", "asc")
+          .execute(),
+      scriptState: () =>
+        this.ctx.db
+          .selectFrom("chat.script_state")
+          .selectAll()
+          .where("chat_id", "in", ids)
+          .execute(),
+      bookmarks: () =>
+        this.ctx.db
+          .selectFrom("chat.bookmarks")
+          .selectAll()
+          .where("chat_id", "in", ids)
+          .orderBy("chat_id", "asc")
+          .orderBy("position", "asc")
+          .execute(),
+      memory: () =>
+        this.ctx.db
+          .selectFrom("chat.memory")
+          .selectAll()
+          .where("chat_id", "in", ids)
+          .where("memory_type", "in", ["hypa-v2", "hypa-v3"])
+          .execute(),
+    } satisfies Record<
+      ChatRelationKey,
+      () => Promise<Array<{ chat_id: string }>>
+    >;
+
+    const entries = await Promise.all(
+      keys.map(async (key) => [key, await batchReaders[key]()] as const),
+    );
+
+    for (const [key, rows] of entries) {
+      for (const row of rows) {
+        const entry = (result.get(row.chat_id) ?? {}) as Record<
+          string,
+          unknown[]
+        >;
+        const list = entry[key] ?? [];
+        list.push(row);
+        entry[key] = list;
+        result.set(
+          row.chat_id,
+          entry as Partial<{
+            [P in K]: Awaited<ReturnType<(typeof this.chatRelationReaders)[P]>>;
+          }>,
+        );
+      }
+    }
+    return result;
+  }
+
+  /**
+   * Batch loader of active branch IDs keyed by `chat_id`.
+   * `chat_id`별 활성 브랜치 ID를 배치 조회합니다.
+   */
+  async readChatActiveBranchesMany(
+    ids: readonly string[],
+  ): Promise<Map<string, string>> {
+    const map = new Map<string, string>();
+    if (ids.length === 0) return map;
+    const rows = await this.ctx.db
+      .selectFrom("chat.active_branches")
+      .select(["chat_id", "branch_id"])
+      .where("chat_id", "in", ids)
+      .execute();
+    for (const row of rows) {
+      map.set(row.chat_id, row.branch_id);
+    }
+    return map;
+  }
+}
