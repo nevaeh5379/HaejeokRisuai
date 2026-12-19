@@ -166,6 +166,20 @@ export class RpcSqlStorage implements ISqlStorage {
     reject: (reason: unknown) => void;
   }> = [];
   private settingBatchScheduled = false;
+  private readonly pendingRecordReads = new Map<
+    string,
+    {
+      domain: "character" | "chat";
+      id: string;
+      fields: Set<string>;
+      waiters: Array<{
+        keys: readonly string[];
+        resolve: (result: Record<string, unknown>) => void;
+        reject: (reason: unknown) => void;
+      }>;
+    }
+  >();
+  private recordBatchScheduled = false;
 
   /**
    * Creates an {@link RpcSqlStorage} client backed by the given {@link FetchTransport}.
@@ -377,6 +391,100 @@ export class RpcSqlStorage implements ISqlStorage {
           this.inFlightSettingKeys.delete(k);
         }
       }
+    }
+  }
+
+  /**
+   * Coalesces concurrent `character.read` or `chat.read` calls targeting the
+   * same record ID within a single microtask into one RPC requesting the union
+   * of their columns, then slices each caller's requested keys.
+   *
+   * 단일 마이크로태스크 내에서 동일 레코드 ID를 대상으로 발생하는 동시
+   * `character.read` 또는 `chat.read` 호출을 컬럼 합집합 단일 RPC로 병합한 뒤
+   * 각 호출자가 요청한 키만 잘라 반환합니다.
+   *
+   * @param domain - Target record domain (`"character"` or `"chat"`). 대상 레코드 도메인(`"character"` 또는 `"chat"`)입니다.
+   * @param id - Record identifier. 레코드 식별자입니다.
+   * @param keys - Requested field names. 요청한 필드 이름 목록입니다.
+   * @returns Partial record containing only the requested keys. 요청한 키만 담은 부분 레코드입니다.
+   */
+  private readRecordFieldsBatched<T extends object>(
+    domain: "character" | "chat",
+    id: string,
+    keys: readonly string[],
+  ): Promise<T> {
+    if (keys.length === 0) {
+      return Promise.resolve({} as T);
+    }
+
+    const batchKey = `${domain}:${id}`;
+    return new Promise<T>((resolve, reject) => {
+      let entry = this.pendingRecordReads.get(batchKey);
+      if (!entry) {
+        entry = {
+          domain,
+          id,
+          fields: new Set<string>(),
+          waiters: [],
+        };
+        this.pendingRecordReads.set(batchKey, entry);
+      }
+      for (const key of keys) {
+        entry.fields.add(key);
+      }
+      entry.waiters.push({
+        keys,
+        resolve: (result) => resolve(result as T),
+        reject,
+      });
+
+      if (!this.recordBatchScheduled) {
+        this.recordBatchScheduled = true;
+        queueMicrotask(() => {
+          this.flushPendingRecordReads();
+        });
+      }
+    });
+  }
+
+  /**
+   * Flushes all queued `character.read` / `chat.read` batches as one RPC per
+   * `(domain, id)` pair and slices each response to the keys requested by each
+   * waiter.
+   *
+   * 대기 중인 `character.read` / `chat.read` 배치를 `(domain, id)` 쌍당 단일
+   * RPC로 실행하고, 각 대기자가 요청한 키만 응답에서 추출해 전달합니다.
+   */
+  private flushPendingRecordReads(): void {
+    this.recordBatchScheduled = false;
+    const batches = [...this.pendingRecordReads.values()];
+    this.pendingRecordReads.clear();
+
+    for (const batch of batches) {
+      const mergedFields = [...batch.fields].sort();
+      void this.rpc<Record<string, unknown>>(batch.domain, "read", [
+        batch.id,
+        ...mergedFields,
+      ]).then(
+        (fullRecord) => {
+          for (const waiter of batch.waiters) {
+            const sliced: Record<string, unknown> = {};
+            if (fullRecord && typeof fullRecord === "object") {
+              for (const key of waiter.keys) {
+                if (key in fullRecord) {
+                  sliced[key] = fullRecord[key];
+                }
+              }
+            }
+            waiter.resolve(sliced);
+          }
+        },
+        (error) => {
+          for (const waiter of batch.waiters) {
+            waiter.reject(error);
+          }
+        },
+      );
     }
   }
 
@@ -643,7 +751,11 @@ export class RpcSqlStorage implements ISqlStorage {
       id: string,
       ...keys: [K, ...K[]]
     ): Promise<Pick<CharacterFields, K>> =>
-      this.rpc("character", "read", [id, ...keys]),
+      this.readRecordFieldsBatched<Pick<CharacterFields, K>>(
+        "character",
+        id,
+        keys as readonly string[],
+      ),
     readMany: <K extends keyof CharacterFields>(
       ids: readonly string[],
       keys: readonly K[],
@@ -671,7 +783,11 @@ export class RpcSqlStorage implements ISqlStorage {
       id: string,
       ...keys: [K, ...K[]]
     ): Promise<Pick<ChatFields, K>> =>
-      this.rpc("chat", "read", [id, ...keys]),
+      this.readRecordFieldsBatched<Pick<ChatFields, K>>(
+        "chat",
+        id,
+        keys as readonly string[],
+      ),
     readMany: <K extends keyof ChatFields>(
       ids: readonly string[],
       keys: readonly [K, ...K[]],
