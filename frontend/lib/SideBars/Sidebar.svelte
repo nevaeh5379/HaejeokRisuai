@@ -671,6 +671,7 @@
       <button
         class="rs-sidebar-menu-button rs-sidebar-toggle-button relative z-30 flex h-8 min-h-8 w-14 min-w-14 cursor-pointer text-white mt-2 items-center justify-center rounded-md bg-textcolor2 transition-colors hover:bg-blue-500"
         onclick={toggleHamburgerMenu}
+        data-testid="hamburger-button"
       >
         <ListIcon />
       </button>
@@ -692,6 +693,7 @@
                   settingsOpen.set(true);
                 }
               }}
+              data-testid="settings-button"
             >
               <Settings />
             </BarIcon>
@@ -1243,6 +1245,7 @@
       <button
         class="rs-sidebar-menu-button flex h-8 min-h-8 w-14 min-w-14 cursor-pointer text-white mb-2 mt-2 items-center justify-center rounded-md bg-textcolor2 transition-colors hover:bg-blue-500"
         onclick={toggleHamburgerMenu}
+        data-testid="hamburger-button"
       >
         <ListIcon />
       </button>
