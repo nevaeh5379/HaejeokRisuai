@@ -158,7 +158,7 @@ export class RpcSqlStorage implements ISqlStorage {
   private readonly inFlightReads = new Map<string, Promise<unknown>>();
   private readonly recentReads = new Map<string, CoalescedEntry>();
   private readonly settingKeyCache = new Map<string, unknown>();
-  private settingCacheGeneration = 0;
+  private readonly inFlightSettingKeys = new Map<string, Promise<unknown>>();
   private pendingSettingKeys = new Set<string>();
   private pendingSettingResolvers: Array<{
     keys: readonly string[];
@@ -186,22 +186,33 @@ export class RpcSqlStorage implements ISqlStorage {
 
   /**
    * Invalidates short-lived read coalescing entries for a storage domain (or all domains when omitted).
+   * When `domain` is `"setting"` and `changedKey` is provided, only that setting key is evicted
+   * so unrelated cached settings remain warm.
+   *
    * 지정한 저장소 도메인(생략 시 전체 도메인)의 단기 읽기 병합 항목을 무효화합니다.
+   * `domain`이 `"setting"`이고 `changedKey`가 주어지면 해당 설정 키만 제거하여
+   * 관련 없는 캐시된 설정을 그대로 유지합니다.
    *
    * @param domain - Optional root domain name to invalidate. 무효화할 루트 도메인 이름입니다.
+   * @param changedKey - Optional single setting key to evict instead of clearing all settings. 전체 설정을 비우는 대신 제거할 단일 설정 키입니다.
    */
-  invalidateReadCache(domain?: string): void {
+  invalidateReadCache(domain?: string, changedKey?: string): void {
     if (!domain) {
       this.inFlightReads.clear();
       this.recentReads.clear();
       this.settingKeyCache.clear();
-      this.settingCacheGeneration += 1;
+      this.inFlightSettingKeys.clear();
       return;
     }
     const root = domain.split(".")[0];
     if (root === "setting") {
-      this.settingKeyCache.clear();
-      this.settingCacheGeneration += 1;
+      if (changedKey) {
+        this.settingKeyCache.delete(changedKey);
+        this.inFlightSettingKeys.delete(changedKey);
+      } else {
+        this.settingKeyCache.clear();
+        this.inFlightSettingKeys.clear();
+      }
     }
     for (const [key, entry] of this.recentReads) {
       if (entry.domainRoot === root) {
@@ -218,11 +229,12 @@ export class RpcSqlStorage implements ISqlStorage {
   /**
    * Batches concurrent `setting.get` and `setting.getMany` calls into a single
    * `setting.getMany` RPC per turn while keeping lightweight scalar keys
-   * coalesced by key (never caching heavy deferred payloads).
+   * coalesced by key (never caching heavy deferred payloads) and deduplicating
+   * overlapping in-flight reads for the same key.
    *
    * 동시 발생하는 `setting.get`과 `setting.getMany` 호출을 턴당 단일
    * `setting.getMany` RPC로 병합하며, 대용량 지연 페이로드를 제외한 경량 설정
-   * 키만 키 단위로 코얼레싱합니다.
+   * 키만 키 단위로 코얼레싱하고 동일 키의 진행 중 조회를 중복 제거합니다.
    *
    * @param keys - Setting keys to read. 읽을 설정 키 목록입니다.
    * @returns Partial map of found keys to their values. 조회된 키-값 부분 맵입니다.
@@ -235,6 +247,7 @@ export class RpcSqlStorage implements ISqlStorage {
     }
 
     const result: Record<string, unknown> = {};
+    const inFlightEntries: Array<[string, Promise<unknown>]> = [];
     const missing: string[] = [];
     for (const key of keys) {
       const k = key as string;
@@ -242,15 +255,36 @@ export class RpcSqlStorage implements ISqlStorage {
         const cached = this.settingKeyCache.get(k);
         if (cached !== undefined) result[k] = cached;
       } else {
-        missing.push(k);
+        const existingInFlight = this.inFlightSettingKeys.get(k);
+        if (existingInFlight) {
+          inFlightEntries.push([k, existingInFlight]);
+        } else {
+          missing.push(k);
+        }
       }
     }
 
-    if (missing.length === 0) {
+    if (missing.length === 0 && inFlightEntries.length === 0) {
       return Promise.resolve(result as Partial<Pick<SettingFields, K>>);
     }
 
-    return new Promise<Partial<Pick<SettingFields, K>>>((resolve, reject) => {
+    const inFlightPromise =
+      inFlightEntries.length > 0
+        ? Promise.all(
+            inFlightEntries.map(async ([k, promise]) => {
+              const val = await promise;
+              if (val !== undefined) result[k] = val;
+            }),
+          )
+        : Promise.resolve();
+
+    if (missing.length === 0) {
+      return inFlightPromise.then(
+        () => result as Partial<Pick<SettingFields, K>>,
+      );
+    }
+
+    const batchPromise = new Promise<void>((resolve, reject) => {
       for (const k of missing) {
         this.pendingSettingKeys.add(k);
       }
@@ -260,7 +294,7 @@ export class RpcSqlStorage implements ISqlStorage {
           for (const k of missing) {
             if (fetched[k] !== undefined) result[k] = fetched[k];
           }
-          resolve(result as Partial<Pick<SettingFields, K>>);
+          resolve();
         },
         reject,
       });
@@ -272,6 +306,10 @@ export class RpcSqlStorage implements ISqlStorage {
         });
       }
     });
+
+    return Promise.all([inFlightPromise, batchPromise]).then(
+      () => result as Partial<Pick<SettingFields, K>>,
+    );
   }
 
   /**
@@ -289,23 +327,32 @@ export class RpcSqlStorage implements ISqlStorage {
 
     if (keys.length === 0 || waiters.length === 0) return;
 
-    const capturedGen = this.settingCacheGeneration;
+    const registeredPromises = new Map<string, Promise<unknown>>();
     try {
       const combined: Record<string, unknown> = {};
       for (let i = 0; i < keys.length; i += SETTING_BATCH_CHUNK_SIZE) {
         const chunk = keys.slice(i, i + SETTING_BATCH_CHUNK_SIZE);
-        const partial = await this.executeRpc<Record<string, unknown>>(
+        const chunkPromise = this.executeRpc<Record<string, unknown>>(
           "setting",
           "getMany",
           [chunk],
         );
         for (const k of chunk) {
+          const keyPromise = chunkPromise.then((partial) => partial?.[k]);
+          // Avoid unhandled rejections on per-key derived promises when callers fail.
+          void keyPromise.catch(() => {});
+          this.inFlightSettingKeys.set(k, keyPromise);
+          registeredPromises.set(k, keyPromise);
+        }
+        const partial = await chunkPromise;
+        for (const k of chunk) {
           const val = partial?.[k];
           if (val !== undefined) combined[k] = val;
-          if (
-            capturedGen === this.settingCacheGeneration &&
-            !HEAVY_SETTING_KEYS.has(k)
-          ) {
+          const ownPromise = registeredPromises.get(k);
+          const stillValid =
+            ownPromise !== undefined &&
+            this.inFlightSettingKeys.get(k) === ownPromise;
+          if (stillValid && !HEAVY_SETTING_KEYS.has(k)) {
             if (
               !this.settingKeyCache.has(k) &&
               this.settingKeyCache.size >= SETTING_KEY_CACHE_MAX
@@ -324,6 +371,12 @@ export class RpcSqlStorage implements ISqlStorage {
       for (const waiter of waiters) {
         waiter.reject(error);
       }
+    } finally {
+      for (const [k, ownPromise] of registeredPromises) {
+        if (this.inFlightSettingKeys.get(k) === ownPromise) {
+          this.inFlightSettingKeys.delete(k);
+        }
+      }
     }
   }
 
@@ -339,6 +392,12 @@ export class RpcSqlStorage implements ISqlStorage {
       // Any mutation invalidates coalesced reads for this domain (or all domains on commit/replace).
       if (domain === "root" && (method === "commit" || method === "replace")) {
         this.invalidateReadCache();
+      } else if (
+        domain === "setting" &&
+        (method === "set" || method === "delete") &&
+        typeof args[0] === "string"
+      ) {
+        this.invalidateReadCache("setting", args[0]);
       } else {
         this.invalidateReadCache(domainRoot);
       }
@@ -1001,12 +1060,12 @@ export class RpcSqlStorage implements ISqlStorage {
       value: SettingFields[K],
     ): Promise<void> => {
       this.settingKeyCache.delete(key as string);
-      this.settingCacheGeneration += 1;
+      this.inFlightSettingKeys.delete(key as string);
       await this.rpc("setting", "set", [key, value]);
     },
     delete: async <K extends keyof SettingFields>(key: K): Promise<void> => {
       this.settingKeyCache.delete(key as string);
-      this.settingCacheGeneration += 1;
+      this.inFlightSettingKeys.delete(key as string);
       await this.rpc("setting", "delete", [key]);
     },
     keys: (): Promise<Array<keyof SettingFields>> =>

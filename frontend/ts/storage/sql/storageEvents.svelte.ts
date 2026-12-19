@@ -95,7 +95,9 @@ export function trackSettingKeys(keys: readonly string[]): void {
   }
 }
 
-export type StorageChangeListener = () => void | Promise<unknown>;
+export type StorageChangeListener = (
+  changedKey?: string,
+) => void | Promise<unknown>;
 
 const domainListeners = new Map<StorageDomain, Set<StorageChangeListener>>();
 let batchDepth = 0;
@@ -154,7 +156,7 @@ function dispatchSettingKeySync(key: string): void {
   const listeners = domainListeners.get("setting");
   if (listeners) {
     for (const listener of listeners) {
-      void listener();
+      void listener(key);
     }
   }
 }
@@ -165,7 +167,7 @@ async function dispatchSettingKeyAsync(key: string): Promise<void> {
   const listeners = domainListeners.get("setting");
   if (listeners) {
     for (const listener of listeners) {
-      await listener();
+      await listener(key);
     }
   }
 }

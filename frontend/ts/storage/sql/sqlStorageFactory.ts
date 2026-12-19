@@ -143,12 +143,12 @@ function wrapDomainProxy<T extends object>(
 function wrapWithStorageEvents(inner: ISqlStorage): ISqlStorage {
   const wrappedDomains = new Map<string, object>();
   const invalidatable = inner as ISqlStorage & {
-    invalidateReadCache?: (domain?: string) => void;
+    invalidateReadCache?: (domain?: string, changedKey?: string) => void;
   };
   if (typeof invalidatable.invalidateReadCache === "function") {
     for (const domain of Object.keys(DOMAIN_MUTATION_METHODS) as StorageDomain[]) {
-      onStorageChanged(domain, () => {
-        invalidatable.invalidateReadCache?.(domain);
+      onStorageChanged(domain, (changedKey) => {
+        invalidatable.invalidateReadCache?.(domain, changedKey);
       });
     }
   }
