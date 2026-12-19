@@ -344,13 +344,15 @@ export async function estimatePromptTemplateTokens(options: {
   let hasCachePoint = false;
 
   if (!options.promptTemplate) {
-    for (const prompts of Object.values(options.context.unformated)) {
-      tokens += await options.tokenizer.tokenizeChats(prompts);
+    const allPrompts = Object.values(options.context.unformated).flat();
+    if (allPrompts.length > 0) {
+      tokens += await options.tokenizer.tokenizeChats(allPrompts);
     }
 
     return { tokens, supaMemoryCardUsed, hasCachePoint };
   }
 
+  const allPrompts: OpenAIChat[] = [];
   for (const card of options.promptTemplate) {
     if (card.type === "memory") {
       supaMemoryCardUsed = true;
@@ -361,7 +363,12 @@ export async function estimatePromptTemplateTokens(options: {
       continue;
     }
     const rendered = renderCard(card, options.context);
-    tokens += await options.tokenizer.tokenizeChats(rendered.prompts);
+    if (rendered.prompts.length > 0) {
+      allPrompts.push(...rendered.prompts);
+    }
+  }
+  if (allPrompts.length > 0) {
+    tokens += await options.tokenizer.tokenizeChats(allPrompts);
   }
   return { tokens, supaMemoryCardUsed, hasCachePoint };
 }

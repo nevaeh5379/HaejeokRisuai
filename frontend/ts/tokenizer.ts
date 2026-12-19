@@ -222,6 +222,10 @@ export async function countTokenTexts(texts: string[]): Promise<number[]> {
   const missingIndexes: number[] = [];
 
   for (let i = 0; i < texts.length; i++) {
+    if (texts[i].length === 0) {
+      results[i] = 0;
+      continue;
+    }
     const key = getHash(
       texts[i],
       aiModel,
