@@ -97,6 +97,10 @@ import type {
 } from "../../shared/storage/src/sqlStorage.ts";
 import protocolSettings from "../../shared/protocol/settings.ts";
 import type { FetchTransport } from "./transport.ts";
+import {
+  StorageRpcWebSocketDisconnectedError,
+  type StorageRpcSocketTransport,
+} from "./storageRpcWebSocket.ts";
 
 const HEAVY_SETTING_KEYS: ReadonlySet<string> = new Set<string>(
   protocolSettings.DEFERRED_SETTING_KEYS.filter(
@@ -198,6 +202,7 @@ interface CoalescedEntry {
 export class RpcSqlStorage implements ISqlStorage {
   readonly backendKind: SqlBackendKind;
   private readonly transport: FetchTransport;
+  private readonly wsTransport?: StorageRpcSocketTransport;
   private readonly onClose?: () => void;
   private enabled = false;
   private currentRevision = 0;
@@ -243,10 +248,12 @@ export class RpcSqlStorage implements ISqlStorage {
     transport: FetchTransport,
     backendKind: SqlBackendKind = "web-sqlite",
     onClose?: () => void,
+    wsTransport?: StorageRpcSocketTransport,
   ) {
     this.transport = transport;
     this.backendKind = backendKind;
     this.onClose = onClose;
+    this.wsTransport = wsTransport;
   }
 
   /**
@@ -903,6 +910,33 @@ export class RpcSqlStorage implements ISqlStorage {
 
     const isUnbatchedRoot =
       domain === "root" && UNBATCHED_ROOT_METHODS.has(method);
+
+    if (!isUnbatchedRoot && this.wsTransport) {
+      this.wsTransport.ensureConnected();
+      if (this.wsTransport.isReady()) {
+        if (this.pendingHttpBatch.length > 0) {
+          await this.flushPendingHttpBatch();
+        }
+        try {
+          const payload = await this.wsTransport.call(
+            domain,
+            method,
+            encodedArgs,
+          );
+          return this.decodeRpcPayload<T>(payload);
+        } catch (error) {
+          if (
+            !(error instanceof StorageRpcWebSocketDisconnectedError) ||
+            !READ_RPC_METHODS.has(method)
+          ) {
+            throw error;
+          }
+          // Safe read fallback to HTTP when the WebSocket disconnects mid-flight.
+          // WebSocket이 전송 중 끊겼을 때 읽기 요청은 HTTP로 안전하게 폴백합니다.
+        }
+      }
+    }
+
     if (!this.httpBatchSupported || isUnbatchedRoot) {
       if (this.pendingHttpBatch.length > 0) {
         await this.flushPendingHttpBatch();
@@ -956,6 +990,7 @@ export class RpcSqlStorage implements ISqlStorage {
 
   async close(): Promise<void> {
     this.enabled = false;
+    this.wsTransport?.close();
     await this.rpc<void>("root", "close").catch(() => {});
     this.onClose?.();
   }

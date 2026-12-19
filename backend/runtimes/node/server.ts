@@ -175,6 +175,7 @@ async function startServer(services: NodeServices): Promise<void> {
             auth: services.auth,
             proxy: services.proxy,
             realtime: services.realtime,
+            storageRpc: services.dispatchStorageRpc,
           });
         };
         return httpsOptions

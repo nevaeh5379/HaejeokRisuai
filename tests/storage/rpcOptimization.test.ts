@@ -1,13 +1,24 @@
 // @vitest-environment node
 
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
+import { WebSocket as NodeWebSocket } from "ws";
 import { createBackendApiRouter } from "../../backend/api/router.ts";
+import { attachWebSocketServer } from "../../backend/runtimes/node/realtime/webSocketServer.ts";
+import type { AuthService } from "../../backend/runtimes/node/auth/authService.ts";
+import type { RealtimeEventHub } from "../../backend/runtimes/node/http/realtimeEvents.ts";
+import type { ProxyService } from "../../backend/runtimes/node/proxy/proxyService.ts";
 import { createNodeSqliteExecutor } from "../../drivers/sqlite/adapters/nodeAdapter.ts";
 import { SqliteStorage } from "../../drivers/sqlite/storage.ts";
 import { RpcSqlStorage } from "../../frontend/api/rpcSqlStorage.ts";
+import {
+  StorageRpcWebSocketClient,
+  type StorageRpcWebSocketConstructor,
+} from "../../frontend/api/storageRpcWebSocket.ts";
 import type { StorageDriverRegistry } from "../../shared/storage/src/driverSpi.ts";
 
 describe("RPC optimization & module.readMany (real SQLite + BackendApiRouter + RpcSqlStorage)", () => {
@@ -288,6 +299,137 @@ describe("RPC optimization & module.readMany (real SQLite + BackendApiRouter + R
       expect(getRpcCount()).toBe(2);
     } finally {
       await rpc.close();
+    }
+  });
+
+  test("WebSocket RPC multiplexes calls with zero HTTP requests, propagates errors, and falls back to HTTP when closed", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "risuai-ws-rpc-"));
+    tempDirs.push(dir);
+    const executor = createNodeSqliteExecutor(join(dir, "test.sqlite"));
+    const sqlite = new SqliteStorage(executor, "node-sqlite");
+    await sqlite.init();
+
+    const observedClientIds: Array<string | null> = [];
+    const emptyRegistry = {
+      list: () => [],
+      get: () => undefined,
+      register: () => {},
+    } as unknown as StorageDriverRegistry;
+
+    const router = createBackendApiRouter({
+      platform: "node",
+      drivers: emptyRegistry,
+      getStorage: () => sqlite,
+      setStorage: () => {},
+      onStorageRpc: (inv) => {
+        observedClientIds.push(inv.sourceClientId);
+      },
+    });
+
+    const server: Server = createServer();
+    const authStub = {
+      isAuthorizedHeaders: async (headers: Headers) =>
+        headers.get("risu-auth") === "secret-token",
+    } as unknown as AuthService;
+    const proxyStub = {
+      jobs: new Map(),
+      abortStreamJob: () => {},
+    } as unknown as ProxyService;
+    const realtimeStub = {
+      connectWebSocket: () => {},
+    } as unknown as RealtimeEventHub;
+
+    attachWebSocketServer(server, {
+      auth: authStub,
+      proxy: proxyStub,
+      realtime: realtimeStub,
+      storageRpc: (call) => router.dispatchRpc(call),
+    });
+
+    await new Promise<void>((resolve) => {
+      server.listen(0, "127.0.0.1", () => resolve());
+    });
+
+    const { port } = server.address() as AddressInfo;
+    let httpCallCount = 0;
+
+    const wsClient = new StorageRpcWebSocketClient({
+      resolveUrl: () => `http://127.0.0.1:${port}/api/v1/storage/ws`,
+      getAuth: async () => "secret-token",
+      clientId: "test-ws-client",
+      WebSocketImpl: NodeWebSocket as unknown as StorageRpcWebSocketConstructor,
+    });
+
+    const rpc = new RpcSqlStorage(
+      async (path, init) => {
+        if (
+          path === "/api/v1/storage/rpc" ||
+          path === "/api/v1/storage/rpc/batch"
+        ) {
+          httpCallCount += 1;
+        }
+        const req = new Request(`http://127.0.0.1:${port}${path}`, init);
+        return router.fetch(req);
+      },
+      "node",
+      undefined,
+      wsClient,
+    );
+
+    try {
+      await rpc.init();
+      wsClient.ensureConnected();
+
+      // Wait briefly for WebSocket handshake + authentication
+      const deadline = Date.now() + 3_000;
+      while (!wsClient.isReady() && Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 10));
+      }
+      expect(wsClient.isReady()).toBe(true);
+
+      httpCallCount = 0;
+      observedClientIds.length = 0;
+
+      const char = await rpc.character.create("WsAlice");
+      const chat = await rpc.chat.create(char.id, "WsChat");
+      await rpc.setting.set("theme", "midnight");
+
+      rpc.invalidateReadCache();
+      const [charFields, chatFields, theme] = await Promise.all([
+        rpc.character.read(char.id, "name"),
+        rpc.chat.read(chat.id, "name"),
+        rpc.setting.get("theme"),
+      ]);
+
+      expect(charFields.name).toBe("WsAlice");
+      expect(chatFields.name).toBe("WsChat");
+      expect(theme).toBe("midnight");
+      // Every single call went over WebSocket with 0 HTTP requests
+      expect(httpCallCount).toBe(0);
+      expect(observedClientIds.every((id) => id === "test-ws-client")).toBe(
+        true,
+      );
+
+      // Server-side RPC errors propagate cleanly over WebSocket
+      await expect(
+        rpc.character.read("missing-character-id", "name"),
+      ).rejects.toThrow(/Storage RPC failed/);
+
+      // Closing the WebSocket falls back seamlessly to HTTP batch RPC
+      wsClient.close();
+      expect(wsClient.isReady()).toBe(false);
+      rpc.invalidateReadCache();
+
+      const [fallbackChar, fallbackChat] = await Promise.all([
+        rpc.character.read(char.id, "name"),
+        rpc.chat.read(chat.id, "name"),
+      ]);
+      expect(fallbackChar.name).toBe("WsAlice");
+      expect(fallbackChat.name).toBe("WsChat");
+      expect(httpCallCount).toBe(1);
+    } finally {
+      await rpc.close();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   });
 });

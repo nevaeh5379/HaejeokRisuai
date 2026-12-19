@@ -7,6 +7,7 @@ import type {
   SqlCommit,
   SqlCommitResult,
 } from "../../../../shared/protocol/src/sqlCommit.ts";
+import type { BackendApiRouter } from "../../../api/router.ts";
 import { createStorageRouter } from "../api/storageRouter.ts";
 import { createStorageMutationObserver } from "../storage/mutationObserver.ts";
 import { createBulkRestoreMutations } from "../sync/bulkRestoreMutations.ts";
@@ -96,6 +97,7 @@ export interface NodeServices {
   readonly loginLimiter: MiddlewareHandler;
   readonly publicLimiter: MiddlewareHandler;
   readonly storageRpcFetch: (request: Request) => Promise<Response>;
+  readonly dispatchStorageRpc: BackendApiRouter["dispatchRpc"];
   readonly bulk: {
     writeContentType: string;
     readPrefetchConcurrency: number;
@@ -252,6 +254,19 @@ export async function createNodeServices(): Promise<NodeServices> {
   });
 
   let largeJsonTail: Promise<void> = Promise.resolve();
+  const serializeStorageRpc = async <T>(fn: () => Promise<T>): Promise<T> => {
+    const previous = largeJsonTail;
+    let release: () => void = () => {};
+    largeJsonTail = new Promise((resolve) => {
+      release = resolve;
+    });
+    await previous;
+    try {
+      return await fn();
+    } finally {
+      release();
+    }
+  };
   const storageRpcFetch = async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
     if (
@@ -261,18 +276,10 @@ export async function createNodeServices(): Promise<NodeServices> {
     ) {
       return await storageRpcRouter.fetch(request);
     }
-    const previous = largeJsonTail;
-    let release: () => void = () => {};
-    largeJsonTail = new Promise((resolve) => {
-      release = resolve;
-    });
-    await previous;
-    try {
-      return await storageRpcRouter.fetch(request);
-    } finally {
-      release();
-    }
+    return serializeStorageRpc(() => storageRpcRouter.fetch(request));
   };
+  const dispatchStorageRpc: BackendApiRouter["dispatchRpc"] = (call) =>
+    serializeStorageRpc(() => storageRpcRouter.dispatchRpc(call));
 
   const requireAuth = createHonoAuthMiddleware((request) =>
     auth.evaluateRequest(request),
@@ -371,6 +378,7 @@ export async function createNodeServices(): Promise<NodeServices> {
     loginLimiter,
     publicLimiter,
     storageRpcFetch,
+    dispatchStorageRpc,
     bulk,
     oauthData,
     commitFromServer,

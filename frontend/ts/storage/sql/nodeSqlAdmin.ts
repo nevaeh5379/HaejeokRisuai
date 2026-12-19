@@ -18,6 +18,7 @@ import type {
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import type { FetchTransport } from "../../../api/transport";
 import { RpcSqlStorage } from "../../../api/rpcSqlStorage";
+import { StorageRpcWebSocketClient } from "../../../api/storageRpcWebSocket";
 
 /** Auth provider the connection endpoints expect. 연결 엔드포인트가 기대하는 인증 제공자입니다. */
 type RemoteDatabaseAuthProvider = ConstructorParameters<
@@ -92,7 +93,15 @@ export function createNodeSqlStorage(
   getAuth: RemoteDatabaseAuthProvider,
   clientId: string,
 ): NodeSqlStorage {
-  const rpc = new RpcSqlStorage(transport, "node");
+  const wsTransport =
+    typeof globalThis.WebSocket === "function"
+      ? new StorageRpcWebSocketClient({
+          resolveUrl: () => apiClient.resolve("/api/v1/storage/ws"),
+          getAuth,
+          clientId,
+        })
+      : undefined;
+  const rpc = new RpcSqlStorage(transport, "node", undefined, wsTransport);
   const admin = new RemoteDatabaseAdminClient(apiClient, getAuth, clientId);
   const backup = new RemoteDatabaseBackupClient(apiClient, getAuth, clientId);
 
