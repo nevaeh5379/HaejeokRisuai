@@ -3,9 +3,10 @@ import type {
   NodePostgresCharacterSearchResult,
   NodePostgresMessageSearchResult,
 } from "../../../shared/protocol/databaseApi.ts";
-import type {
-  CharacterFields,
-  CharacterUpdate,
+import {
+  characterDefault,
+  type CharacterFields,
+  type CharacterUpdate,
 } from "../../../shared/protocol/domain/character.ts";
 import type {
   ChatFields,
@@ -231,6 +232,46 @@ export async function createCharacter(
 }
 
 /**
+ * Projects requested character fields from a SQLite row, applying protocol
+ * defaults for missing fields to match the PostgreSQL driver.
+ * SQLite 행에서 요청된 캐릭터 필드를 투영하며, PostgreSQL 드라이버와 일치하도록
+ * 누락된 필드에 프로토콜 기본값을 적용합니다.
+ *
+ * @param row - Raw character row from the `characters` table. `characters` 테이블의 원시 캐릭터 행입니다.
+ * @param keys - Field names to project. 투영할 필드 이름 목록입니다.
+ * @returns Projected character fields. 투영된 캐릭터 필드입니다.
+ */
+function projectCharacterRow<K extends keyof CharacterFields>(
+  row: {
+    id: string;
+    kind: "character" | "group";
+    name: string;
+    image: string | null;
+    data_json: string;
+  },
+  keys: readonly K[],
+): Pick<CharacterFields, K> {
+  const data = JSON.parse(row.data_json) as Record<string, unknown>;
+  const full: Record<string, unknown> = {
+    ...data,
+    chaId: row.id,
+    type: row.kind,
+    name: row.name,
+    image: row.image ?? data.image,
+  };
+  const out: Record<string, unknown> = {};
+  for (const k of keys) {
+    const raw = full[k as string];
+    let value: unknown = raw === undefined ? characterDefault(k) : raw;
+    if (k === "viewScreen" && value !== "emotion" && value !== "imggen") {
+      value = "none";
+    }
+    out[k as string] = value;
+  }
+  return out as Pick<CharacterFields, K>;
+}
+
+/**
  * Reads only the requested fields of a character by ID.
  *
  * @param db - SQLite executor.
@@ -253,17 +294,7 @@ export async function readCharacter<K extends keyof CharacterFields>(
     id,
   ]);
   if (rows.length === 0) throw new Error(`Character not found: ${id}`);
-  const data = JSON.parse(rows[0].data_json) as Record<string, unknown>;
-  const full: Record<string, unknown> = {
-    ...data,
-    chaId: rows[0].id,
-    type: rows[0].kind,
-    name: rows[0].name,
-    image: rows[0].image ?? data.image,
-  };
-  const out: Record<string, unknown> = {};
-  for (const k of keys) out[k as string] = full[k as string];
-  return out as Pick<CharacterFields, K>;
+  return projectCharacterRow(rows[0], keys);
 }
 
 /**
@@ -292,19 +323,10 @@ export async function readManyCharacters<K extends keyof CharacterFields>(
     `SELECT id, kind, name, image, data_json FROM characters WHERE id IN (${placeholders})`,
     unique,
   );
-  return rows.map((row) => {
-    const data = JSON.parse(row.data_json) as Record<string, unknown>;
-    const full: Record<string, unknown> = {
-      ...data,
-      chaId: row.id,
-      type: row.kind,
-      name: row.name,
-      image: row.image ?? data.image,
-    };
-    const out: Record<string, unknown> = { chaId: row.id };
-    for (const k of keys) out[k as string] = full[k as string];
-    return out as Pick<CharacterFields, K> & { chaId: string };
-  });
+  return rows.map((row) => ({
+    ...projectCharacterRow(row, keys),
+    chaId: row.id,
+  }));
 }
 
 /**

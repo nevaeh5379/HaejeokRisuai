@@ -9,7 +9,6 @@ import {
 import {
   CHARACTER_FIELD_COLUMNS,
   CHARACTER_RELATIONS,
-  CHAT_FIELD_STORAGE,
   containsNul,
   decodeCharacterReadRow,
   isCharacterAttributeKey,
@@ -163,6 +162,7 @@ import type { CharacterTables } from "../../shared/protocol/tables/character.ts"
 import type { SystemTables } from "../../shared/protocol/tables/system.ts";
 import type {
   AttributesTable,
+  ChatsTable,
   ChatTables,
   LoreEntriesTable,
 } from "../../shared/protocol/tables/chat.ts";
@@ -857,11 +857,12 @@ export class PostgresStorage implements ISqlStorage {
       chatLog.debug("chat.read start", { id, keys });
       const plan = chat.planChatRead(keys);
 
-      const row = await this.db
+      const row = (await this.db
         .selectFrom("chat.chats")
         .select(plan.columns)
         .where("chat.chats.id", "=", id)
-        .executeTakeFirst();
+        .executeTakeFirst()) satisfies
+        Partial<Selectable<ChatsTable>> | undefined;
 
       if (row === undefined) {
         throw new Error(`Chat not found: ${id}`);
@@ -873,33 +874,18 @@ export class PostgresStorage implements ISqlStorage {
         ? await this.readChatActiveBranch(id)
         : undefined;
 
-      const rebuilt = chat.rebuild(row, {
+      const rebuilt = chat.rebuild(row, keys, {
         ...related,
         attributes,
+        activeBranchId: activeBranch?.branch_id,
       });
-      if (activeBranch !== undefined) {
-        rebuilt.activeBranchId = activeBranch.branch_id;
-      }
 
-      const result: Record<string, unknown> = {};
-      for (const key of keys) {
-        const value = rebuilt[key];
-        if (value !== undefined && value !== null) {
-          result[key] = structuredClone(value);
-          continue;
-        }
-        const storage = CHAT_FIELD_STORAGE[key];
-        result[key] =
-          "fallback" in storage && storage.fallback
-            ? storage.fallback()
-            : undefined;
-      }
       chatLog.debug("chat.read done", {
         id,
         keys,
         ms: Date.now() - startedAt,
       });
-      return result as Pick<ChatFields, K>;
+      return rebuilt;
     },
 
     /**
@@ -955,29 +941,12 @@ export class PostgresStorage implements ISqlStorage {
       const byId = new Map<string, Pick<ChatFields, K> & { id: string }>();
       for (const row of rows) {
         const chatId = String(row.id);
-        const rebuilt = chat.rebuild(row, {
+        const rebuilt = chat.rebuild(row, keys, {
           ...relationsByChat.get(chatId),
           attributes: attributesByChat.get(chatId) ?? [],
+          activeBranchId: activeBranchByChat.get(chatId),
         });
-        const activeBranchId = activeBranchByChat.get(chatId);
-        if (activeBranchId !== undefined) {
-          rebuilt.activeBranchId = activeBranchId;
-        }
-
-        const projected: Record<string, unknown> = { id: chatId };
-        for (const key of keys) {
-          const value = rebuilt[key];
-          if (value !== undefined && value !== null) {
-            projected[key] = structuredClone(value);
-            continue;
-          }
-          const fieldStorage = CHAT_FIELD_STORAGE[key];
-          projected[key] =
-            "fallback" in fieldStorage && fieldStorage.fallback
-              ? fieldStorage.fallback()
-              : undefined;
-        }
-        byId.set(chatId, projected as Pick<ChatFields, K> & { id: string });
+        byId.set(chatId, { ...rebuilt, id: chatId });
       }
 
       const ordered: Array<Pick<ChatFields, K> & { id: string }> = [];
@@ -2531,21 +2500,6 @@ export class PostgresStorage implements ISqlStorage {
       .whereRef("t.character_id", "=", "c.id")
       .where("t.asset_source", "=", source)
       .as(key);
-  }
-
-  private readStatement(
-    keys: readonly (keyof CharacterFields)[],
-    lookup: string | readonly string[],
-  ) {
-    let query = this.readBase(keys);
-    for (const key of keys) query = this.addReadField(query, key);
-    return (
-      typeof lookup === "string"
-        ? query.where("c.id", "=", lookup)
-        : query.where("c.id", "in", lookup)
-    )
-      .$castTo<CharacterReadRow>()
-      .compile();
   }
 
   character = {
