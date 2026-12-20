@@ -139,10 +139,10 @@ export const SafeModeStore = writable(false);
 export const MobileSearch = writable("");
 export const messageSearchOpen = writable(false);
 export const CustomGUISettingMenuStore = writable(false);
-export const alertStore = writable({
+export const alertStore = writable<AlertData>({
   type: "none",
   msg: "n",
-} as AlertData);
+});
 export const hypaV3ModalOpen = writable(false);
 export const hypaV3ProgressStore = writable({
   open: false,
@@ -173,9 +173,12 @@ export const QuickSettings = $state({
   index: 0,
 });
 
-export const pluginAlertModalStore = $state({
+export const pluginAlertModalStore = $state<{
+  open: boolean;
+  errors: PluginSafetyError[];
+}>({
   open: false,
-  errors: [] as PluginSafetyError[],
+  errors: [],
 });
 
 export const disableHighlight = writable(true);
@@ -184,7 +187,7 @@ export type MenuDef = {
   name: string;
   icon: string;
   iconType: "html" | "img" | "none";
-  callback: any;
+  callback: () => void | Promise<void>;
   id: string;
 };
 
@@ -195,31 +198,40 @@ export type ChatPanelDef = {
   className?: string;
 };
 
-export const additionalSettingsMenu = $state([] as MenuDef[]);
-export const additionalFloatingActionButtons = $state([] as MenuDef[]);
-export const additionalHamburgerMenu = $state([] as MenuDef[]);
-export const additionalChatMenu = $state([] as MenuDef[]);
-export const chatPanelStore = $state([] as ChatPanelDef[]);
-export const bodyIntercepterStore = $state(
-  [] as {
-    id: string;
-    callback: (body: any, type: string) => Promise<any>;
-  }[],
-);
+export const additionalSettingsMenu = $state<MenuDef[]>([]);
+export const additionalFloatingActionButtons = $state<MenuDef[]>([]);
+export const additionalHamburgerMenu = $state<MenuDef[]>([]);
+export const additionalChatMenu = $state<MenuDef[]>([]);
+export const chatPanelStore = $state<ChatPanelDef[]>([]);
+export type BodyIntercepter = {
+  id: string;
+  callback: (body: unknown, type: string) => Promise<unknown>;
+};
+export const bodyIntercepterStore = $state<BodyIntercepter[]>([]);
 export const easyPanelStore = $state({
   open: false,
 });
-export const popupStore = $state({
-  children: null as null | import("svelte").Snippet,
+export const popupStore = $state<{
+  children: import("svelte").Snippet | null;
+  mouseX: number;
+  mouseY: number;
+  openId: number;
+}>({
+  children: null,
   mouseX: 0,
   mouseY: 0,
   openId: 0,
 });
-export const popUpEditorStore = $state({
+export const popUpEditorStore = $state<{
+  open: boolean;
+  value: string;
+  mode: "default";
+  language: string;
+}>({
   open: false,
   value: "",
-  mode: "default" as const,
-  language: "markdown" as string,
+  mode: "default",
+  language: "markdown",
 });
 
 export const loadoutModalStore = $state({
@@ -234,10 +246,14 @@ export const customSideBarConfigDialogStore = $state({
   open: false,
 });
 
-export const assetManagerModalStore = $state({
+export const assetManagerModalStore = $state<{
+  open: boolean;
+  selectedAssetIndex: number;
+  filterType: "all" | "image" | "audio" | "video" | "font" | "other";
+}>({
   open: false,
   selectedAssetIndex: -1,
-  filterType: "all" as "all" | "image" | "audio" | "video" | "font" | "other",
+  filterType: "all",
 });
 
 //Set might be more ideal, however since Svelte doesn't support reactive Sets, using array for now
@@ -275,44 +291,51 @@ export function openMobileSettingsPage(
 // - configured: DB vendor가 설정되어 활성화됨
 export const sqlConfiguredStore = writable<boolean | null>(null);
 
+/**
+ * Synchronizes the `supaMemory` flag for the character at the given index,
+ * enabling it when the active hypaV3 preset requests an always-on toggle.
+ * 주어진 인덱스의 캐릭터에 대해 `supaMemory` 플래그를 동기화하며, 활성
+ * hypaV3 프리셋이 항상 켜지도록 요구하면 이를 활성화합니다.
+ */
+async function syncSupaMemoryForCharacter(index: number): Promise<void> {
+  try {
+    const sql = await getSqlStorage();
+    const [character] = await sql.character.list({
+      offset: index,
+      limit: 1,
+    });
+    selectCharacter(character.chaId);
+    const [settings, charFields] = await Promise.all([
+      sql.setting.getMany([
+        "hypaV3",
+        "hypaV3Presets",
+        "hypaV3PresetId",
+      ]),
+      sql.character.read(character.chaId, "supaMemory"),
+    ]);
+    if (
+      !charFields.supaMemory &&
+      settings.hypaV3 &&
+      settings.hypaV3Presets?.[settings.hypaV3PresetId ?? 0]?.settings
+        ?.alwaysToggleOn
+    ) {
+      const chaId = activeSelection.chaId;
+      if (chaId) {
+        await sql.character.update(chaId, { supaMemory: true });
+      }
+    }
+  } catch {
+    return;
+  }
+}
+
 $effect.root(() => {
   selectedCharID.subscribe((index) => {
     if (index < 0) {
       clearActiveSelection();
       return;
     }
-    void (async () => {
-      try {
-        const sql = await getSqlStorage();
-        const [character] = await sql.character.list({
-          offset: index,
-          limit: 1,
-        });
-        if (!character) return;
-        selectCharacter(character.chaId);
-        const [settings, charFields] = await Promise.all([
-          sql.setting.getMany([
-            "hypaV3",
-            "hypaV3Presets",
-            "hypaV3PresetId",
-          ]),
-          sql.character.read(character.chaId, "supaMemory"),
-        ]);
-        if (
-          !charFields.supaMemory &&
-          settings.hypaV3 &&
-          settings.hypaV3Presets?.[settings.hypaV3PresetId ?? 0]?.settings
-            ?.alwaysToggleOn
-        ) {
-          const chaId = activeSelection.chaId;
-          if (chaId) {
-            await sql.character.update(chaId, { supaMemory: true });
-          }
-        }
-      } catch {
-        return;
-      }
-    })();
+    void syncSupaMemoryForCharacter(index);
   });
   let shellReady = $state(false);
   appShellReady.subscribe((ready) => {
@@ -344,7 +367,10 @@ $effect.root(() => {
   });
 });
 
-export const onboardingModalStore = $state({
+export const onboardingModalStore = $state<{
+  open: boolean;
+  target: import("../process/request/requestContracts").ChatExecutionTarget | null;
+}>({
   open: false,
-  target: null as import("../process/request/requestContracts").ChatExecutionTarget | null,
+  target: null,
 });

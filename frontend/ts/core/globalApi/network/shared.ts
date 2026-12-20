@@ -9,7 +9,7 @@ export const nodeProxy2Url = "/proxy2";
  *
  * @interface GlobalFetchArgs
  * @property {boolean} [plainFetchForce] - Whether to force plain fetch.
- * @property {any} [body] - The body of the request.
+ * @property {unknown} [body] - The body of the request.
  * @property {{ [key: string]: string }} [headers] - The headers of the request.
  * @property {boolean} [rawResponse] - Whether to return the raw response.
  * @property {'POST' | 'GET'} [method] - The HTTP method to use.
@@ -20,7 +20,7 @@ export const nodeProxy2Url = "/proxy2";
 export interface GlobalFetchArgs {
   plainFetchForce?: boolean;
   plainFetchDeforce?: boolean;
-  body?: any;
+  body?: unknown;
   headers?: { [key: string]: string };
   rawResponse?: boolean;
   method?: "POST" | "GET";
@@ -37,12 +37,12 @@ export interface GlobalFetchArgs {
  *
  * @interface GlobalFetchResult
  * @property {boolean} ok - Whether the request was successful.
- * @property {any} data - The data returned from the request.
+ * @property {unknown} data - The data returned from the request.
  * @property {{ [key: string]: string }} headers - The headers returned from the request.
  */
 export interface GlobalFetchResult {
   ok: boolean;
-  data: any;
+  data: unknown;
   headers: { [key: string]: string };
   status: number;
 }

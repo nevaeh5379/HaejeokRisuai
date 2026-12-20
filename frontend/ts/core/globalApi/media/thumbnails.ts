@@ -66,7 +66,7 @@ class ThumbnailBatchLoader {
     {
       promise: Promise<string>;
       resolve: (url: string) => void;
-      reject: (err: any) => void;
+      reject: (err: unknown) => void;
     }
   >();
   private queue = new Set<string>();
@@ -77,20 +77,30 @@ class ThumbnailBatchLoader {
 
     // 1. Memory cache hit (instant)
     if (this.cache.has(loc)) {
-      const cachedUrl = this.cache.get(loc)!;
-      if (!isLiveObjectUrl(cachedUrl))
+      const cachedUrl = this.cache.get(loc);
+      if (cachedUrl && isLiveObjectUrl(cachedUrl)) {
+        return Promise.resolve(cachedUrl);
+      }
       // Blob behind this URL was revoked by eviction; reload it.
-      {
-        this.cache.delete(loc);
-      } else return Promise.resolve(cachedUrl);
+      if (cachedUrl) this.cache.delete(loc);
     }
 
     // 2. Already in-flight
-    if (this.pending.has(loc)) return this.pending.get(loc)!.promise;
+    const inFlight = this.pending.get(loc);
+    if (inFlight) return inFlight.promise;
 
     // 3. Queue for batching
+    return this.enqueue(loc);
+  }
+
+  /**
+   * Registers a deferred loader entry for the location and schedules a
+   * batched flush for it.
+   * 위치에 대한 지연 로더 항목을 등록하고 배치 flush를 예약합니다.
+   */
+  private enqueue(loc: string): Promise<string> {
     let resolveFn!: (url: string) => void;
-    let rejectFn!: (err: any) => void;
+    let rejectFn!: (err: unknown) => void;
     const promise = new Promise<string>((resolve, reject) => {
       resolveFn = resolve;
       rejectFn = reject;
@@ -111,7 +121,7 @@ class ThumbnailBatchLoader {
 
     for (const loc of toLoad) {
       let resolveFn!: (url: string) => void;
-      let rejectFn!: (err: any) => void;
+      let rejectFn!: (err: unknown) => void;
       const promise = new Promise<string>((resolve, reject) => {
         resolveFn = resolve;
         rejectFn = reject;
@@ -128,8 +138,101 @@ class ThumbnailBatchLoader {
 
     // Debounce window (10ms) to coalesce all components mounting in this tick
     setTimeout(() => {
-      this.flush();
+      void this.flush();
     }, 10);
+  }
+
+  /**
+   * Resolves a pending location with an empty URL, used when no node
+   * thumbnail backend is available.
+   * 노드 썸네일 백엔드를 사용할 수 없을 때 빈 URL로 대기 중인 위치를
+   * 해석합니다.
+   */
+  private resolveEmpty(loc: string): void {
+    const pendingItem = this.pending.get(loc);
+    this.pending.delete(loc);
+    pendingItem?.resolve("");
+  }
+
+  /**
+   * Resolves a pending location with the `/none.webp` placeholder and caches
+   * that placeholder for future loads.
+   * `/none.webp` 자리표시자로 대기 중인 위치를 해석하고 해당
+   * 자리표시자를 향후 로드를 위해 캐싱합니다.
+   */
+  private resolveMissing(loc: string): void {
+    const pendingItem = this.pending.get(loc);
+    this.pending.delete(loc);
+    this.cacheWeights.set(loc, 1);
+    this.cache.set(loc, "/none.webp");
+    pendingItem?.resolve("/none.webp");
+  }
+
+  /**
+   * Creates a tracked object URL from thumbnail bytes and resolves the
+   * pending location with it.
+   * 썸네일 바이트로부터 추적된 object URL을 생성하고 대기 중인 위치를
+   * 해당 URL로 해석합니다.
+   */
+  private resolveLoaded(loc: string, buf: Buffer): void {
+    const blob = new Blob([new Uint8Array(buf)], { type: "image/webp" });
+    const blobUrl = URL.createObjectURL(blob);
+    trackObjectUrl(blobUrl);
+    this.cacheWeights.set(loc, buf.byteLength);
+    this.cache.set(loc, blobUrl);
+    const pendingItem = this.pending.get(loc);
+    this.pending.delete(loc);
+    pendingItem?.resolve(blobUrl);
+  }
+
+  /**
+   * Loads one chunk of a thumbnail batch from node storage and resolves each
+   * location with its bytes or the missing placeholder.
+   * 노드 저장소에서 썸네일 배치의 한 청크를 로드하고 각 위치를 바이트
+   * 또는 누락 자리표시자로 해석합니다.
+   */
+  private async flushNodeChunk(
+    nodeStorage: NodeStorage,
+    keys: string[],
+  ): Promise<void> {
+    let results = new Map<string, Buffer>();
+    try {
+      results = await nodeStorage.getItems(keys, undefined, {
+        thumbnail: true,
+      });
+    } catch (error) {
+      console.error("Failed to load thumbnail batch", error);
+    }
+
+    for (const loc of keys) {
+      const buf = results.get(loc);
+      if (buf && buf.length > 0) this.resolveLoaded(loc, buf);
+      else this.resolveMissing(loc);
+    }
+  }
+
+  /**
+   * Runs the queued thumbnail batch, in chunks of 48 keys when a node
+   * storage backend is active.
+   * 노드 저장소 백엔드가 활성화된 경우 48개 키 단위로 큐에 대기 중인
+   * 썸네일 배치를 실행합니다.
+   */
+  private async runFlushBatch(batchKeys: string[]): Promise<void> {
+    const nodeStorage = forageStorage.realStorage;
+    if (!(nodeStorage instanceof NodeStorage)) {
+      for (const loc of batchKeys) this.resolveEmpty(loc);
+      return;
+    }
+
+    const maxBatchSize = 48;
+    for (
+      let offset = 0;
+      offset < batchKeys.length;
+      offset += maxBatchSize
+    ) {
+      const keys = batchKeys.slice(offset, offset + maxBatchSize);
+      await this.flushNodeChunk(nodeStorage, keys);
+    }
   }
 
   private async flush() {
@@ -140,57 +243,9 @@ class ThumbnailBatchLoader {
     this.queue.clear();
 
     try {
-      if (forageStorage.realStorage instanceof NodeStorage) {
-        const nodeStorage = forageStorage.realStorage as NodeStorage;
-        const maxBatchSize = 48;
-        for (
-          let offset = 0;
-          offset < batchKeys.length;
-          offset += maxBatchSize
-        ) {
-          const keys = batchKeys.slice(offset, offset + maxBatchSize);
-          let results = new Map<string, Buffer>();
-          try {
-            results = await nodeStorage.getItems(keys, undefined, {
-              thumbnail: true,
-            });
-          } catch (error) {
-            console.error("Failed to load thumbnail batch", error);
-          }
-
-          for (const loc of keys) {
-            const buf = results.get(loc);
-            const pendingItem = this.pending.get(loc);
-            if (buf && buf.length > 0) {
-              const blob = new Blob([buf as any], { type: "image/webp" });
-              const blobUrl = URL.createObjectURL(blob);
-              trackObjectUrl(blobUrl);
-              this.cacheWeights.set(loc, buf.byteLength);
-              this.cache.set(loc, blobUrl);
-              pendingItem?.resolve(blobUrl);
-            } else {
-              this.cacheWeights.set(loc, 1);
-              this.cache.set(loc, "/none.webp");
-              pendingItem?.resolve("/none.webp");
-            }
-            this.pending.delete(loc);
-          }
-        }
-      } else {
-        for (const loc of batchKeys) {
-          const pendingItem = this.pending.get(loc);
-          this.pending.delete(loc);
-          pendingItem?.resolve("");
-        }
-      }
-    } catch (err) {
-      for (const loc of batchKeys) {
-        const pendingItem = this.pending.get(loc);
-        this.pending.delete(loc);
-        this.cacheWeights.set(loc, 1);
-        this.cache.set(loc, "/none.webp");
-        pendingItem?.resolve("/none.webp");
-      }
+      await this.runFlushBatch(batchKeys);
+    } catch {
+      for (const loc of batchKeys) this.resolveMissing(loc);
     }
   }
 
@@ -234,16 +289,12 @@ export async function preloadThumbnailsDecoded(keys: string[]) {
         img.onerror = () => reject(new Error("decode warm failed"));
         // decode() keeps the decoded bitmap in the image cache without
         // attaching the element to the DOM.
-        const decoded = (
-          img as HTMLImageElement & {
-            decode?: () => Promise<void>;
-          }
-        ).decode?.();
-        if (decoded) {
-          decoded.then(done).catch(() => {
+        img
+          .decode()
+          .then(done)
+          .catch(() => {
             /* fall back to load event */
           });
-        }
       });
       // Yield between decodes so we never monopolize the main thread.
       await new Promise((resolve) => setTimeout(resolve, 0));
@@ -286,20 +337,35 @@ export function getPreparedNativeThumbnailSrc(
   return `/_risu_thumb_/${width}x${height}/${encodeNativeAssetKey(loc)}`;
 }
 
+/**
+ * Shape of the native thumbnail preparation summary returned when no
+ * preparation work is possible.
+ * 준비 작업이 없을 때 반환되는 네이티브 썸네일 준비 요약의 형태입니다.
+ */
+type NativeThumbnailSummary = {
+  total: number;
+  created: number;
+  cached: number;
+  missing: number;
+  failed: number;
+  ready: string[];
+};
+
 export async function prepareNativeThumbnails(
   keys: string[],
   maxWidth = 128,
   maxHeight = 128,
-) {
+): Promise<NativeThumbnailSummary> {
   if (!isCapacitor || !nativeImage || keys.length === 0) {
-    return {
+    const empty: NativeThumbnailSummary = {
       total: 0,
       created: 0,
       cached: 0,
       missing: 0,
       failed: 0,
-      ready: [] as string[],
+      ready: [],
     };
+    return empty;
   }
 
   const result = await nativeImage.prepareThumbnails({

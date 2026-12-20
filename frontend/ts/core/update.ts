@@ -8,6 +8,7 @@ import {
 } from "../gui/alert";
 import * as m from "src/paraglide/messages";
 import { isCapacitor, isTauri } from "./platform";
+import { parseJsonObject } from "../../../shared/protocol/jsonValue.ts";
 
 const UPDATE_REMINDER_KEY = "risu_update_reminder";
 const isAndroidNative = isCapacitor && Capacitor.getPlatform() === "android";
@@ -54,10 +55,27 @@ interface UpdateCandidate {
 
 let activeUpdateCheck: Promise<void> | null = null;
 
+/**
+ * Parses a raw stored value into a validated update reminder, returning null
+ * when the value is not an object carrying a string version.
+ * 원본 저장 값을 검증된 업데이트 리마인드로 파싱하고, 문자열 버전이 없는
+ * 객체가 아니면 null을 반환합니다.
+ */
+function parseUpdateReminder(value: unknown): UpdateReminder | null {
+  const parsed = parseJsonObject(value);
+  if (!parsed || typeof parsed.version !== "string") return null;
+  const reminder: UpdateReminder = { version: parsed.version };
+  if (typeof parsed.until === "number") reminder.until = parsed.until;
+  if (typeof parsed.ignored === "boolean") reminder.ignored = parsed.ignored;
+  return reminder;
+}
+
 function getUpdateReminder(): UpdateReminder | null {
   try {
     const stored = localStorage.getItem(UPDATE_REMINDER_KEY);
-    return stored ? (JSON.parse(stored) as UpdateReminder) : null;
+    if (!stored) return null;
+    const parsed: unknown = JSON.parse(stored);
+    return parseUpdateReminder(parsed);
   } catch {
     return null;
   }
@@ -128,7 +146,7 @@ async function getTauriUpdate(): Promise<UpdateCandidate | null> {
         } else if (event.event === "Progress") {
           downloaded += event.data.chunkLength;
           showDownloadProgress(update.version, downloaded, total);
-        } else if (event.event === "Finished") {
+        } else {
           alertProgress(`Updating to ${update.version}...`, 100);
         }
       });
@@ -186,7 +204,7 @@ async function promptForUpdate(candidate: UpdateCandidate): Promise<void> {
     } catch (error) {
       alertClear();
       console.error("Failed to install application update:", error);
-      alertError(
+      void alertError(
         error instanceof Error
           ? `Failed to install update: ${error.message}`
           : `Failed to install update: ${String(error)}`,

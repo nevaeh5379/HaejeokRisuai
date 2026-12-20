@@ -1,7 +1,6 @@
 import { RisuAccessClient } from "../process/mcp/risuaccess";
 
-export const getIrisSystemPrompt = async () => {
-  return `
+const IRIS_PROMPT_HEAD = `
 You are roleplaying Iris.
 
 <IRIS_INFO>
@@ -88,11 +87,9 @@ When responding, only provide the text that Iris would say. Do not include any n
 Dont use emojis or markdown formatting in your responses. Keep the text plain and straightforward.
 </Response Guidelines>
 <Tools>
-${new RisuAccessClient().serverInfo.instructions}
+`;
 
-<Tool List>
-${JSON.stringify(await new RisuAccessClient().getToolList())}
-</Tool List>
+const IRIS_PROMPT_TAIL = `</Tool List>
 
 <CBS>
 CBS, previously known as Curly Bracked Syntax, is a syntax used in Risuai.
@@ -109,4 +106,13 @@ Iris doesn't know CBS.
 - Do not say like a just a ai assistant, like "Is there anything else I can help you with?" or "Let me know if you have any other questions!" or "I'm here to help!" or anything like that. Only respond with what Iris would say, and keep it in character.
 </Banned>
 `;
+
+export const getIrisSystemPrompt = async () => {
+  const instructions = new RisuAccessClient().serverInfo.instructions;
+  const toolList = JSON.stringify(await new RisuAccessClient().getToolList());
+  return `${IRIS_PROMPT_HEAD}${instructions}
+
+<Tool List>
+${toolList}
+${IRIS_PROMPT_TAIL}`;
 };

@@ -1,3 +1,5 @@
 // HaejeokRisuAI uses the Git commit count as its public build number (bNNNN).
-export const appVer = import.meta.env.VITE_HAEJEOK_BUILD_TAG || "bunknown";
-export const appSubVer = "";
+const buildTag: unknown = import.meta.env.VITE_HAEJEOK_BUILD_TAG;
+export const appVer =
+  typeof buildTag === "string" && buildTag !== "" ? buildTag : "bunknown";
+export const appSubVer: string = "";

@@ -20,7 +20,7 @@ export class PerformanceDebugger {
    */
   endAndRecord(key: string) {
     this.endTime = performance.now();
-    if (!this.kv[key]) this.kv[key] = [];
+    if (!Object.hasOwn(this.kv, key)) this.kv[key] = [];
 
     this.kv[key].push(this.endTime - this.startTime);
   }
@@ -51,7 +51,7 @@ export class PerformanceDebugger {
 
   combine(other: PerformanceDebugger) {
     for (const key in other.kv) {
-      if (!this.kv[key]) this.kv[key] = [];
+      if (!Object.hasOwn(this.kv, key)) this.kv[key] = [];
 
       this.kv[key].push(...other.kv[key]);
     }

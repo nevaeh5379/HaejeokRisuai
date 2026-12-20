@@ -7,7 +7,7 @@ import { isTauri } from "../../platform";
  * @param {string} url - The URL to open.
  */
 export function openURL(url: string) {
-  if (isTauri) open(url);
+  if (isTauri) void open(url);
   else window.open(url, "_blank");
 }
 
@@ -17,9 +17,10 @@ export function openURL(url: string) {
  */
 export function toggleFullscreen() {
   const fullscreenElement = document.fullscreenElement;
-  fullscreenElement
-    ? document.exitFullscreen()
-    : document.documentElement.requestFullscreen({
-        navigationUI: "hide",
-      });
+  if (fullscreenElement) void document.exitFullscreen();
+  else {
+    void document.documentElement.requestFullscreen({
+      navigationUI: "hide",
+    });
+  }
 }

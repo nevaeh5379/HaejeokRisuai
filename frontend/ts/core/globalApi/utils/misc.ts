@@ -1,4 +1,6 @@
+import { z } from "zod";
 import { appVer, appSubVer } from "../../appVersion";
+import { objectProperty } from "../../../../../shared/protocol/objectProperty.ts";
 
 const re = /\\/g;
 
@@ -22,45 +24,52 @@ export function getBasename(data: string) {
  */
 export function trimNonLatin(data: string) {
   return data
-    .replace(/[^\x00-\x7F]/g, "")
+    .split("")
+    .filter((c) => c.charCodeAt(0) < 0x80)
+    .join("")
     .replace(/ +/g, " ")
     .trim();
 }
 
+/**
+ * Looks up a language display name, returning undefined when the locale
+ * cannot represent the given code.
+ * 언어 표시 이름을 조회하며, 로케일이 주어진 코드를 표현할 수 없으면
+ * undefined를 반환합니다.
+ */
+function lookupLanguageDisplayName(
+  displayNames: Intl.DisplayNames,
+  code: string,
+): string | undefined {
+  return displayNames.of(code);
+}
+
 export function getLanguageCodes(languageCode: string = "en") {
-  let languageCodes: {
+  const displayNames = new Intl.DisplayNames(
+    [languageCode === "cn" ? "zh" : languageCode],
+    {
+      type: "language",
+      fallback: "none",
+    },
+  );
+  const languageCodes: {
     code: string;
     name: string;
   }[] = [];
 
   for (let i = 0x41; i <= 0x5a; i++) {
     for (let j = 0x41; j <= 0x5a; j++) {
+      const code = String.fromCharCode(i) + String.fromCharCode(j);
+      const name = lookupLanguageDisplayName(displayNames, code);
+      if (!name) continue;
       languageCodes.push({
-        code: String.fromCharCode(i) + String.fromCharCode(j),
-        name: "",
+        code: code.toLocaleLowerCase(),
+        name,
       });
     }
   }
 
-  languageCodes = languageCodes
-    .map((v) => {
-      return {
-        code: v.code.toLocaleLowerCase(),
-        name: new Intl.DisplayNames(
-          [
-            languageCode === "cn"
-              ? "zh"
-              : languageCode,
-          ],
-          {
-            type: "language",
-            fallback: "none",
-          },
-        ).of(v.code),
-      };
-    })
-    .filter((a): a is { code: string; name: string } => Boolean(a.name))
-    .sort((a, b) => a.name.localeCompare(b.name));
+  languageCodes.sort((a, b) => a.name.localeCompare(b.name));
 
   return languageCodes;
 }
@@ -80,6 +89,39 @@ export function getVersionString(): string {
   return versionString;
 }
 
+const constructorSchema = z.custom<new (...args: never[]) => object>(
+  (value) => typeof value === "function",
+);
+
+/**
+ * Writes a value onto a runtime object by walking its prototype chain:
+ * accessor setters are invoked, and plain writable data slots are reported
+ * without type assertions or `Reflect.set`.
+ * 프로토타입 체인을 순회하며 런타임 객체에 값을 씁니다: 접근자 세터는
+ * 호출하며, 단순한 데이터 슬롯은 타입 단언이나 `Reflect.set` 없이
+ * 보고합니다.
+ */
+function setInstanceProperty(
+  target: object,
+  key: string | symbol,
+  value: unknown,
+): boolean {
+  let current: object | null = target;
+  while (current !== null && current !== Object.prototype) {
+    const desc = Object.getOwnPropertyDescriptor(current, key);
+    if (desc) {
+      if (desc.set) {
+        desc.set.call(target, value);
+        return true;
+      }
+      if (desc.get) return false;
+      return desc.writable === true;
+    }
+    current = Reflect.getPrototypeOf(current);
+  }
+  return false;
+}
+
 export function toGetter<T extends object>(
   getterFn: () => T,
   args?: {
@@ -89,63 +131,63 @@ export function toGetter<T extends object>(
 ): T {
   const dummyTarget = () => {};
 
-  return new Proxy(dummyTarget, {
-    get(target, prop, receiver) {
+  const handler: ProxyHandler<() => void> = {
+    get(_target, prop) {
       const realInstance = getterFn();
 
-      if (
-        args?.restrictChildren &&
-        args.restrictChildren.includes(prop as string)
-      ) {
+      if (typeof prop === "string" && args?.restrictChildren.includes(prop)) {
         throw new Error(`Access to property '${String(prop)}' is restricted`);
       }
 
-      if (realInstance === null || realInstance === undefined) {
-        return (realInstance as any)[prop];
+      const value = objectProperty(realInstance, String(prop));
+
+      if (typeof value === "function") {
+        const bound: unknown = value.bind(realInstance);
+        return bound;
       }
-
-      const value = Reflect.get(realInstance as object, prop);
-
-      if (typeof value === "function") return value.bind(realInstance);
 
       return value;
     },
 
-    set(target, prop, value, receiver) {
-      if (
-        args?.restrictChildren &&
-        args.restrictChildren.includes(prop as string)
-      ) {
+    set(_target, prop, value) {
+      if (typeof prop === "string" && args?.restrictChildren.includes(prop)) {
         throw new Error(`Access to property '${String(prop)}' is restricted`);
       }
 
       const realInstance = getterFn();
-      return Reflect.set(realInstance as object, prop, value, receiver);
+      const newValue: unknown = value;
+      return setInstanceProperty(realInstance, prop, newValue);
     },
 
-    has(target, prop) {
+    has(_target, prop) {
       const realInstance = getterFn();
-      return Reflect.has(realInstance as object, prop);
+      return Reflect.has(realInstance, prop);
     },
 
-    ownKeys(target) {
+    ownKeys() {
       const realInstance = getterFn();
-      return Reflect.ownKeys(realInstance as object);
+      return Reflect.ownKeys(realInstance);
     },
 
-    construct(target, argArray, newTarget) {
-      const realInstance = getterFn() as any;
-      return new realInstance(...argArray);
+    construct(_target, argArray: readonly never[]) {
+      const Ctor = constructorSchema.parse(getterFn());
+      return new Ctor(...argArray);
     },
 
-    deleteProperty(target, prop) {
+    deleteProperty(_target, prop) {
       const realInstance = getterFn();
-      return Reflect.deleteProperty(realInstance as object, prop);
+      return Reflect.deleteProperty(realInstance, prop);
     },
 
     getPrototypeOf() {
       const realInstance = getterFn();
-      return Reflect.getPrototypeOf(realInstance as object);
+      return Reflect.getPrototypeOf(realInstance);
     },
-  }) as unknown as T;
+  };
+
+  const proxy = new Proxy(dummyTarget, handler);
+  const proxySchema = z.custom<T>(
+    (value) => typeof value === "object" && value !== null,
+  );
+  return proxySchema.parse(proxy);
 }

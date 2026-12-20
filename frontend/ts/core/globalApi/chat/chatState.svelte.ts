@@ -47,12 +47,12 @@ $effect.root(() => {
     const chatId = activeSelection.chatId;
     if (!chatId) return;
 
-    let cancelled = false;
+    const cancellation = { cancelled: false };
     void (async () => {
       try {
         const sql = await getSqlStorage();
         const messages = await sql.message.list(chatId);
-        if (cancelled) return;
+        if (cancellation.cancelled) return;
         const messageIndex = messages.findIndex((v) => {
           return folded.targetMessageId === v.chatId;
         });
@@ -67,15 +67,30 @@ $effect.root(() => {
         }
         chatFoldedStateMessageIndex.index = messageIndex;
       } catch {
-        if (!cancelled) chatFoldedStateMessageIndex.index = -1;
+        if (!cancellation.cancelled) chatFoldedStateMessageIndex.index = -1;
       }
     })();
 
     return () => {
-      cancelled = true;
+      cancellation.cancelled = true;
     };
   });
 });
+
+/**
+ * Resolves the target message id from either a message index or a raw chat id.
+ * 메시지 인덱스 또는 원본 채트 id로부터 대상 메시지 id를 해석합니다.
+ */
+async function resolveTargetMessageId(
+  chatId: string,
+  idOrIndex: string | number,
+): Promise<string> {
+  if (typeof idOrIndex !== "number") return idOrIndex;
+  const sql = await getSqlStorage();
+  const messages = await sql.message.list(chatId);
+  const message = messages[idOrIndex];
+  return message.chatId ?? "";
+}
 
 export async function foldChatToMessage(
   targetMessageIdOrIndex: string | number,
@@ -83,13 +98,10 @@ export async function foldChatToMessage(
   const chaId = activeSelection.chaId;
   const chatId = activeSelection.chatId;
   if (!chaId || !chatId) return;
-  let targetMessageId = "";
-  if (typeof targetMessageIdOrIndex === "number") {
-    const sql = await getSqlStorage();
-    const messages = await sql.message.list(chatId);
-    const message = messages[targetMessageIdOrIndex];
-    targetMessageId = message?.chatId ?? "";
-  } else targetMessageId = targetMessageIdOrIndex;
+  const targetMessageId = await resolveTargetMessageId(
+    chatId,
+    targetMessageIdOrIndex,
+  );
 
   chatFoldedState.data = {
     targetCharacterId: chaId,
@@ -115,7 +127,7 @@ export async function changeChatTo(IdOrIndex: string | number) {
   const nextChat = chats[index];
   selectChat(nextChat.id);
   displayController.reload();
-  releaseInactiveChatMessages(() => getProtectedChatIds([nextChat?.id]));
+  releaseInactiveChatMessages(() => getProtectedChatIds([nextChat.id]));
 }
 
 export async function createChatCopyName(
@@ -135,7 +147,7 @@ export async function createChatCopyName(
     const sql = await getSqlStorage();
     chats = chaId ? await sql.chat.list(chaId) : [];
   }
-  while (chats.some((v) => v?.name === newName)) {
+  while (chats.some((v) => v.name === newName)) {
     copyIndex++;
     newName = `${name} (${type} ${copyIndex})`;
   }

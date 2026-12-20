@@ -25,6 +25,7 @@ export class BlankWriter {
    */
   async write(key: string, data: Uint8Array | string) {
     //do nothing, just to make compatible with other writer
+    await Promise.resolve(void [key, data]);
   }
 
   /**

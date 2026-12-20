@@ -1,6 +1,7 @@
 import { Capacitor } from "@capacitor/core";
 import { isTauri as detectTauri } from "@tauri-apps/api/core";
 import * as tauriOs from "@tauri-apps/plugin-os";
+import { objectProperty } from "../../../shared/protocol/objectProperty.ts";
 
 type UserAgentDataLike = {
   platform?: string;
@@ -14,27 +15,25 @@ type BrowserNavigator = Navigator & {
   standalone?: boolean;
 };
 
-type TauriAwareWindow = Window & {
-  chrome?: {
-    webview?: unknown;
-  };
-  __TAURI_INTERNALS__?: {
-    invoke?: unknown;
-  };
-};
-
 export type RisuEnvironmentLabel = "local" | "node" | "web" | "web(dev)";
 
-const browserNavigator =
-  typeof navigator !== "undefined"
-    ? (navigator as BrowserNavigator)
-    : ({} as BrowserNavigator);
+const browserNavigator: BrowserNavigator =
+  typeof navigator !== "undefined" ? navigator : {};
 
-const isWindowsWebViewHost =
-  typeof window !== "undefined" &&
-  Boolean((window as TauriAwareWindow).chrome?.webview);
+/**
+ * Reads the nested `chrome.webview` flag from the global window object without
+ * type assertions, returning whether the Windows WebView host marker exists.
+ * 타입 단언 없이 전역 window 객체에서 중첩된 `chrome.webview` 플래그를 읽고
+ * Windows WebView 호스트 마커의 존재 여부를 반환합니다.
+ */
+function isWindowsWebViewHost(): boolean {
+  if (typeof window === "undefined") return false;
+  const chrome = objectProperty(window, "chrome");
+  if (!chrome || typeof chrome !== "object") return false;
+  return Boolean(objectProperty(chrome, "webview"));
+}
 
-export const isTauri: boolean = detectTauri() || isWindowsWebViewHost;
+export const isTauri: boolean = detectTauri() || isWindowsWebViewHost();
 
 function getTauriOsTypeSafe(): string | null {
   if (!isTauri) return null;
@@ -56,9 +55,9 @@ export const isTauriLinux: boolean = tauriOsType === "linux";
 export const isCapacitor: boolean = !isTauri && Capacitor.isNativePlatform();
 export const isCapacitorAndroid: boolean =
   isCapacitor && Capacitor.getPlatform() === "android";
-export const isNodeServer: boolean = !!(
-  globalThis as typeof globalThis & { __NODE__?: boolean }
-).__NODE__;
+export const isNodeServer: boolean = Boolean(
+  objectProperty(globalThis, "__NODE__"),
+);
 export const isWeb: boolean =
   typeof location !== "undefined" &&
   !isTauri &&
@@ -73,11 +72,23 @@ export const isFirefox: boolean =
   typeof browserNavigator.userAgent === "string" &&
   browserNavigator.userAgent.includes("Firefox");
 
+/**
+ * Reads the Tauri `invoke` function from the private `__TAURI_INTERNALS__`
+ * bridge attached to the window object, without type assertions.
+ * 타입 단언 없이 window 객체에 부착된 비공개 `__TAURI_INTERNALS__` 브리지에서
+ * Tauri `invoke` 함수를 읽습니다.
+ */
+function getTauriInvoke(): unknown {
+  if (typeof window === "undefined") return undefined;
+  const internals = objectProperty(window, "__TAURI_INTERNALS__");
+  if (!internals || typeof internals !== "object") return undefined;
+  return objectProperty(internals, "invoke");
+}
+
 export function isTauriRuntimeReady(): boolean {
   if (!isTauri) return true;
   if (typeof window === "undefined") return false;
-  const internals = (window as TauriAwareWindow).__TAURI_INTERNALS__;
-  return typeof internals?.invoke === "function";
+  return typeof getTauriInvoke() === "function";
 }
 
 export async function waitForTauriRuntimeReady(
@@ -134,6 +145,22 @@ export function isIOS(): boolean {
   return isAppleMobile || isIpadOS;
 }
 
+/**
+ * Detects the OS name from user agent and platform strings using ordered
+ * pattern matching, returning null when no known OS matches.
+ * 사용자 에이전트와 플랫폼 문자열에서 순차적 패턴 매칭으로 OS 이름을 감지하고,
+ * 알려진 OS와 일치하지 않으면 null을 반환합니다.
+ */
+function matchUserAgentOSName(ua: string, platform: string): string | null {
+  if (/Windows/i.test(ua)) return "Windows";
+  if (/Android/i.test(ua)) return "Android";
+  if (isIOS()) return "iOS";
+  if (/CrOS/i.test(ua)) return "ChromeOS";
+  if (/Mac/i.test(platform) || /Mac OS X/i.test(ua)) return "macOS";
+  if (/Linux/i.test(platform) || /Linux/i.test(ua)) return "Linux";
+  return null;
+}
+
 function getBrowserOSName(): string {
   const uaPlatform = browserNavigator.userAgentData?.platform;
   if (uaPlatform) return formatOSName(uaPlatform);
@@ -141,14 +168,20 @@ function getBrowserOSName(): string {
   const ua = browserNavigator.userAgent || "";
   const platform = browserNavigator.platform || "";
 
-  if (/Windows/i.test(ua)) return "Windows";
-  if (/Android/i.test(ua)) return "Android";
-  if (isIOS()) return "iOS";
-  if (/CrOS/i.test(ua)) return "ChromeOS";
-  if (/Mac/i.test(platform) || /Mac OS X/i.test(ua)) return "macOS";
-  if (/Linux/i.test(platform) || /Linux/i.test(ua)) return "Linux";
+  return matchUserAgentOSName(ua, platform) ?? (platform || "Unknown");
+}
 
-  return platform || "Unknown";
+/**
+ * Reads the Windows NT version from the user agent string, formatting it with
+ * the `NT ` prefix when present.
+ * 사용자 에이전트 문자열에서 Windows NT 버전을 읽고, 존재하면 `NT ` 접두사를
+ * 붙여 형식화합니다.
+ */
+function getWindowsOSVersion(ua: string): string | null {
+  const windowsVersion = normalizeOSVersion(
+    ua.match(/Windows NT ([\d.]+)/i)?.[1],
+  );
+  return windowsVersion ? `NT ${windowsVersion}` : null;
 }
 
 function getUserAgentOSVersion(osName: string): string | null {
@@ -163,12 +196,8 @@ function getUserAgentOSVersion(osName: string): string | null {
       );
     case "ChromeOS":
       return normalizeOSVersion(ua.match(/CrOS [^ ]+ ([\d.]+)/i)?.[1]);
-    case "Windows": {
-      const windowsVersion = normalizeOSVersion(
-        ua.match(/Windows NT ([\d.]+)/i)?.[1],
-      );
-      return windowsVersion ? `NT ${windowsVersion}` : null;
-    }
+    case "Windows":
+      return getWindowsOSVersion(ua);
     default:
       return null;
   }
@@ -221,8 +250,8 @@ export async function getDetailedOSLabel(): Promise<string> {
 
 export const isInStandaloneMode: boolean =
   typeof window !== "undefined"
-    ? window.matchMedia?.("(display-mode: standalone)")?.matches ||
+    ? window.matchMedia("(display-mode: standalone)").matches ||
       !!browserNavigator.standalone ||
       (typeof document !== "undefined" &&
-        Boolean(document.referrer?.includes("android-app://")))
+        Boolean(document.referrer.includes("android-app://")))
     : false;

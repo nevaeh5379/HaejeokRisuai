@@ -27,6 +27,23 @@ import {
   thumbnailBatchLoader,
 } from "./thumbnails";
 
+type AssetSrcOptions = {
+  thumbnail?: boolean;
+  display?: boolean;
+  transient?: boolean;
+  width?: number;
+  height?: number;
+};
+
+type BrowserAssetRequest = {
+  cacheKey: string;
+  loc: string;
+  options?: AssetSrcOptions;
+  isThumb: boolean;
+  isDisplay: boolean;
+  isTransient: boolean;
+};
+
 const pathCache = new BoundedCache<string, string>({
   maxEntries: 1024,
 });
@@ -60,17 +77,63 @@ export function setUsingSw(value: boolean) {
   usingSw = value;
 }
 
+/**
+ * Reads an asset by key and narrows the storage result into bytes, returning
+ * null when the stored value is not a byte array.
+ * 키로 에셋을 읽고 저장소 결과를 바이트로 좁혀 저장된 값이 바이트 배열이
+ * 아니면 null을 반환합니다.
+ */
+async function getAssetBytes(key: string): Promise<Uint8Array | null> {
+  const value: unknown = await forageStorage.getItem(key);
+  return value instanceof Uint8Array ? new Uint8Array(value) : null;
+}
+
+/**
+ * Maps the thumbnail/display flags onto the node storage size selector.
+ * 썸네일/디스플레이 플래그를 노드 저장소 크기 선택기에 매핑합니다.
+ */
+function resolveNativeItemSize(options?: AssetSrcOptions): "display" | "thumb" | "full" {
+  if (options?.display) return "display";
+  if (options?.thumbnail) return "thumb";
+  return "full";
+}
+
+/**
+ * Loads one remote native asset item into a tracked object URL and caches it
+ * when the request is not transient.
+ * 하나의 원격 네이티브 에셋 항목을 추적된 object URL로 로드하고 요청이
+ * 일회성이 아닐 때 캐싱합니다.
+ */
+async function loadRemoteNativeAsset(
+  storage: NodeStorage,
+  loc: string,
+  cacheKey: string,
+  options?: AssetSrcOptions,
+): Promise<string> {
+  const item = await storage.getItemWithMetadata(loc, {
+    thumbnail: options?.thumbnail === true,
+    size: resolveNativeItemSize(options),
+    width: options?.width,
+    height: options?.height,
+  });
+  if (!item) return "";
+  const blob = new Blob([new Uint8Array(item.data)], {
+    type: item.contentType,
+  });
+  const url = URL.createObjectURL(blob);
+  trackObjectUrl(url);
+  if (!options?.transient) {
+    browserAssetWeights.set(cacheKey, item.data.byteLength);
+    browserAssetUrls.set(cacheKey, url);
+  }
+  return url;
+}
+
 async function getRemoteNativeNodeAssetSrc(
   storage: NodeStorage,
   loc: string,
   cacheKey: string,
-  options?: {
-    thumbnail?: boolean;
-    display?: boolean;
-    transient?: boolean;
-    width?: number;
-    height?: number;
-  },
+  options?: AssetSrcOptions,
 ): Promise<string> {
   if (!options?.transient) {
     const cached = browserAssetUrls.get(cacheKey);
@@ -84,25 +147,7 @@ async function getRemoteNativeNodeAssetSrc(
   const load = (async () => {
     await remoteNativeAssetSemaphore.acquire();
     try {
-      const item = await storage.getItemWithMetadata(loc, {
-        thumbnail: options?.thumbnail === true,
-        size: options?.display
-          ? "display"
-          : options?.thumbnail
-            ? "thumb"
-            : "full",
-        width: options?.width,
-        height: options?.height,
-      });
-      if (!item) return "";
-      const blob = new Blob([item.data as any], { type: item.contentType });
-      const url = URL.createObjectURL(blob);
-      trackObjectUrl(url);
-      if (!options?.transient) {
-        browserAssetWeights.set(cacheKey, item.data.byteLength);
-        browserAssetUrls.set(cacheKey, url);
-      }
-      return url;
+      return await loadRemoteNativeAsset(storage, loc, cacheKey, options);
     } finally {
       remoteNativeAssetSemaphore.release();
     }
@@ -117,196 +162,382 @@ async function getRemoteNativeNodeAssetSrc(
   }
 }
 
-export async function getFileSrc(
-  loc: string,
-  options?: {
-    thumbnail?: boolean;
-    display?: boolean;
-    transient?: boolean;
-    width?: number;
-    height?: number;
-  },
-) {
-  if (!loc || loc === "") return "";
+/**
+ * Computes the resize suffix for Capacitor thumbnail/display requests.
+ * Capacitor 썸네일/디스플레이 요청에 대한 리사이즈 접미사를 계산합니다.
+ */
+function resolveResizeKey(
+  isThumb: boolean,
+  isDisplay: boolean,
+  options?: AssetSrcOptions,
+): string {
+  const width = options?.width;
+  const height = options?.height;
+  const needsResize = isCapacitor && (isThumb || isDisplay);
+  const hasSize = width !== undefined || height !== undefined;
+  if (!needsResize || !hasSize) return "";
+  return `_${width ?? 0}x${height ?? 0}`;
+}
 
+/**
+ * Computes the cache variant key for a location, including the Capacitor
+ * resize suffix when thumbnail or display sizing is requested.
+ * 위치의 캐시 변형 키를 계산하며, 썸네일 또는 디스플레이 크기 조정이
+ * 요청되면 Capacitor 리사이즈 접미사를 포함합니다.
+ */
+function resolveCacheVariantKey(
+  loc: string,
+  options?: AssetSrcOptions,
+): string {
   const isThumb = options?.thumbnail ?? false;
   const isDisplay = options?.display ?? false;
-  const isTransient = options?.transient ?? false;
-  const resizeKey =
-    isCapacitor &&
-    (isThumb || isDisplay) &&
-    (options?.width !== undefined || options?.height !== undefined)
-      ? `_${options?.width ?? 0}x${options?.height ?? 0}`
-      : "";
-  const cacheVariantKey = isThumb
-    ? `thumb${resizeKey}_${loc}`
-    : isDisplay
-      ? `display${resizeKey}_${loc}`
-      : loc;
-  if (forageStorage.realStorage instanceof TauriAssetStorage) {
-    if (loc.startsWith("assets")) {
-      if (appDataDirPath === "") appDataDirPath = await appDataDir();
+  const resizeKey = resolveResizeKey(isThumb, isDisplay, options);
+  if (isThumb) return `thumb${resizeKey}_${loc}`;
+  if (isDisplay) return `display${resizeKey}_${loc}`;
+  return loc;
+}
 
-      const cached = isThumb ? tauriThumbnailUrls.get(loc) : pathCache.get(loc);
-      if (cached) {
-        return cached.startsWith("blob:") ? cached : convertFileSrc(cached);
-      } else {
-        const joined = await join(appDataDirPath, loc);
-        if (isThumb) {
-          try {
-            const originalData = await readFile(joined);
-            const thumbData = await generateClientThumbnail(originalData, 128);
-            const blob = new Blob([thumbData as any], { type: "image/webp" });
-            const url = URL.createObjectURL(blob);
-            trackObjectUrl(url);
-            tauriThumbnailUrls.set(loc, url);
-            return url;
-          } catch (e) {
-            tauriThumbnailUrls.set(loc, joined);
-            return convertFileSrc(joined);
-          }
-        }
+/**
+ * Resolves an asset location served by the Tauri app-data asset storage,
+ * generating and caching thumbnails for `assets/` locations when possible.
+ * Tauri 앱 데이터 에셋 저장소가 제공하는 에셋 위치를 해석하며, 가능한
+ * 경우 `assets/` 위치의 썸네일을 생성하고 캐싱합니다.
+ */
+async function getTauriAssetSrc(
+  loc: string,
+  isThumb: boolean,
+): Promise<string> {
+  if (!loc.startsWith("assets")) return convertFileSrc(loc);
+  if (appDataDirPath === "") appDataDirPath = await appDataDir();
 
-        pathCache.set(loc, joined);
-        return convertFileSrc(joined);
-      }
-    }
-    return convertFileSrc(loc);
+  const cached = isThumb ? tauriThumbnailUrls.get(loc) : pathCache.get(loc);
+  if (cached) {
+    return cached.startsWith("blob:") ? cached : convertFileSrc(cached);
   }
-  if (isNodeServer || forageStorage.realStorage instanceof NodeStorage) {
-    const nodeStorage = forageStorage.realStorage as NodeStorage;
-    if (!isNodeServer && (isTauri || isCapacitor)) {
-      return await getRemoteNativeNodeAssetSrc(
-        nodeStorage,
-        loc,
-        cacheVariantKey,
-        options,
-      );
+
+  const joined = await join(appDataDirPath, loc);
+  if (isThumb) {
+    try {
+      const originalData = await readFile(joined);
+      const thumbData = await generateClientThumbnail(originalData, 128);
+      const blob = new Blob([new Uint8Array(thumbData)], {
+        type: "image/webp",
+      });
+      const url = URL.createObjectURL(blob);
+      trackObjectUrl(url);
+      tauriThumbnailUrls.set(loc, url);
+      return url;
+    } catch {
+      tauriThumbnailUrls.set(loc, joined);
+      return convertFileSrc(joined);
     }
+  }
 
-    if (isThumb) return await thumbnailBatchLoader.load(loc);
+  pathCache.set(loc, joined);
+  return convertFileSrc(joined);
+}
 
-    return await nodeStorage.getDirectUrl(loc, options);
+/**
+ * Resolves an asset location served by the node (or remote native node)
+ * storage backend, falling back to the batched thumbnail loader.
+ * 노드(또는 원격 네이티브 노드) 저장소 백엔드가 제공하는 에셋 위치를
+ * 해석하고 일괄 썸네일 로더로 대체합니다.
+ */
+async function getNodeAssetSrc(
+  loc: string,
+  cacheVariantKey: string,
+  isThumb: boolean,
+  options?: AssetSrcOptions,
+): Promise<string> {
+  const realStorage = forageStorage.realStorage;
+  if (!(realStorage instanceof NodeStorage)) {
+    throw new Error("Node asset storage is unavailable");
+  }
+  if (!isNodeServer && (isTauri || isCapacitor)) {
+    return await getRemoteNativeNodeAssetSrc(
+      realStorage,
+      loc,
+      cacheVariantKey,
+      options,
+    );
+  }
+
+  if (isThumb) return await thumbnailBatchLoader.load(loc);
+
+  return await realStorage.getDirectUrl(loc, options);
+}
+
+/**
+ * Registers one asset with the service worker cache through the `/sw/register`
+ * endpoint, generating a thumbnail first when requested.
+ * 요청 시 먼저 썸네일을 생성한 뒤 `/sw/register` 엔드포인트를 통해
+ * 하나의 에셋을 서비스 워커 캐시에 등록합니다.
+ */
+async function registerSwAsset(
+  cacheKey: string,
+  encoded: string,
+  loc: string,
+  isThumb: boolean,
+): Promise<void> {
+  const raw = await getAssetBytes(loc);
+  let bytes: Uint8Array<ArrayBuffer> | null = raw;
+  let contentType = isThumb ? "image/webp" : getMimeType(loc);
+  if (isThumb && raw) {
+    bytes = new Uint8Array(await generateClientThumbnail(raw, 128));
+    contentType = "image/webp";
+  }
+
+  if (bytes) {
+    await fetch("/sw/register/" + encoded, {
+      method: "POST",
+      headers: {
+        "content-type": contentType,
+      },
+      body: bytes,
+    });
+    registeredSwCaches.set(cacheKey, true);
+  }
+}
+
+/**
+ * Resolves the `/sw/img/` URL for a cache key, registering the asset with
+ * the service worker on first use.
+ * 최초 사용 시 에셋을 서비스 워커에 등록하며 cacheKey에 대한 `/sw/img/`
+ * URL을 해석합니다.
+ */
+async function getSwAssetSrc(
+  cacheKey: string,
+  loc: string,
+  isThumb: boolean,
+): Promise<string> {
+  const encoded = Buffer.from(cacheKey, "utf-8").toString("hex");
+  if (registeredSwCaches.get(cacheKey)) return "/sw/img/" + encoded;
+
+  let registration = swRegistrationPromises.get(cacheKey);
+  if (!registration) {
+    registration = registerSwAsset(cacheKey, encoded, loc, isThumb);
+    swRegistrationPromises.set(cacheKey, registration);
   }
   try {
-    const cacheKey = cacheVariantKey;
-    if (usingSw && !options?.transient) {
-      const encoded = Buffer.from(cacheKey, "utf-8").toString("hex");
-      if (registeredSwCaches.get(cacheKey)) return "/sw/img/" + encoded;
-
-      let registration = swRegistrationPromises.get(cacheKey);
-      if (!registration) {
-        registration = (async () => {
-          const raw = (await forageStorage.getItem(
-            loc,
-          )) as unknown as Uint8Array;
-          let f: Uint8Array | null = raw;
-          let contentType = isThumb ? "image/webp" : getMimeType(loc);
-          if (isThumb && raw) {
-            f = await generateClientThumbnail(raw, 128);
-            contentType = "image/webp";
-          }
-
-          if (f) {
-            await fetch("/sw/register/" + encoded, {
-              method: "POST",
-              headers: {
-                "content-type": contentType,
-              },
-              body: f as any,
-            });
-            registeredSwCaches.set(cacheKey, true);
-          }
-        })();
-        swRegistrationPromises.set(cacheKey, registration);
-      }
-      try {
-        await registration;
-      } catch (error) {
-        console.warn("Failed to register service worker asset", error);
-      } finally {
-        if (swRegistrationPromises.get(cacheKey) === registration) {
-          swRegistrationPromises.delete(cacheKey);
-        }
-      }
-      return "/sw/img/" + encoded;
-    } else {
-      const cacheKey = cacheVariantKey;
-      const cachedUrl = isTransient
-        ? undefined
-        : browserAssetUrls.get(cacheKey);
-      if (cachedUrl && isLiveObjectUrl(cachedUrl)) return cachedUrl;
-      if (cachedUrl)
-      // Stale entry whose blob was revoked; drop it and fall through to a
-      // fresh load instead of handing out a dead URL.
-      {
-        browserAssetUrls.delete(cacheKey);
-      }
-
-      const isNativeImageAsset =
-        isCapacitor &&
-        nativeImage &&
-        /\.(?:png|jpe?g|webp|avif|heic|heif|bmp)$/i.test(loc);
-      if (isNativeImageAsset && !isThumb && !isDisplay) {
-        // Character assets are content-addressed. Serve originals from an app-owned
-        // WebView route so we avoid one Capacitor bridge call per image and avoid
-        // WebViewLocalServer's .bin MIME sniffing + Cache-Control: no-cache path.
-        const url = `/_risu_asset_/${encodeNativeAssetKey(loc)}`;
-        if (!options?.transient) {
-          browserAssetWeights.set(cacheKey, 1);
-          browserAssetUrls.set(cacheKey, url);
-        }
-        return url;
-      }
-      if (isNativeImageAsset && isThumb) {
-        const width = options?.width ?? 128;
-        const height = options?.height ?? 128;
-        const preparedUrl = getPreparedNativeThumbnailSrc(loc, width, height);
-        if (preparedUrl) {
-          if (!options?.transient) {
-            browserAssetWeights.set(cacheKey, 1);
-            browserAssetUrls.set(cacheKey, preparedUrl);
-          }
-          return preparedUrl;
-        }
-      }
-      if (isNativeImageAsset && nativeImage && (isThumb || isDisplay)) {
-        try {
-          const nativeResult = await nativeImage.readThumbnail({
-            key: loc,
-            maxWidth: options?.width ?? (isThumb ? 128 : 1024),
-            maxHeight: options?.height ?? (isThumb ? 128 : 1536),
-          });
-          const url = Capacitor.convertFileSrc(nativeResult.path);
-          if (!options?.transient) {
-            browserAssetWeights.set(cacheKey, nativeResult.bytes);
-            browserAssetUrls.set(cacheKey, url);
-          }
-          return url;
-        } catch (error) {
-          console.warn(
-            "Native image downsampling failed; using WebView fallback",
-            error,
-          );
-        }
-      }
-
-      const raw = (await forageStorage.getItem(loc)) as unknown as Uint8Array;
-      if (!raw) return "";
-      const data = isThumb ? await generateClientThumbnail(raw, 128) : raw;
-      const mime = isThumb ? "image/webp" : getMimeType(loc);
-      const url = URL.createObjectURL(new Blob([data as any], { type: mime }));
-      if (!options?.transient) {
-        trackObjectUrl(url);
-        browserAssetWeights.set(cacheKey, data.byteLength);
-        browserAssetUrls.set(cacheKey, url);
-      }
-      return url;
+    await registration;
+  } catch (error) {
+    console.warn("Failed to register service worker asset", error);
+  } finally {
+    if (swRegistrationPromises.get(cacheKey) === registration) {
+      swRegistrationPromises.delete(cacheKey);
     }
+  }
+  return "/sw/img/" + encoded;
+}
+
+/**
+ * Caches a resolved asset URL with its weight unless the request is
+ * transient.
+ * 요청이 일회성이 아닐 때 해석된 에셋 URL과 가중치를 캐싱합니다.
+ */
+function cacheAssetUrl(req: BrowserAssetRequest, url: string, weight: number): void {
+  if (req.isTransient) return;
+  browserAssetWeights.set(req.cacheKey, weight);
+  browserAssetUrls.set(req.cacheKey, url);
+}
+
+const NATIVE_IMAGE_EXTENSION_RE = /\.(?:png|jpe?g|webp|avif|heic|heif|bmp)$/i;
+
+/**
+ * Resolves the app-owned route URL for a non-resized native image asset.
+ * 크기가 조정되지 않은 네이티브 이미지 에셋에 대한 앱 소유 경로 URL을
+ * 해석합니다.
+ */
+function getNativeOriginalAssetUrl(req: BrowserAssetRequest): string | null {
+  if (req.isThumb || req.isDisplay) return null;
+  // Character assets are content-addressed. Serve originals from an app-owned
+  // WebView route so we avoid one Capacitor bridge call per image and avoid
+  // WebViewLocalServer's .bin MIME sniffing + Cache-Control: no-cache path.
+  const url = `/_risu_asset_/${encodeNativeAssetKey(req.loc)}`;
+  cacheAssetUrl(req, url, 1);
+  return url;
+}
+
+/**
+ * Resolves the pre-prepared native thumbnail URL for a thumbnail request.
+ * 썸네일 요청에 대해 미리 준비된 네이티브 썸네일 URL을 해석합니다.
+ */
+function getPreparedNativeThumbUrl(
+  req: BrowserAssetRequest,
+): string | null {
+  if (!req.isThumb) return null;
+  const width = req.options?.width ?? 128;
+  const height = req.options?.height ?? 128;
+  const preparedUrl = getPreparedNativeThumbnailSrc(req.loc, width, height);
+  if (!preparedUrl) return null;
+  cacheAssetUrl(req, preparedUrl, 1);
+  return preparedUrl;
+}
+
+/**
+ * Resolves the max width/height bounds for an on-the-fly native thumbnail
+ * request.
+ * 즉시 네이티브 썸네일 요청에 대한 최대 너비/높이 경계를 해석합니다.
+ */
+function resolveThumbnailBounds(req: BrowserAssetRequest): {
+  maxWidth: number;
+  maxHeight: number;
+} {
+  const isThumb = req.isThumb;
+  const maxWidth = req.options?.width ?? (isThumb ? 128 : 1024);
+  const maxHeight = req.options?.height ?? (isThumb ? 128 : 1536);
+  return { maxWidth, maxHeight };
+}
+
+/**
+ * Reads an on-the-fly native thumbnail through the Capacitor plugin, falling
+ * back to the WebView path when downsampling fails.
+ * Capacitor 플러그인을 통해 즉시 네이티브 썸네일을 읽고, 다운샘플링
+ * 실패 시 WebView 경로로 대체합니다.
+ */
+async function readNativeThumbnailUrl(
+  req: BrowserAssetRequest,
+): Promise<string | null> {
+  if (!req.isThumb && !req.isDisplay) return null;
+  if (!nativeImage) return null;
+  try {
+    const bounds = resolveThumbnailBounds(req);
+    const nativeResult = await nativeImage.readThumbnail({
+      key: req.loc,
+      maxWidth: bounds.maxWidth,
+      maxHeight: bounds.maxHeight,
+    });
+    const url = Capacitor.convertFileSrc(nativeResult.path);
+    cacheAssetUrl(req, url, nativeResult.bytes);
+    return url;
+  } catch (error) {
+    console.warn(
+      "Native image downsampling failed; using WebView fallback",
+      error,
+    );
+  }
+  return null;
+}
+
+/**
+ * Resolves a native image asset URL through the Capacitor native image
+ * plugin routes (original, prepared thumbnail, or on-the-fly thumbnail),
+ * returning null when no native route applies.
+ * Capacitor 네이티브 이미지 플러그인 경로(원본, 준비된 썸네일, 또는
+ * 즉시 썸네일)를 통해 네이티브 이미지 에셋 URL을 해석하고, 적용되는
+ * 네이티브 경로가 없으면 null을 반환합니다.
+ */
+async function getNativeImageAssetSrc(
+  req: BrowserAssetRequest,
+): Promise<string | null> {
+  const isNativeImageAsset =
+    isCapacitor &&
+    nativeImage &&
+    NATIVE_IMAGE_EXTENSION_RE.test(req.loc);
+  if (!isNativeImageAsset) return null;
+
+  const originalUrl = getNativeOriginalAssetUrl(req);
+  if (originalUrl) return originalUrl;
+
+  const preparedUrl = getPreparedNativeThumbUrl(req);
+  if (preparedUrl) return preparedUrl;
+
+  return await readNativeThumbnailUrl(req);
+}
+
+/**
+ * Resolves a browser-served asset URL: reusing live cached URLs, trying the
+ * native image routes, and finally building a blob URL from the stored bytes.
+ * 브라우저 제공 에셋 URL 해석: 살아 있는 캐시 URL 재사용, 네이티브 이미지
+ * 경로 시도, 마지막에 저장된 바이트로부터 blob URL 생성.
+ */
+async function getBrowserAssetSrc(req: BrowserAssetRequest): Promise<string> {
+  const cachedUrl = req.isTransient
+    ? undefined
+    : browserAssetUrls.get(req.cacheKey);
+  if (cachedUrl && isLiveObjectUrl(cachedUrl)) return cachedUrl;
+  // Stale entry whose blob was revoked; drop it and fall through to a
+  // fresh load instead of handing out a dead URL.
+  if (cachedUrl) browserAssetUrls.delete(req.cacheKey);
+
+  const nativeUrl = await getNativeImageAssetSrc(req);
+  if (nativeUrl) return nativeUrl;
+
+  const raw = await getAssetBytes(req.loc);
+  if (!raw) return "";
+  const data = req.isThumb
+    ? new Uint8Array(await generateClientThumbnail(raw, 128))
+    : raw;
+  const mime = req.isThumb ? "image/webp" : getMimeType(req.loc);
+  const url = URL.createObjectURL(new Blob([data], { type: mime }));
+  if (!req.isTransient) {
+    trackObjectUrl(url);
+    browserAssetWeights.set(req.cacheKey, data.byteLength);
+    browserAssetUrls.set(req.cacheKey, url);
+  }
+  return url;
+}
+
+type AssetSrcDispatch = {
+  loc: string;
+  options?: AssetSrcOptions;
+  isThumb: boolean;
+  isDisplay: boolean;
+  cacheVariantKey: string;
+};
+
+/**
+ * Dispatches an asset request to the storage-specific resolver and guards
+ * the browser/SW section with the shared error fallback.
+ * 에셋 요청을 저장소별 해석기에 디스패치하고 브라우저/SW 섹션을 공용
+ * 오류 대체값으로 보호합니다.
+ */
+async function dispatchAssetSrc(req: AssetSrcDispatch): Promise<string> {
+  const realStorage = forageStorage.realStorage;
+  if (realStorage instanceof TauriAssetStorage) {
+    return await getTauriAssetSrc(req.loc, req.isThumb);
+  }
+  if (isNodeServer || realStorage instanceof NodeStorage) {
+    return await getNodeAssetSrc(
+      req.loc,
+      req.cacheVariantKey,
+      req.isThumb,
+      req.options,
+    );
+  }
+
+  if (usingSw && !req.options?.transient) {
+    return await getSwAssetSrc(req.cacheVariantKey, req.loc, req.isThumb);
+  }
+
+  try {
+    return await getBrowserAssetSrc({
+      cacheKey: req.cacheVariantKey,
+      loc: req.loc,
+      options: req.options,
+      isThumb: req.isThumb,
+      isDisplay: req.isDisplay,
+      isTransient: req.options?.transient ?? false,
+    });
   } catch (error) {
     console.error(error);
     return "";
   }
+}
+
+export async function getFileSrc(
+  loc: string,
+  options?: AssetSrcOptions,
+): Promise<string> {
+  if (!loc) return "";
+
+  return await dispatchAssetSrc({
+    loc,
+    options,
+    isThumb: options?.thumbnail ?? false,
+    isDisplay: options?.display ?? false,
+    cacheVariantKey: resolveCacheVariantKey(loc, options),
+  });
 }
 
 /**
@@ -323,7 +554,9 @@ export async function readImage(data: string) {
       return await readFile(await join(appDataDirPath, data));
     }
     return await readFile(data);
-  } else return (await forageStorage.getItem(data)) as unknown as Uint8Array;
+  }
+  const bytes = await getAssetBytes(data);
+  return bytes ?? new Uint8Array();
 }
 
 /**
@@ -332,19 +565,19 @@ export async function readImage(data: string) {
  * @param {Uint8Array} data - The data of the asset file.
  * @param {string} [customId=''] - The custom ID for the asset file.
  * @param {string} [fileName=''] - The name of the asset file.
- * @returns {Promise<string>} - A promise that resolves to the path of the saved asset file.
+ * @returns {Promise<string>} - The promise that resolves to the path of the saved asset file.
  */
 export async function saveAsset(
   data: Uint8Array,
   customId: string = "",
   fileName: string = "",
 ) {
-  let id = "";
+  let id: string;
   if (customId !== "") id = customId;
   else {
     try {
       id = await hasher(data);
-    } catch (error) {
+    } catch {
       id = uuidv4();
     }
   }
@@ -374,5 +607,7 @@ export async function saveAsset(
 export async function loadAsset(id: string) {
   if (forageStorage.realStorage instanceof TauriAssetStorage) {
     return await readFile(id, { baseDir: BaseDirectory.AppData });
-  } else return (await forageStorage.getItem(id)) as unknown as Uint8Array;
+  }
+  const bytes = await getAssetBytes(id);
+  return bytes ?? new Uint8Array();
 }

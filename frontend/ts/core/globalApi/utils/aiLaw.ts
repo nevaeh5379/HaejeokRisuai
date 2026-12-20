@@ -1,4 +1,4 @@
-const countriesWithAiLaw = new Set<string>([
+export const countriesWithAiLaw = new Set<string>([
   // EU
   // AI Act
   // https://artificialintelligenceact.eu/

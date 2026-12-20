@@ -30,9 +30,9 @@ export function getFetchData(id: string) {
  * Adds a fetch log entry.
  *
  * @param {Object} arg - The arguments for the fetch log entry.
- * @param {any} arg.body - The body of the request.
+ * @param {unknown} arg.body - The body of the request.
  * @param {{ [key: string]: string }} [arg.headers] - The headers of the request.
- * @param {any} arg.response - The response from the request.
+ * @param {unknown} arg.response - The response from the request.
  * @param {boolean} arg.success - Whether the request was successful.
  * @param {string} arg.url - The URL of the request.
  * @param {string} [arg.resType] - The response type.
@@ -40,9 +40,9 @@ export function getFetchData(id: string) {
  * @returns {number} - The index of the added fetch log entry.
  */
 export function addFetchLog(arg: {
-  body: any;
+  body: unknown;
   headers?: { [key: string]: string };
-  response: any;
+  response: unknown;
   success: boolean;
   url: string;
   resType?: string;
@@ -70,41 +70,49 @@ export function addFetchLog(arg: {
 }
 
 /**
+ * Metadata describing the outcome of a global fetch attempt.
+ * 전역 페치 시도의 결과를 설명하는 메타데이터입니다.
+ */
+export type FetchLogOutcome = {
+  success: boolean;
+  status?: number;
+};
+
+/**
  * Adds a fetch log entry in the global fetch log.
  *
- * @param {any} response - The response data.
- * @param {boolean} success - Indicates if the fetch was successful.
- * @param {string} url - The URL of the fetch request.
- * @param {GlobalFetchArgs} arg - The arguments for the fetch request.
+ * @param response - The response data.
+ * @param url - The URL of the fetch request.
+ * @param arg - The arguments for the fetch request.
+ * @param outcome - Success flag and HTTP status of the attempt.
  */
 export function addFetchLogInGlobalFetch(
-  response: any,
-  success: boolean,
+  response: unknown,
   url: string,
   arg: GlobalFetchArgs,
-  status?: number,
+  outcome: FetchLogOutcome,
 ) {
   try {
     fetchLogs.unshift({
       body: JSON.stringify(arg.body, null, 2),
       header: JSON.stringify(arg.headers ?? {}, null, 2),
       response: JSON.stringify(response, null, 2),
-      success: success,
+      success: outcome.success,
       date: new Date().toLocaleTimeString(),
       url: url,
       chatId: arg.chatId,
-      status: status,
+      status: outcome.status,
     });
   } catch {
     fetchLogs.unshift({
       body: JSON.stringify(arg.body, null, 2),
       header: JSON.stringify(arg.headers ?? {}, null, 2),
       response: `${response}`,
-      success: success,
+      success: outcome.success,
       date: new Date().toLocaleTimeString(),
       url: url,
       chatId: arg.chatId,
-      status: status,
+      status: outcome.status,
     });
   }
 
@@ -151,7 +159,7 @@ export function pipeFetchLog(
 ) {
   const splited = readableStream.tee();
 
-  (async () => {
+  void (async () => {
     const text = await new Response(splited[0]).text();
     fetchLogs[fetchLogIndex].response = text;
   })();
