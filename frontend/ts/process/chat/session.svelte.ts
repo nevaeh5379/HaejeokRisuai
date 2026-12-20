@@ -1,3 +1,4 @@
+import { loadChatVarTarget } from "../../parser/chatVar.svelte";
 import { readNote } from "../../authorNote";
 import type {
   Message,
@@ -480,14 +481,21 @@ async function buildReadySession(
     options.chatAdditonalTokens ?? calculatedChatTokens,
     preset.settings.aiModel,
   );
-  const chatTarget: ChatExecutionTarget = {
-    characterId: selection.nowChatroom.chaId,
-    chatId: selection.chatFields.id,
-  };
   const currentChat: Chat = {
     ...selection.chatFields,
     message: selection.messages,
   };
+  const chatTarget = await loadChatVarTarget(
+    {
+      characterId: selection.nowChatroom.chaId,
+      chatId: selection.chatFields.id,
+    },
+    {
+      character: currentChar,
+      chat: currentChat,
+      templateDefaultVariables: preset.settings.templateDefaultVariables ?? "",
+    },
+  );
   const chatTargetWithNote = await runCurrentChatVariables(
     currentChat,
     currentChar,

@@ -16,6 +16,7 @@ import {
 } from "src/ts/storage/sql/messagePersistence";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { pluginV2 } from "../../plugins/plugins.svelte";
+import { loadChatVarTarget } from "../../parser/chatVar.svelte";
 import { risuChatParser } from "../scripts";
 import { runTrigger } from "../triggers";
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
@@ -123,12 +124,16 @@ export async function applyOutputTrigger(
     id: chatFields.id ?? chatId,
     message: messages,
   } as Chat;
+  const enrichedChatTarget = await loadChatVarTarget(chatTarget, {
+    character: currentChar,
+    chat: currentChat,
+  });
   const messageSnapshot = snapshotTriggeredMessages(messages);
   const beforeChat = snapshotChatFields(currentChat);
-  runCurrentChatVariables(currentChat, currentChar, chatTarget);
+  runCurrentChatVariables(currentChat, currentChar, enrichedChatTarget);
   const triggerResult = await runTrigger(currentChar, "output", {
     chat: currentChat,
-    target: chatTarget,
+    target: enrichedChatTarget,
   });
   if (triggerResult?.chat) {
     const replaced = triggerResult.chat;

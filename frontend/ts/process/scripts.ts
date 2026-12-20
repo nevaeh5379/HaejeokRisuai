@@ -21,6 +21,10 @@ import { alertError, alertNormal } from "../alert";
 import { language } from "src/lang";
 import { selectSingleFile } from "../util";
 import {
+  loadChatVarTarget,
+  type ChatVarTarget,
+} from "../parser/chatVar.svelte";
+import {
   assetRegex,
   type CbsConditions,
   risuChatParser as risuChatParserOrg,
@@ -296,7 +300,7 @@ export async function processScriptFull(
   mode: ScriptMode,
   chatID = -1,
   cbsConditions: CbsConditions = {},
-  chatTarget?: ChatExecutionTarget,
+  chatTarget?: ChatVarTarget,
   scriptContext?: ScriptExecutionContext,
 ) {
   const selectedChaId = activeSelection.chaId;
@@ -329,6 +333,21 @@ export async function processScriptFull(
         authorNoteContent,
       };
     }
+  }
+
+  const effectiveTargetBase: ChatVarTarget | undefined =
+    chatTarget ??
+    (selectedChaId && selectedChatId
+      ? { characterId: selectedChaId, chatId: selectedChatId }
+      : undefined);
+  if (effectiveTargetBase) {
+    const charWithDefaultVars =
+      "defaultVariables" in char && typeof char.defaultVariables === "string"
+        ? { defaultVariables: char.defaultVariables }
+        : undefined;
+    chatTarget = await loadChatVarTarget(effectiveTargetBase, {
+      character: charWithDefaultVars,
+    });
   }
 
   let emoChanged = false;

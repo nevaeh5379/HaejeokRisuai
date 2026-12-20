@@ -1,4 +1,9 @@
-import { getChatVar, setChatVar } from "../parser/chatVar.svelte";
+import {
+  getChatVar,
+  loadChatVarTarget,
+  setChatVar,
+  type ChatVarTarget,
+} from "../parser/chatVar.svelte";
 import type { Message, loreBook } from "@risuai/protocol/domain/database.ts";
 import type {
   CharacterFields as CharacterFieldMap,
@@ -205,12 +210,19 @@ export async function loadLoreBookV3Prompt(
   }
   const targetChar = char;
   const sourceChat = generation?.chat ?? resolvedChat;
-  const chatVarTarget: ChatExecutionTarget = {
-    characterId: targetChar.chaId,
-    chatId: resolvedChat.id,
-    authorNoteContent: target?.authorNoteContent,
-    globalVariables: generation?.chatVariables ?? target?.globalVariables,
-  };
+  const chatVarTarget: ChatVarTarget = await loadChatVarTarget(
+    {
+      ...(target ?? {}),
+      characterId: targetChar.chaId,
+      chatId: resolvedChat.id,
+      authorNoteContent: target?.authorNoteContent,
+      globalVariables: generation?.chatVariables ?? target?.globalVariables,
+    },
+    {
+      character: targetChar,
+      chat: sourceChat,
+    },
+  );
   const userName = await getUserName(chatVarTarget);
   const characterLore = targetChar.globalLore ?? [];
   const chatLore = sourceChat.localLore ?? [];
