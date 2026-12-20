@@ -1,4 +1,4 @@
-import { Hono, type MiddlewareHandler } from "hono";
+import { Hono, type Context, type MiddlewareHandler } from "hono";
 import * as fsSync from "node:fs";
 import { Readable } from "node:stream";
 import { isOctetStream, normalizeAuthHeader } from "../../http/headerValues.ts";
@@ -10,124 +10,142 @@ import {
   S3AssetStorage,
   keyToHex,
 } from "../../storage/assetStorage.ts";
-import type { LegacyObject } from "../../serverTypes.ts";
+import type { AssetReadResult, AssetStorage, LegacyObject } from "../../serverTypes.ts";
+import { parseJsonObject } from "../../../../../shared/protocol/jsonValue.ts";
+import { objectProperty } from "../../../../../shared/protocol/objectProperty.ts";
+import { parseJsonValue } from "../../../../../shared/protocol/jsonValue.ts";
+import type { JsonValue } from "../../../../../shared/protocol/json.ts";
 
-/** Maximum single-asset upload size in bytes. 단일 자산 업로드의 최대 바이트
- * 크기입니다. */
+/** Maximum single-asset upload size in bytes. */
 export const ASSET_WRITE_MAX_BYTES = 100 * 1024 * 1024;
 
-/**
- * Dependencies the asset routes reach through accessors. The storage
- * manager, catalog helpers, and upload streaming stay on the server side;
- * the module keeps the request flow and response framing verbatim.
- * 자산 라우트가 접근기를 통해 도달하는 의존성입니다. 저장소 매니저, 카탈로그
- * 헬퍼, 업로드 스트리밍은 서버 측에 남고, 모듈은 요청 흐름과 응답 프레이밍을
- * 그대로 유지합니다.
- */
+export interface ReadableAssetStorage extends AssetStorage {
+  readThumbnail?(
+    key: string,
+    options: { width?: number; height?: number },
+  ): Promise<AssetReadResult>;
+}
+
 export interface AssetRouteDependencies {
-  /** Per-route rate limiter. 라우트 단위 속도 제한기입니다. */
   limiter: MiddlewareHandler;
-  /** Per-route authentication middleware. 라우트 단위 인증 미들웨어입니다. */
   requireAuth: MiddlewareHandler;
-  /** Public asset configuration snapshot. 공개 자산 설정 스냅샷입니다. */
   getPublicConfig: () => LegacyObject;
-  /** Whether a local backup import is active. 로컬 백업 가져오기가 활성인지
-   * 여부입니다. */
   hasActiveImports: () => boolean;
-  /** Applies one asset configuration change. 하나의 자산 설정 변경을
-   * 적용합니다. */
   setConfig: (body: LegacyObject) => Promise<LegacyObject>;
-  /** Stored Azure asset configuration. 저장된 Azure 자산 설정입니다. */
   getAzureConfig: () => LegacyObject;
-  /** Stored S3 asset configuration. 저장된 S3 자산 설정입니다. */
   getStoredConfig: () => LegacyObject;
-  /** Active storage statistics. 활성 저장소 통계입니다. */
   getStats: () => Promise<LegacyObject>;
-  /** Active storage type. 활성 저장소 유형입니다. */
   getActiveStorageType: () => string;
-  /** Active storage asset details. 활성 저장소 자산 상세입니다. */
   getActiveAssetDetails: () => Promise<LegacyObject>;
-  /** One target storage's asset details. 한 대상 저장소의 자산 상세입니다. */
   getAssetDetailsByTarget: (target: string) => Promise<LegacyObject>;
-  /** Cataloged asset details, or null. 카탈로그된 자산 상세 또는
-   * null입니다. */
   getCatalogedAssetDetails: () => Promise<LegacyObject | null>;
-  /** Whether the SQL asset catalog is usable. SQL 자산 카탈로그를 사용할 수
-   * 있는지 여부입니다. */
   canUseAssetCatalog: () => boolean;
-  /** Whether one path looks like a hex key. 하나의 경로가 hex 키 형태로
-   * 보이는지 여부입니다. */
   isHexPath: (value: unknown) => boolean;
-  /** Deletes one key set from storage and the catalog. 저장소와 카탈로그에서
-   * 한 키 집합을 삭제합니다. */
   deleteAssetKeysOperation: (
     keys: string[],
     target: string,
   ) => Promise<LegacyObject>;
-  /** Removes hex file paths from storage and the catalog. 저장소와 카탈로그
-   *에서 hex 파일 경로를 제거합니다. */
   removeAssetPaths: (hexFilePaths: string[]) => Promise<void>;
-  /** Lists cataloged or stored keys for one prefix. 한 접두사에 대한 카탈로그
-   * 또는 저장 키 목록입니다. */
   listAssetKeys: (prefix: string) => Promise<{
     keys: string[];
     source: string;
   }>;
-  /** Resyncs the full catalog. 전체 카탈로그를 재동기화합니다. */
   resyncAssetCatalog: () => Promise<LegacyObject>;
-  /** Whether remote asset storage is active. 원격 자산 저장소가 활성인지
-   * 여부입니다. */
   isRemoteAssetStorage: () => boolean;
-  /** Migrates local assets to remote storage. 로컬 자산을 원격 저장소로
-   * 마이그레이션합니다. */
   migrateFromLocal: (
     onProgress: (progress: LegacyObject) => void,
   ) => Promise<LegacyObject>;
-  /** Rolls local assets back from remote storage. 로컬 자산을 원격 저장소에서
-   * 되돌립니다. */
   rollbackToLocal: (
     onProgress: (progress: LegacyObject) => void,
   ) => Promise<LegacyObject>;
-  /** Generates missing thumbnails. 누락된 썸네일을 생성합니다. */
   generateMissingThumbnails: (
     onProgress: (progress: LegacyObject) => void,
   ) => Promise<LegacyObject>;
-  /** Resyncs the catalog after a migration, when possible. 가능할 때
-   * 마이그레이션 후 카탈로그를 재동기화합니다. */
   resyncCatalogAfterMigration: () => Promise<void>;
-  /** Storage for one target, or null. 한 대상의 저장소 또는 null입니다. */
-  getAssetStorageForTarget: (target: string) => LegacyObject | null;
-  /** Streams one uploaded asset into storage. 업로드된 자산 하나를 저장소로
-   * 스트리밍합니다. */
+  getAssetStorageForTarget: (target: string) => ReadableAssetStorage | null;
   writeAssetUpload: (
     hexFilePath: string,
     chunks: AsyncIterable<Uint8Array>,
   ) => Promise<{ received: number }>;
-  /** Cleans local asset leftovers. 로컬 자산 잔여물을 정리합니다. */
   cleanLocalAssets: () => Promise<LegacyObject>;
 }
 
-/**
- * Builds the asset storage routes (configuration, tests, stats, catalog,
- * migration, and raw asset read/write) with the node server's storage
- * manager bound to them. NDJSON migration streams and raw asset bodies use
- * Web streams.
- * 노드 서버의 저장소 매니저를 연결해 자산 저장소 라우트(설정, 테스트,
- * 통계, 카탈로그, 마이그레이션, 원본 자산 읽기/쓰기)를 만듭니다. NDJSON
- * 마이그레이션 스트림과 원본 자산 본문은 Web 스트림을 사용합니다.
- *
- * @param deps - Middleware and storage accessors. 미들웨어와 저장소
- *   접근기입니다.
- * @returns The route app to mount under `/api`. `/api` 아래에 마운트할 라우트
- *   앱입니다.
- */
-export function createAssetRoutes(deps: AssetRouteDependencies) {
-  const app = new Hono();
+interface AssetConfigBody {
+  storageType: unknown;
+  azureServer: unknown;
+  azureDatabase: unknown;
+  azureUser: unknown;
+  azurePassword: unknown;
+  azurePort: unknown;
+  accessKeyId: unknown;
+  secretAccessKey: unknown;
+}
 
-  app.get("/s3-config", deps.limiter, deps.requireAuth, async (c) =>
+interface DeleteAssetsBody {
+  keys: unknown;
+  target: unknown;
+}
+
+interface ReadOptions {
+  filePath: string;
+  isThumb: boolean;
+  reqWidth: number | undefined;
+  reqHeight: number | undefined;
+  useThumb: boolean;
+  target: string;
+}
+
+function safeJson(value: unknown): JsonValue {
+  return parseJsonValue(value) ?? null;
+}
+
+function readBody(value: unknown): LegacyObject {
+  return parseJsonObject(value) ?? {};
+}
+
+function readConfigBody(value: unknown): AssetConfigBody {
+  const body = readBody(value);
+  return {
+    storageType: body.storageType,
+    azureServer: body.azureServer,
+    azureDatabase: body.azureDatabase,
+    azureUser: body.azureUser,
+    azurePassword: body.azurePassword,
+    azurePort: body.azurePort,
+    accessKeyId: body.accessKeyId,
+    secretAccessKey: body.secretAccessKey,
+  };
+}
+
+function readDeleteBody(value: unknown): DeleteAssetsBody {
+  const body = readBody(value);
+  return { keys: body.keys, target: body.target };
+}
+
+function optionalTrimmed(value: unknown, fallback: unknown): unknown {
+  return typeof value === "string" && value !== "" ? value.trim() : fallback;
+}
+
+function defaultDimension(isDisplay: boolean, isThumb: boolean): number | undefined {
+  if (isDisplay) return isThumb ? 768 : 512;
+  return isThumb ? 128 : undefined;
+}
+
+function parseDimension(
+  queryValue: string | undefined,
+  isDisplay: boolean,
+  isThumb: boolean,
+): number | undefined {
+  const parsed = Number.parseInt(queryValue ?? "", 10);
+  return Number.isFinite(parsed) && parsed !== 0
+    ? parsed
+    : defaultDimension(isDisplay, isThumb);
+}
+
+function registerConfigRoutes(app: Hono, deps: AssetRouteDependencies): void {
+  app.get("/s3-config", deps.limiter, deps.requireAuth, (c) =>
     c.json(deps.getPublicConfig()),
   );
-
   app.post("/s3-config", deps.limiter, deps.requireAuth, async (c) => {
     if (deps.hasActiveImports()) {
       return c.json(
@@ -139,77 +157,62 @@ export function createAssetRoutes(deps: AssetRouteDependencies) {
       );
     }
     try {
-      const body = (await c.req.json().catch(() => undefined)) as
-        LegacyObject | undefined;
-      const updated = await deps.setConfig(body || {});
+      const body = readBody(await c.req.json<unknown>().catch(() => undefined));
+      const updated = await deps.setConfig(body);
       return c.json({ success: true, config: updated });
     } catch (error) {
       return c.json({ error: toServerError(error).message }, 400);
     }
   });
+  app.post("/s3-stats", deps.limiter, deps.requireAuth, async (c) =>
+    c.json(await deps.getStats()),
+  );
+}
 
+async function testAzureConfig(deps: AssetRouteDependencies, body: AssetConfigBody) {
+  const azureConfig = deps.getAzureConfig();
+  const azureMerged = {
+    ...azureConfig,
+    server: optionalTrimmed(body.azureServer, azureConfig.server),
+    database: optionalTrimmed(body.azureDatabase, azureConfig.database),
+    user: optionalTrimmed(body.azureUser, azureConfig.user),
+    password:
+      body.azurePassword === undefined || body.azurePassword === ""
+        ? objectProperty(azureConfig, "password")
+        : body.azurePassword,
+    port:
+      body.azurePort === undefined || body.azurePort === ""
+        ? objectProperty(azureConfig, "port")
+        : Number.parseInt(String(body.azurePort), 10),
+  };
+  return safeJson(await AzureSqlAssetStorage.testConnection(azureMerged));
+}
+
+async function testStoredConfig(deps: AssetRouteDependencies, body: AssetConfigBody) {
+  const storedConfig = deps.getStoredConfig();
+  const merged = {
+    ...storedConfig,
+    ...body,
+    accessKeyId: optionalTrimmed(body.accessKeyId, storedConfig.accessKeyId),
+    secretAccessKey: optionalTrimmed(
+      body.secretAccessKey,
+      storedConfig.secretAccessKey,
+    ),
+  };
+  return safeJson(await S3AssetStorage.testConnection(merged));
+}
+
+function registerTestRoute(app: Hono, deps: AssetRouteDependencies): void {
   app.post("/s3-test", deps.limiter, deps.requireAuth, async (c) => {
     try {
-      const body =
-        ((await c.req.json().catch(() => undefined)) as
-          LegacyObject | undefined) || {};
-      // Azure SQL asset storage test path: when storageType === 'azuresql',
-      // delegate to AzureSqlAssetStorage.testConnection using the merged
-      // Azure config (server/database/user/password). S3 credentials are
-      // not relevant here, so we keep the two code paths separate.
-      // Azure SQL 자산 저장소 테스트 경로: storageType이 'azuresql'이면
-      // 병합된 Azure 설정(server/database/user/password)으로
-      // AzureSqlAssetStorage.testConnection에 위임한다. S3 자격 증명은
-      // 여기에서 관련 없으므로 두 코드 경로를 분리해 유지한다.
-      if (body.storageType === "azuresql") {
-        // The client sends Azure fields with the `azure*` prefix
-        // (azureServer/azureDatabase/azureUser/azurePassword); map them to
-        // the plain server/database/user/password keys that
-        // AzureSqlAssetStorage.testConnection expects.
-        // 클라이언트는 Azure 필드를 `azure*` 접두사
-        // (azureServer/azureDatabase/azureUser/azurePassword)로 보내므로,
-        // AzureSqlAssetStorage.testConnection이 기대하는 평범한
-        // server/database/user/password 키로 매핑한다.
-        const azureConfig = deps.getAzureConfig();
-        const azureMerged = {
-          ...azureConfig,
-          server:
-            body.azureServer !== undefined && body.azureServer !== ""
-              ? body.azureServer.trim()
-              : azureConfig.server,
-          database:
-            body.azureDatabase !== undefined && body.azureDatabase !== ""
-              ? body.azureDatabase.trim()
-              : azureConfig.database,
-          user:
-            body.azureUser !== undefined && body.azureUser !== ""
-              ? body.azureUser.trim()
-              : azureConfig.user,
-          password:
-            body.azurePassword !== undefined && body.azurePassword !== ""
-              ? body.azurePassword
-              : azureConfig.password,
-          port:
-            body.azurePort !== undefined && body.azurePort !== ""
-              ? parseInt(body.azurePort, 10)
-              : azureConfig.port,
-        };
-        return c.json(await AzureSqlAssetStorage.testConnection(azureMerged));
-      }
-      const storedConfig = deps.getStoredConfig();
-      const merged = {
-        ...storedConfig,
-        ...body,
-        accessKeyId:
-          body.accessKeyId !== undefined && body.accessKeyId !== ""
-            ? body.accessKeyId.trim()
-            : storedConfig.accessKeyId,
-        secretAccessKey:
-          body.secretAccessKey !== undefined && body.secretAccessKey !== ""
-            ? body.secretAccessKey.trim()
-            : storedConfig.secretAccessKey,
-      };
-      return c.json(await S3AssetStorage.testConnection(merged));
+      const body = readConfigBody(
+        await c.req.json<unknown>().catch(() => undefined),
+      );
+      return c.json(
+        body.storageType === "azuresql"
+          ? await testAzureConfig(deps, body)
+          : await testStoredConfig(deps, body),
+      );
     } catch (error) {
       return c.json(
         { success: false, message: toServerError(error).message },
@@ -217,11 +220,9 @@ export function createAssetRoutes(deps: AssetRouteDependencies) {
       );
     }
   });
+}
 
-  app.get("/s3-stats", deps.limiter, deps.requireAuth, async (c) =>
-    c.json(await deps.getStats()),
-  );
-
+function registerDetailsRoutes(app: Hono, deps: AssetRouteDependencies): void {
   app.get("/s3-asset-details", deps.limiter, deps.requireAuth, async (c) => {
     const target = c.req.query("target") || "active";
     const effectiveType =
@@ -252,43 +253,54 @@ export function createAssetRoutes(deps: AssetRouteDependencies) {
         : await deps.getAssetDetailsByTarget(target);
     return c.json({
       ...details,
-      listSource: details.listSource || "storage",
+      listSource: objectProperty(details, "listSource") || "storage",
     });
   });
+}
 
+function registerDeleteRoutes(app: Hono, deps: AssetRouteDependencies): void {
   app.post(
     "/storage-assets-delete",
     deps.limiter,
     deps.requireAuth,
     async (c) => {
-      const body = (await c.req.json().catch(() => undefined)) as
-        LegacyObject | undefined;
-      const { keys, target = "active" } = body || {};
+      const body = readDeleteBody(
+        await c.req.json<unknown>().catch(() => undefined),
+      );
+      const keys = body.keys;
+      const target =
+        typeof body.target === "string" && body.target ? body.target : "active";
       if (!Array.isArray(keys)) {
         return c.json({ error: "keys must be an array of asset keys" }, 400);
       }
-      return c.json(await deps.deleteAssetKeysOperation(keys, target));
+      const stringKeys = keys.flatMap((key) =>
+        typeof key === "string" ? [key] : [],
+      );
+      return c.json(await deps.deleteAssetKeysOperation(stringKeys, target));
     },
   );
-
   app.post("/storage-local-clean", deps.limiter, deps.requireAuth, async (c) =>
     c.json(await deps.cleanLocalAssets()),
   );
+}
 
-  app.post("/s3-migrate", deps.limiter, deps.requireAuth, async (c) => {
-    if (!deps.isRemoteAssetStorage()) {
-      return c.json(
-        {
-          error: "Remote storage (S3 or Azure SQL) is not currently active.",
-        },
-        400,
-      );
-    }
+function remoteGuard(c: Context, deps: AssetRouteDependencies): Response | null {
+  if (deps.isRemoteAssetStorage()) return null;
+  return c.json(
+    { error: "Remote storage (S3 or Azure SQL) is not currently active." },
+    400,
+  );
+}
+
+function registerMigrateRoute(app: Hono, deps: AssetRouteDependencies): void {
+  app.post("/s3-migrate", deps.limiter, deps.requireAuth, (c) => {
+    const guard = remoteGuard(c, deps);
+    if (guard) return guard;
     return ndjsonResponse(
       async (emit) => {
         try {
-          const result = await deps.migrateFromLocal(async (progress) => {
-            await emit({ type: "progress", ...progress });
+          const result = await deps.migrateFromLocal((progress) => {
+            void emit({ type: "progress", ...progress });
           });
           await deps.resyncCatalogAfterMigration();
           await emit({ type: "done", ...result });
@@ -299,21 +311,17 @@ export function createAssetRoutes(deps: AssetRouteDependencies) {
       { headers: { "X-Accel-Buffering": "no" } },
     );
   });
+}
 
-  app.post("/s3-rollback", deps.limiter, deps.requireAuth, async (c) => {
-    if (!deps.isRemoteAssetStorage()) {
-      return c.json(
-        {
-          error: "Remote storage (S3 or Azure SQL) is not currently active.",
-        },
-        400,
-      );
-    }
+function registerRollbackRoute(app: Hono, deps: AssetRouteDependencies): void {
+  app.post("/s3-rollback", deps.limiter, deps.requireAuth, (c) => {
+    const guard = remoteGuard(c, deps);
+    if (guard) return guard;
     return ndjsonResponse(
       async (emit) => {
         try {
-          const result = await deps.rollbackToLocal(async (progress) => {
-            await emit({ type: "progress", ...progress });
+          const result = await deps.rollbackToLocal((progress) => {
+            void emit({ type: "progress", ...progress });
           });
           await emit({ type: "done", ...result });
         } catch (error) {
@@ -323,28 +331,22 @@ export function createAssetRoutes(deps: AssetRouteDependencies) {
       { headers: { "X-Accel-Buffering": "no" } },
     );
   });
+}
 
+function registerThumbnailsRoute(app: Hono, deps: AssetRouteDependencies): void {
   app.post(
     "/s3-generate-thumbnails",
     deps.limiter,
     deps.requireAuth,
-    async (c) => {
-      if (!deps.isRemoteAssetStorage()) {
-        return c.json(
-          {
-            error: "Remote storage (S3 or Azure SQL) is not currently active",
-          },
-          400,
-        );
-      }
+    (c) => {
+      const guard = remoteGuard(c, deps);
+      if (guard) return guard;
       return ndjsonResponse(
         async (emit) => {
           try {
-            const result = await deps.generateMissingThumbnails(
-              async (progress) => {
-                await emit(progress);
-              },
-            );
+            const result = await deps.generateMissingThumbnails((progress) => {
+              void emit(progress);
+            });
             await emit({ type: "done", ...result });
           } catch (error) {
             await emit({ type: "error", error: toServerError(error).message });
@@ -359,116 +361,200 @@ export function createAssetRoutes(deps: AssetRouteDependencies) {
       );
     },
   );
+}
 
-  app.get("/read", deps.limiter, deps.requireAuth, async (c) => {
-    let filePath = (c.req.header("file-path") ||
-      c.req.query("path") ||
-      c.req.query("file-path") ||
-      c.req.query("filePath")) as string;
-    const isThumb =
-      c.req.query("thumb") === "1" ||
-      c.req.query("thumb") === "true" ||
-      c.req.header("x-thumbnail") === "true";
-    const isDisplay = c.req.query("size") === "display";
-    const reqWidth =
-      parseInt(String(c.req.query("width"))) ||
-      (isDisplay ? 512 : isThumb ? 128 : undefined);
-    const reqHeight =
-      parseInt(String(c.req.query("height"))) ||
-      (isDisplay ? 768 : isThumb ? 128 : undefined);
-    const useThumb = isThumb || isDisplay || Boolean(reqWidth && reqHeight);
-    const thumbOptions = useThumb
-      ? { width: reqWidth, height: reqHeight }
-      : undefined;
-    const target =
-      c.req.query("target") || c.req.header("x-storage-target") || "active";
-    if (!filePath) return c.json({ error: "File path required" }, 400);
-    if (!deps.isHexPath(filePath)) filePath = keyToHex(filePath);
+function registerMigrationRoutes(app: Hono, deps: AssetRouteDependencies): void {
+  registerMigrateRoute(app, deps);
+  registerRollbackRoute(app, deps);
+  registerThumbnailsRoute(app, deps);
+}
 
-    const storage = deps.getAssetStorageForTarget(target);
-    if (!storage) {
-      return c.json(
-        { error: `Unknown or unavailable storage target: ${target}` },
-        400,
-      );
-    }
+function thumbnailRequested(c: Context): boolean {
+  return (
+    c.req.query("thumb") === "1" ||
+    c.req.query("thumb") === "true" ||
+    c.req.header("x-thumbnail") === "true"
+  );
+}
 
-    const result =
-      useThumb && typeof storage.readThumbnail === "function"
-        ? await storage.readThumbnail(filePath, thumbOptions)
-        : await storage.read(filePath);
-    if (!result.exists) return c.body(null, 200);
+function displayRequested(c: Context): boolean {
+  return c.req.query("size") === "display";
+}
 
-    const headers = new Headers({
-      "Content-Type": result.contentType || "application/octet-stream",
-      "Accept-Ranges": "bytes",
-      "Cache-Control": isThumb
-        ? "public, max-age=31536000, immutable"
-        : "public, max-age=86400",
+function readOptions(c: Context): ReadOptions {
+  const filePath =
+    c.req.header("file-path") ||
+    c.req.query("path") ||
+    c.req.query("file-path") ||
+    c.req.query("filePath") ||
+    "";
+  const isThumb = thumbnailRequested(c);
+  const isDisplay = displayRequested(c);
+  const reqWidth = parseDimension(c.req.query("width"), isDisplay, isThumb);
+  const reqHeight = parseDimension(c.req.query("height"), isDisplay, isThumb);
+  return {
+    filePath,
+    isThumb,
+    reqWidth,
+    reqHeight,
+    useThumb: isThumb || isDisplay || Boolean(reqWidth && reqHeight),
+    target:
+      c.req.query("target") || c.req.header("x-storage-target") || "active",
+  };
+}
+
+async function readAssetResult(
+  storage: ReadableAssetStorage,
+  options: ReadOptions,
+): Promise<AssetReadResult> {
+  if (
+    options.useThumb &&
+    typeof storage.readThumbnail === "function"
+  ) {
+    return storage.readThumbnail(options.filePath, {
+      width: options.reqWidth,
+      height: options.reqHeight,
     });
-    const totalLength =
-      result.contentLength || (result.buffer ? result.buffer.length : 0);
-    const rangeHeader = c.req.header("range");
+  }
+  return storage.read(options.filePath);
+}
 
-    if (rangeHeader && totalLength > 0 && !isThumb) {
-      const parts = rangeHeader.replace(/bytes=/, "").split("-");
-      const start = parseInt(parts[0], 10);
-      const end = parts[1] ? parseInt(parts[1], 10) : totalLength - 1;
-      if (!isNaN(start) && start < totalLength) {
-        const chunkEnd = Math.min(end, totalLength - 1);
-        const chunkSize = chunkEnd - start + 1;
-        headers.set(
-          "Content-Range",
-          `bytes ${start}-${chunkEnd}/${totalLength}`,
-        );
-        headers.set("Content-Length", String(chunkSize));
-        if (result.filePath) {
-          return new Response(
-            Readable.toWeb(
-              fsSync.createReadStream(result.filePath, {
-                start,
-                end: chunkEnd,
-              }),
-            ) as ReadableStream,
-            { status: 206, headers },
-          );
-        }
-        if (result.buffer) {
-          return new Response(
-            new Uint8Array(result.buffer.subarray(start, chunkEnd + 1)),
-            { status: 206, headers },
-          );
-        }
-      }
-    }
-
-    if (result.contentLength) {
-      headers.set("Content-Length", String(result.contentLength));
-    }
-    if (result.buffer) {
-      return new Response(new Uint8Array(result.buffer), { headers });
-    }
-    if (result.stream) {
-      return new Response(
-        Readable.toWeb(Readable.from(result.stream)) as ReadableStream,
-        { headers },
-      );
-    }
-    if (result.filePath) {
-      return new Response(
-        Readable.toWeb(
-          fsSync.createReadStream(result.filePath),
-        ) as ReadableStream,
-        { headers },
-      );
-    }
-    return c.body(null, 200);
+function webByteStream(source: AsyncIterable<Uint8Array>): ReadableStream<Uint8Array> {
+  const iterator = source[Symbol.asyncIterator]();
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      const next = await iterator.next();
+      if (next.done) controller.close();
+      else controller.enqueue(next.value);
+    },
+    async cancel(reason) {
+      await iterator.return?.(reason);
+    },
   });
+}
 
+function responseFromBufferOrStream(
+  result: AssetReadResult,
+  headers: Headers,
+): Response | null {
+  if (result.buffer) {
+    return new Response(new Uint8Array(result.buffer), { headers });
+  }
+  if (result.stream) {
+    return new Response(webByteStream(Readable.from(result.stream)), {
+      headers,
+    });
+  }
+  if (result.filePath) {
+    return new Response(
+      webByteStream(fsSync.createReadStream(result.filePath)),
+      { headers },
+    );
+  }
+  return null;
+}
+
+function responseForResult(
+  result: AssetReadResult,
+  options: ReadOptions,
+  rangeHeader: string | null,
+): Response | null {
+  if (!result.exists) return null;
+  const headers = new Headers({
+    "Content-Type": result.contentType || "application/octet-stream",
+    "Accept-Ranges": "bytes",
+    "Cache-Control": options.isThumb
+      ? "public, max-age=31536000, immutable"
+      : "public, max-age=86400",
+  });
+  const totalLength =
+    result.contentLength || (result.buffer ? result.buffer.length : 0);
+  const ranged = rangeResponse({
+    result,
+    options,
+    headers,
+    rangeHeader,
+    totalLength,
+  });
+  if (ranged) return ranged;
+  if (result.contentLength) {
+    headers.set("Content-Length", String(result.contentLength));
+  }
+  return responseFromBufferOrStream(result, headers);
+}
+
+interface RangeContext {
+  result: AssetReadResult;
+  options: ReadOptions;
+  headers: Headers;
+  rangeHeader: string | null;
+  totalLength: number;
+}
+
+function rangeResponse(context: RangeContext): Response | null {
+  const { result, options, headers, rangeHeader, totalLength } = context;
+  if (!rangeHeader || totalLength <= 0 || options.isThumb) return null;
+  const parts = rangeHeader.replace(/bytes=/, "").split("-");
+  const start = Number.parseInt(parts[0], 10);
+  const end = parts[1] ? Number.parseInt(parts[1], 10) : totalLength - 1;
+  if (!Number.isFinite(start) || start >= totalLength) return null;
+  const chunkEnd = Math.min(end, totalLength - 1);
+  const chunkSize = chunkEnd - start + 1;
+  headers.set(
+    "Content-Range",
+    `bytes ${start}-${chunkEnd}/${totalLength}`,
+  );
+  headers.set("Content-Length", String(chunkSize));
+  if (result.filePath) {
+    return new Response(
+      webByteStream(
+        fsSync.createReadStream(result.filePath, { start, end: chunkEnd }),
+      ),
+      { status: 206, headers },
+    );
+  }
+  if (result.buffer) {
+    return new Response(
+      new Uint8Array(result.buffer.subarray(start, chunkEnd + 1)),
+      { status: 206, headers },
+    );
+  }
+  return null;
+}
+
+async function handleRead(
+  deps: AssetRouteDependencies,
+  c: Context,
+): Promise<Response> {
+  const options = readOptions(c);
+  if (!options.filePath) return c.json({ error: "File path required" }, 400);
+  if (!deps.isHexPath(options.filePath)) {
+    options.filePath = String(keyToHex(options.filePath));
+  }
+  const storage = deps.getAssetStorageForTarget(options.target);
+  if (!storage) {
+    return c.json(
+      { error: `Unknown or unavailable storage target: ${options.target}` },
+      400,
+    );
+  }
+  const result = await readAssetResult(storage, options);
+  return (
+    responseForResult(
+      result,
+      options,
+      c.req.header("range") ?? null,
+    ) ?? c.body(null, 200)
+  );
+}
+
+function registerReadRoute(app: Hono, deps: AssetRouteDependencies): void {
+  app.get("/read", deps.limiter, deps.requireAuth, (c) => handleRead(deps, c));
+}
+
+function registerManagementRoutes(app: Hono, deps: AssetRouteDependencies): void {
   app.get("/remove", deps.limiter, deps.requireAuth, async (c) => {
-    const filePaths =
-      normalizeAuthHeader(c.req.header("file-path")).split("$") || [];
-
+    const filePaths = normalizeAuthHeader(c.req.header("file-path")).split("$");
     for (const filePath of filePaths) {
       if (!filePath) {
         return c.json({ error: "File path required" }, 400);
@@ -477,32 +563,20 @@ export function createAssetRoutes(deps: AssetRouteDependencies) {
         return c.json({ error: "Invaild Path" }, 400);
       }
     }
-
     await deps.removeAssetPaths(filePaths);
     return c.json({ success: true });
   });
 
   app.get("/list", deps.limiter, deps.requireAuth, async (c) => {
-    const prefix =
-      typeof c.req.query("prefix") === "string"
-        ? c.req.query("prefix")!.slice(0, 1024)
-        : "";
+    const queryPrefix = c.req.query("prefix");
+    const prefix = typeof queryPrefix === "string" ? queryPrefix.slice(0, 1024) : "";
     const resolved = await deps.listAssetKeys(prefix);
-    const listed = resolved.keys;
-    // Keep filtering here as a compatibility guard for custom storage
-    // implementations that have not added prefix-aware listing yet.
-    // 접두사 인식 목록화를 아직 추가하지 않은 커스텀 저장소 구현을 위한
-    // 호환 가드로서 여기서 필터링을 유지한다.
     const content = prefix
-      ? listed.filter(
-          (key: string) => typeof key === "string" && key.startsWith(prefix),
+      ? resolved.keys.filter(
+          (key) => typeof key === "string" && key.startsWith(prefix),
         )
-      : listed;
-    return c.json({
-      success: true,
-      content,
-      source: resolved.source,
-    });
+      : resolved.keys;
+    return c.json({ success: true, content, source: resolved.source });
   });
 
   app.post(
@@ -528,55 +602,66 @@ export function createAssetRoutes(deps: AssetRouteDependencies) {
       const result = await deps.resyncAssetCatalog();
       return c.json({
         success: true,
-        count: result.count,
-        source: result.source,
+        count: objectProperty(result, "count"),
+        source: objectProperty(result, "source"),
       });
     },
   );
+}
 
-  app.post("/write", deps.limiter, deps.requireAuth, async (c) => {
-    const filePath = c.req.header("file-path");
-    if (!filePath) {
-      return c.json({ error: "File path required" }, 400);
-    }
-    if (!deps.isHexPath(filePath)) {
-      return c.json({ error: "Invaild Path" }, 400);
-    }
-    if (!isOctetStream(c.req.header("content-type"))) {
-      return c.json(
-        { error: "Content-Type must be application/octet-stream" },
-        415,
-      );
-    }
-
-    const declaredLength = Number.parseInt(
-      c.req.header("content-length") || "",
-      10,
+async function writeAsset(
+  deps: AssetRouteDependencies,
+  c: Context,
+): Promise<Response> {
+  const filePath = c.req.header("file-path");
+  if (!filePath) return c.json({ error: "File path required" }, 400);
+  if (!deps.isHexPath(filePath)) return c.json({ error: "Invaild Path" }, 400);
+  if (!isOctetStream(c.req.header("content-type"))) {
+    return c.json(
+      { error: "Content-Type must be application/octet-stream" },
+      415,
     );
-    if (
-      Number.isFinite(declaredLength) &&
-      declaredLength > ASSET_WRITE_MAX_BYTES
-    ) {
-      return c.json({ error: "Asset exceeds the 100 MB upload limit" }, 413);
+  }
+  const declaredLength = Number.parseInt(
+    c.req.header("content-length") || "",
+    10,
+  );
+  if (
+    Number.isFinite(declaredLength) &&
+    declaredLength > ASSET_WRITE_MAX_BYTES
+  ) {
+    return c.json({ error: "Asset exceeds the 100 MB upload limit" }, 413);
+  }
+  try {
+    await deps.writeAssetUpload(
+      normalizeAuthHeader(filePath),
+      requestChunks(c.req.raw),
+    );
+    return c.json({ success: true });
+  } catch (error) {
+    const failure = toServerError(error);
+    if (failure.statusCode === 413) {
+      return c.json({ error: failure.message }, 413);
     }
+    throw error;
+  }
+}
 
-    try {
-      await deps.writeAssetUpload(
-        normalizeAuthHeader(filePath),
-        requestChunks(c.req.raw),
-      );
-      return c.json({ success: true });
-    } catch (error) {
-      if (
-        (error as { statusCode?: number }).statusCode === 413 ||
-        toServerError(error).statusCode === 413
-      ) {
-        return c.json({ error: toServerError(error).message }, 413);
-      }
-      throw error;
-    }
-  });
+function registerWriteRoute(app: Hono, deps: AssetRouteDependencies): void {
+  app.post("/write", deps.limiter, deps.requireAuth, (c) => writeAsset(deps, c));
+}
 
+/** Builds the asset storage routes. 자산 저장소 라우트를 만듭니다. */
+export function createAssetRoutes(deps: AssetRouteDependencies) {
+  const app = new Hono();
+  registerConfigRoutes(app, deps);
+  registerTestRoute(app, deps);
+  registerDetailsRoutes(app, deps);
+  registerDeleteRoutes(app, deps);
+  registerMigrationRoutes(app, deps);
+  registerReadRoute(app, deps);
+  registerManagementRoutes(app, deps);
+  registerWriteRoute(app, deps);
   return app;
 }
 

@@ -11,119 +11,91 @@ import { StorageSyncRecoveryError } from "../../sync/storageSyncRecovery.ts";
 import { toServerError } from "../../http/serverError.ts";
 import { requestChunks } from "../../http/requestStream.ts";
 import type { LegacyObject, ServerError } from "../../serverTypes.ts";
+import { parseJsonObject } from "../../../../../shared/protocol/jsonValue.ts";
+import { objectProperty } from "../../../../../shared/protocol/objectProperty.ts";
+import type { JsonObject } from "../../../../../shared/protocol/json.ts";
 
-/**
- * Dependencies the storage-sync routes reach through accessors. Session
- * hydration, staging stores, and the finalize orchestration stay on the
- * server side; the module keeps the HTTP flow and error mapping verbatim.
- * 저장소 동기화 라우트가 접근기를 통해 도달하는 의존성입니다. 세션 하이드레이션,
- * 스테이징 저장소, finalize 오케스트레이션은 서버 측에 남고, 모듈은 HTTP
- * 흐름과 에러 매핑을 그대로 유지합니다.
- */
+/** Dependencies the storage-sync routes reach through accessors. */
 export interface StorageSyncRouteDependencies {
-  /** Per-route rate limiter. 라우트 단위 속도 제한기입니다. */
   limiter: MiddlewareHandler;
-  /** Per-route authentication middleware. 라우트 단위 인증 미들웨어입니다. */
   requireAuth: MiddlewareHandler;
-  /** Current sync summary for the active storage. 활성 저장소의 현재 동기화
-   * 요약입니다. */
   getSummary: () => Promise<LegacyObject>;
-  /** Creates one sync session. 하나의 동기화 세션을 생성합니다. */
   createSession: (input: {
     direction: unknown;
     expectedRevision: unknown;
     peerRevision: unknown;
     summary: LegacyObject;
   }) => LegacyObject;
-  /** Hydrates and returns one session. 하나의 세션을 하이드레이션하여
-   * 반환합니다. */
-  getSyncSession: (
-    sessionId: string,
-  ) => Promise<LegacyObject | null | undefined>;
-  /** Returns one raw session without hydration. 하이드레이션 없이 하나의
-   * 원본 세션을 반환합니다. */
+  getSyncSession: (sessionId: string) => Promise<LegacyObject | null | undefined>;
   getRawSession: (sessionId: string) => LegacyObject | undefined;
-  /** Persists and cancels one deleted session. 하나의 삭제된 세션을
-   * 영속화하고 취소합니다. */
   cancelSession: (sessionId: string) => void;
-  /** Plans one asset upload. 하나의 자산 업로드를 계획합니다. */
   planAssets: (session: LegacyObject, assets: unknown) => Promise<LegacyObject>;
-  /** Returns one planned asset upload. 계획된 자산 업로드를 반환합니다. */
   getAssetPlan: (session: LegacyObject) => LegacyObject;
-  /** Writes one asset chunk. 하나의 자산 청크를 씁니다. */
   writeAssetChunk: (
     session: LegacyObject,
     assetId: string,
     offset: number,
     body: Buffer,
   ) => Promise<LegacyObject>;
-  /** Plans one SQL upload. 하나의 SQL 업로드를 계획합니다. */
   planSql: (session: LegacyObject, body: unknown) => Promise<LegacyObject>;
-  /** Returns one planned SQL upload. 계획된 SQL 업로드를 반환합니다. */
   getSqlPlan: (session: LegacyObject) => LegacyObject;
-  /** Writes one SQL chunk. 하나의 SQL 청크를 씁니다. */
   writeSqlChunk: (
     session: LegacyObject,
     offset: number,
     body: Buffer,
   ) => Promise<LegacyObject>;
-  /** Validates one staged SQL upload. 스테이징된 SQL 업로드를 검증합니다. */
   validateSql: (session: LegacyObject) => Promise<LegacyObject>;
-  /** Preflights one finalize. 하나의 finalize를 사전 점검합니다. */
   preflightFinalize: (session: LegacyObject) => Promise<LegacyObject>;
-  /** Runs one finalize with the server-side orchestration. 서버 측
-   * 오케스트레이션으로 하나의 finalize를 실행합니다. */
   finalizeSync: (session: LegacyObject) => Promise<LegacyObject>;
-  /** Raw chunk size limit in bytes. 바이트 단위 원본 청크 한도입니다. */
   chunkSizeBytes: number;
 }
 
-/**
- * Maps one storage-sync asset error to its response, keeping the status
- * table used by the storage sync API.
- * 저장소 동기화 API가 쓰는 상태 표를 유지하며 하나의 자산 에러를 응답으로
- * 매핑합니다.
- */
+function responseStatus(status: number): ContentfulStatusCode {
+  if (status === 400) return 400;
+  if (status === 409) return 409;
+  if (status === 413) return 413;
+  if (status === 415) return 415;
+  if (status === 422) return 422;
+  if (status === 423) return 423;
+  if (status === 429) return 429;
+  return 500;
+}
+
 function respondAssetError(c: Context, error: ServerError): Response {
-  const code = error.code || "storage_sync_asset_error";
-  const status =
-    code === "offset_mismatch" || code === "asset_upload_in_progress"
-      ? 409
-      : code === "too_many_uploads"
-        ? 429
-        : code === "asset_checksum_mismatch"
-          ? 422
-          : 400;
+  const code = typeof error.code === "string" ? error.code : "storage_sync_asset_error";
+  const conflictCodes = ["offset_mismatch", "asset_upload_in_progress"];
+  const validationCodes = ["too_many_uploads", "asset_checksum_mismatch"];
+  let status = 400;
+  if (conflictCodes.includes(code)) status = 409;
+  else if (validationCodes.includes(code)) status = 422;
   return c.json(
     { error: toServerError(error).message, code },
-    status as ContentfulStatusCode,
+    responseStatus(status),
   );
 }
 
-/**
- * Maps one storage-sync SQL error to its response, keeping the status table
- * and the optional record index produced by the API.
- * API가 만들던 상태 표와 선택적 레코드 인덱스를 유지하며 하나의 저장소
- * 동기화 SQL 에러를 응답으로 매핑합니다.
- */
 function respondSqlError(c: Context, error: ServerError): Response {
-  const code = error.code || "storage_sync_sql_error";
-  const validationError =
-    code.startsWith("invalid_sql_") ||
-    code === "unsupported_sql_record" ||
-    code === "unterminated_sql_record" ||
-    code === "sql_record_too_large" ||
-    code === "sql_record_count_mismatch" ||
-    code === "sql_source_revision_mismatch";
-  const status =
-    code === "offset_mismatch" ||
-    code === "sql_upload_in_progress" ||
-    code === "assets_not_ready" ||
-    code === "sql_not_ready"
-      ? 409
-      : code === "sql_checksum_mismatch" || validationError
-        ? 422
-        : 400;
+  const code = typeof error.code === "string" ? error.code : "storage_sync_sql_error";
+  const validationCodes = [
+    "invalid_sql_",
+    "unsupported_sql_record",
+    "unterminated_sql_record",
+    "sql_record_too_large",
+    "sql_record_count_mismatch",
+    "sql_source_revision_mismatch",
+  ];
+  const conflictCodes = [
+    "offset_mismatch",
+    "sql_upload_in_progress",
+    "assets_not_ready",
+    "sql_not_ready",
+  ];
+  const validation = validationCodes.some(
+    (prefix) => code === prefix || code.startsWith(prefix),
+  );
+  let status = 400;
+  if (conflictCodes.includes(code)) status = 409;
+  else if (validation) status = 422;
   const body: { error: string; code: string; recordIndex?: number } = {
     error: toServerError(error).message,
     code,
@@ -136,28 +108,24 @@ function respondSqlError(c: Context, error: ServerError): Response {
   ) {
     body.recordIndex = recordIndex;
   }
-  return c.json(body, status as ContentfulStatusCode);
+  return c.json(body, responseStatus(status));
 }
 
-/**
- * Maps one storage-sync finalize error to its response, keeping the status
- * table and the optional current revision produced by the API.
- * API가 만들던 상태 표와 선택적 현재 리비전을 유지하며 하나의 저장소
- * 동기화 finalize 에러를 응답으로 매핑합니다.
- */
 function respondFinalizeError(c: Context, error: ServerError): Response {
-  const code = error.code || "storage_sync_finalize_error";
-  const status =
-    code === "finalize_in_progress"
-      ? 423
-      : code === "target_changed" ||
-          code === "source_revision_mismatch" ||
-          code === "sql_not_ready" ||
-          code === "assets_not_ready"
-        ? 409
-        : code === "invalid_finalize_session"
-          ? 400
-          : 500;
+  const code =
+    typeof error.code === "string"
+      ? error.code
+      : "storage_sync_finalize_error";
+  const conflictCodes = [
+    "target_changed",
+    "source_revision_mismatch",
+    "sql_not_ready",
+    "assets_not_ready",
+  ];
+  let status = 500;
+  if (code === "finalize_in_progress") status = 423;
+  else if (conflictCodes.includes(code)) status = 409;
+  else if (code === "invalid_finalize_session") status = 400;
   const body: { error: string; code: string; currentRevision?: number } = {
     error: toServerError(error).message,
     code,
@@ -165,15 +133,9 @@ function respondFinalizeError(c: Context, error: ServerError): Response {
   if (Number.isSafeInteger(error.currentRevision)) {
     body.currentRevision = error.currentRevision;
   }
-  return c.json(body, status as ContentfulStatusCode);
+  return c.json(body, responseStatus(status));
 }
 
-/**
- * Collects the raw request body up to the configured chunk limit, throwing
- * the payload-too-large error type when it overflows.
- * 설정된 청크 한도까지 원본 요청 본문을 수집하며, 초과하면 페이로드-너무-큼
- * 에러 타입을 던집니다.
- */
 async function collectChunkBody(
   request: Request,
   limitBytes: number,
@@ -183,36 +145,54 @@ async function collectChunkBody(
   for await (const chunk of requestChunks(request)) {
     const buf = Buffer.from(chunk);
     total += buf.length;
-    if (total > limitBytes) {
-      const error = new Error("request entity too large") as ServerError;
-      error.type = "entity.too.large";
-      error.status = 413;
-      throw error;
-    }
+    if (total > limitBytes) throw entityTooLargeError();
     chunks.push(buf);
   }
   return Buffer.concat(chunks);
 }
-/**
- * Builds the storage-sync routes (summary, sessions, asset and SQL staging,
- * finalize) with the node server's stores bound to them. Raw chunk uploads
- * read the Web request stream directly.
- * 노드 서버의 저장소를 연결해 저장소 동기화 라우트(요약, 세션, 자산 및 SQL
- * 스테이징, finalize)를 만듭니다. 원본 청크 업로드는 Web 요청 스트림을
- * 직접 읽습니다.
- *
- * @param deps - Middleware and store accessors. 미들웨어와 저장소
- *   접근기입니다.
- * @returns The route app to mount under `/api`. `/api` 아래에 마운트할 라우트
- *   앱입니다.
- */
-export function createStorageSyncRoutes(deps: StorageSyncRouteDependencies) {
-  const app = new Hono();
 
+function entityTooLargeError(): ServerError {
+  const error: ServerError = new Error("request entity too large");
+  error.type = "entity.too.large";
+  error.status = 413;
+  return error;
+}
+
+async function readJsonBody(c: Context): Promise<JsonObject | null> {
+  return parseJsonObject(await c.req.json<unknown>().catch(() => undefined));
+}
+
+async function readSession(
+  deps: StorageSyncRouteDependencies,
+  c: Context,
+): Promise<LegacyObject | null> {
+  return (await deps.getSyncSession(c.req.param("sessionId") ?? "")) ?? null;
+}
+
+function readErrorCode(error: unknown): string {
+  return typeof error === "object" && error !== null && "code" in error &&
+    typeof error.code === "string"
+    ? error.code
+    : "storage_sync_error";
+}
+
+function readNumber(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isSafeInteger(value)
+    ? value
+    : undefined;
+}
+
+function sessionNotFound(c: Context): Response {
+  return c.json(
+    { error: "Storage sync session not found or expired" },
+    404,
+  );
+}
+
+function registerSessionRoutes(app: Hono, deps: StorageSyncRouteDependencies): void {
   app.get("/storage-sync/summary", deps.limiter, deps.requireAuth, async (c) =>
     c.json(await deps.getSummary()),
   );
-
   app.post(
     "/storage-sync/sessions",
     deps.limiter,
@@ -220,12 +200,13 @@ export function createStorageSyncRoutes(deps: StorageSyncRouteDependencies) {
     async (c) => {
       try {
         const summary = await deps.getSummary();
-        const body = (await c.req.json().catch(() => undefined)) as
-          LegacyObject | undefined;
+        const body = await readJsonBody(c);
         const session = deps.createSession({
-          direction: body?.direction,
-          expectedRevision: body?.expectedRevision,
-          peerRevision: body?.peerRevision ?? null,
+          direction: body ? objectProperty(body, "direction") : undefined,
+          expectedRevision: body
+            ? objectProperty(body, "expectedRevision")
+            : undefined,
+          peerRevision: body ? objectProperty(body, "peerRevision") : null,
           summary,
         });
         return c.json(session, 201);
@@ -235,7 +216,7 @@ export function createStorageSyncRoutes(deps: StorageSyncRouteDependencies) {
             {
               error: toServerError(error).message,
               code: "revision_conflict",
-              currentRevision: error.currentRevision,
+              currentRevision: readNumber(error.currentRevision),
             },
             409,
           );
@@ -253,39 +234,34 @@ export function createStorageSyncRoutes(deps: StorageSyncRouteDependencies) {
       }
     },
   );
-
   app.get(
     "/storage-sync/sessions/:sessionId",
     deps.limiter,
     deps.requireAuth,
     async (c) => {
-      const session = await deps.getSyncSession(c.req.param("sessionId"));
-      if (!session) {
-        return c.json(
-          { error: "Storage sync session not found or expired" },
-          404,
-        );
-      }
+      const session = await readSession(deps, c);
+      if (!session) return sessionNotFound(c);
       return c.json(session);
     },
   );
+}
 
+function registerAssetPlanRoutes(app: Hono, deps: StorageSyncRouteDependencies): void {
   app.post(
     "/storage-sync/sessions/:sessionId/assets/plan",
     deps.limiter,
     deps.requireAuth,
     async (c) => {
-      const session = await deps.getSyncSession(c.req.param("sessionId"));
-      if (!session) {
-        return c.json(
-          { error: "Storage sync session not found or expired" },
-          404,
-        );
-      }
+      const session = await readSession(deps, c);
+      if (!session) return sessionNotFound(c);
       try {
-        const body = (await c.req.json().catch(() => undefined)) as
-          LegacyObject | undefined;
-        return c.json(await deps.planAssets(session, body?.assets));
+        const body = await readJsonBody(c);
+        return c.json(
+          await deps.planAssets(
+            session,
+            body ? objectProperty(body, "assets") : undefined,
+          ),
+        );
       } catch (error) {
         if (error instanceof StorageSyncAssetError) {
           return respondAssetError(c, toServerError(error));
@@ -294,19 +270,13 @@ export function createStorageSyncRoutes(deps: StorageSyncRouteDependencies) {
       }
     },
   );
-
   app.get(
     "/storage-sync/sessions/:sessionId/assets/plan",
     deps.limiter,
     deps.requireAuth,
     async (c) => {
-      const session = await deps.getSyncSession(c.req.param("sessionId"));
-      if (!session) {
-        return c.json(
-          { error: "Storage sync session not found or expired" },
-          404,
-        );
-      }
+      const session = await readSession(deps, c);
+      if (!session) return sessionNotFound(c);
       try {
         return c.json(deps.getAssetPlan(session));
       } catch (error) {
@@ -317,82 +287,79 @@ export function createStorageSyncRoutes(deps: StorageSyncRouteDependencies) {
       }
     },
   );
+}
 
-  // Raw asset chunks enforce the content type and chunk limit while streaming.
-  // 원본 자산 청크는 스트리밍하면서 content-type과 청크 한도를 검증한다.
+async function uploadAssetChunk(
+  deps: StorageSyncRouteDependencies,
+  c: Context,
+): Promise<Response> {
+  const session = await readSession(deps, c);
+  if (!session) return sessionNotFound(c);
+  const contentType = c.req.header("content-type") ?? "";
+  if (
+    contentType.split(";")[0].trim().toLowerCase() !==
+    "application/octet-stream"
+  ) {
+    return c.json(
+      { error: "Content-Type must be application/octet-stream" },
+      415,
+    );
+  }
+  let body: Buffer;
+  try {
+    body = await collectChunkBody(c.req.raw, deps.chunkSizeBytes);
+  } catch (error) {
+    if (toServerError(error).type === "entity.too.large") {
+      return c.json(
+        {
+          error: "Request payload exceeds the configured 100mb limit",
+          code: "payload_too_large",
+        },
+        413,
+      );
+    }
+    throw error;
+  }
+  try {
+    const asset = await deps.writeAssetChunk(
+      session,
+      c.req.param("assetId") ?? "",
+      Number(c.req.query("offset")),
+      body,
+    );
+    return c.json({
+      id: objectProperty(asset, "id"),
+      offset: objectProperty(asset, "offset"),
+      state: objectProperty(asset, "state"),
+      status: objectProperty(session, "status"),
+    });
+  } catch (error) {
+    if (error instanceof StorageSyncAssetError) {
+      return respondAssetError(c, toServerError(error));
+    }
+    throw error;
+  }
+}
+
+function registerAssetUploadRoute(app: Hono, deps: StorageSyncRouteDependencies): void {
   app.put(
     "/storage-sync/sessions/:sessionId/assets/:assetId",
     deps.limiter,
     deps.requireAuth,
-    async (c) => {
-      const session = await deps.getSyncSession(c.req.param("sessionId"));
-      if (!session) {
-        return c.json(
-          { error: "Storage sync session not found or expired" },
-          404,
-        );
-      }
-      const contentType = c.req.header("content-type") ?? "";
-      if (
-        contentType.split(";")[0].trim().toLowerCase() !==
-        "application/octet-stream"
-      ) {
-        return c.json(
-          { error: "Content-Type must be application/octet-stream" },
-          415,
-        );
-      }
-      let body: Buffer;
-      try {
-        body = await collectChunkBody(c.req.raw, deps.chunkSizeBytes);
-      } catch (error) {
-        if ((error as ServerError).type === "entity.too.large") {
-          return c.json(
-            {
-              error: "Request payload exceeds the configured 100mb limit",
-              code: "payload_too_large",
-            },
-            413,
-          );
-        }
-        throw error;
-      }
-      try {
-        const asset = await deps.writeAssetChunk(
-          session,
-          c.req.param("assetId"),
-          Number(c.req.query("offset")),
-          body,
-        );
-        return c.json({
-          id: asset.id,
-          offset: asset.offset,
-          state: asset.state,
-          status: session.status,
-        });
-      } catch (error) {
-        if (error instanceof StorageSyncAssetError) {
-          return respondAssetError(c, toServerError(error));
-        }
-        throw error;
-      }
-    },
+    (c) => uploadAssetChunk(deps, c),
   );
+}
 
+function registerSqlPlanRoutes(app: Hono, deps: StorageSyncRouteDependencies): void {
   app.post(
     "/storage-sync/sessions/:sessionId/sql/plan",
     deps.limiter,
     deps.requireAuth,
     async (c) => {
-      const session = await deps.getSyncSession(c.req.param("sessionId"));
-      if (!session) {
-        return c.json(
-          { error: "Storage sync session not found or expired" },
-          404,
-        );
-      }
+      const session = await readSession(deps, c);
+      if (!session) return sessionNotFound(c);
       try {
-        const body = await c.req.json().catch(() => undefined);
+        const body = await c.req.json<unknown>().catch(() => undefined);
         return c.json(await deps.planSql(session, body));
       } catch (error) {
         if (error instanceof StorageSyncSqlError) {
@@ -402,19 +369,13 @@ export function createStorageSyncRoutes(deps: StorageSyncRouteDependencies) {
       }
     },
   );
-
   app.get(
     "/storage-sync/sessions/:sessionId/sql/plan",
     deps.limiter,
     deps.requireAuth,
     async (c) => {
-      const session = await deps.getSyncSession(c.req.param("sessionId"));
-      if (!session) {
-        return c.json(
-          { error: "Storage sync session not found or expired" },
-          404,
-        );
-      }
+      const session = await readSession(deps, c);
+      if (!session) return sessionNotFound(c);
       try {
         return c.json(deps.getSqlPlan(session));
       } catch (error) {
@@ -425,73 +386,69 @@ export function createStorageSyncRoutes(deps: StorageSyncRouteDependencies) {
       }
     },
   );
+}
 
+async function uploadSqlChunk(
+  deps: StorageSyncRouteDependencies,
+  c: Context,
+): Promise<Response> {
+  const session = await readSession(deps, c);
+  if (!session) return sessionNotFound(c);
+  const contentType = c.req.header("content-type") ?? "";
+  if (
+    contentType.split(";")[0].trim().toLowerCase() !==
+    "application/octet-stream"
+  ) {
+    return c.json(
+      { error: "Content-Type must be application/octet-stream" },
+      415,
+    );
+  }
+  let body: Buffer;
+  try {
+    body = await collectChunkBody(c.req.raw, deps.chunkSizeBytes);
+  } catch (error) {
+    if (toServerError(error).type === "entity.too.large") {
+      return c.json(
+        {
+          error: "Request payload exceeds the configured 100mb limit",
+          code: "payload_too_large",
+        },
+        413,
+      );
+    }
+    throw error;
+  }
+  try {
+    return c.json(
+      await deps.writeSqlChunk(
+        session,
+        Number(c.req.query("offset")),
+        body,
+      ),
+    );
+  } catch (error) {
+    if (error instanceof StorageSyncSqlError) {
+      return respondSqlError(c, toServerError(error));
+    }
+    throw error;
+  }
+}
+
+function registerSqlUploadRoute(app: Hono, deps: StorageSyncRouteDependencies): void {
   app.put(
     "/storage-sync/sessions/:sessionId/sql",
     deps.limiter,
     deps.requireAuth,
-    async (c) => {
-      const session = await deps.getSyncSession(c.req.param("sessionId"));
-      if (!session) {
-        return c.json(
-          { error: "Storage sync session not found or expired" },
-          404,
-        );
-      }
-      const contentType = c.req.header("content-type") ?? "";
-      if (
-        contentType.split(";")[0].trim().toLowerCase() !==
-        "application/octet-stream"
-      ) {
-        return c.json(
-          { error: "Content-Type must be application/octet-stream" },
-          415,
-        );
-      }
-      let body: Buffer;
-      try {
-        body = await collectChunkBody(c.req.raw, deps.chunkSizeBytes);
-      } catch (error) {
-        if ((error as ServerError).type === "entity.too.large") {
-          return c.json(
-            {
-              error: "Request payload exceeds the configured 100mb limit",
-              code: "payload_too_large",
-            },
-            413,
-          );
-        }
-        throw error;
-      }
-      try {
-        return c.json(
-          await deps.writeSqlChunk(
-            session,
-            Number(c.req.query("offset")),
-            body,
-          ),
-        );
-      } catch (error) {
-        if (error instanceof StorageSyncSqlError) {
-          return respondSqlError(c, toServerError(error));
-        }
-        throw error;
-      }
-    },
+    (c) => uploadSqlChunk(deps, c),
   );
-
   app.post(
     "/storage-sync/sessions/:sessionId/sql/validate",
     deps.limiter,
     deps.requireAuth,
     async (c) => {
-      const session = await deps.getSyncSession(c.req.param("sessionId"));
-      if (!session) {
-        return c.json(
-          { error: "Storage sync session not found or expired" },
-          404,
-        );
-      }
+      const session = await readSession(deps, c);
+      if (!session) return sessionNotFound(c);
       try {
         return c.json(await deps.validateSql(session));
       } catch (error) {
@@ -502,19 +459,16 @@ export function createStorageSyncRoutes(deps: StorageSyncRouteDependencies) {
       }
     },
   );
+}
 
+function registerPreflightRoute(app: Hono, deps: StorageSyncRouteDependencies): void {
   app.post(
     "/storage-sync/sessions/:sessionId/finalize/preflight",
     deps.limiter,
     deps.requireAuth,
     async (c) => {
-      const session = await deps.getSyncSession(c.req.param("sessionId"));
-      if (!session) {
-        return c.json(
-          { error: "Storage sync session not found or expired" },
-          404,
-        );
-      }
+      const session = await readSession(deps, c);
+      if (!session) return sessionNotFound(c);
       try {
         return c.json(await deps.preflightFinalize(session));
       } catch (error) {
@@ -522,7 +476,7 @@ export function createStorageSyncRoutes(deps: StorageSyncRouteDependencies) {
           return c.json(
             {
               error: toServerError(error).message,
-              code: error.code,
+              code: readErrorCode(error),
             },
             error.code === "target_changed" ? 409 : 400,
           );
@@ -537,19 +491,16 @@ export function createStorageSyncRoutes(deps: StorageSyncRouteDependencies) {
       }
     },
   );
+}
 
+function registerFinalizeRoute(app: Hono, deps: StorageSyncRouteDependencies): void {
   app.post(
     "/storage-sync/sessions/:sessionId/finalize",
     deps.limiter,
     deps.requireAuth,
     async (c) => {
-      const session = await deps.getSyncSession(c.req.param("sessionId"));
-      if (!session) {
-        return c.json(
-          { error: "Storage sync session not found or expired" },
-          404,
-        );
-      }
+      const session = await readSession(deps, c);
+      if (!session) return sessionNotFound(c);
       if (session.status === "finalized" && session.finalizedResult) {
         return c.json(session.finalizedResult);
       }
@@ -561,7 +512,10 @@ export function createStorageSyncRoutes(deps: StorageSyncRouteDependencies) {
         }
         if (error instanceof StorageSyncRecoveryError) {
           return c.json(
-            { error: toServerError(error).message, code: error.code },
+            {
+              error: toServerError(error).message,
+              code: readErrorCode(error),
+            },
             500,
           );
         }
@@ -575,28 +529,33 @@ export function createStorageSyncRoutes(deps: StorageSyncRouteDependencies) {
       }
     },
   );
+}
 
+function registerDeleteRoute(app: Hono, deps: StorageSyncRouteDependencies): void {
   app.delete(
     "/storage-sync/sessions/:sessionId",
     deps.limiter,
     deps.requireAuth,
-    async (c) => {
+    (c) => {
       const session = deps.getRawSession(c.req.param("sessionId"));
-      if (!session) {
-        return c.json(
-          { error: "Storage sync session not found or expired" },
-          404,
-        );
-      }
-      // Cleanup errors propagate to the root error mapping, like the
-      // the root error mapping.
-      // 정리 에러는 루트 에러 매핑으로
-      // 전달된다.
-      deps.cancelSession(session.id);
+      if (!session) return sessionNotFound(c);
+      deps.cancelSession(String(session.id));
       return c.body(null, 204);
     },
   );
+}
 
+/** Builds the storage-sync routes. 저장소 동기화 라우트를 만듭니다. */
+export function createStorageSyncRoutes(deps: StorageSyncRouteDependencies) {
+  const app = new Hono();
+  registerSessionRoutes(app, deps);
+  registerAssetPlanRoutes(app, deps);
+  registerAssetUploadRoute(app, deps);
+  registerSqlPlanRoutes(app, deps);
+  registerSqlUploadRoute(app, deps);
+  registerPreflightRoute(app, deps);
+  registerFinalizeRoute(app, deps);
+  registerDeleteRoute(app, deps);
   return app;
 }
 

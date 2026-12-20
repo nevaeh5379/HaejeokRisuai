@@ -1,6 +1,8 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import type { Configuration } from "openid-client";
 import { loadOpenid } from "../../util/runtimeModules.ts";
+import { parseJsonObject } from "../../../../../shared/protocol/jsonValue.ts";
+import { objectProperty } from "../../../../../shared/protocol/objectProperty.ts";
 
 /**
  * The mutable OAuth2 client state shared with the node server.
@@ -14,12 +16,8 @@ export interface OAuthDataState {
 }
 
 /**
- * Node-server state and helpers the OAuth2 routes reach through accessors, so
- * the route module stays decoupled from the server module's internals and
- * keeps the openid-client module lazily loaded.
- * OAuth2 라우트가 접근기를 통해 도달하는 노드 서버 상태와 헬퍼입니다. 따라서
- * 라우트 모듈은 서버 모듈 내부와 결합되지 않고, openid-client 모듈은 지연
- * 로드로 유지됩니다.
+ * Node-server state and helpers the OAuth2 routes reach through accessors.
+ * OAuth2 라우트가 접근기를 통해 도달하는 노드 서버 상태와 헬퍼입니다.
  */
 export interface OAuthRouteDependencies {
   /** The shared OAuth2 client state. 공유되는 OAuth2 클라이언트 상태입니다. */
@@ -31,118 +29,111 @@ export interface OAuthRouteDependencies {
   commitAccessToken: (accessToken: string) => void;
 }
 
+function readString(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+async function registerClient(
+  oauthData: OAuthDataState,
+  redirectUri: string,
+): Promise<Configuration | null> {
+  const openid = await loadOpenid();
+  const discovery = await openid.discovery(
+    new URL("https://account.sionyw.com/"),
+    "",
+    "",
+  );
+  oauthData.config = discovery;
+  const serverMeta = discovery.serverMetadata();
+  const registrationEndpoint = serverMeta.registration_endpoint;
+  if (!registrationEndpoint) {
+    throw new Error("OAuth provider does not expose a registration endpoint");
+  }
+  const registrationResponse = await fetch(registrationEndpoint, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${serverMeta.registration_access_token || ""}`,
+    },
+    body: JSON.stringify({
+      client_id: oauthData.client_id,
+      client_secret: oauthData.client_secret,
+      redirect_uris: [redirectUri],
+      response_types: ["code"],
+      grant_types: ["authorization_code"],
+      scope: "risuai",
+      token_endpoint_auth_method: "client_secret_basic",
+      client_name: "Risuai Node Server",
+    }),
+  });
+  if (
+    registrationResponse.status !== 201 &&
+    registrationResponse.status !== 200
+  ) {
+    console.error(
+      "[Server] OAuth2 dynamic client registration failed:",
+      registrationResponse.statusText,
+    );
+    return null;
+  }
+  const registrationData = parseJsonObject(await registrationResponse.json());
+  const clientId = registrationData
+    ? readString(objectProperty(registrationData, "client_id"))
+    : "";
+  const clientSecret = registrationData
+    ? readString(objectProperty(registrationData, "client_secret"))
+    : "";
+  oauthData.client_id = clientId;
+  oauthData.client_secret = clientSecret;
+  const config = new openid.Configuration(discovery.serverMetadata(), clientId, {
+    ...discovery.clientMetadata(),
+    client_id: clientId,
+    client_secret: clientSecret,
+  });
+  oauthData.config = config;
+  return config;
+}
+
+async function handleLogin(
+  deps: OAuthRouteDependencies,
+  c: Context,
+) {
+  const oauthData = deps.getOAuthData();
+  const redirectUri = new URL(
+    "/api/oauth_callback",
+    deps.getRequestUrl(c.req.raw),
+  ).toString();
+  if (oauthData.client_id && oauthData.client_secret) {
+    return c.json({ error: "OAuth2 login failed" }, 500);
+  }
+  const config = await registerClient(oauthData, redirectUri);
+  if (!config) return c.json({ error: "OAuth2 client registration failed" }, 500);
+  const openid = await loadOpenid();
+  const codeVerifier = openid.randomPKCECodeVerifier();
+  const codeChallenge = await openid.calculatePKCECodeChallenge(codeVerifier);
+  oauthData.code_verifier = codeVerifier;
+  const redirectTo = openid.buildAuthorizationUrl(config, {
+    redirect_uri: redirectUri,
+    code_challenge: codeChallenge,
+    code_challenge_method: "S256",
+    scope: "risuai",
+  });
+  return c.redirect(redirectTo.toString());
+}
+
 /**
  * Builds the OAuth2 login routes with the node server's state bound to them.
- * Thrown errors propagate to the root app's error mapping.
- * 노드 서버의 상태를 연결해 OAuth2 로그인 라우트를 만듭니다. 발생한 에러는
- * 루트 앱의 에러 매핑으로 전파됩니다.
- *
- * @param deps - State accessors and helpers. 상태 접근기와 헬퍼입니다.
- * @returns The route app to mount under `/api`. `/api` 아래에 마운트할 라우트
- *   앱입니다.
+ * 노드 서버의 상태를 연결해 OAuth2 로그인 라우트를 만듭니다.
  */
 export function createOAuthRoutes(deps: OAuthRouteDependencies) {
   const app = new Hono();
-
-  app.get("/oauth_login", async (c) => {
-    const oauthData = deps.getOAuthData();
-    const redirect_uri = new URL(
-      "/api/oauth_callback",
-      deps.getRequestUrl(c.req.raw),
-    ).toString();
-
-    if (!redirect_uri) {
-      return c.json({ error: "redirect_uri is required" }, 400);
-    }
-    if (!oauthData.client_id || !oauthData.client_secret) {
-      const discovery = await (
-        await loadOpenid()
-      ).discovery(new URL("https://account.sionyw.com/"), "", "");
-      oauthData.config = discovery;
-
-      //oauth dynamic client registration
-      //https://datatracker.ietf.org/doc/html/rfc7591
-
-      const serverMeta = discovery.serverMetadata();
-      //since we can't find a good library to do this, we will do it manually
-      const registrationEndpoint = serverMeta.registration_endpoint;
-      if (!registrationEndpoint) {
-        throw new Error(
-          "OAuth provider does not expose a registration endpoint",
-        );
-      }
-      const registrationResponse = await fetch(registrationEndpoint, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization:
-            "Bearer " + (serverMeta.registration_access_token || ""),
-        },
-        body: JSON.stringify({
-          client_id: oauthData.client_id,
-          client_secret: oauthData.client_secret,
-          redirect_uris: [redirect_uri],
-          response_types: ["code"],
-          grant_types: ["authorization_code"],
-          scope: "risuai",
-          token_endpoint_auth_method: "client_secret_basic",
-          client_name: "Risuai Node Server",
-        }),
-      });
-
-      if (
-        registrationResponse.status === 201 ||
-        registrationResponse.status === 200
-      ) {
-        const registrationData = await registrationResponse.json();
-        oauthData.client_id = registrationData.client_id;
-        oauthData.client_secret = registrationData.client_secret;
-        oauthData.config = new (await loadOpenid()).Configuration(
-          discovery.serverMetadata(),
-          oauthData.client_id,
-          {
-            ...discovery.clientMetadata(),
-            client_id: oauthData.client_id,
-            client_secret: oauthData.client_secret,
-          },
-        );
-      } else {
-        console.error(
-          "[Server] OAuth2 dynamic client registration failed:",
-          registrationResponse.statusText,
-        );
-        return c.json({ error: "OAuth2 client registration failed" }, 500);
-      }
-
-      //now lets request
-      const openid = await loadOpenid();
-      const code_verifier = openid.randomPKCECodeVerifier();
-      const code_challenge =
-        await openid.calculatePKCECodeChallenge(code_verifier);
-
-      oauthData.code_verifier = code_verifier;
-      const redirectTo = openid.buildAuthorizationUrl(oauthData.config, {
-        redirect_uri,
-        code_challenge,
-        code_challenge_method: "S256",
-        scope: "risuai",
-      });
-
-      return c.redirect(redirectTo.toString());
-    }
-
-    return c.json({ error: "OAuth2 login failed" }, 500);
-  });
+  app.get("/oauth_login", async (c) => handleLogin(deps, c));
 
   app.get("/oauth_callback", async (c) => {
-    //since this is a callback we don't need to check password
     const oauthData = deps.getOAuthData();
     const params = new URL(c.req.url).searchParams;
     const code = params.get("code");
-
-    if (!code) {
-      return c.json({ error: "code is required" }, 400);
-    }
+    if (!code) return c.json({ error: "code is required" }, 400);
     if (
       !oauthData.client_id ||
       !oauthData.client_secret ||
@@ -150,7 +141,6 @@ export function createOAuthRoutes(deps: OAuthRouteDependencies) {
     ) {
       return c.json({ error: "OAuth2 not initialized" }, 400);
     }
-
     const oauthConfig = oauthData.config;
     if (!oauthConfig) {
       return c.json({ error: "OAuth2 configuration is missing" }, 400);
@@ -160,9 +150,7 @@ export function createOAuthRoutes(deps: OAuthRouteDependencies) {
     ).authorizationCodeGrant(oauthConfig, deps.getRequestUrl(c.req.raw), {
       pkceCodeVerifier: oauthData.code_verifier,
     });
-
     deps.commitAccessToken(tokens.access_token);
-
     return c.json(tokens);
   });
 

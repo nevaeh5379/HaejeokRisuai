@@ -1,25 +1,25 @@
-import { Hono, type MiddlewareHandler } from "hono";
+import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { ndjsonResponse } from "../../../http/streamResponse.ts";
 import { getRemoteAddress } from "../../../http/clientAddress.ts";
 import type { ISqlStorage } from "../../../../../../shared/storage/src/sqlStorage.ts";
 import type { JsonObject } from "../../../../../../shared/protocol/json.ts";
+import { parseJsonObject } from "../../../../../../shared/protocol/jsonValue.ts";
+import { objectProperty } from "../../../../../../shared/protocol/objectProperty.ts";
 import type {
   BackupParams,
   BackupVendor,
+  AzureBackupParams,
+  OracleBackupParams,
+  PostgresBackupParams,
+  MaskedAzureBackupParams,
   MaskedBackupParams,
+  MaskedOracleBackupParams,
+  MaskedPostgresBackupParams,
 } from "./params.ts";
 
 export type { BackupParams, BackupVendor, MaskedBackupParams };
 
-/** Raw vendor connection parameters straight off the JSON wire. JSON 와이어에서 받은 원시 벤더 연결 파라미터입니다. */
 type RawBackupParams = JsonObject;
-
-type BackupRequestBody = {
-  vendor?: unknown;
-  params?: unknown;
-  mirroring?: unknown;
-  snapshot?: unknown;
-};
 
 export type BackupConfig = {
   vendor: BackupVendor | null;
@@ -41,14 +41,6 @@ export type BackupRuntime = {
   inFlight: boolean;
 };
 
-/**
- * Storage handle the backup routes need.
- *
- * Every backend implements `ISqlStorage`, so the routes accept the contract
- * itself instead of a hand-written structural copy.
- * 백업 라우트가 필요로 하는 저장소 핸들입니다. 모든 백엔드가 `ISqlStorage`를
- * 구현하므로, 라우트는 손으로 만든 구조 타입 대신 계약 자체를 받습니다.
- */
 export type BackupStorage = ISqlStorage;
 export type BackupProgress = {
   stage: string;
@@ -148,9 +140,7 @@ export type BackupRouteDependencies = {
 };
 
 function asRecord(value: unknown): RawBackupParams {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as RawBackupParams)
-    : {};
+  return parseJsonObject(value) ?? {};
 }
 
 function errorMessage(error: unknown, fallback: string): string {
@@ -161,193 +151,143 @@ function errorMessage(error: unknown, fallback: string): string {
   return fallback;
 }
 
-/** Register the backup database API while sharing the server's live backup state. */
-export function registerBackupRoutes(
-  app: Hono,
-  deps: BackupRouteDependencies,
-): void {
-  const {
-    limiter: authenticatedRouteLimiter,
-    requireAuth,
-    isSecureConfigRequest: isSecurePostgresConfigRequest,
-    runtime: backupRuntime,
-    savePath,
-    maskPostgresConnectionString,
-    supportedVendors: SUPPORTED_VENDORS,
-    testConnection,
-    normalizeVendorParams,
-    isVendorConfigComplete,
-    applyBackupConfig,
-    activateBackupStorage,
-    syncBackupSnapshotTimer,
-    enqueueBackupWrite,
-    mirrorFullBackupToBackup,
-    restoreBackupToMainDatabase,
-    deactivateBackupStorage,
-    removeBackupConfig,
-    StoragePayloadError,
-  } = deps;
+function supportedVendor(
+  value: unknown,
+  vendors: readonly BackupVendor[],
+): BackupVendor | null {
+  return vendors.find((vendor) => vendor === value) ?? null;
+}
 
-  function isSupportedVendor(value: unknown): value is BackupVendor {
-    return (
-      typeof value === "string" &&
-      SUPPORTED_VENDORS.some(
-        (vendor: BackupVendor): boolean => vendor === value,
-      )
-    );
+function maskPostgres(
+  params: PostgresBackupParams,
+  mask: (value: string) => string,
+): MaskedPostgresBackupParams {
+  const typed = params;
+  return {
+    connectionString: mask(typed.connectionString || ""),
+    poolMax: typed.poolMax || 10,
+  };
+}
+
+function maskOracle(params: OracleBackupParams): MaskedOracleBackupParams {
+  const typed = params;
+  return {
+    user: typed.user || "",
+    tnsAlias: typed.tnsAlias || "",
+    walletPath: typed.walletPath || "",
+    poolMax: typed.poolMax || 10,
+    hasPassword: Boolean(typed.password),
+    hasWalletPassword: Boolean(typed.walletPassword),
+  };
+}
+
+function maskAzure(params: AzureBackupParams): MaskedAzureBackupParams {
+  const typed = params;
+  return {
+    server: typed.server || "",
+    database: typed.database || "",
+    user: typed.user || "",
+    port: typed.port || 1433,
+    poolMax: typed.poolMax || 10,
+    hasPassword: Boolean(typed.password),
+  };
+}
+
+function maskBackupParams(
+  vendor: BackupVendor,
+  params: BackupParams = {},
+  mask: (value: string) => string,
+): MaskedBackupParams {
+  if (vendor === "postgres") return maskPostgres(params, mask);
+  if (vendor === "oracle") return maskOracle(params);
+  return maskAzure(params);
+}
+
+async function storageRevision(storage: BackupStorage | null): Promise<number | null> {
+  if (!storage) return null;
+  try {
+    const state = await storage.getState();
+    return state.revision;
+  } catch {
+    return null;
   }
+}
 
-  // ─────────────────────────────────────────────────────────────────────────────
-  // 백업 데이터베이스 API
-  // /api/db-backup:         백업 설정 + 실시간 상태(revision lag, 마지막 미러/스냅샷)
-  // /api/db-backup/test:    전달된 백업 연결 파라미터로 연결 테스트
-  // /api/db-backup POST:    백업 설정 적용 + 초기화 + 최초 전체 백업
-  // /api/db-backup/resync:  수동 전체 백업 (메인 전체 → 백업 replaceAll)
-  // /api/db-backup DELETE:  백업 설정 해제
-  // ─────────────────────────────────────────────────────────────────────────────
-
-  /**
-   * @description vendor별 연결 파라미터 중 민감하지 않은 필드만 노출하는 마스킹 매퍼.
-   * @description A vendor-specific masking mapper that exposes only non-sensitive connection fields.
-   *
-   * @description 비밀번호(password/walletPassword)는 값을 반환하지 않고
-   * 존재 여부(`hasPassword`/`hasWalletPassword`)만 boolean으로 노출하며,
-   * postgres의 connectionString은 `maskPostgresConnectionString`으로 마스킹한다.
-   * @description Passwords (password/walletPassword) are never returned; only their
-   * presence (`hasPassword`/`hasWalletPassword`) is exposed as booleans, and the
-   * postgres connectionString is masked via `maskPostgresConnectionString`.
-   *
-   * @param vendor - 마스킹할 vendor. / Vendor to mask for.
-   * @param params - 저장된 원본 연결 파라미터. / Stored raw connection parameters.
-   * @returns API 응답에 포함할 마스킹된 파라미터. / Masked parameters safe for API responses.
-   */
-  function maskBackupParams(
-    vendor: "postgres",
-    params?: BackupParams,
-  ): MaskedBackupParams.Postgres;
-  function maskBackupParams(
-    vendor: "oracle",
-    params?: BackupParams,
-  ): MaskedBackupParams.Oracle;
-  function maskBackupParams(
-    vendor: "azure",
-    params?: BackupParams,
-  ): MaskedBackupParams.Azure;
-  function maskBackupParams(
-    vendor: BackupVendor,
-    params?: BackupParams,
-  ): MaskedBackupParams;
-  function maskBackupParams(
-    vendor: BackupVendor,
-    params: BackupParams = {},
-  ): MaskedBackupParams {
-    switch (vendor) {
-      case "postgres":
-        return {
-          connectionString: maskPostgresConnectionString(
-            params.connectionString || "",
-          ),
-          poolMax: params.poolMax || 10,
-        };
-      case "oracle":
-        return {
-          user: params.user || "",
-          tnsAlias: params.tnsAlias || "",
-          walletPath: params.walletPath || "",
-          poolMax: params.poolMax || 10,
-          hasPassword: Boolean(params.password),
-          hasWalletPassword: Boolean(params.walletPassword),
-        };
-      case "azure":
-        return {
-          server: params.server || "",
-          database: params.database || "",
-          user: params.user || "",
-          port: params.port || 1433,
-          poolMax: params.poolMax || 10,
-          hasPassword: Boolean(params.password),
-        };
-      default:
-        throw new Error(
-          `maskBackupParams: unsupported vendor: ${String(vendor)}`,
-        );
-    }
-  }
-
-  async function getBackupConfigResponse(): Promise<BackupConfigResponse> {
-    const config: BackupConfig = deps.getBackupConfig();
-    const storage: BackupStorage | null = deps.getBackupStorage();
-    const configured: boolean = Boolean(config.vendor && config.enabled);
-    const active: boolean = Boolean(storage?.isEnabled());
-    let primaryRevision: number | null = null;
-    let backupRevision: number | null = null;
-    let backupInitialized: boolean = false;
+async function readBackupStates(deps: BackupRouteDependencies, active: boolean) {
+  const primary = deps.getPrimaryStorage();
+  const storage = deps.getBackupStorage();
+  const primaryRevision = primary.isEnabled()
+    ? await storageRevision(primary)
+    : null;
+  const backupRevision = active ? await storageRevision(storage) : null;
+  let backupInitialized = false;
+  if (active && storage) {
     try {
-      const primaryStorage: ReturnType<typeof deps.getPrimaryStorage> =
-        deps.getPrimaryStorage();
-      if (primaryStorage.isEnabled()) {
-        const primaryState = await primaryStorage.getState();
-        primaryRevision = primaryState.revision ?? null;
-      }
+      backupInitialized = Boolean((await storage.getState()).initialized);
     } catch {
-      // Keep status available when the primary database is unavailable.
+      backupInitialized = false;
     }
-    if (active && storage) {
-      try {
-        const backupState = await storage.getState();
-        backupRevision = backupState.revision ?? null;
-        backupInitialized = Boolean(backupState.initialized);
-      } catch {
-        // Keep status available when the backup database is unavailable.
-      }
-    }
-
-    return {
-      configured,
-      enabled: active,
-      vendor: configured ? config.vendor : null,
-      managedByEnvironment: false,
-      mirroring: {
-        enabled: Boolean(config.mirroring?.enabled),
-      },
-      snapshot: {
-        enabled: Boolean(config.snapshot?.enabled),
-        intervalMinutes: config.snapshot?.intervalMinutes || 60,
-      },
-      params:
-        configured && config.vendor
-          ? maskBackupParams(config.vendor, config.params)
-          : null,
-      primaryRevision,
-      backupRevision,
-      lag:
-        primaryRevision !== null && backupRevision !== null
-          ? Math.max(0, primaryRevision - backupRevision)
-          : null,
-      backupInitialized,
-      inFlight: backupRuntime.inFlight,
-      lastMirrorAt: backupRuntime.lastMirrorAt,
-      lastMirrorError: backupRuntime.lastMirrorError,
-      lastSnapshotAt: backupRuntime.lastSnapshotAt,
-      lastSnapshotError: backupRuntime.lastSnapshotError,
-      lastFullSyncAt: backupRuntime.lastFullSyncAt,
-      lastFullSyncError: backupRuntime.lastFullSyncError,
-    };
   }
+  return { primaryRevision, backupRevision, backupInitialized };
+}
 
-  const secure = (request: Request, remoteAddress?: string): boolean =>
-    isSecurePostgresConfigRequest(request, remoteAddress);
+async function getBackupConfigResponse(
+  deps: BackupRouteDependencies,
+): Promise<BackupConfigResponse> {
+  const config = deps.getBackupConfig();
+  const storage = deps.getBackupStorage();
+  const configured = Boolean(config.vendor && config.enabled);
+  const active = Boolean(storage?.isEnabled());
+  const states = await readBackupStates(deps, active);
+  return {
+    configured,
+    enabled: active,
+    vendor: configured ? config.vendor : null,
+    managedByEnvironment: false,
+    mirroring: { enabled: Boolean(config.mirroring.enabled) },
+    snapshot: {
+      enabled: Boolean(config.snapshot.enabled),
+      intervalMinutes: config.snapshot.intervalMinutes || 60,
+    },
+    params:
+      configured && config.vendor
+        ? maskBackupParams(
+            config.vendor,
+            config.params,
+            deps.maskPostgresConnectionString,
+          )
+        : null,
+    primaryRevision: states.primaryRevision,
+    backupRevision: states.backupRevision,
+    lag:
+      states.primaryRevision !== null && states.backupRevision !== null
+        ? Math.max(0, states.primaryRevision - states.backupRevision)
+        : null,
+    backupInitialized: states.backupInitialized,
+    inFlight: deps.runtime.inFlight,
+    lastMirrorAt: deps.runtime.lastMirrorAt,
+    lastMirrorError: deps.runtime.lastMirrorError,
+    lastSnapshotAt: deps.runtime.lastSnapshotAt,
+    lastSnapshotError: deps.runtime.lastSnapshotError,
+    lastFullSyncAt: deps.runtime.lastFullSyncAt,
+    lastFullSyncError: deps.runtime.lastFullSyncError,
+  };
+}
 
-  app.get("/api/db-backup", authenticatedRouteLimiter, requireAuth, async (c) =>
-    c.json(await getBackupConfigResponse()),
-  );
+function secure(
+  deps: BackupRouteDependencies,
+  c: Context,
+): boolean {
+  return deps.isSecureConfigRequest(c.req.raw, getRemoteAddress(c));
+}
 
+function registerTestRoute(app: Hono, deps: BackupRouteDependencies): void {
   app.post(
     "/api/db-backup/test",
-    authenticatedRouteLimiter,
-    requireAuth,
+    deps.limiter,
+    deps.requireAuth,
     async (c) => {
-      if (!secure(c.req.raw, getRemoteAddress(c))) {
+      if (!secure(deps, c)) {
         return c.json(
           {
             error:
@@ -358,16 +298,16 @@ export function registerBackupRoutes(
         );
       }
       try {
-        const body = asRecord(await c.req.json().catch(() => undefined));
-        const vendor = body.vendor;
-        const params = asRecord(body.params);
-        if (!isSupportedVendor(vendor)) {
+        const body = asRecord(await c.req.json<unknown>().catch(() => undefined));
+        const vendor = supportedVendor(body.vendor, deps.supportedVendors);
+        const params = asRecord(objectProperty(body, "params"));
+        if (!vendor) {
           return c.json(
-            { success: false, error: `Unsupported vendor: ${vendor}` },
+            { success: false, error: `Unsupported vendor: ${String(body.vendor)}` },
             400,
           );
         }
-        return c.json(await testConnection(vendor, params));
+        return c.json(await deps.testConnection(vendor, params));
       } catch (error) {
         return c.json({
           success: false,
@@ -376,13 +316,100 @@ export function registerBackupRoutes(
       }
     },
   );
+}
 
+async function closePreviousStorage(
+  deps: BackupRouteDependencies,
+): Promise<void> {
+  const previousStorage = deps.getBackupStorage();
+  if (!previousStorage) return;
+  try {
+    await previousStorage.close();
+  } catch (error) {
+    console.warn("[db-backup] Previous backup storage close failed:", error);
+  }
+}
+
+function readConfigurationInput(body: JsonObject): {
+  mirroring: { enabled: boolean };
+  snapshot: { enabled: boolean; intervalMinutes: unknown };
+} {
+  const mirroringInput = asRecord(objectProperty(body, "mirroring"));
+  const snapshotInput = asRecord(objectProperty(body, "snapshot"));
+  return {
+    mirroring: { enabled: mirroringInput.enabled === true },
+    snapshot: {
+      enabled: snapshotInput.enabled === true,
+      intervalMinutes: objectProperty(snapshotInput, "intervalMinutes"),
+    },
+  };
+}
+
+async function applyBackupConfiguration(
+  deps: BackupRouteDependencies,
+  c: Context,
+): Promise<Response> {
+  const body = asRecord(await c.req.json().catch(() => undefined));
+  const vendor = supportedVendor(body.vendor, deps.supportedVendors);
+  const params = asRecord(objectProperty(body, "params"));
+  if (!vendor) {
+    throw new deps.StoragePayloadError(
+      `Unsupported vendor: ${String(body.vendor)}`,
+    );
+  }
+  const normalized = deps.normalizeVendorParams(vendor, params);
+  if (!deps.isVendorConfigComplete(vendor, normalized)) {
+    throw new deps.StoragePayloadError(
+      "Required backup connection parameters are missing",
+    );
+  }
+  const configuration = readConfigurationInput(body);
+  await closePreviousStorage(deps);
+  deps.setBackupStorage(null);
+  deps.runtime.initialized = false;
+  const applied = await deps.applyBackupConfig(deps.savePath, {
+    vendor,
+    params: normalized,
+    ...configuration,
+  });
+  deps.setBackupConfig(applied.backup);
+  await deps.activateBackupStorage(applied.storage);
+  console.log(`[db-backup] Backup storage configured (vendor: ${vendor}).`);
+  deps.syncBackupSnapshotTimer();
+  void deps.enqueueBackupWrite(
+    () =>
+      deps.mirrorFullBackupToBackup().then((result) => {
+        deps.runtime.lastFullSyncAt = new Date().toISOString();
+        deps.runtime.lastFullSyncError = null;
+        return result;
+      }),
+    "full",
+  ).catch(() => {});
+  const response = await getBackupConfigResponse(deps);
+  return c.json({ success: true, ...response });
+}
+
+function configureFailure(
+  deps: BackupRouteDependencies,
+  c: Context,
+  error: unknown,
+): Response {
+  if (error instanceof deps.StoragePayloadError) {
+    return c.json(
+      { error: error.message, code: "invalid_backup_configuration" },
+      400,
+    );
+  }
+  throw error;
+}
+
+function registerConfigureRoute(app: Hono, deps: BackupRouteDependencies): void {
   app.post(
     "/api/db-backup",
-    authenticatedRouteLimiter,
-    requireAuth,
+    deps.limiter,
+    deps.requireAuth,
     async (c) => {
-      if (!secure(c.req.raw, getRemoteAddress(c))) {
+      if (!secure(deps, c)) {
         return c.json(
           {
             error:
@@ -393,160 +420,95 @@ export function registerBackupRoutes(
         );
       }
       try {
-        const body: BackupRequestBody = asRecord(
-          await c.req.json().catch(() => undefined),
-        );
-        const vendor = body.vendor;
-        const params = asRecord(body.params);
-        if (!isSupportedVendor(vendor)) {
-          throw new StoragePayloadError(`Unsupported vendor: ${vendor}`);
-        }
-        const normalized = normalizeVendorParams(vendor, params);
-        if (!isVendorConfigComplete(vendor, normalized)) {
-          throw new StoragePayloadError(
-            "Required backup connection parameters are missing",
-          );
-        }
-        const mirroringInput = asRecord(body.mirroring);
-        const snapshotInput = asRecord(body.snapshot);
-        const mirroring = { enabled: mirroringInput.enabled === true };
-        const snapshot = {
-          enabled: snapshotInput.enabled === true,
-          intervalMinutes: snapshotInput.intervalMinutes,
-        };
-
-        const previousStorage = deps.getBackupStorage();
-        if (previousStorage && typeof previousStorage.close === "function") {
-          try {
-            await previousStorage.close();
-          } catch {}
-        }
-        deps.setBackupStorage(null);
-        backupRuntime.initialized = false;
-
-        const applied = await applyBackupConfig(savePath, {
-          vendor,
-          params: normalized,
-          mirroring,
-          snapshot,
-        });
-        deps.setBackupConfig(applied.backup);
-        await activateBackupStorage(applied.storage);
-        console.log(
-          `[db-backup] Backup storage configured (vendor: ${vendor}).`,
-        );
-        syncBackupSnapshotTimer();
-
-        void enqueueBackupWrite(
-          () =>
-            mirrorFullBackupToBackup().then((result) => {
-              backupRuntime.lastFullSyncAt = new Date().toISOString();
-              backupRuntime.lastFullSyncError = null;
-              return result;
-            }),
-          "full",
-        ).catch(() => {});
-
-        const response = await getBackupConfigResponse();
-        return c.json({ success: true, ...response });
+        return await applyBackupConfiguration(deps, c);
       } catch (error) {
-        if (error instanceof StoragePayloadError) {
-          return c.json(
-            {
-              error: error.message,
-              code: "invalid_backup_configuration",
-            },
-            400,
-          );
-        }
-        throw error;
+        return configureFailure(deps, c, error);
       }
     },
   );
+}
 
-  async function streamFullBackupOperation(
-    operation: (
-      sendProgress: (event: BackupProgress) => Promise<void>,
-    ) => Promise<JsonObject | null>,
-    fallbackError: string,
-    errorCode: string,
-  ): Promise<Response> {
-    return ndjsonResponse(async (emit) => {
-      try {
-        const result = await enqueueBackupWrite(
-          () =>
-            operation(async (event) => {
-              await emit({ type: "progress", ...event });
-            }),
-          "full",
-        );
-        await emit({ type: "done", success: true, ...result });
-      } catch (error) {
-        await emit({
-          type: "error",
-          success: false,
-          error: errorMessage(error, fallbackError),
-          code: errorCode,
-        });
-      }
-    });
-  }
+function streamFullBackupOperation(
+  operation: (
+    sendProgress: (event: BackupProgress) => void,
+  ) => Promise<JsonObject | null>,
+  enqueue: <T>(task: () => Promise<T>, label: string) => Promise<T | null>,
+  fallbackError: string,
+  errorCode: string,
+): Response {
+  return ndjsonResponse(async (emit) => {
+    try {
+      const result = await enqueue(
+        () =>
+          operation((event) => {
+            void emit({ type: "progress", ...event });
+          }),
+        "full",
+      );
+      await emit({ type: "done", success: true, ...result });
+    } catch (error) {
+      await emit({
+        type: "error",
+        success: false,
+        error: errorMessage(error, fallbackError),
+        code: errorCode,
+      });
+    }
+  });
+}
 
-  app.post(
-    "/api/db-backup/resync",
-    authenticatedRouteLimiter,
-    requireAuth,
-    async (c) => {
-      if (!deps.getBackupStorage()?.isEnabled()) {
-        return c.json(
-          {
-            error: "Backup database is not configured",
-            code: "backup_disabled",
-          },
+function registerOperationRoutes(app: Hono, deps: BackupRouteDependencies): void {
+  const requireBackup = (c: { json(body: unknown, status: number): Response }) =>
+    deps.getBackupStorage()?.isEnabled()
+      ? null
+      : c.json(
+          { error: "Backup database is not configured", code: "backup_disabled" },
           404,
         );
-      }
-      return await streamFullBackupOperation(
-        async (sendProgress) => {
-          const result = await mirrorFullBackupToBackup(sendProgress);
-          backupRuntime.lastFullSyncAt = new Date().toISOString();
-          backupRuntime.lastFullSyncError = null;
-          return { ...result, lastFullSyncAt: backupRuntime.lastFullSyncAt };
-        },
+  app.post(
+    "/api/db-backup/resync",
+    deps.limiter,
+    deps.requireAuth,
+    (c) => {
+      const unavailable = requireBackup(c);
+      if (unavailable) return unavailable;
+      return streamFullBackupOperation(
+        (sendProgress) =>
+          deps.mirrorFullBackupToBackup(sendProgress).then((result) => {
+            deps.runtime.lastFullSyncAt = new Date().toISOString();
+            deps.runtime.lastFullSyncError = null;
+            return { ...result, lastFullSyncAt: deps.runtime.lastFullSyncAt };
+          }),
+        deps.enqueueBackupWrite,
         "Backup full sync failed",
         "backup_sync_failed",
       );
     },
   );
-
   app.post(
     "/api/db-backup/restore",
-    authenticatedRouteLimiter,
-    requireAuth,
-    async (c) => {
-      if (!deps.getBackupStorage()?.isEnabled()) {
-        return c.json(
-          {
-            error: "Backup database is not configured",
-            code: "backup_disabled",
-          },
-          404,
-        );
-      }
-      return await streamFullBackupOperation(
-        async (sendProgress) => await restoreBackupToMainDatabase(sendProgress),
+    deps.limiter,
+    deps.requireAuth,
+    (c) => {
+      const unavailable = requireBackup(c);
+      if (unavailable) return unavailable;
+      return streamFullBackupOperation(
+        (sendProgress) => deps.restoreBackupToMainDatabase(sendProgress),
+        deps.enqueueBackupWrite,
         "Backup restore to main failed",
         "backup_restore_failed",
       );
     },
   );
+}
 
+function registerDeleteRoute(app: Hono, deps: BackupRouteDependencies): void {
   app.delete(
     "/api/db-backup",
-    authenticatedRouteLimiter,
-    requireAuth,
+    deps.limiter,
+    deps.requireAuth,
     async (c) => {
-      if (!secure(c.req.raw, getRemoteAddress(c))) {
+      if (!secure(deps, c)) {
         return c.json(
           {
             error:
@@ -556,9 +518,23 @@ export function registerBackupRoutes(
           403,
         );
       }
-      await deactivateBackupStorage();
-      removeBackupConfig(savePath);
-      return c.json({ success: true, ...(await getBackupConfigResponse()) });
+      await deps.deactivateBackupStorage();
+      deps.removeBackupConfig(deps.savePath);
+      return c.json({ success: true, ...(await getBackupConfigResponse(deps)) });
     },
   );
+}
+
+/** Register the backup database API while sharing the server's live backup state. */
+export function registerBackupRoutes(
+  app: Hono,
+  deps: BackupRouteDependencies,
+): void {
+  app.get("/api/db-backup", deps.limiter, deps.requireAuth, async (c) =>
+    c.json(await getBackupConfigResponse(deps)),
+  );
+  registerTestRoute(app, deps);
+  registerConfigureRoute(app, deps);
+  registerOperationRoutes(app, deps);
+  registerDeleteRoute(app, deps);
 }

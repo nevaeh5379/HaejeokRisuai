@@ -1,69 +1,57 @@
 export type BackupVendor = "postgres" | "oracle" | "azure";
 
-export type BackupParams = {
+export type PostgresBackupParams = {
   connectionString?: string;
   poolMax?: number;
+};
+
+export type OracleBackupParams = {
   user?: string;
   tnsAlias?: string;
   walletPath?: string;
   password?: string;
   walletPassword?: string;
-  server?: string;
-  database?: string;
-  port?: number;
+  poolMax?: number;
 };
 
-export namespace BackupParams {
-  export type Postgres = {
-    connectionString?: string;
-    poolMax?: number;
-  };
+export type AzureBackupParams = {
+  server?: string;
+  database?: string;
+  user?: string;
+  password?: string;
+  port?: number;
+  poolMax?: number;
+};
 
-  export type Oracle = {
-    user?: string;
-    tnsAlias?: string;
-    walletPath?: string;
-    password?: string;
-    walletPassword?: string;
-    poolMax?: number;
-  };
+export type BackupParams =
+  | PostgresBackupParams
+  | OracleBackupParams
+  | AzureBackupParams;
 
-  export type Azure = {
-    server?: string;
-    database?: string;
-    user?: string;
-    password?: string;
-    port?: number;
-    poolMax?: number;
-  };
-}
+export type MaskedPostgresBackupParams = {
+  connectionString: string;
+  poolMax: number;
+};
+
+export type MaskedOracleBackupParams = {
+  user: string;
+  tnsAlias: string;
+  walletPath: string;
+  poolMax: number;
+  hasPassword: boolean;
+  hasWalletPassword: boolean;
+};
+
+export type MaskedAzureBackupParams = {
+  server: string;
+  database: string;
+  user: string;
+  port: number;
+  poolMax: number;
+  hasPassword: boolean;
+};
 
 export type MaskedBackupParams =
-  | MaskedBackupParams.Postgres
-  | MaskedBackupParams.Oracle
-  | MaskedBackupParams.Azure;
-
-export namespace MaskedBackupParams {
-  export type Postgres = {
-    connectionString: string;
-    poolMax: number;
-  };
-
-  export type Oracle = {
-    user: string;
-    tnsAlias: string;
-    walletPath: string;
-    poolMax: number;
-    hasPassword: boolean;
-    hasWalletPassword: boolean;
-  };
-
-  export type Azure = {
-    server: string;
-    database: string;
-    user: string;
-    port: number;
-    poolMax: number;
-    hasPassword: boolean;
-  };
-}
+  | MaskedPostgresBackupParams
+  | MaskedOracleBackupParams
+  | MaskedAzureBackupParams;

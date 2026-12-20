@@ -18,30 +18,42 @@ import { createNodeServices, type NodeServices } from "./runtime/services.ts";
 import { configureServerLogging } from "./logging/logtape.ts";
 
 // Configure logging before services or drivers create their loggers.
-// 서비스나 드라이버가 로거를 만들기 전에 로깅을 설정합니다.
 configureServerLogging();
 
+const SWALLOWED_SOCKET_ERROR_CODES = new Set([
+  "EPIPE",
+  "ECONNRESET",
+  "ECONNABORTED",
+]);
+
+function errorCode(error: unknown): string {
+  if (error instanceof Error && "code" in error) {
+    return String(error.code);
+  }
+  return "";
+}
+
+function isSwallowedSocketError(error: unknown): boolean {
+  return SWALLOWED_SOCKET_ERROR_CODES.has(errorCode(error));
+}
+
 process.on("uncaughtException", (error: NodeJS.ErrnoException) => {
-  if (
-    error?.code === "EPIPE" ||
-    error?.code === "ECONNRESET" ||
-    error?.code === "ECONNABORTED"
-  ) {
-    console.warn("[Server] Swallowed socket error:", error.code, error.message);
+  if (isSwallowedSocketError(error)) {
+    console.warn(
+      "[Server] Swallowed socket error:",
+      error.code,
+      error.message,
+    );
     return;
   }
   console.error("[Server] Uncaught exception:", error);
 });
-process.on("unhandledRejection", (error?: any) => {
-  if (
-    error?.code === "EPIPE" ||
-    error?.code === "ECONNRESET" ||
-    error?.code === "ECONNABORTED"
-  ) {
+process.on("unhandledRejection", (error: unknown) => {
+  if (isSwallowedSocketError(error)) {
     console.warn(
       "[Server] Swallowed socket rejection:",
-      error.code,
-      error.message,
+      errorCode(error),
+      toServerError(error).message,
     );
     return;
   }
@@ -51,13 +63,7 @@ process.on("unhandledRejection", (error?: any) => {
 let activeHttpServer: ServerType | null = null;
 let shutdownInProgress = false;
 
-/**
- * Loads the optional TLS key pair.
- * 선택적 TLS 키 쌍을 읽습니다.
- *
- * @returns HTTPS options, or null when the files are unavailable.
- *   HTTPS 옵션, 파일을 사용할 수 없으면 null입니다.
- */
+/** Loads the optional TLS key pair. */
 async function getHttpsOptions(): Promise<https.ServerOptions | null> {
   const sslPath = path.join(import.meta.dirname, "ssl/certificate");
   const keyPath = path.join(sslPath, "server.key");
@@ -75,133 +81,153 @@ async function getHttpsOptions(): Promise<https.ServerOptions | null> {
   }
 }
 
-/**
- * Starts the Hono Node server and resolves once it is listening.
- * Hono Node 서버를 시작하고 리스닝이 시작되면 완료합니다.
- *
- * @param options - Node adapter options. Node 어댑터 옵션입니다.
- * @param onCreated - Callback run before the server starts accepting
- *   connections. 서버가 연결을 받기 전에 실행되는 콜백입니다.
- * @returns The listening server. 리스닝 중인 서버입니다.
- */
+/** Starts the Hono Node server and resolves once it is listening. */
 function listen(
   options: Parameters<typeof serve>[0],
   onCreated?: (server: ServerType) => void,
 ): Promise<ServerType> {
   return new Promise((resolve, reject) => {
-    let server: ServerType;
-    const cleanup = () => server.off("error", onError);
-    const onError = (error: Error) => {
-      cleanup();
-      reject(error);
-    };
-    server = serve(options, () => {
-      cleanup();
+    const server = serve(options, () => {
+      server.off("error", onError);
       resolve(server);
     });
+    const onError = (error: Error) => {
+      server.off("error", onError);
+      reject(error);
+    };
     server.once("error", onError);
     activeHttpServer = server;
     onCreated?.(server);
   });
 }
 
-/**
- * Initializes storage and starts the HTTP(S) listener.
- * 저장소를 초기화하고 HTTP(S) 리스너를 시작합니다.
- *
- * @param services - Long-lived services. 장기 서비스입니다.
- */
+async function initializeSqlStorage(services: NodeServices): Promise<void> {
+  try {
+    await services.storage.initialize();
+  } catch (error) {
+    console.error(
+      "[Server startup] SQL storage is unavailable; continuing in recovery mode:",
+      sanitizeSensitiveText(toServerError(error).message),
+    );
+  }
+}
+
+async function runStorageStartupStages(
+  services: NodeServices,
+  heartbeatMs: number,
+): Promise<void> {
+  await runStartupStage(
+    {
+      scope: "Server startup",
+      operation: "Step 1/3 initialize asset storage",
+      heartbeatMs,
+    },
+    async () => {
+      await services.assetStorage.init();
+      services.storage.markAssetStorageInitialized();
+      await services.reconcileLocalBackupRestoreState();
+    },
+  );
+  await runStartupStage(
+    {
+      scope: "Server startup",
+      operation: "Step 2/3 persist bootstrap configuration",
+      heartbeatMs,
+    },
+    async () => {
+      await services.storage.persistBootstrapConfiguration();
+      await services.backup.loadFromConfig();
+    },
+  );
+}
+
+function serverCreatedHandler(services: NodeServices) {
+  return (server: ServerType) => {
+    if ("requestTimeout" in server) server.requestTimeout = 0;
+    attachWebSocketServer(server, {
+      auth: services.auth,
+      proxy: services.proxy,
+      realtime: services.realtime,
+      storageRpc: services.dispatchStorageRpc,
+    });
+  };
+}
+
+function safeListenHost(value: unknown): string | null {
+  return typeof value === "string" && value ? value : null;
+}
+
+function safeFormattedHost(value: unknown): string {
+  return typeof value === "string" && value ? value : "localhost";
+}
+
+async function closePush(push: { close(): unknown }): Promise<void> {
+  await push.close();
+}
+
+async function startListener(
+  services: NodeServices,
+  heartbeatMs: number,
+): Promise<void> {
+  const port = process.env.PORT ? Number(process.env.PORT) : 6001;
+  const listenHost = safeListenHost(resolveListenHost());
+  const httpsOptions = await getHttpsOptions();
+  const app = createNodeServerApp(createNodeAppOptions(services));
+  const serverOptions = {
+    fetch: app.fetch,
+    port,
+    hostname: listenHost ?? undefined,
+  };
+  await runStartupStage(
+    {
+      scope: "Server startup",
+      operation: `Step 3/3 listen for ${httpsOptions ? "HTTPS" : "HTTP"} requests`,
+      detail: listenHost
+        ? `host=${listenHost}; port=${port}`
+        : `port=${port}`,
+      timeoutMs: 30000,
+      heartbeatMs,
+    },
+    () => {
+      const onCreated = serverCreatedHandler(services);
+      return httpsOptions
+        ? listen(
+            {
+              ...serverOptions,
+              createServer: https.createServer,
+              serverOptions: httpsOptions,
+            },
+            onCreated,
+          )
+        : listen(
+            { ...serverOptions, createServer: http.createServer },
+            onCreated,
+          );
+    },
+  );
+  startProxyStreamJobGc(services.proxy);
+  logListening(httpsOptions, port, listenHost);
+}
+
+function logListening(
+  httpsOptions: https.ServerOptions | null,
+  port: number,
+  listenHost: string | null,
+): void {
+  const scheme = httpsOptions ? "https" : "http";
+  console.log(`[Server] ${scheme.toUpperCase()} server is running.`);
+  console.log(
+    `[Server] ${scheme}://${safeFormattedHost(formatListenHost(listenHost))}:${port}/`,
+  );
+}
+
+/** Initializes storage and starts the HTTP(S) listener. */
 async function startServer(services: NodeServices): Promise<void> {
   try {
     const startupSettings = readStorageStartupSettings();
-    try {
-      await services.storage.initialize();
-    } catch (error) {
-      console.error(
-        "[Server startup] SQL storage is unavailable; continuing in recovery mode:",
-        sanitizeSensitiveText(toServerError(error).message),
-      );
-    }
-
-    await runStartupStage(
-      {
-        scope: "Server startup",
-        operation: "Step 1/3 initialize asset storage",
-        heartbeatMs: startupSettings.heartbeatMs,
-      },
-      async () => {
-        await services.assetStorage.init();
-        services.storage.markAssetStorageInitialized();
-        await services.reconcileLocalBackupRestoreState();
-      },
-    );
-
-    await runStartupStage(
-      {
-        scope: "Server startup",
-        operation: "Step 2/3 persist bootstrap configuration",
-        heartbeatMs: startupSettings.heartbeatMs,
-      },
-      async () => {
-        await services.storage.persistBootstrapConfiguration();
-        await services.backup.loadFromConfig();
-      },
-    );
-
-    const port = process.env.PORT ? Number(process.env.PORT) : 6001;
-    const listenHost = resolveListenHost();
-    const httpsOptions = await getHttpsOptions();
-    const app = createNodeServerApp(createNodeAppOptions(services));
-    const serverOptions = {
-      fetch: app.fetch,
-      port,
-      hostname: listenHost ?? undefined,
-    } as const;
-
-    await runStartupStage(
-      {
-        scope: "Server startup",
-        operation: `Step 3/3 listen for ${httpsOptions ? "HTTPS" : "HTTP"} requests`,
-        detail: listenHost
-          ? `host=${listenHost}; port=${port}`
-          : `port=${port}`,
-        timeoutMs: 30000,
-        heartbeatMs: startupSettings.heartbeatMs,
-      },
-      () => {
-        const onCreated = (server: ServerType) => {
-          if ("requestTimeout" in server) server.requestTimeout = 0;
-          attachWebSocketServer(server as http.Server, {
-            auth: services.auth,
-            proxy: services.proxy,
-            realtime: services.realtime,
-            storageRpc: services.dispatchStorageRpc,
-          });
-        };
-        return httpsOptions
-          ? listen(
-              {
-                ...serverOptions,
-                createServer: https.createServer,
-                serverOptions: httpsOptions,
-              },
-              onCreated,
-            )
-          : listen(
-              { ...serverOptions, createServer: http.createServer },
-              onCreated,
-            );
-      },
-    );
-
-    startProxyStreamJobGc(services.proxy);
-
-    console.log(
-      `[Server] ${httpsOptions ? "HTTPS" : "HTTP"} server is running.`,
-    );
-    console.log(
-      `[Server] ${httpsOptions ? "https" : "http"}://${formatListenHost(listenHost)}:${port}/`,
-    );
+    await initializeSqlStorage(services);
+    await runStorageStartupStages(services, startupSettings.heartbeatMs);
+    await startListener(services, startupSettings.heartbeatMs);
     if (!services.storage.isReady()) {
       console.warn(
         `[Server startup] Recovery mode is active (${services.storage.getRuntimeResponse().status}). ` +
@@ -218,13 +244,7 @@ async function startServer(services: NodeServices): Promise<void> {
   }
 }
 
-/**
- * Stops the listener and releases storage resources.
- * 리스너를 중지하고 저장소 자원을 해제합니다.
- *
- * @param services - Long-lived services. 장기 서비스입니다.
- * @param signal - Signal that requested shutdown. 종료를 요청한 시그널입니다.
- */
+/** Stops the listener and releases storage resources. */
 async function shutdownServer(
   services: NodeServices,
   signal: NodeJS.Signals,
@@ -245,7 +265,7 @@ async function shutdownServer(
     );
     process.exit(1);
   }, 10000);
-  forceExitTimer.unref?.();
+  forceExitTimer.unref();
 
   try {
     const server = activeHttpServer;
@@ -253,7 +273,7 @@ async function shutdownServer(
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
     await services.modelJobs.close();
-    await services.push.close();
+    await closePush(services.push);
     await services.close();
     clearTimeout(forceExitTimer);
     console.log(

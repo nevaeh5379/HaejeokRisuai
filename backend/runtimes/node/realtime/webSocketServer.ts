@@ -1,36 +1,406 @@
-import type { IncomingMessage, Server } from "node:http";
+import type { IncomingMessage } from "node:http";
+import type { ServerType } from "@hono/node-server";
 import type { Duplex } from "node:stream";
-import { WebSocketServer, type WebSocket } from "ws";
+import { WebSocketServer, type RawData, type WebSocket } from "ws";
 import type {
   BackendApiRouter,
+  StorageRpcCallInput,
   StorageRpcDispatchResult,
 } from "../../../api/router.ts";
 import type { AuthService } from "../auth/authService.ts";
 import type { RealtimeEventHub } from "../http/realtimeEvents.ts";
 import type { ProxyService } from "../proxy/proxyService.ts";
+import { parseJsonObject, parseJsonValue } from "../../../../shared/protocol/jsonValue.ts";
+import { objectProperty } from "../../../../shared/protocol/objectProperty.ts";
+import type { JsonValue, JsonObject } from "../../../../shared/protocol/json.ts";
 
 const STORAGE_RPC_WS_MAX_PAYLOAD = 128 * 1024 * 1024;
 const STORAGE_RPC_WS_MAX_BATCH = 256;
 
-/** Dependencies for WebSocket upgrade handling. 웹소켓 업그레이드 처리의 의존성입니다. */
+/** Dependencies for WebSocket upgrade handling. */
 export interface WebSocketServerDependencies {
   auth: AuthService;
   proxy: ProxyService;
   realtime: RealtimeEventHub;
-  /** Optional direct storage RPC dispatcher for `/api/v1/storage/ws`. `/api/v1/storage/ws`용 선택적 직접 저장소 RPC 디스패처입니다. */
   storageRpc?: BackendApiRouter["dispatchRpc"];
 }
 
+type RpcCall = StorageRpcCallInput;
+type BatchResult =
+  | ({ ok: true } & Extract<
+      StorageRpcDispatchResult,
+      { ok: true }
+    >["body"])
+  | { ok: false; error: string; code: string; status: number };
+
+function firstString(value: string | string[] | undefined): string {
+  if (Array.isArray(value)) return value[0] ?? "";
+  return value ?? "";
+}
+
+function authValue(value: unknown): unknown {
+  if (!Array.isArray(value)) return value;
+  return parseJsonValue(value[0]);
+}
+
+function authHeaders(value: unknown): Headers {
+  const headers = new Headers();
+  const auth = authValue(value);
+  if (typeof auth === "string" && auth) headers.set("risu-auth", auth);
+  return headers;
+}
+
+function rawMessageText(raw: RawData): string {
+  if (raw instanceof ArrayBuffer) return Buffer.from(raw).toString();
+  if (Array.isArray(raw)) return Buffer.concat(raw).toString();
+  return raw.toString();
+}
+
+function parseMessage(raw: RawData): JsonObject | null {
+  return parseJsonObject(JSON.parse(rawMessageText(raw)));
+}
+
+function readString(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+function readArgs(value: unknown): JsonValue[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item) => [parseJsonValue(item) ?? null]);
+}
+
+function rejectSocket(socket: Duplex, status: string): void {
+  socket.write(`HTTP/1.1 ${status}\r\n\r\n`);
+  socket.destroy();
+}
+
+function isProxyStreamPath(pathname: string): boolean {
+  return (
+    pathname.startsWith("/proxy-stream-jobs/") && pathname.endsWith("/ws")
+  );
+}
+
+function jobIdFromPath(pathname: string): string {
+  const parts = pathname.split("/").filter(Boolean);
+  return parts.length >= 3 ? parts[1] : "";
+}
+
+async function authenticateUpgrade(
+  req: IncomingMessage,
+  socket: Duplex,
+  deps: WebSocketServerDependencies,
+): Promise<boolean> {
+  const auth = firstString(req.headers["risu-auth"]);
+  if (await deps.auth.isAuthorizedHeaders(authHeaders(auth))) return true;
+  rejectSocket(socket, "401 Unauthorized");
+  return false;
+}
+
+interface WebSocketServers {
+  realtime: WebSocketServer;
+  storageRpc: WebSocketServer;
+  proxy: WebSocketServer;
+}
+
+async function handleUpgrade(
+  req: IncomingMessage,
+  socket: Duplex,
+  head: Buffer,
+  context: {
+    deps: WebSocketServerDependencies;
+    servers: WebSocketServers;
+  },
+): Promise<void> {
+  const { deps, servers } = context;
+  try {
+    const reqUrl = new URL(
+      req.url ?? "/",
+      `http://${req.headers.host ?? "localhost"}`,
+    );
+    if (reqUrl.pathname === "/api/realtime/ws") {
+      servers.realtime.handleUpgrade(req, socket, head, (ws) => {
+        servers.realtime.emit("connection", ws, req);
+      });
+      return;
+    }
+    if (reqUrl.pathname === "/api/v1/storage/ws") {
+      if (!deps.storageRpc) {
+        rejectSocket(socket, "404 Not Found");
+        return;
+      }
+      servers.storageRpc.handleUpgrade(req, socket, head, (ws) => {
+        servers.storageRpc.emit("connection", ws, req);
+      });
+      return;
+    }
+    if (!isProxyStreamPath(reqUrl.pathname)) {
+      socket.destroy();
+      return;
+    }
+    if (!(await authenticateUpgrade(req, socket, deps))) return;
+    const jobId = jobIdFromPath(reqUrl.pathname);
+    if (!deps.proxy.jobs.get(jobId)) {
+      rejectSocket(socket, "404 Not Found");
+      return;
+    }
+    servers.proxy.handleUpgrade(req, socket, head, (ws) => {
+      servers.proxy.emit("connection", ws, req, jobId);
+    });
+  } catch {
+    rejectSocket(socket, "400 Bad Request");
+  }
+}
+
+async function authenticateRealtime(
+  message: JsonObject,
+  deps: WebSocketServerDependencies,
+): Promise<boolean> {
+  if (objectProperty(message, "type") !== "authenticate") {
+    throw new Error("Authentication required");
+  }
+  return deps.auth.isAuthorizedHeaders(
+    authHeaders(objectProperty(message, "auth")),
+  );
+}
+
+async function handleRealtimeMessage(
+  raw: RawData,
+  ws: WebSocket,
+  deps: WebSocketServerDependencies,
+): Promise<boolean> {
+  const message = parseMessage(raw);
+  if (!message || !(await authenticateRealtime(message, deps))) return false;
+  deps.realtime.connectWebSocket(ws, {
+    clientId: objectProperty(message, "clientId"),
+    lastEventId: objectProperty(message, "lastEventId"),
+  });
+  return true;
+}
+
+function attachRealtimeServer(
+  server: WebSocketServer,
+  deps: WebSocketServerDependencies,
+): void {
+  server.on("connection", (ws: WebSocket) => {
+    const authTimer = setTimeout(
+      () => ws.close(1008, "Authentication timeout"),
+      10_000,
+    );
+    authTimer.unref();
+    ws.once("message", (raw) => {
+      void handleRealtimeMessage(raw, ws, deps)
+        .then((authenticated) => {
+          clearTimeout(authTimer);
+          if (!authenticated) ws.close(1008, "Unauthorized");
+        })
+        .catch(() => {
+          clearTimeout(authTimer);
+          ws.close(1008, "Invalid authentication message");
+        });
+    });
+    ws.once("close", () => clearTimeout(authTimer));
+  });
+}
+
+function safeSend(ws: WebSocket, payload: unknown): void {
+  if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(payload));
+}
+
+function readRpcCall(value: unknown): RpcCall {
+  const call = parseJsonObject(value);
+  return {
+    domain: call ? readString(objectProperty(call, "domain")) || undefined : undefined,
+    method: call ? readString(objectProperty(call, "method")) || undefined : undefined,
+    args: readArgs(call ? objectProperty(call, "args") : undefined),
+  };
+}
+
+async function dispatchBatch(
+  calls: readonly JsonObject[],
+  dispatchRpc: BackendApiRouter["dispatchRpc"],
+  sourceClientId: string | null,
+): Promise<BatchResult[]> {
+  const results: BatchResult[] = [];
+  for (const entry of calls) {
+    const call = readRpcCall(entry);
+    const outcome = await dispatchRpc({ ...call, sourceClientId });
+    if (outcome.ok) {
+      results.push({ ok: true, ...outcome.body });
+    } else {
+      results.push({
+        ok: false,
+        error: outcome.error,
+        code: outcome.code,
+        status: outcome.status,
+      });
+    }
+  }
+  return results;
+}
+
+function sendBatchError(
+  ws: WebSocket,
+  id: number,
+  message: string,
+  status: number,
+): void {
+  safeSend(ws, {
+    type: "rpc_batch_result",
+    id,
+    ok: false,
+    error: message,
+    status,
+  });
+}
+
+async function handleRpcFrame(
+  ws: WebSocket,
+  frame: JsonObject,
+  dispatchRpc: BackendApiRouter["dispatchRpc"],
+  sourceClientId: string | null,
+): Promise<void> {
+  const id = objectProperty(frame, "id");
+  if (typeof id !== "number" || !Number.isSafeInteger(id)) return;
+  const type = objectProperty(frame, "type");
+  if (type === "rpc") {
+    const outcome = await dispatchRpc({
+      domain: readString(objectProperty(frame, "domain")) || undefined,
+      method: readString(objectProperty(frame, "method")) || undefined,
+      args: readArgs(objectProperty(frame, "args")),
+      sourceClientId,
+    });
+    if (outcome.ok) {
+      safeSend(ws, { type: "rpc_result", id, ok: true, ...outcome.body });
+    } else {
+      safeSend(ws, {
+        type: "rpc_result",
+        id,
+        ok: false,
+        error: outcome.error,
+        code: outcome.code,
+        status: outcome.status,
+      });
+    }
+    return;
+  }
+  if (type !== "rpc_batch") return;
+  const calls = objectProperty(frame, "calls");
+  if (!Array.isArray(calls)) {
+    sendBatchError(ws, id, "calls array is required", 400);
+    return;
+  }
+  if (calls.length > STORAGE_RPC_WS_MAX_BATCH) {
+    sendBatchError(
+      ws,
+      id,
+      `Batch size ${calls.length} exceeds limit of ${STORAGE_RPC_WS_MAX_BATCH}`,
+      400,
+    );
+    return;
+  }
+  const results = await dispatchBatch(
+    calls,
+    dispatchRpc,
+    sourceClientId,
+  );
+  safeSend(ws, { type: "rpc_batch_result", id, ok: true, results });
+}
+
+async function handleStorageMessage(
+  raw: RawData,
+  ws: WebSocket,
+  deps: WebSocketServerDependencies,
+): Promise<boolean> {
+  const message = parseMessage(raw);
+  if (!message || !(await authenticateRealtime(message, deps))) return false;
+  const clientId = readString(objectProperty(message, "clientId"));
+  const sourceClientId = clientId.length > 0 ? clientId : null;
+  safeSend(ws, { type: "authenticated" });
+  const dispatchRpc = deps.storageRpc;
+  if (!dispatchRpc) throw new Error("Storage RPC unavailable");
+  ws.on("message", (frameRaw) => {
+    const frame = parseMessage(frameRaw);
+    if (!frame) return;
+    if (objectProperty(frame, "type") === "ping") {
+      safeSend(ws, {
+        type: "pong",
+        ts: objectProperty(frame, "ts") ?? Date.now(),
+      });
+      return;
+    }
+    void handleRpcFrame(ws, frame, dispatchRpc, sourceClientId).catch(() => {});
+  });
+  return true;
+}
+
+function attachStorageRpcServer(
+  server: WebSocketServer,
+  deps: WebSocketServerDependencies,
+): void {
+  server.on("connection", (ws: WebSocket) => {
+    if (!deps.storageRpc) {
+      ws.close(1011, "Storage RPC unavailable");
+      return;
+    }
+    const authTimer = setTimeout(
+      () => ws.close(1008, "Authentication timeout"),
+      10_000,
+    );
+    authTimer.unref();
+    ws.once("message", (raw) => {
+      void handleStorageMessage(raw, ws, deps)
+        .then((authenticated) => {
+          clearTimeout(authTimer);
+          if (!authenticated) ws.close(1008, "Unauthorized");
+        })
+        .catch(() => {
+          clearTimeout(authTimer);
+          ws.close(1008, "Invalid authentication message");
+        });
+    });
+    ws.once("close", () => clearTimeout(authTimer));
+  });
+}
+
+function attachProxyConnection(
+  ws: WebSocket,
+  jobId: string | undefined,
+  deps: WebSocketServerDependencies,
+): void {
+  const job = jobId === undefined ? undefined : deps.proxy.jobs.get(jobId);
+  if (!job) {
+    ws.close();
+    return;
+  }
+  job.clients.add(ws);
+  ws.send(JSON.stringify({ type: "job_accepted", jobId }));
+  for (const event of job.pendingEvents) ws.send(event);
+  job.pendingEvents = [];
+  job.pendingBytes = 0;
+  const pingTimer = setInterval(() => {
+    if (ws.readyState === ws.OPEN) {
+      ws.send(JSON.stringify({ type: "ping", ts: Date.now() }));
+    }
+  }, job.heartbeatSec * 1000);
+  ws.on("close", () => {
+    clearInterval(pingTimer);
+    if (jobId === undefined) return;
+    const currentJob = deps.proxy.jobs.get(jobId);
+    if (!currentJob) return;
+    currentJob.clients.delete(ws);
+    if (currentJob.done && currentJob.clients.size === 0) {
+      deps.proxy.abortStreamJob(jobId);
+    }
+  });
+  ws.on("error", () => clearInterval(pingTimer));
+}
+
 /**
- * Attaches realtime, storage RPC, and proxy-stream WebSocket endpoints to the HTTP server.
- * HTTP 서버에 실시간·저장소 RPC·프록시 스트림 웹소켓 엔드포인트를 연결합니다.
- *
- * @param server - Node HTTP/HTTPS server. Node HTTP/HTTPS 서버입니다.
- * @param deps - Auth, proxy jobs, realtime hub, and optional storage RPC dispatcher. 인증·프록시 작업·실시간
- *   허브 및 선택적 저장소 RPC 디스패처입니다.
+ * Attaches realtime, storage RPC, and proxy-stream WebSocket endpoints.
+ * 실시간·저장소 RPC·프록시 스트림 웹소켓 엔드포인트를 연결합니다.
  */
 export function attachWebSocketServer(
-  server: Server,
+  server: ServerType,
   deps: WebSocketServerDependencies,
 ): void {
   const wsServer = new WebSocketServer({ noServer: true });
@@ -39,308 +409,22 @@ export function attachWebSocketServer(
     noServer: true,
     maxPayload: STORAGE_RPC_WS_MAX_PAYLOAD,
   });
-
-  server.on(
-    "upgrade",
-    async (req: IncomingMessage, socket: Duplex, head: Buffer) => {
-      try {
-        const reqUrl = new URL(
-          req.url ?? "/",
-          `http://${req.headers.host ?? "localhost"}`,
-        );
-        const auth =
-          reqUrl.searchParams.get("risu-auth") || req.headers["risu-auth"];
-        const authHeaders = new Headers();
-        if (Array.isArray(auth)) {
-          if (auth[0]) authHeaders.set("risu-auth", auth[0]);
-        } else if (auth) {
-          authHeaders.set("risu-auth", auth);
-        }
-
-        if (reqUrl.pathname === "/api/realtime/ws") {
-          realtimeWsServer.handleUpgrade(req, socket, head, (ws) => {
-            realtimeWsServer.emit("connection", ws, req);
-          });
-          return;
-        }
-
-        if (reqUrl.pathname === "/api/v1/storage/ws") {
-          if (!deps.storageRpc) {
-            socket.write("HTTP/1.1 404 Not Found\r\n\r\n");
-            socket.destroy();
-            return;
-          }
-          storageRpcWsServer.handleUpgrade(req, socket, head, (ws) => {
-            storageRpcWsServer.emit("connection", ws, req);
-          });
-          return;
-        }
-
-        if (
-          !reqUrl.pathname.startsWith("/proxy-stream-jobs/") ||
-          !reqUrl.pathname.endsWith("/ws")
-        ) {
-          socket.destroy();
-          return;
-        }
-
-        if (!(await deps.auth.isAuthorizedHeaders(authHeaders))) {
-          socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
-          socket.destroy();
-          return;
-        }
-
-        const pathParts = reqUrl.pathname.split("/").filter(Boolean);
-        const jobId = pathParts.length >= 3 ? pathParts[1] : "";
-        const job = deps.proxy.jobs.get(jobId);
-        if (!job) {
-          socket.write("HTTP/1.1 404 Not Found\r\n\r\n");
-          socket.destroy();
-          return;
-        }
-
-        wsServer.handleUpgrade(req, socket, head, (ws) => {
-          wsServer.emit("connection", ws, req, jobId);
-        });
-      } catch {
-        socket.write("HTTP/1.1 400 Bad Request\r\n\r\n");
-        socket.destroy();
-      }
-    },
-  );
-
-  realtimeWsServer.on("connection", (ws: WebSocket) => {
-    const authTimer = setTimeout(
-      () => ws.close(1008, "Authentication timeout"),
-      10_000,
-    );
-    authTimer.unref?.();
-    ws.once("message", async (raw) => {
-      try {
-        const message = JSON.parse(raw.toString());
-        if (message?.type !== "authenticate") {
-          throw new Error("Authentication required");
-        }
-        const headers = new Headers();
-        if (
-          Array.isArray(message.auth) &&
-          typeof message.auth[0] === "string"
-        ) {
-          headers.set("risu-auth", message.auth[0]);
-        } else if (typeof message.auth === "string") {
-          headers.set("risu-auth", message.auth);
-        }
-        if (!(await deps.auth.isAuthorizedHeaders(headers))) {
-          ws.close(1008, "Unauthorized");
-          return;
-        }
-        clearTimeout(authTimer);
-        deps.realtime.connectWebSocket(ws, {
-          clientId: message.clientId,
-          lastEventId: message.lastEventId,
-        });
-      } catch {
-        clearTimeout(authTimer);
-        ws.close(1008, "Invalid authentication message");
-      }
+  server.on("upgrade", (req, socket, head) => {
+    void handleUpgrade(req, socket, head, {
+      deps,
+      servers: {
+        realtime: realtimeWsServer,
+        storageRpc: storageRpcWsServer,
+        proxy: wsServer,
+      },
     });
-    ws.once("close", () => clearTimeout(authTimer));
   });
-
-  storageRpcWsServer.on("connection", (ws: WebSocket) => {
-    const dispatchRpc = deps.storageRpc;
-    if (!dispatchRpc) {
-      ws.close(1011, "Storage RPC unavailable");
-      return;
-    }
-
-    const authTimer = setTimeout(
-      () => ws.close(1008, "Authentication timeout"),
-      10_000,
-    );
-    authTimer.unref?.();
-
-    const safeSend = (payload: unknown): void => {
-      if (ws.readyState === ws.OPEN) {
-        ws.send(JSON.stringify(payload));
-      }
-    };
-
-    ws.once("message", async (raw) => {
-      try {
-        const message = JSON.parse(raw.toString()) as {
-          type?: unknown;
-          auth?: unknown;
-          clientId?: unknown;
-        };
-        if (message?.type !== "authenticate") {
-          throw new Error("Authentication required");
-        }
-        const headers = new Headers();
-        if (
-          Array.isArray(message.auth) &&
-          typeof message.auth[0] === "string"
-        ) {
-          headers.set("risu-auth", message.auth[0]);
-        } else if (typeof message.auth === "string") {
-          headers.set("risu-auth", message.auth);
-        }
-        if (!(await deps.auth.isAuthorizedHeaders(headers))) {
-          ws.close(1008, "Unauthorized");
-          return;
-        }
-        clearTimeout(authTimer);
-        const sourceClientId =
-          typeof message.clientId === "string" && message.clientId.length > 0
-            ? message.clientId
-            : null;
-        safeSend({ type: "authenticated" });
-
-        ws.on("message", async (frameRaw) => {
-          let frame: {
-            type?: unknown;
-            id?: unknown;
-            domain?: unknown;
-            method?: unknown;
-            args?: unknown;
-            calls?: unknown;
-            ts?: unknown;
-          };
-          try {
-            frame = JSON.parse(frameRaw.toString());
-          } catch {
-            return;
-          }
-
-          if (frame?.type === "ping") {
-            safeSend({ type: "pong", ts: frame.ts ?? Date.now() });
-            return;
-          }
-
-          if (typeof frame?.id !== "number" || !Number.isSafeInteger(frame.id)) {
-            return;
-          }
-
-          if (frame.type === "rpc") {
-            const outcome = await dispatchRpc({
-              domain: typeof frame.domain === "string" ? frame.domain : undefined,
-              method: typeof frame.method === "string" ? frame.method : undefined,
-              args: Array.isArray(frame.args) ? frame.args : [],
-              sourceClientId,
-            });
-            if (outcome.ok) {
-              safeSend({ type: "rpc_result", id: frame.id, ok: true, ...outcome.body });
-            } else {
-              safeSend({
-                type: "rpc_result",
-                id: frame.id,
-                ok: false,
-                error: outcome.error,
-                code: outcome.code,
-                status: outcome.status,
-              });
-            }
-            return;
-          }
-
-          if (frame.type === "rpc_batch") {
-            if (!Array.isArray(frame.calls)) {
-              safeSend({
-                type: "rpc_batch_result",
-                id: frame.id,
-                ok: false,
-                error: "calls array is required",
-                status: 400,
-              });
-              return;
-            }
-            if (frame.calls.length > STORAGE_RPC_WS_MAX_BATCH) {
-              safeSend({
-                type: "rpc_batch_result",
-                id: frame.id,
-                ok: false,
-                error: `Batch size ${frame.calls.length} exceeds limit of ${STORAGE_RPC_WS_MAX_BATCH}`,
-                status: 400,
-              });
-              return;
-            }
-            const results: Array<
-              | ({ ok: true } & Extract<
-                  StorageRpcDispatchResult,
-                  { ok: true }
-                >["body"])
-              | { ok: false; error: string; code: string; status: number }
-            > = [];
-            for (const entry of frame.calls) {
-              const call =
-                entry && typeof entry === "object"
-                  ? (entry as { domain?: unknown; method?: unknown; args?: unknown })
-                  : {};
-              const outcome = await dispatchRpc({
-                domain: typeof call.domain === "string" ? call.domain : undefined,
-                method: typeof call.method === "string" ? call.method : undefined,
-                args: Array.isArray(call.args) ? call.args : [],
-                sourceClientId,
-              });
-              if (outcome.ok) {
-                results.push({ ok: true, ...outcome.body });
-              } else {
-                results.push({
-                  ok: false,
-                  error: outcome.error,
-                  code: outcome.code,
-                  status: outcome.status,
-                });
-              }
-            }
-            safeSend({
-              type: "rpc_batch_result",
-              id: frame.id,
-              ok: true,
-              results,
-            });
-          }
-        });
-      } catch {
-        clearTimeout(authTimer);
-        ws.close(1008, "Invalid authentication message");
-      }
-    });
-
-    ws.once("close", () => clearTimeout(authTimer));
-  });
-
+  attachRealtimeServer(realtimeWsServer, deps);
+  attachStorageRpcServer(storageRpcWsServer, deps);
   wsServer.on(
     "connection",
     (ws: WebSocket, _req: IncomingMessage, jobId?: string) => {
-      const job = jobId === undefined ? undefined : deps.proxy.jobs.get(jobId);
-      if (!job) {
-        ws.close();
-        return;
-      }
-
-      job.clients.add(ws);
-      ws.send(JSON.stringify({ type: "job_accepted", jobId }));
-      for (const event of job.pendingEvents) ws.send(event);
-      job.pendingEvents = [];
-      job.pendingBytes = 0;
-
-      const pingTimer = setInterval(() => {
-        if (ws.readyState !== ws.OPEN) return;
-        ws.send(JSON.stringify({ type: "ping", ts: Date.now() }));
-      }, job.heartbeatSec * 1000);
-
-      ws.on("close", () => {
-        clearInterval(pingTimer);
-        if (jobId === undefined) return;
-        const currentJob = deps.proxy.jobs.get(jobId);
-        if (!currentJob) return;
-        currentJob.clients.delete(ws);
-        if (currentJob.done && currentJob.clients.size === 0) {
-          deps.proxy.abortStreamJob(jobId);
-        }
-      });
-      ws.on("error", () => clearInterval(pingTimer));
+      attachProxyConnection(ws, jobId, deps);
     },
   );
 }

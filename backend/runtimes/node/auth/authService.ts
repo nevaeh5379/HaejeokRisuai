@@ -1,8 +1,38 @@
 import * as crypto from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
+import type { JsonValue } from "../../../../shared/protocol/json.ts";
+import {
+  parseJsonObject,
+  parseJsonValue,
+} from "../../../../shared/protocol/jsonValue.ts";
+import { objectProperty } from "../../../../shared/protocol/objectProperty.ts";
 import type { AuthEvaluation } from "../serverTypes.ts";
 import { normalizeAuthHeader } from "../http/headerValues.ts";
+
+interface JwtParts {
+  readonly headerText: string;
+  readonly payloadText: string;
+  readonly signature: Buffer;
+}
+
+interface DecodedJwt {
+  readonly headerText: string;
+  readonly payloadText: string;
+  readonly header: { readonly alg: unknown };
+  readonly payload: {
+    readonly exp: unknown;
+    readonly pub: JsonValue | null;
+  };
+  readonly signature: Buffer;
+}
+
+interface TrustedPublicKey {
+  readonly kty: string;
+  readonly crv: string;
+  readonly x: string;
+  readonly y: string;
+}
 
 /** Authentication state shared by HTTP and WebSocket entry points. HTTP와 웹소켓 진입점이 공유하는 인증 상태입니다. */
 export interface AuthService {
@@ -23,18 +53,13 @@ export interface AuthService {
  * @param json - Value to hash. 해시할 값입니다.
  * @returns Hex digest. 16진수 다이제스트입니다.
  */
-export async function hashJSON(json: unknown): Promise<string> {
+export function hashJSON(json: unknown): string {
   const hash = crypto.createHash("sha256");
   hash.update(JSON.stringify(json));
   return hash.digest("hex");
 }
 
-/**
- * Extracts the auth token from headers, falling back to the query parameter
- * used by EventSource and WebSocket clients.
- * 헤더에서 인증 토큰을 추출하고, EventSource·웹소켓 클라이언트가 쓰는 쿼리
- * 매개변수로 대체합니다.
- */
+/** Extracts the auth token from headers, falling back to query parameters. */
 function requestToken(request: Request): string {
   const url = new URL(request.url);
   return normalizeAuthHeader(
@@ -42,6 +67,205 @@ function requestToken(request: Request): string {
       url.searchParams.get("auth") ||
       url.searchParams.get("risu-auth"),
   );
+}
+
+function splitJwt(token: string): JwtParts | null {
+  const [headerText, payloadText, signatureText] = token.split(".");
+  if (!headerText || !payloadText || !signatureText) return null;
+  return {
+    headerText,
+    payloadText,
+    signature: Buffer.from(signatureText, "base64url"),
+  };
+}
+
+function decodeJsonObject(text: string): Record<string, JsonValue> | null {
+  return parseJsonObject(
+    JSON.parse(Buffer.from(text, "base64url").toString("utf-8")),
+  );
+}
+
+function readString(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+function readPublicKey(value: unknown): TrustedPublicKey | null {
+  const parsed = parseJsonObject(value);
+  if (!parsed) return null;
+  const kty = readString(objectProperty(parsed, "kty"));
+  const crv = readString(objectProperty(parsed, "crv"));
+  const x = readString(objectProperty(parsed, "x"));
+  const y = readString(objectProperty(parsed, "y"));
+  if (!kty || !crv || !x || !y) return null;
+  return { kty, crv, x, y };
+}
+
+function readExpiry(value: unknown): number | null {
+  if (typeof value !== "number" || !Number.isSafeInteger(value)) return null;
+  return value;
+}
+
+function decodeJwt(token: string): DecodedJwt | null {
+  const parts = splitJwt(token);
+  if (!parts) return null;
+  const header = decodeJsonObject(parts.headerText);
+  const payload = decodeJsonObject(parts.payloadText);
+  if (!header || !payload) return null;
+  const pub = parseJsonObject(objectProperty(payload, "pub"));
+  if (!pub || !readPublicKey(pub)) return null;
+  return {
+    headerText: parts.headerText,
+    payloadText: parts.payloadText,
+    header: { alg: objectProperty(header, "alg") },
+    payload: {
+      exp: readExpiry(objectProperty(payload, "exp")),
+      pub,
+    },
+    signature: parts.signature,
+  };
+}
+
+function exactBytes(source: Buffer): Uint8Array<ArrayBuffer> {
+  const result = new Uint8Array(source.byteLength);
+  result.set(source);
+  return result;
+}
+
+async function verifyJwtParts(jwt: DecodedJwt): Promise<boolean> {
+  if (jwt.header.alg !== "ES256") return false;
+  const publicKey = readPublicKey(jwt.payload.pub);
+  if (!publicKey) return false;
+  return crypto.subtle.verify(
+    { name: "ECDSA", hash: { name: "SHA-256" } },
+    await crypto.subtle.importKey(
+      "jwk",
+      publicKey,
+      { name: "ECDSA", namedCurve: "P-256" },
+      false,
+      ["verify"],
+    ),
+    exactBytes(jwt.signature),
+    exactBytes(Buffer.from(`${jwt.headerText}.${jwt.payloadText}`)),
+  );
+}
+
+async function evaluateDecodedJwt(
+  jwt: DecodedJwt,
+  knownPublicKeysHashes: readonly string[],
+): Promise<AuthEvaluation> {
+  if (typeof jwt.payload.exp !== "number") {
+    return { ok: false, status: 400, error: "Invalid Signature" };
+  }
+  if (jwt.payload.exp < Math.floor(Date.now() / 1000)) {
+    console.log("Token expired");
+    return { ok: false, status: 400, error: "Token Expired" };
+  }
+  if (!jwt.payload.pub) {
+    return { ok: false, status: 400, error: "Unknown Public Key" };
+  }
+  const pubKeyHash = hashJSON(jwt.payload.pub);
+  if (!knownPublicKeysHashes.includes(pubKeyHash)) {
+    console.log("Unknown public key");
+    return { ok: false, status: 400, error: "Unknown Public Key" };
+  }
+  if (jwt.header.alg !== "ES256") {
+    console.log("Unsupported algorithm");
+    return { ok: false, status: 400, error: "Unsupported Algorithm" };
+  }
+  const isValid = await verifyJwtParts(jwt);
+  if (!isValid) {
+    console.log("Invalid signature");
+    return { ok: false, status: 400, error: "Invalid Signature" };
+  }
+  return { ok: true };
+}
+
+function readStringArray(value: JsonValue | null): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item) => {
+    const parsed = typeof item === "string" ? item : "";
+    return parsed ? [parsed] : [];
+  });
+}
+
+interface AuthState {
+  password: string;
+  readonly knownPublicKeysHashes: string[];
+  readonly passwordPath: string;
+  readonly knownPublicKeysPath: string;
+}
+
+function isAuthorizedPassword(state: AuthState, headers: Headers): boolean {
+  const authHeader = normalizeAuthHeader(headers.get("risu-auth"));
+  return authHeader.trim() !== "" && authHeader.trim() === state.password.trim();
+}
+
+async function verifyJwt(
+  authHeader: unknown,
+  state: AuthState,
+): Promise<boolean> {
+  const normalized = normalizeAuthHeader(authHeader);
+  if (!normalized) return false;
+  const jwt = decodeJwt(normalized);
+  if (!jwt || typeof jwt.payload.exp !== "number") return false;
+  if (jwt.payload.exp < Math.floor(Date.now() / 1000)) return false;
+  if (!jwt.payload.pub) return false;
+  if (!state.knownPublicKeysHashes.includes(hashJSON(jwt.payload.pub))) {
+    return false;
+  }
+  try {
+    return await verifyJwtParts(jwt);
+  } catch {
+    return false;
+  }
+}
+
+async function evaluateRequest(
+  request: Request,
+  state: AuthState,
+): Promise<AuthEvaluation> {
+  try {
+    const authHeader = requestToken(request);
+    if (!authHeader) {
+      console.log("No auth header");
+      return { ok: false, status: 400, error: "No auth header" };
+    }
+    const jwt = decodeJwt(authHeader);
+    if (!jwt) {
+      return { ok: false, status: 400, error: "Invalid Signature" };
+    }
+    return await evaluateDecodedJwt(jwt, state.knownPublicKeysHashes);
+  } catch (error) {
+    console.log(error);
+    return { ok: false, status: 500, error: "Internal Server Error" };
+  }
+}
+
+async function evaluateProxyRequest(
+  request: Request,
+  state: AuthState,
+): Promise<AuthEvaluation> {
+  if (isAuthorizedPassword(state, request.headers)) return { ok: true };
+  return evaluateRequest(request, state);
+}
+
+function getAuthenticatedIndexScope(request: Request): Promise<string> {
+  const authHeader = normalizeAuthHeader(request.headers.get("risu-auth"));
+  const jwt = decodeJwt(authHeader);
+  if (!jwt?.payload.pub) {
+    throw new TypeError("Authentication token has no public key");
+  }
+  return Promise.resolve(hashJSON(jwt.payload.pub));
+}
+
+function rememberPublicKey(state: AuthState, publicKey: unknown): Promise<void> {
+  state.knownPublicKeysHashes.push(hashJSON(publicKey));
+  writeFileSync(
+    state.knownPublicKeysPath,
+    JSON.stringify(state.knownPublicKeysHashes),
+    "utf-8",
+  );
+  return Promise.resolve();
 }
 
 /**
@@ -52,171 +276,44 @@ function requestToken(request: Request): string {
  * @returns Authentication facade. 인증 파사드입니다.
  */
 export function createAuthService(savePath: string): AuthService {
-  const passwordPath = path.join(savePath, "__password");
-  const knownPublicKeysPath = path.join(
-    savePath,
-    "__known_public_key_hashes.json",
-  );
-  const authCodePath = path.join(savePath, "__authcode");
-
-  let password = existsSync(passwordPath)
-    ? readFileSync(passwordPath, "utf-8")
-    : "";
-  let knownPublicKeysHashes: string[] = [];
-  if (existsSync(knownPublicKeysPath)) {
-    knownPublicKeysHashes = JSON.parse(
-      readFileSync(knownPublicKeysPath, "utf-8"),
-    );
-  }
-
-  function isAuthorizedPassword(headers: Headers): boolean {
-    const authHeader = normalizeAuthHeader(headers.get("risu-auth"));
-    return !!authHeader && authHeader.trim() === password.trim();
-  }
-
-  async function verifyJwt(authHeader: unknown): Promise<boolean> {
-    try {
-      const normalized = normalizeAuthHeader(authHeader);
-      if (!normalized) return false;
-
-      const [jsonHeaderB64, jsonPayloadB64, signatureB64] =
-        normalized.split(".");
-      if (!jsonHeaderB64 || !jsonPayloadB64 || !signatureB64) return false;
-
-      const jsonHeader = JSON.parse(
-        Buffer.from(jsonHeaderB64, "base64url").toString("utf-8"),
-      );
-      const jsonPayload = JSON.parse(
-        Buffer.from(jsonPayloadB64, "base64url").toString("utf-8"),
-      );
-      const signature = Buffer.from(signatureB64, "base64url");
-
-      const now = Math.floor(Date.now() / 1000);
-      if (jsonPayload.exp < now) return false;
-
-      const pubKeyHash = await hashJSON(jsonPayload.pub);
-      if (!knownPublicKeysHashes.includes(pubKeyHash)) return false;
-      if (jsonHeader.alg !== "ES256") return false;
-
-      return await crypto.subtle.verify(
-        { name: "ECDSA", hash: { name: "SHA-256" } },
-        await crypto.subtle.importKey(
-          "jwk",
-          jsonPayload.pub,
-          { name: "ECDSA", namedCurve: "P-256" },
-          false,
-          ["verify"],
-        ),
-        signature,
-        Buffer.from(`${jsonHeaderB64}.${jsonPayloadB64}`),
-      );
-    } catch {
-      return false;
-    }
-  }
-
-  async function isAuthorizedHeaders(headers: Headers): Promise<boolean> {
-    if (isAuthorizedPassword(headers)) return true;
-    return await verifyJwt(headers.get("risu-auth"));
-  }
-
-  async function evaluateRequest(request: Request): Promise<AuthEvaluation> {
-    try {
-      const authHeader = requestToken(request);
-      if (!authHeader) {
-        console.log("No auth header");
-        return { ok: false, status: 400, error: "No auth header" };
-      }
-
-      const [jsonHeaderB64, jsonPayloadB64, signatureB64] =
-        authHeader.split(".");
-      const jsonHeader = JSON.parse(
-        Buffer.from(jsonHeaderB64, "base64url").toString("utf-8"),
-      );
-      const jsonPayload = JSON.parse(
-        Buffer.from(jsonPayloadB64, "base64url").toString("utf-8"),
-      );
-      const signature = Buffer.from(signatureB64, "base64url");
-
-      const now = Math.floor(Date.now() / 1000);
-      if (jsonPayload.exp < now) {
-        console.log("Token expired");
-        return { ok: false, status: 400, error: "Token Expired" };
-      }
-
-      const pubKeyHash = await hashJSON(jsonPayload.pub);
-      if (!knownPublicKeysHashes.includes(pubKeyHash)) {
-        console.log("Unknown public key");
-        return { ok: false, status: 400, error: "Unknown Public Key" };
-      }
-
-      if (jsonHeader.alg !== "ES256") {
-        console.log("Unsupported algorithm");
-        return { ok: false, status: 400, error: "Unsupported Algorithm" };
-      }
-
-      const isValid = await crypto.subtle.verify(
-        { name: "ECDSA", hash: { name: "SHA-256" } },
-        await crypto.subtle.importKey(
-          "jwk",
-          jsonPayload.pub,
-          { name: "ECDSA", namedCurve: "P-256" },
-          false,
-          ["verify"],
-        ),
-        signature,
-        Buffer.from(`${jsonHeaderB64}.${jsonPayloadB64}`),
-      );
-
-      if (!isValid) {
-        console.log("Invalid signature");
-        return { ok: false, status: 400, error: "Invalid Signature" };
-      }
-      return { ok: true };
-    } catch (error) {
-      console.log(error);
-      return { ok: false, status: 500, error: "Internal Server Error" };
-    }
-  }
-
-  async function evaluateProxyRequest(
-    request: Request,
-  ): Promise<AuthEvaluation> {
-    if (isAuthorizedPassword(request.headers)) return { ok: true };
-    return await evaluateRequest(request);
-  }
-
-  async function getAuthenticatedIndexScope(request: Request): Promise<string> {
-    const authHeader = normalizeAuthHeader(request.headers.get("risu-auth"));
-    const parts = authHeader.split(".");
-    if (parts.length !== 3) throw new TypeError("Invalid authentication token");
-    const payload = JSON.parse(
-      Buffer.from(parts[1], "base64url").toString("utf-8"),
-    );
-    if (!payload?.pub) {
-      throw new TypeError("Authentication token has no public key");
-    }
-    return await hashJSON(payload.pub);
-  }
-
+  const state: AuthState = {
+    password: existsSync(path.join(savePath, "__password"))
+      ? readFileSync(path.join(savePath, "__password"), "utf-8")
+      : "",
+    knownPublicKeysHashes: existsSync(
+      path.join(savePath, "__known_public_key_hashes.json"),
+    )
+      ? readStringArray(
+          parseJsonValue(
+            JSON.parse(
+              readFileSync(
+                path.join(savePath, "__known_public_key_hashes.json"),
+                "utf-8",
+              ),
+            ),
+          ),
+        )
+      : [],
+    passwordPath: path.join(savePath, "__password"),
+    knownPublicKeysPath: path.join(
+      savePath,
+      "__known_public_key_hashes.json",
+    ),
+  };
   return {
-    authCodePath,
-    getPassword: () => password,
+    authCodePath: path.join(savePath, "__authcode"),
+    getPassword: () => state.password,
     commitPassword: (value) => {
-      password = value;
-      writeFileSync(passwordPath, value, "utf-8");
+      state.password = value;
+      writeFileSync(state.passwordPath, value, "utf-8");
     },
-    rememberPublicKey: async (publicKey) => {
-      knownPublicKeysHashes.push(await hashJSON(publicKey));
-      writeFileSync(
-        knownPublicKeysPath,
-        JSON.stringify(knownPublicKeysHashes),
-        "utf-8",
-      );
-    },
-    evaluateRequest,
-    evaluateProxyRequest,
-    isAuthorizedHeaders,
-    getAuthenticatedIndexScope,
+    rememberPublicKey: (publicKey) => rememberPublicKey(state, publicKey),
+    evaluateRequest: (request) => evaluateRequest(request, state),
+    evaluateProxyRequest: (request) => evaluateProxyRequest(request, state),
+    isAuthorizedHeaders: async (headers) =>
+      isAuthorizedPassword(state, headers) ||
+      verifyJwt(headers.get("risu-auth"), state),
+    getAuthenticatedIndexScope: (request) =>
+      getAuthenticatedIndexScope(request),
   };
 }

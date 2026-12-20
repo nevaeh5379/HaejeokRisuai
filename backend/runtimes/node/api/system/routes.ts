@@ -33,7 +33,7 @@ export interface SystemRouteDependencies {
 export function createSystemRoutes(deps: SystemRouteDependencies) {
   const app = new Hono();
 
-  app.get("/health", async (c) => {
+  app.get("/health", (c) => {
     const runtime = deps.getRuntime();
     const healthy =
       runtime.status === "ready" || runtime.status === "unconfigured";
@@ -46,7 +46,7 @@ export function createSystemRoutes(deps: SystemRouteDependencies) {
     );
   });
 
-  app.get("/client-capabilities", async (c) => {
+  app.get("/client-capabilities", (c) => {
     return c.json({
       apiVersion: 1,
       features: {

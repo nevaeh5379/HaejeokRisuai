@@ -18,47 +18,30 @@ import {
   tokenizeCountRequestSchema,
   vectorIndexRequestSchema,
 } from "./schema.ts";
+import { parseJsonValue } from "../../../../../shared/protocol/jsonValue.ts";
+import type { JsonValue } from "../../../../../shared/protocol/json.ts";
 
-/**
- * Middleware and server state the utility routes reach through accessors.
- * The compute utilities are pure modules and imported directly.
- * 유틸리티 라우트가 접근기를 통해 도달하는 미들웨어와 서버 상태입니다. 연산
- * 유틸리티는 순수 모듈이라 직접 가져옵니다.
- */
+/** Dependencies and compute utilities used by JSON utility routes. */
 export interface UtilityRouteDependencies {
-  /** Per-route rate limiter. 라우트 단위 속도 제한기입니다. */
   limiter: MiddlewareHandler;
-  /** Per-route authentication middleware. 라우트 단위 인증 미들웨어입니다. */
   requireAuth: MiddlewareHandler;
-  /** Hash of the caller's public key, used as the index scope. 호출자의
-   * 공개키 해시로, 인덱스 스코프로 쓰입니다. */
   getIndexScope: (request: Request) => Promise<string>;
-  /** Query cache statistics for one scope. 한 스코프의 쿼리 캐시 통계입니다. */
   getQueryCacheStats: (scope: string) => unknown;
-  /** Clears the query cache for one scope. 한 스코프의 쿼리 캐시를 지웁니다. */
   clearQueryCache: (scope: string) => unknown;
 }
 
-/**
- * Parses the JSON body with a schema, returning a 400 response when invalid.
- * JSON 본문을 스키마로 파싱하고, 올바르지 않으면 400 응답을 반환합니다.
- */
+/** Parses JSON with a schema and returns a 400 response when invalid. */
 async function readJson<S extends z.ZodType>(
   c: Context,
   schema: S,
 ): Promise<z.infer<S> | Response> {
-  const parsed = schema.safeParse(await c.req.json().catch(() => null));
+  const parsed = schema.safeParse(await c.req.json<unknown>().catch(() => null));
   return parsed.success
     ? parsed.data
     : c.json({ error: z.prettifyError(parsed.error) }, 400);
 }
 
-/**
- * Runs a route body, mapping type errors to 400 and rethrowing everything
- * else for the root app's error mapping.
- * 타입 오류를 400으로 매핑하고 나머지는 루트 앱의 에러 매핑용으로 다시
- * 던지는 라우트 본문을 실행합니다.
- */
+/** Maps type errors to 400 and rethrows other errors. */
 async function runGuarded(
   c: Context,
   body: () => Promise<Response>,
@@ -73,24 +56,16 @@ async function runGuarded(
   }
 }
 
-/**
- * Builds the JSON compute routes (tokenization, lore, vector index) with the
- * node server's middleware and state bound to them.
- * 노드 서버의 미들웨어와 상태를 연결해 JSON 연산 라우트(토크나이저, 로어,
- * vector index)를 만듭니다.
- *
- * @param deps - Middleware and state accessors. 미들웨어와 상태 접근기입니다.
- * @returns The route app to mount under `/api`. `/api` 아래에 마운트할 라우트
- *   앱입니다.
- */
-export function createUtilityRoutes(deps: UtilityRouteDependencies) {
-  const app = new Hono();
+function safeJson(value: unknown): JsonValue {
+  return parseJsonValue(value) ?? null;
+}
 
+function registerComputeRoutes(app: Hono, deps: UtilityRouteDependencies): void {
   app.post("/tokenize-count", deps.limiter, deps.requireAuth, async (c) =>
     runGuarded(c, async () => {
       const body = await readJson(c, tokenizeCountRequestSchema);
       if (body instanceof Response) return body;
-      const counts = await countTokensBatch(body.texts, body.encoding);
+      const counts = safeJson(await countTokensBatch(body.texts, body.encoding));
       return c.json({ counts });
     }),
   );
@@ -103,10 +78,10 @@ export function createUtilityRoutes(deps: UtilityRouteDependencies) {
       if (messages.length > 10000) {
         return c.json({ error: "Too many lore scan messages" }, 400);
       }
-      const results = matchLoreBatch(messages, body.requests, {
+      const results = safeJson(matchLoreBatch(messages, body.requests, {
         username: body.username,
         charName: body.charName,
-      });
+      }));
       return c.json({ results });
     }),
   );
@@ -115,14 +90,16 @@ export function createUtilityRoutes(deps: UtilityRouteDependencies) {
     runGuarded(c, async () => {
       const body = await readJson(c, loreResolveRequestSchema);
       if (body instanceof Response) return body;
-      const result = resolveLoreEntries(body.messages, body.entries, {
+      const result = safeJson(resolveLoreEntries(body.messages, body.entries, {
         username: body.username,
         charName: body.charName,
-      });
+      }));
       return c.json(result);
     }),
   );
+}
 
+function registerVectorRoutes(app: Hono, deps: UtilityRouteDependencies): void {
   app.post("/vector-index/status", deps.limiter, deps.requireAuth, async (c) =>
     runGuarded(c, async () => {
       const scope = await deps.getIndexScope(c.req.raw);
@@ -130,11 +107,9 @@ export function createUtilityRoutes(deps: UtilityRouteDependencies) {
       if (body instanceof Response) return body;
       const scopedIndexId = `${scope}:${body.indexId}`;
       if (body.descriptors === undefined) {
-        return c.json(checkVectorIndexRevision(scopedIndexId, body.revision));
+        return c.json(safeJson(checkVectorIndexRevision(scopedIndexId, body.revision)));
       }
-      return c.json(
-        syncVectorIndex(scopedIndexId, body.descriptors, body.revision ?? null),
-      );
+      return c.json(safeJson(syncVectorIndex(scopedIndexId, body.descriptors, body.revision ?? null)));
     }),
   );
 
@@ -143,9 +118,7 @@ export function createUtilityRoutes(deps: UtilityRouteDependencies) {
       const scope = await deps.getIndexScope(c.req.raw);
       const body = await readJson(c, vectorIndexRequestSchema);
       if (body instanceof Response) return body;
-      return c.json(
-        upsertVectorIndex(`${scope}:${body.indexId}`, body.entries),
-      );
+      return c.json(safeJson(upsertVectorIndex(`${scope}:${body.indexId}`, body.entries)));
     }),
   );
 
@@ -154,45 +127,44 @@ export function createUtilityRoutes(deps: UtilityRouteDependencies) {
       const scope = await deps.getIndexScope(c.req.raw);
       const body = await readJson(c, vectorIndexRequestSchema);
       if (body instanceof Response) return body;
-      const results = searchVectorIndex(
+      const results = safeJson(searchVectorIndex(
         `${scope}:${body.indexId}`,
         body.queries,
         body.metric,
         body.topK ?? null,
-      );
+      ));
       if (results === null) {
         return c.json(
           { error: "Vector index not found", code: "vector_index_missing" },
           404,
         );
       }
-      return c.json({ results });
+      return c.json({ results: safeJson(results) });
     }),
   );
 
-  // Cache routes forward every error to the root mapping.
-  // 캐시 라우트는 모든 에러를 루트 매핑으로 넘긴다.
   app.get("/vector-index/cache", deps.limiter, deps.requireAuth, async (c) => {
     const scope = await deps.getIndexScope(c.req.raw);
     return c.json({
-      vector: await getVectorIndexCacheStats(`${scope}:`),
-      query: deps.getQueryCacheStats(scope),
+      vector: safeJson(await getVectorIndexCacheStats(`${scope}:`)),
+      query: safeJson(deps.getQueryCacheStats(scope)),
     });
   });
 
-  app.delete(
-    "/vector-index/cache",
-    deps.limiter,
-    deps.requireAuth,
-    async (c) => {
-      const scope = await deps.getIndexScope(c.req.raw);
-      return c.json({
-        vector: await clearVectorIndexCache(`${scope}:`),
-        query: deps.clearQueryCache(scope),
-      });
-    },
-  );
+  app.delete("/vector-index/cache", deps.limiter, deps.requireAuth, async (c) => {
+    const scope = await deps.getIndexScope(c.req.raw);
+    return c.json({
+      vector: safeJson(await clearVectorIndexCache(`${scope}:`)),
+      query: safeJson(deps.clearQueryCache(scope)),
+    });
+  });
+}
 
+/** Builds JSON compute routes for tokenization, lore, and vector indexes. */
+export function createUtilityRoutes(deps: UtilityRouteDependencies) {
+  const app = new Hono();
+  registerComputeRoutes(app, deps);
+  registerVectorRoutes(app, deps);
   return app;
 }
 

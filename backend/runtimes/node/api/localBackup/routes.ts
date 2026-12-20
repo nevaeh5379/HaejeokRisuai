@@ -3,8 +3,10 @@ import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { isOctetStream, normalizeAuthHeader } from "../../http/headerValues.ts";
 import { requestChunks } from "../../http/requestStream.ts";
 import { toServerError } from "../../http/serverError.ts";
-import type { LegacyObject, ServerError } from "../../serverTypes.ts";
+import type { LegacyObject } from "../../serverTypes.ts";
 import type { LocalBackupErrorMapping } from "../../backup/localBackupService.ts";
+import { parseJsonObject } from "../../../../../shared/protocol/jsonValue.ts";
+import { objectProperty } from "../../../../../shared/protocol/objectProperty.ts";
 
 /** Dependencies for local backup routes. 로컬 백업 라우트의 의존성입니다. */
 export interface LocalBackupRouteDependencies {
@@ -52,6 +54,17 @@ export interface LocalBackupRouteDependencies {
   mapError: (error: unknown) => LocalBackupErrorMapping | null;
 }
 
+function responseStatus(status: number): ContentfulStatusCode {
+  if (status === 400) return 400;
+  if (status === 401) return 401;
+  if (status === 404) return 404;
+  if (status === 409) return 409;
+  if (status === 413) return 413;
+  if (status === 415) return 415;
+  if (status === 429) return 429;
+  return 500;
+}
+
 function hasOctetStreamContentType(c: Context): boolean {
   return isOctetStream(c.req.header("content-type"));
 }
@@ -62,36 +75,22 @@ function errorResponse(
   mapError: (error: unknown) => LocalBackupErrorMapping | null,
 ): Response {
   const mapped = mapError(error);
-  if (mapped) {
-    return c.json(mapped.body, mapped.status as ContentfulStatusCode);
-  }
+  if (mapped) return c.json(mapped.body, responseStatus(mapped.status));
   throw error;
 }
 
-/**
- * Builds the local backup routes.
- * 로컬 백업 라우트를 만듭니다.
- *
- * @param deps - Middleware and local backup services. 미들웨어와 로컬 백업
- *   서비스입니다.
- * @returns The route app to mount under `/api`. `/api` 아래에 마운트할 라우트
- *   앱입니다.
- */
-export function createLocalBackupRoutes(deps: LocalBackupRouteDependencies) {
-  const app = new Hono();
-
+function registerImportRoutes(app: Hono, deps: LocalBackupRouteDependencies): void {
   app.post(
     "/local-backup/import/jobs",
     deps.limiter,
     deps.requireAuth,
-    async (c) => c.json(deps.createImportJob()),
+    (c) => c.json(deps.createImportJob()),
   );
-
   app.get(
     "/local-backup/import/jobs/:jobId/progress",
     deps.limiter,
     deps.requireAuth,
-    async (c) => {
+    (c) => {
       try {
         return c.json(deps.importProgress(c.req.param("jobId")));
       } catch (error) {
@@ -99,7 +98,6 @@ export function createLocalBackupRoutes(deps: LocalBackupRouteDependencies) {
       }
     },
   );
-
   app.get(
     "/local-backup/import/jobs/:jobId",
     deps.limiter,
@@ -112,62 +110,112 @@ export function createLocalBackupRoutes(deps: LocalBackupRouteDependencies) {
       }
     },
   );
+}
 
-  app.put("/local-backup/import/jobs/:jobId/file", deps.limiter, async (c) => {
-    const jobId = c.req.param("jobId");
-    const uploadToken = normalizeAuthHeader(
-      c.req.header("x-risu-backup-upload-token"),
+function uploadGuard(
+  deps: LocalBackupRouteDependencies,
+  c: Context,
+  jobId: string,
+  uploadToken: string,
+): Response | null {
+  if (!deps.authorizeDirectUpload(jobId, uploadToken)) {
+    return c.json(
+      { error: "Invalid local backup upload token", code: "invalid_upload_token" },
+      401,
     );
-    if (!deps.authorizeDirectUpload(jobId, uploadToken)) {
-      return c.json(
-        {
-          error: "Invalid local backup upload token",
-          code: "invalid_upload_token",
-        },
-        401,
-      );
-    }
-    if (!hasOctetStreamContentType(c)) {
-      return c.json(
-        {
-          error: "Content-Type must be application/octet-stream",
-          code: "invalid_content_type",
-        },
-        415,
-      );
-    }
+  }
+  if (!hasOctetStreamContentType(c)) {
+    return c.json(
+      {
+        error: "Content-Type must be application/octet-stream",
+        code: "invalid_content_type",
+      },
+      415,
+    );
+  }
+  return null;
+}
 
-    const declaredLength = Number.parseInt(
-      c.req.header("content-length") ?? "0",
-      10,
+function declaredTotalBytes(c: Context): number {
+  const declaredLength = Number.parseInt(
+    c.req.header("content-length") ?? "0",
+    10,
+  );
+  return Number.isSafeInteger(declaredLength) && declaredLength > 0
+    ? declaredLength
+    : 0;
+}
+
+async function importStream(
+  deps: LocalBackupRouteDependencies,
+  c: Context,
+): Promise<Response> {
+  const jobId = c.req.param("jobId") ?? "";
+  const uploadToken = normalizeAuthHeader(
+    c.req.header("x-risu-backup-upload-token"),
+  );
+  const guard = uploadGuard(deps, c, jobId, uploadToken);
+  if (guard) return guard;
+  const totalBytes = declaredTotalBytes(c);
+  try {
+    return c.json(
+      await deps.importStream(jobId, requestChunks(c.req.raw), {
+        totalBytes,
+        sourceClientId: c.req.header("x-risu-client-id"),
+      }),
     );
-    const totalBytes =
-      Number.isSafeInteger(declaredLength) && declaredLength > 0
-        ? declaredLength
-        : 0;
-    try {
-      return c.json(
-        await deps.importStream(jobId, requestChunks(c.req.raw), {
-          totalBytes,
-          sourceClientId: c.req.header("x-risu-client-id"),
-        }),
-      );
-    } catch (error) {
-      const mapped = deps.mapError(error);
-      if (mapped) {
-        return c.json(mapped.body, mapped.status as ContentfulStatusCode);
+  } catch (error) {
+    const mapped = deps.mapError(error);
+    if (mapped) return c.json(mapped.body, responseStatus(mapped.status));
+    const serverError = toServerError(error);
+    return c.json(
+      {
+        error: error instanceof Error ? serverError.message : String(error),
+        code: serverError.code ?? "local_backup_import_failed",
+      },
+      400,
+    );
+  }
+}
+
+function registerFinalUploadRoutes(app: Hono, deps: LocalBackupRouteDependencies): void {
+  app.post(
+    "/local-backup/import/jobs/:jobId/finalize-upload",
+    deps.limiter,
+    deps.requireAuth,
+    async (c) => {
+      try {
+        return c.json(
+          await deps.finalizeUpload(c.req.param("jobId"), {
+            sourceClientId: c.req.header("x-risu-client-id"),
+          }),
+        );
+      } catch (error) {
+        return errorResponse(c, error, deps.mapError);
       }
-      const serverError = toServerError(error);
-      return c.json(
-        {
-          error: error instanceof Error ? serverError.message : String(error),
-          code: serverError.code ?? "local_backup_import_failed",
-        },
-        400,
-      );
-    }
-  });
+    },
+  );
+  app.delete(
+    "/local-backup/import/jobs/:jobId",
+    deps.limiter,
+    deps.requireAuth,
+    async (c) => {
+      try {
+        await deps.cancelImportJob(c.req.param("jobId"));
+        return c.body(null, 204);
+      } catch (error) {
+        return errorResponse(c, error, deps.mapError);
+      }
+    },
+  );
+}
 
+function registerUploadRoutes(app: Hono, deps: LocalBackupRouteDependencies): void {
+  app.put(
+    "/local-backup/import/jobs/:jobId/file",
+    deps.limiter,
+    (c) => importStream(deps, c),
+  );
   app.put(
     "/local-backup/import/jobs/:jobId/chunks",
     deps.limiter,
@@ -196,43 +244,14 @@ export function createLocalBackupRoutes(deps: LocalBackupRouteDependencies) {
       }
     },
   );
+}
 
-  app.post(
-    "/local-backup/import/jobs/:jobId/finalize-upload",
-    deps.limiter,
-    deps.requireAuth,
-    async (c) => {
-      try {
-        return c.json(
-          await deps.finalizeUpload(c.req.param("jobId"), {
-            sourceClientId: c.req.header("x-risu-client-id"),
-          }),
-        );
-      } catch (error) {
-        return errorResponse(c, error, deps.mapError);
-      }
-    },
-  );
-
-  app.delete(
-    "/local-backup/import/jobs/:jobId",
-    deps.limiter,
-    deps.requireAuth,
-    async (c) => {
-      try {
-        await deps.cancelImportJob(c.req.param("jobId"));
-        return c.body(null, 204);
-      } catch (error) {
-        return errorResponse(c, error, deps.mapError);
-      }
-    },
-  );
-
+function registerExportRoutes(app: Hono, deps: LocalBackupRouteDependencies): void {
   app.post(
     "/local-backup/export/jobs",
     deps.limiter,
     deps.requireAuth,
-    async (c) =>
+    (c) =>
       c.json(
         deps.createExportJob({
           mode: c.req.query("mode"),
@@ -241,12 +260,11 @@ export function createLocalBackupRoutes(deps: LocalBackupRouteDependencies) {
         }),
       ),
   );
-
   app.get(
     "/local-backup/export/jobs/:jobId/progress",
     deps.limiter,
     deps.requireAuth,
-    async (c) => {
+    (c) => {
       try {
         return c.json(deps.exportProgress(c.req.param("jobId")));
       } catch (error) {
@@ -254,7 +272,6 @@ export function createLocalBackupRoutes(deps: LocalBackupRouteDependencies) {
       }
     },
   );
-
   app.get(
     "/local-backup/export/jobs/:jobId",
     deps.limiter,
@@ -267,39 +284,40 @@ export function createLocalBackupRoutes(deps: LocalBackupRouteDependencies) {
       }
     },
   );
-
   app.get(
     "/local-backup/export/:jobId",
     deps.limiter,
     deps.requireAuth,
-    async (c) => {
+    (c) => {
       try {
         return deps.createExportResponse(c.req.param("jobId"));
       } catch (error) {
         const mapped = deps.mapError(error);
-        if (mapped) {
-          return c.json(mapped.body, mapped.status as ContentfulStatusCode);
-        }
+        if (mapped) return c.json(mapped.body, responseStatus(mapped.status));
         console.error("[Local backup] Streaming export failed:", error);
         return c.json({ error: toServerError(error).message }, 500);
       }
     },
   );
+}
 
+function registerDatabaseStreamRoutes(
+  app: Hono,
+  deps: LocalBackupRouteDependencies,
+): void {
   app.post(
     "/local-backup/database-stream/sessions",
     deps.limiter,
     deps.requireAuth,
     async (c) => c.json(await deps.createDbStreamSession()),
   );
-
   app.put(
     "/local-backup/database-stream/sessions/:sessionId/records",
     deps.limiter,
     deps.requireAuth,
     async (c) => {
       try {
-        const body = await c.req.json().catch(() => undefined);
+        const body = await c.req.json<unknown>().catch(() => undefined);
         return c.json(
           await deps.appendDbStreamRecords(c.req.param("sessionId"), body),
         );
@@ -308,19 +326,19 @@ export function createLocalBackupRoutes(deps: LocalBackupRouteDependencies) {
       }
     },
   );
-
   app.post(
     "/local-backup/database-stream/sessions/:sessionId/finalize",
     deps.limiter,
     deps.requireAuth,
     async (c) => {
       try {
-        const body = (await c.req.json().catch(() => undefined)) as
-          LegacyObject | undefined;
+        const body = parseJsonObject(
+          await c.req.json<unknown>().catch(() => undefined),
+        );
         return c.json(
           await deps.finalizeDbStreamSession(
             c.req.param("sessionId"),
-            body?.manifest,
+            body ? objectProperty(body, "manifest") : undefined,
             c.req.header("x-risu-client-id"),
           ),
         );
@@ -329,7 +347,6 @@ export function createLocalBackupRoutes(deps: LocalBackupRouteDependencies) {
       }
     },
   );
-
   app.delete(
     "/local-backup/database-stream/sessions/:sessionId",
     deps.limiter,
@@ -343,7 +360,16 @@ export function createLocalBackupRoutes(deps: LocalBackupRouteDependencies) {
       }
     },
   );
+}
 
+/** Builds the local backup routes. 로컬 백업 라우트를 만듭니다. */
+export function createLocalBackupRoutes(deps: LocalBackupRouteDependencies) {
+  const app = new Hono();
+  registerImportRoutes(app, deps);
+  registerUploadRoutes(app, deps);
+  registerFinalUploadRoutes(app, deps);
+  registerExportRoutes(app, deps);
+  registerDatabaseStreamRoutes(app, deps);
   return app;
 }
 

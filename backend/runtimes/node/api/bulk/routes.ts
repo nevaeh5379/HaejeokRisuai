@@ -1,501 +1,408 @@
-import { Hono, type MiddlewareHandler } from "hono";
+import { Hono, type Context, type MiddlewareHandler } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import * as fs from "fs/promises";
-import { once } from "events";
+import { z } from "zod";
 import { toServerError } from "../../http/serverError.ts";
 import { Packet } from "../../http/packet.ts";
-import { streamResponse } from "../../http/streamResponse.ts";
+import { streamResponse, type ByteSink } from "../../http/streamResponse.ts";
 import { requestChunks } from "../../http/requestStream.ts";
 import { prefetchInOrder } from "../../util/bulkReadPrefetch.ts";
 import { normalizeAuthHeader } from "../../http/headerValues.ts";
-import type {
-  AssetEntry,
-  LegacyObject,
-  ServerError,
-} from "../../serverTypes.ts";
+import type { AssetReadResult } from "../../serverTypes.ts";
+import { parseJsonObject } from "../../../../../shared/protocol/jsonValue.ts";
+import { objectProperty } from "../../../../../shared/protocol/objectProperty.ts";
+import {
+  BulkWriteAccumulator,
+  type BulkAssetStorage,
+} from "./bulkWriteProtocol.ts";
 
-/**
- * Dependencies the bulk asset routes reach through accessors. The storage,
- * catalog helpers, and protocol constants stay on the server side; the
- * module keeps the binary framing and streaming loop verbatim.
- * 벌크 자산 라우트가 접근기를 통해 도달하는 의존성입니다. 저장소, 카탈로그
- * 헬퍼, 프로토콜 상수는 서버 측에 남고, 모듈은 이진 프레이밍과 스트리밍
- * 루프를 그대로 유지합니다.
- */
+/** Dependencies the bulk asset routes reach through accessors. */
 export interface BulkRouteDependencies {
-  /** Per-route rate limiter. 라우트 단위 속도 제한기입니다. */
   limiter: MiddlewareHandler;
-  /** Per-route authentication middleware. 라우트 단위 인증 미들웨어입니다. */
   requireAuth: MiddlewareHandler;
-  /** Active asset storage. 활성 자산 저장소입니다. */
-  getStorage: () => LegacyObject;
-  /** Catalog-resolved keys for one prefix. 한 접두사에 대해 카탈로그로
-   * 확인된 키입니다. */
+  getStorage: () => BulkAssetStorage;
   resolveCatalogedAssetKeys: (
-    storage: LegacyObject,
+    storage: BulkAssetStorage,
     prefix: string,
   ) => Promise<{ keys: string[]; source: string }>;
-  /** Whether one path looks like a hex key. 하나의 경로가 hex 키 형태로
-   * 보이는지 여부입니다. */
   isHexPath: (value: unknown) => boolean;
-  /** Persists completed catalog entries. 완료된 카탈로그 엔트리를
-   * 영속화합니다. */
-  upsertAssetCatalogEntries: (entries: AssetEntry[]) => Promise<void>;
-  /** Content type of the bulk write protocol. 벌크 쓰기 프로토콜의
-   * content-type입니다. */
+  upsertAssetCatalogEntries: (entries: import("../../serverTypes.ts").AssetEntry[]) => Promise<void>;
   writeContentType: string;
-  /** Prefetch concurrency for bulk reads. 벌크 읽기의(prefetch) 병행도입니다. */
   readPrefetchConcurrency: number;
-  /** Maximum bulk file name bytes. 벌크 파일 이름의 최대 바이트 수입니다. */
   maxNameBytes: number;
-  /** Maximum bulk chunk bytes. 벌크 청크의 최대 바이트 수입니다. */
   maxChunkBytes: number;
-  /** Maximum files per bulk request. 요청당 최대 벌크 파일 수입니다. */
   maxFiles: number;
-  /** Maximum simultaneously open files. 동시에 열 수 있는 최대 파일 수입니다. */
   maxOpenFiles: number;
-  /** S3 bulk upload concurrency. S3 벌크 업로드 병행도입니다. */
   s3BulkUploadConcurrency: number;
-  /** Builds a 400-status protocol error. 400 상태의 프로토콜 에러를
-   * 만듭니다. */
   createProtocolError: (message: string) => Error;
 }
 
-/**
- * Builds the bulk asset routes (read-bulk and write-bulk). Both use the
- * custom binary packet protocol over Web request/response streams.
- * 벌크 자산 라우트(read-bulk와 write-bulk)를 만듭니다. 둘 모두 Web
- * 요청/응답 스트림 위에서 커스텀 이진 패킷 프로토콜을 사용합니다.
- *
- * @param deps - Middleware, storage, and protocol accessors. 미들웨어,
- *   저장소, 프로토콜 접근기입니다.
- * @returns The route app to mount under `/api`. `/api` 아래에 마운트할 라우트
- *   앱입니다.
- */
+interface ReadBulkBody {
+  filePaths: unknown;
+  prefix: unknown;
+  thumb: unknown;
+  size: unknown;
+  width: unknown;
+  height: unknown;
+}
+
+const assetReadResultSchema = z.custom<AssetReadResult>(
+  (value) => Boolean(value) && typeof value === "object",
+);
+const prefetchEntrySchema = z.union([
+  z.object({ item: z.string(), error: z.unknown() }),
+  z.object({ item: z.string(), value: assetReadResultSchema }),
+]);
+
+function readBody(value: unknown): ReadBulkBody {
+  const parsed = parseJsonObject(value);
+  return {
+    filePaths: parsed ? objectProperty(parsed, "filePaths") : undefined,
+    prefix: parsed ? objectProperty(parsed, "prefix") : undefined,
+    thumb: parsed ? objectProperty(parsed, "thumb") : undefined,
+    size: parsed ? objectProperty(parsed, "size") : undefined,
+    width: parsed ? objectProperty(parsed, "width") : undefined,
+    height: parsed ? objectProperty(parsed, "height") : undefined,
+  };
+}
+
+function defaultDimension(isDisplay: boolean, isThumb: boolean): number | undefined {
+  if (isDisplay) return isThumb ? 768 : 512;
+  return isThumb ? 128 : undefined;
+}
+
+function parseDimension(
+  queryValue: string | undefined,
+  bodyValue: unknown,
+  isDisplay: boolean,
+  isThumb: boolean,
+): number | undefined {
+  const raw = queryValue || (typeof bodyValue === "string" || typeof bodyValue === "number" ? String(bodyValue) : "");
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isFinite(parsed) && parsed !== 0 ? parsed : defaultDimension(isDisplay, isThumb);
+}
+
+interface ResolvedFilePaths {
+  keys: string[];
+  source: string;
+}
+
+async function resolveFilePaths(
+  deps: BulkRouteDependencies,
+  storage: BulkAssetStorage,
+  body: ReadBulkBody,
+  prefix: string,
+): Promise<ResolvedFilePaths> {
+  if (!prefix) {
+    const raw = Array.isArray(body.filePaths) ? body.filePaths : [];
+    return {
+      keys: raw.flatMap((key) => (typeof key === "string" ? [key] : [])),
+      source: "storage",
+    };
+  }
+  const resolved =
+    prefix === "assets/" && storage.type === "s3"
+      ? await deps.resolveCatalogedAssetKeys(storage, prefix)
+      : { keys: await storage.list(prefix), source: "storage" };
+  return {
+    keys: resolved.keys
+      .filter((key) => typeof key === "string" && key.startsWith(prefix))
+      .map((key) => Buffer.from(key, "utf8").toString("hex")),
+    source: resolved.source,
+  };
+}
+
+async function readAsset(
+  storage: BulkAssetStorage,
+  filePath: string,
+  useThumb: boolean,
+  thumbOptions: { width?: number; height?: number } | undefined,
+): Promise<AssetReadResult> {
+  if (useThumb && typeof storage.readThumbnail === "function") {
+    return storage.readThumbnail(filePath, thumbOptions);
+  }
+  if (typeof storage.openReadStream === "function") {
+    return storage.openReadStream(filePath);
+  }
+  return storage.read(filePath);
+}
+
+async function writeFilePath(
+  sink: ByteSink,
+  fileId: number,
+  filePath: string,
+): Promise<void> {
+  const fileHandle = await fs.open(filePath, "r");
+  try {
+    for await (const chunk of fileHandle.createReadStream({ autoClose: false })) {
+      await Packet.write(sink, Packet.createChunk(fileId, chunk));
+    }
+  } finally {
+    await fileHandle.close();
+  }
+}
+
+async function writeAssetStream(
+  sink: ByteSink,
+  fileId: number,
+  stream: AsyncIterable<Uint8Array>,
+): Promise<void> {
+  for await (const chunk of stream) {
+    await Packet.write(
+      sink,
+      Packet.createChunk(
+        fileId,
+        Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk),
+      ),
+    );
+  }
+}
+
+async function writeAssetBuffer(
+  sink: ByteSink,
+  fileId: number,
+  buffer: Buffer,
+): Promise<void> {
+  const chunkSize = 256 * 1024;
+  for (let offset = 0; offset < buffer.length; offset += chunkSize) {
+    const chunk = buffer.subarray(
+      offset,
+      Math.min(offset + chunkSize, buffer.length),
+    );
+    await Packet.write(sink, Packet.createChunk(fileId, chunk));
+  }
+}
+
+async function writeAssetSource(
+  sink: ByteSink,
+  fileId: number,
+  result: AssetReadResult,
+): Promise<void> {
+  if (result.filePath) await writeFilePath(sink, fileId, result.filePath);
+  else if (result.stream) await writeAssetStream(sink, fileId, result.stream);
+  else if (result.buffer) await writeAssetBuffer(sink, fileId, result.buffer);
+  await Packet.write(sink, Packet.createEnd(fileId));
+}
+
+async function writeAssetResult(
+  sink: ByteSink,
+  fileId: number,
+  filePath: string,
+  result: AssetReadResult,
+): Promise<void> {
+  if (!result.exists) return;
+  const name = Buffer.from(normalizeAuthHeader(filePath), "hex").toString("utf8");
+  const totalSize =
+    result.contentLength || (result.buffer ? result.buffer.length : 0);
+  await Packet.write(sink, Packet.createHeader(fileId, name, totalSize));
+  await writeAssetSource(sink, fileId, result);
+}
+
+interface ReadBulkOptions {
+  prefix: string;
+  useThumb: boolean;
+  thumbOptions: { width?: number; height?: number } | undefined;
+}
+
+function readBulkOptions(c: Context, body: ReadBulkBody): ReadBulkOptions {
+  const prefix =
+    typeof body.prefix === "string" ? body.prefix.slice(0, 1024) : "";
+  const isThumb =
+    c.req.query("thumb") === "1" ||
+    c.req.query("thumb") === "true" ||
+    body.thumb === true ||
+    c.req.header("x-thumbnail") === "true";
+  const isDisplay =
+    c.req.query("size") === "display" || body.size === "display";
+  const reqWidth = parseDimension(
+    c.req.query("width"),
+    body.width,
+    isDisplay,
+    isThumb,
+  );
+  const reqHeight = parseDimension(
+    c.req.query("height"),
+    body.height,
+    isDisplay,
+    isThumb,
+  );
+  const useThumb = isThumb || isDisplay || Boolean(reqWidth && reqHeight);
+  return {
+    prefix,
+    useThumb,
+    thumbOptions: useThumb
+      ? { width: reqWidth, height: reqHeight }
+      : undefined,
+  };
+}
+
+async function streamPrefetched(
+  sink: ByteSink,
+  prefetchedAssets: AsyncIterable<unknown>,
+): Promise<void> {
+  let fileId = 0;
+  for await (const raw of prefetchedAssets) {
+    const entry = prefetchEntrySchema.safeParse(raw);
+    if (!entry.success) continue;
+    if (!("value" in entry.data)) {
+      console.error(
+        "Error prefetching %s in read-bulk:",
+        entry.data.item,
+        entry.data.error,
+      );
+      continue;
+    }
+    try {
+      await writeAssetResult(sink, fileId, entry.data.item, entry.data.value);
+      fileId += 1;
+    } catch (error) {
+      console.error(
+        "Error reading %s in read-bulk:",
+        entry.data.item,
+        error,
+      );
+    }
+  }
+}
+
+async function handleReadBulk(
+  deps: BulkRouteDependencies,
+  c: Context,
+): Promise<Response> {
+  const body = readBody(await c.req.json<unknown>().catch(() => undefined));
+  const options = readBulkOptions(c, body);
+  if (!Array.isArray(body.filePaths) && !options.prefix) {
+    return c.json(
+      { error: "filePaths isn't an array and prefix is missing." },
+      400,
+    );
+  }
+  const storage = deps.getStorage();
+  const resolvedPaths = await resolveFilePaths(
+    deps,
+    storage,
+    body,
+    options.prefix,
+  );
+  const responseHeaders = new Headers({
+    "Content-Type": "application/octet-stream",
+    "Access-Control-Expose-Headers":
+      "x-risu-total-files, x-risu-asset-list-source",
+  });
+  if (options.prefix) {
+    responseHeaders.set(
+      "x-risu-asset-list-source",
+      resolvedPaths.source,
+    );
+  }
+  responseHeaders.set(
+    "x-risu-total-files",
+    String(resolvedPaths.keys.length),
+  );
+  const prefetchedAssets = prefetchInOrder(
+    resolvedPaths.keys.filter(deps.isHexPath),
+    (filePath: string) =>
+      readAsset(storage, filePath, options.useThumb, options.thumbOptions),
+    deps.readPrefetchConcurrency,
+  );
+  return streamResponse(
+    (sink) => streamPrefetched(sink, prefetchedAssets),
+    { headers: responseHeaders },
+  );
+}
+
+function jsonStatus(status: number): ContentfulStatusCode {
+  if (status === 400) return 400;
+  if (status === 401) return 401;
+  if (status === 403) return 403;
+  if (status === 404) return 404;
+  if (status === 409) return 409;
+  if (status === 413) return 413;
+  if (status === 415) return 415;
+  if (status === 429) return 429;
+  return 500;
+}
+
+function logWriteFailure(
+  deps: BulkRouteDependencies,
+  accumulator: BulkWriteAccumulator,
+  c: Context,
+  error: unknown,
+): void {
+  console.error(
+    "[Server] write-bulk failed:",
+    toServerError(error).stack,
+  );
+  console.error("[Server] write-bulk diagnostics:", JSON.stringify({
+    failureOffset: accumulator.diagnosticOffset,
+    pendingLength: accumulator.pendingLength,
+    fileCount: accumulator.writtenFileCount,
+    openFiles: accumulator.openFileCount,
+    contentLength: c.req.header("content-length") ?? null,
+    totalReceived: accumulator.diagnosticTotalReceived,
+    bodyPrefixHex: accumulator.diagnosticBodyPrefix?.toString("hex") ?? null,
+  }));
+}
+
+async function handleWriteBulk(
+  deps: BulkRouteDependencies,
+  c: Context,
+): Promise<Response> {
+  const contentType = c.req.header("content-type") ?? "";
+  if (
+    contentType.split(";")[0].trim().toLowerCase() !==
+    deps.writeContentType.toLowerCase()
+  ) {
+    return c.json(
+      { error: `Content-Type must be ${deps.writeContentType}` },
+      415,
+    );
+  }
+  const accumulator = new BulkWriteAccumulator({
+    storage: deps.getStorage(),
+    maxNameBytes: deps.maxNameBytes,
+    maxChunkBytes: deps.maxChunkBytes,
+    maxFiles: deps.maxFiles,
+    maxOpenFiles: deps.maxOpenFiles,
+    s3BulkUploadConcurrency: deps.s3BulkUploadConcurrency,
+    createProtocolError: deps.createProtocolError,
+    upsertAssetCatalogEntries: deps.upsertAssetCatalogEntries,
+  });
+  try {
+    for await (const chunk of requestChunks(c.req.raw)) {
+      await accumulator.consume(chunk);
+    }
+    const written = await accumulator.finish();
+    return c.json({ success: true, written });
+  } catch (error) {
+    logWriteFailure(deps, accumulator, c, error);
+    await accumulator.cleanup();
+    const failure = toServerError(error);
+    if (failure.statusCode) {
+      return c.json(
+        { error: failure.message },
+        jsonStatus(failure.statusCode),
+      );
+    }
+    throw error;
+  }
+}
+
+/** Builds the bulk asset read and write routes. 벌크 자산 라우트를 만듭니다. */
 export function createBulkRoutes(deps: BulkRouteDependencies) {
   const app = new Hono();
-
-  app.post("/read-bulk", deps.limiter, deps.requireAuth, async (c) => {
-    const body = (await c.req.json().catch(() => undefined)) as
-      LegacyObject | undefined;
-    let filePaths = body?.filePaths;
-    const prefix =
-      typeof body?.prefix === "string" ? body.prefix.slice(0, 1024) : "";
-    const isThumb =
-      c.req.query("thumb") === "1" ||
-      c.req.query("thumb") === "true" ||
-      body?.thumb === true ||
-      c.req.header("x-thumbnail") === "true";
-    const isDisplay =
-      c.req.query("size") === "display" || body?.size === "display";
-    const reqWidth =
-      parseInt(c.req.query("width") || body?.width) ||
-      (isDisplay ? 512 : isThumb ? 128 : undefined);
-    const reqHeight =
-      parseInt(c.req.query("height") || body?.height) ||
-      (isDisplay ? 768 : isThumb ? 128 : undefined);
-    const useThumb = isThumb || isDisplay || Boolean(reqWidth && reqHeight);
-    const thumbOptions = useThumb
-      ? { width: reqWidth, height: reqHeight }
-      : undefined;
-
-    if (!Array.isArray(filePaths) && !prefix) {
-      return c.json(
-        { error: "filePaths isn't an array and prefix is missing." },
-        400,
-      );
-    }
-    const storage = deps.getStorage();
-    const responseHeaders = new Headers({
-      "Content-Type": "application/octet-stream",
-      "Access-Control-Expose-Headers":
-        "x-risu-total-files, x-risu-asset-list-source",
-    });
-    if (prefix) {
-      const resolved =
-        prefix === "assets/" && storage.type === "s3"
-          ? await deps.resolveCatalogedAssetKeys(storage, prefix)
-          : { keys: await storage.list(prefix), source: "storage" };
-      responseHeaders.set("x-risu-asset-list-source", resolved.source);
-      filePaths = resolved.keys
-        .filter(
-          (key: string) => typeof key === "string" && key.startsWith(prefix),
-        )
-        .map((key: string) => Buffer.from(key, "utf8").toString("hex"));
-    }
-    responseHeaders.set("x-risu-total-files", String(filePaths.length));
-
-    const validFilePaths = filePaths.filter(deps.isHexPath);
-    const prefetchedAssets = prefetchInOrder(
-      validFilePaths,
-      async (filePath: string) =>
-        useThumb && typeof storage.readThumbnail === "function"
-          ? await storage.readThumbnail(filePath, thumbOptions)
-          : typeof storage.openReadStream === "function"
-            ? await storage.openReadStream(filePath)
-            : await storage.read(filePath),
-      deps.readPrefetchConcurrency,
-    );
-
-    return streamResponse(
-      async (sink) => {
-        let fileId = 0;
-        for await (const prefetched of prefetchedAssets) {
-          const filePath = prefetched.item;
-          if ("error" in prefetched) {
-            console.error(
-              "Error prefetching %s in read-bulk:",
-              filePath,
-              prefetched.error,
-            );
-            continue;
-          }
-          try {
-            const result = prefetched.value;
-            if (!result.exists) continue;
-            const name = Buffer.from(
-              normalizeAuthHeader(filePath),
-              "hex",
-            ).toString("utf8");
-            const totalSize =
-              result.contentLength ||
-              (result.buffer ? result.buffer.length : 0);
-            await Packet.write(
-              sink,
-              Packet.createHeader(fileId, name, totalSize),
-            );
-
-            if (result.filePath) {
-              const fileHandle = await fs.open(result.filePath, "r");
-              try {
-                const stream = fileHandle.createReadStream({
-                  autoClose: false,
-                });
-                for await (const chunk of stream) {
-                  await Packet.write(sink, Packet.createChunk(fileId, chunk));
-                }
-              } finally {
-                await fileHandle.close();
-              }
-            } else if (result.stream) {
-              for await (const chunk of result.stream) {
-                await Packet.write(
-                  sink,
-                  Packet.createChunk(
-                    fileId,
-                    Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk),
-                  ),
-                );
-              }
-            } else if (result.buffer) {
-              const chunkSize = 256 * 1024;
-              for (
-                let offset = 0;
-                offset < result.buffer.length;
-                offset += chunkSize
-              ) {
-                const chunk = result.buffer.subarray(
-                  offset,
-                  Math.min(offset + chunkSize, result.buffer.length),
-                );
-                await Packet.write(sink, Packet.createChunk(fileId, chunk));
-              }
-            }
-            await Packet.write(sink, Packet.createEnd(fileId));
-            fileId += 1;
-          } catch (error) {
-            console.error("Error reading %s in read-bulk:", filePath, error);
-          }
-        }
-      },
-      { headers: responseHeaders },
-    );
-  });
-
-  app.post("/write-bulk", deps.limiter, deps.requireAuth, async (c) => {
-    const contentType = c.req.header("content-type") ?? "";
-    if (
-      contentType.split(";")[0].trim().toLowerCase() !==
-      deps.writeContentType.toLowerCase()
-    ) {
-      return c.json(
-        {
-          error: `Content-Type must be ${deps.writeContentType}`,
-        },
-        415,
-      );
-    }
-
-    const storage = deps.getStorage();
-    const receivingFiles = new Map();
-    const targetPaths = new Set();
-    let pending = Buffer.alloc(0);
-    let activeChunk = null;
-    let fileCount = 0;
-    const completedCatalogEntries: AssetEntry[] = [];
-    const pendingFinalizations = new Set();
-    let finalizationError = null;
-    // Malformed-stream diagnostics: the first body bytes are captured once
-    // and the failing parse offset is remembered, so a protocol error can
-    // be traced from the server log alone.
-    // 잘못된 스트림 진단: 본문의 첫 바이트를 한 번 캡처하고 파싱이 실패한
-    // 오프셋을 기억해두어, 프로토콜 에러를 서버 로그만으로 추적할 수 있게
-    // 한다.
-    let bodyPrefix: Buffer | null = null;
-    let failureOffset = -1;
-    // Total body bytes the handler actually read, to compare against the
-    // declared Content-Length and tell a malformed client from a stream that
-    // was consumed elsewhere before this handler ran.
-    // 핸들러가 실제로 읽은 본문 총 바이트. 선언된 Content-Length와 비교해,
-    // 잘못된 클라이언트인지 이 핸들러보다 앞서 스트림이 소비된 것인지
-    // 구분하는 용도이다.
-    let totalReceived = 0;
-
-    const cleanup = async () => {
-      for (const file of receivingFiles.values()) {
-        if (file.writer) {
-          try {
-            await file.writer.abort();
-          } catch {
-            // Abort 실패는 정리 절차를 막지 않는다.
-          }
-        }
-      }
-    };
-
-    try {
-      for await (const incomingChunk of requestChunks(c.req.raw)) {
-        pending =
-          pending.length === 0
-            ? Buffer.from(incomingChunk)
-            : Buffer.concat(
-                [pending, incomingChunk],
-                pending.length + incomingChunk.length,
-              );
-        if (bodyPrefix === null && pending.length > 0) {
-          bodyPrefix = Buffer.from(
-            pending.subarray(0, Math.min(pending.length, 64)),
-          );
-        }
-        totalReceived += incomingChunk.length;
-        let offset = 0;
-
-        while (offset < pending.length) {
-          const available = pending.length - offset;
-
-          if (activeChunk) {
-            const writeLength = Math.min(available, activeChunk.remaining);
-            if (
-              !activeChunk.file.writer.stream.write(
-                pending.subarray(offset, offset + writeLength),
-              )
-            ) {
-              await once(activeChunk.file.writer.stream, "drain");
-            }
-
-            activeChunk.file.receivedSize += BigInt(writeLength);
-            activeChunk.remaining -= writeLength;
-            offset += writeLength;
-            if (activeChunk.remaining === 0) activeChunk = null;
-            continue;
-          }
-
-          if (available < 1) break;
-
-          const type = pending.readUInt8(offset);
-
-          if (type === 0x01) {
-            if (available < 9) break;
-
-            const fileId = pending.readUInt32BE(offset + 1);
-            const nameLength = pending.readUInt32BE(offset + 5);
-            if (nameLength === 0 || nameLength > deps.maxNameBytes) {
-              throw deps.createProtocolError("Invalid bulk file name length");
-            }
-
-            const packetLength = 1 + 4 + 4 + nameLength + 8;
-            if (available < packetLength) break;
-            if (receivingFiles.has(fileId)) {
-              throw deps.createProtocolError(
-                `Duplicate bulk file ID: ${fileId}`,
-              );
-            }
-
-            if (fileCount >= deps.maxFiles) {
-              throw deps.createProtocolError(
-                "Too many files in bulk write request",
-              );
-            }
-
-            if (receivingFiles.size >= deps.maxOpenFiles) {
-              throw deps.createProtocolError(
-                `Too many simultaneously open bulk files (maximum ${deps.maxOpenFiles})`,
-              );
-            }
-
-            const nameStart = offset + 9;
-            const nameEnd = nameStart + nameLength;
-            const name = pending.subarray(nameStart, nameEnd).toString("utf8");
-            const expectedSize = pending.readBigUInt64BE(nameEnd);
-            const encodedName = Buffer.from(name, "utf8").toString("hex");
-            if (targetPaths.has(encodedName)) {
-              throw deps.createProtocolError(
-                `Duplicate bulk file name: ${name}`,
-              );
-            }
-
-            // Backup/CharX bulk restores should not regenerate a thumbnail
-            // for every image. Required bot icons are generated lazily on
-            // first read.
-            // 백업/CharX 벌크 복원은 모든 이미지에 대해 썸네일을
-            // 재생성하면 안 된다. 필요한 봇 아이콘은 첫 읽기에 지연
-            // 생성된다.
-            const writer = storage.createWriteStream(encodedName, {
-              generateThumbnail: false,
-            });
-            receivingFiles.set(fileId, {
-              name,
-              expectedSize,
-              receivedSize: 0n,
-              writer,
-            });
-            targetPaths.add(encodedName);
-            fileCount += 1;
-            offset += packetLength;
-            continue;
-          }
-
-          if (type === 0x02) {
-            if (available < 9) break;
-
-            const fileId = pending.readUInt32BE(offset + 1);
-            const chunkSize = pending.readUInt32BE(offset + 5);
-            if (chunkSize > deps.maxChunkBytes) {
-              throw deps.createProtocolError("Bulk file chunk is too large");
-            }
-
-            const file = receivingFiles.get(fileId);
-            if (!file) {
-              throw deps.createProtocolError(
-                `Chunk for unknown bulk file ID: ${fileId}`,
-              );
-            }
-
-            const nextSize = file.receivedSize + BigInt(chunkSize);
-            if (nextSize > file.expectedSize) {
-              throw deps.createProtocolError(
-                `Too much data for bulk file: ${file.name}`,
-              );
-            }
-
-            offset += 9;
-            activeChunk = { file, remaining: chunkSize };
-            if (chunkSize === 0) activeChunk = null;
-            continue;
-          }
-
-          if (type === 0x03) {
-            if (available < 5) break;
-
-            const fileId = pending.readUInt32BE(offset + 1);
-            const file = receivingFiles.get(fileId);
-            if (!file) {
-              throw deps.createProtocolError(
-                `End packet for unknown bulk file ID: ${fileId}`,
-              );
-            }
-
-            if (file.receivedSize !== file.expectedSize) {
-              throw deps.createProtocolError(
-                `Incomplete bulk file: ${file.name}`,
-              );
-            }
-
-            file.writer.stream.end();
-            receivingFiles.delete(fileId);
-            offset += 5;
-
-            const finalize = file.writer
-              .done()
-              .then(() => {
-                completedCatalogEntries.push({
-                  key: file.name,
-                  size: Number(file.expectedSize),
-                });
-              })
-              .catch((error: ServerError) => {
-                finalizationError ??= error;
-              })
-              .finally(() => {
-                pendingFinalizations.delete(finalize);
-              });
-            pendingFinalizations.add(finalize);
-            if (storage.type !== "s3") await finalize;
-            else if (
-              pendingFinalizations.size >= deps.s3BulkUploadConcurrency
-            ) {
-              await Promise.race(pendingFinalizations);
-            }
-
-            if (finalizationError) throw finalizationError;
-            continue;
-          }
-
-          failureOffset = offset;
-          throw deps.createProtocolError(`Unknown bulk packet type: ${type}`);
-        }
-
-        pending =
-          offset === pending.length
-            ? Buffer.alloc(0)
-            : pending.subarray(offset);
-      }
-
-      if (pending.length !== 0 || activeChunk || receivingFiles.size !== 0) {
-        throw deps.createProtocolError(
-          "Bulk write request ended with an incomplete packet",
-        );
-      }
-
-      await Promise.all(pendingFinalizations);
-      if (finalizationError) throw finalizationError;
-
-      await deps.upsertAssetCatalogEntries(completedCatalogEntries);
-      return c.json({ success: true, written: fileCount });
-    } catch (error) {
-      const inFlightFiles = Array.from(
-        receivingFiles.values(),
-        (file) => file.name,
-      );
-      console.error(
-        `[Server] write-bulk failed${inFlightFiles.length ? ` (in flight: ${inFlightFiles.join(", ")})` : ""}:`,
-        toServerError(error).stack,
-      );
-      console.error(
-        "[Server] write-bulk diagnostics:",
-        JSON.stringify({
-          failureOffset,
-          pendingLength: pending.length,
-          fileCount,
-          openFiles: receivingFiles.size,
-          contentLength: c.req.header("content-length") ?? null,
-          totalReceived,
-          bodyPrefixHex: bodyPrefix?.toString("hex") ?? null,
-        }),
-      );
-      await cleanup();
-      await Promise.all(pendingFinalizations);
-      const failure = toServerError(error);
-      if (failure.statusCode) {
-        return c.json(
-          { error: failure.message },
-          failure.statusCode as ContentfulStatusCode,
-        );
-      }
-      throw error;
-    }
-  });
-
+  app.post(
+    "/read-bulk",
+    deps.limiter,
+    deps.requireAuth,
+    (c) => handleReadBulk(deps, c),
+  );
+  app.post(
+    "/write-bulk",
+    deps.limiter,
+    deps.requireAuth,
+    (c) => handleWriteBulk(deps, c),
+  );
   return app;
 }
 
