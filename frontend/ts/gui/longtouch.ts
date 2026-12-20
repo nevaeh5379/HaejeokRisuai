@@ -11,11 +11,11 @@ export function longpress(
       callback(e);
     }, TIME_MS);
   }
-  function handleMoveBeforeLong(e: MouseEvent) {
+  function handleMoveBeforeLong() {
     window.clearTimeout(timeoutPtr);
     window.removeEventListener("mousemove", handleMoveBeforeLong);
   }
-  function handleMouseUp(e: MouseEvent) {
+  function handleMouseUp() {
     window.clearTimeout(timeoutPtr);
     window.removeEventListener("mousemove", handleMoveBeforeLong);
   }

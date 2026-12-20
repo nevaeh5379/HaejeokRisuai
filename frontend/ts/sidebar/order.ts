@@ -17,10 +17,18 @@ export interface DropPosition {
 export class Order {
   constructor(private readonly items: CharacterOrder) {}
 
-  findFolder(id: string) {
-    return this.items.find(
-      (item): item is folder => typeof item !== "string" && item.id === id,
-    );
+  /**
+   * Finds the folder entry whose id matches, scanning in list order.
+   * 목록 순서대로 스캔하여 id가 일치하는 폴더 항목을 찾습니다.
+   *
+   * @param id - Folder identifier to look up. 조회할 폴더 식별자입니다.
+   * @returns The matching folder, or `undefined` when absent. 일치하는 폴더가 없으면 `undefined`입니다.
+   */
+  findFolder(id: string): folder | undefined {
+    for (const item of this.items) {
+      if (typeof item !== "string" && item.id === id) return item;
+    }
+    return undefined;
   }
 
   private resolvePosition(position: DropPosition) {

@@ -29,6 +29,81 @@ export function isWindowsFluentTheme(): boolean {
 }
 
 /**
+ * Maps a requested theme string to the supported UI theme, defaulting to
+ * "default" for unknown values.
+ * 요청된 테마 문자열을 지원되는 UI 테마로 매핑하며, 알 수 없는 값은
+ * "default"로 처리합니다.
+ *
+ * @param requestedTheme - Raw theme string. 원본 테마 문자열입니다.
+ * @returns Resolved UI theme. 해결된 UI 테마입니다.
+ */
+function resolveUITheme(requestedTheme: string | undefined): UITheme {
+  if (requestedTheme === "windows") return "windows";
+  if (requestedTheme === "android") return "android";
+  return "default";
+}
+
+/**
+ * Toggles the theme and dark/light variant classes on the document element.
+ * 문서 요소에서 테마 및 다크/라이트 변형 클래스를 토글합니다.
+ *
+ * @param isWindows - Fluent Windows theme active. Fluent Windows 테마 활성 여부입니다.
+ * @param isAndroid - Material Android theme active. Material Android 테마 활성 여부입니다.
+ * @param isDark - Dark color scheme active. 다크 컬러 스킴 활성 여부입니다.
+ */
+function toggleThemeClasses(isWindows: boolean, isAndroid: boolean, isDark: boolean): void {
+  const rootClasses = document.documentElement.classList;
+  rootClasses.toggle("theme-windows-fluent", isWindows);
+  rootClasses.toggle("theme-android-material", isAndroid);
+  rootClasses.toggle("theme-windows-fluent-dark", isWindows && isDark);
+  rootClasses.toggle("theme-windows-fluent-light", isWindows && !isDark);
+  rootClasses.toggle("theme-android-material-dark", isAndroid && isDark);
+  rootClasses.toggle("theme-android-material-light", isAndroid && !isDark);
+}
+
+/**
+ * Applies the default font family CSS variable for the active platform theme.
+ * 활성 플랫폼 테마에 대해 기본 글꼴 패밀리 CSS 변수를 적용합니다.
+ *
+ * @param root - Document root element. 문서 루트 요소입니다.
+ * @param isWindows - Fluent Windows theme active. Fluent Windows 테마 활성 여부입니다.
+ * @param isAndroid - Material Android theme active. Material Android 테마 활성 여부입니다.
+ */
+function applyDefaultFontFamily(
+  root: HTMLElement,
+  isWindows: boolean,
+  isAndroid: boolean,
+): void {
+  if (isWindows) {
+    root.style.setProperty("--risu-font-family", FLUENT_FONT_STACK);
+  } else if (isAndroid) {
+    root.style.setProperty(
+      "--risu-font-family",
+      'Roboto, "Noto Sans", system-ui, sans-serif',
+    );
+  } else {
+    root.style.setProperty("--risu-font-family", "Arial, sans-serif");
+  }
+}
+
+/**
+ * Runs platform-specific side effects for the active theme.
+ * 활성 테마에 대한 플랫폼별 부수 효과를 실행합니다.
+ *
+ * @param isWindows - Fluent Windows theme active. Fluent Windows 테마 활성 여부입니다.
+ * @param isAndroid - Material Android theme active. Material Android 테마 활성 여부입니다.
+ * @param isDark - Dark color scheme active. 다크 컬러 스킴 활성 여부입니다.
+ */
+function applyPlatformSideEffects(
+  isWindows: boolean,
+  isAndroid: boolean,
+  isDark: boolean,
+): void {
+  if (isWindows && isTauriWindows) void ensureFluentWindowsBackdrop();
+  if (isAndroid) void applyAndroidDynamicPalette(isDark);
+}
+
+/**
  * Applies the specified (or persisted) UI Theme across the application DOM.
  * 지정된(또는 저장된) UI 테마를 애플리케이션 DOM 전체에 적용합니다.
  *
@@ -43,56 +118,19 @@ export async function applyUITheme(theme?: string): Promise<void> {
     "colorScheme",
     "font",
   ]);
-  const requestedTheme = theme ?? settings.uiTheme;
-  const targetTheme: UITheme =
-    requestedTheme === "windows"
-      ? "windows"
-      : requestedTheme === "android"
-        ? "android"
-        : "default";
+  const targetTheme = resolveUITheme(theme ?? settings.uiTheme);
   const isWindows = targetTheme === "windows";
   const isAndroid = targetTheme === "android" && isCapacitorAndroid;
-
-  document.documentElement.classList.toggle("theme-windows-fluent", isWindows);
-  document.documentElement.classList.toggle(
-    "theme-android-material",
-    isAndroid,
-  );
-
-  const root = document.querySelector(":root") as HTMLElement | null;
   const isDark = settings.colorScheme?.type !== "light";
 
-  document.documentElement.classList.toggle(
-    "theme-windows-fluent-dark",
-    isWindows && isDark,
-  );
-  document.documentElement.classList.toggle(
-    "theme-windows-fluent-light",
-    isWindows && !isDark,
-  );
-  document.documentElement.classList.toggle(
-    "theme-android-material-dark",
-    isAndroid && isDark,
-  );
-  document.documentElement.classList.toggle(
-    "theme-android-material-light",
-    isAndroid && !isDark,
-  );
+  toggleThemeClasses(isWindows, isAndroid, isDark);
 
+  const root = document.querySelector<HTMLElement>(":root");
   if (root && (!settings.font || settings.font === "default")) {
-    if (isWindows) {
-      root.style.setProperty("--risu-font-family", FLUENT_FONT_STACK);
-    } else if (isAndroid) {
-      root.style.setProperty(
-        "--risu-font-family",
-        'Roboto, "Noto Sans", system-ui, sans-serif',
-      );
-    } else root.style.setProperty("--risu-font-family", "Arial, sans-serif");
+    applyDefaultFontFamily(root, isWindows, isAndroid);
   }
 
-  if (isWindows && isTauriWindows) void ensureFluentWindowsBackdrop();
-
-  if (isAndroid) void applyAndroidDynamicPalette(isDark);
+  applyPlatformSideEffects(isWindows, isAndroid, isDark);
 }
 
 /**

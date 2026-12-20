@@ -2,6 +2,7 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { get, writable } from "svelte/store";
 import { sleep } from "../util/util";
 import * as m from "src/paraglide/messages";
+import { z } from "zod";
 import { isTauri, isNodeServer } from "src/ts/core/platform";
 import type { MessageGenerationInfo } from "@risuai/protocol/domain/database.ts";
 
@@ -73,6 +74,70 @@ async function ask(d: alertData): Promise<string> {
   return get(alertStoreImported).msg;
 }
 
+/** Zod schema validating the card export dialog response. 카드 내보내기 대화상자 응답을 검증하는 Zod 스키마입니다. */
+const cardExportResponseSchema = z.object({
+  type: z.string(),
+  type2: z.string(),
+});
+
+/**
+ * Extracts the display text and stack trace from an arbitrary alert error.
+ * 임의의 알림 오류에서 표시 텍스트와 스택 트레이스를 추출합니다.
+ *
+ * @param msg - Raw error value passed to `alert.error`. `alert.error`에 전달된 원본 오류 값입니다.
+ * @returns Trimmed text with optional stack trace. 선택적 스택 트레이스가 포함된 정리된 텍스트입니다.
+ */
+function resolveErrorText(msg: unknown): {
+  text: string;
+  stackTrace: string | undefined;
+} {
+  let stackTrace: string | undefined = undefined;
+  let text: string;
+
+  if (typeof msg === "string") {
+    text = msg;
+  } else {
+    try {
+      if (msg instanceof Error) {
+        stackTrace = msg.stack;
+        text = msg.message;
+      } else {
+        text = String(JSON.stringify(msg));
+      }
+    } catch {
+      text = `${msg}`;
+    }
+  }
+
+  return { text: text.trim(), stackTrace };
+}
+
+/**
+ * Resolves the localized sub message for known network failure texts.
+ * 알려진 네트워크 실패 텍스트에 대한 지역화된 하위 메시지를 해결합니다.
+ *
+ * @param text - Trimmed error text. 정리된 오류 텍스트입니다.
+ * @returns Localized sub message, empty for other errors. 다른 오류의 경우 빈 하위 메시지입니다.
+ */
+async function resolveErrorSubmsg(text: string): Promise<string> {
+  const isNetworkError =
+    text.includes("Failed to fetch") ||
+    text.includes("NetworkError when attempting to fetch resource.");
+  if (!isNetworkError) return "";
+
+  let usePlainFetch = false;
+  try {
+    const sql = await getSqlStorage();
+    usePlainFetch = (await sql.setting.get("usePlainFetch")) ?? false;
+  } catch {
+    // Fall back to the standard network error message.
+  }
+
+  if (!isTauri && !isNodeServer) return m.errors_networkFetchWeb();
+  if (usePlainFetch) return m.errors_networkFetchPlain();
+  return m.errors_networkFetch();
+}
+
 /** Show a TOS dialog once per acceptance key and remember the answer. */
 async function askTos(type: "tos" | "risu-tos", acceptanceKey: string) {
   if (localStorage.getItem(acceptanceKey) === "true") return true;
@@ -93,9 +158,7 @@ async function askTos(type: "tos" | "risu-tos", acceptanceKey: string) {
 export const alert = {
   /** Wait until the currently shown alert is dismissed. */
   async waitUntilClosed() {
-    while (true) {
-      if (get(alertStoreImported).type === "none") break;
-
+    while (get(alertStoreImported).type !== "none") {
       await sleep(10);
     }
   },
@@ -187,52 +250,10 @@ export const alert = {
   async error(msg: unknown) {
     console.error(msg);
 
-    let stackTrace: string | undefined = undefined;
-    let text: string;
+    const { text, stackTrace } = resolveErrorText(msg);
+    if (["{}"].includes(text)) return;
 
-    if (typeof msg !== "string") {
-      try {
-        if (msg instanceof Error) {
-          stackTrace = msg.stack;
-          text = msg.message;
-        } else {
-          text = JSON.stringify(msg) ?? String(msg);
-        }
-      } catch {
-        text = `${msg}`;
-      }
-    } else {
-      text = msg;
-    }
-
-    text = text.trim();
-
-    const ignoredErrors = ["{}"];
-
-    if (ignoredErrors.includes(text)) return;
-
-    let submsg = "";
-
-    //check if it's a known error
-    if (
-      text.includes("Failed to fetch") ||
-      text.includes("NetworkError when attempting to fetch resource.")
-    ) {
-      let usePlainFetch = false;
-      try {
-        const sql = await getSqlStorage();
-        usePlainFetch = (await sql.setting.get("usePlainFetch")) ?? false;
-      } catch {
-        // Fall back to the standard network error message.
-      }
-      submsg =
-        !isTauri && !isNodeServer
-          ? m.errors_networkFetchWeb()
-          : usePlainFetch
-            ? m.errors_networkFetchPlain()
-            : m.errors_networkFetch();
-    }
-
+    const submsg = await resolveErrorSubmsg(text);
     show({
       type: "error",
       msg: text,
@@ -315,7 +336,7 @@ export const alert = {
   /** Show the card export dialog and return the chosen export options. */
   async cardExport(type: string = "") {
     const response = await ask({ type: "cardexport", msg: "", submsg: type });
-    return JSON.parse(response) as { type: string; type2: string };
+    return cardExportResponseSchema.parse(JSON.parse(response));
   },
 
   /** Show the Haejeok TOS dialog and return whether it was accepted. */

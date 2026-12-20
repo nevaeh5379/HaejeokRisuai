@@ -16,10 +16,9 @@ export async function updateGuisize(): Promise<void> {
     "sideBarSize",
     "textAreaTextSize",
   ]);
-  const root = document.querySelector(":root") as HTMLElement;
+  const root = document.querySelector<HTMLElement>(":root");
   if (!root) return;
 
-  //TODO 이거 optional 변수가 아닌데 ?? 0 넣을 필요가 없는 것 같은데
   const resolvedTextAreaSize = settings.textAreaSize ?? 0;
   const resolvedSideBarSize = settings.sideBarSize ?? 0;
   const resolvedTextAreaTextSize = settings.textAreaTextSize ?? 0;
@@ -32,31 +31,27 @@ export async function updateGuisize(): Promise<void> {
   );
 }
 
+const GUI_SIZE_LABELS = new Map<number, string>([
+  [0, "Default"],
+  [1, "Big"],
+  [2, "Bigger"],
+  [3, "Huge"],
+  [4, "Huger"],
+  [5, "Hugest"],
+  [-1, "Small"],
+  [-2, "Smaller"],
+  [-3, "Tiny"],
+  [-4, "Tinier"],
+  [-5, "Tiniest"],
+]);
+
+/**
+ * Maps a GUI size number to its display label.
+ * GUI 크기 숫자를 표시 라벨로 변환합니다.
+ *
+ * @param num - GUI size number. GUI 크기 숫자입니다.
+ * @returns Display label, falling back to "Default". 표시 라벨이며 기본값은 "Default"입니다.
+ */
 export function guiSizeText(num: number) {
-  switch (num) {
-    case 0:
-      return "Default";
-    case 1:
-      return "Big";
-    case 2:
-      return "Bigger";
-    case 3:
-      return "Huge";
-    case 4:
-      return "Huger";
-    case 5:
-      return "Hugest";
-    case -1:
-      return "Small";
-    case -2:
-      return "Smaller";
-    case -3:
-      return "Tiny";
-    case -4:
-      return "Tinier";
-    case -5:
-      return "Tiniest";
-    default:
-      return "Default";
-  }
+  return GUI_SIZE_LABELS.get(num) ?? "Default";
 }

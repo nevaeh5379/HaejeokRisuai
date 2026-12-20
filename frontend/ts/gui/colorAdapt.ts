@@ -32,103 +32,104 @@ export interface OKLCH {
 // 1. Color Parsing & Conversion Helpers
 // ─────────────────────────────────────────────────────────────────────────────
 
+const NAMED_COLORS: Record<string, string> = {
+  white: "#ffffff",
+  black: "#000000",
+  gray: "#808080",
+  grey: "#808080",
+  darkgray: "#a9a9a9",
+  darkgrey: "#a9a9a9",
+  lightgray: "#d3d3d3",
+  lightgrey: "#d3d3d3",
+  dimgray: "#696969",
+  dimgrey: "#696969",
+  transparent: "rgba(0,0,0,0)",
+};
+
+/**
+ * Parses a `#rgb`/`#rgba`/`#rrggbb`/`#rrggbbaa` hex color string.
+ * `#rgb`/`#rgba`/`#rrggbb`/`#rrggbbaa` 16진수 색상 문자열을 파싱합니다.
+ *
+ * @param str - Lowercased trimmed color string. 소문자화된 정리된 색상 문자열입니다.
+ * @returns Parsed RGBA or `null` when not a supported hex format. 지원하는 16진수 형식이 아니면 `null`입니다.
+ */
+function parseHexColor(str: string): RGBA | null {
+  if (!str.startsWith("#")) return null;
+  const hex = str.slice(1);
+  if (hex.length === 3 || hex.length === 4) {
+    return {
+      r: parseInt(hex[0] + hex[0], 16),
+      g: parseInt(hex[1] + hex[1], 16),
+      b: parseInt(hex[2] + hex[2], 16),
+      a: hex.length === 4 ? parseInt(hex[3] + hex[3], 16) / 255 : 1,
+    };
+  }
+  if (hex.length === 6 || hex.length === 8) {
+    return {
+      r: parseInt(hex.slice(0, 2), 16),
+      g: parseInt(hex.slice(2, 4), 16),
+      b: parseInt(hex.slice(4, 6), 16),
+      a: hex.length === 8 ? parseInt(hex.slice(6, 8), 16) / 255 : 1,
+    };
+  }
+  return null;
+}
+
+/**
+ * Parses an `rgb()`/`rgba()` functional color string.
+ * `rgb()`/`rgba()` 함수형 색상 문자열을 파싱합니다.
+ *
+ * @param str - Lowercased trimmed color string. 소문자화된 정리된 색상 문자열입니다.
+ * @returns Parsed RGBA or `null` when not rgb-like. rgb 형태가 아니면 `null`입니다.
+ */
+function parseRgbColorString(str: string): RGBA | null {
+  const rgbMatch = str.match(
+    /rgba?\s*\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\s/]+([\d.]+%?))?\s*\)/,
+  );
+  if (!rgbMatch) return null;
+  const r = Math.min(255, Math.max(0, parseFloat(rgbMatch[1])));
+  const g = Math.min(255, Math.max(0, parseFloat(rgbMatch[2])));
+  const b = Math.min(255, Math.max(0, parseFloat(rgbMatch[3])));
+  let a = 1;
+  if (rgbMatch[4]) {
+    if (rgbMatch[4].endsWith("%")) a = parseFloat(rgbMatch[4]) / 100;
+    else a = parseFloat(rgbMatch[4]);
+  }
+  return { r, g, b, a: Math.min(1, Math.max(0, a)) };
+}
+
+/**
+ * Parses an `hsl()`/`hsla()` functional color string.
+ * `hsl()`/`hsla()` 함수형 색상 문자열을 파싱합니다.
+ *
+ * @param str - Lowercased trimmed color string. 소문자화된 정리된 색상 문자열입니다.
+ * @returns Parsed RGBA or `null` when not hsl-like. hsl 형태가 아니면 `null`입니다.
+ */
+function parseHslColorString(str: string): RGBA | null {
+  const hslMatch = str.match(
+    /hsla?\s*\(\s*([\d.]+)(?:deg)?[,\s]+([\d.]+)%[,\s]+([\d.]+)%(?:[,\s/]+([\d.]+%?))?\s*\)/,
+  );
+  if (!hslMatch) return null;
+  const h = parseFloat(hslMatch[1]) % 360;
+  const s = Math.min(100, Math.max(0, parseFloat(hslMatch[2]))) / 100;
+  const l = Math.min(100, Math.max(0, parseFloat(hslMatch[3]))) / 100;
+  let a = 1;
+  if (hslMatch[4]) {
+    a = hslMatch[4].endsWith("%")
+      ? parseFloat(hslMatch[4]) / 100
+      : parseFloat(hslMatch[4]);
+  }
+  return hslToRgb({ h, s, l, a });
+}
+
 export function parseColor(colorStr: string): RGBA | null {
   if (!colorStr) return null;
   const str = colorStr.trim().toLowerCase();
 
-  // Named colors
-  const namedColors: Record<string, string> = {
-    white: "#ffffff",
-    black: "#000000",
-    gray: "#808080",
-    grey: "#808080",
-    darkgray: "#a9a9a9",
-    darkgrey: "#a9a9a9",
-    lightgray: "#d3d3d3",
-    lightgrey: "#d3d3d3",
-    dimgray: "#696969",
-    dimgrey: "#696969",
-    transparent: "rgba(0,0,0,0)",
-  };
-  if (namedColors[str]) return parseColor(namedColors[str]);
+  const named = NAMED_COLORS[str];
+  if (named) return parseColor(named);
 
-  // Hex (#rgb, #rgba, #rrggbb, #rrggbbaa)
-  if (str.startsWith("#")) {
-    const hex = str.slice(1);
-    if (hex.length === 3) {
-      return {
-        r: parseInt(hex[0] + hex[0], 16),
-        g: parseInt(hex[1] + hex[1], 16),
-        b: parseInt(hex[2] + hex[2], 16),
-        a: 1,
-      };
-    }
-
-    if (hex.length === 4) {
-      return {
-        r: parseInt(hex[0] + hex[0], 16),
-        g: parseInt(hex[1] + hex[1], 16),
-        b: parseInt(hex[2] + hex[2], 16),
-        a: parseInt(hex[3] + hex[3], 16) / 255,
-      };
-    }
-
-    if (hex.length === 6) {
-      return {
-        r: parseInt(hex.slice(0, 2), 16),
-        g: parseInt(hex.slice(2, 4), 16),
-        b: parseInt(hex.slice(4, 6), 16),
-        a: 1,
-      };
-    }
-
-    if (hex.length === 8) {
-      return {
-        r: parseInt(hex.slice(0, 2), 16),
-        g: parseInt(hex.slice(2, 4), 16),
-        b: parseInt(hex.slice(4, 6), 16),
-        a: parseInt(hex.slice(6, 8), 16) / 255,
-      };
-    }
-  }
-
-  // rgb/rgba
-  const rgbMatch = str.match(
-    /rgba?\s*\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\s/]+([\d.]+%?))?\s*\)/,
-  );
-  if (rgbMatch) {
-    const r = Math.min(255, Math.max(0, parseFloat(rgbMatch[1])));
-    const g = Math.min(255, Math.max(0, parseFloat(rgbMatch[2])));
-    const b = Math.min(255, Math.max(0, parseFloat(rgbMatch[3])));
-    let a = 1;
-    if (rgbMatch[4]) {
-      if (rgbMatch[4].endsWith("%")) a = parseFloat(rgbMatch[4]) / 100;
-      else a = parseFloat(rgbMatch[4]);
-    }
-
-    return { r, g, b, a: Math.min(1, Math.max(0, a)) };
-  }
-
-  // hsl/hsla
-  const hslMatch = str.match(
-    /hsla?\s*\(\s*([\d.]+)(?:deg)?[,\s]+([\d.]+)%[,\s]+([\d.]+)%(?:[,\s/]+([\d.]+%?))?\s*\)/,
-  );
-  if (hslMatch) {
-    const h = parseFloat(hslMatch[1]) % 360;
-    const s = Math.min(100, Math.max(0, parseFloat(hslMatch[2]))) / 100;
-    const l = Math.min(100, Math.max(0, parseFloat(hslMatch[3]))) / 100;
-    let a = 1;
-    if (hslMatch[4]) {
-      a = hslMatch[4].endsWith("%")
-        ? parseFloat(hslMatch[4]) / 100
-        : parseFloat(hslMatch[4]);
-    }
-
-    const rgb = hslToRgb({ h, s, l, a });
-    return rgb;
-  }
-
-  return null;
+  return parseHexColor(str) ?? parseRgbColorString(str) ?? parseHslColorString(str);
 }
 
 export function rgbaToString(rgba: RGBA): string {
@@ -288,39 +289,60 @@ export function getContrastRatio(fg: RGBA, bg: RGBA): number {
 
 export type ColorRole = "bg" | "fg" | "border";
 
-export function adaptColorOklch(
-  rgba: RGBA,
-  role: ColorRole,
-  toLight: boolean,
-): RGBA {
-  const oklch = rgbToOklch(rgba);
-
-  if (toLight) {
-    if (role === "bg") {
-      if (oklch.l < 0.6) {
-        oklch.l = 0.94 - oklch.l * 0.15;
-        oklch.c = Math.min(oklch.c * 0.5, 0.04);
-      }
-    } else if (role === "border") {
-      if (oklch.l < 0.4) {
-        oklch.l = 0.82 + oklch.l * 0.1;
-        oklch.c = Math.min(oklch.c * 0.4, 0.03);
-      }
-    } else {
-      // Intelligent text adaptation:
-      // Distinguish between colored accent text (cyan, mint, purple, orange) and neutral text (white, gray)
-      const isColoredAccent = oklch.c > 0.035;
-      if (isColoredAccent) {
-        // Bright neon/accent in dark theme -> Deep, vivid jewel tone in light theme
-        if (oklch.l > 0.38) {
-          oklch.l = 0.4; // Optimal 5.5:1 ~ 7:1 contrast ratio against white/light backgrounds
-          oklch.c = Math.min(oklch.c * 1.1, 0.19); // Retain rich, eye-pleasing hue
-        }
-      } else
-        // Neutral text (white, light gray) -> Deep ink text
-        if (oklch.l > 0.4) oklch.l = 0.16;
+/**
+ * Adapts neutral/accent text color toward the light theme (OKLCH engine).
+ * 중립/강조 텍스트 색상을 라이트 테마 방향으로 변환합니다(OKLCH 엔진).
+ *
+ * @param oklch - OKLCH color to mutate. 변환할 OKLCH 색상입니다.
+ */
+function adaptOklchTextToLight(oklch: OKLCH): void {
+  // Intelligent text adaptation:
+  // Distinguish between colored accent text (cyan, mint, purple, orange) and neutral text (white, gray)
+  const isColoredAccent = oklch.c > 0.035;
+  if (isColoredAccent) {
+    // Bright neon/accent in dark theme -> Deep, vivid jewel tone in light theme
+    if (oklch.l > 0.38) {
+      oklch.l = 0.4; // Optimal 5.5:1 ~ 7:1 contrast ratio against white/light backgrounds
+      oklch.c = Math.min(oklch.c * 1.1, 0.19); // Retain rich, eye-pleasing hue
     }
-  } else if (role === "bg") {
+  } else if (oklch.l > 0.4) {
+    // Neutral text (white, light gray) -> Deep ink text
+    oklch.l = 0.16;
+  }
+}
+
+/**
+ * Adapts an OKLCH color toward the light theme for one color role.
+ * 한 색상 역할에 대해 OKLCH 색상을 라이트 테마 방향으로 변환합니다.
+ *
+ * @param oklch - OKLCH color to mutate. 변환할 OKLCH 색상입니다.
+ * @param role - Color role of the element. 요소의 색상 역할입니다.
+ */
+function adaptOklchToLight(oklch: OKLCH, role: ColorRole): void {
+  if (role === "bg") {
+    if (oklch.l < 0.6) {
+      oklch.l = 0.94 - oklch.l * 0.15;
+      oklch.c = Math.min(oklch.c * 0.5, 0.04);
+    }
+  } else if (role === "border") {
+    if (oklch.l < 0.4) {
+      oklch.l = 0.82 + oklch.l * 0.1;
+      oklch.c = Math.min(oklch.c * 0.4, 0.03);
+    }
+  } else {
+    adaptOklchTextToLight(oklch);
+  }
+}
+
+/**
+ * Adapts an OKLCH color toward the dark theme for one color role.
+ * 한 색상 역할에 대해 OKLCH 색상을 다크 테마 방향으로 변환합니다.
+ *
+ * @param oklch - OKLCH color to mutate. 변환할 OKLCH 색상입니다.
+ * @param role - Color role of the element. 요소의 색상 역할입니다.
+ */
+function adaptOklchToDark(oklch: OKLCH, role: ColorRole): void {
+  if (role === "bg") {
     if (oklch.l > 0.5) {
       oklch.l = 0.12 + (1 - oklch.l) * 0.15;
       oklch.c = Math.min(oklch.c * 0.6, 0.05);
@@ -330,9 +352,81 @@ export function adaptColorOklch(
       oklch.l = 0.28 - (1 - oklch.l) * 0.1;
       oklch.c = Math.min(oklch.c * 0.4, 0.03);
     }
-  } else if (oklch.l < 0.5) oklch.l = 0.88 - oklch.l * 0.2;
+  } else if (oklch.l < 0.5) {
+    oklch.l = 0.88 - oklch.l * 0.2;
+  }
+}
 
+export function adaptColorOklch(
+  rgba: RGBA,
+  role: ColorRole,
+  toLight: boolean,
+): RGBA {
+  const oklch = rgbToOklch(rgba);
+  if (toLight) adaptOklchToLight(oklch, role);
+  else adaptOklchToDark(oklch, role);
   return oklchToRgb(oklch);
+}
+
+/**
+ * Adapts neutral/accent text color toward the light theme (Colord engine).
+ * 중립/강조 텍스트 색상을 라이트 테마 방향으로 변환합니다(Colord 엔진).
+ *
+ * @param hsl - HSL color to mutate. 변환할 HSL 색상입니다.
+ */
+function adaptHslColordTextToLight(hsl: HSL): void {
+  const isColored = hsl.s > 0.15;
+  if (isColored) {
+    if (hsl.l > 0.35) {
+      hsl.l = 0.36;
+      hsl.s = Math.min(hsl.s, 0.8);
+    }
+  } else if (hsl.l > 0.35) {
+    hsl.l = 0.15;
+  }
+}
+
+/**
+ * Adapts an HSL color toward the light theme for one color role.
+ * 한 색상 역할에 대해 HSL 색상을 라이트 테마 방향으로 변환합니다.
+ *
+ * @param hsl - HSL color to mutate. 변환할 HSL 색상입니다.
+ * @param role - Color role of the element. 요소의 색상 역할입니다.
+ */
+function adaptHslColordToLight(hsl: HSL, role: ColorRole): void {
+  if (role === "bg") {
+    if (hsl.l < 0.6) {
+      hsl.l = 0.92 + (1 - hsl.l / 0.6) * 0.05;
+      hsl.s = Math.min(hsl.s * 0.35, 0.25);
+    }
+  } else if (role === "border") {
+    if (hsl.l < 0.4) {
+      hsl.l = 0.82;
+      hsl.s = Math.min(hsl.s * 0.3, 0.2);
+    }
+  } else {
+    adaptHslColordTextToLight(hsl);
+  }
+}
+
+/**
+ * Adapts an HSL color toward the dark theme for one color role.
+ * 한 색상 역할에 대해 HSL 색상을 다크 테마 방향으로 변환합니다.
+ *
+ * @param hsl - HSL color to mutate. 변환할 HSL 색상입니다.
+ * @param role - Color role of the element. 요소의 색상 역할입니다.
+ */
+function adaptHslColordToDark(hsl: HSL, role: ColorRole): void {
+  if (role === "bg") {
+    if (hsl.l > 0.5) {
+      hsl.l = 0.14 * (1 - hsl.l);
+      hsl.s = Math.min(hsl.s * 0.4, 0.3);
+    }
+  } else if (role === "border") {
+    if (hsl.l > 0.6) hsl.l = 0.28;
+  } else if (hsl.l < 0.5) {
+    hsl.l = 0.85 + (1 - hsl.l) * 0.1;
+  }
 }
 
 export function adaptColorColord(
@@ -341,37 +435,70 @@ export function adaptColorColord(
   toLight: boolean,
 ): RGBA {
   const hsl = rgbToHsl(rgba);
+  if (toLight) adaptHslColordToLight(hsl, role);
+  else adaptHslColordToDark(hsl, role);
+  return hslToRgb(hsl);
+}
 
-  if (toLight) {
-    if (role === "bg") {
-      if (hsl.l < 0.6) {
-        hsl.l = 0.92 + (1 - hsl.l / 0.6) * 0.05;
-        hsl.s = Math.min(hsl.s * 0.35, 0.25);
-      }
-    } else if (role === "border") {
-      if (hsl.l < 0.4) {
-        hsl.l = 0.82;
-        hsl.s = Math.min(hsl.s * 0.3, 0.2);
-      }
-    } else {
-      const isColored = hsl.s > 0.15;
-      if (isColored) {
-        if (hsl.l > 0.35) {
-          hsl.l = 0.36;
-          hsl.s = Math.min(hsl.s, 0.8);
-        }
-      } else if (hsl.l > 0.35) hsl.l = 0.15;
+/**
+ * Adapts neutral/accent text color toward the light theme (Leonardo engine).
+ * 중립/강조 텍스트 색상을 라이트 테마 방향으로 변환합니다(Leonardo 엔진).
+ *
+ * @param oklch - OKLCH color to mutate. 변환할 OKLCH 색상입니다.
+ */
+function adaptOklchLeonardoTextToLight(oklch: OKLCH): void {
+  const isColored = oklch.c > 0.035;
+  if (isColored) {
+    if (oklch.l > 0.38) {
+      oklch.l = 0.38;
+      oklch.c = Math.min(oklch.c * 1.1, 0.18);
     }
-  } else if (role === "bg") {
-    if (hsl.l > 0.5) {
-      hsl.l = 0.14 * (1 - hsl.l);
-      hsl.s = Math.min(hsl.s * 0.4, 0.3);
+  } else if (oklch.l > 0.4) {
+    oklch.l = 0.16;
+  }
+}
+
+/**
+ * Adapts an OKLCH color toward the light theme (Leonardo algorithm).
+ * 한 색상 역할에 대해 OKLCH 색상을 라이트 테마 방향으로 변환합니다(Leonardo 알고리즘).
+ *
+ * @param oklch - OKLCH color to mutate. 변환할 OKLCH 색상입니다.
+ * @param role - Color role of the element. 요소의 색상 역할입니다.
+ */
+function adaptOklchLeonardoToLight(oklch: OKLCH, role: ColorRole): void {
+  if (role === "bg") {
+    if (oklch.l < 0.6) {
+      oklch.l = 0.93;
+      oklch.c = Math.min(oklch.c * 0.4, 0.03);
     }
   } else if (role === "border") {
-    if (hsl.l > 0.6) hsl.l = 0.28;
-  } else if (hsl.l < 0.5) hsl.l = 0.85 + (1 - hsl.l) * 0.1;
+    if (oklch.l < 0.4) {
+      oklch.l = 0.84;
+      oklch.c = Math.min(oklch.c * 0.3, 0.02);
+    }
+  } else {
+    adaptOklchLeonardoTextToLight(oklch);
+  }
+}
 
-  return hslToRgb(hsl);
+/**
+ * Adapts an OKLCH color toward the dark theme (Leonardo algorithm).
+ * 한 색상 역할에 대해 OKLCH 색상을 다크 테마 방향으로 변환합니다(Leonardo 알고리즘).
+ *
+ * @param oklch - OKLCH color to mutate. 변환할 OKLCH 색상입니다.
+ * @param role - Color role of the element. 요소의 색상 역할입니다.
+ */
+function adaptOklchLeonardoToDark(oklch: OKLCH, role: ColorRole): void {
+  if (role === "bg") {
+    if (oklch.l > 0.5) {
+      oklch.l = 0.16;
+      oklch.c = Math.min(oklch.c * 0.4, 0.03);
+    }
+  } else if (role === "border") {
+    if (oklch.l > 0.6) oklch.l = 0.28;
+  } else if (oklch.l < 0.5) {
+    oklch.l = 0.92;
+  }
 }
 
 export function adaptColorLeonardo(
@@ -380,37 +507,64 @@ export function adaptColorLeonardo(
   toLight: boolean,
 ): RGBA {
   const oklch = rgbToOklch(rgba);
+  if (toLight) adaptOklchLeonardoToLight(oklch, role);
+  else adaptOklchLeonardoToDark(oklch, role);
+  return oklchToRgb(oklch);
+}
 
-  if (toLight) {
-    if (role === "bg") {
-      if (oklch.l < 0.6) {
-        oklch.l = 0.93;
-        oklch.c = Math.min(oklch.c * 0.4, 0.03);
-      }
-    } else if (role === "border") {
-      if (oklch.l < 0.4) {
-        oklch.l = 0.84;
-        oklch.c = Math.min(oklch.c * 0.3, 0.02);
-      }
-    } else {
-      const isColored = oklch.c > 0.035;
-      if (isColored) {
-        if (oklch.l > 0.38) {
-          oklch.l = 0.38;
-          oklch.c = Math.min(oklch.c * 1.1, 0.18);
-        }
-      } else if (oklch.l > 0.4) oklch.l = 0.16;
-    }
-  } else if (role === "bg") {
-    if (oklch.l > 0.5) {
-      oklch.l = 0.16;
-      oklch.c = Math.min(oklch.c * 0.4, 0.03);
+/**
+ * Adapts neutral/accent text color toward the light theme (DarkReader engine).
+ * 중립/강조 텍스트 색상을 라이트 테마 방향으로 변환합니다(DarkReader 엔진).
+ *
+ * @param hsl - HSL color to mutate. 변환할 HSL 색상입니다.
+ */
+function adaptHslDarkReaderTextToLight(hsl: HSL): void {
+  const isColored = hsl.s > 0.15;
+  if (isColored) {
+    if (hsl.l > 0.35) hsl.l = 0.35;
+  } else if (hsl.l > 0.35) {
+    hsl.l = 0.15;
+  }
+}
+
+/**
+ * Adapts an HSL color toward the light theme (DarkReader algorithm).
+ * 한 색상 역할에 대해 HSL 색상을 라이트 테마 방향으로 변환합니다(DarkReader 알고리즘).
+ *
+ * @param hsl - HSL color to mutate. 변환할 HSL 색상입니다.
+ * @param role - Color role of the element. 요소의 색상 역할입니다.
+ */
+function adaptHslDarkReaderToLight(hsl: HSL, role: ColorRole): void {
+  if (role === "bg") {
+    if (hsl.l < 0.55) {
+      hsl.l = 1 - hsl.l * 0.85;
+      hsl.s = hsl.s * 0.6;
     }
   } else if (role === "border") {
-    if (oklch.l > 0.6) oklch.l = 0.28;
-  } else if (oklch.l < 0.5) oklch.l = 0.92;
+    if (hsl.l < 0.4) hsl.l = 1 - hsl.l * 0.5;
+  } else {
+    adaptHslDarkReaderTextToLight(hsl);
+  }
+}
 
-  return oklchToRgb(oklch);
+/**
+ * Adapts an HSL color toward the dark theme (DarkReader algorithm).
+ * 한 색상 역할에 대해 HSL 색상을 다크 테마 방향으로 변환합니다(DarkReader 알고리즘).
+ *
+ * @param hsl - HSL color to mutate. 변환할 HSL 색상입니다.
+ * @param role - Color role of the element. 요소의 색상 역할입니다.
+ */
+function adaptHslDarkReaderToDark(hsl: HSL, role: ColorRole): void {
+  if (role === "bg") {
+    if (hsl.l > 0.5) {
+      hsl.l = (1 - hsl.l) * 0.85;
+      hsl.s = hsl.s * 0.6;
+    }
+  } else if (role === "border") {
+    if (hsl.l > 0.6) hsl.l = (1 - hsl.l) * 0.6;
+  } else if (hsl.l < 0.5) {
+    hsl.l = 1 - hsl.l * 0.75;
+  }
 }
 
 export function adaptColorDarkReader(
@@ -419,30 +573,8 @@ export function adaptColorDarkReader(
   toLight: boolean,
 ): RGBA {
   const hsl = rgbToHsl(rgba);
-
-  if (toLight) {
-    if (role === "bg") {
-      if (hsl.l < 0.55) {
-        hsl.l = 1 - hsl.l * 0.85;
-        hsl.s = hsl.s * 0.6;
-      }
-    } else if (role === "border") {
-      if (hsl.l < 0.4) hsl.l = 1 - hsl.l * 0.5;
-    } else {
-      const isColored = hsl.s > 0.15;
-      if (isColored) {
-        if (hsl.l > 0.35) hsl.l = 0.35;
-      } else if (hsl.l > 0.35) hsl.l = 0.15;
-    }
-  } else if (role === "bg") {
-    if (hsl.l > 0.5) {
-      hsl.l = (1 - hsl.l) * 0.85;
-      hsl.s = hsl.s * 0.6;
-    }
-  } else if (role === "border") {
-    if (hsl.l > 0.6) hsl.l = (1 - hsl.l) * 0.6;
-  } else if (hsl.l < 0.5) hsl.l = 1 - hsl.l * 0.75;
-
+  if (toLight) adaptHslDarkReaderToLight(hsl, role);
+  else adaptHslDarkReaderToDark(hsl, role);
   return hslToRgb(hsl);
 }
 
@@ -459,8 +591,12 @@ export function adaptSingleColor(
   const parsed = parseColor(colorStr);
   if (!parsed) return colorStr;
 
-  const role: ColorRole =
-    typeof roleOrIsBg === "boolean" ? (roleOrIsBg ? "bg" : "fg") : roleOrIsBg;
+  let role: ColorRole;
+  if (typeof roleOrIsBg === "boolean") {
+    role = roleOrIsBg ? "bg" : "fg";
+  } else {
+    role = roleOrIsBg;
+  }
 
   let adapted: RGBA;
   switch (engine) {
@@ -534,6 +670,38 @@ export function adaptCssValue(
   return cleanVal + (hasImportant ? " !important" : "");
 }
 
+const STYLE_BG_PROPS = new Set([
+  "background",
+  "background-color",
+  "background-image",
+]);
+const STYLE_BORDER_PROPS = new Set([
+  "border",
+  "border-color",
+  "border-top",
+  "border-bottom",
+  "border-left",
+  "border-right",
+  "outline",
+  "outline-color",
+  "box-shadow",
+  "text-shadow",
+]);
+
+/**
+ * Resolves the color role used to adapt an inline style property.
+ * 인라인 스타일 속성을 변환할 때 사용하는 색상 역할을 해결합니다.
+ *
+ * @param prop - Lowercased CSS property name. 소문자화된 CSS 속성 이름입니다.
+ * @returns Color role, or `null` when the property has no colors. 색상 역할을 가지지 않으면 `null`입니다.
+ */
+function resolveStyleRole(prop: string): ColorRole | null {
+  if (STYLE_BG_PROPS.has(prop)) return "bg";
+  if (prop === "color") return "fg";
+  if (STYLE_BORDER_PROPS.has(prop)) return "border";
+  return null;
+}
+
 /**
  * Adapts an inline CSS style string so that dark hardcoded colors
  * adapt beautifully to light theme (and vice-versa).
@@ -560,41 +728,12 @@ export function adaptInlineStyle(
 
     const prop = trimmed.slice(0, colonIdx).trim().toLowerCase();
     const val = trimmed.slice(colonIdx + 1).trim();
-
-    if (
-      prop === "background" ||
-      prop === "background-color" ||
-      prop === "background-image"
-    ) {
-      result.push(`${prop}: ${adaptCssValue(val, "bg", toLight, engine)}`);
-      continue;
-    }
-
-    if (prop === "color") {
-      result.push(`${prop}: ${adaptCssValue(val, "fg", toLight, engine)}`);
-      continue;
-    }
-
-    if (
-      prop === "border" ||
-      prop === "border-color" ||
-      prop === "border-top" ||
-      prop === "border-bottom" ||
-      prop === "border-left" ||
-      prop === "border-right" ||
-      prop === "outline" ||
-      prop === "outline-color"
-    ) {
-      result.push(`${prop}: ${adaptCssValue(val, "border", toLight, engine)}`);
-      continue;
-    }
-
-    if (prop === "box-shadow" || prop === "text-shadow") {
-      result.push(`${prop}: ${adaptCssValue(val, "border", toLight, engine)}`);
-      continue;
-    }
-
-    result.push(trimmed);
+    const role = resolveStyleRole(prop);
+    result.push(
+      role
+        ? `${prop}: ${adaptCssValue(val, role, toLight, engine)}`
+        : trimmed,
+    );
   }
 
   return result.join("; ") + (result.length > 0 ? ";" : "");
@@ -612,7 +751,7 @@ export function adaptFullCssText(
 
   return cssText.replace(
     /([a-zA-Z0-9_-]+)\s*:\s*([^;{}]+)/g,
-    (fullMatch, prop, val) => {
+    (fullMatch: string, prop: string, val: string) => {
       const p = prop.trim().toLowerCase();
       if (
         p === "background" ||
