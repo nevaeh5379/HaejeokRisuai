@@ -49,7 +49,16 @@ export interface ChatFields {
   activeBtwSessionId?: string;
 }
 
-export type ChatUpdate = Partial<ChatFields>;
+/**
+ * Partial update payload for a chat. Pass `folderId: null` to clear a chat's
+ * folder assignment across both local SQLite and remote JSON RPC / PostgreSQL.
+ *
+ * 채팅 부분 수정 페이로드입니다. 로컬 SQLite와 원격 JSON RPC / PostgreSQL
+ * 모두에서 폴더 지정을 해제하려면 `folderId: null`을 전달합니다.
+ */
+export type ChatUpdate = Omit<Partial<ChatFields>, "folderId"> & {
+  folderId?: string | null;
+};
 
 /**
  * Partial update payload for a chat folder.

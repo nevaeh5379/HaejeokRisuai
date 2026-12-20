@@ -808,7 +808,7 @@ export async function updateChat(
     const data = JSON.parse(prev.data_json) as Record<string, unknown>;
     for (const [k, v] of Object.entries(patch)) {
       if (k === "id" || k === "position") continue;
-      if (v === undefined) delete data[k];
+      if (v === undefined || (k === "folderId" && v === null)) delete data[k];
       else data[k] = v;
     }
 

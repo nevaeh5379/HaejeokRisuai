@@ -6,6 +6,7 @@
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+    import type { ChatFolder } from "@risuai/protocol/domain/database.ts";
     import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
     import { persistNewChatMessages } from 'src/ts/storage/sql/messagePersistence';
     import {
@@ -19,12 +20,15 @@
         SplitIcon,
         DownloadIcon,
         TrashIcon,
+        FolderIcon,
+        FolderPlusIcon,
+        ChevronDownIcon,
         ChevronRightIcon,
         HardDriveUploadIcon,
         SlidersHorizontalIcon,
         UserIcon,
     } from "@lucide/svelte";
-    import { alertConfirm, alertInput, alertNormal } from "src/ts/alert";
+    import { alertConfirm, alertInput, alertNormal, alertSelect } from "src/ts/alert";
     import { language } from "src/lang";
     import { changeChatTo } from "src/ts/globalApi.svelte";
     import { pruneChatTargets } from "src/ts/chatTabs.svelte";
@@ -94,9 +98,44 @@
             return sql.chat.list(chaId);
         },
     });
+    const chatFoldersQuery = createSqlQuery({
+        domains: ["chat", "character"],
+        query: async (): Promise<ChatFolder[]> => {
+            const chaId = activeSelection.chaId;
+            if (!chaId) return [];
+            const sql = await getSqlStorage();
+            return sql.chat.folder.list(chaId);
+        },
+    });
+
+    const FOLDER_COLOR_HEX: Record<string, string> = {
+        red: "#ef4444",
+        green: "#22c55e",
+        blue: "#3b82f6",
+        yellow: "#eab308",
+        indigo: "#6366f1",
+        purple: "#a855f7",
+        pink: "#ec4899",
+        default: "#3b82f6",
+    };
+
+    /**
+     * Resolves a folder color token or CSS color string to a display dot color.
+     * 폴더 색상 토큰이나 CSS 색상 문자열을 표시용 점 색상으로 변환합니다.
+     *
+     * @param color - Stored folder color token or hex color. 저장된 폴더 색상 토큰 또는 hex 색상입니다.
+     * @returns CSS color value. CSS 색상 문자열입니다.
+     */
+    function resolveFolderDotColor(color?: string): string {
+        if (!color) return "#3b82f6";
+        return FOLDER_COLOR_HEX[color] ?? color;
+    }
 
     let searchQuery = $state("");
+    let selectedFolderFilter = $state<string>("all"); // 'all', 'none', or folder.id
+    let collapsedFolders = $state<Record<string, boolean>>({});
     let activeActionChat = $state<{ chat: SqlChatListItem; index: number } | null>(null);
+    let activeFolderAction = $state<{ folder: ChatFolder; index: number } | null>(null);
 
     let activePersonaIcon = $derived(personaQuery.data?.icon ?? '');
     let activePersonaName = $derived(personaQuery.data?.name ?? 'User');
@@ -106,6 +145,8 @@
         'Default Model'
     );
 
+    let folders = $derived<ChatFolder[]>(chatFoldersQuery.data ?? []);
+    let validFolderIds = $derived(new Set(folders.map((folder) => folder.id)));
     let chats = $derived<SqlChatListItem[]>(chatsQuery.data ?? []);
     let currentChatIndex = $derived(
         activeSelection.chatId
@@ -120,11 +161,44 @@
         if (!activeSelection.chaId) return [];
         return chats.map((chat, index) => ({ chat, index })).filter(({ chat }) => {
             if (normalizedSearch) {
-                return (chat.name || "").toLowerCase().includes(normalizedSearch);
+                if (!(chat.name || "").toLowerCase().includes(normalizedSearch)) {
+                    return false;
+                }
+            }
+            if (selectedFolderFilter !== "all") {
+                if (selectedFolderFilter === "none") {
+                    if (chat.folderId && validFolderIds.has(chat.folderId)) return false;
+                } else if (chat.folderId !== selectedFolderFilter) {
+                    return false;
+                }
             }
             return true;
         });
     });
+
+    // Group chats into folders for accordion view
+    let unassignedChats = $derived(
+        filteredChats.filter(
+            ({ chat }) => !chat.folderId || !validFolderIds.has(chat.folderId),
+        ),
+    );
+
+    function getChatsInFolder(folderId: string) {
+        return filteredChats.filter(({ chat }) => chat.folderId === folderId);
+    }
+
+    function isFolderCollapsed(folder: ChatFolder): boolean {
+        return collapsedFolders[folder.id] ?? folder.folded;
+    }
+
+    async function toggleFolderCollapse(folder: ChatFolder) {
+        const nextFolded = !isFolderCollapsed(folder);
+        collapsedFolders[folder.id] = nextFolded;
+        const chaId = activeSelection.chaId;
+        if (!chaId) return;
+        const sql = await getSqlStorage();
+        await sql.chat.folder.update(chaId, folder.id, { folded: nextFolded });
+    }
 
     async function handleStartNewChat() {
         const chaId = activeSelection.chaId;
@@ -132,6 +206,13 @@
         const sql = await getSqlStorage();
         const len = chats.length;
         const chat = await sql.chat.create(chaId, `New Chat ${len + 1}`, 0);
+        const targetFolderId =
+            selectedFolderFilter !== "all" && selectedFolderFilter !== "none"
+                ? selectedFolderFilter
+                : undefined;
+        if (chat.id && targetFolderId) {
+            await sql.chat.update(chat.id, { folderId: targetFolderId });
+        }
 
         if (groupChar?.type === "group" && groupChar.characters) {
             const memberIds = groupChar.characters;
@@ -218,6 +299,93 @@
         }
         displayController.reload();
     }
+
+    /**
+     * Prompts the user to move a chat into a folder or back to root.
+     * 채팅을 특정 폴더나 루트로 이동하도록 사용자에게 선택을 요청합니다.
+     *
+     * @param chatIndex - Zero-based index of the chat in `chats`. `chats` 내 채팅의 0-기반 인덱스입니다.
+     */
+    async function handleMoveToFolder(chatIndex: number) {
+        activeActionChat = null;
+        const chat = chats[chatIndex];
+        if (!chat?.id) return;
+
+        const options: string[] = [
+            "(None / Root)",
+            ...folders.map((f) => f.name || "Folder"),
+        ];
+        const res = await alertSelect(options, "Select Folder");
+        const sel = parseInt(res, 10);
+        if (isNaN(sel) || sel < 0) return;
+
+        const sql = await getSqlStorage();
+        if (sel === 0) {
+            await sql.chat.update(chat.id, { folderId: null });
+        } else {
+            const folder = folders[sel - 1];
+            if (folder) {
+                await sql.chat.update(chat.id, { folderId: folder.id });
+            }
+        }
+        chatsQuery.refresh();
+    }
+
+    /**
+     * Prompts for a folder name and creates a new chat folder for the active character.
+     * 폴더 이름을 입력받아 현재 캐릭터에 새 채팅 폴더를 생성합니다.
+     */
+    async function handleCreateNewFolder() {
+        const chaId = activeSelection.chaId;
+        if (!chaId) return;
+        const name = await alertInput("Create New Folder", undefined, "New Folder");
+        if (!name || !name.trim()) return;
+
+        const sql = await getSqlStorage();
+        await sql.chat.folder.create(chaId, name.trim());
+        chatFoldersQuery.refresh();
+    }
+
+    /**
+     * Prompts for a new name and updates the target chat folder.
+     * 새 이름을 입력받아 대상 채팅 폴더의 이름을 변경합니다.
+     *
+     * @param folderId - Target folder ID. 대상 폴더 ID입니다.
+     * @param currentName - Current display name of the folder. 폴더의 현재 표시 이름입니다.
+     */
+    async function handleRenameFolder(folderId: string, currentName: string) {
+        activeFolderAction = null;
+        const chaId = activeSelection.chaId;
+        if (!chaId) return;
+        const newName = await alertInput("Rename Folder", undefined, currentName);
+        if (newName && newName.trim()) {
+            const sql = await getSqlStorage();
+            await sql.chat.folder.update(chaId, folderId, { name: newName.trim() });
+            chatFoldersQuery.refresh();
+        }
+    }
+
+    /**
+     * Confirms and deletes a chat folder, moving its chats back to root.
+     * 확인 후 채팅 폴더를 삭제하고 내부 채팅을 루트로 되돌립니다.
+     *
+     * @param folderId - Target folder ID. 대상 폴더 ID입니다.
+     * @param folderName - Display name shown in the confirmation prompt. 확인 창에 표시할 폴더 이름입니다.
+     */
+    async function handleDeleteFolder(folderId: string, folderName: string) {
+        activeFolderAction = null;
+        const chaId = activeSelection.chaId;
+        if (!chaId) return;
+        if (await alertConfirm(`Delete folder "${folderName}"? (Chats inside will move to root)`)) {
+            const sql = await getSqlStorage();
+            await sql.chat.folder.delete(chaId, folderId);
+            if (selectedFolderFilter === folderId) {
+                selectedFolderFilter = "all";
+            }
+            chatFoldersQuery.refresh();
+            chatsQuery.refresh();
+        }
+    }
 </script>
 
 <div class="w-full h-full flex flex-col bg-bgcolor text-textcolor overflow-hidden select-none">
@@ -231,6 +399,15 @@
             >
                 <PlusIcon size={16} />
                 <span>{language.newChat || "New Chat"}</span>
+            </button>
+
+            <button
+                onclick={() => void handleCreateNewFolder()}
+                class="p-2.5 rounded-2xl bg-darkbutton border border-darkborderc hover:border-selected text-textcolor2 hover:text-textcolor transition-colors flex items-center justify-center shrink-0"
+                title="Create Folder"
+                aria-label="Create Folder"
+            >
+                <FolderPlusIcon size={16} />
             </button>
 
             <button
@@ -272,6 +449,49 @@
                 </button>
             {/if}
         </div>
+
+        <!-- Folder Filter Chips (if any folder exists) -->
+        {#if folders.length > 0}
+            <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5 -mx-1 px-1">
+                <button
+                    onclick={() => { selectedFolderFilter = "all"; }}
+                    class="px-2.5 py-1 rounded-full text-[11px] font-medium shrink-0 transition-colors border"
+                    class:bg-selected={selectedFolderFilter === "all"}
+                    class:text-white={selectedFolderFilter === "all"}
+                    class:border-selected={selectedFolderFilter === "all"}
+                    class:border-darkborderc={selectedFolderFilter !== "all"}
+                    class:text-textcolor2={selectedFolderFilter !== "all"}
+                >
+                    All ({chats.length})
+                </button>
+                <button
+                    onclick={() => { selectedFolderFilter = "none"; }}
+                    class="px-2.5 py-1 rounded-full text-[11px] font-medium shrink-0 transition-colors border"
+                    class:bg-selected={selectedFolderFilter === "none"}
+                    class:text-white={selectedFolderFilter === "none"}
+                    class:border-selected={selectedFolderFilter === "none"}
+                    class:border-darkborderc={selectedFolderFilter !== "none"}
+                    class:text-textcolor2={selectedFolderFilter !== "none"}
+                >
+                    Uncategorized ({chats.filter((c) => !c.folderId || !validFolderIds.has(c.folderId)).length})
+                </button>
+                {#each folders as folder (folder.id)}
+                    <button
+                        onclick={() => { selectedFolderFilter = selectedFolderFilter === folder.id ? "all" : folder.id; }}
+                        class="px-2.5 py-1 rounded-full text-[11px] font-medium shrink-0 transition-colors border flex items-center gap-1.5"
+                        class:bg-selected={selectedFolderFilter === folder.id}
+                        class:text-white={selectedFolderFilter === folder.id}
+                        class:border-selected={selectedFolderFilter === folder.id}
+                        class:border-darkborderc={selectedFolderFilter !== folder.id}
+                        class:text-textcolor2={selectedFolderFilter !== folder.id}
+                    >
+                        <span class="w-2 h-2 rounded-full" style="background-color: {resolveFolderDotColor(folder.color)};"></span>
+                        <span>{folder.name || "Folder"}</span>
+                        <span class="text-[10px] opacity-75">({chats.filter((c) => c.folderId === folder.id).length})</span>
+                    </button>
+                {/each}
+            </div>
+        {/if}
     </div>
 
     <!-- Main Chat List Content -->
@@ -282,8 +502,99 @@
                 <span class="text-xs font-semibold">{searchQuery ? "No matching chats found" : "No chats available"}</span>
             </div>
         {:else}
+            <!-- 1. Folder Groups (if browsing all and folders exist) -->
+            {#if selectedFolderFilter === "all" && folders.length > 0}
+                {#each folders as folder, folderIdx (folder.id)}
+                    {@const folderChats = getChatsInFolder(folder.id)}
+                    {#if folderChats.length > 0 || !searchQuery}
+                        <div class="flex flex-col rounded-2xl border border-darkborderc/70 bg-darkbg/40 overflow-hidden shadow-xs">
+                            <!-- Folder Header -->
+                            <div
+                                role="button"
+                                tabindex="0"
+                                onclick={() => void toggleFolderCollapse(folder)}
+                                onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') void toggleFolderCollapse(folder); }}
+                                class="w-full px-3 py-2.5 flex items-center justify-between bg-darkbg/80 hover:bg-darkbutton/50 transition-colors cursor-pointer"
+                            >
+                                <div class="flex items-center gap-2 min-w-0">
+                                    {#if isFolderCollapsed(folder)}
+                                        <ChevronRightIcon size={16} class="text-textcolor2 shrink-0" />
+                                    {:else}
+                                        <ChevronDownIcon size={16} class="text-textcolor2 shrink-0" />
+                                    {/if}
+                                    <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color: {resolveFolderDotColor(folder.color)};"></span>
+                                    <span class="font-bold text-xs text-textcolor truncate">{folder.name || "Folder"}</span>
+                                    <span class="px-1.5 py-0.2 rounded-md bg-darkbutton text-textcolor2 text-[10px] font-semibold">{folderChats.length}</span>
+                                </div>
+
+                                <!-- svelte-ignore a11y_click_events_have_key_events -->
+                                <!-- svelte-ignore a11y_no_static_element_interactions -->
+                                <div onclick={(e) => e.stopPropagation()}>
+                                    <button
+                                        onclick={() => { activeFolderAction = { folder, index: folderIdx }; }}
+                                        class="p-1 rounded-lg text-textcolor2 hover:text-textcolor hover:bg-darkbutton transition-colors"
+                                        aria-label="Folder options"
+                                    >
+                                        <MoreVerticalIcon size={15} />
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- Folder Items -->
+                            {#if !isFolderCollapsed(folder)}
+                                <div class="divide-y divide-darkborderc/30 border-t border-darkborderc/40">
+                                    {#if folderChats.length === 0}
+                                        <div class="px-3.5 py-3 text-[11px] text-textcolor2 text-center">Empty</div>
+                                    {:else}
+                                        {#each folderChats as { chat, index } (chat.id)}
+                                            <div
+                                                role="button"
+                                                tabindex="0"
+                                                onclick={() => handleSelectChat(index)}
+                                                onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') handleSelectChat(index); }}
+                                                class="w-full px-3.5 py-2.5 transition-all cursor-pointer flex items-center justify-between gap-3 {index === currentChatIndex ? 'bg-selected/10 text-selected' : 'hover:bg-darkbutton/60 text-textcolor'}"
+                                            >
+                                                <div class="flex items-center gap-3 min-w-0 flex-1">
+                                                    <div class="w-7 h-7 rounded-xl flex items-center justify-center shrink-0 {index === currentChatIndex ? 'bg-selected text-white' : 'bg-darkbutton text-textcolor2'}">
+                                                        <MessageSquareIcon size={14} />
+                                                    </div>
+                                                    <div class="flex flex-col min-w-0 flex-1">
+                                                        <span class="font-bold text-xs truncate leading-tight">{chat.name || `Chat ${index + 1}`}</span>
+                                                        {#if index === currentChatIndex}
+                                                            <div class="flex items-center gap-2 mt-0.5 text-[10px] text-textcolor2">
+                                                                <span class="px-1.5 py-0.2 rounded-full bg-selected/20 text-selected font-bold text-[9px]">Active</span>
+                                                            </div>
+                                                        {/if}
+                                                    </div>
+                                                </div>
+
+                                                <!-- svelte-ignore a11y_click_events_have_key_events -->
+                                                <!-- svelte-ignore a11y_no_static_element_interactions -->
+                                                <div class="flex items-center gap-1 shrink-0" onclick={(e) => e.stopPropagation()}>
+                                                    <button
+                                                        onclick={() => { activeActionChat = { chat, index }; }}
+                                                        class="p-1.5 rounded-xl text-textcolor2 hover:text-textcolor hover:bg-darkbutton transition-colors"
+                                                        aria-label="Chat options"
+                                                    >
+                                                        <MoreVerticalIcon size={15} />
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        {/each}
+                                    {/if}
+                                </div>
+                            {/if}
+                        </div>
+                    {/if}
+                {/each}
+            {/if}
+
+            <!-- 2. Unassigned Chats or Filtered Chats -->
             <div class="flex flex-col gap-1.5">
-                {#each filteredChats as { chat, index } (chat.id)}
+                {#if selectedFolderFilter === "all" && folders.length > 0}
+                    <span class="text-[11px] font-semibold text-textcolor2 px-1">Other Chats</span>
+                {/if}
+                {#each (selectedFolderFilter === "all" && folders.length > 0 ? unassignedChats : filteredChats) as { chat, index } (chat.id)}
                     <div
                         role="button"
                         tabindex="0"
@@ -457,6 +768,21 @@
                         <span>Branch Tree</span>
                     </button>
 
+                    <!-- 5. Move to Folder -->
+                    {#if folders.length > 0}
+                        <button
+                            onclick={() => {
+                                if (activeActionChat) {
+                                    void handleMoveToFolder(activeActionChat.index);
+                                }
+                            }}
+                            class="flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-darkbutton text-textcolor text-xs font-semibold transition-colors"
+                        >
+                            <FolderIcon size={16} class="text-purple-400" />
+                            <span>Move to Folder</span>
+                        </button>
+                    {/if}
+
                     <!-- 5. Export Chat -->
                     <button
                         onclick={() => {
@@ -481,6 +807,66 @@
                     >
                         <TrashIcon size={16} />
                         <span>Delete Chat</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    {/if}
+
+    <!-- FOLDER ACTIONS BOTTOM SHEET -->
+    {#if activeFolderAction}
+        <div
+            role="dialog"
+            aria-modal="true"
+            class="fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] flex items-end justify-center p-0 sm:p-4"
+        >
+            <button
+                type="button"
+                tabindex="-1"
+                class="fixed inset-0 z-0 bg-transparent cursor-default"
+                onclick={() => { activeFolderAction = null; }}
+                aria-label="Close menu"
+            ></button>
+
+            <div
+                class="relative z-10 w-full max-w-md bg-darkbg border border-darkborderc rounded-t-3xl sm:rounded-3xl p-4 flex flex-col gap-3 shadow-2xl pb-[max(var(--risu-safe-area-inset-bottom),20px)]"
+            >
+                <div class="flex items-center justify-between border-b border-darkborderc/60 pb-3">
+                    <div class="flex items-center gap-2.5 min-w-0">
+                        <FolderIcon size={18} class="text-blue-400" />
+                        <span class="font-bold text-sm text-textcolor truncate">{activeFolderAction.folder.name || "Folder"}</span>
+                    </div>
+                    <button
+                        onclick={() => { activeFolderAction = null; }}
+                        class="p-1 text-textcolor2 hover:text-textcolor rounded-lg"
+                    >
+                        <XIcon size={18} />
+                    </button>
+                </div>
+
+                <div class="flex flex-col gap-1">
+                    <button
+                        onclick={() => {
+                            if (activeFolderAction) {
+                                void handleRenameFolder(activeFolderAction.folder.id, activeFolderAction.folder.name || "Folder");
+                            }
+                        }}
+                        class="flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-darkbutton text-textcolor text-xs font-semibold transition-colors"
+                    >
+                        <PencilIcon size={16} class="text-amber-400" />
+                        <span>Rename Folder</span>
+                    </button>
+
+                    <button
+                        onclick={() => {
+                            if (activeFolderAction) {
+                                void handleDeleteFolder(activeFolderAction.folder.id, activeFolderAction.folder.name || "Folder");
+                            }
+                        }}
+                        class="flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-draculared/10 text-draculared text-xs font-semibold transition-colors"
+                    >
+                        <TrashIcon size={16} />
+                        <span>Delete Folder</span>
                     </button>
                 </div>
             </div>

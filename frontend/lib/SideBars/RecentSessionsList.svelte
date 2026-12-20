@@ -165,6 +165,32 @@
             );
             const pinnedChatId = activeTarget?.chatId;
             const rows = await storage.chat.listRecent(50, pinnedChatId);
+            const folderChaIds = Array.from(
+                new Set(
+                    rows
+                        .filter((row) => Boolean(row.folderId))
+                        .map((row) => row.characterId),
+                ),
+            );
+            const folderNamesByChar = new Map<string, Map<string, string>>();
+            if (folderChaIds.length > 0) {
+                const folderLists = await Promise.all(
+                    folderChaIds.map(async (chaId) => {
+                        try {
+                            return [chaId, await storage.chat.folder.list(chaId)] as const;
+                        } catch {
+                            return [chaId, []] as const;
+                        }
+                    }),
+                );
+                for (const [chaId, folders] of folderLists) {
+                    const byId = new Map<string, string>();
+                    for (const folder of folders) {
+                        if (folder.name) byId.set(folder.id, folder.name);
+                    }
+                    folderNamesByChar.set(chaId, byId);
+                }
+            }
             let activeLastMessage: { data?: unknown; time?: number } | undefined;
             if (activeChatIdSelection) {
                 const page = await storage.message.page(activeChatIdSelection, undefined, 1);
@@ -198,6 +224,9 @@
                         ? localLastMessage.data
                         : (row.lastMessage ?? ''),
                 );
+                const folderName = row.folderId
+                    ? folderNamesByChar.get(row.characterId)?.get(row.folderId)
+                    : undefined;
                 return [{
                     charIndex: charIndex ?? -1,
                     chatIndex: row.chatPosition,
@@ -207,6 +236,7 @@
                     characterId: row.characterId,
                     isGroup: row.characterType === 'group',
                     chatName: row.chatName || `${language.Chat} ${row.chatPosition + 1}`,
+                    folderName,
                     lastMessageSnippet,
                     timestamp,
                     agoText: makeAgoText(timestamp),
