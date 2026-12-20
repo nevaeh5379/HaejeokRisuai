@@ -20,6 +20,7 @@ import {
   generateWithWavespeed,
 } from "./imageGenerationAdvancedProviders.ts";
 import { generateWithFal } from "./imageGenerationProviders.ts";
+export { createComfyUrlBuilder } from "./imageGenerationProviders.ts";
 
 export type ImageGenerationRequestBody = JsonObject;
 export type ImageGenerationResponseData = JsonValue | Uint8Array;
