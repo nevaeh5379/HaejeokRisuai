@@ -2409,10 +2409,10 @@ export async function fetchNative(
 
   arg.method = arg.method ?? "POST";
 
-  const sql = await getSqlStorage();
   let usePlainFetch = false;
   let requestLocation: string | undefined;
   if (isNodeServer) {
+    const sql = await getSqlStorage();
     const nodeSettings = await sql.setting.getMany([
       "usePlainFetch",
       "requestLocation",

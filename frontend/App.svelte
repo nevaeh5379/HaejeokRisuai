@@ -635,7 +635,7 @@
   {:else if !$appShellReady}
     {#if $storageProfileGate.status !== "idle"}
       <LazyComponent loader={storageProfileSetupLoader} />
-    {:else if isNodeServer && $sqlConfiguredStore === false}
+    {:else if $sqlConfiguredStore === false}
       <LazyComponent loader={sqlQuickSetupLoader} />
     {:else}
       <div
@@ -680,7 +680,7 @@
     </div>
   {:else if !appSettings.didFirstSetup}
     <LazyComponent loader={welcomeLoader} />
-  {:else if isNodeServer && $sqlConfiguredStore === false}
+  {:else if $sqlConfiguredStore === false}
     <LazyComponent loader={sqlQuickSetupLoader} />
   {:else if $MobileGUI}
     <div class="w-full h-full flex flex-col">

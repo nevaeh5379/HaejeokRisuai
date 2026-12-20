@@ -1,5 +1,5 @@
 import { alertError } from "../alert";
-import { isCapacitor, isNodeServer, isTauri } from "../platform";
+import { isCapacitor, isTauri } from "../platform";
 import { LoadingStatusState, sqlConfiguredStore } from "../stores.svelte";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 import { setSqlRuntime } from "../storage/sql/sqlRuntime";
@@ -72,8 +72,7 @@ export async function initSqlStorageOrGate(): Promise<ISqlStorage | null> {
   const storage = await getSqlStorage();
   setSqlRuntime(storage);
 
-  const nodeAdmin =
-    isNodeServer && isNodeSqlStorageAdmin(storage) ? storage : null;
+  const nodeAdmin = isNodeSqlStorageAdmin(storage) ? storage : null;
   if (nodeAdmin) {
     // Ask the server for its state first: while SQL is down the `root.init`
     // probe is answered with 503, which would surface as a bare error alert
@@ -128,7 +127,7 @@ export async function initSqlStorageOrGate(): Promise<ISqlStorage | null> {
  * snapshot has been installed.
  */
 export function reportNodeSqlConfigured(storage: ISqlStorage): void {
-  if (isNodeServer && isNodeSqlStorageAdmin(storage)) {
+  if (isNodeSqlStorageAdmin(storage)) {
     sqlConfiguredStore.set(storage.isEnabled());
   }
 }

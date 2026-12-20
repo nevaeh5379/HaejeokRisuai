@@ -1,5 +1,8 @@
 import { activeSelection, clearActiveSelection, selectCharacter } from "./storage/sql/activeSelection.svelte";
-import { getSqlStorage } from "./storage/sql/sqlStorageFactory";
+import {
+  getSqlStorage,
+  hasSqlStorage,
+} from "./storage/sql/sqlStorageFactory";
 import {
   storageVersion,
   trackSettingKeys,
@@ -84,15 +87,19 @@ function updateSize() {
     h: window.innerHeight,
   });
   DynamicGUI.set(window.innerWidth <= 1024);
-  void getSqlStorage()
-    .then(async (sql) => {
-      const betaMobileGUI =
-        (await sql.setting.get("betaMobileGUI")) ?? false;
-      syncMobileGUI(betaMobileGUI);
-    })
-    .catch(() => {
-      syncMobileGUI(false);
-    });
+  if (hasSqlStorage()) {
+    void getSqlStorage()
+      .then(async (sql) => {
+        const betaMobileGUI =
+          (await sql.setting.get("betaMobileGUI")) ?? false;
+        syncMobileGUI(betaMobileGUI);
+      })
+      .catch(() => {
+        syncMobileGUI(false);
+      });
+  } else {
+    syncMobileGUI(false);
+  }
 }
 
 export const SizeStore = writable({

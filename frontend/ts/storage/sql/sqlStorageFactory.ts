@@ -8,6 +8,7 @@ import {
   type StorageDomain,
 } from "./storageEvents.svelte";
 import { isCapacitor, isTauri, isNodeServer } from "../../platform";
+import { loadStorageProfile } from "../runtime/storageProfile";
 import { getLogger } from "@logtape/logtape";
 
 let storageSingleton: ISqlStorage | null = null;
@@ -214,9 +215,16 @@ async function createSqlStorage(): Promise<ISqlStorage> {
     return wrapWithStorageEvents(forageStorage.realStorage.sql);
   }
 
-  if (isNodeServer) {
+  const isRemoteProfile =
+    isNodeServer ||
+    (typeof localStorage !== "undefined" &&
+      loadStorageProfile()?.mode === "remote") ||
+    (import.meta.env.VITE_ANDROID_E2E === "TRUE" &&
+      Boolean(import.meta.env.VITE_ANDROID_E2E_REMOTE_URL?.trim()));
+
+  if (isRemoteProfile) {
     throw new Error(
-      "Node SQL storage requires the initialized Node asset storage runtime.",
+      "Remote SQL storage requires the initialized Node asset storage runtime.",
     );
   }
 

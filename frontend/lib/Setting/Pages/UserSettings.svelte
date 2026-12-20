@@ -3,6 +3,7 @@
     import { alertConfirm, alertError, alertNormal } from "src/ts/alert";
     import { loadInternalBackup } from "src/ts/globalApi.svelte";
     import { isTauri, isNodeServer } from "src/ts/platform";
+    import { getActiveStorageRuntime } from "src/ts/storage/runtime/activeStorageRuntime";
     import { checkDriver } from "src/ts/drive/drive";
     import { LoadLocalBackup, SaveLocalBackup, SavePartialLocalBackup } from "src/ts/drive/backuplocal";
     import Button from "src/lib/UI/GUI/Button.svelte";
@@ -23,6 +24,14 @@
     import { requestedSettingAnchor } from "src/ts/setting/searchIndex";
 
     let inlayMigrating = $state(false);
+    const isRemoteStorage = (() => {
+        if (isNodeServer) return true;
+        try {
+            return getActiveStorageRuntime().isRemote;
+        } catch {
+            return false;
+        }
+    })();
 
     const backupPerformanceKeys = [
         "localBackupDatabasePageRecords",
@@ -302,7 +311,7 @@
         bind:open={dataToolsOpen}
     >
         {@render backupAction("backup.cleanColdStorage", "cleanColdStorage", cleanUnusedColdStorage, language.cleanColdStorage)}
-        {#if isNodeServer}
+        {#if isRemoteStorage}
             <div class="flex items-center gap-2" data-setting-id="backup.inlayMigration">
                 <Button className="grow" disabled={inlayMigrating} onclick={uploadInlayImages}>
                     {inlayMigrating ? language.inlayMigrationRunning : language.inlayMigrationButton}

@@ -37,10 +37,7 @@ import {
   type NodeStorageSyncSummary,
   type StorageSyncDirection,
 } from "@risuai/storage-remote/nodeApiClient";
-import {
-  createHttpFetchTransport,
-  type FetchTransport,
-} from "../../../api/transport";
+import type { FetchTransport } from "../../../api/transport";
 import { getNodeClientSessionId } from "../../network/nodeClientSession";
 import type { AssetStorageTarget } from "../../../../shared/protocol/storageConfig.ts";
 import type {
@@ -144,9 +141,29 @@ export class NodeStorage {
     // 추가합니다. 없으면 모든 저장소 RPC가 실패하고 시작 과정이 루프에 빠집니다.
     const storageTransport: FetchTransport = async (input, init) => {
       const auth = await this.getCachedAuth();
-      const headers = new Headers(init?.headers);
+      const rawUrl =
+        typeof input === "string"
+          ? input
+          : input instanceof URL
+            ? input.toString()
+            : input.url;
+      const path =
+        rawUrl.startsWith("http://") || rawUrl.startsWith("https://")
+          ? (() => {
+              const parsed = new URL(rawUrl);
+              return `${parsed.pathname}${parsed.search}`;
+            })()
+          : rawUrl.startsWith("/")
+            ? rawUrl
+            : `/${rawUrl}`;
+      const headers = new Headers(
+        init?.headers ?? (input instanceof Request ? input.headers : undefined),
+      );
       if (!headers.has("risu-auth")) headers.set("risu-auth", auth);
-      return await createHttpFetchTransport(apiClient.baseUrl, auth)(input, {
+      if (!headers.has("authorization")) {
+        headers.set("authorization", `Bearer ${auth}`);
+      }
+      return await apiClient.request(path, {
         ...init,
         headers,
       });

@@ -61,6 +61,7 @@
   import PluginStorageExplorerSettings from "./Pages/PluginStorageExplorerSettings.svelte";
   import StorageSettings from "./Pages/StorageSettings.svelte";
   import { isNodeServer, isTauri, isTauriWindows } from "src/ts/platform";
+  import { getActiveStorageRuntime } from "src/ts/storage/runtime/activeStorageRuntime";
   import { windowDragRegion } from "src/ts/nativeWindowChrome";
   import SettingsSearch from "./SettingsSearch.svelte";
   import {
@@ -107,7 +108,15 @@
     typeof window !== "undefined" ? window.innerWidth : 1200,
   );
   let isMobile = $derived(innerWidth < 768 || $MobileGUI);
-  const hasLocalExplorers = !isNodeServer;
+  const isRemoteStorage = (() => {
+    if (isNodeServer) return true;
+    try {
+      return getActiveStorageRuntime().isRemote;
+    } catch {
+      return false;
+    }
+  })();
+  const hasLocalExplorers = !isRemoteStorage;
 
   $effect(() => {
     if (!isMobile && $SettingsMenuIndex === -1) {
@@ -458,7 +467,7 @@
       <ActivityIcon />
       <span>{language.advancedSettings}</span>
     </button>
-    {#if isNodeServer || hasLocalExplorers}
+    {#if isRemoteStorage || hasLocalExplorers}
       <button
         class="flex gap-2 items-center hover:text-textcolor"
         class:text-textcolor={dbExplorerOpen}
@@ -940,7 +949,7 @@
             </div>
             <ChevronRight size={18} class="text-textcolor2/60 shrink-0" />
           </button>
-          {#if isNodeServer || hasLocalExplorers}
+          {#if isRemoteStorage || hasLocalExplorers}
             <button
               class="w-full flex items-center justify-between py-3.5 px-4 text-left transition-colors active:bg-textcolor/10 cursor-pointer"
               onclick={() => {
@@ -1290,7 +1299,7 @@
       />
     {/if}
     {#if dbExplorerOpen}
-      {#if isNodeServer}
+      {#if isRemoteStorage}
         <PostgresDbExplorerSettings
           close={() => {
             dbExplorerOpen = false;
@@ -1305,7 +1314,7 @@
       {/if}
     {/if}
     {#if storageExplorerOpen}
-      {#if isNodeServer}
+      {#if isRemoteStorage}
         <StorageExplorerSettings
           close={() => {
             storageExplorerOpen = false;
