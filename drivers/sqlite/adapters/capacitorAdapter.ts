@@ -3,6 +3,7 @@ import { parseJsonObject } from "../../../shared/protocol/jsonValue.ts";
 import {
   splitSqlStatements,
   SqliteWriteQueue,
+  copyRows,
   type ISqliteExecutor,
   type SqliteRunResult,
 } from "./executor.ts";
@@ -219,7 +220,7 @@ function createRunQuery(
       ...(transactionId ? { transactionId } : {}),
     });
     const rows = await new QueryStreamReader(nativeSqlite, id).run();
-    return Object.assign([], rows);
+    return copyRows<T>(rows);
   };
 }
 

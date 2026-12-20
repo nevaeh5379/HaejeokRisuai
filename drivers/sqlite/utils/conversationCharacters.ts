@@ -17,7 +17,7 @@ import {
 } from "../../../shared/protocol/domain/groupChat.ts";
 import type { JsonObject, JsonValue } from "../../../shared/protocol/json.ts";
 import type { SqlCharacterListItem } from "../../../shared/storage/src/sqlStorage.ts";
-import { parseJsonObject } from "../../../shared/protocol/jsonValue.ts";
+import { parseJsonObject, parseJsonValue } from "../../../shared/protocol/jsonValue.ts";
 import { objectProperty } from "../../../shared/protocol/objectProperty.ts";
 import type { ISqliteExecutor } from "../adapters/executor.ts";
 import { beginSqliteRevision } from "./revision.ts";
@@ -221,7 +221,7 @@ export async function createCharacter(
 const IDENTITY_KEYS = new Set(["chaId", "type", "id", "position"]);
 
 function jsonValue(value: unknown): JsonValue {
-  return Object.assign([], [value])[0];
+  return parseJsonValue(value) ?? null;
 }
 
 function projectCharacterRow<K extends keyof CharacterFields>(
@@ -273,9 +273,7 @@ export async function readCharacter<K extends keyof CharacterFields>(
   id: string,
   keys: readonly [K, ...K[]],
 ): Promise<Pick<CharacterFields, K>> {
-  const unique = validateCharacterKeys(keys).map((key) =>
-    Object.assign([], [key])[0],
-  );
+  const unique = validateCharacterKeys(keys);
   const rows = await db.query<{
     id: string;
     kind: "character" | "group";
@@ -305,9 +303,7 @@ export async function readManyCharacters<K extends keyof CharacterFields>(
 ): Promise<Array<Pick<CharacterFields, K> & { chaId: string }>> {
   const unique = [...new Set(ids.filter(Boolean))];
   if (unique.length === 0) return [];
-  const uniqueKeys = validateCharacterKeys(keys).map((key) =>
-    Object.assign([], [key])[0],
-  );
+  const uniqueKeys = validateCharacterKeys(keys);
   const placeholders = unique.map(() => "?").join(", ");
   const rows = await db.query<{
     id: string;
@@ -571,9 +567,7 @@ export async function readGroup<K extends keyof GroupChatFields>(
   id: string,
   keys: readonly [K, ...K[]],
 ): Promise<Pick<GroupChatFields, K>> {
-  const unique = validateGroupChatKeys(keys).map((key) =>
-    Object.assign([], [key])[0],
-  );
+  const unique = validateGroupChatKeys(keys);
   const rows = await db.query<{
     id: string;
     kind: "character" | "group";
@@ -604,9 +598,7 @@ export async function readManyGroups<K extends keyof GroupChatFields>(
 ): Promise<Array<Pick<GroupChatFields, K> & { chaId: string }>> {
   const unique = [...new Set(ids.filter(Boolean))];
   if (unique.length === 0) return [];
-  const uniqueKeys = validateGroupChatKeys(keys).map((key) =>
-    Object.assign([], [key])[0],
-  );
+  const uniqueKeys = validateGroupChatKeys(keys);
   const placeholders = unique.map(() => "?").join(", ");
   const rows = await db.query<{
     id: string;

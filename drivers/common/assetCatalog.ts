@@ -8,6 +8,7 @@ import type {
 } from "../../shared/storage/src/sqlStorage.ts";
 import type { AssetCatalogRow } from "./relationalRows.ts";
 import { StoragePayloadError } from "./storageErrors.ts";
+import { isArrayValue } from "./valueSchema.ts";
 
 /** Largest byte size a catalog row may declare, matching the JS safe integer range. */
 const MAX_SAFE_SIZE = Number.MAX_SAFE_INTEGER;
@@ -125,9 +126,9 @@ export function normalizeCatalogPageWindow(
  *   키당 하나씩 남긴 엔트리입니다.
  */
 export function normalizeCatalogEntries(
-  entries: readonly AssetCatalogInput[],
+  entries: readonly (AssetCatalogInput | null | undefined)[],
 ): AssetCatalogInput[] {
-  if (!Array.isArray(entries)) {
+  if (!isArrayValue(entries)) {
     throw new StoragePayloadError("asset catalog entries must be an array");
   }
 
@@ -153,7 +154,7 @@ export function normalizeCatalogEntries(
  * @param key - Raw key value. 원시 키 값입니다.
  * @returns The key unchanged. 변환하지 않은 키입니다.
  */
-export function normalizeCatalogKey(key: string): string {
+export function normalizeCatalogKey(key: string | undefined): string {
   if (typeof key !== "string" || key.length === 0) {
     throw new StoragePayloadError("asset catalog key must be a non-empty string");
   }

@@ -1,5 +1,6 @@
 
 
+import { parse } from "valibot";
 import type { loreBook } from "../../shared/protocol/domain/database.ts";
 import type { PluginMetadata } from "../../shared/protocol/domain/pluginTypes.ts";
 import type {
@@ -10,6 +11,7 @@ import {
   parseJsonObject,
   parseJsonValue,
 } from "../../shared/protocol/jsonValue.ts";
+import { jsonObjectSchema } from "./valueSchema.ts";
 import { SETTING_RELATION_DEFINITIONS as RAW_SETTING_RELATION_DEFINITIONS } from "../postgres/settingRelations.ts";
 
 /** A single row as returned by any of the supported SQL drivers. */
@@ -29,9 +31,12 @@ export type SettingRelationDefinition = {
  */
 function stringArray(value: JsonValue | undefined): string[] | null {
   if (!Array.isArray(value)) return null;
-  return value.every((item) => typeof item === "string")
-    ? Object.assign([], value)
-    : null;
+  const result: string[] = [];
+  for (const item of value) {
+    if (typeof item !== "string") return null;
+    result.push(item);
+  }
+  return result;
 }
 
 function settingRelationDefinition(
@@ -984,12 +989,14 @@ export type ColdStorageSummaryRow = {
  * 원시 `SELECT *` 결과를 해당 쿼리가 만드는 행 타입으로 좁힙니다.
  */
 export function asRows<TRow>(rows: readonly JsonValue[]): TRow[] {
-  return Object.assign([], rows);
+  return rows.map((row) => parse(jsonObjectSchema<TRow>(), row));
 }
 
 /** Narrow an unknown value to a plain JSON array. */
 export function asUnknownArray(value: unknown): JsonValue[] | null {
-  return Array.isArray(value) ? Object.assign([], value) : null;
+  if (!Array.isArray(value)) return null;
+  const parsed = parseJsonValue(value);
+  return Array.isArray(parsed) ? parsed : null;
 }
 
 /** Parse an arbitrarily shaped value as a row before reading properties. */

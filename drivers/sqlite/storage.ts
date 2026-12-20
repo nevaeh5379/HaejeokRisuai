@@ -338,60 +338,60 @@ export class SqliteStorage implements ISqlStorage {
   readonly plugin: IPluginStorage = {
     script: {
       load: async (pluginId: string): Promise<PluginScript | null> =>
-        catalogUtils.loadPluginScript(executor, pluginId),
+        catalogUtils.loadPluginScript(this.executor, pluginId),
       upsert: async (script: PluginScript): Promise<void> =>
         catalogUtils.upsertPluginScripts(
-          executor,
+          this.executor,
           [script],
-          setCurrentRevision,
+          this.setCurrentRevision,
         ),
       upsertMany: async (scripts: readonly PluginScript[]): Promise<void> =>
         catalogUtils.upsertPluginScripts(
-          executor,
+          this.executor,
           scripts,
-          setCurrentRevision,
+          this.setCurrentRevision,
         ),
     },
     load: async (pluginId: string): Promise<PluginMetadata | null> =>
-      catalogUtils.loadPlugin(executor, pluginId),
+      catalogUtils.loadPlugin(this.executor, pluginId),
     loadAll: async (options?: PluginLoadOptions): Promise<PluginMetadata[]> =>
-      catalogUtils.loadAllPlugins(executor, options),
+      catalogUtils.loadAllPlugins(this.executor, options),
     upsert: async (plugin: PluginMetadata): Promise<void> =>
       catalogUtils.upsertPlugins(
-        executor,
+        this.executor,
         [plugin],
-        setCurrentRevision,
+        this.setCurrentRevision,
       ),
     upsertMany: async (plugins: readonly PluginMetadata[]): Promise<void> =>
       catalogUtils.upsertPlugins(
-        executor,
+        this.executor,
         plugins,
-        setCurrentRevision,
+        this.setCurrentRevision,
       ),
     delete: async (pluginId: string): Promise<void> =>
       catalogUtils.deletePlugins(
-        executor,
+        this.executor,
         [pluginId],
-        setCurrentRevision,
+        this.setCurrentRevision,
       ),
     deleteMany: async (pluginIds: readonly string[]): Promise<void> =>
       catalogUtils.deletePlugins(
-        executor,
+        this.executor,
         pluginIds,
-        setCurrentRevision,
+        this.setCurrentRevision,
       ),
     setEnabled: async (pluginId: string, enabled: boolean): Promise<void> =>
       catalogUtils.setPluginEnabled(
-        executor,
+        this.executor,
         pluginId,
         enabled,
-        setCurrentRevision,
+        this.setCurrentRevision,
       ),
     reorder: async (pluginIds: readonly string[]): Promise<void> =>
       catalogUtils.reorderPlugins(
-        executor,
+        this.executor,
         pluginIds,
-        setCurrentRevision,
+        this.setCurrentRevision,
       ),
   };
   authorNote = {

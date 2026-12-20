@@ -1,6 +1,8 @@
+import { parse } from "valibot";
 import type { JsonObject } from "../../../shared/protocol/json.ts";
 import { parseJsonObject } from "../../../shared/protocol/jsonValue.ts";
 import { StoragePayloadError } from "../../common/storageErrors.ts";
+import { jsonObjectSchema } from "../../common/valueSchema.ts";
 
 export function normalizePagination(options: {
   offset: number;
@@ -27,5 +29,5 @@ export function projectFields<TValue>(
 ): TValue {
   const out: JsonObject = {};
   for (const key of keys) out[key] = full[key];
-  return Object.assign([], [out])[0];
+  return parse(jsonObjectSchema<TValue>(), out);
 }

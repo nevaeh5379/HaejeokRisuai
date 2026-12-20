@@ -154,7 +154,7 @@ function validateColdCharacter(
   if (chats.length > MAX_COLD_STORAGE_CHATS_PER_CHARACTER) {
     throw new PayloadError("Cold storage character has too many chats");
   }
-  const normalizedChats = chats.map((chat) =>
+  const normalizedChats = chats.map((chat: JsonValue) =>
     validateColdChat(chat, PayloadError),
   );
   return {

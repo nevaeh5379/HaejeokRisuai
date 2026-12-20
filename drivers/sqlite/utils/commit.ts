@@ -3,7 +3,6 @@ import type {
   JsonObject,
   JsonValue,
 } from "../../../shared/protocol/json.ts";
-import type { SettingFields } from "../../../shared/protocol/domain/setting.ts";
 import {
   AuthorNoteError,
   hashAuthorNote,
@@ -23,6 +22,8 @@ import {
   StoragePayloadError,
   StorageRevisionConflictError,
 } from "../../common/storageErrors.ts";
+import { parse } from "valibot";
+import { jsonObjectSchema } from "../../common/valueSchema.ts";
 import type { ISqliteExecutor } from "../adapters/executor.ts";
 import {
   detachMessageFromBranch,
@@ -56,16 +57,6 @@ function requireJsonObject(value: object, label: string): JsonObject {
 
 function jsonArray(value: JsonValue | undefined): JsonValue[] {
   return Array.isArray(value) ? value : [];
-}
-
-function settingKey(key: string): keyof SettingFields {
-  return Object.assign([], [key])[0];
-}
-
-function settingValue(
-  value: unknown,
-): SettingFields[keyof SettingFields] {
-  return Object.assign([], [value])[0];
 }
 
 async function readSnapshotCollections(
@@ -204,11 +195,17 @@ export async function exportDatabaseSnapshot(
     );
   }
 
-  Object.assign(database, await readSnapshotCollections(db));
+  const snapshotCollections = await readSnapshotCollections(db);
+  for (const [key, value] of Object.entries(snapshotCollections)) {
+    database[key] = value;
+  }
   const plugins = await readSnapshotPlugins(db);
   if (plugins.length > 0) database.plugins = plugins;
-  Object.assign(database, await readSnapshotEntities(db));
-  return { revision, database: Object.assign([], [database])[0] };
+  const snapshotEntities = await readSnapshotEntities(db);
+  for (const [key, value] of Object.entries(snapshotEntities)) {
+    database[key] = value;
+  }
+  return { revision, database: parse(jsonObjectSchema<Database>(), database) };
 }
 
 async function writeRootAndPluginStorage(
@@ -229,15 +226,10 @@ async function writeRootAndPluginStorage(
   }
 
   for (const key of commit.rootDeletes) {
-    await deleteSettingInTrx(tx, revisionId, settingKey(key));
+    await deleteSettingInTrx(tx, revisionId, key);
   }
   for (const item of commit.rootUpserts) {
-    await writeSettingInTrx(
-      tx,
-      revisionId,
-      settingKey(item.key),
-      settingValue(item.value),
-    );
+    await writeSettingInTrx(tx, revisionId, item.key, item.value);
   }
 
   if (commit.pluginStorageClear) {

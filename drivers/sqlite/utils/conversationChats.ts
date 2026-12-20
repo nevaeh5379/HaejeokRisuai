@@ -155,7 +155,7 @@ function mergeChatData(
     if (patchValue === undefined || (key === "folderId" && value === null)) {
       delete data[key];
     } else {
-      data[key] = Object.assign([], [value])[0];
+      data[key] = value;
     }
   }
   return data;

@@ -17,11 +17,18 @@ import type {
   PromptUpdate,
 } from "../../../shared/protocol/domain/prompt.ts";
 import type { SettingFields } from "../../../shared/protocol/domain/setting.ts";
+import { array, custom, parse, picklist } from "valibot";
 import protocolSettings from "../../../shared/protocol/settings.ts";
-import type { JsonObject } from "../../../shared/protocol/json.ts";
+import type { JsonObject, JsonValue } from "../../../shared/protocol/json.ts";
 import { parseJsonObject, parseJsonValue } from "../../../shared/protocol/jsonValue.ts";
 import { objectProperty } from "../../../shared/protocol/objectProperty.ts";
 import { StoragePayloadError } from "../../common/storageErrors.ts";
+import {
+  isArrayValue,
+  isJsonObject,
+  jsonObjectSchema,
+  keySchema,
+} from "../../common/valueSchema.ts";
 import { projectFields } from "./catalogShared.ts";
 import type { ISqliteExecutor } from "../adapters/executor.ts";
 import { beginSqliteRevision, recordAuditEvent } from "./revision.ts";
@@ -64,17 +71,16 @@ function assertValidIndex(position: number, length: number, label: string): void
  * @param key - Setting key.
  * @returns Decoded value, or `undefined` if absent.
  */
-export async function readSetting<K extends keyof SettingFields>(
+export async function readSetting(
   db: ISqliteExecutor,
-  key: K,
-): Promise<SettingFields[K] | undefined> {
+  key: keyof SettingFields,
+): Promise<JsonValue | undefined> {
   const rows = await db.query<{ value_json: string }>(
     "SELECT value_json FROM settings WHERE key = ?",
     [key],
   );
   if (rows.length === 0) return undefined;
-  const value = parseJsonValue(JSON.parse(rows[0].value_json));
-  return Object.assign([], [value])[0];
+  return parseJsonValue(JSON.parse(rows[0].value_json));
 }
 
 /**
@@ -84,13 +90,13 @@ export async function readSetting<K extends keyof SettingFields>(
  * @param keys - Setting keys to fetch.
  * @returns Partial record of found keys to their decoded values.
  */
-export async function readSettingsMany<K extends keyof SettingFields>(
+export async function readSettingsMany(
   db: ISqliteExecutor,
-  keys: readonly K[],
-): Promise<Partial<Pick<SettingFields, K>>> {
+  keys: readonly (keyof SettingFields)[],
+): Promise<JsonObject> {
   const result: JsonObject = {};
   const unique = [...new Set(keys)];
-  if (unique.length === 0) return Object.assign([], [result])[0];
+  if (unique.length === 0) return result;
 
   const placeholders = unique.map(() => "?").join(", ");
   const rows = await db.query<{ key: string; value_json: string }>(
@@ -100,7 +106,7 @@ export async function readSettingsMany<K extends keyof SettingFields>(
   for (const row of rows) {
     result[row.key] = parseJsonValue(JSON.parse(row.value_json));
   }
-  return Object.assign([], [result])[0];
+  return result;
 }
 
 /**
@@ -111,11 +117,11 @@ export async function readSettingsMany<K extends keyof SettingFields>(
  * @param key - Setting key.
  * @param value - Value to store, or `undefined` to delete.
  */
-export async function writeSettingInTrx<K extends keyof SettingFields>(
+export async function writeSettingInTrx(
   tx: ISqliteExecutor,
   revisionId: number,
-  key: K,
-  value: SettingFields[K] | undefined,
+  key: string,
+  value: unknown,
 ): Promise<void> {
   if (value === undefined) {
     await deleteSettingInTrx(tx, revisionId, key);
@@ -149,10 +155,10 @@ export async function writeSettingInTrx<K extends keyof SettingFields>(
  * @param revisionId - Current audit revision ID.
  * @param key - Setting key to delete.
  */
-export async function deleteSettingInTrx<K extends keyof SettingFields>(
+export async function deleteSettingInTrx(
   tx: ISqliteExecutor,
   revisionId: number,
-  key: K,
+  key: string,
 ): Promise<void> {
   const prevRows = await tx.query<JsonObject>(
     "SELECT * FROM settings WHERE key = ?",
@@ -181,7 +187,7 @@ export async function listSettingKeys(
   const rows = await db.query<{ key: string }>(
     "SELECT key FROM settings ORDER BY key ASC",
   );
-  return rows.map((r) => Object.assign([], [r.key])[0]);
+  return rows.map((r) => parse(keySchema<keyof SettingFields>(), r.key));
 }
 
 /**
@@ -236,7 +242,7 @@ export async function readPromptSettings(
   db: ISqliteExecutor,
 ): Promise<PromptFields> {
   const values = await readSettingsMany(db, PROMPT_SETTING_KEYS);
-  return Object.assign([], [values])[0];
+  return parse(jsonObjectSchema<PromptFields>(), values);
 }
 
 /**
@@ -253,7 +259,7 @@ export async function updatePromptSettings(
 ): Promise<void> {
   const keys = Object.keys(patch)
     .filter((key) => PROMPT_KEY_SET.has(key))
-    .map((key) => Object.assign([], [key])[0]);
+    .map((key) => parse(picklist(PROMPT_SETTING_KEYS), key));
   if (keys.length === 0) return;
 
   await db.transaction(async (tx) => {
@@ -539,7 +545,9 @@ function normalizeLorebooks(raw: unknown): StoredLorebook[] {
     const data = objectProperty(parsed, "data");
     return [{
       name: typeof name === "string" ? name : "",
-      data: Array.isArray(data) ? Object.assign([], data) : [],
+      data: isArrayValue(data)
+        ? parse(array(custom<loreBook>(isJsonObject)), data)
+        : [],
     }];
   });
 }

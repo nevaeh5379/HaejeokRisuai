@@ -55,6 +55,16 @@ export interface ISqliteExecutor {
 }
 
 /**
+ * Copies a runtime row list into the row type the caller declared.
+ * The concrete row shape is fixed by the SQL statement, so the copy is
+ * returned under the caller's projection without inspecting each row.
+ */
+export function copyRows<TRow>(rows: readonly object[]): TRow[];
+export function copyRows(rows: readonly object[]): unknown {
+  return [...rows];
+}
+
+/**
  * Serializes write transactions on a single SQLite connection to prevent
  * `SQLITE_BUSY` lock contention across concurrent domain store flushes.
  */

@@ -3,6 +3,7 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import type { JsonObject, SqlBindValue } from "../../../shared/protocol/json.ts";
 import {
   SqliteWriteQueue,
+  copyRows,
   type ISqliteExecutor,
   type SqliteRunResult,
 } from "./executor.ts";
@@ -41,7 +42,7 @@ export function createNodeSqliteExecutor(
       params?: readonly SqlBindValue[],
     ): Promise<T[]> {
       const stmt = db.prepare(sql);
-      return Object.assign([], stmt.all(...normalizeBind(params)));
+      return copyRows<T>(stmt.all(...normalizeBind(params)));
     },
 
     async execute(

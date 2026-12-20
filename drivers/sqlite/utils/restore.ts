@@ -9,6 +9,8 @@ import {
 } from "../../common/restoreApply.ts";
 import { RESTORE_APPLY_BATCH_RECORDS } from "../../common/restoreRecords.ts";
 import { StoragePayloadError } from "../../common/storageErrors.ts";
+import { parse } from "valibot";
+import { jsonObjectSchema } from "../../common/valueSchema.ts";
 import type {
   ISqlStorage,
   RestoreApplyProgress,
@@ -22,8 +24,7 @@ import type { ISqliteExecutor } from "../adapters/executor.ts";
 function parseRestoreRecord(value: unknown): RestoreRecord | null {
   const record = parseJsonObject(value);
   if (!record || typeof record.type !== "string") return null;
-  const records: RestoreRecord[] = Object.assign([], [record]);
-  return records[0];
+  return parse(jsonObjectSchema<RestoreRecord>(), record);
 }
 
 /** Queue state read back with the remaining record count. */

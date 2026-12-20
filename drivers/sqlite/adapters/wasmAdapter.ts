@@ -3,6 +3,7 @@ import type { JsonObject, SqlBindValue } from "../../../shared/protocol/json.ts"
 import type { SqliteWasmDatabase } from "@sqlite.org/sqlite-wasm";
 import {
   SqliteWriteQueue,
+  copyRows,
   type ISqliteExecutor,
   type SqliteRunResult,
 } from "./executor.ts";
@@ -20,7 +21,7 @@ function createRawExecutor(db: SqliteWasmDatabase): ISqliteExecutor {
         rowMode: "object",
         resultRows,
       });
-      return Object.assign([], resultRows);
+      return copyRows<T>(resultRows);
     },
 
     async execute(
