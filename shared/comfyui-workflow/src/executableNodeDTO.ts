@@ -1,11 +1,10 @@
 // Adapted from Comfy-Org/ComfyUI_frontend, revision 6b0f2bd013fa16c33932085ba519cf8967b03fa7.
 // Upstream source: src/lib/litegraph/src/subgraph/ExecutableNodeDTO.ts
 import { inputLinkId } from "./slotLinks";
-import type { WorkflowGraph, WorkflowNode } from "./graph";
+import type { WorkflowGraph, WorkflowLink, WorkflowNode } from "./graph";
 import type { NodeId, SlotType, ComfyJsonValue } from "./types";
 import {
   InvalidLinkError,
-  NullGraphError,
   RecursionError,
   SlotIndexError,
 } from "./errors";
@@ -37,6 +36,18 @@ type ResolvedInput = {
   /** Boxed widget value (e.g. for widgets). If this box is `undefined`, then an input link is connected, and widget values from the subgraph node are ignored. */
   widgetInfo?: { value: ComfyJsonValue | undefined };
 };
+
+/** Both candidate types must be valid connection partners for the target type. */
+function matchesConnection(
+  candidate: SlotType,
+  outputType: SlotType,
+  targetType: SlotType,
+): boolean {
+  return (
+    LiteGraph.isValidConnection(candidate, outputType) &&
+    LiteGraph.isValidConnection(candidate, targetType)
+  );
+}
 
 /**
  * Concrete implementation of {@link ExecutableLGraphNode}.
@@ -111,13 +122,11 @@ export class ExecutableNodeDTO implements ExecutableLGraphNode {
     /** The actual subgraph instance that contains this node, otherwise undefined. */
     readonly subgraphNode?: WorkflowNode,
   ) {
-    if (!node.graph) throw new NullGraphError();
-
     // Set the internal ID of the DTO
     this._id = [...this.subgraphNodePath, this.node.id].join(":");
     this.graph = node.graph;
     this.inputs = this.node.inputs.map((x, index) => ({
-      linkId: inputLinkId(node.graph!, node.id, index) ?? null,
+      linkId: inputLinkId(node.graph, node.id, index) ?? null,
       name: x.name,
       type: x.type ?? "*",
     }));
@@ -135,6 +144,25 @@ export class ExecutableNodeDTO implements ExecutableLGraphNode {
       : [this];
   }
 
+  /** Throws when the unique resolution ID was already visited, guarding against infinite recursion. */
+  private guardRecursion(
+    uniqueId: string,
+    direction: "input" | "output",
+    slot: number,
+    visited: Set<string>,
+  ): void {
+    if (!visited.has(uniqueId)) return;
+    const nodeInfo = `${this.node.id}${this.node.title ? ` (${this.node.title})` : ""}`;
+    const pathInfo =
+      this.subgraphNodePath.length > 0
+        ? ` at path ${this.subgraphNodePath.join(":")}`
+        : "";
+    throw new RecursionError(
+      `Circular reference detected while resolving ${direction} ${slot} of node ${nodeInfo}${pathInfo}. ` +
+        `This creates an infinite loop in link resolution. UniqueID: [${uniqueId}]`,
+    );
+  }
+
   /**
    * Resolves the executable node & link IDs for a given input slot.
    * @param slot The slot index of the input.
@@ -149,17 +177,7 @@ export class ExecutableNodeDTO implements ExecutableLGraphNode {
     type?: SlotType,
   ): ResolvedInput | undefined {
     const uniqueId = `${this.subgraphNode?.subgraph?.id}:${this.node.id}[I]${slot}`;
-    if (visited.has(uniqueId)) {
-      const nodeInfo = `${this.node.id}${this.node.title ? ` (${this.node.title})` : ""}`;
-      const pathInfo =
-        this.subgraphNodePath.length > 0
-          ? ` at path ${this.subgraphNodePath.join(":")}`
-          : "";
-      throw new RecursionError(
-        `Circular reference detected while resolving input ${slot} of node ${nodeInfo}${pathInfo}. ` +
-          `This creates an infinite loop in link resolution. UniqueID: [${uniqueId}]`,
-      );
-    }
+    this.guardRecursion(uniqueId, "input", slot, visited);
     visited.add(uniqueId);
 
     const input = this.inputs.at(slot);
@@ -183,60 +201,38 @@ export class ExecutableNodeDTO implements ExecutableLGraphNode {
 
     // Link goes up and out of this subgraph
     if (subgraphNode && link.originIsIoNode) {
-      const subgraphNodeInput = subgraphNode.inputs.at(link.origin_slot);
-      if (!subgraphNodeInput) {
-        throw new SlotIndexError(
-          `No input found for slot [${link.origin_slot}] ${input.name}`,
-        );
-      }
-
-      if (!subgraphNode.graph) {
-        throw new NullGraphError(
-          `SubgraphNode ${subgraphNode.id} has no graph during input resolution`,
-        );
-      }
-      // Nothing connected
-      const linkId =
-        inputLinkId(subgraphNode.graph, subgraphNode.id, link.origin_slot) ??
-        null;
-      if (linkId === null) {
-        const id = subgraphNodeInput.widgetId;
-        if (!id) return;
-
-        return {
-          node: this,
-          origin_id: this.id,
-          origin_slot: -1,
-          widgetInfo: { value: widgetValueStore.getWidget(id)?.value },
-        };
-      }
-
-      const outerLink = subgraphNode.graph.getLink(linkId);
-      if (!outerLink) {
-        throw new InvalidLinkError(
-          `No outer link found for slot [${link.origin_slot}] ${input.name}`,
-        );
-      }
-
-      const subgraphNodeExecutionId: ExecutionId =
-        this.subgraphNodePath.join(":");
-      const subgraphNodeDto = this.nodesByExecutionId.get(
-        subgraphNodeExecutionId,
+      return this.resolveInputFromIoNode(
+        link,
+        input.name,
+        subgraphNode,
+        visited,
       );
-      if (!subgraphNodeDto) {
-        throw new Error(
-          `No subgraph node DTO found for id [${subgraphNodeExecutionId}]`,
-        );
-      }
-
-      return subgraphNodeDto.resolveInput(outerLink.target_slot, visited);
     }
 
     // Not part of a subgraph; use the original link
-    const outputNode = this.graph.getNodeById(link.origin_id);
+    const outputNodeDto = this.resolveOutputDtoForNode(
+      link.origin_id,
+      slot,
+      input.name,
+    );
+
+    return outputNodeDto.resolveOutput(
+      link.origin_slot,
+      type ?? input.type,
+      visited,
+    );
+  }
+
+  /** Looks up the DTO for the node a resolved input link originates from. */
+  private resolveOutputDtoForNode(
+    originId: NodeId,
+    slot: number,
+    inputName: string,
+  ): ExecutableLGraphNode {
+    const outputNode = this.graph.getNodeById(originId);
     if (!outputNode) {
       throw new InvalidLinkError(
-        `No input node found for id [${this.id}] slot [${slot}] ${input.name}`,
+        `No input node found for id [${this.id}] slot [${slot}] ${inputName}`,
       );
     }
 
@@ -251,11 +247,58 @@ export class ExecutableNodeDTO implements ExecutableLGraphNode {
       );
     }
 
-    return outputNodeDto.resolveOutput(
-      link.origin_slot,
-      type ?? input.type,
-      visited,
+    return outputNodeDto;
+  }
+
+  /** Resolves an input whose link leaves through the enclosing subgraph IO node. */
+  private resolveInputFromIoNode(
+    link: WorkflowLink,
+    inputName: string,
+    subgraphNode: WorkflowNode,
+    visited: Set<string>,
+  ): ResolvedInput | undefined {
+    const subgraphNodeInput = subgraphNode.inputs.at(link.origin_slot);
+    if (!subgraphNodeInput) {
+      throw new SlotIndexError(
+        `No input found for slot [${link.origin_slot}] ${inputName}`,
+      );
+    }
+
+    // Nothing connected
+    const linkId =
+      inputLinkId(subgraphNode.graph, subgraphNode.id, link.origin_slot) ??
+      null;
+    if (linkId === null) {
+      const id = subgraphNodeInput.widgetId;
+      if (!id) return;
+
+      return {
+        node: this,
+        origin_id: this.id,
+        origin_slot: -1,
+        widgetInfo: { value: widgetValueStore.getWidget(id)?.value },
+      };
+    }
+
+    const outerLink = subgraphNode.graph.getLink(linkId);
+    if (!outerLink) {
+      throw new InvalidLinkError(
+        `No outer link found for slot [${link.origin_slot}] ${inputName}`,
+      );
+    }
+
+    const subgraphNodeExecutionId: ExecutionId =
+      this.subgraphNodePath.join(":");
+    const subgraphNodeDto = this.nodesByExecutionId.get(
+      subgraphNodeExecutionId,
     );
+    if (!subgraphNodeDto) {
+      throw new Error(
+        `No subgraph node DTO found for id [${subgraphNodeExecutionId}]`,
+      );
+    }
+
+    return subgraphNodeDto.resolveInput(outerLink.target_slot, visited);
   }
 
   /**
@@ -271,17 +314,7 @@ export class ExecutableNodeDTO implements ExecutableLGraphNode {
     visited: Set<string>,
   ): ResolvedInput | undefined {
     const uniqueId = `${this.subgraphNode?.subgraph?.id}:${this.node.id}[O]${slot}`;
-    if (visited.has(uniqueId)) {
-      const nodeInfo = `${this.node.id}${this.node.title ? ` (${this.node.title})` : ""}`;
-      const pathInfo =
-        this.subgraphNodePath.length > 0
-          ? ` at path ${this.subgraphNodePath.join(":")}`
-          : "";
-      throw new RecursionError(
-        `Circular reference detected while resolving output ${slot} of node ${nodeInfo}${pathInfo}. ` +
-          `This creates an infinite loop in link resolution. UniqueID: [${uniqueId}]`,
-      );
-    }
+    this.guardRecursion(uniqueId, "output", slot, visited);
     visited.add(uniqueId);
 
     // Muted nodes produce no output
@@ -289,19 +322,7 @@ export class ExecutableNodeDTO implements ExecutableLGraphNode {
 
     // Upstreamed: Bypass nodes are bypassed using the first input with matching type
     if (this.mode === LGraphEventMode.BYPASS) {
-      // Bypass nodes by finding first input with matching type
-      const matchingIndex = this._getBypassSlotIndex(slot, type);
-
-      // No input types match - bypass not possible
-      if (matchingIndex === -1) {
-        console.warn(
-          `[ExecutableNodeDTO.resolveOutput] No input types match type [${type}] for id [${this.id}] slot [${slot}]`,
-          this,
-        );
-        return;
-      }
-
-      return this.resolveInput(matchingIndex, visited);
+      return this.resolveBypassOutput(slot, type, visited);
     }
 
     const { node } = this;
@@ -310,48 +331,7 @@ export class ExecutableNodeDTO implements ExecutableLGraphNode {
     }
 
     if (node.isVirtualNode) {
-      // Cross-graph virtual nodes (e.g. Set/Get) resolve their source directly.
-      const virtualSource = this.node.resolveVirtualOutput?.(slot);
-      if (virtualSource) {
-        const inputNodeDto = [...this.nodesByExecutionId.values()].find(
-          (dto) =>
-            dto instanceof ExecutableNodeDTO && dto.node === virtualSource.node,
-        );
-        if (!inputNodeDto) {
-          throw new Error(
-            `No DTO found for virtual source node [${virtualSource.node.id}]`,
-          );
-        }
-
-        return inputNodeDto.resolveOutput(virtualSource.slot, type, visited);
-      }
-      const virtualLink = this.node.getInputLink(slot);
-      if (virtualLink) {
-        const { inputNode } = virtualLink.resolve(this.graph);
-        if (!inputNode) {
-          throw new InvalidLinkError(
-            `Virtual node failed to resolve parent [${this.id}] slot [${slot}]`,
-          );
-        }
-
-        const inputNodeExecutionId: ExecutionId = [
-          ...this.subgraphNodePath,
-          inputNode.id,
-        ].join(":");
-        const inputNodeDto = this.nodesByExecutionId.get(inputNodeExecutionId);
-        if (!inputNodeDto) {
-          throw new Error(`No input node DTO found for id [${inputNode.id}]`);
-        }
-
-        return inputNodeDto.resolveInput(
-          virtualLink.target_slot,
-          visited,
-          type,
-        );
-      }
-
-      // Virtual nodes without a matching input should be discarded.
-      return;
+      return this.resolveVirtualNodeOutput(slot, type, visited);
     }
 
     return {
@@ -359,6 +339,78 @@ export class ExecutableNodeDTO implements ExecutableLGraphNode {
       origin_id: this.id,
       origin_slot: slot,
     };
+  }
+
+  /** Bypass nodes are bypassed using the first input with a matching type. */
+  private resolveBypassOutput(
+    slot: number,
+    type: SlotType,
+    visited: Set<string>,
+  ): ResolvedInput | undefined {
+    // Bypass nodes by finding first input with matching type
+    const matchingIndex = this._getBypassSlotIndex(slot, type);
+
+    // No input types match - bypass not possible
+    if (matchingIndex === -1) {
+      console.warn(
+        `[ExecutableNodeDTO.resolveOutput] No input types match type [${type}] for id [${this.id}] slot [${slot}]`,
+        this,
+      );
+      return;
+    }
+
+    return this.resolveInput(matchingIndex, visited);
+  }
+
+  /** Resolves the output of a cross-graph virtual node (e.g. Set/Get, Reroute). */
+  private resolveVirtualNodeOutput(
+    slot: number,
+    type: SlotType,
+    visited: Set<string>,
+  ): ResolvedInput | undefined {
+    // Cross-graph virtual nodes (e.g. Set/Get) resolve their source directly.
+    const virtualSource = this.node.resolveVirtualOutput?.(slot);
+    if (virtualSource) {
+      const inputNodeDto = [...this.nodesByExecutionId.values()].find(
+        (dto) =>
+          dto instanceof ExecutableNodeDTO && dto.node === virtualSource.node,
+      );
+      if (!inputNodeDto) {
+        throw new Error(
+          `No DTO found for virtual source node [${virtualSource.node.id}]`,
+        );
+      }
+
+      return inputNodeDto.resolveOutput(virtualSource.slot, type, visited);
+    }
+
+    const virtualLink = this.node.getInputLink(slot);
+    if (virtualLink) {
+      const { inputNode } = virtualLink.resolve(this.graph);
+      if (!inputNode) {
+        throw new InvalidLinkError(
+          `Virtual node failed to resolve parent [${this.id}] slot [${slot}]`,
+        );
+      }
+
+      const inputNodeExecutionId: ExecutionId = [
+        ...this.subgraphNodePath,
+        inputNode.id,
+      ].join(":");
+      const inputNodeDto = this.nodesByExecutionId.get(inputNodeExecutionId);
+      if (!inputNodeDto) {
+        throw new Error(`No input node DTO found for id [${inputNode.id}]`);
+      }
+
+      return inputNodeDto.resolveInput(
+        virtualLink.target_slot,
+        visited,
+        type,
+      );
+    }
+
+    // Virtual nodes without a matching input should be discarded.
+    return;
   }
 
   /**
@@ -380,23 +432,18 @@ export class ExecutableNodeDTO implements ExecutableLGraphNode {
     // Prefer input with the same slot ID
     if (
       oppositeInput &&
-      LiteGraph.isValidConnection(oppositeType, outputType) &&
-      LiteGraph.isValidConnection(oppositeType, type)
+      matchesConnection(oppositeType, outputType, type)
     ) {
       return slot;
     }
 
     // Preserve legacy behaviour; use exact match first.
-    const exactMatch = inputs.findIndex(
-      (input) => (input.type ?? "*") === type,
-    );
+    const exactMatch = inputs.findIndex((input) => input.type === type);
     if (exactMatch !== -1) return exactMatch;
 
     // Find first matching slot - prefer exact type
-    return inputs.findIndex(
-      (input) =>
-        LiteGraph.isValidConnection(input.type ?? "*", outputType) &&
-        LiteGraph.isValidConnection(input.type ?? "*", type),
+    return inputs.findIndex((input) =>
+      matchesConnection(input.type, outputType, type),
     );
   }
 

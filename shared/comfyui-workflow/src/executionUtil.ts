@@ -7,24 +7,26 @@ import {
   type ExecutionId,
 } from "./executableNodeDTO";
 import { LGraphEventMode } from "./globalEnums";
-import type { ComfyApiWorkflow, SerializedWorkflow } from "./types";
+import type {
+  ComfyApiWorkflow,
+  ComfyJsonValue,
+  SerializedWorkflow,
+} from "./types";
 import { nodePackMetadata } from "./nodePackMetadata";
 import { compressWidgetInputSlots } from "./litegraphUtil";
 
-type ExportedWidgetValueWrapper = {
-  __type__?: unknown;
-  __value__: unknown;
-};
-
-function isExportedWidgetValueWrapper(
+/**
+ * Reads a candidate exported-widget-value wrapper: a non-array object that
+ * carries a `__value__` property. Returns `null` for anything else.
+ */
+function readWidgetValueWrapper(
   value: unknown,
-): value is ExportedWidgetValueWrapper {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    !Array.isArray(value) &&
-    "__value__" in value
-  );
+): { __type__?: unknown; __value__?: unknown } | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return null;
+  }
+  if (!("__value__" in value)) return null;
+  return value;
 }
 
 /**
@@ -33,51 +35,42 @@ function isExportedWidgetValueWrapper(
  * ordinary objects containing a `__value__` property pass through unchanged.
  */
 export function unwrapExportedWidgetValue(value: unknown): unknown {
+  const wrapper = readWidgetValueWrapper(value);
   if (
-    isExportedWidgetValueWrapper(value) &&
-    (value.__type__ === "CURVE" || Array.isArray(value.__value__))
+    wrapper &&
+    (wrapper.__type__ === "CURVE" || Array.isArray(wrapper.__value__))
   ) {
-    return value.__value__;
+    return wrapper.__value__;
   }
 
   return value;
 }
 
-/**
- * Converts the current graph workflow for sending to the API.
- * @note Node widgets are updated before serialization to prepare queueing.
- *
- * @param graph The graph to convert.
- * @param options The options for the conversion.
- *  - `sortNodes`: Whether to sort the nodes by execution order.
- * @returns The workflow and node links
- */
-export const graphToPrompt = async (
-  graph: WorkflowGraph,
-  options: { sortNodes?: boolean } = {},
-): Promise<{ workflow: SerializedWorkflow; output: ComfyApiWorkflow }> => {
-  const { sortNodes = false } = options;
-
+/** Applies virtual-node side effects (e.g. PrimitiveNode propagation) in execution order. */
+function applyVirtualNodeSideEffects(graph: WorkflowGraph): void {
   for (const node of graph.computeExecutionOrder(false)) {
-    const innerNodes = node.getInnerNodes
-      ? node.getInnerNodes(new Map())
-      : [node];
+    const innerNodes = node.getInnerNodes(
+      new Map<ExecutionId, ExecutableLGraphNode>(),
+    );
     for (const innerNode of innerNodes) {
       if (innerNode.isVirtualNode) innerNode.applyToGraph?.();
     }
   }
+}
 
-  const workflow = graph.serialize({ sortNodes });
-
-  // Remove localized_name from the workflow
+/** Removes editor-only `localized_name` metadata from serialized slots. */
+function stripLocalizedNames(workflow: SerializedWorkflow): void {
   for (const node of workflow.nodes) {
     for (const slot of node.inputs ?? []) delete slot.localized_name;
 
     for (const slot of node.outputs ?? []) delete slot.localized_name;
   }
+}
 
-  compressWidgetInputSlots(workflow);
-
+/** Builds the DTO map for all executable nodes, expanding subgraph instances. */
+function buildNodeDtoMap(
+  graph: WorkflowGraph,
+): Map<ExecutionId, ExecutableLGraphNode> {
   const nodeDtoMap = new Map<ExecutionId, ExecutableLGraphNode>();
   for (const node of graph.computeExecutionOrder(false)) {
     const dto: ExecutableLGraphNode = new ExecutableNodeDTO(
@@ -99,7 +92,92 @@ export const graphToPrompt = async (
       nodeDtoMap.set(innerNode.id, innerNode);
     }
   }
+  return nodeDtoMap;
+}
 
+/**
+ * By default, Array values are reserved to represent node connections.
+ * We need to wrap the array as an object to avoid the misinterpretation
+ * of the array as a node connection.
+ * The backend automatically unwraps the object to an array during
+ * execution.
+ */
+function wrapWidgetValue(
+  value: ComfyJsonValue | undefined,
+  type: string,
+): ComfyJsonValue | undefined {
+  if (type === "curve" && value != null) {
+    return { __type__: "CURVE", __value__: value };
+  }
+  if (Array.isArray(value)) return { __value__: value };
+  return value;
+}
+
+/** Stores all widget values in the API prompt. */
+async function collectWidgetInputs(
+  node: ExecutableLGraphNode,
+  inputs: ComfyApiWorkflow[string]["inputs"],
+): Promise<void> {
+  // Note: widget.options.serialize controls prompt inclusion (checked here).
+  // widget.serialize controls workflow persistence (checked by LGraphNode).
+  for (let i = 0; i < node.widgets.length; i++) {
+    const widget = node.widgets[i];
+    if (!widget.name || widget.options.serialize === false) continue;
+
+    const widgetValue = widget.serializeValue
+      ? await widget.serializeValue(node, i)
+      : widget.value;
+    inputs[widget.name] = wrapWidgetValue(widgetValue, widget.type);
+  }
+}
+
+/** Stores all node links in the API prompt. */
+function collectLinkInputs(
+  node: ExecutableLGraphNode,
+  inputs: ComfyApiWorkflow[string]["inputs"],
+): void {
+  for (let i = 0; i < node.inputs.length; i++) {
+    const input = node.inputs[i];
+    const resolvedInput = node.resolveInput(i);
+    if (!resolvedInput) continue;
+
+    // Resolved to an actual widget value rather than a node connection
+    if (resolvedInput.widgetInfo) {
+      const { value } = resolvedInput.widgetInfo;
+      inputs[input.name] = Array.isArray(value)
+        ? { __value__: value }
+        : value;
+      continue;
+    }
+
+    inputs[input.name] = [resolvedInput.origin_id, resolvedInput.origin_slot];
+  }
+}
+
+/** Pack identity rides along so a re-imported prompt can offer install/locate for missing types. */
+function buildNodeMeta(node: ExecutableLGraphNode) {
+  const cnrId = nodePackMetadata.shape.cnr_id.safeParse(
+    node.properties.cnr_id,
+  ).data;
+  const auxId = nodePackMetadata.shape.aux_id.safeParse(
+    node.properties.aux_id,
+  ).data;
+  const packVersion = nodePackMetadata.shape.ver.safeParse(
+    node.properties.ver,
+  ).data;
+  return {
+    title: node.title,
+    // Ignored by the backend.
+    ...(cnrId && { cnr_id: cnrId }),
+    ...(auxId && { aux_id: auxId }),
+    ...(packVersion && { ver: packVersion }),
+  };
+}
+
+/** Builds the API prompt for all executable nodes, in execution order. */
+async function buildApiWorkflow(
+  nodeDtoMap: Map<ExecutionId, ExecutableLGraphNode>,
+): Promise<ComfyApiWorkflow> {
   const output: ComfyApiWorkflow = {};
   // Process nodes in order of execution
   for (const node of nodeDtoMap.values()) {
@@ -113,77 +191,22 @@ export const graphToPrompt = async (
     }
 
     const inputs: ComfyApiWorkflow[string]["inputs"] = {};
-    const { widgets } = node;
+    await collectWidgetInputs(node, inputs);
+    collectLinkInputs(node, inputs);
 
-    // Store all widget values in the API prompt.
-    // Note: widget.options.serialize controls prompt inclusion (checked here).
-    // widget.serialize controls workflow persistence (checked by LGraphNode).
-    if (widgets) {
-      for (let i = 0; i < widgets.length; i++) {
-        const widget = widgets[i];
-        if (!widget.name || widget.options.serialize === false) continue;
-
-        const widgetValue = widget.serializeValue
-          ? await widget.serializeValue(node, i)
-          : widget.value;
-        // By default, Array values are reserved to represent node connections.
-        // We need to wrap the array as an object to avoid the misinterpretation
-        // of the array as a node connection.
-        // The backend automatically unwraps the object to an array during
-        // execution.
-        inputs[widget.name] =
-          widget.type === "curve" && widgetValue != null
-            ? { __type__: "CURVE", __value__: widgetValue }
-            : Array.isArray(widgetValue)
-              ? { __value__: widgetValue }
-              : widgetValue;
-      }
-    }
-
-    // Store all node links
-    for (let i = 0; i < node.inputs.length; i++) {
-      const input = node.inputs[i];
-      const resolvedInput = node.resolveInput(i);
-      if (!resolvedInput) continue;
-
-      // Resolved to an actual widget value rather than a node connection
-      if (resolvedInput.widgetInfo) {
-        const { value } = resolvedInput.widgetInfo;
-        inputs[input.name] = Array.isArray(value)
-          ? { __value__: value }
-          : value;
-        continue;
-      }
-
-      inputs[input.name] = [resolvedInput.origin_id, resolvedInput.origin_slot];
-    }
-
-    const cnrId = nodePackMetadata.shape.cnr_id.safeParse(
-      node.properties.cnr_id,
-    ).data;
-    const auxId = nodePackMetadata.shape.aux_id.safeParse(
-      node.properties.aux_id,
-    ).data;
-    const packVersion = nodePackMetadata.shape.ver.safeParse(
-      node.properties.ver,
-    ).data;
     output[node.id] = {
       inputs,
       // TODO(huchenlei): Filter out all nodes that cannot be mapped to a
       // comfyClass.
-      class_type: node.comfyClass!,
-      // Ignored by the backend. Pack identity rides along so a re-imported
-      // prompt can offer install/locate for missing types.
-      _meta: {
-        title: node.title,
-        ...(cnrId && { cnr_id: cnrId }),
-        ...(auxId && { aux_id: auxId }),
-        ...(packVersion && { ver: packVersion }),
-      },
+      class_type: node.comfyClass,
+      _meta: buildNodeMeta(node),
     };
   }
+  return output;
+}
 
-  // Remove inputs connected to removed nodes
+/** Removes inputs connected to removed nodes. */
+function pruneDanglingInputs(output: ComfyApiWorkflow): void {
   for (const nodeId of Object.keys(output)) {
     const { inputs } = output[nodeId];
     for (const i of Object.keys(inputs)) {
@@ -197,6 +220,38 @@ export const graphToPrompt = async (
       }
     }
   }
+}
 
-  return { workflow: workflow as SerializedWorkflow, output };
+/**
+ * Converts the current graph workflow for sending to the API.
+ * @note Node widgets are updated before serialization to prepare queueing.
+ *
+ * @param graph The graph to convert.
+ * @param options The options for the conversion.
+ *  - `sortNodes`: Whether to sort the nodes by execution order.
+ * @returns The workflow and node links
+ */
+export const graphToPrompt = async (
+  graph: WorkflowGraph,
+  options: { sortNodes?: boolean } = {},
+): Promise<{ workflow: SerializedWorkflow; output: ComfyApiWorkflow }> => {
+  const { sortNodes = false } = options;
+
+  applyVirtualNodeSideEffects(graph);
+
+  const workflow = graph.serialize({ sortNodes });
+
+  // Remove localized_name from the workflow
+  stripLocalizedNames(workflow);
+
+  compressWidgetInputSlots(workflow);
+
+  const nodeDtoMap = buildNodeDtoMap(graph);
+
+  const output = await buildApiWorkflow(nodeDtoMap);
+
+  // Remove inputs connected to removed nodes
+  pruneDanglingInputs(output);
+
+  return { workflow, output };
 };

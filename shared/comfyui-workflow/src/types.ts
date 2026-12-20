@@ -25,13 +25,14 @@ export type InputSpec = [
 ];
 export type ObjectInfo = Record<
   string,
-  {
-    input: {
-      required?: Record<string, InputSpec>;
-      optional?: Record<string, InputSpec>;
-    };
-    input_order?: { required?: string[]; optional?: string[] };
-  }
+  | {
+      input: {
+        required?: Record<string, InputSpec | undefined>;
+        optional?: Record<string, InputSpec | undefined>;
+      };
+      input_order?: { required?: string[]; optional?: string[] };
+    }
+  | undefined
 >;
 export interface Slot {
   name: string;
@@ -65,7 +66,8 @@ export interface SerializedGraph {
   outputs?: Slot[];
   inputNode?: { id: NodeId };
   outputNode?: { id: NodeId };
-  definitions?: { subgraphs?: SerializedGraph[] };
+  // Subgraph definitions carry object-form links (see {@link ExportedSubgraph}).
+  definitions?: { subgraphs?: ExportedSubgraph[] };
   extra?: ComfyJsonObject;
 }
 export interface SerializedLink {
