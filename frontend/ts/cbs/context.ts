@@ -307,15 +307,19 @@ export class CbsContext {
    * @returns Room info object. 방 정보 객체입니다.
    */
   getRoom(matcherArg: matcherArg): CbsRoomInfo {
+    const fallbackChar = this.host.getCharacters()[0];
     const room =
       matcherArg.chara && typeof matcherArg.chara !== "string"
         ? matcherArg.chara
-        : undefined;
+        : fallbackChar && fallbackChar.type !== "group"
+          ? fallbackChar
+          : undefined;
+    const chat = this.host.getActiveChat(matcherArg.chatTarget);
     return {
       room,
-      chat: undefined,
+      chat,
       characterIndex: this.host.getSelectedCharID(),
-      chatIndex: -1,
+      chatIndex: chat?.position ?? -1,
     };
   }
 

@@ -62,9 +62,11 @@ import {
   calcString,
   registerCBS,
   substituteCalcVars,
+  type ActiveChatView,
   type matcherArg,
   type RegisterCallback,
 } from "../cbs";
+import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
 import cssSelectorParser from "postcss-selector-parser";
 import { getMimeType } from "../media/mimeType";
 import { shouldForceKeepMediaSrc } from "../mediaSrc";
@@ -93,11 +95,101 @@ let activeParserCharacter:
   | character
   | groupChat
   | null = null;
+let activeParserChat: ChatFields | ActiveChatView | undefined;
 let activeParserMessages: Message[] | undefined;
 let activeParserUserName = "User";
 let activeParserPersonaPrompt = "";
 let activeParserModules: ParserModules = [];
 let activeParserModuleLorebooks: ParserModuleLorebooks = [];
+let syncedActiveCharacter = $state<
+  CharacterFields | character | groupChat | undefined
+>(undefined);
+let syncedActiveChat = $state<ActiveChatView | undefined>(undefined);
+
+/**
+ * Publishes the active chat screen's already-loaded character, chat metadata,
+ * and message list to the CBS parser without issuing duplicate SQL queries.
+ * Pass `null` when the chat screen unmounts to release references.
+ * 채팅 화면이 이미 불러온 활성 캐릭터, 채팅 메타데이터, 메시지 목록을 중복 SQL
+ * 쿼리 없이 CBS 파서에 공유합니다. 채팅 화면이 언마운트될 때 `null`을 전달해
+ * 참조를 해제합니다.
+ *
+ * @param room - Active room snapshot or `null` to clear. 활성 방 스냅샷 또는 해제용 `null`입니다.
+ */
+export function syncActiveParserRoom(
+  room: {
+    character?: CharacterFields | character | groupChat | null;
+    chat?: ChatFields | null;
+    messages?: Message[] | null;
+  } | null,
+): void {
+  if (!room) {
+    syncedActiveCharacter = undefined;
+    syncedActiveChat = undefined;
+    return;
+  }
+  syncedActiveCharacter = room.character ?? undefined;
+  syncedActiveChat = room.chat
+    ? {
+        ...room.chat,
+        message: room.messages ?? [],
+      }
+    : undefined;
+}
+
+/**
+ * Resolves the `ActiveChatView` for CBS functions such as `{{lastmessageid}}`,
+ * `{{lastmessage}}`, and `{{history}}`. Prefers explicit per-call `chat` /
+ * `messages` arguments and falls back to the reactive active chat screen snapshot.
+ * `{{lastmessageid}}`, `{{lastmessage}}`, `{{history}}` 같은 CBS 함수가 사용할
+ * `ActiveChatView`를 결정합니다. 호출별 명시적 `chat` / `messages` 인자를 우선하고,
+ * 없으면 반응형 활성 채팅 화면 스냅샷으로 폴백합니다.
+ *
+ * @param target - Optional chat execution target. 선택적 채팅 실행 대상입니다.
+ * @returns Resolved active chat view, or `undefined` if unavailable. 결정된 활성 채팅 뷰이며 없으면 `undefined`입니다.
+ */
+function resolveActiveChatView(
+  target?: ChatExecutionTarget,
+): ActiveChatView | undefined {
+  const synced =
+    syncedActiveChat &&
+    (!target?.chatId || syncedActiveChat.id === target.chatId)
+      ? syncedActiveChat
+      : undefined;
+
+  if (activeParserChat) {
+    const existingMessages =
+      "message" in activeParserChat && Array.isArray(activeParserChat.message)
+        ? activeParserChat.message
+        : synced?.id === activeParserChat.id
+          ? synced.message
+          : [];
+    return {
+      ...activeParserChat,
+      message: activeParserMessages ?? existingMessages,
+    };
+  }
+
+  if (activeParserMessages) {
+    if (synced) {
+      return {
+        ...synced,
+        message: activeParserMessages,
+      };
+    }
+    return {
+      id: target?.chatId ?? "",
+      characterId: target?.characterId ?? "",
+      position: 0,
+      note: "",
+      name: "",
+      localLore: [],
+      message: activeParserMessages,
+    };
+  }
+
+  return synced;
+}
 
 function currentParserSettings(): ParserSettings {
   return activeParserSettings ?? DEFAULT_PARSER_SETTINGS;
@@ -1559,7 +1651,11 @@ function initMatcher() {
     },
     getSettings: () => currentCbsSettings(),
     getPresetSettings: () => currentParserPreset(),
-    getCharacters: () => (activeParserCharacter ? [activeParserCharacter] : []),
+    getCharacters: () => {
+      const char = activeParserCharacter ?? syncedActiveCharacter;
+      return char ? [char] : [];
+    },
+    getActiveChat: (target) => resolveActiveChatView(target),
     getUserName: () => activeParserUserName,
     getPersonaPrompt: () => activeParserPersonaPrompt,
     risuChatParser: risuChatParser,
@@ -2108,6 +2204,7 @@ export function risuChatParser(
     chatTarget?: ChatExecutionTarget;
     triggerId?: string;
     presetSettings?: PresetSettings;
+    chat?: ChatFields | ActiveChatView;
     messages?: Message[];
     userName?: string;
     personaPrompt?: string;
@@ -2118,6 +2215,7 @@ export function risuChatParser(
   const previousSettings = activeParserSettings;
   const previousPreset = activeParserPreset;
   const previousCharacter = activeParserCharacter;
+  const previousChat = activeParserChat;
   const previousMessages = activeParserMessages;
   const previousUserName = activeParserUserName;
   const previousPersonaPrompt = activeParserPersonaPrompt;
@@ -2128,6 +2226,7 @@ export function risuChatParser(
   if (arg.chara && typeof arg.chara !== "string") {
     activeParserCharacter = arg.chara;
   }
+  if (arg.chat) activeParserChat = arg.chat;
   if (arg.messages) activeParserMessages = arg.messages;
   if (arg.userName !== undefined) activeParserUserName = arg.userName;
   if (arg.personaPrompt !== undefined) {
@@ -2425,6 +2524,7 @@ export function risuChatParser(
     activeParserSettings = previousSettings;
     activeParserPreset = previousPreset;
     activeParserCharacter = previousCharacter;
+    activeParserChat = previousChat;
     activeParserMessages = previousMessages;
     activeParserUserName = previousUserName;
     activeParserPersonaPrompt = previousPersonaPrompt;

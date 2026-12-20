@@ -15,3 +15,4 @@ export {
   type RegisterCallbackResult,
 } from "./register";
 export { CbsRegistry } from "./registry";
+export type { ActiveChatView } from "./types";

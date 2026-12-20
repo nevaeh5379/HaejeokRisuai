@@ -81,6 +81,7 @@ export type CBSRegisterArg = {
   getSettings: () => SettingsState;
   getPresetSettings: () => PresetState;
   getCharacters: () => (CharacterFields | character | groupChat)[];
+  getActiveChat: (target?: ChatExecutionTarget) => ActiveChatView | undefined;
   getUserName: (target?: ChatExecutionTarget) => string;
   getPersonaPrompt: (target?: ChatExecutionTarget) => string;
   risuChatParser: (text: string, arg: matcherArg) => string;
@@ -126,6 +127,7 @@ export const defaultCBSRegisterArg: CBSRegisterArg = {
     throw new Error("getPresetSettings not implemented");
   },
   getCharacters: () => [],
+  getActiveChat: () => undefined,
   getUserName: () => "placeholder_user",
   getPersonaPrompt: () => "placeholder_persona",
   risuChatParser: (text: string) => text,

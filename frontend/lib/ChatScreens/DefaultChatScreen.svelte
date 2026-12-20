@@ -46,6 +46,7 @@
   import type { Message } from "@risuai/protocol/domain/database.ts";
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
   import { setChatScreenContext } from "./chatScreenContext.svelte";
+  import { syncActiveParserRoom } from "src/ts/parser/parser.svelte";
   import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
   import {
     diffChatUpdate,
@@ -307,6 +308,16 @@
       const sql = await getSqlStorage();
       return sql.message.list(chatId, { mode: "full" });
     },
+  });
+  $effect(() => {
+    syncActiveParserRoom({
+      character: activeCharacterQuery.data ?? null,
+      chat: activeChatQuery.data ?? null,
+      messages: messagesQuery.data ?? [],
+    });
+  });
+  $effect(() => () => {
+    syncActiveParserRoom(null);
   });
   const activePresetQuery = createSqlQuery({
     domains: ["preset"],
