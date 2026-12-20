@@ -1,3 +1,5 @@
+import { z } from "zod";
+import { type JsonValue } from "@risuai/protocol/json.ts";
 import type {
   NodeChatContinuationDecision,
   NodeChatContinuationRequest,
@@ -17,12 +19,10 @@ import type {
   LoreResolveRequest,
   LoreResolveResponse,
   TokenizeCountRequest,
-  TokenizeCountResponse,
   TokenizerEncoding,
   VectorIndexDescriptor,
   VectorIndexEntry,
   VectorIndexSearchRequest,
-  VectorIndexSearchResponse,
   VectorIndexSearchResult,
   VectorIndexStatusRequest,
   VectorIndexStatusResponse,
@@ -30,6 +30,21 @@ import type {
   VectorSearchMetric,
 } from "@risuai/protocol/compute.ts";
 import type { NodeApiClient } from "./nodeApiClient";
+import { parseSchema, readRequiredJsonBody } from "./jsonBody";
+import {
+  chatContinuationDecisionSchema,
+  chatGenerationPlanSchema,
+  loreMatchBatchResponseSchema,
+  loreResolveResponseSchema,
+  providerCapabilitiesSchema,
+  providerExecutionResultSchema,
+  providerTransportResultSchema,
+  tokenizeCountResponseSchema,
+  vectorCacheClearResultSchema,
+  vectorCacheStatsSchema,
+  vectorIndexSearchResponseSchema,
+  vectorIndexStatusResponseSchema,
+} from "./computeSchemas";
 
 export type NodeVectorCacheStats = {
   vector: {
@@ -69,6 +84,36 @@ export type NodeVectorCacheClearResult = {
   query: { entries: number; bytes: number };
 };
 
+/**
+ * HTTP failure for the Hypa memory endpoints, carrying the response status.
+ *
+ * (KO) Hypa 메모리 엔드포인트의 HTTP 실패. 응답 상태 코드를 담고 있다.
+ */
+export class HypaMemoryHttpError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+    this.name = "HypaMemoryHttpError";
+  }
+}
+
+/**
+ * Parses a JSON response body with a schema, throwing the given message on
+ * invalid data.
+ *
+ * (KO) JSON 응답 본문을 스키마로 파싱하며, 잘못된 데이터면 주어진
+ * 메시지를 던진다.
+ */
+async function readSchemaBody<T>(
+  response: Response,
+  schema: z.ZodType<T>,
+  message: string,
+): Promise<T> {
+  return parseSchema(schema, await readRequiredJsonBody(response), message);
+}
+
 export class RemoteComputeClient {
   private nodeProviderCapabilities: NodeProviderCapabilities | null = null;
 
@@ -99,20 +144,11 @@ export class RemoteComputeClient {
         `Server provider capabilities failed (${response.status}): ${message}`,
       );
     }
-    const data = (await response.json()) as Partial<NodeProviderCapabilities>;
-    if (
-      !Array.isArray(data.formats) ||
-      data.formats.some((format) => !Number.isInteger(format)) ||
-      !Array.isArray(data.routes) ||
-      data.routes.some((route) => typeof route !== "string") ||
-      (data.transportFormats !== undefined &&
-        (!Array.isArray(data.transportFormats) ||
-          data.transportFormats.some((format) => !Number.isInteger(format))))
-    ) {
-      throw new Error(
-        "Server provider capabilities returned an invalid response",
-      );
-    }
+    const data = await readSchemaBody(
+      response,
+      providerCapabilitiesSchema,
+      "Server provider capabilities returned an invalid response",
+    );
 
     this.nodeProviderCapabilities = {
       formats: data.formats,
@@ -145,21 +181,12 @@ export class RemoteComputeClient {
         `Server provider execution failed (${response.status}): ${message}`,
       );
     }
-    const data = (await response.json()) as NodeProviderExecutionResult;
-    if (!data || typeof data.handled !== "boolean") {
-      throw new Error("Server provider execution returned an invalid response");
-    }
 
-    if (
-      data.handled &&
-      (!data.response || !["success", "fail"].includes(data.response.type))
-    ) {
-      throw new Error(
-        "Server provider execution returned an invalid provider response",
-      );
-    }
-
-    return data;
+    return await readSchemaBody(
+      response,
+      providerExecutionResultSchema,
+      "Server provider execution returned an invalid response",
+    );
   }
 
   async executeChatProviderTransport(
@@ -185,23 +212,12 @@ export class RemoteComputeClient {
         `Server provider transport failed (${response.status}): ${message}`,
       );
     }
-    const data = (await response.json()) as NodeProviderTransportResult;
-    if (!data || typeof data.handled !== "boolean") {
-      throw new Error("Server provider transport returned an invalid response");
-    }
 
-    if (
-      data.handled &&
-      (!data.response ||
-        typeof data.response.ok !== "boolean" ||
-        !Number.isInteger(data.response.status))
-    ) {
-      throw new Error(
-        "Server provider transport returned an invalid transport response",
-      );
-    }
-
-    return data;
+    return await readSchemaBody(
+      response,
+      providerTransportResultSchema,
+      "Server provider transport returned an invalid response",
+    );
   }
 
   async planChatContinuation(
@@ -225,14 +241,11 @@ export class RemoteComputeClient {
         `Server chat continuation planning failed (${response.status}): ${message}`,
       );
     }
-    const data = (await response.json()) as {
-      decision?: NodeChatContinuationDecision;
-    };
-    if (!data.decision || typeof data.decision.shouldContinue !== "boolean") {
-      throw new Error(
-        "Server chat continuation planning returned an invalid response",
-      );
-    }
+    const data = await readSchemaBody(
+      response,
+      z.object({ decision: chatContinuationDecisionSchema }),
+      "Server chat continuation planning returned an invalid response",
+    );
 
     return data.decision;
   }
@@ -255,10 +268,11 @@ export class RemoteComputeClient {
         `Server chat planning failed (${response.status}): ${message}`,
       );
     }
-    const data = (await response.json()) as { plan?: NodeChatGenerationPlan };
-    if (!data.plan || typeof data.plan.ok !== "boolean") {
-      throw new Error("Server chat planning returned an invalid response");
-    }
+    const data = await readSchemaBody(
+      response,
+      z.object({ plan: chatGenerationPlanSchema }),
+      "Server chat planning returned an invalid response",
+    );
 
     return data.plan;
   }
@@ -269,7 +283,7 @@ export class RemoteComputeClient {
   ): Promise<number[]> {
     if (texts.length === 0) return [];
 
-    const counts: number[] = new Array(texts.length);
+    const counts: number[] = new Array<number>(texts.length);
     const auth = await this.getCachedAuth();
     let currentIdx = 0;
     for (let offset = 0; offset < texts.length; offset += 1024) {
@@ -290,10 +304,11 @@ export class RemoteComputeClient {
           `Server tokenization failed (${response.status}): ${message}`,
         );
       }
-      const data = (await response.json()) as Partial<TokenizeCountResponse>;
-      if (!Array.isArray(data.counts)) {
-        throw new Error("Server tokenization returned an invalid response");
-      }
+      const data = await readSchemaBody(
+        response,
+        tokenizeCountResponseSchema,
+        "Server tokenization returned an invalid response",
+      );
 
       for (let i = 0; i < data.counts.length; i++) {
         counts[currentIdx++] = data.counts[i];
@@ -320,12 +335,13 @@ export class RemoteComputeClient {
       );
     }
 
-    const data = (await response.json()) as Partial<LoreMatchBatchResponse>;
-    if (!Array.isArray(data.results)) {
-      throw new Error("Server lore matching returned an invalid response");
-    }
+    const data = await readSchemaBody(
+      response,
+      loreMatchBatchResponseSchema,
+      "Server lore matching returned an invalid response",
+    );
 
-    return data.results as LoreMatchBatchResponse["results"];
+    return data.results;
   }
 
   async loreResolve(payload: LoreResolveRequest): Promise<LoreResolveResponse> {
@@ -343,14 +359,11 @@ export class RemoteComputeClient {
       );
     }
 
-    const data = (await response.json()) as Partial<LoreResolveResponse>;
-    if (!Array.isArray(data.activatedIndexes) || !Array.isArray(data.logs)) {
-      throw new Error(
-        "Server recursive lore resolution returned an invalid response",
-      );
-    }
-
-    return data as LoreResolveResponse;
+    return await readSchemaBody(
+      response,
+      loreResolveResponseSchema,
+      "Server recursive lore resolution returned an invalid response",
+    );
   }
 
   async vectorIndexStatus(
@@ -376,16 +389,11 @@ export class RemoteComputeClient {
       );
     }
 
-    const data = (await response.json()) as Partial<VectorIndexStatusResponse>;
-    if (
-      typeof data.ready !== "boolean" ||
-      !Array.isArray(data.missingIds) ||
-      typeof data.size !== "number"
-    ) {
-      throw new Error("Vector index status returned an invalid response");
-    }
-
-    return data as VectorIndexStatusResponse;
+    return await readSchemaBody(
+      response,
+      vectorIndexStatusResponseSchema,
+      "Vector index status returned an invalid response",
+    );
   }
 
   async vectorIndexUpsert(
@@ -437,11 +445,12 @@ export class RemoteComputeClient {
         `Vector index search failed (${response.status}): ${await response.text()}`,
       );
     }
-    const data = (await response.json()) as Partial<VectorIndexSearchResponse>;
-    if (!Array.isArray(data.results)) {
-      throw new Error("Vector index search returned an invalid response");
-    }
-    return data.results as VectorIndexSearchResult;
+    const data = await readSchemaBody(
+      response,
+      vectorIndexSearchResponseSchema,
+      "Vector index search returned an invalid response",
+    );
+    return data.results;
   }
 
   async vectorCacheStats(): Promise<NodeVectorCacheStats> {
@@ -454,16 +463,11 @@ export class RemoteComputeClient {
       );
     }
 
-    const data = (await response.json()) as Partial<NodeVectorCacheStats>;
-    if (
-      typeof data.vector?.memory?.indexes !== "number" ||
-      typeof data.vector?.disk?.bytes !== "number" ||
-      typeof data.query?.entries !== "number"
-    ) {
-      throw new Error("Vector cache stats returned an invalid response");
-    }
-
-    return data as NodeVectorCacheStats;
+    return await readSchemaBody(
+      response,
+      vectorCacheStatsSchema,
+      "Vector cache stats returned an invalid response",
+    );
   }
 
   async clearVectorCache(): Promise<NodeVectorCacheClearResult> {
@@ -477,19 +481,14 @@ export class RemoteComputeClient {
       );
     }
 
-    const data = (await response.json()) as Partial<NodeVectorCacheClearResult>;
-    if (
-      typeof data.vector?.memoryIndexes !== "number" ||
-      typeof data.vector?.diskIndexes !== "number" ||
-      typeof data.query?.entries !== "number"
-    ) {
-      throw new Error("Vector cache clear returned an invalid response");
-    }
-
-    return data as NodeVectorCacheClearResult;
+    return await readSchemaBody(
+      response,
+      vectorCacheClearResultSchema,
+      "Vector cache clear returned an invalid response",
+    );
   }
 
-  async startHypaMemorySession(request: unknown): Promise<any> {
+  async startHypaMemorySession(request: unknown): Promise<JsonValue> {
     const response = await this.apiClient.request("/api/hypa-memory/start", {
       method: "POST",
       headers: {
@@ -500,20 +499,19 @@ export class RemoteComputeClient {
     });
     if (!response.ok) {
       const message = await response.text();
-      const error = new Error(
+      throw new HypaMemoryHttpError(
         `Server Hypa memory start failed (${response.status}): ${message}`,
+        response.status,
       );
-      (error as any).status = response.status;
-      throw error;
     }
-    return await response.json();
+    return await readRequiredJsonBody(response);
   }
 
   async continueHypaMemorySession(
     sessionId: string,
     actionId: string,
     value: unknown,
-  ): Promise<any> {
+  ): Promise<JsonValue> {
     const response = await this.apiClient.request(
       `/api/hypa-memory/${encodeURIComponent(sessionId)}/continue`,
       {
@@ -527,13 +525,12 @@ export class RemoteComputeClient {
     );
     if (!response.ok) {
       const message = await response.text();
-      const error = new Error(
+      throw new HypaMemoryHttpError(
         `Server Hypa memory continuation failed (${response.status}): ${message}`,
+        response.status,
       );
-      (error as any).status = response.status;
-      throw error;
     }
-    return await response.json();
+    return await readRequiredJsonBody(response);
   }
 
   async cancelHypaMemorySession(sessionId: string): Promise<void> {

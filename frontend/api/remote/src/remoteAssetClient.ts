@@ -1,4 +1,7 @@
+import { type JsonObject } from "@risuai/protocol/json.ts";
+import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
 import type { AssetStorageTarget } from "@risuai/protocol/storageConfig.ts";
+import { parseJsonText, readJsonBody, readRequiredJsonBody } from "./jsonBody";
 import type { NodeApiClient } from "./nodeApiClient";
 
 export interface RemoteAssetReadOptions {
@@ -24,12 +27,14 @@ function utf8ToHex(value: string): string {
 
 function readParams(options?: RemoteAssetReadOptions): URLSearchParams {
   const params = new URLSearchParams();
-  if (options?.thumbnail) params.set("thumb", "1");
-  if (options?.size) params.set("size", options.size);
-  if (options?.width) params.set("width", String(options.width));
-  if (options?.height) params.set("height", String(options.height));
-  if (options?.target && options.target !== "active") {
-    params.set("target", options.target);
+  if (!options) return params;
+  if (options.thumbnail) params.set("thumb", "1");
+  if (options.size) params.set("size", options.size);
+  if (options.width) params.set("width", String(options.width));
+  if (options.height) params.set("height", String(options.height));
+  const { target } = options;
+  if (target !== undefined && target !== "active") {
+    params.set("target", target);
   }
 
   return params;
@@ -51,16 +56,27 @@ function formatStorageValueSize(byteLength: number) {
   return `${byteLength} bytes (${size.toFixed(2)} ${units[unitIndex]})`;
 }
 
+/**
+ * Serializes an unknown value for error messages, returning `undefined`
+ * when serialization fails or yields no text.
+ *
+ * (KO) 에러 메시지용 직렬화로 미지 값을 변환하며, 직렬화 실패하거나
+ * 텍스트가 없으면 `undefined`를 반환합니다.
+ */
+function stringifyErrorValue(error: unknown): string | undefined {
+  try {
+    return JSON.stringify(error);
+  } catch {
+    return undefined;
+  }
+}
+
 function formatUnknownError(error: unknown) {
   if (error instanceof Error) return error.message;
 
   if (typeof error === "string") return error;
 
-  try {
-    return JSON.stringify(error) ?? `${error}`;
-  } catch {
-    return `${error}`;
-  }
+  return stringifyErrorValue(error) ?? `${error}`;
 }
 
 function normalizeStorageErrorDetail(detail: string) {
@@ -82,7 +98,7 @@ function normalizeStorageErrorDetail(detail: string) {
 }
 
 async function getStorageResponseErrorDetail(response: Response) {
-  let responseText = "";
+  let responseText: string;
   try {
     responseText = await response.text();
   } catch (error) {
@@ -91,26 +107,47 @@ async function getStorageResponseErrorDetail(response: Response) {
 
   if (!responseText.trim()) return "";
 
-  try {
-    const body = JSON.parse(responseText);
-    if (body && typeof body === "object") {
-      const details = [body.error, body.code, body.message, body.details]
-        .filter(
-          (value, index, values) =>
-            value != null && value !== "" && values.indexOf(value) === index,
-        )
-        .map((value) => formatUnknownError(value));
-      if (details.length > 0) {
-        return normalizeStorageErrorDetail(details.join(" | "));
-      }
+  const body = parseJsonObject(parseJsonText(responseText));
+  if (body) {
+    const details = [body.error, body.code, body.message, body.details]
+      .filter(
+        (value, index, values) =>
+          value != null && value !== "" && values.indexOf(value) === index,
+      )
+      .map((value) => formatUnknownError(value));
+    if (details.length > 0) {
+      return normalizeStorageErrorDetail(details.join(" | "));
     }
-  } catch {}
+  }
 
   return normalizeStorageErrorDetail(responseText);
 }
 
 function getSetItemContext(key: string, byteLength: number) {
   return `Key: ${key}\nSize: ${formatStorageValueSize(byteLength)}`;
+}
+
+/**
+ * Builds the request headers for a remote asset read request.
+ *
+ * (KO) 원격 에셋 읽기 요청의 헤더를 구성합니다.
+ */
+function buildReadHeaders(
+  key: string,
+  auth: string,
+  options?: RemoteAssetReadOptions,
+): Record<string, string> {
+  const headers: Record<string, string> = {
+    "file-path": utf8ToHex(key),
+    "risu-auth": auth,
+  };
+  if (options?.thumbnail) headers["x-thumbnail"] = "true";
+  const target = options?.target;
+  if (target !== undefined && target !== "active") {
+    headers["x-storage-target"] = target;
+  }
+
+  return headers;
 }
 
 export class RemoteAssetClient {
@@ -135,7 +172,7 @@ export class RemoteAssetClient {
     try {
       response = await this.apiClient.request("/api/write", {
         method: "POST",
-        body: value as BodyInit,
+        body: new Uint8Array(value),
         headers: {
           "content-type": "application/octet-stream",
           "file-path": utf8ToHex(key),
@@ -145,6 +182,7 @@ export class RemoteAssetClient {
     } catch (error) {
       throw new Error(
         `Node storage setItem request failed.\n${context}\nCause: ${formatUnknownError(error)}`,
+        { cause: error },
       );
     }
     if (!response.ok) {
@@ -154,17 +192,19 @@ export class RemoteAssetClient {
           (detail ? `\nServer: ${detail}` : ""),
       );
     }
-    let body: { error?: unknown };
+    let body: JsonObject | null;
     try {
-      body = await response.json();
+      body = parseJsonObject(await readRequiredJsonBody(response));
     } catch (error) {
       throw new Error(
         `Node storage setItem received an invalid response.\n${context}\nCause: ${formatUnknownError(error)}`,
+        { cause: error },
       );
     }
-    if (body?.error) {
+    const error = body?.error;
+    if (error) {
       throw new Error(
-        `Node storage setItem failed.\n${context}\nServer: ${formatUnknownError(body.error)}`,
+        `Node storage setItem failed.\n${context}\nServer: ${formatUnknownError(error)}`,
       );
     }
   }
@@ -179,14 +219,7 @@ export class RemoteAssetClient {
     const response = await this.apiClient.request(`/api/read${query}`, {
       method: "GET",
       cache,
-      headers: {
-        "file-path": utf8ToHex(key),
-        "risu-auth": await this.getAuth(),
-        ...(options?.thumbnail ? { "x-thumbnail": "true" } : {}),
-        ...(options?.target && options.target !== "active"
-          ? { "x-storage-target": options.target }
-          : {}),
-      },
+      headers: buildReadHeaders(key, await this.getAuth(), options),
     });
     if (!response.ok) throw new Error(`getItem Error: ${response.status}`);
     const data = new Uint8Array(await response.arrayBuffer());
@@ -227,12 +260,14 @@ export class RemoteAssetClient {
       headers: { "risu-auth": await this.getAuth() },
     });
     if (!response.ok) throw new Error(`listItem Error: ${response.status}`);
-    const body = (await response.json()) as {
-      error?: string;
-      content?: string[];
-    };
-    if (body.error) throw new Error(body.error);
-    return Array.isArray(body.content) ? body.content : [];
+    const body = parseJsonObject(await readJsonBody(response));
+    const error = body?.error;
+    if (typeof error === "string" && error) throw new Error(error);
+    const content = body?.content;
+    if (!Array.isArray(content)) return [];
+    return content.flatMap((entry) =>
+      typeof entry === "string" ? [entry] : [],
+    );
   }
 
   async removeItem(key: string | string[]): Promise<void> {
@@ -245,7 +280,8 @@ export class RemoteAssetClient {
       },
     });
     if (!response.ok) throw new Error(`removeItem Error: ${response.status}`);
-    const body = (await response.json()) as { error?: string };
-    if (body.error) throw new Error(body.error);
+    const body = parseJsonObject(await readJsonBody(response));
+    const error = body?.error;
+    if (typeof error === "string" && error) throw new Error(error);
   }
 }

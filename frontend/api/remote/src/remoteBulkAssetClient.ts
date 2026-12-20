@@ -1,4 +1,6 @@
 import { Buffer } from "buffer";
+import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
+import { parseJsonText } from "./jsonBody";
 import type { NodeApiClient } from "./nodeApiClient";
 
 export type NodeStorageBulkReadProgress = {
@@ -21,6 +23,43 @@ export type NodeStorageBulkWriteProgress = {
   totalBytes: number;
   percent: number;
 };
+
+/**
+ * Subset of bulk-read options that may be served from the image cache.
+ *
+ * (KO) 이미지 캐시에서 제공할 수 있는 벌크 읽기 옵션의 부분 집합.
+ */
+interface BulkImageCacheOptions {
+  thumbnail?: boolean;
+  size?: "thumb" | "display" | "full";
+  width?: number;
+  height?: number;
+}
+
+/**
+ * One file being reassembled from bulk-stream packets.
+ *
+ * (KO) 벌크 스트림 패킷으로 재조립 중인 파일 하나.
+ */
+interface BulkReceivingFile {
+  name: string;
+  expectedSize: bigint;
+  receivedSize: number;
+}
+
+/**
+ * Mutable state shared by the bulk-stream packet handlers.
+ *
+ * (KO) 벌크 스트림 패킷 핸들러가 공유하는 가변 상태.
+ */
+interface BulkStreamContext {
+  handlers: NodeStorageBulkReadHandlers;
+  assetListSource?: string;
+  totalFiles: number;
+  files: Map<number, BulkReceivingFile>;
+  completedFiles: number;
+  onProgress?: (progress: NodeStorageBulkReadProgress) => void;
+}
 
 const BULK_IMAGE_CACHE_NAME = "risu-node-bulk-images-v1";
 const BULK_IMAGE_CACHE_MAX_ENTRIES = 256;
@@ -62,12 +101,7 @@ function canUseBulkImageCache(): boolean {
 
 function getBulkImageCacheUrl(
   key: string,
-  options: {
-    thumbnail?: boolean;
-    size?: "thumb" | "display" | "full";
-    width?: number;
-    height?: number;
-  },
+  options: BulkImageCacheOptions,
 ): string {
   const origin =
     typeof location !== "undefined" && location.origin
@@ -82,19 +116,352 @@ function getBulkImageCacheUrl(
   return `${origin}/api/read-bulk-cache?${params.toString()}`;
 }
 
-function isCacheableBulkImageRequest(options?: {
-  thumbnail?: boolean;
-  size?: "thumb" | "display" | "full";
-  width?: number;
-  height?: number;
-}): options is NonNullable<typeof options> {
-  return Boolean(
+/**
+ * Returns the options when a bulk read is cacheable, otherwise `null`.
+ *
+ * (KO) 벌크 읽기가 캐시 가능하면 옵션을 반환하고, 그렇지 않으면 `null`을
+ * 반환한다.
+ */
+function toCacheableBulkImageOptions(
+  options?: BulkImageCacheOptions,
+): BulkImageCacheOptions | null {
+  if (
     options &&
     (options.thumbnail ||
       options.size === "thumb" ||
       options.size === "display" ||
-      (options.width && options.height)),
-  );
+      (options.width && options.height))
+  ) {
+    return options;
+  }
+
+  return null;
+}
+
+/**
+ * Builds the binary body (headers, chunks, footers) for a bulk write.
+ *
+ * (KO) 벌크 쓰기용 이진 본문(헤더, 청크, 푸터)을 구성한다.
+ */
+function buildBulkWriteParts(
+  items: ReadonlyMap<string, Uint8Array>,
+): BlobPart[] {
+  const parts: BlobPart[] = [];
+  const chunkSize = 256 * 1024;
+  let fileId = 0;
+
+  for (const [name, data] of items) {
+    const nameBuffer = Buffer.from(name, "utf8");
+    const header = Buffer.alloc(1 + 4 + 4 + nameBuffer.length + 8);
+    let offset = 0;
+
+    header.writeUInt8(0x01, offset);
+    offset += 1;
+    header.writeUInt32BE(fileId, offset);
+    offset += 4;
+    header.writeUInt32BE(nameBuffer.length, offset);
+    offset += 4;
+    nameBuffer.copy(header, offset);
+    offset += nameBuffer.length;
+    writeUint64BE(header, offset, data.byteLength);
+    parts.push(new Uint8Array(header));
+
+    for (
+      let dataOffset = 0;
+      dataOffset < data.byteLength;
+      dataOffset += chunkSize
+    ) {
+      const chunk = data.subarray(
+        dataOffset,
+        Math.min(dataOffset + chunkSize, data.byteLength),
+      );
+      const chunkHeader = Buffer.alloc(1 + 4 + 4);
+      chunkHeader.writeUInt8(0x02, 0);
+      chunkHeader.writeUInt32BE(fileId, 1);
+      chunkHeader.writeUInt32BE(chunk.byteLength, 5);
+      parts.push(new Uint8Array(chunkHeader));
+      parts.push(new Uint8Array(chunk));
+    }
+
+    const end = Buffer.alloc(1 + 4);
+    end.writeUInt8(0x03, 0);
+    end.writeUInt32BE(fileId, 1);
+    parts.push(new Uint8Array(end));
+    fileId += 1;
+  }
+
+  return parts;
+}
+
+/**
+ * Builds the error for a failed bulk write, preferring server messages.
+ *
+ * (KO) 실패한 벌크 쓰기 에러를 구성하며, 서버 메시지를 우선한다.
+ */
+function bulkWriteError(request: XMLHttpRequest): Error {
+  const parsedResponse = parseJsonObject(request.response);
+  const responseError = parsedResponse?.error;
+  let message =
+    typeof responseError === "string" && responseError ? responseError : "";
+  if (!message && request.responseText) {
+    const parsed = parseJsonObject(parseJsonText(request.responseText));
+    const error = parsed?.error;
+    if (typeof error === "string") message = error;
+  }
+
+  return new Error(message || `setItems Error: ${request.status}`);
+}
+
+/**
+ * Reports bulk-read progress through the optional progress callback.
+ *
+ * (KO) 선택적 진행률 콜백을 통해 벌크 읽기 진행률을 보고한다.
+ */
+function reportBulkProgress(
+  context: BulkStreamContext,
+  currentFile: string | null,
+  receivedBytes: number,
+  totalBytes: bigint,
+): void {
+  context.onProgress?.({
+    completedFiles: context.completedFiles,
+    totalFiles: context.totalFiles,
+    currentFile,
+    receivedBytes,
+    totalBytes,
+    assetListSource: context.assetListSource,
+  });
+}
+
+/**
+ * Handles a `0x01` (file start) packet; returns the next offset, or `null`
+ * when the packet is incomplete.
+ *
+ * (KO) `0x01`(파일 시작) 패킷을 처리한다. 패킷이 불완전하면 다음 오프셋
+ * 대신 `null`을 반환한다.
+ */
+async function handleStartPacket(
+  context: BulkStreamContext,
+  pending: Buffer,
+  offset: number,
+): Promise<number | null> {
+  // Type(1) + File ID(4) + NameLength(4)
+  if (pending.length - offset < 9) return null;
+
+  const fileId = pending.readUInt32BE(offset + 1);
+  const nameLength = pending.readUInt32BE(offset + 5);
+  const packetLength = 1 + 4 + 4 + nameLength + 8;
+
+  if (pending.length - offset < packetLength) return null;
+
+  const nameStart = offset + 9;
+  const nameEnd = nameStart + nameLength;
+
+  const name = Buffer.from(
+    pending.subarray(nameStart, nameEnd),
+  ).toString("utf8");
+
+  const expectedSize = readUint64BE(pending, nameEnd);
+
+  context.files.set(fileId, {
+    name,
+    expectedSize,
+    receivedSize: 0,
+  });
+
+  await context.handlers.onFileStart(name, expectedSize);
+
+  reportBulkProgress(context, name, 0, expectedSize);
+
+  return offset + packetLength;
+}
+
+/**
+ * Handles a `0x02` (chunk) packet; returns the next offset, or `null` when
+ * the packet is incomplete.
+ *
+ * (KO) `0x02`(청크) 패킷을 처리한다. 패킷이 불완전하면 다음 오프셋 대신
+ * `null`을 반환한다.
+ */
+async function handleChunkPacket(
+  context: BulkStreamContext,
+  pending: Buffer,
+  offset: number,
+): Promise<number | null> {
+  // Type(1) + File ID(4) + ChunkSize(4)
+  if (pending.length - offset < 9) return null;
+
+  const fileId = pending.readUInt32BE(offset + 1);
+  const chunkSize = pending.readUInt32BE(offset + 5);
+  const packetLength = 1 + 4 + 4 + chunkSize;
+
+  if (pending.length - offset < packetLength) return null;
+
+  const file = context.files.get(fileId);
+
+  if (!file) {
+    throw new Error(`Received chunk for unknown file ID: ${fileId}`);
+  }
+
+  const chunkStart = offset + 9;
+  const chunk = pending.subarray(chunkStart, chunkStart + chunkSize);
+
+  file.receivedSize += chunk.length;
+
+  if (BigInt(file.receivedSize) > file.expectedSize) {
+    throw new Error(`Received too much data for file: ${file.name}`);
+  }
+
+  await context.handlers.onFileChunk(file.name, chunk);
+
+  reportBulkProgress(context, file.name, file.receivedSize, file.expectedSize);
+
+  return offset + packetLength;
+}
+
+/**
+ * Handles a `0x03` (file end) packet; returns the next offset, or `null`
+ * when the packet is incomplete.
+ *
+ * (KO) `0x03`(파일 종료) 패킷을 처리한다. 패킷이 불완전하면 다음 오프셋
+ * 대신 `null`을 반환한다.
+ */
+async function handleEndPacket(
+  context: BulkStreamContext,
+  pending: Buffer,
+  offset: number,
+): Promise<number | null> {
+  // Type(1) + File ID(4)
+  if (pending.length - offset < 5) return null;
+
+  const fileId = pending.readUInt32BE(offset + 1);
+  const file = context.files.get(fileId);
+
+  if (!file) {
+    throw new Error(
+      `Received end packet for unknown file ID: ${fileId}`,
+    );
+  }
+
+  if (BigInt(file.receivedSize) !== file.expectedSize) {
+    throw new Error(
+      `File size mismatch for ${file.name}: ` +
+        `expected ${file.expectedSize}, received ${file.receivedSize}`,
+    );
+  }
+
+  await context.handlers.onFileEnd?.(file.name);
+
+  context.files.delete(fileId);
+  context.completedFiles += 1;
+  reportBulkProgress(context, null, 0, 0n);
+
+  return offset + 5;
+}
+
+/**
+ * Resolves the total file count from the response header, falling back to
+ * the requested key count.
+ *
+ * (KO) 응답 헤더에서 전체 파일 수를 해석하며, 없으면 요청한 키 수로
+ * 대체한다.
+ */
+function resolveTotalFiles(headerValue: string | null, fallback: number): number {
+  const parsed = Number.parseInt(headerValue ?? "", 10);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+/**
+ * Builds the read-bulk URL and JSON request body for a bulk read.
+ *
+ * (KO) 벌크 읽기의 read-bulk URL과 JSON 요청 본문을 구성한다.
+ */
+function buildBulkReadRequest(
+  filePaths: string[],
+  options?: {
+    thumbnail?: boolean;
+    prefix?: string;
+    size?: "thumb" | "display" | "full";
+    width?: number;
+    height?: number;
+  },
+): { url: string; body: string } {
+  const { thumbnail, prefix, size, width, height } = options ?? {};
+  const isThumb = thumbnail ?? false;
+  const isDisplay = size === "display";
+  const params: string[] = [];
+  if (isThumb) params.push("thumb=1");
+  if (isDisplay) params.push("size=display");
+  if (width) params.push(`width=${width}`);
+  if (height) params.push(`height=${height}`);
+  const queryStr = params.length > 0 ? `?${params.join("&")}` : "";
+
+  return {
+    url: `/api/read-bulk${queryStr}`,
+    body: JSON.stringify({
+      ...(prefix ? { prefix } : { filePaths }),
+      thumb: isThumb,
+      size,
+      width,
+      height,
+    }),
+  };
+}
+
+/**
+ * Consumes complete packets from `pending` until an incomplete packet or
+ * the end of the buffer; returns the unconsumed offset.
+ *
+ * (KO) 불완전한 패킷이나 버퍼 끝까지 `pending`에서 완성된 패킷을
+ * 소비하며, 소비되지 않은 오프셋을 반환한다.
+ */
+async function consumeBulkPackets(
+  context: BulkStreamContext,
+  pending: Buffer,
+): Promise<number> {
+  let offset = 0;
+  while (offset < pending.length) {
+    const type = pending.readUInt8(offset);
+    let next: number | null;
+    if (type === 0x01) {
+      next = await handleStartPacket(context, pending, offset);
+    } else if (type === 0x02) {
+      next = await handleChunkPacket(context, pending, offset);
+    } else if (type === 0x03) {
+      next = await handleEndPacket(context, pending, offset);
+    } else {
+      throw new Error(`Unknown bulk packet type: ${type}`);
+    }
+    if (next === null) break;
+    offset = next;
+  }
+
+  return offset;
+}
+
+/**
+ * Verifies that the bulk stream ended cleanly with every file complete.
+ *
+ * (KO) 벌크 스트림이 모든 파일 완료와 함께 깨끗하게 끝났는지 검증한다.
+ */
+function verifyBulkStreamComplete(
+  context: BulkStreamContext,
+  totalFiles: number,
+  pending: Buffer,
+): void {
+  if (pending.length !== 0) {
+    throw new Error("Bulk response ended with an incomplete packet");
+  }
+
+  if (context.files.size !== 0) {
+    throw new Error("Bulk response ended before all files were completed");
+  }
+
+  if (context.completedFiles !== totalFiles) {
+    throw new Error(
+      `Bulk response completed ${context.completedFiles} of ${totalFiles} files`,
+    );
+  }
 }
 
 export class RemoteBulkAssetClient {
@@ -154,54 +521,38 @@ export class RemoteBulkAssetClient {
     }
   }
 
+  private async loadCachedItems(
+    keys: string[],
+    cache: Cache,
+    cacheOptions: BulkImageCacheOptions,
+  ): Promise<Map<string, Buffer>> {
+    const results = new Map<string, Buffer>();
+    await Promise.all(
+      keys.map(async (key) => {
+        try {
+          const cached = await cache.match(
+            getBulkImageCacheUrl(key, cacheOptions),
+          );
+          if (cached) {
+            const data = Buffer.from(await cached.arrayBuffer());
+            if (data.length > 0) {
+              results.set(key, data);
+            }
+          }
+        } catch {
+          // Treat an unreadable entry as a miss and repair it from the server.
+        }
+      }),
+    );
+
+    return results;
+  }
+
   async setItems(
     items: ReadonlyMap<string, Uint8Array>,
     onProgress?: (progress: NodeStorageBulkWriteProgress) => void,
   ): Promise<void> {
-    const parts: BlobPart[] = [];
-    const chunkSize = 256 * 1024;
-    let fileId = 0;
-
-    for (const [name, data] of items) {
-      const nameBuffer = Buffer.from(name, "utf8");
-      const header = Buffer.alloc(1 + 4 + 4 + nameBuffer.length + 8);
-      let offset = 0;
-
-      header.writeUInt8(0x01, offset);
-      offset += 1;
-      header.writeUInt32BE(fileId, offset);
-      offset += 4;
-      header.writeUInt32BE(nameBuffer.length, offset);
-      offset += 4;
-      nameBuffer.copy(header, offset);
-      offset += nameBuffer.length;
-      writeUint64BE(header, offset, data.byteLength);
-      parts.push(header as unknown as BlobPart);
-
-      for (
-        let dataOffset = 0;
-        dataOffset < data.byteLength;
-        dataOffset += chunkSize
-      ) {
-        const chunk = data.subarray(
-          dataOffset,
-          Math.min(dataOffset + chunkSize, data.byteLength),
-        );
-        const chunkHeader = Buffer.alloc(1 + 4 + 4);
-        chunkHeader.writeUInt8(0x02, 0);
-        chunkHeader.writeUInt32BE(fileId, 1);
-        chunkHeader.writeUInt32BE(chunk.byteLength, 5);
-        parts.push(chunkHeader as unknown as BlobPart);
-        parts.push(chunk as unknown as BlobPart);
-      }
-
-      const end = Buffer.alloc(1 + 4);
-      end.writeUInt8(0x03, 0);
-      end.writeUInt32BE(fileId, 1);
-      parts.push(end as unknown as BlobPart);
-      fileId += 1;
-    }
-
+    const parts = buildBulkWriteParts(items);
     const body = new Blob(parts, { type: "application/x-risu-bulk" });
     const auth = await this.getAuth();
 
@@ -228,18 +579,7 @@ export class RemoteBulkAssetClient {
       request.onabort = () => reject(new Error("setItems request aborted"));
       request.onload = () => {
         if (request.status < 200 || request.status >= 300) {
-          let message = request.response?.error;
-          if (
-            !message &&
-            typeof request.responseText === "string" &&
-            request.responseText
-          ) {
-            try {
-              message = JSON.parse(request.responseText)?.error;
-            } catch {}
-          }
-
-          reject(new Error(message ?? `setItems Error: ${request.status}`));
+          reject(bulkWriteError(request));
           return;
         }
         onProgress?.({
@@ -255,93 +595,121 @@ export class RemoteBulkAssetClient {
     await this.invalidateCache(items.keys());
   }
 
+  /**
+   * Builds the bulk-read handlers that reassemble received files into
+   * `results` and optionally warm the image cache.
+   *
+   * (KO) 수신한 파일을 `results`에 재조립하고 필요하면 이미지 캐시를
+   *예열하는 벌크 읽기 핸들러를 구성한다.
+   */
+  private createReceiveHandlers(
+    results: Map<string, Buffer>,
+    receivingChunks: Map<string, Buffer[]>,
+    cache: Cache | null,
+    cacheOptions: BulkImageCacheOptions | null,
+  ): {
+    handlers: NodeStorageBulkReadHandlers;
+    cacheWrites: Promise<void>[];
+  } {
+    const cacheWrites: Promise<void>[] = [];
+    const handlers: NodeStorageBulkReadHandlers = {
+      onFileStart: (name) => {
+        receivingChunks.set(name, []);
+      },
+      onFileChunk: (name, chunk) => {
+        const chunks = receivingChunks.get(name);
+        if (!chunks) {
+          throw new Error(`Received chunk before file start: ${name}`);
+        }
+
+        chunks.push(Buffer.from(chunk));
+      },
+      onFileEnd: (name) => {
+        const chunks = receivingChunks.get(name);
+        if (!chunks) {
+          throw new Error(`Received file end before file start: ${name}`);
+        }
+
+        const data = Buffer.concat(chunks);
+        results.set(name, data);
+        receivingChunks.delete(name);
+        if (cache && cacheOptions) {
+          cacheWrites.push(
+            cache
+              .put(
+                getBulkImageCacheUrl(name, cacheOptions),
+                new Response(new Uint8Array(data), {
+                  headers: { "content-type": "application/octet-stream" },
+                }),
+              )
+              .catch(() => undefined),
+          );
+        }
+      },
+    };
+
+    return { handlers, cacheWrites };
+  }
+
+  /**
+   * Splits `keys` into cache hits (stored into `results`) and the keys that
+   * still need a server fetch.
+   *
+   * (KO) `keys`를 캐시 적중(결과를 `results`에 저장)과 서버 조회가 필요한
+   * 키로 나눈다.
+   */
+  private async partitionKeysByCache(
+    keys: string[],
+    results: Map<string, Buffer>,
+    cache: Cache | null,
+    cacheOptions: BulkImageCacheOptions | null,
+  ): Promise<string[]> {
+    if (!cache || !cacheOptions) return [...keys];
+
+    const cachedItems = await this.loadCachedItems(keys, cache, cacheOptions);
+    const missingKeys: string[] = [];
+    for (const key of keys) {
+      const cached = cachedItems.get(key);
+      if (cached) {
+        results.set(key, cached);
+      } else {
+        missingKeys.push(key);
+      }
+    }
+
+    return missingKeys;
+  }
+
   async getItems(
     keys: string[],
     onProgress?: (progress: NodeStorageBulkReadProgress) => void,
-    options?: {
-      thumbnail?: boolean;
-      size?: "thumb" | "display" | "full";
-      width?: number;
-      height?: number;
-    },
+    options?: BulkImageCacheOptions,
   ): Promise<Map<string, Buffer>> {
     const results = new Map<string, Buffer>();
     const receivingChunks = new Map<string, Buffer[]>();
 
-    const cacheOptions = isCacheableBulkImageRequest(options)
-      ? options
-      : null;
+    const cacheOptions = toCacheableBulkImageOptions(options);
     const cache = cacheOptions ? await this.openBulkImageCache() : null;
-    const missingKeys: string[] = [];
-    if (cache && cacheOptions) {
-      await Promise.all(
-        keys.map(async (key) => {
-          try {
-            const cached = await cache.match(
-              getBulkImageCacheUrl(key, cacheOptions),
-            );
-            if (cached) {
-              const data = Buffer.from(await cached.arrayBuffer());
-              if (data.length > 0) {
-                results.set(key, data);
-                return;
-              }
-            }
-          } catch {
-            // Treat an unreadable entry as a miss and repair it from the server.
-          }
-          missingKeys.push(key);
-        }),
-      );
-    } else missingKeys.push(...keys);
-
-    if (missingKeys.length === 0) return results;
-    const cacheWrites: Promise<void>[] = [];
-
-    await this.streamItems(
-      missingKeys,
-      {
-        onFileStart: (name) => {
-          receivingChunks.set(name, []);
-        },
-        onFileChunk: (name, chunk) => {
-          const chunks = receivingChunks.get(name);
-          if (!chunks) {
-            throw new Error(`Received chunk before file start: ${name}`);
-          }
-
-          chunks.push(Buffer.from(chunk));
-        },
-        onFileEnd: (name) => {
-          const chunks = receivingChunks.get(name);
-          if (!chunks) {
-            throw new Error(`Received file end before file start: ${name}`);
-          }
-
-          const data = Buffer.concat(chunks);
-          results.set(name, data);
-          receivingChunks.delete(name);
-          if (cache && cacheOptions) {
-            cacheWrites.push(
-              cache
-                .put(
-                  getBulkImageCacheUrl(name, cacheOptions),
-                  new Response(data as unknown as BodyInit, {
-                    headers: { "content-type": "application/octet-stream" },
-                  }),
-                )
-                .catch(() => undefined),
-            );
-          }
-        },
-      },
-      onProgress,
-      options,
+    const missingKeys = await this.partitionKeysByCache(
+      keys,
+      results,
+      cache,
+      cacheOptions,
     );
 
-    if (cacheWrites.length > 0) {
+    if (missingKeys.length === 0) return results;
+
+    const { handlers, cacheWrites } = this.createReceiveHandlers(
+      results,
+      receivingChunks,
+      cache,
+      cacheOptions,
+    );
+    await this.streamItems(missingKeys, handlers, onProgress, options);
+
+    if (cache && cacheWrites.length > 0) {
       await Promise.all(cacheWrites);
-      await this.trimBulkImageCache(cache!);
+      await this.trimBulkImageCache(cache);
     }
 
     return results;
@@ -362,26 +730,11 @@ export class RemoteBulkAssetClient {
     const filePaths = keys.map((key) =>
       Buffer.from(key, "utf8").toString("hex"),
     );
-
-    const isThumb = options?.thumbnail ?? false;
-    const isDisplay = options?.size === "display";
-    const params: string[] = [];
-    if (isThumb) params.push("thumb=1");
-    if (isDisplay) params.push("size=display");
-    if (options?.width) params.push(`width=${options.width}`);
-    if (options?.height) params.push(`height=${options.height}`);
-    const queryStr = params.length > 0 ? `?${params.join("&")}` : "";
-    const url = `/api/read-bulk${queryStr}`;
+    const { url, body } = buildBulkReadRequest(filePaths, options);
 
     const response = await this.apiClient.request(url, {
       method: "POST",
-      body: JSON.stringify({
-        ...(options?.prefix ? { prefix: options.prefix } : { filePaths }),
-        thumb: isThumb,
-        size: options?.size,
-        width: options?.width,
-        height: options?.height,
-      }),
+      body,
       cache: "no-cache",
       headers: {
         "content-type": "application/json",
@@ -395,188 +748,36 @@ export class RemoteBulkAssetClient {
       throw new Error("getItems Error: response body is missing");
     }
 
-    const responseTotal = Number.parseInt(
-      response.headers.get("x-risu-total-files") ?? "",
-      10,
+    const totalFiles = resolveTotalFiles(
+      response.headers.get("x-risu-total-files"),
+      keys.length,
     );
-    const totalFiles = Number.isFinite(responseTotal)
-      ? responseTotal
-      : keys.length;
     const assetListSource =
       response.headers.get("x-risu-asset-list-source") ?? undefined;
 
-    type ReceivingFile = {
-      name: string;
-      expectedSize: bigint;
-      receivedSize: number;
+    const context: BulkStreamContext = {
+      handlers,
+      assetListSource,
+      totalFiles,
+      files: new Map<number, BulkReceivingFile>(),
+      completedFiles: 0,
+      onProgress,
     };
 
     const reader = response.body.getReader();
-    const receivingFiles = new Map<number, ReceivingFile>();
-    let completedFiles = 0;
-
     let pending = Buffer.alloc(0);
 
-    onProgress?.({
-      completedFiles,
-      totalFiles,
-      currentFile: null,
-      receivedBytes: 0,
-      totalBytes: 0n,
-      assetListSource,
-    });
+    reportBulkProgress(context, null, 0, 0n);
 
-    while (true) {
+    for (;;) {
       const { value, done } = await reader.read();
-
-      if (value) pending = Buffer.concat([pending, Buffer.from(value)]);
-
-      let offset = 0;
-
-      while (offset < pending.length) {
-        const available = pending.length - offset;
-
-        if (available < 1) break;
-
-        const type = pending.readUInt8(offset);
-
-        if (type === 0x01) {
-          // Type(1) + File ID(4) + NameLength(4)
-          if (available < 9) break;
-
-          const fileId = pending.readUInt32BE(offset + 1);
-          const nameLength = pending.readUInt32BE(offset + 5);
-          const packetLength = 1 + 4 + 4 + nameLength + 8;
-
-          if (available < packetLength) break;
-
-          const nameStart = offset + 9;
-          const nameEnd = nameStart + nameLength;
-
-          const name = Buffer.from(
-            pending.subarray(nameStart, nameEnd),
-          ).toString("utf8");
-
-          const expectedSize = readUint64BE(pending, nameEnd);
-
-          receivingFiles.set(fileId, {
-            name,
-            expectedSize,
-            receivedSize: 0,
-          });
-
-          await handlers.onFileStart(name, expectedSize);
-
-          onProgress?.({
-            completedFiles,
-            totalFiles,
-            currentFile: name,
-            receivedBytes: 0,
-            totalBytes: expectedSize,
-            assetListSource,
-          });
-
-          offset += packetLength;
-          continue;
-        }
-
-        if (type === 0x02) {
-          // Type(1) + File ID(4) + ChunkSize(4)
-          if (available < 9) break;
-
-          const fileId = pending.readUInt32BE(offset + 1);
-          const chunkSize = pending.readUInt32BE(offset + 5);
-          const packetLength = 1 + 4 + 4 + chunkSize;
-
-          if (available < packetLength) break;
-
-          const file = receivingFiles.get(fileId);
-
-          if (!file) {
-            throw new Error(`Received chunk for unknown file ID: ${fileId}`);
-          }
-
-          const chunkStart = offset + 9;
-          const chunkEnd = chunkStart + chunkSize;
-          const chunk = pending.subarray(chunkStart, chunkEnd);
-
-          file.receivedSize += chunk.length;
-
-          if (BigInt(file.receivedSize) > file.expectedSize) {
-            throw new Error(`Received too much data for file: ${file.name}`);
-          }
-
-          await handlers.onFileChunk(file.name, chunk);
-
-          onProgress?.({
-            completedFiles,
-            totalFiles,
-            currentFile: file.name,
-            receivedBytes: file.receivedSize,
-            totalBytes: file.expectedSize,
-            assetListSource,
-          });
-
-          offset += packetLength;
-          continue;
-        }
-
-        if (type === 0x03) {
-          // Type(1) + File ID(4)
-          if (available < 5) break;
-
-          const fileId = pending.readUInt32BE(offset + 1);
-          const file = receivingFiles.get(fileId);
-
-          if (!file) {
-            throw new Error(
-              `Received end packet for unknown file ID: ${fileId}`,
-            );
-          }
-
-          if (BigInt(file.receivedSize) !== file.expectedSize) {
-            throw new Error(
-              `File size mismatch for ${file.name}: ` +
-                `expected ${file.expectedSize}, received ${file.receivedSize}`,
-            );
-          }
-
-          await handlers.onFileEnd?.(file.name);
-
-          receivingFiles.delete(fileId);
-          completedFiles += 1;
-          onProgress?.({
-            completedFiles,
-            totalFiles,
-            currentFile: null,
-            receivedBytes: 0,
-            totalBytes: 0n,
-            assetListSource,
-          });
-          offset += 5;
-          continue;
-        }
-
-        throw new Error(`Unknown bulk packet type: ${type}`);
-      }
-
-      pending = Buffer.from(pending.subarray(offset));
-
       if (done) break;
+      pending = Buffer.concat([pending, Buffer.from(value)]);
+
+      const offset = await consumeBulkPackets(context, pending);
+      pending = Buffer.from(pending.subarray(offset));
     }
 
-    if (pending.length !== 0) {
-      throw new Error("Bulk response ended with an incomplete packet");
-    }
-
-    if (receivingFiles.size !== 0) {
-      throw new Error("Bulk response ended before all files were completed");
-    }
-
-    if (completedFiles !== totalFiles) {
-      throw new Error(
-        `Bulk response completed ${completedFiles} of ${totalFiles} files`,
-      );
-    }
+    verifyBulkStreamComplete(context, totalFiles, pending);
   }
 }

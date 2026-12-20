@@ -81,17 +81,16 @@ export class RemoteStorageSyncClient {
   }
 
   async uploadAssetChunk(
-    id: string,
-    assetId: string,
-    offset: number,
-    data: Uint8Array,
+    target: {
+      id: string;
+      assetId: string;
+      offset: number;
+      data: Uint8Array;
+    },
     signal?: AbortSignal,
   ): Promise<NodeStorageSyncAssetChunkResult> {
     return await this.apiClient.uploadStorageSyncAssetChunk(
-      id,
-      assetId,
-      offset,
-      data,
+      target,
       await this.getAuth(),
       signal,
     );
@@ -122,15 +121,11 @@ export class RemoteStorageSyncClient {
   }
 
   async uploadSqlChunk(
-    id: string,
-    offset: number,
-    data: Uint8Array,
+    target: { id: string; offset: number; data: Uint8Array },
     signal?: AbortSignal,
   ): Promise<NodeStorageSyncSqlPlan> {
     return await this.apiClient.uploadStorageSyncSqlChunk(
-      id,
-      offset,
-      data,
+      target,
       await this.getAuth(),
       signal,
     );

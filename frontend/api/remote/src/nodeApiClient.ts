@@ -41,22 +41,29 @@
  * );
  * ```
  */
+import type { z } from "zod";
+import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
+import {
+  errorBodyCode,
+  errorBodyMessage,
+  readJsonBody,
+  readRequiredJsonBody,
+} from "./jsonBody";
+import {
+  CLIENT_STORAGE_API_VERSION,
+  nodeClientCapabilitiesSchema,
+  storageSyncAssetChunkResultSchema,
+  storageSyncAssetPlanSchema,
+  storageSyncFinalizePreflightSchema,
+  storageSyncFinalizeResultSchema,
+  storageSyncSessionSchema,
+  storageSyncSqlPlanSchema,
+  storageSyncSqlValidationSchema,
+  storageSyncSummarySchema,
+} from "./storageSyncSchemas";
 import type { RemoteStorageProfile } from "./types";
 
-/**
- * The storage API protocol version this client speaks.
- *
- * (KO) 이 클라이언트가 사용하는 저장소 API 프로토콜 버전.
- *
- * @remarks
- * (EN) The server must report the exact same version in its capabilities
- * response; otherwise the client refuses to connect and throws
- * {@link NodeApiCompatibilityError}.
- *
- * (KO) 서버가 capabilities 응답에서 정확히 같은 버전을 보고해야 하며,
- * 다르면 {@link NodeApiCompatibilityError}를 던지며 연결을 거부한다.
- */
-export const CLIENT_STORAGE_API_VERSION = 1;
+export { CLIENT_STORAGE_API_VERSION };
 
 /**
  * Server feature report fetched via {@link NodeApiClient.getCapabilities}.
@@ -653,284 +660,95 @@ export class NodeApiCompatibilityError extends Error {
  * 에셋 id와 해시는 소문자 16진수 sha256(64자)로 표현된다.
  */
 
-function validateCapabilities(value: unknown): NodeClientCapabilities {
-  if (!value || typeof value !== "object") {
-    throw new NodeApiCompatibilityError(
-      "The storage server returned invalid capabilities.",
-    );
-  }
-
-  const capabilities = value as Partial<NodeClientCapabilities>;
-  if (capabilities.apiVersion !== CLIENT_STORAGE_API_VERSION) {
-    throw new NodeApiCompatibilityError(
-      `The storage server API is incompatible (server ${String(capabilities.apiVersion ?? "unknown")}, client ${CLIENT_STORAGE_API_VERSION}). Upgrade the server before connecting.`,
-    );
-  }
-
-  if (
-    !capabilities.features ||
-    capabilities.features.sqlStorage !== true ||
-    capabilities.features.assetStorage !== true ||
-    capabilities.features.dataChangeEvents !== true
-  ) {
-    throw new NodeApiCompatibilityError(
-      "The storage server does not provide the required SQL, asset, and data-change features.",
-    );
-  }
-
-  return capabilities as NodeClientCapabilities;
+function requireValid<T>(
+  schema: z.ZodType<T>,
+  value: unknown,
+  message: string,
+): T {
+  const result = schema.safeParse(value);
+  if (!result.success) throw new NodeApiCompatibilityError(message);
+  return result.data;
 }
 
 function validateStorageSyncSummary(value: unknown): NodeStorageSyncSummary {
-  const summary = value as Partial<NodeStorageSyncSummary> | null;
-  const counters = summary?.records;
-  const assets = summary?.assets;
-  const validCounter = (entry: unknown) =>
-    Number.isSafeInteger(entry) && Number(entry) >= 0;
-  if (
-    !summary ||
-    summary.protocolVersion !== 1 ||
-    (summary.supportsPluginRecords !== undefined &&
-      typeof summary.supportsPluginRecords !== "boolean") ||
-    !validCounter(summary.revision) ||
-    typeof summary.initialized !== "boolean" ||
-    !counters ||
-    !validCounter(counters.settings) ||
-    !validCounter(counters.characters) ||
-    !validCounter(counters.chats) ||
-    !validCounter(counters.messages) ||
-    !validCounter(counters.total) ||
-    !assets ||
-    !validCounter(assets.count) ||
-    !validCounter(assets.sizeBytes)
-  ) {
-    throw new NodeApiCompatibilityError(
-      "The storage server returned an invalid storage sync summary.",
-    );
-  }
-
-  return summary as NodeStorageSyncSummary;
-}
-
-function isNonNegativeSafeInteger(value: unknown): boolean {
-  return Number.isSafeInteger(value) && Number(value) >= 0;
+  return requireValid(
+    storageSyncSummarySchema,
+    value,
+    "The storage server returned an invalid storage sync summary.",
+  );
 }
 
 function validateStorageSyncSession(value: unknown): NodeStorageSyncSession {
-  const session = value as Partial<NodeStorageSyncSession> | null;
-  const statuses: NodeStorageSyncSessionStatus[] = [
-    "created",
-    "planning-assets",
-    "receiving-assets",
-    "assets-ready",
-    "receiving-sql",
-    "sql-ready",
-    "finalized",
-  ];
-  if (
-    !session ||
-    typeof session.id !== "string" ||
-    !session.id ||
-    !["local-to-remote", "remote-to-local"].includes(
-      String(session.direction),
-    ) ||
-    !["source", "target"].includes(String(session.role)) ||
-    !statuses.includes(session.status as NodeStorageSyncSessionStatus) ||
-    !isNonNegativeSafeInteger(session.serverRevision) ||
-    (session.peerRevision !== null &&
-      !isNonNegativeSafeInteger(session.peerRevision)) ||
-    !isNonNegativeSafeInteger(session.createdAt) ||
-    !isNonNegativeSafeInteger(session.expiresAt) ||
-    !isNonNegativeSafeInteger(session.chunkSizeBytes) ||
-    !isNonNegativeSafeInteger(session.maxConcurrency)
-  ) {
-    throw new NodeApiCompatibilityError(
-      "The storage server returned an invalid storage sync session.",
-    );
-  }
-
-  validateStorageSyncSummary(session.summary);
-  if (session.status === "finalized") {
-    validateStorageSyncFinalizeResult(session.finalizedResult);
-  }
-
-  return session as NodeStorageSyncSession;
-}
-
-function validateStorageSyncAssetPlan(
-  value: unknown,
-): NodeStorageSyncAssetPlan {
-  const plan = value as Partial<NodeStorageSyncAssetPlan> | null;
-  const states: NodeStorageSyncAssetState[] = [
-    "skipped",
-    "pending",
-    "receiving",
-    "ready",
-  ];
-  if (
-    !plan ||
-    !["receiving-assets", "assets-ready"].includes(String(plan.status)) ||
-    !Array.isArray(plan.assets) ||
-    !isNonNegativeSafeInteger(plan.skippedCount) ||
-    !isNonNegativeSafeInteger(plan.missingCount) ||
-    !isNonNegativeSafeInteger(plan.totalBytes) ||
-    !isNonNegativeSafeInteger(plan.remainingBytes)
-  ) {
-    throw new NodeApiCompatibilityError(
-      "The storage server returned an invalid storage sync asset plan.",
-    );
-  }
-
-  for (const asset of plan.assets) {
-    if (
-      typeof asset?.id !== "string" ||
-      !/^[0-9a-f]{64}$/.test(asset.id) ||
-      typeof asset.key !== "string" ||
-      !asset.key ||
-      !isNonNegativeSafeInteger(asset.size) ||
-      typeof asset.sha256 !== "string" ||
-      !/^[0-9a-f]{64}$/.test(asset.sha256) ||
-      !isNonNegativeSafeInteger(asset.offset) ||
-      asset.offset > asset.size ||
-      !states.includes(asset.state)
-    ) {
-      throw new NodeApiCompatibilityError(
-        "The storage server returned an invalid storage sync asset entry.",
-      );
-    }
-  }
-
-  return plan as NodeStorageSyncAssetPlan;
-}
-
-function validateStorageSyncAssetChunkResult(
-  value: unknown,
-): NodeStorageSyncAssetChunkResult {
-  const result = value as Partial<NodeStorageSyncAssetChunkResult> | null;
-  if (
-    !result ||
-    typeof result.id !== "string" ||
-    !/^[0-9a-f]{64}$/.test(result.id) ||
-    !isNonNegativeSafeInteger(result.offset) ||
-    !["skipped", "pending", "receiving", "ready"].includes(
-      String(result.state),
-    ) ||
-    !["receiving-assets", "assets-ready"].includes(String(result.status))
-  ) {
-    throw new NodeApiCompatibilityError(
-      "The storage server returned an invalid storage sync chunk result.",
-    );
-  }
-
-  return result as NodeStorageSyncAssetChunkResult;
-}
-
-function validateStorageSyncSqlPlan(value: unknown): NodeStorageSyncSqlPlan {
-  const plan = value as Partial<NodeStorageSyncSqlPlan> | null;
-  if (
-    !plan ||
-    plan.formatVersion !== 1 ||
-    !isNonNegativeSafeInteger(plan.size) ||
-    !isNonNegativeSafeInteger(plan.recordCount) ||
-    typeof plan.sha256 !== "string" ||
-    !/^[0-9a-f]{64}$/.test(plan.sha256) ||
-    !isNonNegativeSafeInteger(plan.offset) ||
-    Number(plan.offset) > Number(plan.size) ||
-    !["pending", "receiving", "ready"].includes(String(plan.state)) ||
-    !["receiving-sql", "sql-ready"].includes(String(plan.status))
-  ) {
-    throw new NodeApiCompatibilityError(
-      "The storage server returned an invalid storage sync SQL plan.",
-    );
-  }
-
-  return plan as NodeStorageSyncSqlPlan;
-}
-
-function hasInvalidStorageSyncCounts(counts: Record<string, number>): boolean {
-  for (const key in counts) {
-    if (!isNonNegativeSafeInteger(counts[key])) return true;
-  }
-
-  return false;
-}
-
-function validateStorageSyncSqlValidation(
-  value: unknown,
-): NodeStorageSyncSqlValidation {
-  const result = value as Partial<NodeStorageSyncSqlValidation> | null;
-  if (
-    !result ||
-    !isNonNegativeSafeInteger(result.recordCount) ||
-    !isNonNegativeSafeInteger(result.sourceRevision) ||
-    !result.counts ||
-    typeof result.counts !== "object" ||
-    Array.isArray(result.counts) ||
-    hasInvalidStorageSyncCounts(result.counts)
-  ) {
-    throw new NodeApiCompatibilityError(
-      "The storage server returned an invalid storage sync SQL validation result.",
-    );
-  }
-
-  return result as NodeStorageSyncSqlValidation;
-}
-
-function validateStorageSyncFinalizePreflight(
-  value: unknown,
-): NodeStorageSyncFinalizePreflight {
-  const result = value as Partial<NodeStorageSyncFinalizePreflight> | null;
-  if (
-    !result ||
-    result.status !== "ready" ||
-    !isNonNegativeSafeInteger(result.targetRevision) ||
-    !isNonNegativeSafeInteger(result.sourceRevision) ||
-    !isNonNegativeSafeInteger(result.recordCount) ||
-    !isNonNegativeSafeInteger(result.skippedAssetsVerified)
-  ) {
-    throw new NodeApiCompatibilityError(
-      "The storage server returned an invalid finalize preflight result.",
-    );
-  }
-
-  return result as NodeStorageSyncFinalizePreflight;
-}
-
-function validateStorageSyncFinalizeResult(
-  value: unknown,
-): NodeStorageSyncFinalizeResult {
-  const result = value as Partial<NodeStorageSyncFinalizeResult> | null;
-  if (
-    !result ||
-    result.status !== "completed" ||
-    !isNonNegativeSafeInteger(result.revision) ||
-    !(
-      typeof result.revisionId === "string" ||
-      isNonNegativeSafeInteger(result.revisionId)
-    ) ||
-    !isNonNegativeSafeInteger(result.targetRevisionBefore) ||
-    !isNonNegativeSafeInteger(result.sourceRevision) ||
-    !isNonNegativeSafeInteger(result.recordCount) ||
-    !isNonNegativeSafeInteger(result.assetsApplied) ||
-    typeof result.recoveryId !== "string" ||
-    !result.recoveryId ||
-    typeof result.recoveryPromoted !== "boolean" ||
-    !(
-      result.recoveryWarning === null ||
-      typeof result.recoveryWarning === "string"
-    ) ||
-    !(
-      result.cleanupWarning === undefined ||
-      result.cleanupWarning === null ||
-      typeof result.cleanupWarning === "string"
-    )
-  ) {
+  const session = requireValid(
+    storageSyncSessionSchema,
+    value,
+    "The storage server returned an invalid storage sync session.",
+  );
+  if (session.status === "finalized" && session.finalizedResult === undefined) {
     throw new NodeApiCompatibilityError(
       "The storage server returned an invalid finalize result.",
     );
   }
 
-  return result as NodeStorageSyncFinalizeResult;
+  return session;
+}
+
+function validateStorageSyncAssetPlan(
+  value: unknown,
+): NodeStorageSyncAssetPlan {
+  return requireValid(
+    storageSyncAssetPlanSchema,
+    value,
+    "The storage server returned an invalid storage sync asset plan.",
+  );
+}
+
+function validateStorageSyncAssetChunkResult(
+  value: unknown,
+): NodeStorageSyncAssetChunkResult {
+  return requireValid(
+    storageSyncAssetChunkResultSchema,
+    value,
+    "The storage server returned an invalid storage sync chunk result.",
+  );
+}
+
+function validateStorageSyncSqlPlan(value: unknown): NodeStorageSyncSqlPlan {
+  return requireValid(
+    storageSyncSqlPlanSchema,
+    value,
+    "The storage server returned an invalid storage sync SQL plan.",
+  );
+}
+
+function validateStorageSyncSqlValidation(
+  value: unknown,
+): NodeStorageSyncSqlValidation {
+  return requireValid(
+    storageSyncSqlValidationSchema,
+    value,
+    "The storage server returned an invalid storage sync SQL validation result.",
+  );
+}
+
+function validateStorageSyncFinalizePreflight(
+  value: unknown,
+): NodeStorageSyncFinalizePreflight {
+  return requireValid(
+    storageSyncFinalizePreflightSchema,
+    value,
+    "The storage server returned an invalid finalize preflight result.",
+  );
+}
+
+function validateStorageSyncFinalizeResult(
+  value: unknown,
+): NodeStorageSyncFinalizeResult {
+  return requireValid(
+    storageSyncFinalizeResultSchema,
+    value,
+    "The storage server returned an invalid finalize result.",
+  );
 }
 
 /**
@@ -947,35 +765,93 @@ function validateStorageSyncFinalizeResult(
  */
 
 async function storageSyncAssetError(response: Response): Promise<never> {
-  const body = await response.json().catch(() => ({}));
+  const body = await readJsonBody(response);
   throw new NodeStorageSyncAssetError(
-    typeof body?.error === "string"
-      ? body.error
-      : `Storage sync asset request failed (HTTP ${response.status}).`,
-    typeof body?.code === "string" ? body.code : "storage_sync_asset_error",
+    errorBodyMessage(
+      body,
+      `Storage sync asset request failed (HTTP ${response.status}).`,
+    ),
+    errorBodyCode(body, "storage_sync_asset_error"),
     response.status,
   );
 }
 
 async function storageSyncSqlError(response: Response): Promise<never> {
-  const body = await response.json().catch(() => ({}));
+  const body = await readJsonBody(response);
   throw new NodeStorageSyncSqlError(
-    typeof body?.error === "string"
-      ? body.error
-      : `Storage sync SQL request failed (HTTP ${response.status}).`,
-    typeof body?.code === "string" ? body.code : "storage_sync_sql_error",
+    errorBodyMessage(
+      body,
+      `Storage sync SQL request failed (HTTP ${response.status}).`,
+    ),
+    errorBodyCode(body, "storage_sync_sql_error"),
     response.status,
   );
 }
 
 async function storageSyncFinalizeError(response: Response): Promise<never> {
-  const body = await response.json().catch(() => ({}));
+  const body = await readJsonBody(response);
   throw new NodeStorageSyncFinalizeError(
-    typeof body?.error === "string"
-      ? body.error
-      : `Storage sync finalize request failed (HTTP ${response.status}).`,
-    typeof body?.code === "string" ? body.code : "storage_sync_finalize_error",
+    errorBodyMessage(
+      body,
+      `Storage sync finalize request failed (HTTP ${response.status}).`,
+    ),
+    errorBodyCode(body, "storage_sync_finalize_error"),
     response.status,
+  );
+}
+
+/**
+ * Returns the current page origin, or "unknown" outside the browser.
+ *
+ * (KO) 현재 페이지 origin을 반환하며, 브라우저 밖에서는 "unknown"을
+ * 반환합니다.
+ */
+function pageOrigin(): string {
+  if (typeof globalThis.location === "undefined") return "unknown";
+  return globalThis.location.origin || "unknown";
+}
+
+/**
+ * Returns the page origin used for same-origin clients, defaulting to
+ * `http://localhost` when no browser location exists.
+ *
+ * (KO) same-origin 클라이언트가 사용하는 페이지 origin을 반환하며, 브라우저
+ * location이 없으면 `http://localhost`를 기본값으로 사용합니다.
+ */
+function defaultPageOrigin(): string {
+  if (typeof globalThis.location === "undefined") return "http://localhost";
+  return globalThis.location.origin || "http://localhost";
+}
+
+/**
+ * Translates a failed capabilities request into the most specific error.
+ *
+ * (KO) 실패한 capabilities 요청을 가장 구체적인 에러로 변환한다.
+ */
+async function throwCapabilitiesFailure(
+  response: Response,
+  endpoint: string,
+): Promise<never> {
+  if (response.status === 404) {
+    throw new NodeApiCompatibilityError(
+      `The storage API endpoint was not found (HTTP 404): ${endpoint}. Check the server URL and reverse proxy route, or upgrade the server.`,
+    );
+  }
+
+  const record = parseJsonObject(await readJsonBody(response));
+  if (response.status === 403 && record?.code === "cors_denied") {
+    throw new Error(
+      `The storage server rejected this app origin (${pageOrigin()}). Add it to RISUAI_ALLOWED_ORIGINS on the Node server. For changing localhost dev ports, use http://localhost:*.`,
+    );
+  }
+
+  const errorText = record?.error;
+  const detail =
+    typeof errorText === "string" && errorText.trim()
+      ? ` ${errorText.trim()}`
+      : "";
+  throw new Error(
+    `Could not read storage server capabilities (HTTP ${response.status}) from ${endpoint}.${detail}`,
   );
 }
 
@@ -1119,29 +995,16 @@ export class NodeApiClient {
       signal,
     });
     if (!response.ok) {
-      const endpoint = this.resolve("/api/client-capabilities");
-      if (response.status === 404) {
-        throw new NodeApiCompatibilityError(
-          `The storage API endpoint was not found (HTTP 404): ${endpoint}. Check the server URL and reverse proxy route, or upgrade the server.`,
-        );
-      }
-
-      const body = await response.json().catch(() => null);
-      if (response.status === 403 && body?.code === "cors_denied") {
-        const origin = globalThis.location?.origin;
-        throw new Error(
-          `The storage server rejected this app origin (${origin || "unknown"}). Add it to RISUAI_ALLOWED_ORIGINS on the Node server. For changing localhost dev ports, use http://localhost:*.`,
-        );
-      }
-      const detail =
-        body && typeof body.error === "string" && body.error.trim()
-          ? ` ${body.error.trim()}`
-          : "";
-      throw new Error(
-        `Could not read storage server capabilities (HTTP ${response.status}) from ${endpoint}.${detail}`,
+      await throwCapabilitiesFailure(
+        response,
+        this.resolve("/api/client-capabilities"),
       );
     }
-    return validateCapabilities(await response.json());
+    return requireValid(
+      nodeClientCapabilitiesSchema,
+      await readRequiredJsonBody(response),
+      "The storage server returned invalid capabilities.",
+    );
   }
 
   /**
@@ -1184,7 +1047,7 @@ export class NodeApiClient {
       );
     }
 
-    return validateStorageSyncSummary(await response.json());
+    return validateStorageSyncSummary(await readRequiredJsonBody(response));
   }
 
   /**
@@ -1242,9 +1105,13 @@ export class NodeApiClient {
       signal,
     });
     if (response.status === 409) {
-      const body = await response.json().catch(() => ({}));
+      const body = await readJsonBody(response);
+      const currentRevision = parseJsonObject(body)?.currentRevision;
       throw new NodeStorageSyncRevisionConflictError(
-        Number.isSafeInteger(body?.currentRevision) ? body.currentRevision : 0,
+        typeof currentRevision === "number" &&
+          Number.isSafeInteger(currentRevision)
+          ? currentRevision
+          : 0,
       );
     }
     if (!response.ok) {
@@ -1253,7 +1120,7 @@ export class NodeApiClient {
       );
     }
 
-    return validateStorageSyncSession(await response.json());
+    return validateStorageSyncSession(await readRequiredJsonBody(response));
   }
 
   /**
@@ -1289,7 +1156,7 @@ export class NodeApiClient {
       );
     }
 
-    return validateStorageSyncSession(await response.json());
+    return validateStorageSyncSession(await readRequiredJsonBody(response));
   }
 
   /**
@@ -1335,7 +1202,7 @@ export class NodeApiClient {
       },
     );
     if (!response.ok) return await storageSyncAssetError(response);
-    return validateStorageSyncAssetPlan(await response.json());
+    return validateStorageSyncAssetPlan(await readRequiredJsonBody(response));
   }
 
   /**
@@ -1367,7 +1234,7 @@ export class NodeApiClient {
       { cache: "no-store", headers: { "risu-auth": auth }, signal },
     );
     if (!response.ok) return await storageSyncAssetError(response);
-    return validateStorageSyncAssetPlan(await response.json());
+    return validateStorageSyncAssetPlan(await readRequiredJsonBody(response));
   }
 
   /**
@@ -1398,27 +1265,29 @@ export class NodeApiClient {
    *         청크 업로드 실패 시.
    */
   async uploadStorageSyncAssetChunk(
-    id: string,
-    assetId: string,
-    offset: number,
-    data: Uint8Array,
+    target: {
+      id: string;
+      assetId: string;
+      offset: number;
+      data: Uint8Array;
+    },
     auth: string,
     signal?: AbortSignal,
   ): Promise<NodeStorageSyncAssetChunkResult> {
     const response = await this.request(
-      `/api/storage-sync/sessions/${encodeURIComponent(id)}/assets/${encodeURIComponent(assetId)}?offset=${encodeURIComponent(String(offset))}`,
+      `/api/storage-sync/sessions/${encodeURIComponent(target.id)}/assets/${encodeURIComponent(target.assetId)}?offset=${encodeURIComponent(String(target.offset))}`,
       {
         method: "PUT",
         headers: {
           "content-type": "application/octet-stream",
           "risu-auth": auth,
         },
-        body: data as BodyInit,
+        body: new Uint8Array(target.data),
         signal,
       },
     );
     if (!response.ok) return await storageSyncAssetError(response);
-    return validateStorageSyncAssetChunkResult(await response.json());
+    return validateStorageSyncAssetChunkResult(await readRequiredJsonBody(response));
   }
 
   /**
@@ -1463,7 +1332,7 @@ export class NodeApiClient {
       },
     );
     if (!response.ok) return await storageSyncSqlError(response);
-    return validateStorageSyncSqlPlan(await response.json());
+    return validateStorageSyncSqlPlan(await readRequiredJsonBody(response));
   }
 
   /**
@@ -1494,7 +1363,7 @@ export class NodeApiClient {
       { cache: "no-store", headers: { "risu-auth": auth }, signal },
     );
     if (!response.ok) return await storageSyncSqlError(response);
-    return validateStorageSyncSqlPlan(await response.json());
+    return validateStorageSyncSqlPlan(await readRequiredJsonBody(response));
   }
 
   /**
@@ -1519,26 +1388,24 @@ export class NodeApiClient {
    *         청크 업로드 실패 시.
    */
   async uploadStorageSyncSqlChunk(
-    id: string,
-    offset: number,
-    data: Uint8Array,
+    target: { id: string; offset: number; data: Uint8Array },
     auth: string,
     signal?: AbortSignal,
   ): Promise<NodeStorageSyncSqlPlan> {
     const response = await this.request(
-      `/api/storage-sync/sessions/${encodeURIComponent(id)}/sql?offset=${encodeURIComponent(String(offset))}`,
+      `/api/storage-sync/sessions/${encodeURIComponent(target.id)}/sql?offset=${encodeURIComponent(String(target.offset))}`,
       {
         method: "PUT",
         headers: {
           "content-type": "application/octet-stream",
           "risu-auth": auth,
         },
-        body: data as BodyInit,
+        body: new Uint8Array(target.data),
         signal,
       },
     );
     if (!response.ok) return await storageSyncSqlError(response);
-    return validateStorageSyncSqlPlan(await response.json());
+    return validateStorageSyncSqlPlan(await readRequiredJsonBody(response));
   }
 
   /**
@@ -1577,7 +1444,7 @@ export class NodeApiClient {
       },
     );
     if (!response.ok) return await storageSyncSqlError(response);
-    return validateStorageSyncSqlValidation(await response.json());
+    return validateStorageSyncSqlValidation(await readRequiredJsonBody(response));
   }
 
   /**
@@ -1620,7 +1487,7 @@ export class NodeApiClient {
       },
     );
     if (!response.ok) return await storageSyncFinalizeError(response);
-    return validateStorageSyncFinalizePreflight(await response.json());
+    return validateStorageSyncFinalizePreflight(await readRequiredJsonBody(response));
   }
 
   /**
@@ -1661,7 +1528,7 @@ export class NodeApiClient {
       },
     );
     if (!response.ok) return await storageSyncFinalizeError(response);
-    return validateStorageSyncFinalizeResult(await response.json());
+    return validateStorageSyncFinalizeResult(await readRequiredJsonBody(response));
   }
 
   /**
@@ -1765,7 +1632,7 @@ export class NodeApiClient {
  */
 export function createSameOriginNodeApiClient(
   fetcher: NodeApiFetch = (input, init) => fetch(input, init),
-  origin = globalThis.location?.origin || "http://localhost",
+  origin = defaultPageOrigin(),
 ): NodeApiClient {
   return new NodeApiClient(
     {

@@ -17,6 +17,29 @@ import type {
   NodePostgresTableData,
 } from "@risuai/protocol/databaseApi.ts";
 import type { NodeApiClient } from "./nodeApiClient";
+import {
+  errorBodyMessage,
+  parseSchema,
+  readJsonBody,
+  readRequiredJsonBody,
+} from "./jsonBody";
+import {
+  botChatStatsResponseSchema,
+  characterSearchResponseSchema,
+  dbConnectionTestResultSchema,
+  legacyMigrationResultSchema,
+  messageSearchResponseSchema,
+  nodePostgresServerConfigSchema,
+  remoteDatabaseConfigSchema,
+  restorePreviewResponseSchema,
+  restoreRevisionResultSchema,
+  revisionsResponseSchema,
+  revisionDetailsResponseSchema,
+  revisionDiffResponseSchema,
+  tableDataResponseSchema,
+  tablesResponseSchema,
+  tokenUsageResponseSchema,
+} from "./storageAdminSchemas";
 
 export type RemoteDatabaseConfig = NodePostgresServerConfig & {
   params: SqlVendorConnectionParams;
@@ -46,8 +69,39 @@ async function responseError(
   response: Response,
   fallback: string,
 ): Promise<Error> {
-  const body = await response.json().catch(() => null);
-  return new Error(body?.error || `${fallback} (${response.status})`);
+  const body = await readJsonBody(response);
+  return new Error(
+    errorBodyMessage(body, `${fallback} (${response.status})`),
+  );
+}
+
+interface TableDataQueryOptions {
+  offset?: number;
+  limit?: number;
+  sortColumn?: string;
+  sortOrder?: "asc" | "desc";
+  search?: string;
+  columns?: string[];
+}
+
+/**
+ * Builds the query parameters for a table-data rows request.
+ *
+ * (KO) 테이블 데이터 행 요청의 쿼리 매개변수를 구성합니다.
+ */
+function buildTableDataParams(options: TableDataQueryOptions): URLSearchParams {
+  const params = new URLSearchParams({
+    offset: String(options.offset ?? 0),
+    limit: String(options.limit ?? 50),
+  });
+  if (options.sortColumn) params.set("sort", options.sortColumn);
+  if (options.sortOrder) params.set("dir", options.sortOrder);
+  if (options.search) params.set("search", options.search);
+  if (options.columns?.length) {
+    params.set("columns", options.columns.join(","));
+  }
+
+  return params;
 }
 
 export class RemoteDatabaseAdminClient {
@@ -77,7 +131,11 @@ export class RemoteDatabaseAdminClient {
       );
     }
 
-    return await response.json();
+    return parseSchema(
+      nodePostgresServerConfigSchema,
+      await readRequiredJsonBody(response),
+      "The server returned an invalid PostgreSQL configuration.",
+    );
   }
 
   async configurePostgres(
@@ -102,7 +160,11 @@ export class RemoteDatabaseAdminClient {
       );
     }
 
-    return await response.json();
+    return parseSchema(
+      nodePostgresServerConfigSchema,
+      await readRequiredJsonBody(response),
+      "The server returned an invalid PostgreSQL configuration.",
+    );
   }
 
   async getDatabaseConfig(): Promise<RemoteDatabaseConfig> {
@@ -115,7 +177,11 @@ export class RemoteDatabaseAdminClient {
       throw await responseError(response, "DB configuration load failed");
     }
 
-    return await response.json();
+    return parseSchema(
+      remoteDatabaseConfigSchema,
+      await readRequiredJsonBody(response),
+      "The server returned an invalid database configuration.",
+    );
   }
 
   async applyDatabaseConfig(
@@ -139,7 +205,11 @@ export class RemoteDatabaseAdminClient {
       throw await responseError(response, "DB configuration update failed");
     }
 
-    return await response.json();
+    return parseSchema(
+      remoteDatabaseConfigSchema,
+      await readRequiredJsonBody(response),
+      "The server returned an invalid database configuration.",
+    );
   }
 
   async retryDatabaseConnection(): Promise<RemoteDatabaseConfig> {
@@ -154,7 +224,11 @@ export class RemoteDatabaseAdminClient {
       throw await responseError(response, "DB reconnection failed");
     }
 
-    return await response.json();
+    return parseSchema(
+      remoteDatabaseConfigSchema,
+      await readRequiredJsonBody(response),
+      "The server returned an invalid database configuration.",
+    );
   }
 
   async testConnection(
@@ -177,7 +251,11 @@ export class RemoteDatabaseAdminClient {
       throw await responseError(response, "DB connection test failed");
     }
 
-    return await response.json();
+    return parseSchema(
+      dbConnectionTestResultSchema,
+      await readRequiredJsonBody(response),
+      "The server returned an invalid connection test result.",
+    );
   }
 
   async migrateLegacyData(): Promise<{
@@ -199,12 +277,16 @@ export class RemoteDatabaseAdminClient {
       throw await responseError(response, "Legacy migration failed");
     }
 
-    return await response.json();
+    return parseSchema(
+      legacyMigrationResultSchema,
+      await readRequiredJsonBody(response),
+      "The server returned an invalid legacy migration result.",
+    );
   }
 
   async listRevisions(limit?: number): Promise<NodePostgresRevision[]> {
     const url =
-      limit !== undefined && limit !== null && limit > 0
+      limit !== undefined && limit > 0
         ? `/api/database-v2/revisions?limit=${encodeURIComponent(limit)}`
         : "/api/database-v2/revisions";
     const response = await this.apiClient.request(url, {
@@ -219,7 +301,11 @@ export class RemoteDatabaseAdminClient {
       );
     }
 
-    const body: { revisions: NodePostgresRevision[] } = await response.json();
+    const body = parseSchema(
+      revisionsResponseSchema,
+      await readRequiredJsonBody(response),
+      "The server returned an invalid revision list.",
+    );
     return body.revisions;
   }
 
@@ -238,8 +324,11 @@ export class RemoteDatabaseAdminClient {
       );
     }
 
-    const body: { details: NodePostgresRevisionDetails } =
-      await response.json();
+    const body = parseSchema(
+      revisionDetailsResponseSchema,
+      await readRequiredJsonBody(response),
+      "The server returned an invalid revision details payload.",
+    );
     return body.details;
   }
 
@@ -258,7 +347,11 @@ export class RemoteDatabaseAdminClient {
       );
     }
 
-    const body: { diff: NodePostgresRevisionDiff } = await response.json();
+    const body = parseSchema(
+      revisionDiffResponseSchema,
+      await readRequiredJsonBody(response),
+      "The server returned an invalid revision diff payload.",
+    );
     return body.diff;
   }
 
@@ -287,7 +380,11 @@ export class RemoteDatabaseAdminClient {
       );
     }
 
-    const body: { preview: NodePostgresRestorePreview } = await response.json();
+    const body = parseSchema(
+      restorePreviewResponseSchema,
+      await readRequiredJsonBody(response),
+      "The server returned an invalid restore preview payload.",
+    );
     return body.preview;
   }
 
@@ -313,7 +410,11 @@ export class RemoteDatabaseAdminClient {
       throw await responseError(response, "PostgreSQL revision restore failed");
     }
 
-    return await response.json();
+    return parseSchema(
+      restoreRevisionResultSchema,
+      await readRequiredJsonBody(response),
+      "The server returned an invalid restore result.",
+    );
   }
 
   async searchMessages(
@@ -334,8 +435,11 @@ export class RemoteDatabaseAdminClient {
       throw await responseError(response, "PostgreSQL message search failed");
     }
 
-    const body: { results: NodePostgresMessageSearchResult[] } =
-      await response.json();
+    const body = parseSchema(
+      messageSearchResponseSchema,
+      await readRequiredJsonBody(response),
+      "The server returned an invalid message search result.",
+    );
     return body.results;
   }
 
@@ -352,7 +456,11 @@ export class RemoteDatabaseAdminClient {
       throw await responseError(response, "PostgreSQL token usage load failed");
     }
 
-    const body: { usage: NodePostgresTokenUsage[] } = await response.json();
+    const body = parseSchema(
+      tokenUsageResponseSchema,
+      await readRequiredJsonBody(response),
+      "The server returned an invalid token usage payload.",
+    );
     return body.usage;
   }
 
@@ -369,7 +477,11 @@ export class RemoteDatabaseAdminClient {
       throw await responseError(response, "PostgreSQL bot stats load failed");
     }
 
-    const body: { stats: NodePostgresBotChatStats[] } = await response.json();
+    const body = parseSchema(
+      botChatStatsResponseSchema,
+      await readRequiredJsonBody(response),
+      "The server returned an invalid bot chat stats payload.",
+    );
     return body.stats;
   }
 
@@ -393,8 +505,11 @@ export class RemoteDatabaseAdminClient {
       );
     }
 
-    const body: { results: NodePostgresCharacterSearchResult[] } =
-      await response.json();
+    const body = parseSchema(
+      characterSearchResponseSchema,
+      await readRequiredJsonBody(response),
+      "The server returned an invalid character search result.",
+    );
     return body.results;
   }
 
@@ -409,31 +524,19 @@ export class RemoteDatabaseAdminClient {
       throw await responseError(response, "PostgreSQL table list load failed");
     }
 
-    const body: { tables: NodePostgresTableInfo[] } = await response.json();
+    const body = parseSchema(
+      tablesResponseSchema,
+      await readRequiredJsonBody(response),
+      "The server returned an invalid table list.",
+    );
     return body.tables;
   }
 
   async getDbTableData(
     table: string,
-    options: {
-      offset?: number;
-      limit?: number;
-      sortColumn?: string;
-      sortOrder?: "asc" | "desc";
-      search?: string;
-      columns?: string[];
-    } = {},
+    options: TableDataQueryOptions = {},
   ): Promise<NodePostgresTableData | null> {
-    const params = new URLSearchParams({
-      offset: String(options.offset ?? 0),
-      limit: String(options.limit ?? 50),
-    });
-    if (options.sortColumn) params.set("sort", options.sortColumn);
-    if (options.sortOrder) params.set("dir", options.sortOrder);
-    if (options.search) params.set("search", options.search);
-    if (options.columns?.length) {
-      params.set("columns", options.columns.join(","));
-    }
+    const params = buildTableDataParams(options);
     const response = await this.apiClient.request(
       `/api/database-v2/tables/${encodeURIComponent(table)}/rows?${params.toString()}`,
       { method: "GET", cache: "no-cache", headers: await this.authHeaders() },
@@ -443,7 +546,11 @@ export class RemoteDatabaseAdminClient {
       throw await responseError(response, "PostgreSQL table data load failed");
     }
 
-    const body: { data: NodePostgresTableData } = await response.json();
+    const body = parseSchema(
+      tableDataResponseSchema,
+      await readRequiredJsonBody(response),
+      "The server returned an invalid table data payload.",
+    );
     return body.data;
   }
 }

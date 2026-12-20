@@ -42,9 +42,9 @@ export class RemoteSyncAssetReader {
     this.sizePromise = (async () => {
       const details = await this.assetAdmin.getAssetDetails("active");
       const sizes = new Map<string, number>();
-      for (const asset of details.assets ?? []) {
+      for (const asset of details.assets) {
         if (
-          typeof asset?.key === "string" &&
+          typeof asset.key === "string" &&
           Number.isSafeInteger(asset.size) &&
           asset.size >= 0
         ) {

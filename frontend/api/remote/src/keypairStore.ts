@@ -12,7 +12,13 @@ function keypairNamespace(name: string): string {
   return name || LEGACY_KEYPAIR_STORE_NAME;
 }
 
-export function openKeypairStoreDB(_name = ""): Promise<IDBDatabase> {
+export function openKeypairStoreDB(name = ""): Promise<IDBDatabase> {
+  // The namespace argument is kept for API compatibility: the v2 store is a
+  // single origin-stable object store, so the name no longer selects a
+  // database. It is read here only to keep the public signature honest.
+  // 네임스페이스 인수는 API 호환을 위해 유지한다: v2 스토어는 단일 origin
+  // 고정 객체 스토어이므로 이름은 더 이상 데이터베이스를 선택하지 않는다.
+  void name;
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(KEYPAIR_DB_NAME, KEYPAIR_DB_VERSION);
 
@@ -71,24 +77,29 @@ export async function saveKeypairStore(name: string, keyPair: StoredKeyPair) {
   });
 }
 
-export async function getKeypairStore<T extends StoredKeyPair = CryptoKeyPair>(
+export async function getKeypairStore(
   name: string,
-): Promise<T | null> {
+): Promise<StoredKeyPair | null> {
   const db = await openKeypairStoreDB(name);
   return await new Promise((resolve, reject) => {
     const tx = db.transaction(KEYPAIR_STORE_NAME, "readonly");
     const store = tx.objectStore(KEYPAIR_STORE_NAME);
     const request = store.get(keypairNamespace(name));
-    let result: T | null = null;
+    let result: StoredKeyPair | null = null;
 
     request.onsuccess = () => {
-      const value = request.result;
-      result = value
-        ? ({
-            privateKey: value.privateKey,
-            publicKey: value.publicKey,
-          } as T)
-        : null;
+      const value: unknown = request.result;
+      if (
+        value !== null &&
+        typeof value === "object" &&
+        "privateKey" in value &&
+        "publicKey" in value
+      ) {
+        result = {
+          privateKey: value.privateKey,
+          publicKey: value.publicKey,
+        };
+      }
     };
     tx.oncomplete = () => {
       db.close();

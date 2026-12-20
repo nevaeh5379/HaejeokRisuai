@@ -1,7 +1,7 @@
-import { readStreamLines } from "./readStreamLines";
+import { type JsonObject, type JsonValue } from "@risuai/protocol/json.ts";
+import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
 import type {
   AssetStorageTarget,
-  AssetStorageType,
   NodeS3MigrationResult,
   NodeS3ProgressEvent,
   NodeS3RollbackResult,
@@ -11,13 +11,34 @@ import type {
   NodeS3TestResult,
   NodeS3ThumbnailsResult,
   NodeStorageAssetDetails,
-  NodeStorageAssetItem,
   NodeStorageSummary,
 } from "@risuai/protocol/storageConfig.ts";
 import {
   createSameOriginNodeApiClient,
   type NodeApiClient,
 } from "./nodeApiClient";
+import {
+  errorBodyMessage,
+  parseSchema,
+  readJsonBody,
+  readRequiredJsonBody,
+} from "./jsonBody";
+import { forEachNdjsonEvent } from "./ndjsonStream";
+import {
+  nodeS3ConfigResponseSchema,
+  nodeS3MigrationResultSchema,
+  nodeS3ProgressEventSchema,
+  nodeS3RollbackResultSchema,
+  nodeS3ServerConfigSchema,
+  nodeS3StatsSchema,
+  nodeS3TestResultSchema,
+  nodeS3ThumbnailsResultSchema,
+  nodeStorageAssetDetailsSchema,
+  nodeStorageSummarySchema,
+  deletedKeysResultSchema,
+  cleanLocalFsResultSchema,
+  resyncAssetCatalogResultSchema,
+} from "./storageAdminSchemas";
 export type {
   AssetStorageTarget,
   AssetStorageType,
@@ -35,8 +56,33 @@ export type {
 } from "@risuai/protocol/storageConfig.ts";
 
 async function responseError(response: Response, fallback: string) {
-  const body = await response.json().catch(() => null);
-  return new Error(body?.error || `${fallback} (${response.status})`);
+  const body = await readJsonBody(response);
+  return new Error(errorBodyMessage(body, `${fallback} (${response.status})`));
+}
+
+/**
+ * Reads the `error` string of an NDJSON error event, with a fallback.
+ *
+ * (KO) NDJSON 에러 이벤트의 `error` 문자열을 대체 값과 함께 읽습니다.
+ */
+function ndjsonErrorText(event: JsonObject, fallback: string): string {
+  const error = event.error;
+  if (typeof error === "string" && error) return error;
+  return fallback;
+}
+
+/**
+ * Returns the first non-empty string among the given JSON values, or an
+ * empty string when none qualifies.
+ *
+ * (KO) 주어진 JSON 값 중 첫 번째 비어 있지 않은 문자열을 반환하며,
+ * 조건에 맞는 값이 없으면 빈 문자열을 반환합니다.
+ */
+function firstNonEmptyString(...values: (JsonValue | undefined)[]): string {
+  for (const value of values) {
+    if (typeof value === "string" && value) return value;
+  }
+  return "";
 }
 
 export class NodeS3Storage {
@@ -64,7 +110,11 @@ export class NodeS3Storage {
       );
     }
 
-    return await response.json();
+    return parseSchema(
+      nodeS3ServerConfigSchema,
+      await readRequiredJsonBody(response),
+      "The storage server returned an invalid S3 configuration.",
+    );
   }
 
   async configureServer(
@@ -85,7 +135,11 @@ export class NodeS3Storage {
       );
     }
 
-    const data = await response.json();
+    const data = parseSchema(
+      nodeS3ConfigResponseSchema,
+      await readRequiredJsonBody(response),
+      "The storage server returned an invalid S3 configuration.",
+    );
     return data.config;
   }
 
@@ -101,17 +155,20 @@ export class NodeS3Storage {
       },
     });
     if (response.status < 200 || response.status >= 300) {
-      const body = await response.json().catch(() => null);
+      const body = parseJsonObject(await readJsonBody(response));
       return {
         success: false,
         bucketExists: false,
         message:
-          body?.message ||
-          body?.error ||
+          firstNonEmptyString(body?.message, body?.error) ||
           `Connection test failed (${response.status})`,
       };
     }
-    return await response.json();
+    return parseSchema(
+      nodeS3TestResultSchema,
+      await readRequiredJsonBody(response),
+      "The storage server returned an invalid connection test result.",
+    );
   }
 
   async getStats(): Promise<NodeS3Stats> {
@@ -124,7 +181,11 @@ export class NodeS3Storage {
       throw await responseError(response, "Failed to fetch storage stats");
     }
 
-    return await response.json();
+    return parseSchema(
+      nodeS3StatsSchema,
+      await readRequiredJsonBody(response),
+      "The storage server returned an invalid storage stats payload.",
+    );
   }
 
   async migrateLocalToS3(
@@ -139,7 +200,13 @@ export class NodeS3Storage {
     }
 
     const reader = response.body?.getReader();
-    if (!reader) return await response.json();
+    if (!reader) {
+      return parseSchema(
+        nodeS3MigrationResultSchema,
+        await readRequiredJsonBody(response),
+        "The storage server returned an invalid migration result.",
+      );
+    }
 
     let finalResult: NodeS3MigrationResult = {
       total: 0,
@@ -148,23 +215,28 @@ export class NodeS3Storage {
       errors: [],
     };
 
-    for await (const line of readStreamLines(reader)) {
-      if (!line.trim()) continue;
-      try {
-        const parsed = JSON.parse(line);
-        if (parsed.type === "progress") onProgress?.(parsed);
-        else if (parsed.type === "done") {
-          finalResult = {
-            total: parsed.total,
-            migrated: parsed.migrated,
-            skipped: parsed.skipped,
-            errors: parsed.errors || [],
-          };
-        } else if (parsed.type === "error") throw new Error(parsed.error);
-      } catch (err: any) {
-        if (err?.message && !err.message.includes("JSON")) throw err;
+    await forEachNdjsonEvent(reader, (event) => {
+      if (event.type === "progress") {
+        onProgress?.(
+          parseSchema(
+            nodeS3ProgressEventSchema,
+            event,
+            "The storage server returned an invalid migration progress event.",
+          ),
+        );
+      } else if (event.type === "done") {
+        const done = parseSchema(
+          nodeS3MigrationResultSchema,
+          { ...event, errors: event.errors ?? [] },
+          "The storage server returned an invalid migration result.",
+        );
+        finalResult = done;
+      } else if (event.type === "error") {
+        throw new Error(
+          ndjsonErrorText(event, "Local to S3 migration failed"),
+        );
       }
-    }
+    });
 
     return finalResult;
   }
@@ -181,7 +253,13 @@ export class NodeS3Storage {
     }
 
     const reader = response.body?.getReader();
-    if (!reader) return await response.json();
+    if (!reader) {
+      return parseSchema(
+        nodeS3RollbackResultSchema,
+        await readRequiredJsonBody(response),
+        "The storage server returned an invalid rollback result.",
+      );
+    }
 
     let finalResult: NodeS3RollbackResult = {
       total: 0,
@@ -189,22 +267,26 @@ export class NodeS3Storage {
       errors: [],
     };
 
-    for await (const line of readStreamLines(reader)) {
-      if (!line.trim()) continue;
-      try {
-        const parsed = JSON.parse(line);
-        if (parsed.type === "progress") onProgress?.(parsed);
-        else if (parsed.type === "done") {
-          finalResult = {
-            total: parsed.total,
-            downloaded: parsed.downloaded,
-            errors: parsed.errors || [],
-          };
-        } else if (parsed.type === "error") throw new Error(parsed.error);
-      } catch (err: any) {
-        if (err?.message && !err.message.includes("JSON")) throw err;
+    await forEachNdjsonEvent(reader, (event) => {
+      if (event.type === "progress") {
+        onProgress?.(
+          parseSchema(
+            nodeS3ProgressEventSchema,
+            event,
+            "The storage server returned an invalid rollback progress event.",
+          ),
+        );
+      } else if (event.type === "done") {
+        const done = parseSchema(
+          nodeS3RollbackResultSchema,
+          { ...event, errors: event.errors ?? [] },
+          "The storage server returned an invalid rollback result.",
+        );
+        finalResult = done;
+      } else if (event.type === "error") {
+        throw new Error(ndjsonErrorText(event, "S3 to local rollback failed"));
       }
-    }
+    });
 
     return finalResult;
   }
@@ -224,7 +306,13 @@ export class NodeS3Storage {
     }
 
     const reader = response.body?.getReader();
-    if (!reader) return await response.json();
+    if (!reader) {
+      return parseSchema(
+        nodeS3ThumbnailsResultSchema,
+        await readRequiredJsonBody(response),
+        "The storage server returned an invalid thumbnails result.",
+      );
+    }
 
     let finalResult: NodeS3ThumbnailsResult = {
       total: 0,
@@ -233,23 +321,28 @@ export class NodeS3Storage {
       errors: [],
     };
 
-    for await (const line of readStreamLines(reader)) {
-      if (!line.trim()) continue;
-      try {
-        const parsed = JSON.parse(line);
-        if (parsed.type === "progress") onProgress?.(parsed);
-        else if (parsed.type === "done") {
-          finalResult = {
-            total: parsed.total,
-            created: parsed.created,
-            skipped: parsed.skipped,
-            errors: parsed.errors || [],
-          };
-        } else if (parsed.type === "error") throw new Error(parsed.error);
-      } catch (err: any) {
-        if (err?.message && !err.message.includes("JSON")) throw err;
+    await forEachNdjsonEvent(reader, (event) => {
+      if (event.type === "progress") {
+        onProgress?.(
+          parseSchema(
+            nodeS3ProgressEventSchema,
+            event,
+            "The storage server returned an invalid thumbnails progress event.",
+          ),
+        );
+      } else if (event.type === "done") {
+        const done = parseSchema(
+          nodeS3ThumbnailsResultSchema,
+          { ...event, errors: event.errors ?? [] },
+          "The storage server returned an invalid thumbnails result.",
+        );
+        finalResult = done;
+      } else if (event.type === "error") {
+        throw new Error(
+          ndjsonErrorText(event, "S3 thumbnail generation failed"),
+        );
       }
-    }
+    });
 
     return finalResult;
   }
@@ -264,7 +357,11 @@ export class NodeS3Storage {
       throw await responseError(response, "Failed to fetch storage summary");
     }
 
-    return await response.json();
+    return parseSchema(
+      nodeStorageSummarySchema,
+      await readRequiredJsonBody(response),
+      "The storage server returned an invalid storage summary.",
+    );
   }
 
   async getAssetDetails(
@@ -283,7 +380,11 @@ export class NodeS3Storage {
       throw await responseError(response, "Failed to fetch asset details");
     }
 
-    return await response.json();
+    return parseSchema(
+      nodeStorageAssetDetailsSchema,
+      await readRequiredJsonBody(response),
+      "The storage server returned an invalid asset details payload.",
+    );
   }
 
   async deleteAssetKeys(
@@ -305,7 +406,11 @@ export class NodeS3Storage {
       throw await responseError(response, "Failed to delete assets");
     }
 
-    return await response.json();
+    return parseSchema(
+      deletedKeysResultSchema,
+      await readRequiredJsonBody(response),
+      "The storage server returned an invalid delete result.",
+    );
   }
 
   async cleanLocalFs(): Promise<{ deleted: number; freedBytes: number }> {
@@ -317,7 +422,11 @@ export class NodeS3Storage {
       throw await responseError(response, "Failed to clean local storage");
     }
 
-    return await response.json();
+    return parseSchema(
+      cleanLocalFsResultSchema,
+      await readRequiredJsonBody(response),
+      "The storage server returned an invalid local clean result.",
+    );
   }
 
   async resyncAssetCatalog(): Promise<{
@@ -333,6 +442,10 @@ export class NodeS3Storage {
       throw await responseError(response, "Failed to resync asset catalog");
     }
 
-    return await response.json();
+    return parseSchema(
+      resyncAssetCatalogResultSchema,
+      await readRequiredJsonBody(response),
+      "The storage server returned an invalid resync result.",
+    );
   }
 }

@@ -22,6 +22,13 @@ import {
   validateLocalBackupImportJobProgress,
   validateLocalBackupImportUploadState,
 } from "@risuai/backup-core/api";
+import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
+import {
+  errorBodyCode,
+  errorBodyExpectedOffset,
+  errorBodyMessage,
+  readJsonBody,
+} from "./jsonBody";
 import type { NodeApiClient } from "./nodeApiClient";
 
 // Keep resumable native/Tauri uploads at the server's bounded request limit.
@@ -29,6 +36,109 @@ import type { NodeApiClient } from "./nodeApiClient";
 // they do not pay one HTTP round trip and one spool replay per chunk.
 export const LOCAL_BACKUP_IMPORT_UPLOAD_CHUNK_SIZE = 8 * 1024 * 1024;
 const LOCAL_BACKUP_IMPORT_REQUEST_ATTEMPTS = 3;
+
+/**
+ * Mutable counters and buffers shared by the import-stream pump.
+ *
+ * (KO) 임포트 스트림 펌프가 공유하는 가변 카운터와 버퍼.
+ */
+interface PumpCopyContext {
+  buffer: Uint8Array;
+  buffered: number;
+  offset: number;
+  chunkSize: number;
+  totalBytes: number;
+  flushChunk: (chunk: Uint8Array, offset: number) => Promise<number>;
+}
+
+/**
+ * Copies `value` into the pump buffer, flushing full chunks through
+ * `flushChunk`, and returns the updated buffered/offset counters.
+ *
+ * (KO) `value`를 펌프 버퍼에 복사하고 가득 찬 청크를 `flushChunk`로
+ * 플러시하며, 갱신된 buffered/offset 카운터를 반환합니다.
+ */
+async function copyValueToPump(
+  context: PumpCopyContext,
+  value: Uint8Array,
+): Promise<{ buffered: number; offset: number }> {
+  if (
+    context.offset + context.buffered + value.byteLength >
+    context.totalBytes
+  ) {
+    throw new Error("Local backup source exceeded its declared size");
+  }
+
+  let { buffered, offset } = context;
+  let sourceOffset = 0;
+  while (sourceOffset < value.byteLength) {
+    const copyLength = Math.min(
+      context.chunkSize - buffered,
+      value.byteLength - sourceOffset,
+    );
+    context.buffer.set(
+      value.subarray(sourceOffset, sourceOffset + copyLength),
+      buffered,
+    );
+    buffered += copyLength;
+    sourceOffset += copyLength;
+    if (buffered === context.chunkSize) {
+      offset = await context.flushChunk(
+        context.buffer.slice(0, buffered),
+        offset,
+      );
+      buffered = 0;
+    }
+  }
+
+  return { buffered, offset };
+}
+
+/**
+ * Pumps a backup source stream into fixed-size chunks, invoking
+ * `flushChunk` for every full chunk and returning the final offset.
+ *
+ * (KO) 백업 소스 스트림을 고정 크기 청크로 읽어 청크가 가득찰 때마다
+ * `flushChunk`를 호출하고 최종 오프셋을 반환합니다.
+ */
+async function pumpImportSource(
+  source: ReadableStream<Uint8Array>,
+  chunkSize: number,
+  totalBytes: number,
+  flushChunk: (chunk: Uint8Array, offset: number) => Promise<number>,
+): Promise<number> {
+  const reader = source.getReader();
+  const context: PumpCopyContext = {
+    buffer: new Uint8Array(chunkSize),
+    buffered: 0,
+    offset: 0,
+    chunkSize,
+    totalBytes,
+    flushChunk,
+  };
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value.byteLength) continue;
+      const updated = await copyValueToPump(context, value);
+      context.buffered = updated.buffered;
+      context.offset = updated.offset;
+    }
+    if (context.buffered > 0) {
+      context.offset = await flushChunk(
+        context.buffer.slice(0, context.buffered),
+        context.offset,
+      );
+    }
+    return context.offset;
+  } catch (error) {
+    await reader.cancel().catch(() => {});
+    throw error;
+  } finally {
+    reader.releaseLock();
+  }
+}
 
 export class RemoteLocalBackupError extends Error {
   constructor(
@@ -86,18 +196,12 @@ export class RemoteLocalBackupClient {
   }
 
   private async error(response: Response, fallback: string): Promise<never> {
-    const body = await response.json().catch(() => ({}));
+    const body = await readJsonBody(response);
     throw new RemoteLocalBackupError(
-      typeof body?.error === "string"
-        ? body.error
-        : `${fallback} (HTTP ${response.status})`,
-      typeof body?.code === "string" ? body.code : "local_backup_api_error",
+      errorBodyMessage(body, `${fallback} (HTTP ${response.status})`),
+      errorBodyCode(body, "local_backup_api_error"),
       response.status,
-      typeof body?.expectedOffset === "number" &&
-        Number.isSafeInteger(body.expectedOffset) &&
-        body.expectedOffset >= 0
-        ? body.expectedOffset
-        : undefined,
+      errorBodyExpectedOffset(body),
     );
   }
 
@@ -370,12 +474,11 @@ export class RemoteLocalBackupClient {
       }
     }
     if (status < 200 || status >= 300) {
+      const record = parseJsonObject(parsed);
+      const error = record?.error;
       const errorMessage =
-        parsed &&
-        typeof parsed === "object" &&
-        "error" in parsed &&
-        typeof (parsed as { error?: unknown }).error === "string"
-          ? (parsed as { error: string }).error
+        typeof error === "string"
+          ? error
           : `Could not import local backup (${status})`;
       throw new Error(errorMessage);
     }
@@ -413,12 +516,11 @@ export class RemoteLocalBackupClient {
     id: string,
     offset: number,
     chunk: Uint8Array,
-    totalBytes: number,
-    signal?: AbortSignal,
+    options: { totalBytes: number; signal?: AbortSignal },
   ): Promise<LocalBackupImportUploadState> {
     const query = new URLSearchParams({
       offset: String(offset),
-      totalBytes: String(totalBytes),
+      totalBytes: String(options.totalBytes),
     });
     const response = await this.apiClient.request(
       `/api/local-backup/import/jobs/${encodeURIComponent(id)}/chunks?${query.toString()}`,
@@ -430,7 +532,7 @@ export class RemoteLocalBackupClient {
           ...(await this.authHeaders()),
         },
         body: new Uint8Array(chunk).buffer,
-        signal,
+        signal: options.signal,
       },
     );
     if (!response.ok) {
@@ -502,55 +604,24 @@ export class RemoteLocalBackupClient {
       );
     }
 
-    const reader = source.getReader();
-    let buffer = new Uint8Array(chunkSize);
-    let buffered = 0;
-    let offset = 0;
-    const flush = async () => {
-      if (buffered === 0) return;
-      const requestOffset = offset;
-      const requestChunk = buffer.slice(0, buffered);
-      const state = await this.retryImportRequest(
-        async () =>
-          await this.appendImportChunk(
-            id,
-            requestOffset,
-            requestChunk,
-            totalBytes,
-            options.signal,
-          ),
-        options.signal,
-      );
-      offset = state.receivedBytes;
-      buffered = 0;
-      options.onProgress?.(state);
-    };
-
     try {
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        if (!value?.byteLength) continue;
-        if (offset + buffered + value.byteLength > totalBytes) {
-          throw new Error("Local backup source exceeded its declared size");
-        }
-
-        let sourceOffset = 0;
-        while (sourceOffset < value.byteLength) {
-          const copyLength = Math.min(
-            chunkSize - buffered,
-            value.byteLength - sourceOffset,
+      const offset = await pumpImportSource(
+        source,
+        chunkSize,
+        totalBytes,
+        async (chunk, chunkOffset) => {
+          const state = await this.retryImportRequest(
+            async () =>
+              await this.appendImportChunk(id, chunkOffset, chunk, {
+                totalBytes,
+                signal: options.signal,
+              }),
+            options.signal,
           );
-          buffer.set(
-            value.subarray(sourceOffset, sourceOffset + copyLength),
-            buffered,
-          );
-          buffered += copyLength;
-          sourceOffset += copyLength;
-          if (buffered === chunkSize) await flush();
-        }
-      }
-      await flush();
+          options.onProgress?.(state);
+          return state.receivedBytes;
+        },
+      );
       if (offset !== totalBytes) {
         throw new Error(
           `Local backup source ended early: ${offset} / ${totalBytes} bytes`,
@@ -562,12 +633,8 @@ export class RemoteLocalBackupClient {
         options.signal,
       );
     } catch (error) {
-      await reader.cancel().catch(() => {});
       await this.cancelImportJob(id).catch(() => {});
       throw error;
-    } finally {
-      reader.releaseLock();
-      buffer = new Uint8Array();
     }
   }
 

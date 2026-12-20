@@ -4,7 +4,7 @@ export async function* readStreamLines(
 ): AsyncGenerator<string> {
   const decoder = new TextDecoder();
   let buffer = "";
-  while (true) {
+  for (;;) {
     const { done, value } = await reader.read();
     if (done) return;
     buffer += decoder.decode(value, { stream: true });
