@@ -67,7 +67,76 @@ import {
 } from "../util/vectorIndex.ts";
 import { normalizePrefetchConcurrency } from "../util/bulkReadPrefetch.ts";
 import { isHexAssetPath } from "../http/headerValues.ts";
-import type { MiddlewareHandler } from "hono";
+import type { Hono, MiddlewareHandler } from "hono";
+import { HttpStatusError } from "./protocolError.ts";
+
+/** Push delivery surface the app options and lifecycle consume. 앱 옵션과 생명주기가 사용하는 푸시 전달 표면입니다. */
+export interface PushService {
+  notifyChatResponse(input: {
+    title: string;
+    body: string;
+    chatId: string;
+    generationId: string | null;
+  }): Promise<unknown>;
+  ensureVapidKeys(): Promise<{ publicKey: string }>;
+  updateSubscription(body: unknown): LegacyObject;
+  removeSubscription(body: unknown): LegacyObject;
+  close(): Promise<void>;
+}
+
+/** Route-registration options shared by the node executors. 노드 실행기가 공유하는 라우트 등록 옵션입니다. */
+export interface ExecutorRouteOptions {
+  auth?: MiddlewareHandler;
+  limiter?: MiddlewareHandler;
+  getScope?: (request: Request) => Promise<string>;
+}
+
+/** Chat planning executor surface. 채팅 계획 실행기 표면입니다. */
+export interface ChatExecutorService {
+  registerRoutes(app: Hono, options?: ExecutorRouteOptions): void;
+}
+
+/** Provider executor surface. 프로바이더 실행기 표면입니다. */
+export interface ProviderExecutorService {
+  registerRoutes(app: Hono, options?: ExecutorRouteOptions): void;
+}
+
+/** Hypa memory executor surface. 하이파 메모리 실행기 표면입니다. */
+export interface HypaMemoryExecutorService extends ChatExecutorService {
+  getQueryCacheStats(scope: string): unknown;
+  clearQueryCache(scope: string): unknown;
+}
+
+/** Illustration image asset contract. 삽화 이미지 자산 계약입니다. */
+interface IllustrationAssets {
+  read(key: string): Promise<Uint8Array>;
+  write(key: string, data: Uint8Array): Promise<unknown>;
+  remove(keys: string[]): Promise<unknown>;
+}
+
+/** Typed pass-through bridging legacy factories that still report `any`. 레거시 팩터리의 `any`를 잇는 타입 투영입니다. */
+function asService<T>(value: T): T {
+  return value;
+}
+
+/** Bridges the untyped illustration asset handle. 타입 없는 삽화 자산 핸들을 잇습니다. */
+function asIllustrationAssets(value: IllustrationAssets): IllustrationAssets {
+  return { ...value };
+}
+
+/** Bridges the untyped prefetch helper into the numeric bulk setting. 타입 없는 프리페치 도우미의 수치를 잇습니다. */
+function asNumber(value: number): number {
+  return Number(value);
+}
+
+/** Binds one proxied storage method to its receiver. 프록시된 저장소 메서드 하나를 수신자에 바인딩합니다. */
+function bindProxyMethod(target: object, value: unknown): unknown {
+  if (typeof value !== "function") return value;
+  const bound: unknown = Reflect.apply(Function.prototype.bind, value, [
+    target,
+  ]);
+  return bound;
+}
 
 /** Everything the HTTP app and process lifecycle need. HTTP 앱과 프로세스 생명주기에 필요한 모든 것입니다. */
 export interface NodeServices {
@@ -82,11 +151,11 @@ export interface NodeServices {
   readonly proxy: ProxyService;
   readonly charx: CharxExportService;
   readonly realtime: RealtimeEventHub;
-  readonly push: ReturnType<typeof createPushNotificationManager>;
+  readonly push: PushService;
   readonly modelJobs: ReturnType<typeof createModelJobManager>;
-  readonly chatExecutor: ReturnType<typeof createNodeChatExecutor>;
-  readonly providerExecutor: ReturnType<typeof createNodeProviderExecutor>;
-  readonly hypaMemoryExecutor: ReturnType<typeof createHypaMemoryExecutor>;
+  readonly chatExecutor: ChatExecutorService;
+  readonly providerExecutor: ProviderExecutorService;
+  readonly hypaMemoryExecutor: HypaMemoryExecutorService;
   readonly illustrationExecutor: ReturnType<
     typeof createNodeIllustrationExecutor
   >;
@@ -133,37 +202,28 @@ function rateLimiter(options: HonoRateLimitOptions): MiddlewareHandler {
   return createHonoRateLimiter(options);
 }
 
-/**
- * Creates all long-lived services used by the Node server.
- * Node 서버가 사용하는 모든 장기 서비스를 만듭니다.
- *
- * @returns Service container. 서비스 컨테이너입니다.
- */
-export async function createNodeServices(): Promise<NodeServices> {
-  const savePath = process.env.RISU_SAVE_PATH
-    ? path.resolve(process.env.RISU_SAVE_PATH)
-    : path.join(process.cwd(), "save");
-  if (!existsSync(savePath)) mkdirSync(savePath);
+/** Resolves the save directory from the environment. 환경에서 저장 디렉터리를 결정합니다. */
+function resolveSavePath(): string {
+  const configured = process.env.RISU_SAVE_PATH;
+  return configured ? path.resolve(configured) : path.join(process.cwd(), "save");
+}
 
-  const storage = await createStorageRuntime(savePath);
-  const auth = createAuthService(savePath);
-  const assetStorage = new AssetStorageManager(savePath);
-  const assetCatalog = createAssetCatalogService(storage, assetStorage);
-  const realtime = createRealtimeEventHub();
-  const push = createPushNotificationManager({
+/** Wires model-job events into realtime broadcast and push delivery. 모델 잡 이벤트를 실시간 브로드캐스트와 푸시 전달에 연결합니다. */
+function createModelJobs(
+  savePath: string,
+  realtime: RealtimeEventHub,
+  push: PushService,
+) {
+  return createModelJobManager({
     saveDir: savePath,
     logger: console,
-  });
-  const modelJobs = createModelJobManager({
-    saveDir: savePath,
-    logger: console,
-    onEvent: (phase, job: LegacyObject, context) => {
+    onEvent: (phase, job, context) => {
       realtime.broadcast("model-job", {
         phase,
         job,
-        sourceClientId: normalizeClientId(context?.sourceClientId),
+        sourceClientId: normalizeClientId(context.sourceClientId),
       });
-      if (phase === "terminal" && job?.status === "done") {
+      if (phase === "terminal" && job.status === "done") {
         void push.notifyChatResponse({
           title: "RisuAI",
           body: "Response ready",
@@ -173,67 +233,100 @@ export async function createNodeServices(): Promise<NodeServices> {
       }
     },
   });
+}
 
-  const backup = createBackupRuntime(savePath, storage);
-  const databaseMutations = createBulkRestoreMutations((event) =>
-    realtime.broadcast("database-change", event),
-  );
-  const storageObserver = createStorageMutationObserver({
-    broadcast: (event) => realtime.broadcast("database-change", event),
-    mirrorCommit: (commit) => {
-      void backup.awaitBackgroundMirror(() =>
-        backup.mirrorCommitToBackup(commit),
-      );
-    },
-  });
-  const storageSync = createStorageSyncService(
-    savePath,
-    storage,
-    assetStorage,
-    databaseMutations,
-  );
-  const localBackup = createLocalBackupService({
-    savePath,
-    storageRuntime: storage,
-    assetStorageManager: assetStorage,
-    assetCatalog,
-    finalizeGate: storageSync.finalizeGate,
-    realtime,
-  });
-  const proxy = createProxyService({
-    savePath,
-    authCodePath: auth.authCodePath,
-  });
-  const charx = createCharxExportService(assetStorage);
+/** Builds the auth middlewares and rate limiters. 인증 미들웨어와 속도 제한기를 만듭니다. */
+function createHttpGuards(auth: AuthService) {
+  const tooMany = { error: "Too many requests. Please retry shortly." };
+  return {
+    requireAuth: createHonoAuthMiddleware((request) =>
+      auth.evaluateRequest(request),
+    ),
+    requireProxyAuth: createHonoAuthMiddleware((request) =>
+      auth.evaluateProxyRequest(request),
+    ),
+    authenticatedLimiter: rateLimiter({
+      windowMs: 60 * 1000,
+      max: 20000,
+      message: tooMany,
+    }),
+    authLimiter: rateLimiter({
+      windowMs: 60 * 1000,
+      max: 20000,
+      message: tooMany,
+    }),
+    loginLimiter: rateLimiter({
+      windowMs: 30 * 1000,
+      max: 10,
+      message: { error: "Too many attempts. Please wait and try again later." },
+    }),
+    publicLimiter: rateLimiter({
+      windowMs: 60 * 1000,
+      max: 3000,
+      message: tooMany,
+      skip: ({ method, path: requestPath }) =>
+        (method !== "GET" && method !== "HEAD") ||
+        (requestPath ?? "").startsWith("/api/") ||
+        (requestPath ?? "").startsWith("/proxy") ||
+        (requestPath ?? "").startsWith("/v1/"),
+    }),
+  };
+}
 
-  const chatExecutor = createNodeChatExecutor();
-  const providerExecutor = createNodeProviderExecutor();
-  const hypaMemoryExecutor = createHypaMemoryExecutor();
+/** Builds the executor services and the server commit hook. 실행기 서비스와 서버 커밋 훅을 만듭니다. */
+function createExecutorServices(deps: {
+  storage: StorageRuntime;
+  storageObserver: ReturnType<typeof createStorageMutationObserver>;
+  assetStorage: AssetStorageManager;
+  assetCatalog: AssetCatalogService;
+  realtime: RealtimeEventHub;
+}) {
+  const chatExecutor = asService<ChatExecutorService>(
+    createNodeChatExecutor(),
+  );
+  const providerExecutor = asService<ProviderExecutorService>(
+    createNodeProviderExecutor(),
+  );
+  const hypaMemoryExecutor = asService<HypaMemoryExecutorService>(
+    createHypaMemoryExecutor(),
+  );
   const illustrationImages = createIllustrationImages(
-    () => assetStorage.getStorage(),
-    assetCatalog.upsertEntries,
-    assetCatalog.removeKeys,
+    () => asIllustrationAssets(deps.assetStorage.getStorage()),
+    deps.assetCatalog.upsertEntries,
+    deps.assetCatalog.removeKeys,
   );
   const commitFromServer = async (
     commit: SqlCommit,
   ): Promise<SqlCommitResult> => {
-    const result = await storage.getStorage().commit(commit);
-    storageObserver.notifyCommit(commit, result.revision, null);
+    const result = await deps.storage.getStorage().commit(commit);
+    deps.storageObserver.notifyCommit(commit, result.revision, null);
     return result;
   };
   const illustrationExecutor = createNodeIllustrationExecutor({
-    onProgress: (target) => realtime.broadcast("illustration-progress", target),
-    getStorage: () => createIllustrationStorageView(storage.getStorage()),
+    onProgress: (target) =>
+      deps.realtime.broadcast("illustration-progress", target),
+    getStorage: () => createIllustrationStorageView(deps.storage.getStorage()),
     commit: commitFromServer,
     imageRuntime: illustrationImages.runtime,
     storeImage: illustrationImages.storeImage,
     removeImage: illustrationImages.removeImage,
   });
+  return {
+    chatExecutor,
+    providerExecutor,
+    hypaMemoryExecutor,
+    illustrationExecutor,
+    commitFromServer,
+  };
+}
 
-  configureVectorIndexPersistence(path.join(savePath, "__vector_indexes"));
-
-  const storageRpcRegistry = new StorageDriverRegistry();
-  storageRpcRegistry.register(postgresDriver);
+/** Builds the protected storage RPC router and its fetch hook. 보호된 저장소 RPC 라우터와 fetch 훅을 만듭니다. */
+function createStorageRpcRouting(
+  storage: StorageRuntime,
+  storageObserver: ReturnType<typeof createStorageMutationObserver>,
+) {
+  const registry = new StorageDriverRegistry();
+  registry.register(postgresDriver);
   // Protect the shared server storage pool from remote client `root.close` RPCs.
   // 원격 클라이언트의 `root.close` RPC가 공유 서버 저장소 풀을 닫지 못하도록 보호합니다.
   const getRpcStorage = () => {
@@ -241,15 +334,15 @@ export async function createNodeServices(): Promise<NodeServices> {
     return new Proxy(active, {
       get(target, prop, receiver) {
         if (prop === "close") return async () => {};
-        const value = Reflect.get(target, prop, receiver);
-        return typeof value === "function" ? value.bind(target) : value;
+        const value: unknown = Reflect.get(target, prop, receiver);
+        return bindProxyMethod(target, value);
       },
     });
   };
-  const storageRpcRouter = createStorageRouter({
-    drivers: storageRpcRegistry,
+  const router = createStorageRouter({
+    drivers: registry,
     getStorage: getRpcStorage,
-    setStorage: async (nextStorage) => storage.setStorage(nextStorage),
+    setStorage: (nextStorage) => storage.setStorage(nextStorage),
     onStorageRpc: (invocation) => storageObserver.onStorageRpc(invocation),
   });
 
@@ -269,59 +362,32 @@ export async function createNodeServices(): Promise<NodeServices> {
   };
   const storageRpcFetch = async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
-    if (
-      request.method !== "POST" ||
-      (url.pathname !== "/api/v1/storage/rpc" &&
-        url.pathname !== "/api/v1/storage/rpc/batch")
-    ) {
-      return await storageRpcRouter.fetch(request);
+    const isRpcPath =
+      url.pathname === "/api/v1/storage/rpc" ||
+      url.pathname === "/api/v1/storage/rpc/batch";
+    if (request.method !== "POST" || !isRpcPath) {
+      return await router.fetch(request);
     }
-    return serializeStorageRpc(() => storageRpcRouter.fetch(request));
+    return serializeStorageRpc(() => router.fetch(request));
   };
   const dispatchStorageRpc: BackendApiRouter["dispatchRpc"] = (call) =>
-    serializeStorageRpc(() => storageRpcRouter.dispatchRpc(call));
+    serializeStorageRpc(() => router.dispatchRpc(call));
+  return { storageRpcFetch, dispatchStorageRpc };
+}
 
-  const requireAuth = createHonoAuthMiddleware((request) =>
-    auth.evaluateRequest(request),
-  );
-  const requireProxyAuth = createHonoAuthMiddleware((request) =>
-    auth.evaluateProxyRequest(request),
-  );
-  const authenticatedLimiter = rateLimiter({
-    windowMs: 60 * 1000,
-    max: 20000,
-    message: { error: "Too many requests. Please retry shortly." },
-  });
-  const authLimiter = rateLimiter({
-    windowMs: 60 * 1000,
-    max: 20000,
-    message: { error: "Too many requests. Please retry shortly." },
-  });
-  const loginLimiter = rateLimiter({
-    windowMs: 30 * 1000,
-    max: 10,
-    message: { error: "Too many attempts. Please wait and try again later." },
-  });
-  const publicLimiter = rateLimiter({
-    windowMs: 60 * 1000,
-    max: 3000,
-    message: { error: "Too many requests. Please retry shortly." },
-    skip: ({ method, path: requestPath }) =>
-      (method !== "GET" && method !== "HEAD") ||
-      (requestPath ?? "").startsWith("/api/") ||
-      (requestPath ?? "").startsWith("/proxy") ||
-      (requestPath ?? "").startsWith("/v1/"),
-  });
-
+/** Builds the bulk transfer settings. 벌크 전송 설정을 만듭니다. */
+function createBulkSettings() {
   const maxOpenFiles = Math.max(
     1,
     Number.parseInt(process.env.RISUAI_RESTORE_MAX_OPEN_FILES || "64", 10) ||
       64,
   );
-  const bulk = {
+  return {
     writeContentType: "application/x-risu-bulk",
-    readPrefetchConcurrency: normalizePrefetchConcurrency(
-      process.env.RISUAI_BULK_READ_PREFETCH_CONCURRENCY,
+    readPrefetchConcurrency: asNumber(
+      normalizePrefetchConcurrency(
+        process.env.RISUAI_BULK_READ_PREFETCH_CONCURRENCY,
+      ),
     ),
     maxNameBytes: 64 * 1024,
     maxChunkBytes: 8 * 1024 * 1024,
@@ -337,51 +403,73 @@ export async function createNodeServices(): Promise<NodeServices> {
         ) || 12,
       ),
     ),
-    createProtocolError: (message: string) => {
-      const error = new Error(message) as Error & { statusCode: number };
-      error.statusCode = 400;
-      return error;
-    },
+    createProtocolError: (message: string) =>
+      new HttpStatusError(message, 400),
     isHexPath: isHexAssetPath,
     keyToHex,
   };
+}
 
-  const oauthData: NodeServices["oauthData"] = {
-    client_id: "",
-    client_secret: "",
-    config: null,
-    code_verifier: "",
-  };
+/** Builds the backup runtime and storage-sync cluster. 백업 런타임과 저장소 동기화 클러스터를 만듭니다. */
+function createSyncCluster(deps: {
+  savePath: string;
+  storage: StorageRuntime;
+  assetStorage: AssetStorageManager;
+  realtime: RealtimeEventHub;
+}) {
+  const backup = createBackupRuntime(deps.savePath, deps.storage);
+  const databaseMutations = createBulkRestoreMutations((event) =>
+    deps.realtime.broadcast("database-change", event),
+  );
+  const storageObserver = createStorageMutationObserver({
+    broadcast: (event) => deps.realtime.broadcast("database-change", event),
+    mirrorCommit: (commit) => {
+      void backup.awaitBackgroundMirror(() =>
+        backup.mirrorCommitToBackup(commit),
+      );
+    },
+  });
+  const storageSync = createStorageSyncService(
+    deps.savePath,
+    deps.storage,
+    deps.assetStorage,
+    databaseMutations,
+  );
+  return { backup, storageObserver, storageSync };
+}
 
+/** Builds the local-backup, proxy, and CharX services. 로컬 백업·프록시·CharX 서비스를 만듭니다. */
+function createBackupServices(deps: {
+  savePath: string;
+  storage: StorageRuntime;
+  assetStorage: AssetStorageManager;
+  assetCatalog: AssetCatalogService;
+  auth: AuthService;
+  storageSync: StorageSyncService;
+  realtime: RealtimeEventHub;
+}) {
+  const localBackup = createLocalBackupService({
+    savePath: deps.savePath,
+    storageRuntime: deps.storage,
+    assetStorageManager: deps.assetStorage,
+    assetCatalog: deps.assetCatalog,
+    finalizeGate: deps.storageSync.finalizeGate,
+    realtime: deps.realtime,
+  });
+  const proxy = createProxyService({
+    savePath: deps.savePath,
+    authCodePath: deps.auth.authCodePath,
+  });
+  const charx = createCharxExportService(deps.assetStorage);
+  return { localBackup, proxy, charx };
+}
+
+/** Builds the process lifecycle hooks. 프로세스 생명주기 훅을 만듭니다. */
+function createLifecycleHooks(
+  storage: StorageRuntime,
+  backup: BackupRuntimeService,
+) {
   return {
-    savePath,
-    storage,
-    auth,
-    assetStorage,
-    assetCatalog,
-    backup,
-    storageSync,
-    localBackup,
-    proxy,
-    charx,
-    realtime,
-    push,
-    modelJobs,
-    chatExecutor,
-    providerExecutor,
-    hypaMemoryExecutor,
-    illustrationExecutor,
-    requireAuth,
-    requireProxyAuth,
-    authenticatedLimiter,
-    authLimiter,
-    loginLimiter,
-    publicLimiter,
-    storageRpcFetch,
-    dispatchStorageRpc,
-    bulk,
-    oauthData,
-    commitFromServer,
     reconcileLocalBackupRestoreState: async () => {
       if (storage.isAssetStorageInitialized() && storage.isReady()) {
         await storage.getStorage().restore.abort();
@@ -395,5 +483,67 @@ export async function createNodeServices(): Promise<NodeServices> {
         await storageHandle.close();
       }
     },
+  };
+}
+
+/**
+ * Creates all long-lived services used by the Node server.
+ * Node 서버가 사용하는 모든 장기 서비스를 만듭니다.
+ *
+ * @returns Service container. 서비스 컨테이너입니다.
+ */
+export async function createNodeServices(): Promise<NodeServices> {
+  const savePath = resolveSavePath();
+  if (!existsSync(savePath)) mkdirSync(savePath);
+
+  const storage = await createStorageRuntime(savePath);
+  const auth = createAuthService(savePath);
+  const assetStorage = new AssetStorageManager(savePath);
+  const assetCatalog = createAssetCatalogService(storage, assetStorage);
+  const realtime = createRealtimeEventHub();
+  const push = asService<PushService>(
+    createPushNotificationManager({ saveDir: savePath, logger: console }),
+  );
+  const modelJobs = createModelJobs(savePath, realtime, push);
+  const sync = createSyncCluster({ savePath, storage, assetStorage, realtime });
+  const backups = createBackupServices({
+    savePath,
+    storage,
+    assetStorage,
+    assetCatalog,
+    auth,
+    storageSync: sync.storageSync,
+    realtime,
+  });
+  const executors = createExecutorServices({
+    storage,
+    storageObserver: sync.storageObserver,
+    assetStorage,
+    assetCatalog,
+    realtime,
+  });
+  configureVectorIndexPersistence(path.join(savePath, "__vector_indexes"));
+  const rpc = createStorageRpcRouting(storage, sync.storageObserver);
+  const guards = createHttpGuards(auth);
+  const lifecycle = createLifecycleHooks(storage, sync.backup);
+  return {
+    savePath, storage, auth, assetStorage, assetCatalog, realtime, push, modelJobs,
+    backup: sync.backup, storageSync: sync.storageSync,
+    localBackup: backups.localBackup, proxy: backups.proxy, charx: backups.charx,
+    chatExecutor: executors.chatExecutor,
+    providerExecutor: executors.providerExecutor,
+    hypaMemoryExecutor: executors.hypaMemoryExecutor,
+    illustrationExecutor: executors.illustrationExecutor,
+    requireAuth: guards.requireAuth, requireProxyAuth: guards.requireProxyAuth,
+    authenticatedLimiter: guards.authenticatedLimiter,
+    authLimiter: guards.authLimiter,
+    loginLimiter: guards.loginLimiter, publicLimiter: guards.publicLimiter,
+    storageRpcFetch: rpc.storageRpcFetch,
+    dispatchStorageRpc: rpc.dispatchStorageRpc,
+    bulk: createBulkSettings(),
+    oauthData: { client_id: "", client_secret: "", config: null, code_verifier: "" },
+    commitFromServer: executors.commitFromServer,
+    reconcileLocalBackupRestoreState: lifecycle.reconcileLocalBackupRestoreState,
+    close: lifecycle.close,
   };
 }
