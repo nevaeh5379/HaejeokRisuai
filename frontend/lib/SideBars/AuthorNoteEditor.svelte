@@ -1,12 +1,12 @@
 <script lang="ts">
   import { onDestroy, untrack } from "svelte";
   import { language } from "src/lang";
-  import { NoteSource } from "src/ts/authorNote";
-  import { AuthorNoteEditor } from "src/ts/authorNoteEditor";
+  import { NoteSource } from "src/ts/chat/authorNote";
+  import { AuthorNoteEditor } from "src/ts/chat/authorNoteEditor";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
   import { AuthorNoteError } from "@risuai/protocol/src/authorNotes.ts";
-  import { getAuthorNoteDefaultText } from "src/ts/util";
-  import { alertConfirm, alertInput } from "src/ts/alert";
+  import { getAuthorNoteDefaultText } from "src/ts/util/util";
+  import { alertConfirm, alertInput } from "src/ts/gui/alert";
   import TextAreaInput from "../UI/GUI/TextAreaInput.svelte";
   type AuthorNoteListItem = { id: string; name: string; updatedAt: number };
   let { chatId }: { chatId: string } = $props();

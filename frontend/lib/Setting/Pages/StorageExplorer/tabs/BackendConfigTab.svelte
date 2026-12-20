@@ -27,7 +27,7 @@
     import CheckInput from 'src/lib/UI/GUI/CheckInput.svelte'
     import NumberInput from 'src/lib/UI/GUI/NumberInput.svelte'
     import TextInput from 'src/lib/UI/GUI/TextInput.svelte'
-    import { alertConfirm, alertError, alertNormal } from 'src/ts/alert'
+    import { alertConfirm, alertError, alertNormal } from 'src/ts/gui/alert'
     import type { NodeVectorCacheStats } from 'src/ts/storage/files/nodeStorage'
     import { formatBytes, getNodeStorage } from '../utils'
     import {

@@ -1,5 +1,5 @@
 import { getLogger } from "@logtape/logtape";
-import { NoteSource } from "../../../../authorNote";
+import { NoteSource } from "../../../../chat/authorNote";
 import type { ScriptingApiDefinition } from "../../types";
 
 const logger = getLogger(["haejeok", "lua", "character"]);

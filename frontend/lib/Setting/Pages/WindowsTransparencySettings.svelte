@@ -13,7 +13,7 @@
         setWindowsTransparencyPreferences,
         type WindowsBackdropEffect,
         type WindowsTransparencyPreferences,
-    } from "src/ts/windowsTransparency";
+    } from "src/ts/desktop/windowsTransparency";
 
     const settingsKeys = ["colorSchemeName"] as const;
     const settingsDefaults = { colorSchemeName: "" };

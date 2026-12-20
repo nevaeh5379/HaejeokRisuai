@@ -5,7 +5,7 @@
 import Check from "src/lib/UI/GUI/CheckInput.svelte";
     import { language } from "src/lang";
     import Help from "src/lib/Others/Help.svelte";
-    import { selectSingleFile } from "src/ts/util";
+    import { selectSingleFile } from "src/ts/util/util";
     import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
     import { normalizeSettingsDefaults } from "src/ts/storage/database/databaseDefaults";
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
@@ -14,8 +14,8 @@ import Check from "src/lib/UI/GUI/CheckInput.svelte";
     import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
     import { createPresetSettings, PRESET_SETTING_KEYS } from "@risuai/protocol/domain/presetSchema.ts";
     import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
-    import { saveAsset, downloadFile, globalFetch } from "src/ts/globalApi.svelte";
-    import { isTauri } from "src/ts/platform"
+    import { saveAsset, downloadFile, globalFetch } from "src/ts/core/globalApi.svelte";
+    import { isTauri } from "src/ts/core/platform"
     import NumberInput from "src/lib/UI/GUI/NumberInput.svelte";
     import TextInput from "src/lib/UI/GUI/TextInput.svelte";
     import SelectInput from "src/lib/UI/GUI/SelectInput.svelte";
@@ -27,9 +27,9 @@ import Check from "src/lib/UI/GUI/CheckInput.svelte";
     import TextAreaInput from "src/lib/UI/GUI/TextAreaInput.svelte";
     import { untrack } from "svelte";
     import { tokenizePreset } from "src/ts/process/prompt";
-    import { getCharToken } from "src/ts/tokenizer";
+    import { getCharToken } from "src/ts/tokenizer/tokenizer";
     import { PlusIcon, PencilIcon, TrashIcon, DownloadIcon, HardDriveUploadIcon } from "@lucide/svelte";
-    import { alertError, alertInput, alertConfirm, alertNormal } from "src/ts/alert";
+    import { alertError, alertInput, alertConfirm, alertNormal } from "src/ts/gui/alert";
     import { createHypaV3Preset } from "src/ts/process/memory/hypav3";
 
     interface Props {

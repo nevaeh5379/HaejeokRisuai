@@ -16,9 +16,9 @@ import {
   alertConfirm,
   alertProgress as showProgressAlert,
   alertClear,
-} from "../alert";
-import { LocalWriter, forageStorage } from "../globalApi.svelte";
-import { isCapacitor, isNodeServer, isTauri } from "src/ts/platform";
+} from "../gui/alert";
+import { LocalWriter, forageStorage } from "../core/globalApi.svelte";
+import { isCapacitor, isNodeServer, isTauri } from "src/ts/core/platform";
 import {
   decodeRisuSave,
   encodeRisuSaveLegacyAsync,
@@ -28,8 +28,8 @@ import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
 
 import { relaunch } from "@tauri-apps/plugin-process";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { decryptBuffer, encryptBuffer, sleep } from "../util";
-import { hubURL } from "../hub";
+import { decryptBuffer, encryptBuffer, sleep } from "../util/util";
+import { hubURL } from "../realm/hub";
 import { language } from "src/lang";
 import {
   collectColdStorageBackupPayloads,
@@ -62,7 +62,7 @@ import {
 import {
   compatibilityOptions,
   type ColdStorageValueMap,
-} from "../backupCompatibility";
+} from "./backupCompatibility";
 
 import { registerPlugin } from "@capacitor/core";
 import { Buffer } from "buffer";

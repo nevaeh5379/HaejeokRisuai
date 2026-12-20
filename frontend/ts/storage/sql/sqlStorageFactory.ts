@@ -7,7 +7,7 @@ import {
   onStorageChanged,
   type StorageDomain,
 } from "./storageEvents.svelte";
-import { isCapacitor, isTauri, isNodeServer } from "../../platform";
+import { isCapacitor, isTauri, isNodeServer } from "../../core/platform";
 import { StorageProfileRepository } from "../runtime/storageProfile";
 import { getLogger } from "@logtape/logtape";
 
@@ -209,7 +209,7 @@ function wrapWithStorageEvents(inner: ISqlStorage): ISqlStorage {
  * 인스턴스는 페이지 수명 동안 캐시됩니다.
  */
 async function createSqlStorage(): Promise<ISqlStorage> {
-  const { forageStorage } = await import("../../globalApi.svelte");
+  const { forageStorage } = await import("../../core/globalApi.svelte");
   const { NodeStorage } = await import("../files/nodeStorage");
   if (forageStorage.realStorage instanceof NodeStorage) {
     return wrapWithStorageEvents(forageStorage.realStorage.sql);

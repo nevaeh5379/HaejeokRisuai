@@ -5,10 +5,10 @@ import {
 } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { saveChatMessage } from "src/ts/storage/sql/messagePersistence";
-import { downloadFile } from "src/ts/globalApi.svelte";
-import { isTauri } from "src/ts/platform";
+import { downloadFile } from "src/ts/core/globalApi.svelte";
+import { isTauri } from "src/ts/core/platform";
 import { HypaProcesser } from "../memory/hypamemory";
-import { BufferToText as BufferToText, selectMultipleFile } from "src/ts/util";
+import { BufferToText as BufferToText, selectMultipleFile } from "src/ts/util/util";
 import { postInlayAsset } from "./inlays";
 
 type sendFileArg = {

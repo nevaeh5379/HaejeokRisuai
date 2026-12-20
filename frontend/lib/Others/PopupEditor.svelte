@@ -1,14 +1,14 @@
 <script lang="ts">
     
 import { onMount } from 'svelte';
-    import { popUpEditorStore } from '../../ts/stores.svelte';
+    import { popUpEditorStore } from '../../ts/core/stores.svelte';
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import type MonacoEditorType from './MonacoEditor.svelte';
     import { language } from 'src/lang';
     import { ParseMarkdown, risuChatParser } from "src/ts/parser/parser.svelte";
-    import { tokenize } from 'src/ts/tokenizer';
+    import { tokenize } from 'src/ts/tokenizer/tokenizer';
     import Toggles from '../SideBars/Toggles.svelte';
     
 

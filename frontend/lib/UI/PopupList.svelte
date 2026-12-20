@@ -1,6 +1,6 @@
 <script lang="ts">
-    import { popupStore } from "src/ts/stores.svelte";
-    import { sleep } from "src/ts/util";
+    import { popupStore } from "src/ts/core/stores.svelte";
+    import { sleep } from "src/ts/util/util";
     import { onDestroy, onMount } from "svelte";
 
     let styleString = $derived.by(() => {

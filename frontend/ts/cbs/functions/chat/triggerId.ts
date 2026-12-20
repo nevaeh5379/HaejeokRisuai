@@ -2,7 +2,7 @@ import { CbsFunction } from "../../base";
 import type { CbsContext } from "../../context";
 import type { matcherArg, RegisterCallbackResult } from "../../types";
 import { get } from "svelte/store";
-import { CurrentTriggerIdStore } from "../../../stores.svelte";
+import { CurrentTriggerIdStore } from "../../../core/stores.svelte";
 
 /**
  * CBS function `{{trigger_id}}`.

@@ -9,9 +9,9 @@
     import SegmentedControl from "../UI/GUI/SegmentedControl.svelte";
     import ClaudeThinkingSeparateParams from "../Setting/Pages/ClaudeThinkingSeparateParams.svelte";
 import type { SeparateParameters } from "@risuai/protocol/domain/database.ts";
-    import { downloadFile } from "src/ts/globalApi.svelte";
+    import { downloadFile } from "src/ts/core/globalApi.svelte";
     import { FileDownIcon, FileUpIcon, ImportIcon } from "@lucide/svelte";
-    import { selectSingleFile } from "src/ts/util";
+    import { selectSingleFile } from "src/ts/util/util";
     import { getModelInfo } from "src/ts/model/modellist";
 
     type AuxModelKey = 'memory' | 'emotion' | 'translate' | 'otherAx'

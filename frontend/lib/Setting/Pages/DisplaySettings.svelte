@@ -9,7 +9,7 @@
         displaySizeSettingsItems,
         displayThemeSettingsItems,
     } from "src/ts/setting/displaySettingsData.svelte";
-    import { isTauriLinux, isTauriWindows } from "src/ts/platform";
+    import { isTauriLinux, isTauriWindows } from "src/ts/core/platform";
     import WindowsTransparencySettings from "./WindowsTransparencySettings.svelte";
     import LinuxWindowSettings from "./LinuxWindowSettings.svelte";
 

@@ -1,6 +1,6 @@
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { Ollama } from "ollama/dist/browser.mjs";
-import { fetchNative } from "../../globalApi.svelte";
+import { fetchNative } from "../../core/globalApi.svelte";
 import { LLMFormat } from "../../model/modellist";
 
 import {

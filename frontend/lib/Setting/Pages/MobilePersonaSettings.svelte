@@ -4,14 +4,14 @@
     import Check from "src/lib/UI/GUI/CheckInput.svelte";
     import TextAreaInput from "src/lib/UI/GUI/TextAreaInput.svelte";
     import TextInput from "src/lib/UI/GUI/TextInput.svelte";
-    import { alertConfirm, alertSelect } from "src/ts/alert";
+    import { alertConfirm, alertSelect } from "src/ts/gui/alert";
     import { getCharImage } from "src/ts/character/image";
     import { 
         changeUserPersona, 
         exportUserPersona, 
         importUserPersona, 
         selectUserImg 
-    } from "src/ts/persona";
+    } from "src/ts/character/persona";
     import { getSqlStorage } from 'src/ts/storage/sql/sqlStorageFactory';
     import { storageVersion } from 'src/ts/storage/sql/storageEvents.svelte';
     import { createSqlQuery } from 'src/ts/storage/sql/sqlQuery.svelte';

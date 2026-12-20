@@ -5,8 +5,8 @@
     import CheckInput from 'src/lib/UI/GUI/CheckInput.svelte'
     import NumberInput from 'src/lib/UI/GUI/NumberInput.svelte'
     import TextInput from 'src/lib/UI/GUI/TextInput.svelte'
-    import { alertError, alertNormal } from 'src/ts/alert'
-    import { forageStorage } from 'src/ts/globalApi.svelte'
+    import { alertError, alertNormal } from 'src/ts/gui/alert'
+    import { forageStorage } from 'src/ts/core/globalApi.svelte'
     import { NodeStorage } from 'src/ts/storage/files/nodeStorage'
     import {
         buildSqlVendorParams,
@@ -15,7 +15,7 @@
         type NodeSqlStorageRuntime,
         type SqlVendorFormValues,
     } from 'src/ts/storage/sql/nodeStorageTypes'
-    import { sqlConfiguredStore } from 'src/ts/stores.svelte'
+    import { sqlConfiguredStore } from 'src/ts/core/stores.svelte'
 
     type Step = 'welcome' | 'vendor' | 'connection'
     let step = $state<Step>('welcome')

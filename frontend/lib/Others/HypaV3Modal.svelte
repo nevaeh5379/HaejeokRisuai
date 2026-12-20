@@ -3,8 +3,8 @@
   import { ChevronUpIcon, ChevronDownIcon } from "@lucide/svelte";
 import { summarize } from "src/ts/process/memory/hypav3";
   import type { SerializableHypaV3Data, SerializableSummary } from "@risuai/protocol/domain/hypaV3Data.ts";
-  import { alertNormalWait } from "src/ts/alert";
-  import { hypaV3ModalOpen } from "src/ts/stores.svelte";
+  import { alertNormalWait } from "src/ts/gui/alert";
+  import { hypaV3ModalOpen } from "src/ts/core/stores.svelte";
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
   import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";

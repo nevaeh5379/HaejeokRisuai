@@ -4,7 +4,7 @@ import {
   getColdStorageBackupName,
   isColdStorageBackupData,
 } from "@risuai/backup-core/coldStorage";
-import { safeStructuredClone } from "../polyfill";
+import { safeStructuredClone } from "../util/polyfill";
 import type { groupChat } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 

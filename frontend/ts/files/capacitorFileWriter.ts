@@ -1,6 +1,6 @@
 import { registerPlugin } from "@capacitor/core";
 import { Buffer } from "buffer";
-import { isCapacitor } from "../platform";
+import { isCapacitor } from "../core/platform";
 
 export interface StreamFileWriterPlugin {
   open(options: {

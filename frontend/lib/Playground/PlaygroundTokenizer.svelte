@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { encodeWithTokenizer, tokenizerList } from "src/ts/tokenizer";
+    import { encodeWithTokenizer, tokenizerList } from "src/ts/tokenizer/tokenizer";
     import TextAreaInput from "../UI/GUI/TextAreaInput.svelte";
     import SelectInput from "../UI/GUI/SelectInput.svelte";
     import { language } from 'src/lang';

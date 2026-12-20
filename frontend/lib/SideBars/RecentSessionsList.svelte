@@ -6,12 +6,12 @@
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { language } from 'src/lang';
     import { getCharImage } from 'src/ts/character/image';
-    import { getPreparedNativeThumbnailSrc, preloadThumbnails, preloadThumbnailsDecoded } from 'src/ts/globalApi.svelte';
-    import { isCapacitor } from 'src/ts/platform';
+    import { getPreparedNativeThumbnailSrc, preloadThumbnails, preloadThumbnailsDecoded } from 'src/ts/core/globalApi.svelte';
+    import { isCapacitor } from 'src/ts/core/platform';
     import { shouldEagerLoadRecentSessionThumbnails } from 'src/ts/gui/recentSessionThumbnails';
-    import { resolveRecentChatActiveTarget } from 'src/ts/recentChatActivity';
-    import { getSafeNavigatorLanguages } from 'src/ts/locale';
-    import { sideBarStore, selectedCharID } from 'src/ts/stores.svelte';
+    import { resolveRecentChatActiveTarget } from 'src/ts/chat/recentChatActivity';
+    import { getSafeNavigatorLanguages } from 'src/ts/util/locale';
+    import { sideBarStore, selectedCharID } from 'src/ts/core/stores.svelte';
     import { displayController } from 'src/ts/chatRender';
     import SidebarAvatar from './SidebarAvatar.svelte';
     import {

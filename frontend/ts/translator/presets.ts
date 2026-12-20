@@ -205,7 +205,7 @@ async function decodeEncryptedTranslatorPresetFile(
   let decryptedPreset: ArrayBuffer;
 
   try {
-    const { decryptBuffer } = await import("src/ts/util");
+    const { decryptBuffer } = await import("src/ts/util/util");
     decryptedPreset = await decryptBuffer(
       encryptedPreset,
       translatorPresetEncryptionKey,
@@ -233,7 +233,7 @@ export async function encodeTranslatorPresetFile(
     preset.name.trim().length > 0 ? preset.name : "Preset",
     preset,
   );
-  const { encryptBuffer } = await import("src/ts/util");
+  const { encryptBuffer } = await import("src/ts/util/util");
   const encryptedPreset = new Uint8Array(
     await encryptBuffer(
       encodeMsgpack(normalizedPreset),

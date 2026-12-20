@@ -1,7 +1,7 @@
 import { BaseDirectory, writeFile } from "@tauri-apps/plugin-fs";
 import { Buffer } from "buffer";
 import { getMimeType } from "../media/mimeType";
-import { isCapacitor, isTauri } from "../platform";
+import { isCapacitor, isTauri } from "../core/platform";
 import { CapacitorFileWriter } from "./capacitorFileWriter";
 
 export async function downloadFile(

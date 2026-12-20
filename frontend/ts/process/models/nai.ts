@@ -1,6 +1,6 @@
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 
-import { getUserName } from "src/ts/util";
+import { getUserName } from "src/ts/util/util";
 import type { OpenAIChat } from "@risuai/chat-core/types.ts";
 
 export async function stringlizeNAIChat(

@@ -15,7 +15,7 @@ import {
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { batchStorageNotifications } from "src/ts/storage/sql/storageEvents.svelte";
 import type { PresetFields, PresetUpdate } from "@risuai/protocol/domain/preset.ts";
-import { changeUserPersona } from "src/ts/persona";
+import { changeUserPersona } from "src/ts/character/persona";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import type { RisuPlugin } from "@risuai/protocol/domain/legacy/plugin.ts";
 import type { RisuModule } from "@risuai/protocol/domain/legacy/module.ts";

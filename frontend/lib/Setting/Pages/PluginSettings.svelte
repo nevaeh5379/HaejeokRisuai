@@ -8,10 +8,10 @@
     PowerOffIcon,
   } from "@lucide/svelte";
   import { language } from "src/lang";
-  import { alertConfirm, alertMd, alertSelect } from "src/ts/alert";
+  import { alertConfirm, alertMd, alertSelect } from "src/ts/gui/alert";
   import { TriangleAlert } from "@lucide/svelte";
 
-  import { hotReloading } from "src/ts/stores.svelte";
+  import { hotReloading } from "src/ts/core/stores.svelte";
   import type { PluginMetadata } from "@risuai/protocol/domain/pluginTypes.ts";
   import { storageVersion } from "src/ts/storage/sql/storageEvents.svelte";
   import {

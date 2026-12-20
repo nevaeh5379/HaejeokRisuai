@@ -6,14 +6,14 @@
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import isEqual from "lodash/isEqual"
-    import { sleep } from "src/ts/util"
-    import { alertError } from "../../ts/alert"
+    import { sleep } from "src/ts/util/util"
+    import { alertError } from "../../ts/gui/alert"
     import { addMetadataToElement, getDistance, ParseMarkdown, postTranslationParse, trimMarkdown, type CbsConditions, type simpleCharacterArgument } from "../../ts/parser/parser.svelte"
     import { getLLMCache, translateHTML } from "../../ts/translator/translator"
-    import { resolveCurrentChatAsset } from "src/ts/chatAssetResolver";
+    import { resolveCurrentChatAsset } from "src/ts/chat/chatAssetResolver";
     import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
-    import { getFileSrc, isLiveObjectUrl, onBlobUrlsRevoked, untrackObjectUrl } from "src/ts/globalApi.svelte";
-    import { isTauriAssetUrl } from "src/ts/mediaSrc";
+    import { getFileSrc, isLiveObjectUrl, onBlobUrlsRevoked, untrackObjectUrl } from "src/ts/core/globalApi.svelte";
+    import { isTauriAssetUrl } from "src/ts/media/mediaSrc";
     import { mount, unmount, tick, onDestroy } from "svelte";
     import IllustrationSlot from "./IllustrationSlot.svelte";
 import type { Message } from "@risuai/protocol/domain/database.ts";

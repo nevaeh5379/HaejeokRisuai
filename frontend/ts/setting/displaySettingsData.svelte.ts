@@ -5,13 +5,13 @@
  */
 
 import type { SettingItem } from "./types";
-import { changeFullscreen } from "../util";
+import { changeFullscreen } from "../util/util";
 import { updateAnimationSpeed } from "../gui/animation";
 import { guiSizeText, updateGuisize } from "../gui/guisize";
 import { updateColorScheme, updateTextThemeAndCSS } from "../gui/colorscheme";
 import { applyUITheme } from "../gui/uiTheme";
-import { isCapacitorAndroid, isTauriMacOS } from "../platform";
-import { CustomGUISettingMenuStore, syncMobileGUI } from "../stores.svelte";
+import { isCapacitorAndroid, isTauriMacOS } from "../core/platform";
+import { CustomGUISettingMenuStore, syncMobileGUI } from "../core/stores.svelte";
 
 export const displayThemeSettingsItems: SettingItem[] = [
   {

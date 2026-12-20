@@ -149,15 +149,15 @@ bind:this={textareaInput}
 <script lang="ts">
     import { textAreaSize, textAreaTextSize } from 'src/ts/gui/guisize'
     import { highlighter, getNewHighlightId, removeHighlight, AllCBS } from 'src/ts/gui/highlight'
-    import { sleep } from 'src/ts/util';
+    import { sleep } from 'src/ts/util/util';
     import { onDestroy, onMount } from 'svelte';
-    import { disableHighlight, popUpEditorStore } from 'src/ts/stores.svelte';
+    import { disableHighlight, popUpEditorStore } from 'src/ts/core/stores.svelte';
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import type { Hotkey } from "@risuai/protocol/domain/hotkeys.ts";
-    import { isMobile } from 'src/ts/platform'
-    import { hotkeyMatches } from 'src/ts/hotkey';
+    import { isMobile } from 'src/ts/core/platform'
+    import { hotkeyMatches } from 'src/ts/gui/hotkey';
   import resizeIcon from 'src/etc/resizeIcon.svg?raw'
     interface Props {
         size?: 'xs'|'sm'|'md'|'lg'|'xl'|'default';

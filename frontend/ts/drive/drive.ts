@@ -5,12 +5,12 @@ import {
   alertSelect,
   alertStore,
   alertProgress,
-} from "../alert";
+} from "../gui/alert";
 import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
 import { createDatabaseSnapshot } from "../storage/database/databaseSnapshot";
 
-import { forageStorage, getUncleanables, openURL } from "../globalApi.svelte";
-import { isNodeServer, isTauri } from "src/ts/platform";
+import { forageStorage, getUncleanables, openURL } from "../core/globalApi.svelte";
+import { isNodeServer, isTauri } from "src/ts/core/platform";
 import {
   BaseDirectory,
   exists,
@@ -20,8 +20,8 @@ import {
 } from "@tauri-apps/plugin-fs";
 import { language } from "../../lang";
 import { relaunch } from "@tauri-apps/plugin-process";
-import { sleep } from "../util";
-import { hubURL } from "../hub";
+import { sleep } from "../util/util";
+import { hubURL } from "../realm/hub";
 import {
   decodeRisuSave,
   encodeRisuSaveLegacyAsync,

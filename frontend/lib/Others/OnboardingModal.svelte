@@ -5,7 +5,7 @@
     import { CheckIcon, CompassIcon, XIcon } from "@lucide/svelte";
     import { tick, untrack } from "svelte";
     import { language } from "src/lang";
-    import { onboardingModalStore } from "src/ts/stores.svelte";
+    import { onboardingModalStore } from "src/ts/core/stores.svelte";
     import { ColorSchemeTypeStore } from "src/ts/gui/colorscheme";
 import { CHARACTER_KEYS } from "@risuai/protocol/domain/character.ts";
 import type { character as LegacyCharacter } from "@risuai/protocol/domain/legacy/character.ts";
@@ -21,7 +21,7 @@ import type { OnboardingQuestion } from "@risuai/protocol/domain/database.ts";
         readFormAnswers,
         readOnboardingVar,
         stringifyMultipleValue,
-    } from "src/ts/onboarding";
+    } from "src/ts/character/onboarding";
     import { parseOnboardingHTML } from "src/ts/parser/parser.svelte";
     import Button from "../UI/GUI/Button.svelte";
     import TextInput from "../UI/GUI/TextInput.svelte";

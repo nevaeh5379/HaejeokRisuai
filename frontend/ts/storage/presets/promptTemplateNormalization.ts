@@ -1,5 +1,5 @@
 import type { PromptItem } from "@risuai/protocol/domain/promptTypes.ts";
-import { safeStructuredClone } from "../../polyfill";
+import { safeStructuredClone } from "../../util/polyfill";
 
 function normalizePromptRole(role: unknown): "user" | "bot" | "system" | null {
   if (role === "user" || role === "bot" || role === "system") return role;

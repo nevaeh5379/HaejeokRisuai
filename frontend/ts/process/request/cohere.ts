@@ -1,5 +1,5 @@
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-import { globalFetch } from "../../globalApi.svelte";
+import { globalFetch } from "../../core/globalApi.svelte";
 import { LLMFormat } from "../../model/modellist";
 
 import {

@@ -6,7 +6,7 @@ import type {
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-import { trimUntilPunctuation } from "../../util";
+import { trimUntilPunctuation } from "../../util/util";
 import {
   prepareScriptExecutionContext,
   processScriptFull,

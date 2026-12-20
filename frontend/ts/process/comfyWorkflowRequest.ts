@@ -1,4 +1,4 @@
-import type { GlobalFetchArgs, globalFetch } from "../globalApi.svelte";
+import type { GlobalFetchArgs, globalFetch } from "../core/globalApi.svelte";
 import type { ObjectInfo } from "./comfyWorkflow";
 
 export const COMFY_WORKFLOW_REQUEST_TIMEOUT_MS = 30_000;

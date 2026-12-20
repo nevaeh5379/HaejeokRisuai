@@ -7,22 +7,22 @@ import {
   alertNormal,
   alertStore,
   alertWait,
-} from "../../alert";
+} from "../../gui/alert";
 import { defaultSdDataFunc } from "../../storage/presets/presetDefaults";
 import { importPreset } from "../../storage/presets/presetService";
-import { decryptBuffer, selectFileByDom, sleep } from "../../util";
+import { decryptBuffer, selectFileByDom, sleep } from "../../util/util";
 import { characterFormatUpdate } from "../operations";
 import { createCharacterFromLegacy } from "../../plugins/legacyStorageBridge";
 import { batchStorageNotifications } from "../../storage/sql/storageEvents.svelte";
 import { getSqlStorage } from "../../storage/sql/sqlStorageFactory";
-import { hasher } from "../../hash";
-import { normalizeOnboarding } from "../../onboarding";
+import { hasher } from "../../util/hash";
+import { normalizeOnboarding } from "../onboarding";
 import { readModule } from "../../process/modules";
 import { CharXImporter } from "../../process/processzip";
-import { PngChunk } from "../../pngChunk";
-import { AppendableBuffer, saveAsset } from "../../globalApi.svelte";
-import { SettingsMenuIndex, settingsOpen } from "../../stores.svelte";
-import { isTauri } from "../../platform";
+import { PngChunk } from "../../media/pngChunk";
+import { AppendableBuffer, saveAsset } from "../../core/globalApi.svelte";
+import { SettingsMenuIndex, settingsOpen } from "../../core/stores.svelte";
+import { isTauri } from "../../core/platform";
 import { onOpenUrl } from "@tauri-apps/plugin-deep-link";
 import { readFile } from "@tauri-apps/plugin-fs";
 import { checkCharOrder } from "../order";

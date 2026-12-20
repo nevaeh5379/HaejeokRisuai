@@ -2,7 +2,7 @@
     import { onDestroy, onMount } from 'svelte'
     import { CircleAlertIcon } from '@lucide/svelte'
     import { language } from 'src/lang'
-    import { alertConfirm, alertError, alertNormal } from 'src/ts/alert'
+    import { alertConfirm, alertError, alertNormal } from 'src/ts/gui/alert'
     import { getMimeType } from 'src/ts/media'
     import StorageExplorerHeader from './StorageExplorer/StorageExplorerHeader.svelte'
     import StorageExplorerSidebar from './StorageExplorer/StorageExplorerSidebar.svelte'

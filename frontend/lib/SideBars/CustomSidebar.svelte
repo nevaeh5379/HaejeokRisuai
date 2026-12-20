@@ -1,6 +1,6 @@
 <script lang="ts">
     import { Cog, PinIcon } from '@lucide/svelte'
-    import { loadoutModalStore, openPersonaList, openPresetList, selectedCharID, settingsOpen, SettingsMenuIndex, MobileGUI, MobileSideBar, openMobileSettingsPage } from 'src/ts/stores.svelte';
+    import { loadoutModalStore, openPersonaList, openPresetList, selectedCharID, settingsOpen, SettingsMenuIndex, MobileGUI, MobileSideBar, openMobileSettingsPage } from 'src/ts/core/stores.svelte';
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
@@ -13,7 +13,7 @@ import type { CustomSideBarItem } from "@risuai/protocol/domain/database.ts";
     import { getModelInfo } from 'src/ts/model/modellist';
     import { get } from 'svelte/store';
     import SettingRenderer from '../Setting/SettingRenderer.svelte';
-    import { checkPersonaBinded } from 'src/ts/util';
+    import { checkPersonaBinded } from 'src/ts/util/util';
     import { v4 } from 'uuid';
     let configPage:'list'|'add'|'addSettingsSubmenu' = $state('list')
     let search = $state('')

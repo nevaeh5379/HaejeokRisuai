@@ -1,9 +1,9 @@
 <script lang="ts">
     import { BanIcon, BookIcon, FlagIcon, ImageIcon, PaperclipIcon, SmileIcon } from "@lucide/svelte";
     import { language } from "src/lang";
-    import { alertConfirm, alertInput, alertNormal } from "src/ts/alert";
-    import { hubURL } from "src/ts/hub";
-    import { type hubType } from "src/ts/hubCatalog";
+    import { alertConfirm, alertInput, alertNormal } from "src/ts/gui/alert";
+    import { hubURL } from "src/ts/realm/hub";
+    import { type hubType } from "src/ts/realm/hubCatalog";
     import { downloadRisuHub, getRealmInfo } from "src/ts/character/cards/hub";
     
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
@@ -12,7 +12,7 @@
     import RealmLicense from "./RealmLicense.svelte";
     import MultiLangDisplay from "../GUI/MultiLangDisplay.svelte";
     import { tooltip } from "src/ts/gui/tooltip";
-    import { addBlockedRealmCreator } from "src/ts/realmBlocking";
+    import { addBlockedRealmCreator } from "src/ts/realm/realmBlocking";
 
     interface Props {
         openedData: hubType | null;

@@ -27,7 +27,7 @@
 <script lang="ts">
     import { TriangleAlert, FlaskConicalIcon, CircleQuestionMarkIcon } from "@lucide/svelte";
     import { language } from "src/lang";
-    import { alertMd } from "src/ts/alert";
+    import { alertMd } from "src/ts/gui/alert";
 
     interface Props {
         unrecommended?: boolean;

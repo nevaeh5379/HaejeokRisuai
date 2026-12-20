@@ -1,6 +1,6 @@
 import { getNodeServerProxyAuth } from "../storage/files/nodeStorage";
 import { getNodeClientSessionId } from "../network/nodeClientSession";
-import { isCapacitor, isNodeServer } from "../platform";
+import { isCapacitor, isNodeServer } from "../core/platform";
 
 const SUBSCRIBED_ENDPOINT_KEY = "risuPushSubscribedEndpoint";
 

@@ -3,7 +3,7 @@
     import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { language } from "src/lang";
-    import { getSafeNavigatorLanguage } from "src/ts/locale";
+    import { getSafeNavigatorLanguage } from "src/ts/util/locale";
     import Button from "src/lib/UI/GUI/Button.svelte";
     import Accordion from "src/lib/UI/Accordion.svelte";
 

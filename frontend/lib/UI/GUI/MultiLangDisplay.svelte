@@ -1,7 +1,7 @@
 <script lang="ts">
     import { ColorSchemeTypeStore } from "src/ts/gui/colorscheme";
     import { ParseMarkdown } from "src/ts/parser/parser.svelte";
-    import { parseMultilangString, toLangName } from "src/ts/util";
+    import { parseMultilangString, toLangName } from "src/ts/util/util";
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";

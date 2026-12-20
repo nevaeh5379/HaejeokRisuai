@@ -8,13 +8,13 @@ import { XIcon, LinkIcon, SunIcon, BookCopyIcon, FolderIcon, FolderOpen, PlusIco
     import { language } from "../../../lang";
 import type { loreBook } from "@risuai/protocol/domain/database.ts";
 
-    import { alertConfirm, alertMd } from "../../../ts/alert";
+    import { alertConfirm, alertMd } from "../../../ts/gui/alert";
     import Check from "../../UI/GUI/CheckInput.svelte";
     import Help from "../../Others/Help.svelte";
     import TextInput from "../../UI/GUI/TextInput.svelte";
     import NumberInput from "../../UI/GUI/NumberInput.svelte";
     import TextAreaInput from "../../UI/GUI/TextAreaInput.svelte";
-    import { tokenizeAccurate } from "src/ts/tokenizer";
+    import { tokenizeAccurate } from "src/ts/tokenizer/tokenizer";
     import LoreBookList from "./LoreBookList.svelte";
 
     interface Props {

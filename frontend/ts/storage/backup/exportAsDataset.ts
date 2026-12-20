@@ -1,5 +1,5 @@
-import { downloadFile } from "../../globalApi.svelte";
-import { alertNormal } from "../../alert";
+import { downloadFile } from "../../core/globalApi.svelte";
+import { alertNormal } from "../../gui/alert";
 import { language } from "src/lang";
 import { createBackupDatabaseSnapshot } from "../../drive/backuplocal";
 

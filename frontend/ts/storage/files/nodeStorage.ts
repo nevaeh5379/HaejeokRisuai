@@ -1,5 +1,5 @@
 import { language } from "src/lang";
-import { alertError, alertInput, waitAlert } from "../../alert";
+import { alertError, alertInput, waitAlert } from "../../gui/alert";
 import {
   createNodeSqlStorage,
   type NodeSqlStorage,

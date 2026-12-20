@@ -6,7 +6,7 @@ import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import type { groupChat } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 
-import { jsonOutputTrimmer } from "src/ts/util";
+import { jsonOutputTrimmer } from "src/ts/util/util";
 
 export type JSONSchemaParserContext = {
   chara?: CharacterFields | character | groupChat;

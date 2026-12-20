@@ -1,4 +1,4 @@
-import { readNote, resolveNote } from "../../authorNote";
+import { readNote, resolveNote } from "../../chat/authorNote";
 import type {
   Message,
   groupChat,
@@ -32,8 +32,8 @@ export interface PromptRuntimeSettings {
   promptTextInfoInsideChat: boolean;
   automaticCachePoint: boolean;
 }
-import { safeStructuredClone } from "../../polyfill";
-import { getAuthorNoteDefaultText, getPersonaPrompt } from "../../util";
+import { safeStructuredClone } from "../../util/polyfill";
+import { getAuthorNoteDefaultText, getPersonaPrompt } from "../../util/util";
 import { risuChatParser } from "../scripts";
 import { additionalInformations } from "../embedding/addinfo";
 import { loadLoreBookV3Prompt } from "../lorebook.svelte";

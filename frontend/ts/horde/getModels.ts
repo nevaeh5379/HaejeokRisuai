@@ -1,4 +1,4 @@
-import { sleep } from "../util";
+import { sleep } from "../util/util";
 
 interface HordeModel {
   performance: number;

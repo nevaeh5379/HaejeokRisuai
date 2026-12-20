@@ -1,4 +1,4 @@
-import { isCapacitor, isNodeServer, isTauri } from "../../../platform";
+import { isCapacitor, isNodeServer, isTauri } from "../../../core/platform";
 import {
   normalizeImageCacheSettings,
   type ImageCacheLimitKey,
@@ -7,7 +7,7 @@ import {
   DEFAULT_CHAT_LOAD_ADDITIONAL_PAGES,
   DEFAULT_CHAT_LOAD_INITIAL_PAGES,
   normalizeChatLoadPages,
-} from "../../../chatLoadPages";
+} from "../../../chat/chatLoadPages";
 import { number, object, string } from "valibot";
 import type {
   DatabaseSettings as Database,

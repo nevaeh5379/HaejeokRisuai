@@ -1,6 +1,6 @@
-import { alertError } from "src/ts/alert";
+import { alertError } from "src/ts/gui/alert";
 import { importPlugin } from "../plugins.svelte";
-import { sleep } from "src/ts/util";
+import { sleep } from "src/ts/util/util";
 
 export async function hotReloadPluginFiles() {
   const observerSupported = !("FileSystemObserver" in window);

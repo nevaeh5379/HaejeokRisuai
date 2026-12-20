@@ -19,7 +19,7 @@
         ChevronRightIcon,
         EyeIcon
     } from "@lucide/svelte";
-    import { assetManagerModalStore } from "src/ts/stores.svelte";
+    import { assetManagerModalStore } from "src/ts/core/stores.svelte";
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
@@ -28,8 +28,8 @@
     import type { ExactChatUpdate } from "@risuai/protocol/domain/chat.ts";
     import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
     import { language } from "src/lang";
-    import { getFileSrc } from "src/ts/globalApi.svelte";
-    import { selectMultipleFile } from "src/ts/util";
+    import { getFileSrc } from "src/ts/core/globalApi.svelte";
+    import { selectMultipleFile } from "src/ts/util/util";
     import CheckInput from "src/lib/UI/GUI/CheckInput.svelte";
     import SelectInput from "src/lib/UI/GUI/SelectInput.svelte";
     import OptionInput from "src/lib/UI/GUI/OptionInput.svelte";
@@ -41,7 +41,7 @@
         processAssetUploads,
         SUPPORTED_ASSET_EXTENSIONS,
         type AssetCategory
-    } from "src/ts/assetUtils";
+    } from "src/ts/media/assetUtils";
 
     // View settings
     let sidebarViewMode: "grid2" | "grid3" | "list" = $state("grid2");

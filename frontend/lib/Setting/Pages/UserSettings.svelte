@@ -1,8 +1,8 @@
 <script lang="ts">
     import { language } from "src/lang";
-    import { alertConfirm, alertError, alertNormal } from "src/ts/alert";
-    import { loadInternalBackup } from "src/ts/globalApi.svelte";
-    import { isTauri, isNodeServer } from "src/ts/platform";
+    import { alertConfirm, alertError, alertNormal } from "src/ts/gui/alert";
+    import { loadInternalBackup } from "src/ts/core/globalApi.svelte";
+    import { isTauri, isNodeServer } from "src/ts/core/platform";
     import { getActiveStorageRuntime } from "src/ts/storage/runtime/activeStorageRuntime";
     import { checkDriver } from "src/ts/drive/drive";
     import { LoadLocalBackup, SaveLocalBackup, SavePartialLocalBackup } from "src/ts/drive/backuplocal";

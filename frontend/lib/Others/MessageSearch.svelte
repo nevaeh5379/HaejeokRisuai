@@ -3,12 +3,12 @@
     import DOMPurify from 'dompurify';
     import { XIcon, SearchIcon } from "@lucide/svelte";
     import { language } from "src/lang";
-    import { messageSearchOpen, ScrollToMessageStore } from "src/ts/stores.svelte";
-    import { forageStorage } from "src/ts/globalApi.svelte";
+    import { messageSearchOpen, ScrollToMessageStore } from "src/ts/core/stores.svelte";
+    import { forageStorage } from "src/ts/core/globalApi.svelte";
     import { NodeStorage } from "src/ts/storage/files/nodeStorage";
     import type { NodePostgresMessageSearchResult } from "src/ts/storage/sql/nodeStorageTypes";
     import { changeChar } from "src/ts/character/operations";
-    import { changeChatTo } from "src/ts/globalApi.svelte";
+    import { changeChatTo } from "src/ts/core/globalApi.svelte";
     import { findCharacterIndexbyId } from "src/ts/character/lookup";
     import { preLoadChat, coldStorageHeader } from "src/ts/process/coldstorage.svelte";
 

@@ -18,7 +18,7 @@
             return
         }
         let current = true
-        void import('../../ts/tokenizer')
+        void import('../../ts/tokenizer/tokenizer')
             .then(({ tokenize }) => tokenize(text))
             .then((count) => {
                 if (current) tokens = count

@@ -13,7 +13,7 @@
     } from '@lucide/svelte'
     import Button from 'src/lib/UI/GUI/Button.svelte'
     import { language } from 'src/lang'
-    import { alertNormal } from 'src/ts/alert'
+    import { alertNormal } from 'src/ts/gui/alert'
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     interface Props {
         close?: () => void

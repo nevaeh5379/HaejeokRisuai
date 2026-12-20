@@ -7,14 +7,14 @@ export type {
 import { writable } from "svelte/store";
 import { v4 } from "uuid";
 import { language } from "../../lang";
-import { alertConfirm, alertError } from "../alert";
-import { selectSingleFile } from "../util";
+import { alertConfirm, alertError } from "../gui/alert";
+import { selectSingleFile } from "../util/util";
 import type { OpenAIChat } from "@risuai/chat-core/types.ts";
-import { hotReloading } from "../stores.svelte";
+import { hotReloading } from "../core/stores.svelte";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 import { PluginCrashGuard } from "./pluginCrashGuard";
 import type { PluginMetadata } from "@risuai/protocol/domain/pluginTypes.ts";
-import { isSafeModeEnabled } from "../safeMode";
+import { isSafeModeEnabled } from "../core/safeMode";
 
 export const customProviderStore = writable([] as string[]);
 
@@ -505,7 +505,7 @@ async function applyBlockedPlugins(blockedPresent: PluginMetadata[]) {
     }
   }
 
-  const { alertToast } = await import("../alert");
+  const { alertToast } = await import("../gui/alert");
   alertToast(language.pluginsAutoDisabled.replace("{0}", names.join(", ")));
 }
 

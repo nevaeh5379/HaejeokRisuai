@@ -1,6 +1,6 @@
 <script lang="ts">
     import { PackageIcon, GlobeIcon } from "@lucide/svelte";
-    import { selectedCharID, openMobileSettingsPage } from "src/ts/stores.svelte";
+    import { selectedCharID, openMobileSettingsPage } from "src/ts/core/stores.svelte";
     import Toggles from "../SideBars/Toggles.svelte";
     import ModuleChatMenu from "../Setting/Pages/Module/ModuleChatMenu.svelte";
 

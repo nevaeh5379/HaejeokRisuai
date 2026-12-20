@@ -1,12 +1,12 @@
 <script lang="ts">
     import { BookIcon, ImageIcon, SmileIcon } from "@lucide/svelte";
-    import { alertNormal } from "src/ts/alert";
-    import { hubURL } from 'src/ts/hub';
-    import type { hubType } from 'src/ts/hubCatalog';
+    import { alertNormal } from "src/ts/gui/alert";
+    import { hubURL } from 'src/ts/realm/hub';
+    import type { hubType } from 'src/ts/realm/hubCatalog';
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-    import { parseMultilangString } from "src/ts/util";
+    import { parseMultilangString } from "src/ts/util/util";
 
     interface Props {
         onClick?: any;

@@ -13,9 +13,9 @@
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { batchStorageNotifications, trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { customProviderStore } from "src/ts/plugins/plugins.svelte";
-    import { downloadFile } from "src/ts/globalApi.svelte";
-    import { isTauri } from "src/ts/platform"
-    import { tokenizeAccurate, tokenizerList } from "src/ts/tokenizer";
+    import { downloadFile } from "src/ts/core/globalApi.svelte";
+    import { isTauri } from "src/ts/core/platform"
+    import { tokenizeAccurate, tokenizerList } from "src/ts/tokenizer/tokenizer";
     import ModelList from "src/lib/UI/ModelList.svelte";
     import DropList from "src/lib/SideBars/DropList.svelte";
     import { PlusIcon, TrashIcon, HardDriveUploadIcon, DownloadIcon, UploadIcon, KeyIcon, BotIcon, SparkleIcon, SlidersHorizontal, CpuIcon, RadioIcon, LayersIcon, ChevronDownIcon, ChevronUpIcon } from "@lucide/svelte";
@@ -41,8 +41,8 @@
     import OpenrouterSettings from "./OpenrouterSettings.svelte";
     import ChatFormatSettings from "./ChatFormatSettings.svelte";
     import PromptSettings from "./PromptSettings.svelte";
-    import { openPresetList } from "src/ts/stores.svelte";
-    import { selectSingleFile } from "src/ts/util";
+    import { openPresetList } from "src/ts/core/stores.svelte";
+    import { selectSingleFile } from "src/ts/util/util";
     import { getModelInfo, LLMFlags, LLMFormat, LLMProvider } from "src/ts/model/modellist";
     import { resolveClaudeThinkingType } from "src/ts/model/types";
     import RegexList from "src/lib/SideBars/Scripts/RegexList.svelte";

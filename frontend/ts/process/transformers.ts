@@ -6,8 +6,8 @@ import type {
   ImageToTextOutput,
 } from "@huggingface/transformers";
 import { unzip, type Unzipped } from "fflate";
-import { loadAsset, saveAsset } from "src/ts/globalApi.svelte";
-import { selectSingleFile, asBuffer } from "src/ts/util";
+import { loadAsset, saveAsset } from "src/ts/core/globalApi.svelte";
+import { selectSingleFile, asBuffer } from "src/ts/util/util";
 import { v4 } from "uuid";
 type TextGenerationConfig = NonNullable<
   Parameters<TextGenerationPipeline["_call"]>[1]

@@ -11,8 +11,8 @@ import {
 } from "@risuai/backup-core/legacyHeaders";
 
 import localforage from "localforage";
-import { forageStorage } from "../../globalApi.svelte";
-import { isTauri } from "src/ts/platform";
+import { forageStorage } from "../../core/globalApi.svelte";
+import { isTauri } from "src/ts/core/platform";
 import { BaseDirectory, exists, readFile } from "@tauri-apps/plugin-fs";
 
 const packr = new Packr({

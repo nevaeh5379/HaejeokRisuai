@@ -4,7 +4,7 @@
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { storageVersion } from "src/ts/storage/sql/storageEvents.svelte";
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
-    import { changeUserPersona } from "src/ts/persona";
+    import { changeUserPersona } from "src/ts/character/persona";
 
     interface Props {
         close?: any;

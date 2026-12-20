@@ -8,7 +8,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { language } from "../../../lang";
-import { ChatTokenizer } from "../../tokenizer";
+import { ChatTokenizer } from "../../tokenizer/tokenizer";
 import { setChatProcessStage } from "./runtimeState";
 import { hanuraiMemory } from "../memory/hanuraiMemory";
 import { hypaMemoryV2 } from "../memory/hypav2";

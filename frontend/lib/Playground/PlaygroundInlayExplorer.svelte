@@ -3,7 +3,7 @@
   import { SvelteSet } from 'svelte/reactivity'
 
   import { language } from 'src/lang'
-  import { alertConfirm } from 'src/ts/alert'
+  import { alertConfirm } from 'src/ts/gui/alert'
   import { getInlayAssetBlob, listInlayAssets, removeInlayAsset, type InlayAsset } from 'src/ts/process/files/inlays'
   import Button from '../UI/GUI/Button.svelte'
   import CheckInput from '../UI/GUI/CheckInput.svelte'

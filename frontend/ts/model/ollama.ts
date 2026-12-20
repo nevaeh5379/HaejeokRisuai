@@ -1,4 +1,4 @@
-import { globalFetch } from "../globalApi.svelte";
+import { globalFetch } from "../core/globalApi.svelte";
 import type { ModelGridItem } from "./modelGrid";
 
 export type OllamaModelSource = "local" | "cloud";

@@ -2,7 +2,7 @@ import { updateAnimationSpeed } from "../gui/animation";
 import { updateColorScheme, updateTextThemeAndCSS } from "../gui/colorscheme";
 import { applyUITheme } from "../gui/uiTheme";
 import { updateGuisize } from "../gui/guisize";
-import { syncMobileGUI } from "../stores.svelte";
+import { syncMobileGUI } from "../core/stores.svelte";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 
 /**

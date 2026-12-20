@@ -4,7 +4,7 @@
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { CHARACTER_KEYS, type CharacterFields } from "@risuai/protocol/domain/character.ts";
-    import { moduleBackgroundEmbedding } from "src/ts/stores.svelte";
+    import { moduleBackgroundEmbedding } from "src/ts/core/stores.svelte";
     import { displayController } from "src/ts/chatRender";
 
     const currentCharQuery = createSqlQuery({

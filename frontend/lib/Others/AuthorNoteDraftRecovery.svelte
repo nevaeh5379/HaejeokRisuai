@@ -1,9 +1,9 @@
 <script lang="ts">
-  import { failedAuthorNoteDrafts, hasUnsavedAuthorNoteDrafts, flushAuthorNoteEditors } from "src/ts/authorNoteEditor";
+  import { failedAuthorNoteDrafts, hasUnsavedAuthorNoteDrafts, flushAuthorNoteEditors } from "src/ts/chat/authorNoteEditor";
   import { language } from "src/lang";
-  import { alertConfirm, alertError } from "src/ts/alert";
+  import { alertConfirm, alertError } from "src/ts/gui/alert";
   import { onMount } from "svelte";
-  import { isTauri } from "src/ts/platform";
+  import { isTauri } from "src/ts/core/platform";
   onMount(() => {
     const beforeUnload = (event: BeforeUnloadEvent) => {
       if (!hasUnsavedAuthorNoteDrafts()) return;

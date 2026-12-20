@@ -1,4 +1,4 @@
-import "./ts/polyfill";
+import "./ts/util/polyfill";
 import "katex/dist/katex.min.css";
 import { mount } from "svelte";
 import { Buffer } from "node:buffer";
@@ -7,16 +7,16 @@ import {
   isTauriMacOS,
   isTauriWindows,
   waitForTauriRuntimeReady,
-} from "./ts/platform";
+} from "./ts/core/platform";
 import {
   parseTauriSidebarMenuLaunch,
   readTauriSidebarMenuPopupPayload,
-} from "./ts/tauriSidebarMenu";
+} from "./ts/desktop/tauriSidebarMenu";
 import {
   applyWindowsTransparencyToDocument,
   initializeWindowsTransparency,
-} from "./ts/windowsTransparency";
-import { initializeLinuxWindowIntegration } from "./ts/linuxWindowIntegration";
+} from "./ts/desktop/windowsTransparency";
+import { initializeLinuxWindowIntegration } from "./ts/desktop/linuxWindowIntegration";
 import {
   androidDiagnosticCheckpoint,
   initializeAndroidDiagnostics,
@@ -83,7 +83,7 @@ async function start() {
   const app = mount(App, {
     target,
   });
-  void Promise.all([import("./ts/bootstrap"), import("./ts/hotkey")]).then(
+  void Promise.all([import("./ts/bootstrap"), import("./ts/gui/hotkey")]).then(
     ([{ loadData }, { initHotkey }]) => {
       initHotkey();
       return loadData();

@@ -1,5 +1,5 @@
 import { language } from "src/lang";
-import { alertConfirm } from "src/ts/alert";
+import { alertConfirm } from "src/ts/gui/alert";
 
 import {
   type MCPTool,
@@ -9,7 +9,7 @@ import {
 import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import type { ModuleUpdate } from "@risuai/protocol/domain/module.ts";
-import { pickHashRand } from "src/ts/util";
+import { pickHashRand } from "src/ts/util/util";
 import { batchStorageNotifications } from "src/ts/storage/sql/storageEvents.svelte";
 
 const moduleNotFound = (id: string): RPCToolCallContent[] => [

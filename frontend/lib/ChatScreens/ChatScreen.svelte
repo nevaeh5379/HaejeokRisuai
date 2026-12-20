@@ -1,12 +1,12 @@
 <script lang="ts">
-    import { getCustomBackground } from "../../ts/util";
+    import { getCustomBackground } from "../../ts/util/util";
     import { getEmotion } from "../../ts/character/emotion";
     
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-    import { MobileGUI, selectedCharID } from "../../ts/stores.svelte";
+    import { MobileGUI, selectedCharID } from "../../ts/core/stores.svelte";
     import { CharEmotion } from "../../ts/character/stores.svelte";
     import ResizeBox from './ResizeBox.svelte'
     import DefaultChatScreen from "./DefaultChatScreen.svelte";
@@ -16,7 +16,7 @@
     import BackgroundDom from "./BackgroundDom.svelte";
     import SideBarArrow from "../UI/GUI/SideBarArrow.svelte";
     import ModuleChatMenu from "../Setting/Pages/Module/ModuleChatMenu.svelte";
-    import { chatTabsStore } from 'src/ts/chatTabs.svelte';
+    import { chatTabsStore } from 'src/ts/chat/chatTabs.svelte';
 
     interface Props {
         detached?: boolean;

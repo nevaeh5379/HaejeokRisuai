@@ -11,9 +11,9 @@ import { isPresetStoreSettingKey } from "../storage/sql/sqlDeferredSettings";
 import { createPresetSettings, PRESET_SETTING_KEYS } from "@risuai/protocol/domain/presetSchema.ts";
 import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
-import { fetchNative, globalFetch, readImage } from "../globalApi.svelte";
+import { fetchNative, globalFetch, readImage } from "../core/globalApi.svelte";
 import { processZip } from "./processzip";
-import { safeStructuredClone } from "../polyfill";
+import { safeStructuredClone } from "../util/polyfill";
 
 const FALLBACK_COMFY_CONFIG: ComfyConfig = {
   workflow: "",

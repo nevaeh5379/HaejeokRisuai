@@ -8,7 +8,7 @@
     import { createCharacterFromLegacy } from "src/ts/plugins/legacyStorageBridge";
     import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
     import type { ModuleUpdate } from "@risuai/protocol/domain/module.ts";
-    import { safeStructuredClone } from "src/ts/polyfill";
+    import { safeStructuredClone } from "src/ts/util/polyfill";
     import Button from "src/lib/UI/GUI/Button.svelte";
     import ModuleMenu from "src/lib/Setting/Pages/Module/ModuleMenu.svelte";
     import ModuleSandboxGroups from "src/lib/Setting/Pages/Module/ModuleSandboxGroups.svelte";
@@ -17,14 +17,14 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
     import { SquarePen, TrashIcon, Globe, Share2Icon, PlusIcon, HardDriveUpload, Waypoints, UserIcon, FolderPlus, FolderIcon, ChevronDown, ChevronRight, FolderInput, GripVertical } from "@lucide/svelte";
     import { v4 } from "uuid";
     import { tooltip } from "src/ts/gui/tooltip";
-    import { alertConfirm, alertNormal, alertSelect, alertInput } from "src/ts/alert";
+    import { alertConfirm, alertNormal, alertSelect, alertInput } from "src/ts/gui/alert";
     import TextInput from "src/lib/UI/GUI/TextInput.svelte";
     import { onDestroy, tick } from "svelte";
     import { importMCPModule } from "src/ts/process/mcp/mcp";
     import { convertModuleToCharacter } from "src/ts/character/convert";
     import { checkCharOrder } from "src/ts/character/order";
     import { getModelInfo } from "src/ts/model/modellist";
-    import { sortableOptions } from "src/ts/util";
+    import { sortableOptions } from "src/ts/util/util";
 
     type ModuleCatalogEntry = Pick<
         RisuModule,

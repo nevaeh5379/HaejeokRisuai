@@ -4,8 +4,8 @@ import { restoreUpstreamPluginStorage } from "@risuai/backup-core/upstreamPlugin
 import { getColdStorageItem } from "../../process/coldstorage.svelte";
 import { decodeRisuSave } from "../backup/risuSave";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
-import { isTauri } from "../../platform";
-import { forageStorage } from "../../globalApi.svelte";
+import { isTauri } from "../../core/platform";
+import { forageStorage } from "../../core/globalApi.svelte";
 
 /**
  * Checks for a legacy database.bin in local storage and offers migration

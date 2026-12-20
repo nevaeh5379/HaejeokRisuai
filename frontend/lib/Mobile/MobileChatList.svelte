@@ -1,6 +1,6 @@
 <script lang="ts">
     import { v4 } from "uuid";
-    import { selectedCharID, MobileSideBar, alertStore, openPersonaList, openPresetList } from 'src/ts/stores.svelte';
+    import { selectedCharID, MobileSideBar, alertStore, openPersonaList, openPresetList } from 'src/ts/core/stores.svelte';
     import { displayController } from 'src/ts/chatRender';
 
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
@@ -28,10 +28,10 @@
         SlidersHorizontalIcon,
         UserIcon,
     } from "@lucide/svelte";
-    import { alertConfirm, alertInput, alertNormal, alertSelect } from "src/ts/alert";
+    import { alertConfirm, alertInput, alertNormal, alertSelect } from "src/ts/gui/alert";
     import { language } from "src/lang";
-    import { changeChatTo } from "src/ts/globalApi.svelte";
-    import { pruneChatTargets } from "src/ts/chatTabs.svelte";
+    import { changeChatTo } from "src/ts/core/globalApi.svelte";
+    import { pruneChatTargets } from "src/ts/chat/chatTabs.svelte";
     import { importChat, exportAllChats, duplicateChat } from "src/ts/process/chat/io";
     import { getCharImage } from "src/ts/character/image";
 

@@ -1,7 +1,7 @@
-import { tokenizeAccurate } from "../tokenizer";
+import { tokenizeAccurate } from "../tokenizer/tokenizer";
 import { presetTemplate } from "../storage/presets/presetDefaults";
 
-import { alertError, alertNormal } from "../alert";
+import { alertError, alertNormal } from "../gui/alert";
 import type { OobaChatCompletionRequestParams } from "@risuai/protocol/domain/ooba.ts";
 
 import { createPresetSettings } from "@risuai/protocol/domain/presetSchema.ts";

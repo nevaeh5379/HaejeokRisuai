@@ -1,7 +1,7 @@
 <script lang="ts">
     import { ArrowLeft, ArrowRight, PanelLeft, PanelLeftClose, PanelLeftOpen } from "@lucide/svelte";
-    import { DynamicGUI, MobileGUI, sideBarClosing, sideBarStore } from "src/ts/stores.svelte";
-    import { isTauriMacOS, isTauriWindows } from "src/ts/platform";
+    import { DynamicGUI, MobileGUI, sideBarClosing, sideBarStore } from "src/ts/core/stores.svelte";
+    import { isTauriMacOS, isTauriWindows } from "src/ts/core/platform";
     let isSidebarOpen = $derived($sideBarStore && !$DynamicGUI);
 </script>
 

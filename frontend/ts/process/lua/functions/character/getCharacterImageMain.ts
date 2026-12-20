@@ -1,5 +1,5 @@
 import { getLogger } from "@logtape/logtape";
-import { readImage } from "../../../../globalApi.svelte";
+import { readImage } from "../../../../core/globalApi.svelte";
 import { writeInlayImageFromBytes } from "../../../files/inlays";
 import type { ScriptingApiDefinition } from "../../types";
 

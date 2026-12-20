@@ -5,7 +5,7 @@ import {
 } from "@risuai/chat-core/hordeProvider.ts";
 import { LLMFormat } from "../../model/modellist";
 
-import { sleep } from "../../util";
+import { sleep } from "../../util/util";
 import { unstringlizeChat } from "../stringlize";
 import { applyChatTemplate } from "../templates/chatTemplate";
 import { resolveRequestCharacter } from "./requestContext";

@@ -30,9 +30,9 @@
     pluginAlertModalStore,
     selectedCharID,
     PlaygroundStore,
-  } from "./ts/stores.svelte";
+  } from "./ts/core/stores.svelte";
   import { mobileSettingsReturnChar } from "./ts/character/stores.svelte";
-  import { showRealmInfoStore } from "./ts/realmStore";
+  import { showRealmInfoStore } from "./ts/realm/realmStore";
   import {
     isCapacitor,
     isCapacitorAndroid,
@@ -41,18 +41,18 @@
     isTauriLinux,
     isTauriMacOS,
     isTauriWindows,
-  } from "./ts/platform";
-  import { parseTauriChatWorkspaceLaunch } from "./ts/tauriChatWindows";
+  } from "./ts/core/platform";
+  import { parseTauriChatWorkspaceLaunch } from "./ts/desktop/tauriChatWindows";
   import { nativeAppControl } from "./ts/android/nativeAppControl";
   import { onMount } from "svelte";
   import { ArrowUpIcon, GlobeIcon, PlusIcon } from "@lucide/svelte";
-  import { hypaV3ModalOpen, hypaV3ProgressStore } from "./ts/stores.svelte";
-  import { createKeepAliveAudio } from "./ts/keepAliveAudio";
+  import { hypaV3ModalOpen, hypaV3ProgressStore } from "./ts/core/stores.svelte";
+  import { createKeepAliveAudio } from "./ts/media/keepAliveAudio";
   import {
     RISU_APP_INTERNAL_DRAG_TYPE,
     RISU_CHAT_TAB_DRAG_TYPE,
     RISU_SIDEBAR_DRAG_TYPE,
-  } from "./ts/dragTypes";
+  } from "./ts/gui/dragTypes";
   import AirisuMascot from "./lib/UI/AirisuMascot.svelte";
   import NativeWindowResizeHandles from "./lib/UI/NativeWindowResizeHandles.svelte";
   import {
@@ -61,8 +61,8 @@
     installLinuxCsdHeaderDrag,
     installMacOSHeaderDrag,
     windowDragRegion,
-  } from "./ts/nativeWindowChrome";
-  import { applyLinuxCsdSidebarOpacity } from "./ts/linuxWindowIntegration";
+  } from "./ts/desktop/nativeWindowChrome";
+  import { applyLinuxCsdSidebarOpacity } from "./ts/desktop/linuxWindowIntegration";
   import LazyComponent, {
     preloadLazy,
   } from "./lib/Others/LazyComponent.svelte";
@@ -307,7 +307,7 @@
       exitConfirmationOpen = true;
       try {
         const [{ alertConfirm }, { language }] = await Promise.all([
-          import("./ts/alert"),
+          import("./ts/gui/alert"),
           import("./lang"),
         ]);
         if (await alertConfirm(language.exitAppConfirm)) {
@@ -440,7 +440,7 @@
     if (name.endsWith(".risup")) {
       const [{ language }, { alertNormal }] = await Promise.all([
         import("./lang"),
-        import("./ts/alert"),
+        import("./ts/gui/alert"),
       ]);
       const data = new Uint8Array(await file.arrayBuffer());
       const { importPreset } =
@@ -450,7 +450,7 @@
     } else if (name.endsWith(".risum")) {
       const [{ language }, { alertError, alertNormal }] = await Promise.all([
         import("./lang"),
-        import("./ts/alert"),
+        import("./ts/gui/alert"),
       ]);
       const data = new Uint8Array(await file.arrayBuffer());
       const { readModule } = await import("./ts/process/modules");

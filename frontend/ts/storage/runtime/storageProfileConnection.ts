@@ -1,4 +1,4 @@
-import { isCapacitor, isNodeServer, isTauri } from "../../platform";
+import { isCapacitor, isNodeServer, isTauri } from "../../core/platform";
 import { NodeStorage } from "../files/nodeStorage";
 import { createRemoteNodeApiClient } from "./nodeApiClient";
 import type { NodeApiClient } from "@risuai/storage-remote/nodeApiClient";

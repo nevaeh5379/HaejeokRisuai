@@ -1,7 +1,7 @@
 import { v4 } from "uuid";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import type { ChatModelResponse } from "@risuai/chat-core/types.ts";
-import type { ChatTokenizer } from "../../tokenizer";
+import type { ChatTokenizer } from "../../tokenizer/tokenizer";
 import {
   registerDurableGenerationContext,
   unregisterDurableGenerationContext,

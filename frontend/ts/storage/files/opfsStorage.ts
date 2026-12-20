@@ -1,4 +1,4 @@
-import { asBuffer } from "../../util";
+import { asBuffer } from "../../util/util";
 
 export class OpfsStorage {
   opfs!: FileSystemDirectoryHandle;

@@ -1,12 +1,12 @@
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { loadCharacterSnapshot } from "../plugins/legacyStorageBridge";
 import { get } from "svelte/store";
-import { selectedCharID } from "src/ts/stores.svelte";
+import { selectedCharID } from "src/ts/core/stores.svelte";
 import type { groupChat, Message } from "@risuai/protocol/domain/database.ts";
 import type { character, groupChat as LegacyGroupChat } from "@risuai/protocol/domain/legacy/character.ts";
 import { ParseMarkdown } from "src/ts/parser/parser.svelte";
-import { getFileSrc } from "src/ts/globalApi.svelte";
-import { getUserName, getUserIcon } from "src/ts/util";
+import { getFileSrc } from "src/ts/core/globalApi.svelte";
+import { getUserName, getUserIcon } from "src/ts/util/util";
 import {
   findCharacterbyId,
   getCharacterListItemByIndex,

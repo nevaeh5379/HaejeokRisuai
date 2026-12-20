@@ -21,7 +21,7 @@ import {
   endNativeChatRequest,
   NATIVE_BRIDGE_TIMEOUT_MS,
 } from "../android/androidChatLifecycle";
-import { ensureChatNotificationPermission } from "../chatNotifications";
+import { ensureChatNotificationPermission } from "../chat/chatNotifications";
 import { localGenerationController } from "./chat/generationCancellation";
 import {
   beginNodeGenerationLifecycle,

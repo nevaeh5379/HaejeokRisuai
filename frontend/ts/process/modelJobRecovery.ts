@@ -1,9 +1,9 @@
-import { isNodeServer } from "../platform";
+import { isNodeServer } from "../core/platform";
 import {
   clearDurableModelJobDetached,
   shouldRecoverDurableModelJob,
 } from "../network/durableModelJobs";
-import { notifyChatResponse } from "../chatNotifications";
+import { notifyChatResponse } from "../chat/chatNotifications";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 import { saveChatMessage } from "../storage/sql/messagePersistence";

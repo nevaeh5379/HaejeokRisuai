@@ -1,7 +1,7 @@
 <script lang="ts">
   import { CheckIcon, OctagonAlert, SaveIcon } from "@lucide/svelte";
-  import { alertMd } from "src/ts/alert";
-  import { AccountWarning, saving } from "src/ts/stores.svelte";
+  import { alertMd } from "src/ts/gui/alert";
+  import { AccountWarning, saving } from "src/ts/core/stores.svelte";
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
   import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";

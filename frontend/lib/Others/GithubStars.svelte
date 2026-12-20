@@ -1,7 +1,7 @@
 <script lang="ts">
     import { HouseIcon, MailIcon, MaximizeIcon, WalletIcon } from "@lucide/svelte";
-    import { openURL, toggleFullscreen } from "src/ts/globalApi.svelte";
-    import { isTauri } from "src/ts/platform"
+    import { openURL, toggleFullscreen } from "src/ts/core/globalApi.svelte";
+    import { isTauri } from "src/ts/core/platform"
 
 </script>
 <svelte:head>

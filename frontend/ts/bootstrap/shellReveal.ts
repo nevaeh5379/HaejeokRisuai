@@ -1,4 +1,4 @@
-import { appShellReady, startupPhase } from "../stores.svelte";
+import { appShellReady, startupPhase } from "../core/stores.svelte";
 
 /**
  * Controls the single transition from the startup screen to the app shell.

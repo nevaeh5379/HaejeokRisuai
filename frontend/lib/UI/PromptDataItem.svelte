@@ -12,7 +12,7 @@ import type { PromptItem, PromptItemChat, PromptRole } from "@risuai/protocol/do
     import { ArrowDown, ArrowUp, XIcon, GripVertical } from "@lucide/svelte";
     import TextInput from "./GUI/TextInput.svelte";
     
-    import { RISU_PROMPT_DRAG_TYPE } from "src/ts/dragTypes";
+    import { RISU_PROMPT_DRAG_TYPE } from "src/ts/gui/dragTypes";
 
     interface Props {
         promptItem: PromptItem;

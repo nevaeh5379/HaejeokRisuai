@@ -3,6 +3,6 @@ export async function saveImage(
   customId = "",
   fileName = "",
 ) {
-  const { saveAsset } = await import("../../globalApi.svelte");
+  const { saveAsset } = await import("../../core/globalApi.svelte");
   return saveAsset(data, customId, fileName);
 }

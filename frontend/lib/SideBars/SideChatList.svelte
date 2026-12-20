@@ -20,7 +20,7 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
   import {
     selectedCharID,
     bookmarkListOpen,
-  } from "src/ts/stores.svelte";
+  } from "src/ts/core/stores.svelte";
   import { displayController } from "src/ts/chatRender";
   import { activeSelection, selectChat } from "src/ts/storage/sql/activeSelection.svelte";
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
@@ -70,12 +70,12 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
     alertNormal,
     alertSelect,
     alertStore,
-  } from "src/ts/alert";
+  } from "src/ts/gui/alert";
   import { language } from "src/lang";
   import Toggles from "./Toggles.svelte";
   import { releaseInactiveChatMessages } from "src/ts/storage/sql/chatMemoryControl";
   import { getProtectedChatIds } from "src/ts/memory/chatWorkingSet";
-  import { pruneChatTargets } from "src/ts/chatTabs.svelte";
+  import { pruneChatTargets } from "src/ts/chat/chatTabs.svelte";
   import { duplicateChat } from "src/ts/process/chat/io";
 
   let editMode = $state(false);
@@ -751,7 +751,7 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
       }
       case 3: {
         const { createWindowsChatShortcut } = await import(
-          "src/ts/windowsShortcut"
+          "src/ts/desktop/windowsShortcut"
         );
         await createWindowsChatShortcut($selectedCharID, chatIdx);
         break;

@@ -1,9 +1,9 @@
-import { materializeChatNote } from "src/ts/authorNote";
-import { alert } from "src/ts/alert";
-import { downloadFile } from "src/ts/globalApi.svelte";
+import { materializeChatNote } from "src/ts/chat/authorNote";
+import { alert } from "src/ts/gui/alert";
+import { downloadFile } from "src/ts/core/globalApi.svelte";
 import { language } from "src/lang";
 import { parseMarkdownSafe } from "src/ts/parser/parser.svelte";
-import { getUserName } from "src/ts/util";
+import { getUserName } from "src/ts/util/util";
 import { findCharacterbyId } from "src/ts/character/lookup";
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { hypaV3ProgressStore } from "src/ts/stores.svelte";
+  import { hypaV3ProgressStore } from "src/ts/core/stores.svelte";
 
   let isExpanded = $state(false);
 

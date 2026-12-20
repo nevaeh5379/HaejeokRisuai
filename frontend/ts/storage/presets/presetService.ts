@@ -1,10 +1,10 @@
 import { normalizePromptTemplate } from "./promptTemplateNormalization";
 export { normalizePromptTemplate } from "./promptTemplateNormalization";
-import { decryptBuffer, encryptBuffer, selectSingleFile } from "../../util";
+import { decryptBuffer, encryptBuffer, selectSingleFile } from "../../util/util";
 import { language } from "../../../lang";
-import { alertNormal } from "../../alert";
+import { alertNormal } from "../../gui/alert";
 import { prebuiltPresets } from "../../process/templates/templates";
-import { safeStructuredClone } from "../../polyfill";
+import { safeStructuredClone } from "../../util/polyfill";
 import { getSqlStorage } from "../sql/sqlStorageFactory";
 import {
   PRESET_SETTING_KEYS,
@@ -183,7 +183,7 @@ export async function downloadPreset(
   pres.textgenWebUIBlockingURL = "";
 
   if (type === "json") {
-    const { downloadFile } = await import("../../globalApi.svelte");
+    const { downloadFile } = await import("../../core/globalApi.svelte");
     await downloadFile(
       pres.name + "_preset.json",
       Buffer.from(JSON.stringify(pres, null, 2)),
@@ -200,7 +200,7 @@ export async function downloadPreset(
     const buf2 = await encodeRPack(buf);
 
     if (type === "risupreset") {
-      const { downloadFile } = await import("../../globalApi.svelte");
+      const { downloadFile } = await import("../../core/globalApi.svelte");
       await downloadFile(pres.name + "_preset.risup", buf2);
     } else {
       return {

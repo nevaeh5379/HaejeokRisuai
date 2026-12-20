@@ -5,7 +5,7 @@ import type {
   StreamingDisplayOptimizationMode,
 } from "@risuai/protocol/domain/database.ts";
 import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
-import { safeStructuredClone } from "../../polyfill";
+import { safeStructuredClone } from "../../util/polyfill";
 import { presetTemplate } from "../presets/presetDefaults";
 import { SETTINGS_STORE_EXCLUDED_KEYS } from "../sql/sqlDeferredSettings";
 import {

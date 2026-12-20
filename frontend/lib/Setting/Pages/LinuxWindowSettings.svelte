@@ -8,7 +8,7 @@
     import {
         setLinuxWindowDecorationPreference,
         type LinuxWindowDecoration,
-    } from "src/ts/linuxWindowIntegration";
+    } from "src/ts/desktop/linuxWindowIntegration";
 
     const settingsKeys = ["linuxWindowDecoration", "linuxCsdSidebarOpacity"] as const;
     const settingsDefaults: {

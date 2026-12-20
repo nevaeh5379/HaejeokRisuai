@@ -1,5 +1,5 @@
 <script module lang="ts">
-    import type { TauriChatDragPayload } from 'src/ts/tauriChatWindows';
+    import type { TauriChatDragPayload } from 'src/ts/desktop/tauriChatWindows';
 
     let tauriChatTabDrag: {
         payload: TauriChatDragPayload;
@@ -13,17 +13,17 @@
 <script lang="ts">
     import { PlusIcon, XIcon } from '@lucide/svelte';
     import { onDestroy } from 'svelte';
-    import { MobileGUI, sideBarClosing, sideBarStore, selectedCharID } from 'src/ts/stores.svelte';
+    import { MobileGUI, sideBarClosing, sideBarStore, selectedCharID } from 'src/ts/core/stores.svelte';
     import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { activeGenerationChatIds } from 'src/ts/process/chat/runtimeState';
-    import { isTauri, isTauriMacOS, isTauriWindows } from 'src/ts/platform';
-    import { windowDragRegion } from 'src/ts/nativeWindowChrome';
-    import { linuxCsdTabInsets } from 'src/ts/linuxWindowIntegration';
-    import { alertError } from 'src/ts/alert';
-    import { RISU_CHAT_TAB_DRAG_TYPE } from 'src/ts/dragTypes';
+    import { isTauri, isTauriMacOS, isTauriWindows } from 'src/ts/core/platform';
+    import { windowDragRegion } from 'src/ts/desktop/nativeWindowChrome';
+    import { linuxCsdTabInsets } from 'src/ts/desktop/linuxWindowIntegration';
+    import { alertError } from 'src/ts/gui/alert';
+    import { RISU_CHAT_TAB_DRAG_TYPE } from 'src/ts/gui/dragTypes';
     import {
         clearActiveTauriChatDragPayload,
         clearTauriChatDockPreview,
@@ -44,12 +44,12 @@
         serializeTauriChatDragPayload,
         TAURI_CHAT_DRAG_MIME,
         updateTauriChatDockPreview,
-    } from 'src/ts/tauriChatWindows';
+    } from 'src/ts/desktop/tauriChatWindows';
     import {
         chatTabsStore,
         navigateToChatTab,
         type ChatTab,
-    } from 'src/ts/chatTabs.svelte';
+    } from 'src/ts/chat/chatTabs.svelte';
 
     interface Props {
         groupId: string;

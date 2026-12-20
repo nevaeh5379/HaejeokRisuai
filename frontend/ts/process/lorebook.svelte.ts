@@ -14,16 +14,16 @@ import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { loadChatDataForTarget } from "./coldstorage.svelte";
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
-import { countTokenTexts } from "../tokenizer";
+import { countTokenTexts } from "../tokenizer/tokenizer";
 import { risuChatParser } from "../parser/parser.svelte";
-import { getUserName, pickHashRand, selectSingleFile } from "../util";
-import { alertError, alertNormal } from "../alert";
+import { getUserName, pickHashRand, selectSingleFile } from "../util/util";
+import { alertError, alertNormal } from "../gui/alert";
 import { language } from "../../lang";
-import { downloadFile, forageStorage } from "../globalApi.svelte";
+import { downloadFile, forageStorage } from "../core/globalApi.svelte";
 import { getModuleLorebooks } from "./modules";
 import { CCardLib } from "@risuai/ccardlib";
 import { v4 } from "uuid";
-import { isNodeServer } from "../platform";
+import { isNodeServer } from "../core/platform";
 import { NodeStorage } from "../storage/files/nodeStorage";
 import {
   prepareLoreEntriesForServer,

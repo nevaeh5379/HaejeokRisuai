@@ -26,7 +26,7 @@
     ShowRealmFrameStore,
     selectedCharID,
     hypaV3ModalOpen,
-  } from "../../ts/stores.svelte";
+  } from "../../ts/core/stores.svelte";
   import {
     PlusIcon,
     SmileIcon,
@@ -63,13 +63,13 @@
     alertNormal,
     alertRisuServiceTOS,
     showHypaV2Alert,
-  } from "../../ts/alert";
+  } from "../../ts/gui/alert";
   import BarIcon from "./BarIcon.svelte";
   import {
     getAuthorNoteDefaultText,
     selectMultipleFile,
     selectSingleFile,
-  } from "../../ts/util";
+  } from "../../ts/util/util";
   import { findCharacterbyId } from "../../ts/character/lookup";
   import Help from "../Others/Help.svelte";
   import { exportChar } from "src/ts/character/cards/export";
@@ -80,7 +80,7 @@
     oaiVoices,
     getNovelAIVoices,
   } from "src/ts/process/tts";
-  import { getFileSrc } from "src/ts/globalApi.svelte";
+  import { getFileSrc } from "src/ts/core/globalApi.svelte";
   import { addGroupChar, rmCharFromGroup } from "src/ts/process/group";
   import TextInput from "../UI/GUI/TextInput.svelte";
   import NumberInput from "../UI/GUI/NumberInput.svelte";
@@ -98,7 +98,7 @@
   import SliderInput from "../UI/GUI/SliderInput.svelte";
   import { convertCharacterToModule } from "src/ts/character/convert";
   import { getMimeType } from "src/ts/media";
-  import { createDeferredTokenCalculator } from "src/ts/deferredTokenCalculator";
+  import { createDeferredTokenCalculator } from "src/ts/tokenizer/deferredTokenCalculator";
   import AdditionalAssetsSection from "./Character/AdditionalAssetsSection.svelte";
   import OnboardingEditor from "./OnboardingEditor.svelte";
 
@@ -143,7 +143,7 @@
 
   const tokenCalculator = createDeferredTokenCalculator<TokenSourceState>({
     calculate: async (text) => {
-      const { tokenizeAccurate } = await import("../../ts/tokenizer");
+      const { tokenizeAccurate } = await import("../../ts/tokenizer/tokenizer");
       return tokenizeAccurate(text);
     },
     apply: (result) => {

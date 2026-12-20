@@ -5,8 +5,8 @@
     import CheckInput from 'src/lib/UI/GUI/CheckInput.svelte'
     import NumberInput from 'src/lib/UI/GUI/NumberInput.svelte'
     import TextInput from 'src/lib/UI/GUI/TextInput.svelte'
-    import { alertConfirm, alertError, alertNormal } from 'src/ts/alert'
-    import { forageStorage } from 'src/ts/globalApi.svelte'
+    import { alertConfirm, alertError, alertNormal } from 'src/ts/gui/alert'
+    import { forageStorage } from 'src/ts/core/globalApi.svelte'
     import { NodeStorage } from 'src/ts/storage/files/nodeStorage'
     import {
         buildSqlVendorParams,

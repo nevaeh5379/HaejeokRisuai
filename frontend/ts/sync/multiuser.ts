@@ -18,15 +18,15 @@ import {
   alertNormal,
   alertStore,
   alertWait,
-} from "../alert";
+} from "../gui/alert";
 import { get } from "svelte/store";
 import type { Chat as LegacyChat } from "@risuai/protocol/domain/legacy/chat.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import { saveImage } from "../storage/files/assetPersistence";
-import { selectedCharID } from "../stores.svelte";
-import { sleep } from "../util";
+import { selectedCharID } from "../core/stores.svelte";
+import { sleep } from "../util/util";
 import type { DataConnection, Peer } from "peerjs";
-import { readImage } from "../globalApi.svelte";
+import { readImage } from "../core/globalApi.svelte";
 import { doingChat } from "../process/chat/runtimeState";
 import {
   ConnectionIsHost,

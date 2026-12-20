@@ -18,9 +18,9 @@ import type {
   GeminiFunctionCall,
   GeminiPart,
 } from "@risuai/chat-core/googleProvider.ts";
-import { fetchNative, textifyReadableStream } from "src/ts/globalApi.svelte";
+import { fetchNative, textifyReadableStream } from "src/ts/core/globalApi.svelte";
 import { LLMFlags, LLMFormat, type LLMModel } from "src/ts/model/modellist";
-import { base64url, simplifySchema } from "src/ts/util";
+import { base64url, simplifySchema } from "src/ts/util/util";
 import { v4 } from "uuid";
 import {
   saveInlayedSignature,
@@ -30,8 +30,8 @@ import {
 } from "../files/inlays";
 import { extractJSON, getGeneralJSONSchema } from "../templates/jsonSchema";
 import { callTool, decodeToolCall, encodeToolCall } from "../mcp/mcp";
-import { alertError } from "src/ts/alert";
-import { addFetchLog } from "src/ts/globalApi.svelte";
+import { alertError } from "src/ts/gui/alert";
+import { addFetchLog } from "src/ts/core/globalApi.svelte";
 import type {
   RequestDataArgumentExtended,
   requestDataResponse,
@@ -47,7 +47,7 @@ import {
   applyParameters,
   getAdditionalParameters,
 } from "./shared";
-import { bodyIntercepterStore } from "src/ts/stores.svelte";
+import { bodyIntercepterStore } from "src/ts/core/stores.svelte";
 
 async function readPresetFields<K extends keyof PresetFields>(
   keys: readonly [K, ...K[]],

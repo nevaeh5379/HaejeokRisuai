@@ -1,4 +1,4 @@
-import { safeStructuredClone } from "../../../polyfill";
+import { safeStructuredClone } from "../../../util/polyfill";
 import { decodeToolCall } from "../../mcp/mcp";
 import type { Contents, OpenAIChatExtra } from "./types";
 

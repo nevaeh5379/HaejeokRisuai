@@ -8,7 +8,7 @@
     } from '@lucide/svelte'
     import { language } from 'src/lang'
     import Button from 'src/lib/UI/GUI/Button.svelte'
-    import { forageStorage } from 'src/ts/globalApi.svelte'
+    import { forageStorage } from 'src/ts/core/globalApi.svelte'
     import { NodeStorage } from 'src/ts/storage/files/nodeStorage'
     import { createSqlQuery } from 'src/ts/storage/sql/sqlQuery.svelte'
     import { trackSettingKeys } from 'src/ts/storage/sql/storageEvents.svelte'

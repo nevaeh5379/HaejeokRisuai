@@ -18,7 +18,7 @@
     MobileGUIStack,
     MobileSideBar,
     selectedCharID
-  } from "src/ts/stores.svelte";
+  } from "src/ts/core/stores.svelte";
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
   import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";

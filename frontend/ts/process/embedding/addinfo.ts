@@ -4,7 +4,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 
 import { HypaProcesser } from "../memory/hypamemory";
-import { getUserName } from "src/ts/util";
+import { getUserName } from "src/ts/util/util";
 
 export type AdditionalInformationChat = ChatFields & { message: Message[] };
 

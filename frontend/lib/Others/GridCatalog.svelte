@@ -7,11 +7,11 @@
     import { findCharacterIndexbyId } from "../../ts/character/lookup";
     import BarIcon from "../SideBars/BarIcon.svelte";
     import { ArrowLeft, User, Users, SquareMousePointer, TrashIcon, Undo2Icon } from "@lucide/svelte";
-    import { selectedCharID } from "../../ts/stores.svelte";
+    import { selectedCharID } from "../../ts/core/stores.svelte";
     import TextInput from "../UI/GUI/TextInput.svelte";
     import Button from "../UI/GUI/Button.svelte";
     import { language } from "src/lang";
-    import { parseMultilangString } from "src/ts/util";
+    import { parseMultilangString } from "src/ts/util/util";
     import { checkCharOrder } from "src/ts/character/order";
     import type { NodePostgresCharacterSearchResult } from "src/ts/storage/sql/nodeStorageTypes";
     import MobileCharacters from "../Mobile/MobileCharacters.svelte";

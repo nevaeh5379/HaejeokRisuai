@@ -20,7 +20,7 @@
     MobileSideBar,
     selectedCharID,
     openMobileSettingsPage,
-  } from "src/ts/stores.svelte";
+  } from "src/ts/core/stores.svelte";
   import type { SearchState, BulkEditState, CategoryManagerState, FilterState, UIState } from "./types";
 
   /** Search state with a nullable input ref before the input mounts.

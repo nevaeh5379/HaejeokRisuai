@@ -40,7 +40,7 @@
     import { generateExport } from 'src/ts/logexporter/htmlGenerator'
     import { copyToClipboard, saveAsFile, sanitizeFilename } from 'src/ts/logexporter/fileService'
     import { clearBatchCache, clearImageUrlCache } from 'src/ts/logexporter/messageRenderer'
-    import { alertError } from 'src/ts/alert'
+    import { alertError } from 'src/ts/gui/alert'
     import type {
         ColorPalette,
         ExportFormat,

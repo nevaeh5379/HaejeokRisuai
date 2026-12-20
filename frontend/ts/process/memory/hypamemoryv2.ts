@@ -4,10 +4,10 @@ import localforage from "localforage";
 import type { HypaModel } from "@risuai/protocol/domain/hypaModel.ts";
 import { isContextModel, getContextProvider } from "./contextualEmbedding";
 import { TaskRateLimiter, TaskCanceledError } from "./taskRateLimiter";
-import { forageStorage, globalFetch } from "src/ts/globalApi.svelte";
+import { forageStorage, globalFetch } from "src/ts/core/globalApi.svelte";
 
-import { appendLastPath } from "src/ts/util";
-import { isNodeServer } from "src/ts/platform";
+import { appendLastPath } from "src/ts/util/util";
+import { isNodeServer } from "src/ts/core/platform";
 import { NodeStorage } from "src/ts/storage/files/nodeStorage";
 import {
   vectorContentSignature,

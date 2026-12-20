@@ -4,7 +4,7 @@ import {
   collectOpenAIToolCalls,
   formatOpenAIReasoningText,
 } from "@risuai/chat-core/openAIProvider.ts";
-import { alertError } from "src/ts/alert";
+import { alertError } from "src/ts/gui/alert";
 import { LLMFlags } from "src/ts/model/modellist";
 
 import { callTool, encodeToolCall } from "../../mcp/mcp";

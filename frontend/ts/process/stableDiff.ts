@@ -5,7 +5,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
 import { requestChatData } from "./request/chatRequestOrchestrator";
-import { alertError } from "../alert";
+import { alertError } from "../gui/alert";
 import { CharEmotion } from "../character/stores.svelte";
 import type { OpenAIChat } from "@risuai/chat-core/types.ts";
 

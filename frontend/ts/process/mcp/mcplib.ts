@@ -1,6 +1,6 @@
 import { v4 } from "uuid";
-import { fetchNative, openURL } from "../../globalApi.svelte";
-import { alertInput } from "../../alert";
+import { fetchNative, openURL } from "../../core/globalApi.svelte";
+import { alertInput } from "../../gui/alert";
 
 const SHARED_TEXT_ENCODER = new TextEncoder();
 

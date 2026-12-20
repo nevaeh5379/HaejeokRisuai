@@ -1,6 +1,6 @@
 import { writable } from "svelte/store";
 
-type HubType = import("../hubCatalog").hubType;
+type HubType = import("../realm/hubCatalog").hubType;
 
 export const pendingCharID = writable(-1);
 export const CharEmotion = writable(

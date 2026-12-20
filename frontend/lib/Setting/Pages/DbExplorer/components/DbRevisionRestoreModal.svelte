@@ -12,8 +12,8 @@
     } from '@lucide/svelte'
     import { language } from 'src/lang'
     import Button from 'src/lib/UI/GUI/Button.svelte'
-    import { alertError, alertNormal } from 'src/ts/alert'
-    import { forageStorage } from 'src/ts/globalApi.svelte'
+    import { alertError, alertNormal } from 'src/ts/gui/alert'
+    import { forageStorage } from 'src/ts/core/globalApi.svelte'
     import { NodeStorage } from 'src/ts/storage/files/nodeStorage'
     import type {
         NodePostgresRestorePreview,

@@ -28,7 +28,7 @@
         showDeprecatedTriggerV2: false,
         ...(settingsQuery.data ?? {}),
     });
-    import { RISU_EFFECT_DRAG_TYPE, RISU_TRIGGER_DRAG_TYPE } from "src/ts/dragTypes";
+    import { RISU_EFFECT_DRAG_TYPE, RISU_TRIGGER_DRAG_TYPE } from "src/ts/gui/dragTypes";
     import { downloadFile } from "src/ts/files/downloadFile";
 
     interface Props {

@@ -4,10 +4,10 @@
     import TextInput from "../UI/GUI/TextInput.svelte";
     import NumberInput from "../UI/GUI/NumberInput.svelte";
     import Button from "../UI/GUI/Button.svelte";
-    import { getRequestLog } from "src/ts/globalApi.svelte";
-    import { alertMd, alertWait } from "src/ts/alert";
+    import { getRequestLog } from "src/ts/core/globalApi.svelte";
+    import { alertMd, alertWait } from "src/ts/gui/alert";
     import Accordion from "../UI/Accordion.svelte";
-    import { getCharToken, getChatToken } from "src/ts/tokenizer";
+    import { getCharToken, getChatToken } from "src/ts/tokenizer/tokenizer";
     import { tokenizePreset } from "src/ts/process/prompt";
 
     
@@ -17,7 +17,7 @@ import { CHARACTER_KEYS, type CharacterFields } from "@risuai/protocol/domain/ch
 import { v4 } from "uuid";
     import TextAreaInput from "../UI/GUI/TextAreaInput.svelte";
     import { HardDriveUploadIcon, PlusIcon, TrashIcon } from "@lucide/svelte";
-    import { selectSingleFile } from "src/ts/util";
+    import { selectSingleFile } from "src/ts/util/util";
     import { doingChat, previewFormated, previewBody, sendChat } from "src/ts/process/index.svelte";
     import SelectInput from "../UI/GUI/SelectInput.svelte";
     import { applyChatTemplate, chatTemplates } from "src/ts/process/templates/chatTemplate";

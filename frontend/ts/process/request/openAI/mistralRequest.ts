@@ -5,7 +5,7 @@ import {
   decodeMistralResponse,
   formatMistralMessages,
 } from "@risuai/chat-core/mistralProvider.ts";
-import { globalFetch } from "src/ts/globalApi.svelte";
+import { globalFetch } from "src/ts/core/globalApi.svelte";
 
 import { LLMFormat } from "src/ts/model/modellist";
 import type {

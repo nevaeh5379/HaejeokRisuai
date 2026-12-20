@@ -1,5 +1,5 @@
 import { getLogger } from "@logtape/logtape";
-import { getUserName } from "../../../../util";
+import { getUserName } from "../../../../util/util";
 import type { ScriptingApiDefinition } from "../../types";
 
 const logger = getLogger(["haejeok", "lua", "persona"]);

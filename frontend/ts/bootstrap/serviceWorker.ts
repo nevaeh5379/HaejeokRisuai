@@ -1,6 +1,6 @@
-import { setUsingSw } from "../globalApi.svelte";
-import { isCapacitor, isTauri } from "../platform";
-import { LoadingStatusState } from "../stores.svelte";
+import { setUsingSw } from "../core/globalApi.svelte";
+import { isCapacitor, isTauri } from "../core/platform";
+import { LoadingStatusState } from "../core/stores.svelte";
 import { waitForCompatibleServiceWorkerController } from "./serviceWorkerProtocol";
 
 let swMessageHandlerInstalled = false;
@@ -22,7 +22,7 @@ function installServiceWorkerMessageHandler(): void {
   navigator.serviceWorker.addEventListener("message", (event: MessageEvent) => {
     const data = event.data;
     if (data?.type !== "OPEN_CHAT" || typeof data.chatId !== "string") return;
-    void import("../chatTabs.svelte")
+    void import("../chat/chatTabs.svelte")
       .then(async ({ findChatTarget, openChatTargetInTab }) => {
         const target =
           typeof data.characterId === "string"

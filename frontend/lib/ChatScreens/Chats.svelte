@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Message } from "@risuai/protocol/domain/database.ts";
   import { onDestroy } from "svelte";
-  import { selectedCharID } from "src/ts/stores.svelte";
+  import { selectedCharID } from "src/ts/core/stores.svelte";
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
   import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";

@@ -4,7 +4,7 @@
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-    import { selectSingleFile } from 'src/ts/util';
+    import { selectSingleFile } from 'src/ts/util/util';
     import Check from 'src/lib/UI/GUI/CheckInput.svelte';
 
     const settingsKeys = ["customBackground"] as const;

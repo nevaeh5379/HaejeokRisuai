@@ -1,5 +1,5 @@
 import { LuaFactory } from "wasmoon";
-import { Mutex } from "../../mutex";
+import { Mutex } from "../../util/mutex";
 import type { ScriptingEngineState } from "./types";
 
 let luaFactory: LuaFactory;

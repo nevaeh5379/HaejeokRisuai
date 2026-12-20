@@ -4,7 +4,7 @@ import {
   CHARACTER_KEYS,
   type CharacterFields,
 } from "@risuai/protocol/domain/character.ts";
-import { alertConfirm } from "src/ts/alert";
+import { alertConfirm } from "src/ts/gui/alert";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { language } from "src/lang";

@@ -1,4 +1,4 @@
-import { alertError, alertMd, waitAlert } from "../alert";
+import { alertError, alertMd, waitAlert } from "../gui/alert";
 import { language } from "../../lang";
 
 /**

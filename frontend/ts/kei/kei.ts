@@ -1,5 +1,5 @@
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-import { hubURL } from "../hub";
+import { hubURL } from "../realm/hub";
 
 /**
  * Returns the configured Kei server URL, falling back to the hub URL.

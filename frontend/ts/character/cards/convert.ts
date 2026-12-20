@@ -1,6 +1,6 @@
 import { v4 as uuidv4 } from "uuid";
 import { defaultSdDataFunc } from "../../storage/presets/presetDefaults";
-import { checkNullish } from "../../util";
+import { checkNullish } from "../../util/util";
 import type {
   charBookExtensions,
   loreBook,

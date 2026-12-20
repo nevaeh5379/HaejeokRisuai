@@ -4,14 +4,14 @@ import type { groupChat } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
-import { tokenize, type ChatTokenizer } from "../../tokenizer";
+import { tokenize, type ChatTokenizer } from "../../tokenizer/tokenizer";
 import { requestChatData } from "../request/chatRequestOrchestrator";
 import { HypaProcesser } from "./hypamemory";
 import { stringlizeChat } from "../stringlize";
-import { globalFetch } from "src/ts/globalApi.svelte";
+import { globalFetch } from "src/ts/core/globalApi.svelte";
 import { runSummarizer } from "../transformers";
 import { parseChatML } from "src/ts/parser/chatML";
-import { getUserName } from "src/ts/util";
+import { getUserName } from "src/ts/util/util";
 import { tryRunNodeHypaMemory } from "./nodeHypaMemory";
 
 export async function supaMemory(

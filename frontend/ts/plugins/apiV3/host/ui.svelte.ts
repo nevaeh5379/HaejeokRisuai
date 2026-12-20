@@ -8,7 +8,7 @@ import {
   bodyIntercepterStore,
   chatPanelStore,
   type MenuDef,
-} from "src/ts/stores.svelte";
+} from "src/ts/core/stores.svelte";
 import { v4 } from "uuid";
 import { getLogger } from "@logtape/logtape";
 

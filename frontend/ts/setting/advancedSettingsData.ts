@@ -1,5 +1,5 @@
 import type { SettingItem } from "./types";
-import { isCapacitor, isNodeServer, isTauri } from "../platform";
+import { isCapacitor, isNodeServer, isTauri } from "../core/platform";
 import {
   IMAGE_CACHE_LIMITS,
   IMAGE_CACHE_LIMIT_KEYS,

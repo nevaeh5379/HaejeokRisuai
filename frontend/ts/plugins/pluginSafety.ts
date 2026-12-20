@@ -1,4 +1,4 @@
-import { hasher } from "../hash";
+import { hasher } from "../util/hash";
 
 const SHARED_TEXT_ENCODER = new TextEncoder();
 

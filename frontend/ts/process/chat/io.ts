@@ -1,7 +1,7 @@
 import { v4 } from "uuid";
 import { language } from "src/lang";
-import { alertError, alertNormal } from "../../alert";
-import { changeChatTo, downloadFile } from "../../globalApi.svelte";
+import { alertError, alertNormal } from "../../gui/alert";
+import { changeChatTo, downloadFile } from "../../core/globalApi.svelte";
 import {
   activeSelection,
   selectChat,
@@ -9,9 +9,9 @@ import {
 import { getSqlStorage } from "../../storage/sql/sqlStorageFactory";
 import { persistNewChatMessages } from "../../storage/sql/messagePersistence";
 import { toLegacyChat } from "../../plugins/legacyObjects";
-import { materializeChatNote } from "../../authorNote";
-import { safeStructuredClone } from "../../polyfill";
-import { getUserName, selectSingleFile } from "../../util";
+import { materializeChatNote } from "../../chat/authorNote";
+import { safeStructuredClone } from "../../util/polyfill";
+import { getUserName, selectSingleFile } from "../../util/util";
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
 import type { Message, loreBook } from "@risuai/protocol/domain/database.ts";
 import type { Chat as LegacyChat } from "@risuai/protocol/domain/legacy/chat.ts";

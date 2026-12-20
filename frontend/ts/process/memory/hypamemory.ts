@@ -1,10 +1,10 @@
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import localforage from "localforage";
-import { forageStorage, globalFetch } from "src/ts/globalApi.svelte";
-import { appendLastPath } from "src/ts/util";
+import { forageStorage, globalFetch } from "src/ts/core/globalApi.svelte";
+import { appendLastPath } from "src/ts/util/util";
 
 import { isContextModel, getContextProvider } from "./contextualEmbedding";
-import { isNodeServer } from "src/ts/platform";
+import { isNodeServer } from "src/ts/core/platform";
 import { NodeStorage } from "src/ts/storage/files/nodeStorage";
 import {
   vectorContentSignature,

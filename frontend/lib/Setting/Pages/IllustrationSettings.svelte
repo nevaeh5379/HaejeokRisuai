@@ -11,7 +11,7 @@ import {
 } from "@risuai/protocol/src/illustration.ts";
   import { prepareBrowserProviderContext } from "src/ts/process/request/providerContextAdapter";
   import { LLMFormat } from "src/ts/model/modellist";
-  import { isNodeServer } from "src/ts/platform";
+  import { isNodeServer } from "src/ts/core/platform";
   import Help from "src/lib/Others/Help.svelte";
 
   let { characterId }: { characterId?: string } = $props();

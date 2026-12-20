@@ -4,12 +4,12 @@ import {
   saveAsset,
   type LocalWriter,
   type VirtualWriter,
-} from "../globalApi.svelte";
+} from "../core/globalApi.svelte";
 import * as fflate from "fflate";
-import { asBuffer, Semaphore, sleep } from "../util";
-import { alertStore } from "../alert";
-import { hasher } from "../hash";
-import { hubURL } from "../hub";
+import { asBuffer, Semaphore, sleep } from "../util/util";
+import { alertStore } from "../gui/alert";
+import { hasher } from "../util/hash";
+import { hubURL } from "../realm/hub";
 import { NodeStorage } from "../storage/files/nodeStorage";
 import { v4 as uuidv4 } from "uuid";
 

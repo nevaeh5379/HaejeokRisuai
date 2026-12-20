@@ -100,15 +100,15 @@
 <script lang="ts">
     import { XIcon } from "@lucide/svelte";
     import { language } from "src/lang";
-    import { alertError } from "src/ts/alert";
+    import { alertError } from "src/ts/gui/alert";
     import { shareRisuHub2 } from "src/ts/character/cards/hub";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
     import TextInput from "../GUI/TextInput.svelte";
     import Button from "../GUI/Button.svelte";
     import SelectInput from "../GUI/SelectInput.svelte";
-    import { CCLicenseData } from "src/ts/licenses";
+    import { CCLicenseData } from "src/ts/core/licenses";
     import OptionInput from "../GUI/OptionInput.svelte";
-    import { parseMultilangString, searchTagList, sleep } from "src/ts/util";
+    import { parseMultilangString, searchTagList, sleep } from "src/ts/util/util";
     import MultiLangInput from "../GUI/MultiLangInput.svelte";
     interface Props {
         close?: any;

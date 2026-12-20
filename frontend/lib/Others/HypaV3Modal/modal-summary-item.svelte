@@ -18,7 +18,7 @@ import { summarize, getCurrentHypaV3Preset } from "src/ts/process/memory/hypav3"
   import { type OpenAIChat } from "@risuai/chat-core/types.ts";
 import type { Message } from "@risuai/protocol/domain/database.ts";
   import { translateHTML } from "src/ts/translator/translator";
-  import { alertConfirm } from "src/ts/alert";
+  import { alertConfirm } from "src/ts/gui/alert";
   import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";

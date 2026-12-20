@@ -11,8 +11,8 @@ import {
   forageStorage,
   getBasename,
   getUncleanables,
-} from "../globalApi.svelte";
-import { isNodeServer, isTauri } from "../platform";
+} from "../core/globalApi.svelte";
+import { isNodeServer, isTauri } from "../core/platform";
 import {
   getRemoteSaveCleanupAction,
   getRemoteSavePayloadName,

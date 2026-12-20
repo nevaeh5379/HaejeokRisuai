@@ -1,5 +1,5 @@
-import { downloadFile } from "src/ts/globalApi.svelte";
-import { alertError } from "src/ts/alert";
+import { downloadFile } from "src/ts/core/globalApi.svelte";
+import { alertError } from "src/ts/gui/alert";
 
 /**
  * File & clipboard services for the Log Exporter.

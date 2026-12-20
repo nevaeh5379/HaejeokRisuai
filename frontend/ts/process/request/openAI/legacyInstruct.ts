@@ -1,7 +1,7 @@
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { DEFAULT_OPENAI_COMPLETIONS_URL } from "@risuai/chat-core/openAIProvider.ts";
 import { language } from "src/lang";
-import { globalFetch } from "src/ts/globalApi.svelte";
+import { globalFetch } from "src/ts/core/globalApi.svelte";
 import { LLMFormat } from "src/ts/model/modellist";
 
 import type {

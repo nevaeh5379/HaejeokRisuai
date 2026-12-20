@@ -26,7 +26,7 @@
     changeChatTo,
     foldChatToMessage,
     getFileSrc,
-  } from "src/ts/globalApi.svelte";
+  } from "src/ts/core/globalApi.svelte";
   import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
   import { ColorSchemeTypeStore } from "src/ts/gui/colorscheme";
   import { longpress } from "src/ts/gui/longtouch";
@@ -35,7 +35,7 @@
   import {
     CurrentTriggerIdStore,
     popupStore,
-  } from "src/ts/stores.svelte";
+  } from "src/ts/core/stores.svelte";
   import { displayController } from "src/ts/chatRender";
   import {
     diffChatUpdate,
@@ -54,7 +54,7 @@
     commitChatMessages,
   } from "src/ts/storage/sql/messagePersistence";
   import { ConnectionOpenStore } from "src/ts/sync/multiuserState";
-  import { capitalize, getUserIcon, getUserName, sleep } from "src/ts/util";
+  import { capitalize, getUserIcon, getUserName, sleep } from "src/ts/util/util";
   import { onDestroy, onMount } from "svelte";
   import { type Unsubscriber } from "svelte/store";
   import { v4 as uuidv4, v4 } from "uuid";
@@ -66,7 +66,7 @@
     alertNormal,
     alertRequestData,
     alertWait,
-  } from "../../ts/alert";
+  } from "../../ts/gui/alert";
   import {
     ParseMarkdown,
     type CbsConditions,
@@ -77,7 +77,7 @@
     MessageGenerationInfo,
     StreamingDisplayOptimizationMode,
   } from "@risuai/protocol/domain/database.ts";
-  import { HideIconStore } from "../../ts/stores.svelte";
+  import { HideIconStore } from "../../ts/core/stores.svelte";
   import AutoresizeArea from "../UI/GUI/TextAreaResizable.svelte";
   import ChatBody from "./ChatBody.svelte";
   import PopupButton from "../UI/PopupButton.svelte";

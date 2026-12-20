@@ -1,5 +1,5 @@
 <script>
-    import { alertConfirm, alertError } from "../../ts/alert";
+    import { alertConfirm, alertError } from "../../ts/gui/alert";
     import { language } from "../../lang";
     
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
@@ -10,7 +10,7 @@
     import { importChat } from "../../ts/process/chat/io";
     import { findCharacterbyId } from "../../ts/character/lookup";
     import TextInput from "../UI/GUI/TextInput.svelte";
-    import { changeChatTo } from "src/ts/globalApi.svelte";
+    import { changeChatTo } from "src/ts/core/globalApi.svelte";
     import { v4 } from "uuid";
 
     let editMode = $state(false)

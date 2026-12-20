@@ -9,9 +9,9 @@ import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
 import type { Message } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
-import { getPersonaPrompt } from "../../util";
+import { getPersonaPrompt } from "../../util/util";
 import { risuChatParser } from "../scripts";
-import { safeStructuredClone } from "../../polyfill";
+import { safeStructuredClone } from "../../util/polyfill";
 
 /**
  * Reconstructs optional context for an explicit tag rewrite at a historical illustration slot.

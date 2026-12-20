@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { alertCardExport, alertConfirm, alertError } from "../../ts/alert";
+    import { alertCardExport, alertConfirm, alertError } from "../../ts/gui/alert";
     import { language } from "../../lang";
     import { changeToPreset, copyPreset, downloadPreset, importPreset } from "../../ts/storage/presets/presetService";
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
@@ -12,10 +12,10 @@
     import { CopyIcon, Share2Icon, PencilIcon, HardDriveUploadIcon, PlusIcon, TrashIcon, XIcon, GitCompare } from "@lucide/svelte";
     import TextInput from "../UI/GUI/TextInput.svelte";
     import { prebuiltPresets } from "src/ts/process/templates/templates";
-    import { ShowRealmFrameStore } from "src/ts/stores.svelte";
+    import { ShowRealmFrameStore } from "src/ts/core/stores.svelte";
     import PromptDiffModal from "../Others/PromptDiffModal.svelte";
-    import { RISU_PRESET_DRAG_TYPE } from "src/ts/dragTypes";
-    import { safeStructuredClone } from "src/ts/polyfill";
+    import { RISU_PRESET_DRAG_TYPE } from "src/ts/gui/dragTypes";
+    import { safeStructuredClone } from "src/ts/util/polyfill";
 
     const ALL_PRESET_READ_KEYS: [keyof PresetFields, ...(keyof PresetFields)[]] = [
         "id",

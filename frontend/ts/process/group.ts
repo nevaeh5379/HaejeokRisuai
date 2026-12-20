@@ -1,6 +1,6 @@
 import { findCharacterbyId } from "../character/lookup";
 import { checkCharOrder } from "../character/order";
-import { alertConfirm, alertError, alertSelectChar } from "../alert";
+import { alertConfirm, alertError, alertSelectChar } from "../gui/alert";
 import { language } from "src/lang";
 
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";

@@ -1,7 +1,7 @@
 import { createHypaV3Preset } from "../../../process/memory/hypav3Preset";
 import { normalizeTranslatorPresetState } from "../../../translator/presets";
-import { safeStructuredClone } from "../../../polyfill";
-import { defaultHotkeys } from "../../../defaulthotkeys";
+import { safeStructuredClone } from "../../../util/polyfill";
+import { defaultHotkeys } from "../../../gui/defaulthotkeys";
 import { LLMFormat } from "../../../model/types";
 import type { DatabaseSettings as Database } from "@risuai/protocol/domain/database.ts";
 import { object, string } from "valibot";

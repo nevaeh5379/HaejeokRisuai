@@ -15,7 +15,7 @@
     import { language } from 'src/lang'
     import Button from 'src/lib/UI/GUI/Button.svelte'
     import TextInput from 'src/lib/UI/GUI/TextInput.svelte'
-    import { forageStorage } from 'src/ts/globalApi.svelte'
+    import { forageStorage } from 'src/ts/core/globalApi.svelte'
     import { NodeStorage } from 'src/ts/storage/files/nodeStorage'
     import type {
         NodePostgresAuditLogItem,

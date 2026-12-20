@@ -5,7 +5,7 @@ import { getModuleToggles } from "src/ts/process/modules";
     import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
-    import { parseToggleSyntax, type sidebarToggle, type sidebarToggleGroup } from "src/ts/util";
+    import { parseToggleSyntax, type sidebarToggle, type sidebarToggleGroup } from "src/ts/util/util";
     import { language } from "src/lang";
 import type { PromptItem } from "@risuai/protocol/domain/promptTypes.ts";
 

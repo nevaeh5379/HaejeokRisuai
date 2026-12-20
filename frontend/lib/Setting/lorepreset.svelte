@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { alertConfirm } from "../../ts/alert";
+    import { alertConfirm } from "../../ts/gui/alert";
     import { language } from "../../lang";
     
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";

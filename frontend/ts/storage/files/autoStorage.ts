@@ -1,5 +1,5 @@
 import localforage from "localforage";
-import { isCapacitor, isNodeServer, isTauri } from "src/ts/platform";
+import { isCapacitor, isNodeServer, isTauri } from "src/ts/core/platform";
 import type { CapacitorStorage } from "./capacitorStorage";
 import { NodeStorage } from "./nodeStorage";
 import { OpfsStorage } from "./opfsStorage";

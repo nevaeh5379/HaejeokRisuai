@@ -1,6 +1,6 @@
 import { DEFAULT_OPENAI_CHAT_COMPLETIONS_URL } from "@risuai/chat-core/openAIProvider.ts";
 import { resolveNanoGPTTransportUrl } from "@risuai/chat-core/nanoGPTProvider.ts";
-import { globalFetch } from "src/ts/globalApi.svelte";
+import { globalFetch } from "src/ts/core/globalApi.svelte";
 import { LLMFormat } from "src/ts/model/modellist";
 import type {
   RequestDataArgumentExtended,

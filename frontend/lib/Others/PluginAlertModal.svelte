@@ -1,6 +1,6 @@
 <script lang="ts">
     import { language } from "src/lang";
-    import { pluginAlertModalStore } from "src/ts/stores.svelte";
+    import { pluginAlertModalStore } from "src/ts/core/stores.svelte";
 
     
 

@@ -22,8 +22,8 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 
 import { type OpenAIChat } from "@risuai/chat-core/types.ts";
 import { requestChatData } from "../request/chatRequestOrchestrator";
-import { hypaV3ProgressStore } from "src/ts/stores.svelte";
-import { type ChatTokenizer } from "src/ts/tokenizer";
+import { hypaV3ProgressStore } from "src/ts/core/stores.svelte";
+import { type ChatTokenizer } from "src/ts/tokenizer/tokenizer";
 import { inlayTokenRegex } from "src/ts/util/inlayTokens";
 import type {
   HypaV3Preset,

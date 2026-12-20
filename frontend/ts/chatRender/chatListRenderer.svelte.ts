@@ -4,8 +4,8 @@ import { getCharImage } from "src/ts/character/image";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import type { simpleCharacterArgument } from "src/ts/parser/parser.svelte";
-import { chatFoldedStateMessageIndex } from "src/ts/globalApi.svelte";
-import { getAbsoluteChatMessageIndex } from "src/ts/chatLoadPages";
+import { chatFoldedStateMessageIndex } from "src/ts/core/globalApi.svelte";
+import { getAbsoluteChatMessageIndex } from "src/ts/chat/chatLoadPages";
 import { illustrationDisplayLayout } from "src/ts/process/illustration/illustrationDisplay";
 import {
   messageRenderKey,

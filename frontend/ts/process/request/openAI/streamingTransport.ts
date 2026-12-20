@@ -2,8 +2,8 @@ import {
   addFetchLog,
   fetchNative,
   textifyReadableStream,
-} from "src/ts/globalApi.svelte";
-import { isNodeServer, isTauri } from "src/ts/platform";
+} from "src/ts/core/globalApi.svelte";
+import { isNodeServer, isTauri } from "src/ts/core/platform";
 import type {
   RequestDataArgumentExtended,
   requestDataResponse,

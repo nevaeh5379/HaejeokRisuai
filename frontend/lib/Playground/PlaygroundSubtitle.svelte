@@ -12,10 +12,10 @@
     import Button from "../UI/GUI/Button.svelte";
     import { getModelInfo, LLMFlags } from "src/ts/model/modellist";
     import { requestChatData } from "src/ts/process/request/chatRequestOrchestrator";
-    import { asBuffer, selectFileByDom, selectSingleFile, sleep } from "src/ts/util";
-    import { alertError, alertSelect } from "src/ts/alert";
+    import { asBuffer, selectFileByDom, selectSingleFile, sleep } from "src/ts/util/util";
+    import { alertError, alertSelect } from "src/ts/gui/alert";
     import { risuChatParser } from "src/ts/parser/parser.svelte";
-    import { AppendableBuffer, downloadFile, getLanguageCodes } from "src/ts/globalApi.svelte";
+    import { AppendableBuffer, downloadFile, getLanguageCodes } from "src/ts/core/globalApi.svelte";
     import SelectInput from "../UI/GUI/SelectInput.svelte";
     import OptionInput from "../UI/GUI/OptionInput.svelte";
     import sendSound from '../../etc/send.mp3'

@@ -6,7 +6,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import { v4 } from "uuid";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-import { alertError } from "../../alert";
+import { alertError } from "../../gui/alert";
 import { reportNodeGenerationFailure } from "../nodeGenerationLifecycle";
 
 export interface ChatErrorContext {

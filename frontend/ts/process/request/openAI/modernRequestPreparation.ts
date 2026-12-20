@@ -10,7 +10,7 @@ import {
 
 import { LLMFlags, LLMProvider } from "src/ts/model/modellist";
 import { getFreeOpenRouterModels } from "src/ts/model/openrouter";
-import { simplifySchema } from "src/ts/util";
+import { simplifySchema } from "src/ts/util/util";
 import { supportsInlayImage } from "../../files/inlays";
 import { applyChatTemplate } from "../../templates/chatTemplate";
 import { getOpenAIJSONSchema } from "../../templates/jsonSchema";

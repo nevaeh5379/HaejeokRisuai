@@ -10,7 +10,7 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { getCharImage } from "src/ts/character/image";
     import { exportChar } from "src/ts/character/cards/export";
     import { importCharacter } from "src/ts/character/cards/import";
-    import { MobileSearch, selectedCharID, MobileGUIStack } from "src/ts/stores.svelte";
+    import { MobileSearch, selectedCharID, MobileGUIStack } from "src/ts/core/stores.svelte";
     import {
         MessageSquareIcon,
         PlusIcon,
@@ -30,11 +30,11 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
         SearchIcon,
         CheckIcon
     } from "@lucide/svelte";
-    import { alertConfirm, alertNormal } from "src/ts/alert";
+    import { alertConfirm, alertNormal } from "src/ts/gui/alert";
     import { checkCharOrder } from "src/ts/character/order";
     import { language } from "src/lang";
     import AirisuMascot from "../UI/AirisuMascot.svelte";
-    import { getSafeNavigatorLanguages } from 'src/ts/locale';
+    import { getSafeNavigatorLanguages } from 'src/ts/util/locale';
 
     interface Props {
         endGrid?: () => void;

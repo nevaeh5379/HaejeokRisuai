@@ -13,10 +13,10 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
     import Check from "src/lib/UI/GUI/CheckInput.svelte";
     import Help from "src/lib/Others/Help.svelte";
     import TextAreaInput from "src/lib/UI/GUI/TextAreaInput.svelte";
-    import { getFileSrc, saveAsset, downloadFile } from "src/ts/globalApi.svelte";
-    import { alertNormal, alertError } from "src/ts/alert";
+    import { getFileSrc, saveAsset, downloadFile } from "src/ts/core/globalApi.svelte";
+    import { alertNormal, alertError } from "src/ts/gui/alert";
     import { exportRegex, importRegex } from "src/ts/process/scripts";
-    import { selectMultipleFile } from "src/ts/util";
+    import { selectMultipleFile } from "src/ts/util/util";
     import { getMimeType } from "src/ts/media";
     
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";

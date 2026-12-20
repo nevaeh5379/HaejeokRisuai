@@ -9,11 +9,11 @@ import {
         SaveIcon,
         TrashIcon,
     } from "@lucide/svelte";
-    import { loadoutModalStore } from "src/ts/stores.svelte";
+    import { loadoutModalStore } from "src/ts/core/stores.svelte";
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-    import { applyLoadout, saveCurrentLoadout } from "src/ts/loadout";
+    import { applyLoadout, saveCurrentLoadout } from "src/ts/character/loadout";
     import type { Loadout } from "@risuai/protocol/domain/loadout.ts";
 
 

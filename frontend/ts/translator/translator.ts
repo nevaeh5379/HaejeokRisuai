@@ -15,9 +15,9 @@ import {
   getCurrentTranslatorPresetFromState,
 } from "./presets";
 import type { TranslatorPreset } from "@risuai/protocol/domain/translatorPresets.ts";
-import { globalFetch } from "../globalApi.svelte";
-import { isTauri, isNodeServer } from "src/ts/platform";
-import { alertError } from "../alert";
+import { globalFetch } from "../core/globalApi.svelte";
+import { isTauri, isNodeServer } from "src/ts/core/platform";
+import { alertError } from "../gui/alert";
 import { requestChatData } from "../process/request/chatRequestOrchestrator";
 import type { OpenAIChat } from "@risuai/chat-core/types.ts";
 import { doingChat } from "../process/chat/runtimeState";
@@ -30,7 +30,7 @@ import type { ChatExecutionTarget } from "src/ts/process/request/requestContract
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { getModuleRegexScripts } from "../process/modules";
-import { getNodetextToSentence, sleep } from "../util";
+import { getNodetextToSentence, sleep } from "../util/util";
 import { processScriptFull } from "../process/scripts";
 import localforage from "localforage";
 import sendSound from "../../etc/send.mp3";

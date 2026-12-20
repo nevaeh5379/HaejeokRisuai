@@ -1,5 +1,5 @@
 import { loadChatVarTarget } from "../../parser/chatVar.svelte";
-import { readNote } from "../../authorNote";
+import { readNote } from "../../chat/authorNote";
 import type {
   Message,
   groupChat,
@@ -28,10 +28,10 @@ import {
   getSqlStorage,
   hasSqlStorage,
 } from "src/ts/storage/sql/sqlStorageFactory";
-import { alertToast } from "../../alert";
+import { alertToast } from "../../gui/alert";
 import { language } from "../../../lang";
-import { ChatTokenizer } from "../../tokenizer";
-import { parseToggleSyntax } from "../../util";
+import { ChatTokenizer } from "../../tokenizer/tokenizer";
+import { parseToggleSyntax } from "../../util/util";
 import {
   findCharacterIndexbyId,
   findCharacterbyId,

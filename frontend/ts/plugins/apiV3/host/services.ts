@@ -4,7 +4,7 @@ import {
   fetchNative,
   readImage,
   saveAsset,
-} from "src/ts/globalApi.svelte";
+} from "src/ts/core/globalApi.svelte";
 import { SafeLocalStorage } from "../../pluginSafeClass";
 import { loadPlugins } from "../../plugins.svelte";
 import {

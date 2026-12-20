@@ -5,11 +5,11 @@
     import { LLMCacheStorage, runTranslator } from "src/ts/translator/translator";
     import Button from "../UI/GUI/Button.svelte";
     import SelectInput from "../UI/GUI/SelectInput.svelte";
-    import { getLanguageCodes } from "src/ts/globalApi.svelte";
-    import { getSafeNavigatorLanguage } from "src/ts/locale";
+    import { getLanguageCodes } from "src/ts/core/globalApi.svelte";
+    import { getSafeNavigatorLanguage } from "src/ts/util/locale";
     import OptionInput from "../UI/GUI/OptionInput.svelte";
     import CheckInput from "../UI/GUI/CheckInput.svelte";
-    import { tokenize } from "src/ts/tokenizer";
+    import { tokenize } from "src/ts/tokenizer/tokenizer";
 
 
     const userPreferedLang = getSafeNavigatorLanguage().split('-')[0]

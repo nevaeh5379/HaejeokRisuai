@@ -3,7 +3,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { CharEmotion } from "../../character/stores.svelte";
-import { tokenizeNum } from "../../tokenizer";
+import { tokenizeNum } from "../../tokenizer/tokenizer";
 import { language } from "../../../lang";
 import { requestChatData } from "../request/chatRequestOrchestrator";
 import { HypaProcesser } from "../memory/hypamemory";

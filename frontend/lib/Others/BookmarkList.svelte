@@ -3,9 +3,9 @@
     import { XIcon, TrashIcon, PencilIcon, BookOpenCheckIcon, BookLockIcon, ArrowRightIcon } from "@lucide/svelte";
     import Chat from "../ChatScreens/Chat.svelte";
     import { getCharImage } from "src/ts/character/image";
-    import { getUserName, getUserIcon } from "src/ts/util";
+    import { getUserName, getUserIcon } from "src/ts/util/util";
     import { findCharacterbyId } from "src/ts/character/lookup";
-    import { bookmarkListOpen, ScrollToMessageStore } from "src/ts/stores.svelte";
+    import { bookmarkListOpen, ScrollToMessageStore } from "src/ts/core/stores.svelte";
     import { createSimpleCharacter } from "src/ts/character/convert";
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
@@ -14,7 +14,7 @@
     import { CHARACTER_KEYS } from "@risuai/protocol/domain/character.ts";
     import type { character } from "@risuai/protocol/domain/legacy/character.ts";
     import { language } from "src/lang";
-    import { alertInput } from "src/ts/alert";
+    import { alertInput } from "src/ts/gui/alert";
 
     const close = () => $bookmarkListOpen = false;
 

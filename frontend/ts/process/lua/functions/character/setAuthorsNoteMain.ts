@@ -1,8 +1,8 @@
 import { getLogger } from "@logtape/logtape";
 import { AuthorNoteError } from "@risuai/protocol/src/authorNotes.ts";
 import { activeSelection } from "../../../../storage/sql/activeSelection.svelte";
-import { alertToast } from "../../../../alert";
-import { NoteSource } from "../../../../authorNote";
+import { alertToast } from "../../../../gui/alert";
+import { NoteSource } from "../../../../chat/authorNote";
 import { getSqlStorage } from "../../../../storage/sql/sqlStorageFactory";
 import { language } from "../../../../../lang";
 import type { ScriptingApiDefinition } from "../../types";

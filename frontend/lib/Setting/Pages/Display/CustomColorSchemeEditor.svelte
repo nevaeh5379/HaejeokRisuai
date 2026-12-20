@@ -2,9 +2,9 @@
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-    import { alertError } from "src/ts/alert";
-    import { BufferToText, selectSingleFile } from "src/ts/util";
-    import { downloadFile } from "src/ts/globalApi.svelte";
+    import { alertError } from "src/ts/gui/alert";
+    import { BufferToText, selectSingleFile } from "src/ts/util/util";
+    import { downloadFile } from "src/ts/core/globalApi.svelte";
     import { safeParse } from "valibot";
     import { colorSchemeSchema } from "@risuai/protocol/domain/colorScheme.ts";
     import {

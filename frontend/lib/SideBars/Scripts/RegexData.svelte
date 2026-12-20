@@ -2,7 +2,7 @@
     import { XIcon } from "@lucide/svelte";
     import { language } from "src/lang";
     import { displayController } from "src/ts/chatRender";
-    import { alertConfirm } from "src/ts/alert";
+    import { alertConfirm } from "src/ts/gui/alert";
 import type { customscript } from "@risuai/protocol/domain/database.ts";
     import Check from "../../UI/GUI/CheckInput.svelte";
     import TextInput from "../../UI/GUI/TextInput.svelte";

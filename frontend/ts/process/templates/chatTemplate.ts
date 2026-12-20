@@ -6,7 +6,7 @@ import type { groupChat } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
-import { getUserName } from "src/ts/util";
+import { getUserName } from "src/ts/util/util";
 
 export const chatTemplates = {
   llama3:

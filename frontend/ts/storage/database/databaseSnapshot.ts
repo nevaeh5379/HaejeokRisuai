@@ -1,5 +1,5 @@
 import { getSqlStorage } from "../sql/sqlStorageFactory";
-import { safeStructuredClone } from "../../polyfill";
+import { safeStructuredClone } from "../../util/polyfill";
 import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
 import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
 import type { RisuModule } from "@risuai/protocol/domain/modules.ts";

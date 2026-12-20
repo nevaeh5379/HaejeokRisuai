@@ -1,6 +1,6 @@
 <script lang="ts">
     import { language } from "src/lang";
-    import { defaultHotkeys } from "src/ts/defaulthotkeys";
+    import { defaultHotkeys } from "src/ts/gui/defaulthotkeys";
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";

@@ -1,4 +1,4 @@
-import { readNote } from "../authorNote";
+import { readNote } from "../chat/authorNote";
 import { activeSelection } from "../storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 import { get } from "svelte/store";
@@ -16,10 +16,10 @@ import type {
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
 
-import { downloadFile } from "../globalApi.svelte";
-import { alertError, alertNormal } from "../alert";
+import { downloadFile } from "../core/globalApi.svelte";
+import { alertError, alertNormal } from "../gui/alert";
 import { language } from "src/lang";
-import { selectSingleFile } from "../util";
+import { selectSingleFile } from "../util/util";
 import {
   loadChatVarTarget,
   type ChatVarTarget,

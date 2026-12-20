@@ -33,16 +33,16 @@ type Chat = ChatFields & {
   messageTotal?: number;
   preventMessageCompaction?: boolean;
 };
-import { safeStructuredClone } from "../polyfill";
+import { safeStructuredClone } from "../util/polyfill";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { preLoadChat } from "./coldstorage.svelte";
 import { getModules, getModuleToggles } from "./modules";
 import { getGlobalChatVar } from "../parser/chatVar.svelte";
-import { parseToggleSyntax } from "../util";
+import { parseToggleSyntax } from "../util/util";
 import { findCharacterIndexbyId } from "../character/lookup";
 import { createBlankChar } from "../character/defaults";
-import { ChatTokenizer } from "../tokenizer";
+import { ChatTokenizer } from "../tokenizer/tokenizer";
 
 const CHARACTER_READ_KEYS = CHARACTER_KEYS as [
   keyof CharacterFields,

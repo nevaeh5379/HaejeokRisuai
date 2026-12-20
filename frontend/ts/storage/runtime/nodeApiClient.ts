@@ -77,7 +77,7 @@ export async function createRemoteNodeApiClient(
     );
   }
   if (platform === "capacitor") {
-    const { fetchNative } = await import("../../globalApi.svelte");
+    const { fetchNative } = await import("../../core/globalApi.svelte");
     return new NodeApiClient(profile, createCapacitorNodeApiFetch(fetchNative));
   }
   if (platform === "node" && profile.baseUrl === globalThis.location?.origin) {

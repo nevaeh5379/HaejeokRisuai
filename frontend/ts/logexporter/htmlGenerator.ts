@@ -10,10 +10,10 @@ import { generateMarkdownLog, generateTextLog } from "./logGenerator";
 import { escapeHtml, htmlToText } from "./chatData.svelte";
 import { applyRulesToString, imageUrlToDataUrl } from "./messageRenderer";
 import Chats from "src/lib/ChatScreens/Chats.svelte";
-import { selectedCharID } from "src/ts/stores.svelte";
+import { selectedCharID } from "src/ts/core/stores.svelte";
 import { createSimpleCharacter } from "src/ts/character/convert";
 import { get } from "svelte/store";
-import { getUserIcon, getUserName } from "src/ts/util";
+import { getUserIcon, getUserName } from "src/ts/util/util";
 import {
   findCharacterbyId,
   getCharacterListItemByIndex,

@@ -1,5 +1,5 @@
 import { untrack } from "svelte";
-import { parseKeyValue } from "../util";
+import { parseKeyValue } from "../util/util";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import {
   getSqlStorage,

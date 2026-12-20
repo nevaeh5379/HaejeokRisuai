@@ -1,5 +1,5 @@
 import { get } from "svelte/store";
-import { chatTabsStore } from "../chatTabs.svelte";
+import { chatTabsStore } from "../chat/chatTabs.svelte";
 import { activeGenerationChatIds } from "../process/chat/runtimeState";
 
 /**

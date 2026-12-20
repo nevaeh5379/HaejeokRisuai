@@ -26,7 +26,7 @@
     CompassIcon,
     ChevronRightIcon,
   } from "@lucide/svelte";
-  import { isTauriWindows } from "src/ts/platform";
+  import { isTauriWindows } from "src/ts/core/platform";
   import {
     selectedCharID,
     PlaygroundStore,
@@ -38,7 +38,7 @@
     chatPanelStore,
     startupPhase,
     onboardingModalStore,
-  } from "../../ts/stores.svelte";
+  } from "../../ts/core/stores.svelte";
   import { createSimpleCharacter } from "../../ts/character/convert";
   import { tick, untrack } from "svelte";
   import { get } from "svelte/store";
@@ -73,14 +73,14 @@
     chatProcessStages,
     getChatProcessStage,
   } from "../../ts/process/chat/runtimeState";
-  import { sleep } from "../../ts/util";
+  import { sleep } from "../../ts/util/util";
   import { language } from "../../lang";
   import {
     alertError,
     alertNormal,
     alertWait,
     showHypaV2Alert,
-  } from "../../ts/alert";
+  } from "../../ts/gui/alert";
   import { processScript } from "src/ts/process/scripts";
   import CreatorQuote from "./CreatorQuote.svelte";
   import LiquidMergeSpinner from "../UI/LiquidMergeSpinner.svelte";
@@ -91,8 +91,8 @@
     chatFoldedState,
     chatFoldedStateMessageIndex,
     downloadFile,
-  } from "src/ts/globalApi.svelte";
-  import { resolveRerollTarget } from "src/ts/chatReroll";
+  } from "src/ts/core/globalApi.svelte";
+  import { resolveRerollTarget } from "src/ts/chat/chatReroll";
   import { v4 } from "uuid";
   import { getInlayAsset } from "src/ts/process/files/inlays";
   import { ConnectionOpenStore } from "src/ts/sync/multiuserState";
@@ -102,13 +102,13 @@
   } from "src/ts/process/coldstorage.svelte";
   import Chats from "./Chats.svelte";
   import ChatTabs from "./ChatTabs.svelte";
-  import { chatTabsStore, navigateToChatTab } from "src/ts/chatTabs.svelte";
+  import { chatTabsStore, navigateToChatTab } from "src/ts/chat/chatTabs.svelte";
   import Button from "../UI/GUI/Button.svelte";
   import PluginDefinedIcon from "../Others/PluginDefinedIcon.svelte";
   import {
     getAdditionalChatLoadPages,
     getInitialChatLoadPages,
-  } from "src/ts/chatLoadPages";
+  } from "src/ts/chat/chatLoadPages";
   import { getMimeType } from "src/ts/media";
   import { compactChatMessages } from "src/ts/storage/sql/chatMemoryControl";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
@@ -125,7 +125,7 @@
     getPreviousFirstMessageIndex,
     getSelectedFirstMessage,
     normalizeFirstMessageIndex,
-  } from "src/ts/firstMessageSelection";
+  } from "src/ts/chat/firstMessageSelection";
 
   async function updateActiveCharacter(
     patch: CharacterUpdate,
@@ -182,7 +182,7 @@
     onboardingModalStore.open = true;
   }
 
-  import { getActiveOnboarding, isOnboardingPending } from "src/ts/onboarding";
+  import { getActiveOnboarding, isOnboardingPending } from "src/ts/character/onboarding";
 
   const CHAT_READ_KEYS: [keyof ChatFields, ...(keyof ChatFields)[]] = [
     "id",
@@ -2155,7 +2155,7 @@
                 onclick={async () => {
                   openMenu = false;
                   const { createWindowsChatShortcut } =
-                    await import("src/ts/windowsShortcut");
+                    await import("src/ts/desktop/windowsShortcut");
                   await createWindowsChatShortcut(
                     selectedCharacterIndex,
                     selectedChatIndex,

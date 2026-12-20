@@ -1,9 +1,9 @@
-import { isCapacitor } from "../platform";
-import { LoadingStatusState } from "../stores.svelte";
+import { isCapacitor } from "../core/platform";
+import { LoadingStatusState } from "../core/stores.svelte";
 import {
   getPreparedNativeThumbnailSrc,
   prepareNativeThumbnails,
-} from "../globalApi.svelte";
+} from "../core/globalApi.svelte";
 import type { SqlCharacterListItem } from "@risuai/storage-core/sqlStorage";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 

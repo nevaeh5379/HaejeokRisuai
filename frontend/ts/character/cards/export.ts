@@ -6,8 +6,8 @@ import {
   alertNormal,
   alertStore,
   alertWait,
-} from "../../alert";
-import { materializeChatNote } from "../../authorNote";
+} from "../../gui/alert";
+import { materializeChatNote } from "../../chat/authorNote";
 import {
   AppendableBuffer,
   BlankWriter,
@@ -18,16 +18,16 @@ import {
   readImage,
   saveAsset,
   VirtualWriter,
-} from "../../globalApi.svelte";
-import { isKnownUri, sleep } from "../../util";
+} from "../../core/globalApi.svelte";
+import { isKnownUri, sleep } from "../../util/util";
 import { compressImage, getImageType } from "../../media";
-import { isNodeServer } from "../../platform";
-import { ShowRealmFrameStore } from "../../stores.svelte";
+import { isNodeServer } from "../../core/platform";
+import { ShowRealmFrameStore } from "../../core/stores.svelte";
 import { getSqlStorage } from "../../storage/sql/sqlStorageFactory";
 import { loadCharacterSnapshot } from "../../plugins/legacyStorageBridge";
 import { NodeStorage } from "../../storage/files/nodeStorage";
 import { reencodeImage } from "../../process/files/inlays";
-import { PngChunk } from "../../pngChunk";
+import { PngChunk } from "../../media/pngChunk";
 import { CharXWriter } from "../../process/processzip";
 import { exportModuleLegacy } from "../../process/modules";
 import { getCharXAssetDirectory } from "./assets";

@@ -7,7 +7,7 @@ import {
   alertNormal,
   alertStore,
   alertWait,
-} from "../alert";
+} from "../gui/alert";
 import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
 import type {
@@ -31,8 +31,8 @@ import {
   readImage,
   saveAsset,
   VirtualWriter,
-} from "../globalApi.svelte";
-import { checkPersonaBinded, selectSingleFile, sleep } from "../util";
+} from "../core/globalApi.svelte";
+import { checkPersonaBinded, selectSingleFile, sleep } from "../util/util";
 import { v4 } from "uuid";
 import { convertExternalLorebook } from "./lorebook.svelte";
 import { compressImage } from "../media";
@@ -40,7 +40,7 @@ import { decodeRPack, encodeRPack } from "../rpack/rpack_js";
 import {
   HideIconStore,
   moduleBackgroundEmbedding,
-} from "../stores.svelte";
+} from "../core/stores.svelte";
 import { displayController } from "../chatRender";
 import { get } from "svelte/store";
 import {

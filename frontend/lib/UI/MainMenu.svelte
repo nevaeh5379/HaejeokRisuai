@@ -1,11 +1,11 @@
 <script lang="ts">
-    import { OpenRealmStore } from "src/ts/stores.svelte";
+    import { OpenRealmStore } from "src/ts/core/stores.svelte";
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { getCharacterListItemByIndex } from "src/ts/character/lookup";
     import { ArrowLeft, StarIcon, SortAscIcon, SearchIcon } from "@lucide/svelte";
-    import { getVersionString } from "src/ts/globalApi.svelte";
+    import { getVersionString } from "src/ts/core/globalApi.svelte";
     import { language } from "src/lang";
     import {
         getCharImagesBatch,
@@ -19,8 +19,8 @@
     import Title from "./Title.svelte";
     import LazyComponent from '../Others/LazyComponent.svelte'
     import { onDestroy } from "svelte";
-    import { isCapacitor, isTauriMacOS, isTauriWindows } from "src/ts/platform";
-    import { windowDragRegion } from "src/ts/nativeWindowChrome";
+    import { isCapacitor, isTauriMacOS, isTauriWindows } from "src/ts/core/platform";
+    import { windowDragRegion } from "src/ts/desktop/nativeWindowChrome";
     import { indexMainMenuCharacters } from "./mainMenuCharacters";
 
     const realmLoader = () => import('./Realm/RealmMain.svelte')

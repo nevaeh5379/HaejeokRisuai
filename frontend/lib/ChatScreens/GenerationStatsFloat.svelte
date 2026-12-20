@@ -1,7 +1,7 @@
 <script lang="ts">
     import { onDestroy, onMount } from 'svelte'
     import { language } from '../../lang'
-    import { createDeferredTokenCalculator } from '../../ts/deferredTokenCalculator'
+    import { createDeferredTokenCalculator } from '../../ts/tokenizer/deferredTokenCalculator'
     import { calculateChatGenerationMetrics, chatGenerationStats, getChatGenerationStats } from '../../ts/process/chat/generationStats'
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
@@ -35,7 +35,7 @@
 
     const tokenCalculator = createDeferredTokenCalculator({
         calculate: async (text) => {
-            const { tokenize } = await import('../../ts/tokenizer')
+            const { tokenize } = await import('../../ts/tokenizer/tokenizer')
             return tokenize(text)
         },
         apply: ({ output }) => {

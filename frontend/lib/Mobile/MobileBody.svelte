@@ -1,8 +1,8 @@
 <script lang="ts">
-    import { MobileGUIStack, MobileSideBar, selectedCharID } from "src/ts/stores.svelte";
+    import { MobileGUIStack, MobileSideBar, selectedCharID } from "src/ts/core/stores.svelte";
     import { WrenchIcon } from "@lucide/svelte";
     import { language } from "src/lang";
-    import { isLite } from "src/ts/lite";
+    import { isLite } from "src/ts/core/lite";
     import LazyComponent from '../Others/LazyComponent.svelte'
     import { loadCharConfig } from '../SideBars/sidebarPanelLoaders'
     import { btwRuntime } from 'src/ts/process/btwRuntime.svelte';

@@ -51,7 +51,7 @@
     LoadLocalBackup,
     restoreLocalBackupFile,
   } from "src/ts/drive/backuplocal";
-  import { MobileGUI } from "src/ts/stores.svelte";
+  import { MobileGUI } from "src/ts/core/stores.svelte";
   import { connectRemoteStorageProfile } from "src/ts/storage/runtime/storageProfileConnection";
   import {
     StorageProfileFactory,
@@ -59,7 +59,7 @@
   } from "src/ts/storage/runtime/storageProfile";
   const storageProfiles = new StorageProfileRepository(localStorage);
   import { getActiveStorageRuntime } from "src/ts/storage/runtime/activeStorageRuntime";
-  import { isNodeServer, isTauriMacOS } from "src/ts/platform";
+  import { isNodeServer, isTauriMacOS } from "src/ts/core/platform";
   import AirisuMascot from "../UI/AirisuMascot.svelte";
   import WelcomeRisuMobile from "./WelcomeRisuMobile.svelte";
   import Help from "./Help.svelte";

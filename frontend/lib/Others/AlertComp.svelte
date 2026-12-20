@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { alertGenerationInfoStore } from "../../ts/alert";
+  import { alertGenerationInfoStore } from "../../ts/gui/alert";
 
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
   import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
@@ -12,7 +12,7 @@
   import BarIcon from "../SideBars/BarIcon.svelte";
   import { ChevronRightIcon, User } from "@lucide/svelte";
   import TextInput from "../UI/GUI/TextInput.svelte";
-  import { aiLawApplies, openURL, getFetchLogs } from "src/ts/globalApi.svelte";
+  import { aiLawApplies, openURL, getFetchLogs } from "src/ts/core/globalApi.svelte";
   import Button from "../UI/GUI/Button.svelte";
   import {
     XIcon,
@@ -28,17 +28,17 @@
   import SelectInput from "../UI/GUI/SelectInput.svelte";
   import OptionInput from "../UI/GUI/OptionInput.svelte";
   import { language } from "src/lang";
-  import { getFetchData } from "src/ts/globalApi.svelte";
-  import { alertStore, selectedCharID } from "src/ts/stores.svelte";
-  import { tokenize } from "src/ts/tokenizer";
+  import { getFetchData } from "src/ts/core/globalApi.svelte";
+  import { alertStore, selectedCharID } from "src/ts/core/stores.svelte";
+  import { tokenize } from "src/ts/tokenizer/tokenizer";
   import TextAreaInput from "../UI/GUI/TextAreaInput.svelte";
   import ModuleChatMenu from "../Setting/Pages/Module/ModuleChatMenu.svelte";
   import { ColorSchemeTypeStore } from "src/ts/gui/colorscheme";
   import Help from "./Help.svelte";
   import AirisuMascot from "../UI/AirisuMascot.svelte";
   import BranchGraphModal from "./BranchGraphModal.svelte";
-  import { appVer } from "../../ts/appVersion";
-  import { translateStackTrace } from "../../ts/sourcemap";
+  import { appVer } from "../../ts/core/appVersion";
+  import { translateStackTrace } from "../../ts/util/sourcemap";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
   import type { SqlChatBranchGraphData } from "@risuai/storage-core/sqlStorage";
   import type { Chat } from "@risuai/protocol/domain/legacy/chat.ts";
@@ -47,13 +47,13 @@
     getFallbackOSLabel,
     getRisuEnvironmentLabel,
     isTauriWindows,
-  } from "src/ts/platform";
+  } from "src/ts/core/platform";
   import {
     HAEJEOK_PRIVACY_URL,
     HAEJEOK_TERMS_URL,
     RISU_REALM_CONTENT_RULES_URL,
     RISU_SERVICE_TERMS_URL,
-  } from "src/ts/legal";
+  } from "src/ts/core/legal";
 
   let showDetails = $state(false);
   let translatedStackTrace = $state("");

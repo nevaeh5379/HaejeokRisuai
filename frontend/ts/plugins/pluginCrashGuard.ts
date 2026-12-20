@@ -1,6 +1,6 @@
 import { registerPlugin } from "@capacitor/core";
 import { getLogger } from "@logtape/logtape";
-import { isCapacitorAndroid } from "../platform";
+import { isCapacitorAndroid } from "../core/platform";
 
 const logger = getLogger(["haejeok", "plugins", "crashGuard"]);
 

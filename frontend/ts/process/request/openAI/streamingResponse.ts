@@ -5,8 +5,8 @@ import {
   appendOpenAIStreamingFragment,
   mergeOpenAIStreamingToolCallDeltas,
 } from "@risuai/chat-core/openAIProvider.ts";
-import { alertError } from "src/ts/alert";
-import { addFetchLog, fetchNative } from "src/ts/globalApi.svelte";
+import { alertError } from "src/ts/gui/alert";
+import { addFetchLog, fetchNative } from "src/ts/core/globalApi.svelte";
 import { LLMFlags } from "src/ts/model/modellist";
 
 import { callTool, encodeToolCall } from "../../mcp/mcp";

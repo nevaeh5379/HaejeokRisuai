@@ -4,8 +4,8 @@ import type {
 } from "@risuai/chat-core/types.ts";
 import { resolveProviderRoute } from "@risuai/chat-core/providerRouting.ts";
 import type { NodeProviderTransportResult } from "../../../../shared/protocol/providerExecution.ts";
-import { forageStorage } from "../../globalApi.svelte";
-import { isNodeServer } from "../../platform";
+import { forageStorage } from "../../core/globalApi.svelte";
+import { isNodeServer } from "../../core/platform";
 import { NodeStorage } from "../../storage/files/nodeStorage";
 
 export async function tryExecuteNodeProvider(

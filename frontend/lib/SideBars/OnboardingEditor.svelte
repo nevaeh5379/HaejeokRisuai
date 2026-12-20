@@ -2,7 +2,7 @@
     import { ArrowDown, ArrowUp, EyeIcon, PlusIcon, TrashIcon, XIcon } from "@lucide/svelte";
     import { language } from "src/lang";
 import type { CharacterOnboarding, OnboardingQuestion } from "@risuai/protocol/domain/database.ts";
-    import { createOnboarding, createOnboardingQuestion } from "src/ts/onboarding";
+    import { createOnboarding, createOnboardingQuestion } from "src/ts/character/onboarding";
     import Help from "../Others/Help.svelte";
     import LazyComponent from "../Others/LazyComponent.svelte";
     const loadOnboardingPreview = () => import("../Others/OnboardingModal.svelte");

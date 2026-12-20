@@ -1,9 +1,9 @@
 import { language } from "src/lang";
-import { alertNormal } from "../../alert";
+import { alertNormal } from "../../gui/alert";
 import { getSqlStorage } from "../../storage/sql/sqlStorageFactory";
-import { isRealmCreatorBlocked } from "../../realmBlocking";
-import { hubURL } from "../../hub";
-import type { hubType } from "../../hubCatalog";
+import { isRealmCreatorBlocked } from "../../realm/realmBlocking";
+import { hubURL } from "../../realm/hub";
+import type { hubType } from "../../realm/hubCatalog";
 
 export async function fetchRealmInfo(realmPath: string): Promise<hubType> {
   const res = await fetch(`${hubURL}/hub/info/${realmPath}`);

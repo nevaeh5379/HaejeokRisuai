@@ -4,10 +4,10 @@ import type {
 } from "@risuai/chat-core/generation.ts";
 import type { AutoContinuationDecision } from "@risuai/chat-core/finalization.ts";
 import type { OpenAIChat } from "@risuai/chat-core/types.ts";
-import { forageStorage } from "../../globalApi.svelte";
-import { isNodeServer } from "../../platform";
+import { forageStorage } from "../../core/globalApi.svelte";
+import { isNodeServer } from "../../core/platform";
 import { NodeStorage } from "../../storage/files/nodeStorage";
-import { ChatTokenizer, getServerTiktokenEncoding } from "../../tokenizer";
+import { ChatTokenizer, getServerTiktokenEncoding } from "../../tokenizer/tokenizer";
 
 interface GenerationPlanRuntimeView {
   getGenerationSettings(): ChatGenerationSettings;

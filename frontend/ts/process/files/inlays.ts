@@ -3,7 +3,7 @@ import { v4 } from "uuid";
 import { getImageType } from "src/ts/media";
 
 import { getModelInfo, LLMFlags, LLMFormat } from "src/ts/model/modellist";
-import { asBuffer } from "../../util";
+import { asBuffer } from "../../util/util";
 import {
   clearInlayCache,
   fetchRemoteInlayAsset,

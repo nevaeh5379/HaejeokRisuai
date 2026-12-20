@@ -1,7 +1,7 @@
 <script lang="ts">
-    import { CCLicenseData } from "src/ts/licenses";
+    import { CCLicenseData } from "src/ts/core/licenses";
     import { tooltip } from "src/ts/gui/tooltip";
-    import { openURL } from "src/ts/globalApi.svelte";
+    import { openURL } from "src/ts/core/globalApi.svelte";
 
     interface Props {
         license?: string;

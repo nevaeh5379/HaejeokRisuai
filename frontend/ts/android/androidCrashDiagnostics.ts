@@ -1,5 +1,5 @@
 import { Capacitor, registerPlugin } from "@capacitor/core";
-import { isCapacitorAndroid } from "../platform";
+import { isCapacitorAndroid } from "../core/platform";
 import {
   installAndroidBridgeDiagnostics,
   type DiagnosticBridge,

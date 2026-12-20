@@ -1,9 +1,9 @@
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-import { alertError } from "src/ts/alert";
+import { alertError } from "src/ts/gui/alert";
 import type { OpenAIChat } from "@risuai/chat-core/types.ts";
 import { HypaProcesser } from "./hypamemory";
 import { language } from "src/lang";
-import type { ChatTokenizer } from "src/ts/tokenizer";
+import type { ChatTokenizer } from "src/ts/tokenizer/tokenizer";
 
 const maxRecentChatQuery = 4;
 const DOCUMENT_PREFIX = "search_document: ";

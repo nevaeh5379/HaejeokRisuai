@@ -1,5 +1,5 @@
 import { getLogger } from "@logtape/logtape";
-import { alertConfirm } from "../../../../alert";
+import { alertConfirm } from "../../../../gui/alert";
 import type { ScriptingApiDefinition } from "../../types";
 
 const logger = getLogger(["haejeok", "lua", "alert"]);

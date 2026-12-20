@@ -37,7 +37,7 @@
     SettingsMenuIndex,
     settingsOpen,
     mobileBotTargetStore,
-  } from "src/ts/stores.svelte";
+  } from "src/ts/core/stores.svelte";
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
   import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
@@ -51,7 +51,7 @@
   import PromptSettings from "./Pages/PromptSettings.svelte";
   import ThanksPage from "./Pages/ThanksPage.svelte";
   import ModuleSettings from "./Pages/Module/ModuleSettings.svelte";
-  import { isLite } from "src/ts/lite";
+  import { isLite } from "src/ts/core/lite";
   import HotkeySettings from "./Pages/HotkeySettings.svelte";
   import PluginDefinedIcon from "../Others/PluginDefinedIcon.svelte";
   import PostgresDbExplorerSettings from "./Pages/PostgresDbExplorerSettings.svelte";
@@ -60,9 +60,9 @@
   import BrowserStorageExplorerSettings from "./Pages/BrowserStorageExplorerSettings.svelte";
   import PluginStorageExplorerSettings from "./Pages/PluginStorageExplorerSettings.svelte";
   import StorageSettings from "./Pages/StorageSettings.svelte";
-  import { isNodeServer, isTauri, isTauriWindows } from "src/ts/platform";
+  import { isNodeServer, isTauri, isTauriWindows } from "src/ts/core/platform";
   import { getActiveStorageRuntime } from "src/ts/storage/runtime/activeStorageRuntime";
-  import { windowDragRegion } from "src/ts/nativeWindowChrome";
+  import { windowDragRegion } from "src/ts/desktop/nativeWindowChrome";
   import SettingsSearch from "./SettingsSearch.svelte";
   import {
     scrollToSettingAnchor,

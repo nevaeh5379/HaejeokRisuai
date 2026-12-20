@@ -1,21 +1,21 @@
 import { get, writable } from "svelte/store";
 import { safeParse } from "valibot";
 
-import { downloadFile } from "../globalApi.svelte";
-import { BufferToText, selectSingleFile } from "../util";
-import { alertError } from "../alert";
-import { isLite } from "../lite";
-import { CustomCSSStore, SafeModeStore } from "../stores.svelte";
+import { downloadFile } from "../core/globalApi.svelte";
+import { BufferToText, selectSingleFile } from "../util/util";
+import { alertError } from "./alert";
+import { isLite } from "../core/lite";
+import { CustomCSSStore, SafeModeStore } from "../core/stores.svelte";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 import {
   isCapacitorAndroid,
   isTauriLinux,
   isTauriMacOS,
   isTauriWindows,
-} from "../platform";
+} from "../core/platform";
 import { syncAndroidSystemBars } from "../android/androidNativeIntegration";
-import { applyLinuxDecorationAlpha } from "../linuxWindowIntegration";
-import { ensureFluentWindowsBackdrop } from "../windowsTransparency";
+import { applyLinuxDecorationAlpha } from "../desktop/linuxWindowIntegration";
+import { ensureFluentWindowsBackdrop } from "../desktop/windowsTransparency";
 import { applyUITheme, isWindowsFluentTheme } from "./uiTheme";
 
 import {

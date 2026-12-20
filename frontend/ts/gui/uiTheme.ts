@@ -1,6 +1,6 @@
-import { isCapacitorAndroid, isTauriWindows } from "../platform";
+import { isCapacitorAndroid, isTauriWindows } from "../core/platform";
 import { applyAndroidDynamicPalette } from "../android/androidNativeIntegration";
-import { ensureFluentWindowsBackdrop } from "../windowsTransparency";
+import { ensureFluentWindowsBackdrop } from "../desktop/windowsTransparency";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 
 export type UITheme = "default" | "windows" | "android";

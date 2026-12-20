@@ -1,7 +1,7 @@
 <script lang="ts">
     import { MenuIcon } from "@lucide/svelte";
-    import { popupStore } from "src/ts/stores.svelte";
-    import { sleep } from "src/ts/util";
+    import { popupStore } from "src/ts/core/stores.svelte";
+    import { sleep } from "src/ts/util/util";
 
     const {
         children

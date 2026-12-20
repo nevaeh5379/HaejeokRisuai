@@ -1,6 +1,6 @@
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
-import { alertError } from "../alert";
+import { alertError } from "../gui/alert";
 import {
   CHARACTER_KEYS,
   type CharacterFields,
@@ -8,9 +8,9 @@ import {
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 
 import { runTranslator, translateVox } from "../translator/translator";
-import { globalFetch, loadAsset } from "../globalApi.svelte";
+import { globalFetch, loadAsset } from "../core/globalApi.svelte";
 import { language } from "src/lang";
-import { sleep } from "../util";
+import { sleep } from "../util/util";
 import { runVITS } from "./transformers";
 import {
   getTTSPreprocessors,

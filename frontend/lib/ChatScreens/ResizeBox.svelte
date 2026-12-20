@@ -1,5 +1,5 @@
 <script>
-    import { ViewBoxsize } from '../../ts/stores.svelte';
+    import { ViewBoxsize } from '../../ts/core/stores.svelte';
     import { CharEmotion } from '../../ts/character/stores.svelte';
     import { onMount } from 'svelte';
     import TransitionImage from './TransitionImage.svelte';

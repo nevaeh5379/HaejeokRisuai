@@ -1,10 +1,10 @@
 import type { MessagePresetInfo } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
-import { safeStructuredClone } from "../../polyfill";
-import { prebuiltAssetCommand } from "../../util";
+import { safeStructuredClone } from "../../util/polyfill";
+import { prebuiltAssetCommand } from "../../util/util";
 import { parseChatML } from "../../parser/chatML";
-import { ChatTokenizer } from "../../tokenizer";
+import { ChatTokenizer } from "../../tokenizer/tokenizer";
 import type {
   PromptItem,
   PromptItemAuthorNote,

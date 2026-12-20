@@ -23,7 +23,7 @@ import type {
 } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import { findCharacterIndexbyId } from "../character/lookup";
-import { alertInput, alertMd, alertNormal, alertSelect } from "../alert";
+import { alertInput, alertMd, alertNormal, alertSelect } from "../gui/alert";
 import { sayTTS } from "./tts";
 import { risuChatParser } from "../parser/parser.svelte";
 import { sendChat } from "./index.svelte";

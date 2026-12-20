@@ -14,10 +14,10 @@ import {
   snapshotChatFields,
 } from "src/ts/storage/sql/character/chatPatchDiff";
 
-import { ChatTokenizer } from "../../tokenizer";
-import { getUserName } from "../../util";
+import { ChatTokenizer } from "../../tokenizer/tokenizer";
+import { getUserName } from "../../util/util";
 import { getModelInfo, LLMFlags } from "../../model/modellist";
-import { readImage } from "../../globalApi.svelte";
+import { readImage } from "../../core/globalApi.svelte";
 import { v4 } from "uuid";
 import { exampleMessage } from "../exampleMessages";
 import {
@@ -37,7 +37,7 @@ import {
   generationOverride,
   type ChatGenerationOverrides,
 } from "./generationContext";
-import { getSelectedFirstMessage } from "../../firstMessageSelection";
+import { getSelectedFirstMessage } from "../../chat/firstMessageSelection";
 
 type LorePrompt = Awaited<
   ReturnType<typeof import("../lorebook.svelte").loadLoreBookV3Prompt>

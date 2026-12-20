@@ -3,7 +3,7 @@ import { activeSelection } from "../storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 import { saveImage } from "../storage/files/assetPersistence";
 import { loadCharacterSnapshot } from "../plugins/legacyStorageBridge";
-import { selectMultipleFile } from "../util";
+import { selectMultipleFile } from "../util/util";
 import { findCharacterbyId, getCharacterListItemByIndex } from "./lookup";
 
 export const addingEmotion = writable(false);

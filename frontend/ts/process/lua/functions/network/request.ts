@@ -1,5 +1,5 @@
 import { getLogger } from "@logtape/logtape";
-import { fetchNative } from "../../../../globalApi.svelte";
+import { fetchNative } from "../../../../core/globalApi.svelte";
 import type { ScriptingApiDefinition } from "../../types";
 
 const logger = getLogger(["haejeok", "lua", "network"]);

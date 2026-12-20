@@ -11,7 +11,7 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
 import type { PresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
 import type { LLMModel } from "../model/modellist";
 import type { CbsConditions } from "../parser/parser.svelte";
-import { safeStructuredClone } from "../polyfill";
+import { safeStructuredClone } from "../util/polyfill";
 import type { ChatExecutionTarget } from "../process/request/requestContracts";
 
 export type ActiveChatView = ChatFields & { message: Message[] };

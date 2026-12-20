@@ -1,7 +1,7 @@
 <script lang="ts">
     import { TrashIcon, XIcon } from "@lucide/svelte";
     import { language } from "src/lang";
-    import { removeBlockedRealmCreator } from "src/ts/realmBlocking";
+    import { removeBlockedRealmCreator } from "src/ts/realm/realmBlocking";
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";

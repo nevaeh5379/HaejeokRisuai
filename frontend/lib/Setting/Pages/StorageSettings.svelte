@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { isNodeServer } from 'src/ts/platform';
+  import { isNodeServer } from 'src/ts/core/platform';
   import { getActiveStorageRuntime } from 'src/ts/storage/runtime/activeStorageRuntime';
   import { summarizeStorageSyncAssets, type StorageSyncAssetSummary } from 'src/ts/storage/runtime/storageSyncAssetReader';
   import { syncLocalStorageToRemote, type StorageSyncStageProgress } from 'src/ts/storage/runtime/storageSyncCoordinator';

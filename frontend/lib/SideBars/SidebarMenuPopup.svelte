@@ -15,7 +15,7 @@
     type TauriSidebarMenuLaunch,
     type TauriSidebarMenuPopupPayload,
     type TauriSidebarMenuAction,
-  } from "src/ts/tauriSidebarMenu";
+  } from "src/ts/desktop/tauriSidebarMenu";
 
   let {
     launch,

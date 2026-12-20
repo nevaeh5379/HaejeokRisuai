@@ -1,6 +1,6 @@
-import { alertConfirm, alertError, alertNormal } from "../alert";
+import { alertConfirm, alertError, alertNormal } from "../gui/alert";
 import { language } from "../../lang";
-import { LoadingStatusState } from "../stores.svelte";
+import { LoadingStatusState } from "../core/stores.svelte";
 import {
   checkAndMigrateLegacyDatabase,
   migrateLegacyDatabase,

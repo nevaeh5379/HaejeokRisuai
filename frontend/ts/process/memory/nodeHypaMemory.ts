@@ -2,13 +2,13 @@ import type { OpenAIChat } from "@risuai/chat-core/types.ts";
 import { risuChatParser } from "../../parser/parser.svelte";
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
-import { forageStorage } from "../../globalApi.svelte";
-import { isNodeServer } from "../../platform";
+import { forageStorage } from "../../core/globalApi.svelte";
+import { isNodeServer } from "../../core/platform";
 import { NodeStorage } from "../../storage/files/nodeStorage";
 import {
   tokenize as countPlainTokens,
   type ChatTokenizer,
-} from "../../tokenizer";
+} from "../../tokenizer/tokenizer";
 import { requestChatData } from "../request/chatRequestOrchestrator";
 import { runSummarizer } from "../transformers";
 

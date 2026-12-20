@@ -3,7 +3,7 @@
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
   import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-  import { globalFetch } from "src/ts/globalApi.svelte";
+  import { globalFetch } from "src/ts/core/globalApi.svelte";
   import {
     fetchComfyWorkflowJson,
     withComfyWorkflowTimeout,
@@ -11,8 +11,8 @@
     parseComfyWorkflowList,
     fetchComfyWorkflowObjectInfo,
   } from "src/ts/process/comfyWorkflowRequest";
-  import { selectSingleFile } from "src/ts/util";
-  import { alertConfirm, alertNormal } from "src/ts/alert";
+  import { selectSingleFile } from "src/ts/util/util";
+  import { alertConfirm, alertNormal } from "src/ts/gui/alert";
   import {
     createComfyUrlBuilder,
     type ComfyConfig,

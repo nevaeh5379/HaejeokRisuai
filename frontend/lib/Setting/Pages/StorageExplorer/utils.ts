@@ -1,4 +1,4 @@
-import { forageStorage } from "src/ts/globalApi.svelte";
+import { forageStorage } from "src/ts/core/globalApi.svelte";
 import { NodeStorage } from "src/ts/storage/files/nodeStorage";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { language } from "src/lang";

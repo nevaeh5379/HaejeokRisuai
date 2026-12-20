@@ -6,19 +6,19 @@
  */
 
 import type { SettingItem } from "./types";
-import { isTauri } from "../platform";
+import { isTauri } from "../core/platform";
 import { changeLanguage, language } from "src/lang";
 import { languageEnglish } from "src/lang/en";
-import { sleep } from "../util";
+import { sleep } from "../util/util";
 import {
   alertNormal,
   alertSelect,
   alertConfirm,
   alertError,
   alertWait,
-} from "../alert";
-import { downloadFile } from "../globalApi.svelte";
-import { selectFileByDom } from "../util";
+} from "../gui/alert";
+import { downloadFile } from "../core/globalApi.svelte";
+import { selectFileByDom } from "../util/util";
 import {
   exportLLMCacheAsJSON,
   importLLMCacheFromJSON,

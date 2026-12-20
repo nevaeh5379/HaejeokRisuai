@@ -1,11 +1,11 @@
 <script lang="ts">
 import type { triggerscript } from "@risuai/protocol/domain/database.ts";
     import { language } from "src/lang";
-    import { alertConfirm } from "src/ts/alert";
+    import { alertConfirm } from "src/ts/gui/alert";
     import TextAreaInput from "src/lib/UI/GUI/TextAreaInput.svelte";
     import Button from "src/lib/UI/GUI/Button.svelte";
-    import { openURL } from "src/ts/globalApi.svelte";
-    import { hubURL } from "src/ts/hub";
+    import { openURL } from "src/ts/core/globalApi.svelte";
+    import { hubURL } from "src/ts/realm/hub";
     import TriggerV2List from "./TriggerV2List.svelte";
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";

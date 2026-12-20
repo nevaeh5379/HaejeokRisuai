@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import { language } from "src/lang";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-  import { alertError } from "src/ts/alert";
+  import { alertError } from "src/ts/gui/alert";
   let enabled = $state(false);
   let ready = $state(false);
   onMount(() => {

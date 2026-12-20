@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { startWindowResize, type ResizeDirection } from 'src/ts/nativeWindowChrome';
+  import { startWindowResize, type ResizeDirection } from 'src/ts/desktop/nativeWindowChrome';
 
   const begin = (direction: ResizeDirection) => (event: PointerEvent) => {
     startWindowResize(direction, event);

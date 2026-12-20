@@ -65,7 +65,7 @@
   } from "src/ts/storage/runtime/storageProfile";
   const storageProfiles = new StorageProfileRepository(localStorage);
   import { getActiveStorageRuntime } from "src/ts/storage/runtime/activeStorageRuntime";
-  import { isNodeServer, isTauriMacOS } from "src/ts/platform";
+  import { isNodeServer, isTauriMacOS } from "src/ts/core/platform";
   import AirisuMascot from "../UI/AirisuMascot.svelte";
   import Help from "./Help.svelte";
 

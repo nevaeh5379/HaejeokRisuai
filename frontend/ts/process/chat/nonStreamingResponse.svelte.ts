@@ -17,7 +17,7 @@ import {
 } from "src/ts/storage/sql/messagePersistence";
 import { runInlayScreen } from "../inlayScreen";
 import { sayTTS } from "../tts";
-import { trimUntilPunctuation } from "../../util";
+import { trimUntilPunctuation } from "../../util/util";
 import {
   applyOutputTrigger,
   findMessageIndexByChatId,

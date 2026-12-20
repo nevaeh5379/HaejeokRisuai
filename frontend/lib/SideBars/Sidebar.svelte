@@ -12,7 +12,7 @@
     QuickSettings,
     additionalHamburgerMenu,
     messageSearchOpen,
-  } from "../../ts/stores.svelte";
+  } from "../../ts/core/stores.svelte";
   import {
     Order,
     type DragItem,
@@ -47,14 +47,14 @@
   import isEqual from "lodash/isEqual";
   import SidebarAvatar from "./SidebarAvatar.svelte";
   import BaseRoundedButton from "../UI/BaseRoundedButton.svelte";
-  import { selectSingleFile } from "src/ts/util";
+  import { selectSingleFile } from "src/ts/util/util";
   import {
     getFileSrc,
     getPreparedNativeThumbnailSrc,
     saveAsset,
-  } from "src/ts/globalApi.svelte";
+  } from "src/ts/core/globalApi.svelte";
   import { checkCharOrder } from "src/ts/character/order";
-  import { alertInput, alertSelect } from "src/ts/alert";
+  import { alertInput, alertSelect } from "src/ts/gui/alert";
   import {
     ConnectionIsHost,
     ConnectionOpenStore,
@@ -63,17 +63,17 @@
   import { sideBarSize } from "src/ts/gui/guisize";
   import LazyComponent from "../Others/LazyComponent.svelte";
   import PluginDefinedIcon from "../Others/PluginDefinedIcon.svelte";
-  import { RISU_SIDEBAR_DRAG_TYPE } from "src/ts/dragTypes";
-  import { isTauriMacOS, isTauriWindows } from "src/ts/platform";
-  import { windowDragRegion } from "src/ts/nativeWindowChrome";
-  import { isLinuxCsdActive } from "src/ts/linuxWindowIntegration";
+  import { RISU_SIDEBAR_DRAG_TYPE } from "src/ts/gui/dragTypes";
+  import { isTauriMacOS, isTauriWindows } from "src/ts/core/platform";
+  import { windowDragRegion } from "src/ts/desktop/nativeWindowChrome";
+  import { isLinuxCsdActive } from "src/ts/desktop/linuxWindowIntegration";
   import {
     closeTauriSidebarMenuPopup,
     listenTauriSidebarMenuActions,
     toggleTauriSidebarMenuPopup,
     isTauriMacOSRuntime,
     type TauriSidebarMenuAction,
-  } from "src/ts/tauriSidebarMenu";
+  } from "src/ts/desktop/tauriSidebarMenu";
   import { get } from "svelte/store";
   import { onMount } from "svelte";
   import {

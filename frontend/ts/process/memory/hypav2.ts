@@ -8,10 +8,10 @@ import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 
 import type { OpenAIChat } from "@risuai/chat-core/types.ts";
-import type { ChatTokenizer } from "src/ts/tokenizer";
+import type { ChatTokenizer } from "src/ts/tokenizer/tokenizer";
 import { requestChatData } from "../request/chatRequestOrchestrator";
 import { HypaProcesser } from "./hypamemory";
-import { globalFetch } from "src/ts/globalApi.svelte";
+import { globalFetch } from "src/ts/core/globalApi.svelte";
 import { runSummarizer } from "../transformers";
 import {
   tryRunNodeHypaMemory,

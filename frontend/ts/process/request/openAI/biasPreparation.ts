@@ -1,4 +1,4 @@
-import { strongBan, tokenizeNum } from "../../../tokenizer";
+import { strongBan, tokenizeNum } from "../../../tokenizer/tokenizer";
 
 export async function prepareOpenAILogitBias(
   biasStrings: [string, number][],

@@ -1,5 +1,5 @@
 import localforage from "localforage";
-import { toGetter } from "../globalApi.svelte";
+import { toGetter } from "../core/globalApi.svelte";
 
 const pluginStorage = localforage.createInstance({
   name: "plugin",

@@ -3,9 +3,9 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { invoke } from "@tauri-apps/api/core";
 import * as path from "@tauri-apps/api/path";
 import { exists, readTextFile } from "@tauri-apps/plugin-fs";
-import { alertClear, alertWait } from "src/ts/alert";
+import { alertClear, alertWait } from "src/ts/gui/alert";
 
-import { sleep } from "src/ts/util";
+import { sleep } from "src/ts/util/util";
 
 let initPython = false;
 

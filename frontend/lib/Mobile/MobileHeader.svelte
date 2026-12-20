@@ -34,15 +34,15 @@ import { deleteChatMessages } from "src/ts/storage/sql/messagePersistence";
         alertStore,
         openMobileSettingsPage,
         mobileBotTargetStore
-    } from "src/ts/stores.svelte";
+    } from "src/ts/core/stores.svelte";
     import { displayController } from "src/ts/chatRender";
     import { mobileSettingsReturnChar } from "src/ts/character/stores.svelte";
-    import { isTauriMacOS, isTauriWindows } from "src/ts/platform";
-    import { windowDragRegion } from "src/ts/nativeWindowChrome";
+    import { isTauriMacOS, isTauriWindows } from "src/ts/core/platform";
+    import { windowDragRegion } from "src/ts/desktop/nativeWindowChrome";
     import { preloadChatSidebarPanel } from '../SideBars/sidebarPanelLoaders';
     import { getCharImage } from "src/ts/character/image";
-    import { changeChatTo } from "src/ts/globalApi.svelte";
-    import { alertConfirm, alertNormal, alertInput } from "src/ts/alert";
+    import { changeChatTo } from "src/ts/core/globalApi.svelte";
+    import { alertConfirm, alertNormal, alertInput } from "src/ts/gui/alert";
     import { downloadRisuHub } from "src/ts/character/cards/hub";
     import ModuleChatMenu from '../Setting/Pages/Module/ModuleChatMenu.svelte';
 

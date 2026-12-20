@@ -2,7 +2,7 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import { language } from "src/lang";
-import { alertError } from "src/ts/alert";
+import { alertError } from "src/ts/gui/alert";
 
 import { LLMFlags, LLMFormat } from "src/ts/model/modellist";
 import { DEFAULT_OPENAI_RESPONSES_URL } from "@risuai/chat-core/openAIProvider.ts";
@@ -11,9 +11,9 @@ import {
   fetchNative,
   globalFetch,
   textifyReadableStream,
-} from "src/ts/globalApi.svelte";
-import { simplifySchema } from "src/ts/util";
-import { safeStructuredClone } from "src/ts/polyfill";
+} from "src/ts/core/globalApi.svelte";
+import { simplifySchema } from "src/ts/util/util";
+import { safeStructuredClone } from "src/ts/util/polyfill";
 import { resolveNanoGPTTransportUrl } from "@risuai/chat-core/nanoGPTProvider.ts";
 
 import { extractJSON, getOpenAIJSONSchema } from "../../templates/jsonSchema";

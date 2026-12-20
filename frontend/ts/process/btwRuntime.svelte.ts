@@ -4,7 +4,7 @@ import {
   MobileSideBar,
   sideBarClosing,
   sideBarStore,
-} from "../stores.svelte";
+} from "../core/stores.svelte";
 
 class BtwRuntimeStore {
   open = $state(false);

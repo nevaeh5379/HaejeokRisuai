@@ -4,7 +4,7 @@ import { v4 } from "uuid";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { batchStorageNotifications } from "src/ts/storage/sql/storageEvents.svelte";
-import { tokenize } from "../../tokenizer";
+import { tokenize } from "../../tokenizer/tokenizer";
 import { parseChatML } from "../../parser/chatML";
 import { requestChatData } from "../request/chatRequestOrchestrator";
 import type {
@@ -19,7 +19,7 @@ import { risuChatParser } from "../scripts";
 import { peerSync } from "../../sync/multiuser";
 import { processPostGenerationEffects } from "./postGeneration.svelte";
 import { tryCreateNodeAutoContinuationDecision } from "./nodePlanner";
-import { notifyChatResponse } from "../../chatNotifications";
+import { notifyChatResponse } from "../../chat/chatNotifications";
 import type {
   IllustrationContext,
   IllustrationTarget,

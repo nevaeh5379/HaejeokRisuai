@@ -1,9 +1,9 @@
-import { alertAddCharacter } from "../alert";
+import { alertAddCharacter } from "../gui/alert";
 import {
   MobileGUIStack,
   OpenRealmStore,
   selectedCharID,
-} from "../stores.svelte";
+} from "../core/stores.svelte";
 import { clearActiveSelection } from "../storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 import { importCharacter } from "./cards/import";

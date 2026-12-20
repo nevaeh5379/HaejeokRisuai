@@ -3,11 +3,11 @@ import {
   alertRisuServiceTOS,
   alertStore,
   alertWait,
-} from "../../alert";
+} from "../../gui/alert";
 import { getSqlStorage } from "../../storage/sql/sqlStorageFactory";
 import { changeChar } from "../operations";
-import { openURL, VirtualWriter } from "../../globalApi.svelte";
-import { showRealmInfoStore } from "../../realmStore";
+import { openURL, VirtualWriter } from "../../core/globalApi.svelte";
+import { showRealmInfoStore } from "../../realm/realmStore";
 import { checkCharOrder } from "../order";
 import { exportCharacterCard } from "./export";
 import { importCharacterCardSpec, importCharacterProcess } from "./import";

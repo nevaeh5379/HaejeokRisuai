@@ -1,7 +1,7 @@
 <script lang="ts">
   import { language } from "src/lang";
   import ModelList from "src/lib/UI/ModelList.svelte";
-  import { alertConfirm, alertInput } from "src/ts/alert";
+  import { alertConfirm, alertInput } from "src/ts/gui/alert";
   import type { ModuleSandboxGroup, ModuleSandboxMember } from "@risuai/protocol/domain/modules.ts";
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
   import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";

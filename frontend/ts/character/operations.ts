@@ -1,12 +1,12 @@
 import { v4 } from "uuid";
 import { language } from "src/lang";
-import { alertConfirm } from "../alert";
+import { alertConfirm } from "../gui/alert";
 import { saveImage } from "../storage/files/assetPersistence";
 import {
   OpenRealmStore,
   PlaygroundStore,
   selectedCharID,
-} from "../stores.svelte";
+} from "../core/stores.svelte";
 import {
   clearActiveSelection,
   selectCharacter,
@@ -18,9 +18,9 @@ import {
   loadCharacterSnapshot,
 } from "../plugins/legacyStorageBridge";
 import { defaultSdDataFunc } from "../storage/presets/presetDefaults";
-import { chatTabsStore } from "../chatTabs.svelte";
+import { chatTabsStore } from "../chat/chatTabs.svelte";
 import { moduleUpdate } from "../process/modules";
-import { selectSingleFile } from "../util";
+import { selectSingleFile } from "../util/util";
 import {
   findCharacterIndexbyId,
   getCharacterListItemByIndex,

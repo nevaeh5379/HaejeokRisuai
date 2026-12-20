@@ -1,6 +1,6 @@
 import DOMPurify from "dompurify";
 import markdownit from "markdown-it";
-import { appVer } from "../appVersion";
+import { appVer } from "../core/appVersion";
 import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import type {
   customscript,
@@ -26,8 +26,8 @@ import {
   isLiveObjectUrl,
   trackObjectUrl,
   untrackObjectUrl,
-} from "../globalApi.svelte";
-import { isTauri, isNodeServer, isCapacitor } from "src/ts/platform";
+} from "../core/globalApi.svelte";
+import { isTauri, isNodeServer, isCapacitor } from "src/ts/core/platform";
 import { BoundedCache } from "../memory/boundedCache";
 import { getImageCacheLimit } from "../memory/imageCacheLimits";
 import { getChatVar, setChatVar, getGlobalChatVar } from "./chatVar.svelte";
@@ -37,7 +37,7 @@ import css, {
   type CssAtRuleAST,
   type CssDeclarationAST,
 } from "@adobe/css-tools";
-import { selectedCharID } from "../stores.svelte";
+import { selectedCharID } from "../core/stores.svelte";
 import {
   adaptInlineStyle,
   adaptSingleColor,
@@ -45,7 +45,7 @@ import {
   adaptFullCssText,
 } from "../gui/colorAdapt";
 import { ColorSchemeTypeStore } from "../gui/colorscheme";
-import { getPersonaPrompt, getUserIcon, getUserName, pickHashRand, replaceAsync } from "../util";
+import { getPersonaPrompt, getUserIcon, getUserName, pickHashRand, replaceAsync } from "../util/util";
 import { findCharacterbyId } from "../character/lookup";
 import { getInlayAssetBlob } from "../process/files/inlays";
 import {
@@ -69,7 +69,7 @@ import {
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
 import cssSelectorParser from "postcss-selector-parser";
 import { getMimeType } from "../media/mimeType";
-import { shouldForceKeepMediaSrc } from "../mediaSrc";
+import { shouldForceKeepMediaSrc } from "../media/mediaSrc";
 
 const DEFAULT_PARSER_SETTINGS: SettingsState = {
   ...createPresetSettings(),
@@ -1621,7 +1621,7 @@ function decodeStyleContent(hexText: string): {
   }
 }
 
-export { hasher } from "../hash";
+export { hasher } from "../util/hash";
 
 export type CbsConditions = {
   firstmsg?: boolean;

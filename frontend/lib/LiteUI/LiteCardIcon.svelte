@@ -1,6 +1,6 @@
 <script lang="ts">
 
-    import type { hubType } from 'src/ts/hubCatalog';
+    import type { hubType } from 'src/ts/realm/hubCatalog';
     interface Props {
         card: hubType;
         onclick?: (event: MouseEvent & {

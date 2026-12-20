@@ -17,7 +17,7 @@ import {
 import { OpenAIModels } from "./providers/openai";
 import { AnthropicModels } from "./providers/anthropic";
 import { GoogleModels } from "./providers/google";
-import { fetchNative } from "../globalApi.svelte";
+import { fetchNative } from "../core/globalApi.svelte";
 import { customV3ProviderMetaStore } from "../plugins/apiV3/providerStore";
 
 // Re-export types for backwards compatibility

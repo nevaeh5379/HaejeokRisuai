@@ -1,5 +1,5 @@
 import localforage from "localforage";
-import { forageStorage } from "../../globalApi.svelte";
+import { forageStorage } from "../../core/globalApi.svelte";
 import { NodeStorage } from "../../storage/files/nodeStorage";
 import { BoundedCache } from "../../memory/boundedCache";
 import {

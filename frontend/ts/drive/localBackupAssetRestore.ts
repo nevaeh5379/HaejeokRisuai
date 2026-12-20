@@ -4,7 +4,7 @@ import {
   writeItemsConcurrently,
   type RestoredAssetBatch,
 } from "@risuai/backup-core/restoreBatch";
-import { forageStorage } from "../globalApi.svelte";
+import { forageStorage } from "../core/globalApi.svelte";
 import { NodeStorage } from "../storage/files/nodeStorage";
 
 export type LocalBackupAssetRestoreMode = "node" | "tauri" | "browser";

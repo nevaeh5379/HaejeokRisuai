@@ -2,7 +2,7 @@
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-    import { openURL } from "src/ts/globalApi.svelte";
+    import { openURL } from "src/ts/core/globalApi.svelte";
     
     const settingsKeys = ["language"] as const;
     const settingsDefaults = { language: "en" };

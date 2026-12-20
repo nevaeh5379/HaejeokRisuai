@@ -1,7 +1,7 @@
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { LLMFormat } from "../../model/modellist";
 
-import { sleep } from "../../util";
+import { sleep } from "../../util/util";
 import type {
   RequestDataArgumentExtended,
   requestDataResponse,

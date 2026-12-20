@@ -1,13 +1,13 @@
 <script lang="ts">
-    import { alertMd, alertRisuServiceTOS } from "src/ts/alert";
-    import { shareRealmCardData } from "src/ts/realm";
+    import { alertMd, alertRisuServiceTOS } from "src/ts/gui/alert";
+    import { shareRealmCardData } from "src/ts/realm/realm";
     import { downloadPreset } from "../../../ts/storage/presets/presetService";
     
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-    import { ShowRealmFrameStore } from "src/ts/stores.svelte";
-    import { sleep } from "src/ts/util";
+    import { ShowRealmFrameStore } from "src/ts/core/stores.svelte";
+    import { sleep } from "src/ts/util/util";
     import { onDestroy, onMount } from "svelte";
 
     const close =  () => {

@@ -8,10 +8,10 @@
 import { fade, fly } from "svelte/transition";
     import { onMount } from "svelte";
     import IrisImage from "../../etc/Airisu.webp";
-    import { irisStore } from "src/ts/stores.svelte";
+    import { irisStore } from "src/ts/core/stores.svelte";
     import { requestChatData } from "src/ts/process/request/chatRequestOrchestrator";
-    import { alertError } from "src/ts/alert";
-    import { getIrisSystemPrompt } from "src/ts/iris";
+    import { alertError } from "src/ts/gui/alert";
+    import { getIrisSystemPrompt } from "src/ts/core/iris";
     import { RisuAccessClient } from "src/ts/process/mcp/risuaccess";
     import localforage from "localforage";
     import { getModelInfo, LLMFormat } from "src/ts/model/modellist";

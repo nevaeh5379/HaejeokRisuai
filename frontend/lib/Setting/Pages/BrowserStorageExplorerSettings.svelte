@@ -11,8 +11,8 @@
         XIcon
     } from '@lucide/svelte'
     import { language } from 'src/lang'
-    import { alertConfirm } from 'src/ts/alert'
-    import { forageStorage, getFileSrc } from 'src/ts/globalApi.svelte'
+    import { alertConfirm } from 'src/ts/gui/alert'
+    import { forageStorage, getFileSrc } from 'src/ts/core/globalApi.svelte'
 
     interface Props {
         close?: () => void

@@ -1,6 +1,6 @@
-import { alertToast } from "../alert";
+import { alertToast } from "../gui/alert";
 import { language } from "../../lang";
-import { NoteSource } from "../authorNote";
+import { NoteSource } from "../chat/authorNote";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 import { getCachedAuthorNote } from "../storage/sql/character/authorNoteCache.svelte";
 import type { AuthorNote } from "@risuai/protocol/domain/authorNote.ts";
@@ -14,13 +14,13 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 
 type Chat = ChatFields & { message: Message[] };
 
-import { countTokenTexts, tokenize } from "../tokenizer";
+import { countTokenTexts, tokenize } from "../tokenizer/tokenizer";
 import { getModuleTriggers } from "./modules";
 import { displayController } from "../chatRender";
 import { activeSelection } from "../storage/sql/activeSelection.svelte";
 import { processMultiCommand } from "./command";
-import { parseKeyValue, sleep } from "../util";
-import { alertError, alertInput, alertNormal, alertSelect } from "../alert";
+import { parseKeyValue, sleep } from "../util/util";
+import { alertError, alertInput, alertNormal, alertSelect } from "../gui/alert";
 import type { OpenAIChat } from "@risuai/chat-core/types.ts";
 import { HypaProcesser } from "./memory/hypamemory";
 import { requestChatData } from "./request/chatRequestOrchestrator";

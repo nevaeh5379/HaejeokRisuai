@@ -3,7 +3,7 @@ import { sql } from "kysely";
 import { PostgresStorage } from "../../drivers/postgres/storage.ts";
 import { runAttributesFallbackMigration } from "../../drivers/postgres/migrations/attributesFallback.ts";
 import { encodeJsonValue } from "../../drivers/postgres/jsonCodec.ts";
-import { parseKeyValue } from "../../frontend/ts/util.ts";
+import { parseKeyValue } from "../../frontend/ts/util/util.ts";
 
 const POSTGRES_URL =
   process.env.TEST_POSTGRES_URL ??

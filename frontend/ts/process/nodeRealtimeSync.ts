@@ -1,12 +1,12 @@
-import { alertError } from "../alert";
-import { chatTabsStore } from "../chatTabs.svelte";
+import { alertError } from "../gui/alert";
+import { chatTabsStore } from "../chat/chatTabs.svelte";
 import { changeLanguage } from "../../lang";
-import { notifyChatResponse } from "../chatNotifications";
+import { notifyChatResponse } from "../chat/chatNotifications";
 import { applyStartupAppearance } from "../bootstrap/appAppearance";
 import { loadInitialData } from "../bootstrap/loadInitialData";
 import { initPresetDomain } from "../bootstrap/presetStartup";
 import { initRuntimeSettings } from "../bootstrap/runtimeSettings";
-import { isCapacitor, isNodeServer, isTauri } from "../platform";
+import { isCapacitor, isNodeServer, isTauri } from "../core/platform";
 import { installStartupData, loadCharacterSummaries } from "../storage/database/databaseLifecycle";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
@@ -137,7 +137,7 @@ async function applyFullResync(storage: ISqlStorage): Promise<void> {
 
   applyStartupAppearance();
 
-  const { selectedCharID } = await import("../stores.svelte");
+  const { selectedCharID } = await import("../core/stores.svelte");
   let selectedIndex = -1;
   if (selectedCharacterId) {
     const summaries = await loadCharacterSummaries(storage);

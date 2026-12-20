@@ -2,8 +2,8 @@
     import { FileMusicIcon, PlusIcon } from "@lucide/svelte";
     import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-    import { getFileSrc, saveAsset } from "src/ts/globalApi.svelte";
-    import { selectMultipleFile } from "src/ts/util";
+    import { getFileSrc, saveAsset } from "src/ts/core/globalApi.svelte";
+    import { selectMultipleFile } from "src/ts/util/util";
     import { getMimeType } from "src/ts/media";
     interface Props {
         currentCharacter: { type?: string; additionalAssets?: [string, string, string][] };

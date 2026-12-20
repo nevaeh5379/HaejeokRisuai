@@ -1,7 +1,7 @@
 import { getLogger } from "@logtape/logtape";
-import { readImage } from "../../../../globalApi.svelte";
+import { readImage } from "../../../../core/globalApi.svelte";
 import { writeInlayImageFromBytes } from "../../../files/inlays";
-import { getUserIcon } from "../../../../util";
+import { getUserIcon } from "../../../../util/util";
 import type { ScriptingApiDefinition } from "../../types";
 
 const logger = getLogger(["haejeok", "lua", "persona"]);

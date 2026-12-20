@@ -1,12 +1,12 @@
 <script lang="ts">
     import { downloadRisuHub } from 'src/ts/character/cards/hub';
-    import { getRisuHub, hubAdditionalHTML, type hubType } from 'src/ts/hubCatalog';
+    import { getRisuHub, hubAdditionalHTML, type hubType } from 'src/ts/realm/hubCatalog';
     import { ArrowLeft, ArrowRight, MenuIcon, SearchIcon, XIcon } from "@lucide/svelte";
-    import { alertInput } from "src/ts/alert";
+    import { alertInput } from "src/ts/gui/alert";
     import { language } from "src/lang";
     import RisuHubIcon from "./RealmHubIcon.svelte";
     import { RealmInitialOpenChar } from "src/ts/character/stores.svelte";
-    import { MobileGUI } from "src/ts/stores.svelte";
+    import { MobileGUI } from "src/ts/core/stores.svelte";
     import RealmPopUp from "./RealmPopUp.svelte";
     import RealmBlockedCreators from "./RealmBlockedCreators.svelte";
 

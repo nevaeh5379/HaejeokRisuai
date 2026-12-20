@@ -1,10 +1,10 @@
 import { get } from "svelte/store";
 import type { AndroidNativeEntry } from "./androidNativeIntegration";
 import { queueAndroidComposerPrefill } from "./androidNativeEntryState";
-import { appShellReady, MobileSideBar, settingsOpen } from "../stores.svelte";
+import { appShellReady, MobileSideBar, settingsOpen } from "../core/stores.svelte";
 import { changeChar } from "../character/operations";
 import { findCharacterIndexbyId } from "../character/lookup";
-import { findChatTarget } from "../chatTabs.svelte";
+import { findChatTarget } from "../chat/chatTabs.svelte";
 
 async function waitForAppData(): Promise<void> {
   if (get(appShellReady)) return;

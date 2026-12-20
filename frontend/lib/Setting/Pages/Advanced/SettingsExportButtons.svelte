@@ -5,10 +5,10 @@
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-    import { alertError, alertMd, alertNormal } from "src/ts/alert";
-    import { downloadFile, getRequestLog } from "src/ts/globalApi.svelte";
+    import { alertError, alertMd, alertNormal } from "src/ts/gui/alert";
+    import { downloadFile, getRequestLog } from "src/ts/core/globalApi.svelte";
     
-    import { isCapacitorAndroid, isNodeServer, isTauri } from "src/ts/platform";
+    import { isCapacitorAndroid, isNodeServer, isTauri } from "src/ts/core/platform";
     import { shareAndroidDiagnostics } from "src/ts/android/androidCrashDiagnostics";
 
     const settingsKeys = ["statics"] as const;

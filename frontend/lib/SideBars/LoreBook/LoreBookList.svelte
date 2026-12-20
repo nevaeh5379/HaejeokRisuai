@@ -7,9 +7,9 @@ import type { loreBook } from "@risuai/protocol/domain/database.ts";
     import LoreBookData from "./LoreBookData.svelte";
     import Sortable from 'sortablejs';
     import { onDestroy, onMount, tick } from "svelte";
-    import { sleep, sortableOptions } from "src/ts/util";
+    import { sleep, sortableOptions } from "src/ts/util/util";
     import { v4 } from "uuid";
-    import { alertError } from "src/ts/alert";
+    import { alertError } from "src/ts/gui/alert";
 
     let reinitializeSortable = false;
 

@@ -1,5 +1,5 @@
 import { getLogger } from "@logtape/logtape";
-import { tokenize } from "../../../../tokenizer";
+import { tokenize } from "../../../../tokenizer/tokenizer";
 import type { ScriptingApiDefinition } from "../../types";
 
 const logger = getLogger(["haejeok", "lua", "llm"]);

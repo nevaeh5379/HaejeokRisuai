@@ -1,25 +1,25 @@
 import { get } from "svelte/store";
 import { configureSync, getConsoleSink } from "@logtape/logtape";
-import { alertError, alertTOS } from "../alert";
+import { alertError, alertTOS } from "../gui/alert";
 import { changeLanguage } from "../../lang";
 import { installStartupData } from "../storage/database/databaseLifecycle";
 import { loadInitialData } from "./loadInitialData";
-import { forageStorage } from "../globalApi.svelte";
+import { forageStorage } from "../core/globalApi.svelte";
 import { registerModelDynamic } from "../model/modellist";
-import { isCapacitor, isNodeServer, isTauri, isTauriLinux } from "../platform";
-import { setLinuxWindowDecorationPreference } from "../linuxWindowIntegration";
+import { isCapacitor, isNodeServer, isTauri, isTauriLinux } from "../core/platform";
+import { setLinuxWindowDecorationPreference } from "../desktop/linuxWindowIntegration";
 import { initNodeRealtimeSync } from "../process/nodeRealtimeSync";
 import { initDurableModelJobRecovery } from "../process/modelJobRecovery";
 import { syncChatResponsePush } from "../network/pushSubscriptions";
-import { checkRisuUpdate } from "../update";
-import { startObserveDom } from "../observer.svelte";
+import { checkRisuUpdate } from "../core/update";
+import { startObserveDom } from "../gui/observer.svelte";
 import {
   LoadingStatusState,
   botMakerMode,
   appShellReady,
   selectedCharID,
   startupPhase,
-} from "../stores.svelte";
+} from "../core/stores.svelte";
 import { prepareAndroidCharacterThumbnails } from "./androidThumbnails";
 import { applyStartupAppearance } from "./appAppearance";
 import { cleanChunks } from "./assetCleanup";
@@ -327,7 +327,7 @@ export async function loadData() {
         const {
           initializeTauriChatWorkspaceRuntime,
           restoreTauriChatWorkspaceWindowState,
-        } = await import("../tauriChatWindows");
+        } = await import("../desktop/tauriChatWindows");
         const restored = await restoreTauriChatWorkspaceWindowState();
         if (auxiliaryChatWindow && !restored) {
           console.error(
@@ -344,10 +344,10 @@ export async function loadData() {
         await initializeTauriChatWorkspaceRuntime();
         if (!auxiliaryChatWindow) {
           const { initializeWindowsChatShortcutRuntime } =
-            await import("../windowsShortcut");
+            await import("../desktop/windowsShortcut");
           await initializeWindowsChatShortcutRuntime();
         }
-        const { initializeTauriAppMenu } = await import("../tauriAppMenu");
+        const { initializeTauriAppMenu } = await import("../desktop/tauriAppMenu");
         await initializeTauriAppMenu();
       }
       await androidDiagnosticCheckpoint("startup:ready");

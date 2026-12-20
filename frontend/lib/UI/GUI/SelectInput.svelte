@@ -19,7 +19,7 @@
     {@render children?.()}
 </select>
 <script lang="ts">
-    import { isTauriLinux } from "src/ts/platform";
+    import { isTauriLinux } from "src/ts/core/platform";
 
     interface Props {
         id?: string;

@@ -35,22 +35,22 @@ import {
   type PluginPermission,
 } from "./pluginPermissionCache";
 import { SafeLocalPluginStorage } from "../pluginSafeClass";
-import { sleep } from "src/ts/util";
-import { alertConfirm, alertError, alertNormal } from "src/ts/alert";
+import { sleep } from "src/ts/util/util";
+import { alertConfirm, alertError, alertNormal } from "src/ts/gui/alert";
 import { language } from "src/lang";
 import {
   forageStorage,
   getFetchLogs,
-} from "src/ts/globalApi.svelte";
+} from "src/ts/core/globalApi.svelte";
 import { checkCharOrder } from "src/ts/character/order";
-import { isNodeServer, isTauri } from "src/ts/platform";
+import { isNodeServer, isTauri } from "src/ts/core/platform";
 import {
   registerMCPModule,
   unregisterMCPModule,
 } from "src/ts/process/mcp/pluginmcp";
 import { getInlayAsset } from "src/ts/process/files/inlays";
 import { getLLMCache, searchLLMCache } from "src/ts/translator/translator";
-import { hasher } from "src/ts/hash";
+import { hasher } from "src/ts/util/hash";
 import localforage from "localforage";
 import type { ModelModeExtended } from "src/ts/process/request/shared";
 import { requestChatDataMain } from "src/ts/process/request/request";

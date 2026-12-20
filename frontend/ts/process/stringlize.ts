@@ -3,7 +3,7 @@ import { defaultOoba } from "../storage/presets/presetDefaults";
 import type { OpenAIChat } from "@risuai/chat-core/types.ts";
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
 
-import { getUserName } from "../util";
+import { getUserName } from "../util/util";
 
 export function multiChatReplacer() {}
 

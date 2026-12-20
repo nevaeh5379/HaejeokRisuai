@@ -11,7 +11,7 @@ import type { OpenAIChat } from "@risuai/chat-core/types.ts";
 import type { LuaEngine } from "wasmoon";
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
 import type { simpleCharacterArgument } from "../../parser/parser.svelte";
-import type { Mutex } from "../../mutex";
+import type { Mutex } from "../../util/mutex";
 
 export type Chat = ChatFields & { message: Message[] };
 

@@ -1,8 +1,8 @@
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
-import { forageStorage, getFileSrc } from "../globalApi.svelte";
+import { forageStorage, getFileSrc } from "../core/globalApi.svelte";
 import { NodeStorage } from "../storage/files/nodeStorage";
 import { getMimeType } from "../media/mimeType";
-import { isCapacitor, isTauri } from "../platform";
+import { isCapacitor, isTauri } from "../core/platform";
 import {
   getImageCacheLimit,
   type ImageCacheSettings,

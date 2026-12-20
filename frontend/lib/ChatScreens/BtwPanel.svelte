@@ -16,7 +16,7 @@ import type { BtwSession } from "@risuai/protocol/domain/database.ts";
     getUserIcon,
     getUserIconProtrait,
     getUserName,
-  } from "../../ts/util";
+  } from "../../ts/util/util";
   import {
     cancelBtwGeneration,
     closeBtwPanel,
@@ -31,7 +31,7 @@ import type { BtwSession } from "@risuai/protocol/domain/database.ts";
     type BtwToggleDefinition,
   } from "src/ts/process/btwSession.svelte";
   import { btwRuntime } from "src/ts/process/btwRuntime.svelte";
-  import { selectedCharID } from "src/ts/stores.svelte";
+  import { selectedCharID } from "src/ts/core/stores.svelte";
   import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";

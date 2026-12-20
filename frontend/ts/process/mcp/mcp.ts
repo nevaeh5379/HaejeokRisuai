@@ -11,14 +11,14 @@ import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
 import type { groupChat } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
-import { alertError, alertInput, alertNormal } from "src/ts/alert";
+import { alertError, alertInput, alertNormal } from "src/ts/gui/alert";
 import { v4 } from "uuid";
 import type { MCPClientLike } from "./internalmcp";
 import localforage from "localforage";
-import { isTauri } from "src/ts/platform";
-import { sleep } from "src/ts/util";
+import { isTauri } from "src/ts/core/platform";
+import { sleep } from "src/ts/util/util";
 import { registeredCustomPluginMCPs } from "./pluginmcp";
-import { Mutex } from "../../mutex";
+import { Mutex } from "../../util/mutex";
 import type { ChatExecutionTarget } from "../request/requestContracts";
 
 export type MCPToolWithURL = MCPTool & {

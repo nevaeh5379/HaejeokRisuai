@@ -10,13 +10,13 @@ import { requestChatData } from "src/ts/process/request/chatRequestOrchestrator"
     import { activeGenerationChatIds } from "../../ts/process/chat/runtimeState";
 import type { Message, groupChat } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
-    import { selectedCharID } from "../../ts/stores.svelte";
-    import { isTauri } from 'src/ts/platform';
+    import { selectedCharID } from "../../ts/core/stores.svelte";
+    import { isTauri } from 'src/ts/core/platform';
     import { translate } from "src/ts/translator/translator";
     import { CopyIcon, LanguagesIcon, RefreshCcwIcon } from "@lucide/svelte";
-    import { alertConfirm } from "src/ts/alert";
+    import { alertConfirm } from "src/ts/gui/alert";
     import { language } from "src/lang";
-    import { getUserName, replacePlaceholders } from "../../ts/util";
+    import { getUserName, replacePlaceholders } from "../../ts/util/util";
     import { onDestroy } from 'svelte';
     import { ParseMarkdown } from "src/ts/parser/parser.svelte";
     import {defaultAutoSuggestPrompt} from "@risuai/protocol/domain/defaultPrompts.ts";

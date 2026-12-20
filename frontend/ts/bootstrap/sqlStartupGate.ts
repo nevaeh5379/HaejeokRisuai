@@ -1,6 +1,6 @@
-import { alertError } from "../alert";
-import { isCapacitor, isTauri } from "../platform";
-import { LoadingStatusState, sqlConfiguredStore } from "../stores.svelte";
+import { alertError } from "../gui/alert";
+import { isCapacitor, isTauri } from "../core/platform";
+import { LoadingStatusState, sqlConfiguredStore } from "../core/stores.svelte";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 import { setSqlRuntime } from "../storage/sql/sqlRuntime";
 import {

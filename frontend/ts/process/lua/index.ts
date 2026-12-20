@@ -2,7 +2,7 @@ import { v4 } from "uuid";
 import { AuthorNoteError } from "@risuai/protocol/src/authorNotes.ts";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-import { NoteSource } from "../../authorNote";
+import { NoteSource } from "../../chat/authorNote";
 import { getChatVar, setChatVar } from "../../parser/chatVar.svelte";
 import { commitChatMessages } from "../../storage/sql/messagePersistence";
 import {

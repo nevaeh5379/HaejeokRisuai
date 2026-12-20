@@ -3,7 +3,7 @@
   import { StorageProfileFactory, StorageProfileRepository } from 'src/ts/storage/runtime/storageProfile';
   const storageProfiles = new StorageProfileRepository(localStorage);
   import { connectRemoteStorageProfile } from 'src/ts/storage/runtime/storageProfileConnection';
-  import { isTauriMacOS } from 'src/ts/platform';
+  import { isTauriMacOS } from 'src/ts/core/platform';
   import AirisuMascot from '../UI/AirisuMascot.svelte';
 
   const initial = $storageProfileGate;

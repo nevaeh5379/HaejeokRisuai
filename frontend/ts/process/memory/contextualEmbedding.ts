@@ -1,4 +1,4 @@
-import { globalFetch } from "src/ts/globalApi.svelte";
+import { globalFetch } from "src/ts/core/globalApi.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 
 import { contextHash, type VectorArray } from "./hypamemory";

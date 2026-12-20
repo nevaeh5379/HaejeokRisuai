@@ -3,8 +3,8 @@
     import Help from "src/lib/Others/Help.svelte";
     import NumberInput from "src/lib/UI/GUI/NumberInput.svelte";
     import TextAreaInput from "src/lib/UI/GUI/TextAreaInput.svelte";
-    import { alertConfirm, alertError, alertInput, alertNormal } from "src/ts/alert";
-    import { downloadFile } from "src/ts/globalApi.svelte";
+    import { alertConfirm, alertError, alertInput, alertNormal } from "src/ts/gui/alert";
+    import { downloadFile } from "src/ts/core/globalApi.svelte";
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
@@ -17,7 +17,7 @@
         normalizeTranslatorPresetState,
         translatorPresetImportExtensions,
     } from "src/ts/translator/presets";
-    import { selectSingleFile } from "src/ts/util";
+    import { selectSingleFile } from "src/ts/util/util";
     import { language } from "src/lang";
     import type { TranslatorPreset } from "@risuai/protocol/domain/translatorPresets.ts";
     import { untrack } from "svelte";

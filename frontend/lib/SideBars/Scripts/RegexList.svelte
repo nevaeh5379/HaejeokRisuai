@@ -2,7 +2,7 @@
 import type { customscript } from "@risuai/protocol/domain/database.ts";
     import RegexData from "./RegexData.svelte";
     import Sortable from "sortablejs";
-    import { sleep, sortableOptions } from "src/ts/util";
+    import { sleep, sortableOptions } from "src/ts/util/util";
     import { onDestroy, onMount } from "svelte";
   import { DownloadIcon, HardDriveUploadIcon, PlusIcon } from "@lucide/svelte";
   import { exportRegex, importRegex } from "src/ts/process/scripts";

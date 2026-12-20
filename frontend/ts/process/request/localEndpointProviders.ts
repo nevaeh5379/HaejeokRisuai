@@ -3,7 +3,7 @@ import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { language } from "../../../lang";
-import { globalFetch } from "../../globalApi.svelte";
+import { globalFetch } from "../../core/globalApi.svelte";
 import { risuChatParser } from "../../parser/parser.svelte";
 
 import { OobaParams } from "../prompt";

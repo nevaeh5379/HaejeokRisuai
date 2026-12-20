@@ -1,9 +1,9 @@
 import { executeChatRequestFallbacks } from "@risuai/chat-core/requestLoop.ts";
 import { risuEscape, risuUnescape } from "../../parser/parser.svelte";
 import { pluginV2 } from "../../plugins/plugins.svelte";
-import { safeStructuredClone } from "../../polyfill";
+import { safeStructuredClone } from "../../util/polyfill";
 
-import { sleep } from "../../util";
+import { sleep } from "../../util/util";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import type {
   CharacterFields,

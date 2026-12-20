@@ -9,7 +9,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import { resolveIllustrationSettings } from "@risuai/protocol/src/illustration.ts";
 
 type Chat = ChatFields & { message: Message[] };
-import { ChatTokenizer } from "../../tokenizer";
+import { ChatTokenizer } from "../../tokenizer/tokenizer";
 import { setChatProcessStage } from "./runtimeState";
 import { risuChatParser } from "../scripts";
 import { preparePromptSections } from "./promptSections";

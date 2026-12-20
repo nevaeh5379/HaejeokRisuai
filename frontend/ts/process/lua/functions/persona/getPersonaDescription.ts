@@ -1,5 +1,5 @@
 import { getLogger } from "@logtape/logtape";
-import { getPersonaPrompt } from "../../../../util";
+import { getPersonaPrompt } from "../../../../util/util";
 import { risuChatParser } from "../../../../parser/parser.svelte";
 import type { ScriptingApiDefinition } from "../../types";
 

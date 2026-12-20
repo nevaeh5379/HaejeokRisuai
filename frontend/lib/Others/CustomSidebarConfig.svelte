@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { customSideBarConfigDialogStore } from "src/ts/stores.svelte";
+    import { customSideBarConfigDialogStore } from "src/ts/core/stores.svelte";
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";

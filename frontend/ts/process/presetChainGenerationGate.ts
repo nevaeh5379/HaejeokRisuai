@@ -1,4 +1,4 @@
-import { Mutex } from "../mutex";
+import { Mutex } from "../util/mutex";
 
 const presetChainGenerationMutex = new Mutex();
 

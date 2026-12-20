@@ -1,7 +1,7 @@
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-import { alertNormal } from "../../alert";
+import { alertNormal } from "../../gui/alert";
 import { language } from "src/lang";
-import { isTauri, isNodeServer, isFirefox } from "src/ts/platform";
+import { isTauri, isNodeServer, isFirefox } from "src/ts/core/platform";
 
 async function requestPersistantStorageMain(): Promise<boolean> {
   if (navigator.storage && typeof navigator.storage.persist === "function") {

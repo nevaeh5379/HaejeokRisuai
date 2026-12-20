@@ -7,13 +7,13 @@ import {
   fetchNative,
   globalFetch,
   textifyReadableStream,
-} from "src/ts/globalApi.svelte";
+} from "src/ts/core/globalApi.svelte";
 import { LLMFlags, LLMFormat } from "src/ts/model/modellist";
 import { resolveClaudeThinkingType } from "src/ts/model/types";
-import { registerClaudeObserver } from "src/ts/observer.svelte";
-import { isNodeServer, isTauri } from "src/ts/platform";
+import { registerClaudeObserver } from "src/ts/gui/observer.svelte";
+import { isNodeServer, isTauri } from "src/ts/core/platform";
 
-import { replaceAsync, simplifySchema, sleep } from "src/ts/util";
+import { replaceAsync, simplifySchema, sleep } from "src/ts/util/util";
 import { v4 } from "uuid";
 import {
   DEFAULT_ANTHROPIC_MESSAGES_URL,

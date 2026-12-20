@@ -6,8 +6,8 @@ import {
   remove,
   readDir,
 } from "@tauri-apps/plugin-fs";
-import { forageStorage } from "../globalApi.svelte";
-import { isTauri, isNodeServer } from "src/ts/platform";
+import { forageStorage } from "../core/globalApi.svelte";
+import { isTauri, isNodeServer } from "src/ts/core/platform";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage, hasSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import {
@@ -26,7 +26,7 @@ import {
   compress as fflateCompress,
   decompress as fflateDecompress,
 } from "fflate";
-import { alertClear, alertConfirm, alertError, alertWait } from "../alert";
+import { alertClear, alertConfirm, alertError, alertWait } from "../gui/alert";
 import { language } from "src/lang";
 import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
 

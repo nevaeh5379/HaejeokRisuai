@@ -1,12 +1,12 @@
 import { language } from "src/lang";
-import { alertConfirm } from "src/ts/alert";
+import { alertConfirm } from "src/ts/gui/alert";
 import type { groupChat, loreBook } from "@risuai/protocol/domain/database.ts";
 import type {
   CharacterFields,
   CharacterUpdate,
 } from "@risuai/protocol/domain/character.ts";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-import { pickHashRand } from "src/ts/util";
+import { pickHashRand } from "src/ts/util/util";
 import {
   type MCPTool,
   MCPToolHandler,
