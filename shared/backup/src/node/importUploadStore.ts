@@ -68,7 +68,7 @@ export class BackupImportUploadStore {
   private readonly sealed = new Set<string>();
   private readonly locks = new Map<string, Promise<void>>();
 
-  private readonly maxRequestBytes: any;
+  private readonly maxRequestBytes: number;
   constructor(
     rootPath: string,
     maxRequestBytes = DEFAULT_BACKUP_IMPORT_REQUEST_BYTES,
@@ -161,7 +161,7 @@ export class BackupImportUploadStore {
         const chunk: Uint8Array =
           rawChunk instanceof Uint8Array
             ? rawChunk
-            : new Uint8Array(rawChunk as ArrayBuffer);
+            : new Uint8Array(rawChunk);
         if (offset + size + chunk.byteLength > totalBytes) {
           throw new BackupImportUploadError(
             "Backup upload exceeded the declared total size",
@@ -237,7 +237,13 @@ export class BackupImportUploadStore {
         this.totals.set(id, totalBytes);
 
         const currentSize: number = this.receivedBytes.get(id) ?? 0;
-        const directory: string = this.getUploadDirectory(id, true)!;
+        const directory: string | null = this.getUploadDirectory(id, true);
+        if (!directory) {
+          throw new BackupImportUploadError(
+            "Backup upload directory is unavailable",
+            "upload_error",
+          );
+        }
         const spooled: SpoolResult = await this.spoolRequest(
           directory,
           offset,
@@ -297,37 +303,38 @@ export class BackupImportUploadStore {
   }
 
   async finalize(id: string): Promise<LocalBackupImportUploadState> {
-    return await this.serialized(
-      id,
-      async (): Promise<LocalBackupImportUploadState> => {
-        if (this.sealed.has(id)) {
-          throw new BackupImportUploadError(
-            "Backup upload was already finalized",
-            "upload_finalized",
-          );
-        }
-
-        const totalBytes: number | undefined = this.totals.get(id);
-        const receivedBytes: number = this.receivedBytes.get(id) ?? 0;
-        if (!totalBytes) {
-          throw new BackupImportUploadError(
-            "Backup upload was not started",
-            "upload_incomplete",
-          );
-        }
-
-        if (receivedBytes !== totalBytes) {
-          throw new BackupImportUploadError(
-            `Backup upload is incomplete: ${receivedBytes} / ${totalBytes} bytes`,
-            "upload_incomplete",
-            receivedBytes,
-          );
-        }
-
-        this.sealed.add(id);
-        return { receivedBytes, totalBytes, complete: true };
-      },
+    return await this.serialized(id, () =>
+      Promise.resolve(this.buildFinalUploadState(id)),
     );
+  }
+
+  private buildFinalUploadState(id: string): LocalBackupImportUploadState {
+    if (this.sealed.has(id)) {
+      throw new BackupImportUploadError(
+        "Backup upload was already finalized",
+        "upload_finalized",
+      );
+    }
+
+    const totalBytes: number | undefined = this.totals.get(id);
+    const receivedBytes: number = this.receivedBytes.get(id) ?? 0;
+    if (!totalBytes) {
+      throw new BackupImportUploadError(
+        "Backup upload was not started",
+        "upload_incomplete",
+      );
+    }
+
+    if (receivedBytes !== totalBytes) {
+      throw new BackupImportUploadError(
+        `Backup upload is incomplete: ${receivedBytes} / ${totalBytes} bytes`,
+        "upload_incomplete",
+        receivedBytes,
+      );
+    }
+
+    this.sealed.add(id);
+    return { receivedBytes, totalBytes, complete: true };
   }
 
   async cleanup(id: string): Promise<void> {

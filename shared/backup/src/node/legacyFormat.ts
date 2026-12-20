@@ -1,5 +1,4 @@
 import { isRisuSaveBlocks, decodeRisuSaveBlocks } from "./risuSaveBlocks.ts";
-import { promisify } from "node:util";
 import { gzip, gunzipSync, inflateSync } from "node:zlib";
 import { Packr, Unpackr } from "msgpackr";
 import {
@@ -21,7 +20,13 @@ const COMPRESSED_HEADER = Buffer.from(LEGACY_COMPRESSED_DATABASE_HEADER_BYTES);
 
 const packr = new Packr({ useRecords: false });
 const unpackr = new Unpackr({ int64AsType: "number", useRecords: false });
-const gzipAsync = promisify(gzip) as (input: Uint8Array) => Promise<Buffer>;
+const gzipAsync = (input: Uint8Array): Promise<Buffer> =>
+  new Promise((resolve, reject) => {
+    gzip(input, (error, result) => {
+      if (error) reject(error);
+      else resolve(result);
+    });
+  });
 
 function decodeCompressedLegacyPayload(
   payload: Uint8Array,
@@ -51,10 +56,14 @@ export function createLocalBackupEntryHeader(
   } catch (error) {
     if (error instanceof BackupContainerEntryHeaderError) {
       if (error.code === "invalid_name") {
-        throw new Error(`Invalid local backup entry name: ${name}`);
+        throw new Error(`Invalid local backup entry name: ${name}`, {
+          cause: error,
+        });
       }
 
-      throw new Error(`Local backup entry is too large: ${name}`);
+      throw new Error(`Local backup entry is too large: ${name}`, {
+        cause: error,
+      });
     }
     throw error;
   }
@@ -68,8 +77,22 @@ export async function encodeLegacyBackupDatabase(
   return Buffer.concat([COMPRESSED_HEADER, compressed]);
 }
 
-export async function encodeLegacyCompatibleBackupDatabase(
-  database: Record<string, any>,
+/** Database shape accepted by the legacy-compatible encoder. */
+interface LegacyCompatibleDatabaseSource {
+  characters?: Array<{
+    chats?: Array<{
+      id?: string;
+      name?: string;
+      message?: Array<{ chatId?: string }>;
+    }>;
+    chatPage?: number;
+  }>;
+}
+
+export async function encodeLegacyCompatibleBackupDatabase<
+  T extends LegacyCompatibleDatabaseSource,
+>(
+  database: T,
   coldStorageValues: ColdStorageValueMap = new Map(),
 ): Promise<Buffer> {
   const expanded = expandPortableDatabaseBranchGraphsForCompatibility(database);

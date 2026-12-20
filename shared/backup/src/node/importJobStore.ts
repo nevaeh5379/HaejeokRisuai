@@ -40,9 +40,9 @@ export class LocalBackupImportJobError extends Error {
 export class LocalBackupImportJobStore {
   private readonly jobs = new Map<string, InternalImportJob>();
 
-  private readonly ttlMs: any;
-  private readonly idFactory: any;
-  private readonly uploadTokenFactory: any;
+  private readonly ttlMs: number;
+  private readonly idFactory: () => string;
+  private readonly uploadTokenFactory: () => string;
   constructor(
     // Pending jobs are disposable capabilities. Keep them long enough for a
     // browser request to leave its connection queue; active uploads set their

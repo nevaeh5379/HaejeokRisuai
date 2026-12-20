@@ -1,10 +1,20 @@
 "use strict";
 
-const SPECIAL_TAG: any = "__risu_storage_sync_special_v1_4bd9821f__";
-const OBJECT_TAG: any = "__risu_storage_sync_object_v1_4bd9821f__";
-//TODO remove any and change it to a struct Type.
+import type { JsonObject, JsonValue } from "./json.ts";
 
-function defineValue(target?: any, key?: any, value?: any): any {
+const SPECIAL_TAG = "__risu_storage_sync_special_v1_4bd9821f__";
+const OBJECT_TAG = "__risu_storage_sync_object_v1_4bd9821f__";
+
+interface SpecialValue {
+  matched: boolean;
+  value: unknown;
+}
+
+function defineValue(
+  target: object,
+  key: string,
+  value: unknown,
+): void {
   Object.defineProperty(target, key, {
     value,
     enumerable: true,
@@ -13,7 +23,7 @@ function defineValue(target?: any, key?: any, value?: any): any {
   });
 }
 
-function encodeSpecialNumber(value?: any): any {
+function encodeSpecialNumber(value: number): number | JsonObject {
   if (Number.isNaN(value)) return { [SPECIAL_TAG]: "nan" };
   if (value === Number.POSITIVE_INFINITY) return { [SPECIAL_TAG]: "infinity" };
   if (value === Number.NEGATIVE_INFINITY) return { [SPECIAL_TAG]: "-infinity" };
@@ -21,32 +31,35 @@ function encodeSpecialNumber(value?: any): any {
   return value;
 }
 function encodeStorageSyncValue(value: unknown): unknown;
-function encodeStorageSyncValue(value?: any): any {
+function encodeStorageSyncValue(value: unknown): unknown {
   if (value === undefined) return { [SPECIAL_TAG]: "undefined" };
   if (typeof value === "number") return encodeSpecialNumber(value);
-  if (Array.isArray(value)) return value.map(encodeStorageSyncValue);
+  if (Array.isArray(value)) {
+    return (value as JsonValue[]).map(encodeStorageSyncValue);
+  }
   if (!value || typeof value !== "object") return value;
 
-  const entries: any = Object.entries(value);
-  const mustEscape: any = entries.some(
-    ([key]: any) => key === SPECIAL_TAG || key === OBJECT_TAG,
+  const objectValue = value as JsonObject;
+  const entries = Object.entries(objectValue);
+  const mustEscape = entries.some(
+    ([key]) => key === SPECIAL_TAG || key === OBJECT_TAG,
   );
   if (mustEscape) {
     return {
-      [OBJECT_TAG]: entries.map(([key, item]: any) => [
+      [OBJECT_TAG]: entries.map(([key, item]) => [
         key,
         encodeStorageSyncValue(item),
       ]),
     };
   }
 
-  let encoded: any = null;
-  for (let index: any = 0; index < entries.length; index++) {
+  let encoded: JsonObject | null = null;
+  for (let index = 0; index < entries.length; index++) {
     const [key, item] = entries[index];
-    const next: any = encodeStorageSyncValue(item);
+    const next = encodeStorageSyncValue(item);
     if (next !== item && encoded === null) {
       encoded = {};
-      for (let previous: any = 0; previous < index; previous++) {
+      for (let previous = 0; previous < index; previous++) {
         defineValue(encoded, entries[previous][0], entries[previous][1]);
       }
     }
@@ -55,7 +68,7 @@ function encodeStorageSyncValue(value?: any): any {
   return encoded || value;
 }
 
-function decodeSpecial(value?: any): any {
+function decodeSpecial(value: unknown): SpecialValue {
   if (
     !value ||
     typeof value !== "object" ||
@@ -66,7 +79,8 @@ function decodeSpecial(value?: any): any {
     return { matched: false, value };
   }
 
-  switch (value[SPECIAL_TAG]) {
+  const tag = (value as JsonObject)[SPECIAL_TAG];
+  switch (tag) {
     case "undefined":
       return { matched: true, value: undefined };
     case "nan":
@@ -83,19 +97,23 @@ function decodeSpecial(value?: any): any {
 }
 
 function decodeStorageSyncValue(value: unknown): unknown;
-function decodeStorageSyncValue(value?: any): any {
-  if (Array.isArray(value)) return value.map(decodeStorageSyncValue);
+function decodeStorageSyncValue(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return (value as JsonValue[]).map(decodeStorageSyncValue);
+  }
   if (!value || typeof value !== "object") return value;
 
-  const special: any = decodeSpecial(value);
+  const special = decodeSpecial(value);
   if (special.matched) return special.value;
+  const objectValue = value as JsonObject;
+  const taggedEntries = objectValue[OBJECT_TAG];
   if (
-    Object.keys(value).length === 1 &&
-    Object.prototype.hasOwnProperty.call(value, OBJECT_TAG) &&
-    Array.isArray(value[OBJECT_TAG])
+    Object.keys(objectValue).length === 1 &&
+    Object.prototype.hasOwnProperty.call(objectValue, OBJECT_TAG) &&
+    Array.isArray(taggedEntries)
   ) {
-    const decoded: any = {};
-    for (const entry of value[OBJECT_TAG]) {
+    const decoded: JsonObject = {};
+    for (const entry of taggedEntries as JsonValue[]) {
       if (
         !Array.isArray(entry) ||
         entry.length !== 2 ||
@@ -110,15 +128,15 @@ function decodeStorageSyncValue(value?: any): any {
   }
   return decodeStorageSyncObject(value);
 }
-function decodeStorageSyncObject(value?: any): any {
-  let decoded: any = null;
-  const entries: any = Object.entries(value);
-  for (let index: any = 0; index < entries.length; index++) {
+function decodeStorageSyncObject(value: object): unknown {
+  let decoded: JsonObject | null = null;
+  const entries = Object.entries(value as JsonObject);
+  for (let index = 0; index < entries.length; index++) {
     const [key, item] = entries[index];
-    const next: any = decodeStorageSyncValue(item);
+    const next = decodeStorageSyncValue(item);
     if (next !== item && decoded === null) {
       decoded = {};
-      for (let previous: any = 0; previous < index; previous++) {
+      for (let previous = 0; previous < index; previous++) {
         defineValue(decoded, entries[previous][0], entries[previous][1]);
       }
     }

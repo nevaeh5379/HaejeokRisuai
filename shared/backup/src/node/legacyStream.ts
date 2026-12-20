@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { createUnzip } from "node:zlib";
 import { Unpackr } from "msgpackr";
 import settings from "../../../protocol/settings.ts";
+import type { JsonPrimitive } from "../../../protocol/json.ts";
 import type { LegacyBackupSqlRecord } from "../legacyRecords.ts";
 import {
   LEGACY_COMPRESSED_DATABASE_HEADER_BYTES,
@@ -26,6 +27,48 @@ const LEGACY_PERSONA_MIRROR_KEYS = new Set<string>(
   settings.LEGACY_PERSONA_MIRROR_KEYS,
 );
 const unpackr = new Unpackr({ int64AsType: "number", useRecords: false });
+
+/** Object-shaped MessagePack value decoded from a legacy backup stream. */
+type LegacyStreamObject = { [key: string]: LegacyStreamValue };
+
+/** Decoded MessagePack value from a legacy backup stream. */
+type LegacyStreamValue =
+  | JsonPrimitive
+  | Uint8Array
+  | LegacyStreamValue[]
+  | LegacyStreamObject;
+
+/** Runtime shape guard for decoded MessagePack values. */
+function isLegacyStreamValue(value: unknown): value is LegacyStreamValue {
+  if (
+    value === null ||
+    typeof value === "string" ||
+    typeof value === "boolean" ||
+    typeof value === "number" ||
+    value instanceof Uint8Array
+  ) {
+    return true;
+  }
+  if (Array.isArray(value)) {
+    return value.every(isLegacyStreamValue);
+  }
+  if (typeof value === "object") {
+    return Object.values(value).every(isLegacyStreamValue);
+  }
+  return false;
+}
+
+/** True when `value` is a plain object-shaped decoded MessagePack value. */
+function isLegacyStreamRecord(
+  value: LegacyStreamValue,
+): value is LegacyStreamObject {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !(value instanceof Uint8Array) &&
+    !Array.isArray(value)
+  );
+}
 
 export class LegacyBackupStreamingUnsupportedError extends Error {
   readonly code: "unsupported_legacy_format" | "portable_branch_graphs_present";
@@ -58,7 +101,7 @@ export interface StreamLegacyBackupResult {
   outputPath: string;
 }
 
-type ByteSink = (bytes: Uint8Array) => Promise<void>;
+type ByteSink = (bytes: Uint8Array) => void | Promise<void>;
 
 class AsyncByteReader {
   private readonly iterator: AsyncIterator<Uint8Array>;
@@ -81,9 +124,7 @@ class AsyncByteReader {
       }
       const value = next.value;
       this.current =
-        value instanceof Uint8Array
-          ? value
-          : new Uint8Array(value as ArrayBuffer);
+        value instanceof Uint8Array ? value : new Uint8Array(value);
       this.offset = 0;
       if (this.current.length > 0) return true;
     }
@@ -180,14 +221,13 @@ async function consumeValue(
     return;
   }
 
-  let count = 0;
   if (prefix >= 0x90 && prefix <= 0x9f) {
-    count = prefix & 0x0f;
+    const count = prefix & 0x0f;
     for (let i = 0; i < count; i++) await consumeValue(reader, sink);
     return;
   }
   if (prefix >= 0x80 && prefix <= 0x8f) {
-    count = prefix & 0x0f;
+    const count = prefix & 0x0f;
     for (let i = 0; i < count * 2; i++) await consumeValue(reader, sink);
     return;
   }
@@ -195,19 +235,22 @@ async function consumeValue(
   switch (prefix) {
     case 0xc1:
       throw new Error("Invalid reserved MessagePack prefix 0xc1");
-    case 0xc4: {
+    case 0xc4:
+    case 0xd9: {
       const header = await reader.readExact(1);
       await sink(header);
       await reader.copyExact(header[0], sink);
       return;
     }
-    case 0xc5: {
+    case 0xc5:
+    case 0xda: {
       const header = await reader.readExact(2);
       await sink(header);
       await reader.copyExact(uint16(header), sink);
       return;
     }
-    case 0xc6: {
+    case 0xc6:
+    case 0xdb: {
       const header = await reader.readExact(4);
       await sink(header);
       await reader.copyExact(uint32(header), sink);
@@ -232,9 +275,13 @@ async function consumeValue(
       return;
     }
     case 0xca:
+    case 0xce:
+    case 0xd2:
       await reader.copyExact(4, sink);
       return;
     case 0xcb:
+    case 0xcf:
+    case 0xd3:
       await reader.copyExact(8, sink);
       return;
     case 0xcc:
@@ -243,16 +290,6 @@ async function consumeValue(
       return;
     case 0xcd:
     case 0xd1:
-      await reader.copyExact(2, sink);
-      return;
-    case 0xce:
-    case 0xd2:
-      await reader.copyExact(4, sink);
-      return;
-    case 0xcf:
-    case 0xd3:
-      await reader.copyExact(8, sink);
-      return;
     case 0xd4:
       await reader.copyExact(2, sink);
       return;
@@ -268,49 +305,31 @@ async function consumeValue(
     case 0xd8:
       await reader.copyExact(17, sink);
       return;
-    case 0xd9: {
-      const header = await reader.readExact(1);
-      await sink(header);
-      await reader.copyExact(header[0], sink);
-      return;
-    }
-    case 0xda: {
-      const header = await reader.readExact(2);
-      await sink(header);
-      await reader.copyExact(uint16(header), sink);
-      return;
-    }
-    case 0xdb: {
-      const header = await reader.readExact(4);
-      await sink(header);
-      await reader.copyExact(uint32(header), sink);
-      return;
-    }
     case 0xdc: {
       const header = await reader.readExact(2);
       await sink(header);
-      count = uint16(header);
+      const count = uint16(header);
       for (let i = 0; i < count; i++) await consumeValue(reader, sink);
       return;
     }
     case 0xdd: {
       const header = await reader.readExact(4);
       await sink(header);
-      count = uint32(header);
+      const count = uint32(header);
       for (let i = 0; i < count; i++) await consumeValue(reader, sink);
       return;
     }
     case 0xde: {
       const header = await reader.readExact(2);
       await sink(header);
-      count = uint16(header);
+      const count = uint16(header);
       for (let i = 0; i < count * 2; i++) await consumeValue(reader, sink);
       return;
     }
     case 0xdf: {
       const header = await reader.readExact(4);
       await sink(header);
-      count = uint32(header);
+      const count = uint32(header);
       for (let i = 0; i < count * 2; i++) await consumeValue(reader, sink);
       return;
     }
@@ -324,7 +343,7 @@ async function consumeValue(
 async function readValueBytes(reader: AsyncByteReader): Promise<Uint8Array> {
   const chunks: Uint8Array[] = [];
   let total = 0;
-  await consumeValue(reader, async (bytes) => {
+  await consumeValue(reader, (bytes) => {
     const copy = bytes.slice();
     chunks.push(copy);
     total += copy.length;
@@ -339,8 +358,17 @@ async function readValueBytes(reader: AsyncByteReader): Promise<Uint8Array> {
   return output;
 }
 
-async function decodeValue(reader: AsyncByteReader): Promise<any> {
-  return unpackr.decode(await readValueBytes(reader));
+async function decodeValue(
+  reader: AsyncByteReader,
+): Promise<LegacyStreamValue> {
+  const decoded: unknown = unpackr.decode(await readValueBytes(reader));
+  if (!isLegacyStreamValue(decoded)) {
+    throw new Error(
+      "Legacy backup database contains an unsupported MessagePack value",
+    );
+  }
+
+  return decoded;
 }
 
 async function readContainerCount(
@@ -391,7 +419,7 @@ async function copyValueToFile(
   }
 }
 
-function messageData(message: Record<string, any>): Record<string, any> {
+function messageData(message: LegacyStreamObject): LegacyStreamObject {
   const { chatId: _messageId, ...data } = message;
   return data;
 }
@@ -606,7 +634,7 @@ async function parseMessagesFile(
   try {
     for (let position = 0; position < count; position++) {
       const message = await decodeValue(reader);
-      if (!message || typeof message !== "object" || Array.isArray(message)) {
+      if (!isLegacyStreamRecord(message)) {
         throw new Error("Legacy chat message must be an object");
       }
 
@@ -674,7 +702,7 @@ async function parseChat(
   context: ParseContext,
 ): Promise<void> {
   const fields = await readContainerCount(reader, "map");
-  const data: Record<string, any> = {};
+  const data: LegacyStreamObject = {};
   let chatId: string | null = null;
   let messagesPath: string | null = null;
 
@@ -766,7 +794,7 @@ async function parseCharacter(
   context: ParseContext,
 ): Promise<void> {
   const fields = await readContainerCount(reader, "map");
-  const data: Record<string, any> = {};
+  const data: LegacyStreamObject = {};
   let characterId: string | null = null;
   let chatsPath: string | null = null;
   const characterIndex = context.characterCount++;
@@ -830,11 +858,12 @@ async function parseModules(
   const count = await readContainerCount(reader, "array");
   for (let position = 0; position < count; position++) {
     const data = await decodeValue(reader);
+    const dataRecord = isLegacyStreamRecord(data) ? data : null;
     const id =
-      data && typeof data === "object" && validId(data.id)
-        ? data.id
+      dataRecord && validId(dataRecord.id)
+        ? dataRecord.id
         : context.idFactory();
-    if (data && typeof data === "object") data.id = id;
+    if (dataRecord) dataRecord.id = id;
     await context.tiers.write("root", {
       type: "module",
       position,
@@ -872,7 +901,7 @@ async function parseLegacyRoot(
   sourceRevision: number,
 ): Promise<void> {
   const fields = await readContainerCount(reader, "map");
-  const presets: any[] = [];
+  const presets: LegacyStreamValue[] = [];
   let botPresetsId: unknown = 0;
   let existingActivePresetId: unknown = undefined;
   let moduleIntegration: unknown = undefined;
@@ -965,7 +994,9 @@ async function parseLegacyRoot(
     for (let position = 0; position < presets.length; position++) {
       const original = presets[position];
       const data =
-        position === active && typeof moduleIntegration === "string"
+        position === active &&
+        typeof moduleIntegration === "string" &&
+        isLegacyStreamRecord(original)
           ? { ...original, moduleIntergration: moduleIntegration }
           : original;
       await context.tiers.write("root", {

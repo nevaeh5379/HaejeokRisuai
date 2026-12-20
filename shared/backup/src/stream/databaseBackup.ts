@@ -47,7 +47,9 @@ export interface ReadFragmentOptions {
 }
 
 function positiveInteger(value: unknown): value is number {
-  return Number.isSafeInteger(value) && (value as number) > 0;
+  return (
+    typeof value === "number" && Number.isSafeInteger(value) && value > 0
+  );
 }
 
 function object(value: unknown): value is JsonObject {
@@ -55,7 +57,9 @@ function object(value: unknown): value is JsonObject {
 }
 
 function nonNegativeInteger(value: unknown): value is number {
-  return Number.isSafeInteger(value) && (value as number) >= 0;
+  return (
+    typeof value === "number" && Number.isSafeInteger(value) && value >= 0
+  );
 }
 
 const supportedRecordTypes: readonly BackupRecord["type"][] = [
@@ -74,12 +78,14 @@ const supportedRecordTypes: readonly BackupRecord["type"][] = [
   "message",
 ];
 
+const supportedRecordTypeStrings: readonly string[] = supportedRecordTypes;
+
 function validCounts(value: unknown): value is Manifest["counts"] {
   if (!object(value)) return false;
   for (const [type, count] of Object.entries(value)) {
     if (!nonNegativeInteger(count)) return false;
     if (
-      !supportedRecordTypes.includes(type as BackupRecord["type"]) &&
+      !supportedRecordTypeStrings.includes(type) &&
       count !== 0
     ) {
       return false;

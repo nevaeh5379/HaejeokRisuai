@@ -31,6 +31,9 @@ export const LOCAL_BACKUP_DATABASE_RECORD_TYPES = [
 export type LocalBackupDatabaseRecordType =
   (typeof LOCAL_BACKUP_DATABASE_RECORD_TYPES)[number];
 
+const LOCAL_BACKUP_DATABASE_RECORD_TYPE_STRINGS: readonly string[] =
+  LOCAL_BACKUP_DATABASE_RECORD_TYPES;
+
 export type LocalBackupDatabaseStreamManifest = Manifest;
 
 export interface LocalBackupDatabaseStreamRecord {
@@ -73,7 +76,7 @@ interface InternalSession<TState> {
 }
 
 export class LocalBackupDatabaseStreamError extends Error {
-  readonly code: any;
+  readonly code: string;
   constructor(message: string, code = "local_backup_database_stream_error") {
     super(message);
     this.code = code;
@@ -100,9 +103,7 @@ function serializeSession<TState>(
 function isAllowedRecordType(
   type: string,
 ): type is LocalBackupDatabaseRecordType {
-  return (LOCAL_BACKUP_DATABASE_RECORD_TYPES as readonly string[]).includes(
-    type,
-  );
+  return LOCAL_BACKUP_DATABASE_RECORD_TYPE_STRINGS.includes(type);
 }
 
 export class LocalBackupDatabaseStreamStore<
@@ -201,9 +202,9 @@ export class LocalBackupDatabaseStreamStore<
       );
     }
 
-    const fragmentIndex = Number(input?.fragmentIndex);
-    const fragmentComplete = input?.fragmentComplete === true;
-    const encodedRecords = input?.records;
+    const fragmentIndex = Number(input.fragmentIndex);
+    const fragmentComplete = input.fragmentComplete === true;
+    const encodedRecords = input.records;
     if (
       !Number.isSafeInteger(fragmentIndex) ||
       fragmentIndex !== session.nextFragmentIndex
@@ -245,9 +246,9 @@ export class LocalBackupDatabaseStreamStore<
     try {
       for (const encoded of encodedRecords) {
         const record = this.adapter.decodeRecord(encoded);
-        if (!isAllowedRecordType(record?.type)) {
+        if (!isAllowedRecordType(record.type)) {
           throw new LocalBackupDatabaseStreamError(
-            `Unsupported portable database record type '${String(record?.type)}'`,
+            `Unsupported portable database record type '${String(record.type)}'`,
             "unsupported_record_type",
           );
         }
@@ -261,7 +262,12 @@ export class LocalBackupDatabaseStreamStore<
       if (error instanceof LocalBackupDatabaseStreamError) throw error;
       throw new LocalBackupDatabaseStreamError(
         error instanceof Error ? error.message : String(error),
-        (error as { code?: string } | null)?.code ?? "invalid_record",
+        typeof error === "object" &&
+          error !== null &&
+          "code" in error &&
+          typeof error.code === "string"
+          ? error.code
+          : "invalid_record",
       );
     }
 

@@ -105,7 +105,9 @@ export class LocalBackupExportService<TContext = unknown> {
       const message = error instanceof Error ? error.message : String(error);
       try {
         this.jobs.settle(id, "error", message);
-      } catch {}
+      } catch {
+        // Settlement is best-effort; the original error is rethrown below.
+      }
       throw error;
     }
   }

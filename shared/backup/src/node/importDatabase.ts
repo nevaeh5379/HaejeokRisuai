@@ -3,6 +3,9 @@ import { getColdStorageBackupKey } from "../coldStorage.ts";
 import { once } from "node:events";
 import { createWriteStream, promises as fs } from "node:fs";
 import { LOCAL_BACKUP_DATABASE_RECORD_TYPES } from "./databaseStreamStore.ts";
+
+const LOCAL_BACKUP_DATABASE_RECORD_TYPE_STRINGS: readonly string[] =
+  LOCAL_BACKUP_DATABASE_RECORD_TYPES;
 import { decodeLegacyBackupDatabase } from "./legacyFormat.ts";
 import {
   LegacyBackupStreamingUnsupportedError,
@@ -11,12 +14,13 @@ import {
 } from "./legacyStream.ts";
 import {
   iterateLegacyBackupSqlRecords,
+  type LegacyBackupSourceDatabase,
   type LegacyBackupSqlRecord,
 } from "../legacyRecords.ts";
 import { LEGACY_DATABASE_ENTRY_NAME } from "../entryPolicy.ts";
 import { Fragment, Manifest } from "../stream/databaseBackup.ts";
 import type { BackupImportPlan } from "./importPlan.ts";
-import type { JsonObject } from "../../../protocol/json.ts";
+import type { JsonObject, JsonValue } from "../../../protocol/json.ts";
 
 export interface PreparedLocalBackupDatabase {
   sourceRevision: number;
@@ -36,12 +40,22 @@ export interface LocalBackupDatabasePreparationOptions {
   onProgress?: (progress: LocalBackupDatabasePreparationProgress) => void;
 }
 
-function requireObject(value: unknown, label: string): Record<string, any> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
+function isJsonObject(value: unknown): value is JsonObject {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isLegacyBackupSourceDatabase(
+  value: unknown,
+): value is LegacyBackupSourceDatabase {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function requireObject(value: unknown, label: string): JsonObject {
+  if (!isJsonObject(value)) {
     throw new Error(`${label} must be an object`);
   }
 
-  return value as Record<string, any>;
+  return value;
 }
 
 function decodeManifest(data: unknown): Manifest {
@@ -133,14 +147,14 @@ async function prepareLegacyDatabase(
   let database = decodeLegacyBackupDatabase(
     new Uint8Array(await fs.readFile(databaseEntry.filePath)),
   );
-  if (!database || typeof database !== "object" || Array.isArray(database)) {
+  if (!isLegacyBackupSourceDatabase(database)) {
     throw new Error("Legacy backup database payload is invalid");
   }
 
-  const root = database as JsonObject;
+  const pluginStorage = database.pluginCustomStorage;
   if (
-    root.pluginCustomStorage &&
-    typeof root.pluginCustomStorage === "object"
+    isJsonObject(pluginStorage) &&
+    (pluginStorage._coldpluginIndex || pluginStorage._coldplugin)
   ) {
     const paths = new Map(
       plan.coldStorage.map((entry) => [
@@ -148,11 +162,13 @@ async function prepareLegacyDatabase(
         entry.filePath,
       ]),
     );
-    root.pluginCustomStorage = await restoreUpstreamPluginStorage(
-      root.pluginCustomStorage as JsonObject,
+    database.pluginCustomStorage = await restoreUpstreamPluginStorage(
+      pluginStorage,
       async (key) => {
         const path = paths.get(key);
-        return path ? JSON.parse(await fs.readFile(path, "utf8")) : undefined;
+        if (!path) return undefined;
+        const value: unknown = JSON.parse(await fs.readFile(path, "utf8"));
+        return value;
       },
     );
   }
@@ -169,9 +185,7 @@ async function prepareLegacyDatabase(
 
   let recordCount = 0;
   try {
-    for (const record of iterateLegacyBackupSqlRecords(
-      database as Record<string, any>,
-      {
+    for (const record of iterateLegacyBackupSqlRecords(database, {
         sourceRevision: 0,
         idFactory: options.idFactory,
       },
@@ -193,8 +207,6 @@ async function prepareLegacyDatabase(
     await Promise.allSettled([outputDone]);
     await fs.rm(outputPath, { force: true }).catch(() => {});
     throw error;
-  } finally {
-    database = null;
   }
 
   return {
@@ -260,13 +272,13 @@ async function prepareStreamDatabase(
       );
 
       for (const record of fragment.records) {
+        const candidate: unknown = record;
         if (
-          !record ||
-          typeof record !== "object" ||
-          typeof record.type !== "string" ||
-          !(LOCAL_BACKUP_DATABASE_RECORD_TYPES as readonly string[]).includes(
-            record.type,
-          )
+          !candidate ||
+          typeof candidate !== "object" ||
+          !("type" in candidate) ||
+          typeof candidate.type !== "string" ||
+          !LOCAL_BACKUP_DATABASE_RECORD_TYPE_STRINGS.includes(candidate.type)
         ) {
           throw new Error(
             `Portable database fragment ${entry.name} contains an unsupported record`,
@@ -301,9 +313,7 @@ async function prepareStreamDatabase(
 
     for (const [type, count] of Object.entries(manifest.counts)) {
       if (
-        !(LOCAL_BACKUP_DATABASE_RECORD_TYPES as readonly string[]).includes(
-          type,
-        ) &&
+        !LOCAL_BACKUP_DATABASE_RECORD_TYPE_STRINGS.includes(type) &&
         Number(count) !== 0
       ) {
         throw new Error(

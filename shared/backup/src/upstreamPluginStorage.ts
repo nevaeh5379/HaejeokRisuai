@@ -1,11 +1,29 @@
 import type { JsonObject, JsonValue } from "../../protocol/json.ts";
 
+/** Deep JSON-shape guard for cold-storage values. */
+function isJsonValue(value: unknown): value is JsonValue {
+  if (
+    value === null ||
+    typeof value === "string" ||
+    typeof value === "boolean" ||
+    typeof value === "number"
+  ) {
+    return true;
+  }
+  if (Array.isArray(value)) return value.every(isJsonValue);
+  if (typeof value === "object") {
+    return Object.values(value).every(isJsonValue);
+  }
+  return false;
+}
+
 /** Import upstream v2026.10.210 cold plugin values into the SQL per-key layout. */
 export async function restoreUpstreamPluginStorage(
   storage: JsonObject | undefined,
   readCold: (id: string) => Promise<unknown>,
 ): Promise<JsonObject> {
-  const result: JsonObject = Object.create(null);
+  const result: JsonObject = {};
+  Reflect.setPrototypeOf(result, null);
   const pointer = storage?._coldpluginIndex;
   if (typeof pointer === "string") {
     const index = await readCold(pointer);
@@ -27,21 +45,32 @@ export async function restoreUpstreamPluginStorage(
         if (value === undefined) {
           throw new Error(`Missing upstream plugin storage value: ${entry.l}`);
         }
-        result[entry.k] = value as JsonValue;
+        if (!isJsonValue(value)) {
+          throw new Error(`Invalid upstream plugin storage value: ${entry.l}`);
+        }
+        result[entry.k] = value;
       } else if (typeof entry.s === "string") {
-        result[entry.k] = JSON.parse(entry.s);
+        const parsed: unknown = JSON.parse(entry.s);
+        if (!isJsonValue(parsed)) {
+          throw new Error(`Invalid upstream plugin storage value: ${entry.k}`);
+        }
+        result[entry.k] = parsed;
       }
     }
   }
   const legacy = storage?._coldplugin;
-  if (legacy && typeof legacy === "object") {
+  if (storage && legacy && typeof legacy === "object") {
     for (const [key, id] of Object.entries(legacy)) {
       if (
         typeof id === "string" &&
         !Object.hasOwn(result, key) &&
-        !Object.hasOwn(storage!, key)
+        !Object.hasOwn(storage, key)
       ) {
-        result[key] = ((await readCold(id)) ?? null) as JsonValue;
+        const coldValue = (await readCold(id)) ?? null;
+        if (!isJsonValue(coldValue)) {
+          throw new Error(`Invalid upstream plugin storage value: ${key}`);
+        }
+        result[key] = coldValue;
       }
     }
   }

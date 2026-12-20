@@ -2,6 +2,8 @@ import type { Chat } from "./chat.ts";
 import type { loreBook } from "./lorebook.ts";
 import type { customscript, triggerscript } from "./script.ts";
 import type { OnnxModelFiles } from "../onnxModelFiles.ts";
+import type { charBookExtensions } from "../database.ts";
+import type { JsonObject } from "../../json.ts";
 
 /** Upstream compatibility declarations, kwaroran/Risuai commit
  * 39f1ac1472d0ef6907ee933c4cf25182ee2aec9f. Fork fields belong to internal domain types. */
@@ -43,7 +45,7 @@ export interface character {
   scenario: string;
   firstMsgIndex: number;
   loreSettings?: loreSettings;
-  loreExt?: any;
+  loreExt?: charBookExtensions;
   additionalData?: {
     tag?: string[];
     creator?: string;
@@ -144,7 +146,7 @@ export interface character {
   virtualscript?: string;
   scriptstate?: { [key: string]: string | number | boolean };
   depth_prompt?: { depth: number; prompt: string };
-  extentions?: { [key: string]: any };
+  extentions?: JsonObject;
   largePortrait?: boolean;
   lorePlus?: boolean;
   inlayViewScreen?: boolean;
@@ -232,16 +234,15 @@ export interface groupChat {
   hideChatIcon?: boolean;
   lastInteraction?: number;
 
-  //lazy hack for typechecking
-  voicevoxConfig?: any;
+  voicevoxConfig?: NonNullable<character["voicevoxConfig"]>;
   ttsSpeech?: string;
-  naittsConfig?: any;
+  naittsConfig?: NonNullable<character["naittsConfig"]>;
   oaiVoice?: string;
-  oaiTTSConfig?: any;
-  hfTTS?: any;
+  oaiTTSConfig?: NonNullable<character["oaiTTSConfig"]>;
+  hfTTS?: NonNullable<character["hfTTS"]>;
   vits?: OnnxModelFiles;
-  gptSoVitsConfig?: any;
-  fishSpeechConfig?: any;
+  gptSoVitsConfig?: NonNullable<character["gptSoVitsConfig"]>;
+  fishSpeechConfig?: NonNullable<character["fishSpeechConfig"]>;
   ttsReadOnlyQuoted?: boolean;
   exampleMessage?: string;
   systemPrompt?: string;
@@ -250,7 +251,7 @@ export interface groupChat {
   personality?: string;
   scenario?: string;
   translatorNote?: string;
-  additionalData?: any;
+  additionalData?: NonNullable<character["additionalData"]>;
   depth_prompt?: { depth: number; prompt: string };
   additionalAssets?: [string, string, string][];
   utilityBot?: boolean;

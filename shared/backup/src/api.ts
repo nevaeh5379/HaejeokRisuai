@@ -1,4 +1,4 @@
-import type { JsonObject } from "../../protocol/json.ts";
+import type { JsonObject, JsonRecord } from "../../protocol/json.ts";
 
 export type LocalBackupMode = "native" | "compatible" | "partial";
 
@@ -77,130 +77,146 @@ function isNonNegativeSafeInteger(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
 
+function isJsonObject(value: unknown): value is JsonRecord {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isExportJobStatus(
+  value: unknown,
+): value is LocalBackupExportJobStatus {
+  return (
+    value === "pending" ||
+    value === "streaming" ||
+    value === "complete" ||
+    value === "error"
+  );
+}
+
+const EXPORT_PROGRESS_STAGE_STRINGS: readonly string[] =
+  LOCAL_BACKUP_PROGRESS_STAGES;
+
+function isProgressStage(value: unknown): value is LocalBackupProgressStage {
+  return (
+    typeof value === "string" && EXPORT_PROGRESS_STAGE_STRINGS.includes(value)
+  );
+}
+
+function isProgress(value: unknown): value is LocalBackupProgress {
+  if (!isJsonObject(value)) return false;
+  const { stage, current, total } = value;
+  return (
+    isProgressStage(stage) &&
+    (current === undefined || isNonNegativeSafeInteger(current)) &&
+    (total === undefined || isNonNegativeSafeInteger(total))
+  );
+}
+
 export function validateLocalBackupDatabaseStreamSession(
   value: unknown,
 ): LocalBackupDatabaseStreamSession {
-  const session = value as Partial<LocalBackupDatabaseStreamSession> | null;
+  if (!isJsonObject(value)) {
+    throw new BackupApiContractError(
+      "The backup API returned an invalid database stream session.",
+    );
+  }
+
+  const { id, nextFragmentIndex, recordCount, createdAt, expiresAt } = value;
   if (
-    !session ||
-    typeof session.id !== "string" ||
-    session.id.length === 0 ||
-    !isNonNegativeSafeInteger(session.nextFragmentIndex) ||
-    session.nextFragmentIndex < 1 ||
-    !isNonNegativeSafeInteger(session.recordCount) ||
-    !isNonNegativeSafeInteger(session.createdAt) ||
-    !isNonNegativeSafeInteger(session.expiresAt)
+    typeof id !== "string" ||
+    id.length === 0 ||
+    !isNonNegativeSafeInteger(nextFragmentIndex) ||
+    nextFragmentIndex < 1 ||
+    !isNonNegativeSafeInteger(recordCount) ||
+    !isNonNegativeSafeInteger(createdAt) ||
+    !isNonNegativeSafeInteger(expiresAt)
   ) {
     throw new BackupApiContractError(
       "The backup API returned an invalid database stream session.",
     );
   }
 
-  return session as LocalBackupDatabaseStreamSession;
+  return { id, nextFragmentIndex, recordCount, createdAt, expiresAt };
 }
 
 export function validateLocalBackupDatabaseStreamFinalizeResult(
   value: unknown,
 ): LocalBackupDatabaseStreamFinalizeResult {
-  const result =
-    value as Partial<LocalBackupDatabaseStreamFinalizeResult> | null;
+  if (!isJsonObject(value) || value.status !== "completed") {
+    throw new BackupApiContractError(
+      "The backup API returned an invalid database stream finalize result.",
+    );
+  }
+
+  const { revision, revisionId, sourceRevision, recordCount } = value;
   if (
-    !result ||
-    result.status !== "completed" ||
-    !isNonNegativeSafeInteger(result.revision) ||
-    !(
-      typeof result.revisionId === "string" ||
-      isNonNegativeSafeInteger(result.revisionId)
-    ) ||
-    !isNonNegativeSafeInteger(result.sourceRevision) ||
-    !isNonNegativeSafeInteger(result.recordCount)
+    !isNonNegativeSafeInteger(revision) ||
+    !(typeof revisionId === "string" || isNonNegativeSafeInteger(revisionId)) ||
+    !isNonNegativeSafeInteger(sourceRevision) ||
+    !isNonNegativeSafeInteger(recordCount)
   ) {
     throw new BackupApiContractError(
       "The backup API returned an invalid database stream finalize result.",
     );
   }
 
-  return result as LocalBackupDatabaseStreamFinalizeResult;
+  return {
+    status: "completed",
+    revision,
+    revisionId,
+    sourceRevision,
+    recordCount,
+  };
 }
 
 export function validateLocalBackupExportJobCreated(
   value: unknown,
 ): LocalBackupExportJobCreated {
-  const result = value as Partial<LocalBackupExportJobCreated> | null;
-  if (!result || typeof result.id !== "string" || result.id.length === 0) {
+  if (
+    !isJsonObject(value) ||
+    typeof value.id !== "string" ||
+    value.id.length === 0
+  ) {
     throw new BackupApiContractError(
       "The backup API returned an invalid export job.",
     );
   }
 
-  return result as LocalBackupExportJobCreated;
+  return { id: value.id };
 }
 
 export function validateLocalBackupExportJobProgress(
   value: unknown,
 ): LocalBackupExportJobProgress {
-  const result = value as Partial<LocalBackupExportJobProgress> | null;
-  const validStatuses: LocalBackupExportJobStatus[] = [
-    "pending",
-    "streaming",
-    "complete",
-    "error",
-  ];
-  if (
-    !result ||
-    !validStatuses.includes(result.status as LocalBackupExportJobStatus)
-  ) {
+  if (!isJsonObject(value) || !isExportJobStatus(value.status)) {
     throw new BackupApiContractError(
       "The backup API returned an invalid export progress response.",
     );
   }
 
-  const progress = result.progress;
-  if (progress !== undefined) {
-    if (
-      !progress ||
-      !LOCAL_BACKUP_PROGRESS_STAGES.includes(
-        progress.stage as LocalBackupProgressStage,
-      ) ||
-      (progress.current !== undefined &&
-        !isNonNegativeSafeInteger(progress.current)) ||
-      (progress.total !== undefined &&
-        !isNonNegativeSafeInteger(progress.total))
-    ) {
-      throw new BackupApiContractError(
-        "The backup API returned invalid export progress data.",
-      );
-    }
+  const progress = value.progress;
+  if (progress !== undefined && !isProgress(progress)) {
+    throw new BackupApiContractError(
+      "The backup API returned invalid export progress data.",
+    );
   }
 
-  return result as LocalBackupExportJobProgress;
+  return { status: value.status, progress };
 }
 
 export function validateLocalBackupExportJobCompletion(
   value: unknown,
 ): LocalBackupExportJobCompletion {
-  const result = value as Partial<LocalBackupExportJobCompletion> | null;
-  const validStatuses: LocalBackupExportJobStatus[] = [
-    "pending",
-    "streaming",
-    "complete",
-    "error",
-  ];
   if (
-    !result ||
-    !validStatuses.includes(result.status as LocalBackupExportJobStatus) ||
-    !(
-      result.error === undefined ||
-      result.error === null ||
-      typeof result.error === "string"
-    )
+    !isJsonObject(value) ||
+    !isExportJobStatus(value.status) ||
+    !(value.error === undefined || value.error === null || typeof value.error === "string")
   ) {
     throw new BackupApiContractError(
       "The backup API returned an invalid export completion response.",
     );
   }
 
-  return result as LocalBackupExportJobCompletion;
+  return { status: value.status, error: value.error };
 }
 
 export type LocalBackupImportJobStatus =
@@ -257,108 +273,115 @@ const LOCAL_BACKUP_IMPORT_STATUSES: LocalBackupImportJobStatus[] = [
   "error",
 ];
 
+const IMPORT_STATUS_STRINGS: readonly string[] = LOCAL_BACKUP_IMPORT_STATUSES;
+
+const IMPORT_PROGRESS_STAGE_STRINGS: readonly string[] =
+  LOCAL_BACKUP_IMPORT_PROGRESS_STAGES;
+
+function isImportJobStatus(value: unknown): value is LocalBackupImportJobStatus {
+  return typeof value === "string" && IMPORT_STATUS_STRINGS.includes(value);
+}
+
+function isImportProgressStage(
+  value: unknown,
+): value is LocalBackupImportProgressStage {
+  return (
+    typeof value === "string" && IMPORT_PROGRESS_STAGE_STRINGS.includes(value)
+  );
+}
+
+function isImportProgress(value: unknown): value is LocalBackupImportProgress {
+  if (!isJsonObject(value)) return false;
+  const { stage, current, total, detail } = value;
+  return (
+    isImportProgressStage(stage) &&
+    (current === undefined || isNonNegativeSafeInteger(current)) &&
+    (total === undefined || isNonNegativeSafeInteger(total)) &&
+    (detail === undefined || typeof detail === "string")
+  );
+}
+
 export function validateLocalBackupImportJobCreated(
   value: unknown,
 ): LocalBackupImportJobCreated {
-  const result = value as Partial<LocalBackupImportJobCreated> | null;
   if (
-    !result ||
-    typeof result.id !== "string" ||
-    result.id.length === 0 ||
-    typeof result.uploadToken !== "string" ||
-    result.uploadToken.length === 0
+    !isJsonObject(value) ||
+    typeof value.id !== "string" ||
+    value.id.length === 0 ||
+    typeof value.uploadToken !== "string" ||
+    value.uploadToken.length === 0
   ) {
     throw new BackupApiContractError(
       "The backup API returned an invalid import job.",
     );
   }
 
-  return result as LocalBackupImportJobCreated;
+  return { id: value.id, uploadToken: value.uploadToken };
 }
 
 export function validateLocalBackupImportUploadState(
   value: unknown,
 ): LocalBackupImportUploadState {
-  const result = value as Partial<LocalBackupImportUploadState> | null;
+  if (!isJsonObject(value)) {
+    throw new BackupApiContractError(
+      "The backup API returned an invalid import upload state.",
+    );
+  }
+
+  const { receivedBytes, totalBytes, complete } = value;
   if (
-    !result ||
-    !isNonNegativeSafeInteger(result.receivedBytes) ||
-    !isNonNegativeSafeInteger(result.totalBytes) ||
-    result.receivedBytes > result.totalBytes ||
-    typeof result.complete !== "boolean" ||
-    result.complete !== (result.receivedBytes === result.totalBytes)
+    !isNonNegativeSafeInteger(receivedBytes) ||
+    !isNonNegativeSafeInteger(totalBytes) ||
+    receivedBytes > totalBytes ||
+    typeof complete !== "boolean" ||
+    complete !== (receivedBytes === totalBytes)
   ) {
     throw new BackupApiContractError(
       "The backup API returned an invalid import upload state.",
     );
   }
 
-  return result as LocalBackupImportUploadState;
+  return { receivedBytes, totalBytes, complete };
 }
 
 export function validateLocalBackupImportJobProgress(
   value: unknown,
 ): LocalBackupImportJobProgress {
-  const result = value as Partial<LocalBackupImportJobProgress> | null;
-  if (
-    !result ||
-    !LOCAL_BACKUP_IMPORT_STATUSES.includes(
-      result.status as LocalBackupImportJobStatus,
-    )
-  ) {
+  if (!isJsonObject(value) || !isImportJobStatus(value.status)) {
     throw new BackupApiContractError(
       "The backup API returned an invalid import progress response.",
     );
   }
 
-  const progress = result.progress;
-  if (progress !== undefined) {
-    if (
-      !progress ||
-      !LOCAL_BACKUP_IMPORT_PROGRESS_STAGES.includes(
-        progress.stage as LocalBackupImportProgressStage,
-      ) ||
-      (progress.current !== undefined &&
-        !isNonNegativeSafeInteger(progress.current)) ||
-      (progress.total !== undefined &&
-        !isNonNegativeSafeInteger(progress.total)) ||
-      !(progress.detail === undefined || typeof progress.detail === "string")
-    ) {
-      throw new BackupApiContractError(
-        "The backup API returned invalid import progress data.",
-      );
-    }
+  const progress = value.progress;
+  if (progress !== undefined && !isImportProgress(progress)) {
+    throw new BackupApiContractError(
+      "The backup API returned invalid import progress data.",
+    );
   }
 
-  return result as LocalBackupImportJobProgress;
+  return { status: value.status, progress };
 }
 
 export function validateLocalBackupImportJobCompletion(
   value: unknown,
 ): LocalBackupImportJobCompletion {
-  const result = value as Partial<LocalBackupImportJobCompletion> | null;
   if (
-    !result ||
-    !LOCAL_BACKUP_IMPORT_STATUSES.includes(
-      result.status as LocalBackupImportJobStatus,
-    ) ||
-    !(
-      result.error === undefined ||
-      result.error === null ||
-      typeof result.error === "string"
-    ) ||
-    !(
-      result.revision === undefined || isNonNegativeSafeInteger(result.revision)
-    ) ||
-    !(
-      result.recordCount === undefined ||
-      isNonNegativeSafeInteger(result.recordCount)
-    )
+    !isJsonObject(value) ||
+    !isImportJobStatus(value.status) ||
+    !(value.error === undefined || value.error === null || typeof value.error === "string") ||
+    !(value.revision === undefined || isNonNegativeSafeInteger(value.revision)) ||
+    !(value.recordCount === undefined || isNonNegativeSafeInteger(value.recordCount))
   ) {
     throw new BackupApiContractError(
       "The backup API returned an invalid import completion response.",
     );
   }
 
-  return result as LocalBackupImportJobCompletion;
+  return {
+    status: value.status,
+    error: value.error,
+    revision: value.revision,
+    recordCount: value.recordCount,
+  };
 }

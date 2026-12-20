@@ -69,7 +69,9 @@ export function formatMissingBackupAssets(
 }
 
 function normalizeBatchSize(value: number | undefined): number {
-  return Number.isSafeInteger(value) && (value ?? 0) > 0 ? value! : 128;
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0
+    ? value
+    : 128;
 }
 
 export async function exportNativeBackupAssets(

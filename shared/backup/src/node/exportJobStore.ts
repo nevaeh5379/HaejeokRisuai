@@ -54,8 +54,8 @@ function publicJob(job: InternalLocalBackupExportJob): LocalBackupExportJob {
 export class LocalBackupExportJobStore {
   private readonly jobs = new Map<string, InternalLocalBackupExportJob>();
 
-  private readonly ttlMs: any;
-  private readonly idFactory: any;
+  private readonly ttlMs: number;
+  private readonly idFactory: () => string;
   constructor(
     ttlMs = 60 * 1000,
     idFactory = () => randomBytes(24).toString("base64url"),

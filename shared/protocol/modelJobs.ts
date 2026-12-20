@@ -1,3 +1,5 @@
+import type { JsonObject } from "./json.ts";
+
 export type ModelJobStatus = (typeof MODEL_JOB_STATUSES)[number];
 
 export type TerminalModelJobStatus =
@@ -87,15 +89,21 @@ function normalizeModelJobCreateRequest(
   options?: { maxBodyBytes?: number },
 ): NormalizeModelJobCreateResult;
 function normalizeModelJobCreateRequest(
-  arg?: any,
-  { maxBodyBytes = DEFAULT_MODEL_JOB_MAX_BODY_BYTES }: any = {},
-): any {
-  const chatId: any = typeof arg?.chatId === "string" ? arg.chatId : "";
+  arg?: unknown,
+  { maxBodyBytes = DEFAULT_MODEL_JOB_MAX_BODY_BYTES }: {
+    maxBodyBytes?: number;
+  } = {},
+): NormalizeModelJobCreateResult {
+  const body =
+    arg && typeof arg === "object" && !Array.isArray(arg)
+      ? (arg as JsonObject)
+      : {};
+  const chatId = typeof body.chatId === "string" ? body.chatId : "";
   if (!chatId) return { error: "chatId is required", httpStatus: 400 };
 
-  let parsedUrl: any;
+  let parsedUrl: URL;
   try {
-    parsedUrl = new URL(String(arg?.targetUrl || ""));
+    parsedUrl = new URL(String(body.targetUrl || ""));
   } catch {
     return { error: "Invalid target URL", httpStatus: 400 };
   }
@@ -103,32 +111,39 @@ function normalizeModelJobCreateRequest(
     return { error: "Invalid target URL", httpStatus: 400 };
   }
 
-  const method: any =
-    typeof arg?.method === "string" ? arg.method.toUpperCase() : "POST";
+  const method =
+    typeof body.method === "string" ? body.method.toUpperCase() : "POST";
   if (method !== "POST") return { error: "Invalid method", httpStatus: 400 };
 
-  const body: any = typeof arg?.body === "string" ? arg.body : "";
-  if (Buffer.byteLength(body, "utf8") > maxBodyBytes) {
+  const requestBody = typeof body.body === "string" ? body.body : "";
+  if (Buffer.byteLength(requestBody, "utf8") > maxBodyBytes) {
     return { error: "Request body too large", httpStatus: 413 };
   }
+
+  const headers =
+    body.headers &&
+    typeof body.headers === "object" &&
+    !Array.isArray(body.headers)
+      ? (body.headers as Record<string, string>)
+      : undefined;
 
   return {
     value: {
       targetUrl: parsedUrl.toString(),
       targetOrigin: `${parsedUrl.origin}${parsedUrl.pathname}`,
       method,
-      headers: arg?.headers,
-      body,
+      headers,
+      body: requestBody,
       chatId,
       generationId:
-        typeof arg?.generationId === "string" ? arg.generationId : null,
-      protocol: typeof arg?.protocol === "string" ? arg.protocol : "unknown",
-      model: typeof arg?.model === "string" ? arg.model.slice(0, 160) : null,
+        typeof body.generationId === "string" ? body.generationId : null,
+      protocol: typeof body.protocol === "string" ? body.protocol : "unknown",
+      model: typeof body.model === "string" ? body.model.slice(0, 160) : null,
       speakerId:
-        typeof arg?.speakerId === "string" ? arg.speakerId.slice(0, 160) : null,
-      streaming: arg?.streaming === true,
-      recoverable: arg?.recoverable !== false,
-      timeoutMs: arg?.timeoutMs,
+        typeof body.speakerId === "string" ? body.speakerId.slice(0, 160) : null,
+      streaming: body.streaming === true,
+      recoverable: body.recoverable !== false,
+      timeoutMs: typeof body.timeoutMs === "number" ? body.timeoutMs : undefined,
     },
   };
 }

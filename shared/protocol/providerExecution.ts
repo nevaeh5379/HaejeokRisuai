@@ -43,39 +43,47 @@ export type NodeProviderTransportResult =
     };
 ("use strict");
 
+type NormalizedNodeProviderRequest =
+  | { value: NodeProviderExecutionRequest; error?: never }
+  | { value?: never; error: string };
+
 function normalizeNodeProviderExecutionRequest(
   input: unknown,
-): { value: NodeProviderExecutionRequest } | { error: string };
-function normalizeNodeProviderExecutionRequest(input?: any): any {
+): NormalizedNodeProviderRequest;
+function normalizeNodeProviderExecutionRequest(
+  input?: unknown,
+): NormalizedNodeProviderRequest {
   if (!input || typeof input !== "object" || Array.isArray(input)) {
     return { error: "Request body must be an object" };
   }
+  const body = input as JsonObject;
 
   if (
-    !Number.isInteger(input.format) ||
-    input.format < 0 ||
-    input.format > 1000
+    !Number.isInteger(body.format) ||
+    (body.format as number) < 0 ||
+    (body.format as number) > 1000
   ) {
     return { error: "format must be an integer from 0 to 1000" };
   }
 
   if (
-    !input.payload ||
-    typeof input.payload !== "object" ||
-    Array.isArray(input.payload)
+    !body.payload ||
+    typeof body.payload !== "object" ||
+    Array.isArray(body.payload)
   ) {
     return { error: "payload must be an object" };
   }
 
   return {
     value: {
-      format: input.format,
-      payload: input.payload,
+      format: body.format as number,
+      payload: body.payload as JsonObject,
     },
   };
 }
 
-const normalizeNodeProviderTransportRequest: any =
+const normalizeNodeProviderTransportRequest:
+  typeof normalizeNodeProviderExecutionRequest =
   normalizeNodeProviderExecutionRequest;
 
 export {

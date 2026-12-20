@@ -107,6 +107,8 @@ export async function restoreBackupArchive<
       },
     });
 
+  const restorePluginColdStorage = options.restorePluginColdStorage;
+
   const restoreEntry = async (
     name: string,
     data: Uint8Array,
@@ -150,9 +152,9 @@ export async function restoreBackupArchive<
           restoredColdStorageKeys.add(key);
         }
       },
-      onPluginColdStorage: options.restorePluginColdStorage
+      onPluginColdStorage: restorePluginColdStorage
         ? async (key, value) => {
-            if (await options.restorePluginColdStorage!(key, value)) {
+            if (await restorePluginColdStorage(key, value)) {
               restoredColdStorageKeys.add(key);
             }
           }

@@ -54,11 +54,12 @@ async function dispatchEncryptionEntry(
 ): Promise<void> {
   let value: unknown;
   try {
-    value = JSON.parse(textDecoder.decode(data)) as unknown;
+    value = JSON.parse(textDecoder.decode(data));
   } catch (error: unknown) {
     await handlers.onEncryptionParseError?.(error);
     throw new Error(
       "This backup is encrypted, but its encryption metadata is invalid.",
+      { cause: error },
     );
   }
   if (
@@ -92,7 +93,7 @@ async function dispatchColdStorageEntry(
   }
 
   try {
-    const value: unknown = JSON.parse(textDecoder.decode(data)) as unknown;
+    const value: unknown = JSON.parse(textDecoder.decode(data));
     if (!isColdStorageBackupData(value)) {
       if (handlers.onPluginColdStorage) {
         await handlers.onPluginColdStorage(coldStorageKey, value, name);

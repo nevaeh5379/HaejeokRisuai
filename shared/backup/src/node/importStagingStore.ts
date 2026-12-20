@@ -31,7 +31,7 @@ export interface BufferedBackupEntry extends StreamedBackupEntry {
 }
 
 /** @deprecated Import execution uses BackupImportStreamSession. */
-export interface StagedBackupEntry extends BufferedBackupEntry {}
+export type StagedBackupEntry = BufferedBackupEntry;
 
 /** @deprecated Kept only for the pure import-plan compatibility helper. */
 export interface StagedBackupContainer {
@@ -295,7 +295,7 @@ export class BackupImportStreamSession {
       await this.write(
         rawChunk instanceof Uint8Array
           ? rawChunk
-          : new Uint8Array(rawChunk as ArrayBuffer),
+          : new Uint8Array(rawChunk),
       );
     }
   }

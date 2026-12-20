@@ -1,4 +1,5 @@
 import type { character, groupChat } from "./character.ts";
+import type { JsonRecord } from "../../json.ts";
 import type { loreBook } from "./lorebook.ts";
 import type { RisuPlugin } from "./plugin.ts";
 import type { botPreset } from "./preset.ts";
@@ -442,7 +443,7 @@ export interface Database {
   verbosity: number;
   dynamicOutput?: DynamicOutput;
   hubServerType?: string;
-  pluginCustomStorage: { [key: string]: any };
+  pluginCustomStorage: JsonRecord;
   ImagenModel: string;
   ImagenImageSize: string;
   ImagenAspectRatio: string;

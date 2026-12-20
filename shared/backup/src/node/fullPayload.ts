@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import settings from "../../../protocol/settings.ts";
+import type { JsonObject } from "../../../protocol/json.ts";
 
 const LEGACY_PERSONA_MIRROR_KEY_SET = new Set<string>(
   settings.LEGACY_PERSONA_MIRROR_KEYS,
@@ -9,14 +10,66 @@ export interface FullBackupPayloadOptions {
   idFactory?: () => string;
 }
 
+/** Character row emitted by the full backup payload. */
+interface FullBackupCharacterRecord {
+  id: string;
+  position: number;
+  data: unknown;
+}
+
+/** Chat row emitted by the full backup payload. */
+interface FullBackupChatRecord {
+  id: string;
+  characterId: string;
+  position: number;
+  data: unknown;
+}
+
+/** Message row emitted by the full backup payload. */
+interface FullBackupMessageRecord {
+  id: string;
+  chatId: string;
+  position: number;
+  data: unknown;
+}
+
+/** Per-chat list of emitted message ids. */
+interface FullBackupMessageManifest {
+  chatId: string;
+  ids: string[];
+}
+
+/** Per-character list of emitted chat ids. */
+interface FullBackupChatManifest {
+  characterId: string;
+  ids: string[];
+}
+
+/** Source chat shape read from the database. */
+interface FullPayloadSourceChat {
+  id?: string;
+  message?: Array<{ chatId?: string }>;
+  messagesLoaded?: boolean;
+  detailsLoaded?: boolean;
+}
+
+/** Source shape read from the database. */
+interface FullPayloadSourceCharacter {
+  chaId?: string;
+  chats?: FullPayloadSourceChat[];
+  detailsLoaded?: boolean;
+}
+
+function isFullPayloadSourceCharacters(
+  value: unknown,
+): value is FullPayloadSourceCharacter[] {
+  return Array.isArray(value);
+}
+
 export function buildFullBackupPayload(
-  database: Record<string, any>,
+  database: JsonObject,
   options: FullBackupPayloadOptions = {},
 ) {
-  if (!database || typeof database !== "object" || Array.isArray(database)) {
-    throw new TypeError("buildFullBackupPayload requires a database object");
-  }
-
   const idFactory = options.idFactory ?? randomUUID;
   const rootUpserts: Array<{ key: string; value: unknown }> = [];
   const dbKeys = Object.keys(database);
@@ -25,7 +78,6 @@ export function buildFullBackupPayload(
     const value = database[key];
     if (
       key === "characters" ||
-      value === undefined ||
       value === null ||
       LEGACY_PERSONA_MIRROR_KEY_SET.has(key)
     ) {
@@ -35,15 +87,15 @@ export function buildFullBackupPayload(
     rootUpserts.push({ key, value });
   }
 
-  const characters: any[] = [];
+  const characters: FullBackupCharacterRecord[] = [];
   const characterIds: string[] = [];
-  const chats: any[] = [];
-  const chatManifests: any[] = [];
-  const messages: any[] = [];
-  const messageManifests: any[] = [];
-  const sourceCharacters = Array.isArray(database.characters)
-    ? database.characters
-    : [];
+  const chats: FullBackupChatRecord[] = [];
+  const chatManifests: FullBackupChatManifest[] = [];
+  const messages: FullBackupMessageRecord[] = [];
+  const messageManifests: FullBackupMessageManifest[] = [];
+  const rawCharacters = database.characters;
+  const sourceCharacters: FullPayloadSourceCharacter[] =
+    isFullPayloadSourceCharacters(rawCharacters) ? rawCharacters : [];
 
   for (
     let characterPosition = 0;
@@ -123,7 +175,7 @@ export function buildFullBackupPayload(
   return {
     replaceAll: true,
     baseRevision: 0,
-    root: { upserts: rootUpserts, deletes: [] as string[] },
+    root: { upserts: rootUpserts, deletes: [] },
     characters,
     characterIds,
     chats,

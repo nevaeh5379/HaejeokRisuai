@@ -3,6 +3,10 @@ import {
   describeIllustrationError,
   IllustrationRequestError,
 } from "./illustration.ts";
+import type { JsonObject, JsonValue } from "../json.ts";
+
+export type ImageGenerationRequestBody = JsonObject;
+export type ImageGenerationResponseData = JsonValue | Uint8Array;
 
 /**
  * Supplies platform-specific HTTP, reference-image and ZIP processing to the provider core.
@@ -18,14 +22,14 @@ export interface ImageGenerationRuntime {
   fetchJson(
     url: string,
     options: {
-      body?: any;
+      body?: ImageGenerationRequestBody;
       headers?: Record<string, string>;
       method?: string;
       rawResponse?: boolean;
     },
   ): Promise<{
     ok: boolean;
-    data: any;
+    data: ImageGenerationResponseData;
     status?: number;
     headers?: Record<string, string>;
   }>;
@@ -209,44 +213,44 @@ export interface NAIImgConfig {
  *
  * 한국어: NovelAI V4의 긍정 캡션·좌표·순서 옵션.
  */
-interface NAIImgConfigV4Prompt {
+type NAIImgConfigV4Prompt = {
   caption: NAIImgConfigV4Caption;
   use_coords: boolean;
   use_order: boolean;
-}
+};
 
 /**
  * Groups the overall caption and per-character captions for NovelAI V4.
  *
  * 한국어: NovelAI V4의 전체 캡션과 캐릭터별 캡션 묶음.
  */
-interface NAIImgConfigV4Caption {
+type NAIImgConfigV4Caption = {
   base_caption: string;
   char_captions: NAIImgConfigV4CharCaption[];
-}
+};
 
 /**
  * Associates a NovelAI character caption with its normalized image coordinates.
  *
  * 한국어: NovelAI 캐릭터 캡션과 정규화한 이미지 좌표 정보.
  */
-interface NAIImgConfigV4CharCaption {
+type NAIImgConfigV4CharCaption = {
   char_caption: string;
   centers: {
     x: number;
     y: number;
   }[];
-}
+};
 
 /**
  * Defines the NovelAI V4 negative caption and legacy undesired-content mode.
  *
  * 한국어: NovelAI V4 네거티브 캡션·기존 원하지 않는 내용 처리 옵션.
  */
-interface NAIImgConfigV4NegativePrompt {
+type NAIImgConfigV4NegativePrompt = {
   caption: NAIImgConfigV4Caption;
   legacy_uc: boolean;
-}
+};
 
 /**
  * Describes an imported NovelAI vibe reference with model-specific cached encodings.
@@ -414,41 +418,37 @@ function createStatusPreservingFetchJson(
 function comfyValidationDiagnostic(data: unknown): string | undefined {
   if (typeof data === "string") {
     try {
-      data = JSON.parse(data);
+      data = JSON.parse(data) as unknown;
     } catch {
       return undefined;
     }
   }
 
-  if (!data || typeof data !== "object") return undefined;
-  const response = data as {
-    error?: { type?: unknown };
-    node_errors?: unknown;
-  };
+  const response = responseObject(data);
+  if (!response) return undefined;
   const identifier = (value: unknown): value is string =>
     typeof value === "string" && /^[a-zA-Z_][a-zA-Z0-9_]{0,79}$/.test(value);
   const lines: string[] = [];
-  if (identifier(response.error?.type)) {
-    lines.push(`ComfyUI: ${response.error.type}`);
+  const errorType = responseObject(response.error)?.type;
+  if (identifier(errorType)) {
+    lines.push(`ComfyUI: ${errorType}`);
   }
-  if (response.node_errors && typeof response.node_errors === "object") {
-    for (const [id, value] of Object.entries(response.node_errors).slice(
-      0,
-      8,
-    )) {
+  const nodeErrors = responseObject(response.node_errors);
+  if (nodeErrors) {
+    for (const [id, value] of Object.entries(nodeErrors).slice(0, 8)) {
       if (
         !/^\d+(?::\d+)*$/.test(id) ||
-        id.length > 80 ||
-        !value ||
-        typeof value !== "object"
+        id.length > 80
       ) {
         continue;
       }
-      const errors = (value as { errors?: unknown }).errors;
+      const node = responseObject(value);
+      const errors = node ? responseObject(node.errors)?.errors : undefined;
       if (!Array.isArray(errors)) continue;
-      for (const error of errors.slice(0, 3)) {
+      for (const candidate of errors.slice(0, 3)) {
+        const error = responseObject(candidate);
         if (!error || !identifier(error.type)) continue;
-        const input = error.extra_info?.input_name;
+        const input = responseObject(error.extra_info)?.input_name;
         lines.push(
           `Node ${id}: ${error.type}${identifier(input) ? ` (${input})` : ""}`,
         );
@@ -528,6 +528,23 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function responseObject(value: unknown): JsonObject | null {
+  if (
+    !value ||
+    typeof value !== "object" ||
+    Array.isArray(value) ||
+    value instanceof Uint8Array
+  ) {
+    return null;
+  }
+  return value as JsonObject;
+}
+
+function isComfyHistoryItem(value: unknown): value is ComfyHistoryItem {
+  const outputs = responseObject(value)?.outputs;
+  return Boolean(outputs) && typeof outputs === "object" && !Array.isArray(outputs);
+}
+
 /**
  * Wraps base64 PNG bytes in a data URL.
  *
@@ -585,7 +602,12 @@ async function generateWithWebUi(
         "Content-Type": "application/json",
       },
     });
-    return toPngDataUrl(response.data.images[0]);
+    const data = responseObject(response.data);
+    const images = data?.images;
+    if (!Array.isArray(images) || typeof images[0] !== "string") {
+      throwProviderError(JSON.stringify(response.data));
+    }
+    return toPngDataUrl(images[0]);
   });
 }
 
@@ -593,21 +615,72 @@ async function generateWithWebUi(
 // NovelAI
 // ---------------------------------------------------------------------------
 
+type NovelAIDirectorReference = {
+  caption: {
+    base_caption: string;
+    char_captions: NAIImgConfigV4CharCaption[];
+  };
+  legacy_uc: boolean;
+};
+
+type NovelAIParameters = {
+  params_version: number;
+  add_original_image: boolean;
+  cfg_rescale: number;
+  controlnet_strength: number;
+  dynamic_thresholding: boolean;
+  n_samples: number;
+  width: number;
+  height: number;
+  sampler: string;
+  steps: number;
+  scale: number;
+  negative_prompt: string;
+  sm?: boolean;
+  sm_dyn?: boolean;
+  noise_schedule: string;
+  normalize_reference_strength_multiple: boolean;
+  ucPreset: number;
+  uncond_scale: number;
+  qualityToggle: boolean;
+  legacy_v3_extend: boolean;
+  legacy: boolean;
+  autoSmea: boolean;
+  use_coords: boolean;
+  legacy_uc: boolean;
+  v4_prompt: NAIImgConfigV4Prompt;
+  v4_negative_prompt: NAIImgConfigV4NegativePrompt;
+  reference_image_multiple: string[];
+  reference_strength_multiple: number[];
+  image?: string;
+  strength?: number;
+  noise?: number;
+  seed: number;
+  extra_noise_seed: number;
+  prefer_brownian: boolean;
+  deliberate_euler_ancestral_bug: boolean;
+  skip_cfg_above_sigma: number | null;
+  director_reference_images: string[];
+  director_reference_descriptions: NovelAIDirectorReference[];
+  director_reference_information_extracted: number[];
+  director_reference_strength_values: number[];
+};
+
 /**
  * Request shape sent to the NovelAI image endpoint.
  *
  * 한국어: NovelAI 이미지 엔드포인트로 보내는 요청 형태.
  */
-interface NovelAIRequest {
+type NovelAIRequest = {
   body: {
     input: string;
     model: string;
     action?: string;
-    parameters: Record<string, any>;
+    parameters: NovelAIParameters;
   };
   headers: Record<string, string>;
   rawResponse: boolean;
-}
+};
 
 /** V2/V3 model families that accept SMEA and decrisp. / SMEA·decrisp를 지원하는 V2·V3 모델 계열. */
 const NAI_SMEA_MODELS = [
@@ -768,7 +841,7 @@ function buildNovelAIBaseRequest(
  * 한국어: 캔버스 크기에 비례한 시그마 이상에서 CFG를 건너뛰도록 Variety+ 옵션을 적용하는 함수.
  */
 function applyNovelAIVarietyPlus(
-  parameters: Record<string, any>,
+  parameters: NovelAIParameters,
   db: ImageGenerationSettings,
 ): void {
   const config = db.NAIImgConfig;
@@ -822,7 +895,7 @@ function selectNovelAIVibeEncodingKey(
  * 한국어: vibe 참조 모드일 때 캐시된 vibe 인코딩과 강도를 요청에 추가하는 함수.
  */
 function applyNovelAIVibeReference(
-  parameters: Record<string, any>,
+  parameters: NovelAIParameters,
   config: NAIImgConfig,
   model: string,
 ): void {
@@ -848,7 +921,7 @@ function applyNovelAIVibeReference(
  * 한국어: 업로드한 이미지 또는 캐릭터 기본 이미지로 V4.5 디렉터 캐릭터 참조를 추가하는 함수.
  */
 async function applyNovelAICharacterReference(
-  parameters: Record<string, any>,
+  parameters: NovelAIParameters,
   context: ImageGenerationContext,
 ): Promise<void> {
   const { db, runtime, currentChar } = context;
@@ -931,6 +1004,9 @@ async function generateWithNovelAI(
     // NovelAI answers with a ZIP archive that contains the generated image.
     // 한국어: NovelAI는 생성 그림이 담긴 ZIP 파일로 응답.
     const response = await fetchJson(db.NAIImgUrl, finalRequest);
+    if (!(response.data instanceof Uint8Array)) {
+      throwProviderError("NovelAI returned an image payload that is not binary");
+    }
     return runtime.unzipImage(response.data);
   });
 }
@@ -944,9 +1020,16 @@ async function generateWithNovelAI(
  *
  * 한국어: OpenAI 이미지 응답의 첫 `b64_json` 그림을 PNG 데이터 URL로 추출하는 함수.
  */
-function readOpenAIImageResponse(data: any): string {
-  const base64 = data?.data?.[0]?.b64_json;
-  if (!base64) throwProviderError(JSON.stringify(data));
+function readOpenAIImageResponse(data: ImageGenerationResponseData): string {
+  const root = responseObject(data);
+  const items = root?.data;
+  const base64 =
+    Array.isArray(items) && items.length > 0
+      ? responseObject(items[0])?.b64_json
+      : undefined;
+  if (typeof base64 !== "string" || !base64) {
+    throwProviderError(JSON.stringify(data));
+  }
   return toPngDataUrl(base64);
 }
 
@@ -988,7 +1071,13 @@ async function generateWithOpenAICompatible(
   const { db, fetchJson, prompt } = context;
   const config = db.openaiCompatImage;
   if (!config.url) throwProviderError("OpenAI Compatible API URL is not set");
-  const body: Record<string, any> = {
+  const body: {
+    prompt: string;
+    response_format: "b64_json";
+    size: string;
+    quality: string;
+    model?: string;
+  } = {
     prompt,
     response_format: "b64_json",
     size: config.size || "1024x1024",
@@ -1102,6 +1191,26 @@ export function createComfyUrlBuilder(
   };
 }
 
+type ComfyWorkflowNode = {
+  inputs: Record<string, string | number>;
+};
+
+type ComfyWorkflowGraph = Record<string, ComfyWorkflowNode>;
+
+interface ComfyOutputImage {
+  filename: string;
+  subfolder: string;
+  type: string;
+}
+
+interface ComfyHistoryOutput {
+  images?: ComfyOutputImage[];
+}
+
+interface ComfyHistoryItem {
+  outputs: Record<string, ComfyHistoryOutput>;
+}
+
 /**
  * Writes the prompts into a parsed ComfyUI workflow in place.
  *
@@ -1114,7 +1223,7 @@ export function createComfyUrlBuilder(
  * `{{risu_prompt}}`·`{{risu_neg}}` 자리 표시자를 치환하고 숫자형 `seed` 입력을 새로 뽑음.
  */
 function injectComfyPrompts(
-  workflow: Record<string, any>,
+  workflow: ComfyWorkflowGraph,
   legacy: boolean,
   config: ComfyConfig,
   prompt: string,
@@ -1151,15 +1260,16 @@ async function waitForComfyHistoryItem(
   createUrl: (pathname: string) => string,
   promptId: string,
   timeoutMs: number,
-): Promise<any> {
+): Promise<ComfyHistoryItem> {
   const startTime = Date.now();
   while (true) {
     const response = await fetchNative(createUrl("/history"), {
       headers: { "Content-Type": "application/json" },
       method: "GET",
     });
-    const item = (await response.json())[promptId];
-    if (item) return item;
+    const body: unknown = await (response.json() as Promise<unknown>);
+    const item = responseObject(body)?.[promptId];
+    if (item && isComfyHistoryItem(item)) return item;
     if (Date.now() - startTime >= timeoutMs) {
       throwProviderError("Error: Image generation took longer than expected.");
     }
@@ -1176,11 +1286,14 @@ async function waitForComfyHistoryItem(
 async function downloadComfyImage(
   fetchNative: ImageGenerationRuntime["fetchNative"],
   createUrl: (pathname: string, params?: Record<string, string>) => string,
-  historyItem: any,
+  historyItem: ComfyHistoryItem,
 ): Promise<string> {
   const imageInfo = Object.values(historyItem.outputs).flatMap(
-    (output: any) => output.images,
+    (output) => output.images ?? [],
   )[0];
+  if (!imageInfo) {
+    throwProviderError("ComfyUI history item has no output image");
+  }
   const response = await fetchNative(
     createUrl("/view", {
       filename: imageInfo.filename,
@@ -1214,7 +1327,7 @@ async function generateWithComfyUi(
   const createUrl = createComfyUrlBuilder(db.comfyUiUrl);
   return rethrowAsError(async () => {
     const config = getComfyGenerationConfig(db.comfyConfig);
-    const workflow = JSON.parse(config.workflow);
+    const workflow = JSON.parse(config.workflow) as ComfyWorkflowGraph;
     injectComfyPrompts(
       workflow,
       legacy,
@@ -1227,10 +1340,15 @@ async function generateWithComfyUi(
       headers: { "Content-Type": "application/json" },
       body: { prompt: workflow },
     });
+    const queuedData = responseObject(queued.data);
+    const promptId = queuedData?.prompt_id;
+    if (typeof promptId !== "string" || !promptId) {
+      throwProviderError("ComfyUI did not return a prompt id");
+    }
     const historyItem = await waitForComfyHistoryItem(
       fetchNative,
       createUrl,
-      queued.data.prompt_id,
+      promptId,
       db.comfyConfig.timeout * 1000,
     );
     return downloadComfyImage(fetchNative, createUrl, historyItem);
@@ -1270,6 +1388,20 @@ function resolveFalLoraPath(loraPath: string): string {
   return `https://civitai.com/api/download/models/${id}?type=Model&format=SafeTensor`;
 }
 
+type FalRequestBody = {
+  prompt: string;
+  enable_safety_checker?: boolean;
+  sync_mode: boolean;
+  image_size: {
+    width: number;
+    height: number;
+  };
+  loras?: Array<{
+    path: string;
+    scale: number;
+  }>;
+};
+
 /**
  * Builds the fal.ai request body with model-specific LoRA and safety-checker handling.
  *
@@ -1278,8 +1410,8 @@ function resolveFalLoraPath(loraPath: string): string {
 function buildFalRequestBody(
   db: ImageGenerationSettings,
   prompt: string,
-): Record<string, any> {
-  const body: Record<string, any> = {
+): FalRequestBody {
+  const body: FalRequestBody = {
     prompt,
     enable_safety_checker: false,
     sync_mode: true,
@@ -1320,12 +1452,22 @@ async function generateWithFal(
     method: "POST",
     body: buildFalRequestBody(db, prompt),
   });
-  const image = response.data?.images?.[0]?.url;
-  if (!image) throwProviderError(JSON.stringify(response.data));
+  const responseData = responseObject(response.data);
+  const responseImages = responseData?.images;
+  const image =
+    Array.isArray(responseImages) && responseImages.length > 0
+      ? responseObject(responseImages[0])?.url
+      : undefined;
+  if (typeof image !== "string" || !image) {
+    throwProviderError(JSON.stringify(response.data));
+  }
   const downloaded = await fetchJson(image, {
     method: "GET",
     rawResponse: true,
   });
+  if (!(downloaded.data instanceof Uint8Array)) {
+    throwProviderError("fal.ai returned a raw payload that is not binary");
+  }
   const mimeType = (downloaded.headers?.["content-type"] || "image/png")
     .split(";")[0]
     .trim();
@@ -1342,6 +1484,16 @@ const IMAGEN_SIZED_MODELS = [
   "imagen-4.0-ultra-generate-001",
 ] as const;
 
+type ImagenRequestBody = {
+  instances: Array<{ prompt: string }>;
+  parameters: {
+    sampleCount: number;
+    aspectRatio: string;
+    personGeneration: string;
+    sampleImageSize?: string;
+  };
+};
+
 /**
  * Builds the Imagen `predict` body for a single sample.
  *
@@ -1350,8 +1502,8 @@ const IMAGEN_SIZED_MODELS = [
 function buildImagenRequestBody(
   db: ImageGenerationSettings,
   prompt: string,
-): Record<string, any> {
-  const parameters: Record<string, any> = {
+): ImagenRequestBody {
+  const parameters: ImagenRequestBody["parameters"] = {
     sampleCount: 1,
     aspectRatio: db.ImagenAspectRatio,
     personGeneration: db.ImagenPersonGeneration,
@@ -1383,10 +1535,20 @@ async function generateWithImagen(
     method: "POST",
     body: buildImagenRequestBody(db, prompt),
   });
-  const prediction = response.data?.predictions?.[0];
+  const responseData = responseObject(response.data);
+  const predictions = responseData?.predictions;
+  const prediction =
+    Array.isArray(predictions) && predictions.length > 0
+      ? responseObject(predictions[0])
+      : null;
   const base64 = prediction?.bytesBase64Encoded;
-  if (!base64) throwProviderError(JSON.stringify(response.data));
-  const mimeType = prediction?.mimeType || "image/png";
+  if (typeof base64 !== "string" || !base64) {
+    throwProviderError(JSON.stringify(response.data));
+  }
+  const mimeType =
+    typeof prediction?.mimeType === "string" && prediction.mimeType
+      ? prediction.mimeType
+      : "image/png";
   return `data:${mimeType};base64,${base64}`;
 }
 
@@ -1433,6 +1595,12 @@ function buildWavespeedLoras(
     }));
 }
 
+type WavespeedRequestBody = {
+  prompt: string;
+  images?: string[];
+  loras?: Array<{ path: string; scale: number }>;
+};
+
 /**
  * Builds the WaveSpeed task body with prompt, optional reference image and LoRAs.
  *
@@ -1440,9 +1608,9 @@ function buildWavespeedLoras(
  */
 async function buildWavespeedRequestBody(
   context: ImageGenerationContext,
-): Promise<Record<string, any>> {
+): Promise<WavespeedRequestBody> {
   const config = context.db.wavespeedImage;
-  const body: Record<string, any> = { prompt: context.prompt };
+  const body: WavespeedRequestBody = { prompt: context.prompt };
   const referenceImage = await resolveWavespeedReferenceImage(context);
   if (referenceImage) body.images = [referenceImage];
   if (config.loras && Array.isArray(config.loras)) {
@@ -1465,7 +1633,7 @@ async function submitWavespeedTask(
   fetchJson: ImageGenerationRuntime["fetchJson"],
   apiKey: string,
   model: string,
-  body: Record<string, any>,
+  body: WavespeedRequestBody,
 ): Promise<string> {
   const response = await fetchJson(`https://api.wavespeed.ai/api/v3/${model}`, {
     body,
@@ -1474,7 +1642,13 @@ async function submitWavespeedTask(
       Authorization: "Bearer " + apiKey,
     },
   });
-  return response.data.data.id;
+  const responseData = responseObject(response.data);
+  const task = responseObject(responseData?.data);
+  const id = task?.id;
+  if (typeof id !== "string" || !id) {
+    throwProviderError("WaveSpeed did not return a task id");
+  }
+  return id;
 }
 
 /**
@@ -1506,13 +1680,19 @@ async function waitForWavespeedResultUrl(
         Authorization: "Bearer " + apiKey,
       },
     });
-    const task = response.data.data;
-    if (task.status === "completed") {
-      const resultUrl: string | undefined = task.outputs[0];
-      if (!resultUrl) throwProviderError("Task finished but no result URL");
+    const responseData = responseObject(response.data);
+    const task = responseObject(responseData?.data);
+    const status = task?.status;
+    if (status === "completed") {
+      const outputs = task?.outputs;
+      const resultUrl =
+        Array.isArray(outputs) && outputs.length > 0 ? outputs[0] : undefined;
+      if (typeof resultUrl !== "string" || !resultUrl) {
+        throwProviderError("Task finished but no result URL");
+      }
       return resultUrl;
     }
-    if (task.status === "failed") {
+    if (status === "failed") {
       throwProviderError(JSON.stringify(response.data));
     }
 
@@ -1539,6 +1719,9 @@ async function downloadWavespeedImage(
   });
   // JPEG by default; also PNG or WebP. Strip parameters such as "; charset=utf-8".
   // 한국어: 기본은 JPEG이며 PNG·WebP도 가능. "; charset=utf-8" 같은 매개변수는 제거.
+  if (!(response.data instanceof Uint8Array)) {
+    throwProviderError("WaveSpeed returned a raw payload that is not binary");
+  }
   const contentType = response.headers?.["content-type"] || "image/jpeg";
   const mimeType = contentType.split(";")[0];
   return `data:${mimeType};base64,${Buffer.from(response.data).toString("base64")}`;

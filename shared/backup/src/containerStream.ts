@@ -333,7 +333,7 @@ export async function parseBufferedBackupContainer(
     chunks[Symbol.asyncIterator]();
   let chunksExhausted: boolean = false;
   try {
-    while (true) {
+    for (;;) {
       const nextChunk: IteratorResult<Uint8Array> = await chunkIterator.next();
       if (nextChunk.done) {
         chunksExhausted = true;

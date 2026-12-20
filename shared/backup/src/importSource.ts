@@ -73,7 +73,7 @@ export async function streamBackupResponse(
   const reader: ReadableStreamDefaultReader<Uint8Array> =
     response.body.getReader();
   try {
-    while (true) {
+    for (;;) {
       const result: ReadableStreamReadResult<Uint8Array> = await reader.read();
       if (result.done) break;
       const chunk: Uint8Array = result.value;
@@ -91,7 +91,7 @@ export async function* iterateLocalBackupSource(
     .stream()
     .getReader();
   try {
-    while (true) {
+    for (;;) {
       const result: ReadableStreamReadResult<Uint8Array> = await reader.read();
       if (result.done) return;
       yield result.value;
@@ -217,7 +217,9 @@ export function createSequentialFileBackupSource(
         try {
           const handle: SequentialBackupFileHandle = await handlePromise;
           await handle.close();
-        } catch {}
+        } catch {
+          // Best-effort close; the stream pipeline owns error reporting.
+        }
       };
       return new ReadableStream<Uint8Array>({
         async pull(

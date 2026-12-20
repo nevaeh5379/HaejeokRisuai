@@ -1,3 +1,5 @@
+import type { JsonRecord } from "../../protocol/json.ts";
+
 export type InlayAsset = {
   data: string | Blob;
   ext: string;
@@ -35,6 +37,16 @@ export async function encodeInlayAssetBackup(
   return output;
 }
 
+const INLAY_ASSET_TYPES = ["image", "video", "audio", "signature"] as const;
+
+function isInlayAssetType(value: unknown): value is InlayAsset["type"] {
+  return INLAY_ASSET_TYPES.some((type) => type === value);
+}
+
+function isJsonObject(value: unknown): value is JsonRecord {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 export function decodeInlayAssetBackup(data: Uint8Array): InlayAsset {
   if (data.byteLength < 4) throw new Error("Invalid inlay backup payload");
   const metadataLength = new DataView(
@@ -50,29 +62,36 @@ export function decodeInlayAssetBackup(data: Uint8Array): InlayAsset {
     throw new Error("Invalid inlay backup metadata length");
   }
 
-  const metadata = JSON.parse(
+  const metadata: unknown = JSON.parse(
     new TextDecoder().decode(data.subarray(4, 4 + metadataLength)),
-  ) as Partial<InlayBackupMetadata>;
+  );
+  if (!isJsonObject(metadata)) {
+    throw new Error("Invalid inlay backup metadata");
+  }
+
+  const { name, ext, type, dataType, mime, width, height } = metadata;
   if (
-    typeof metadata.name !== "string" ||
-    typeof metadata.ext !== "string" ||
-    !["image", "video", "audio", "signature"].includes(metadata.type ?? "") ||
-    (metadata.dataType !== "blob" && metadata.dataType !== "text")
+    typeof name !== "string" ||
+    typeof ext !== "string" ||
+    !isInlayAssetType(type) ||
+    (dataType !== "blob" && dataType !== "text")
   ) {
     throw new Error("Invalid inlay backup metadata");
   }
 
   const payload = data.subarray(4 + metadataLength);
   const restoredData =
-    metadata.dataType === "blob"
-      ? new Blob([new Uint8Array(payload)], { type: metadata.mime ?? "" })
+    dataType === "blob"
+      ? new Blob([new Uint8Array(payload)], {
+          type: typeof mime === "string" ? mime : "",
+        })
       : new TextDecoder().decode(payload);
   return {
-    name: metadata.name,
-    ext: metadata.ext,
-    type: metadata.type,
-    ...(typeof metadata.width === "number" ? { width: metadata.width } : {}),
-    ...(typeof metadata.height === "number" ? { height: metadata.height } : {}),
+    name,
+    ext,
+    type,
+    ...(typeof width === "number" ? { width } : {}),
+    ...(typeof height === "number" ? { height } : {}),
     data: restoredData,
-  } as InlayAsset;
+  };
 }

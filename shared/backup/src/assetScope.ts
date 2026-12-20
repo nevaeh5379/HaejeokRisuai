@@ -73,6 +73,12 @@ function addAssetKey(target: Set<string>, key: unknown): void {
   if (typeof key === "string" && key.startsWith("assets/")) target.add(key);
 }
 
+function isAssetReferenceRecordData(
+  value: unknown,
+): value is AssetReferenceRecordData {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 export function collectStreamedEssentialAssetKeys(
   target: Set<string>,
   record: BackupAssetReferenceRecord,
@@ -93,18 +99,26 @@ export function collectStreamedEssentialAssetKeys(
     return;
   }
 
-  const data =
-    record.data && typeof record.data === "object"
-      ? (record.data as AssetReferenceRecordData)
-      : null;
+  const data = isAssetReferenceRecordData(record.data) ? record.data : null;
   if (!data) return;
   if (record.type === "module") addAssetKey(target, data.icon);
   else if (record.type === "preset") addAssetKey(target, data.image);
   else if (record.type === "character") addAssetKey(target, data.image);
 }
 
+/** Asset-bearing subset of the Risu database used for essential-scope filtering. */
+export interface AssetScopedDatabase {
+  characters?: Array<{ image?: unknown } | null>;
+  personas?: Array<{ icon?: unknown } | null>;
+  userIcon?: unknown;
+  customBackground?: unknown;
+  modules?: Array<{ icon?: unknown } | null>;
+  characterOrder?: Array<string | { img?: unknown; imgFile?: unknown } | null>;
+  botPresets?: Array<{ image?: unknown } | null>;
+}
+
 export function collectEssentialBackupAssetKeys(
-  database: Record<string, any>,
+  database: AssetScopedDatabase,
   assetKeys: readonly string[],
 ): string[] {
   const wanted = new Set<string>();

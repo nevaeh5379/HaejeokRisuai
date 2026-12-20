@@ -7,7 +7,7 @@ export const STREAMING_BACKUP_ENCRYPTION_FORMAT =
 function asWebCryptoBuffer(
   value: Uint8Array<ArrayBufferLike>,
 ): Uint8Array<ArrayBuffer> {
-  return value as unknown as Uint8Array<ArrayBuffer>;
+  return new Uint8Array(value);
 }
 
 async function deriveStreamingBackupKey(

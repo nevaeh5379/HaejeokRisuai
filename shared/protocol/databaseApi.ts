@@ -148,7 +148,7 @@ export interface NodeBackupConfig {
   managedByEnvironment: boolean;
   mirroring: NodeBackupMirroringConfig;
   snapshot: NodeBackupSnapshotConfig;
-  params: Record<string, any>;
+  params: JsonObject;
   primaryRevision: number | null;
   backupRevision: number | null;
   lag: number | null;
@@ -164,7 +164,7 @@ export interface NodeBackupConfig {
 
 export interface NodeBackupConfigUpdate {
   vendor: DbVendor;
-  params: Record<string, any>;
+  params: JsonObject;
   mirroring: NodeBackupMirroringConfig;
   snapshot: NodeBackupSnapshotConfig;
 }

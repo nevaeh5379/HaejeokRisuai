@@ -8,7 +8,7 @@ import type {
   LocalBackupImportProgress,
   LocalBackupImportUploadState,
 } from "../api.ts";
-import type { JsonObject } from "../../../protocol/json.ts";
+import type { JsonObject, JsonValue } from "../../../protocol/json.ts";
 import {
   getColdStorageBackupKey,
   isColdStorageBackupData,
@@ -17,6 +17,7 @@ import { normalizeBackupAssetPath } from "../entryPolicy.ts";
 import { decodeInlayAssetBackup } from "../inlayCodec.ts";
 import {
   iterateLegacyBackupSqlRecords,
+  type LegacyBackupSourceDatabase,
   type LegacyBackupSqlRecord,
 } from "../legacyRecords.ts";
 import { Fragment, Manifest, MANIFEST_NAME } from "../stream/databaseBackup.ts";
@@ -103,15 +104,45 @@ interface ActiveImport {
   deferredLegacy?: BufferedBackupEntry;
 }
 
+function isLegacyBackupSourceDatabase(
+  value: unknown,
+): value is LegacyBackupSourceDatabase {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 function requireDatabaseObject(
   value: unknown,
   label: string,
-): JsonObject {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
+): LegacyBackupSourceDatabase {
+  if (!isLegacyBackupSourceDatabase(value)) {
     throw new Error(`${label} must be an object`);
   }
 
-  return value as JsonObject;
+  return value;
+}
+
+function isJsonObject(value: unknown): value is JsonObject {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isBackupRecordType(
+  value: string,
+): value is LegacyBackupSqlRecord["type"] {
+  return (
+    value === "meta" ||
+    value === "author-note" ||
+    value === "author-note-settings" ||
+    value === "setting" ||
+    value === "plugin-storage" ||
+    value === "plugin" ||
+    value === "module" ||
+    value === "preset" ||
+    value === "character" ||
+    value === "chat" ||
+    value === "branch" ||
+    value === "active-branch" ||
+    value === "message"
+  );
 }
 
 function supportedDatabaseRecord(
@@ -135,7 +166,7 @@ function supportedDatabaseRecord(
     "branch",
     "active-branch",
     "message",
-  ].includes(String((record as { type?: unknown }).type));
+  ].includes(String("type" in record ? record.type : undefined));
 }
 
 function validatingInlayWriter(
@@ -148,8 +179,8 @@ function validatingInlayWriter(
   let validated = false;
   let failed = false;
 
-  const inspect = (): void => {
-    if (validated || prefixBytes < 4) return;
+  const inspect = (): boolean => {
+    if (validated || prefixBytes < 4) return validated;
     const prefix = Buffer.concat(
       prefixChunks.map((chunk) => Buffer.from(chunk)),
       prefixBytes,
@@ -173,6 +204,7 @@ function validatingInlayWriter(
       validated = true;
       prefixChunks.length = 0;
     }
+    return validated;
   };
 
   return {
@@ -189,8 +221,8 @@ function validatingInlayWriter(
             prefixChunks.push(chunk.slice(0, captureBytes));
             prefixBytes += captureBytes;
           }
-          inspect();
-          if (!validated && requiredPrefixBytes !== null) {
+          const stillUnvalidated = !inspect();
+          if (stillUnvalidated && requiredPrefixBytes !== null) {
             const remaining = requiredPrefixBytes - prefixBytes;
             const alreadyCaptured = captureBytes;
             const additional = Math.min(
@@ -320,7 +352,7 @@ export class LocalBackupImportService {
     const timer = setTimeout(() => {
       void this.expireIdleImport(id);
     }, this.idleTimeoutMs);
-    timer.unref?.();
+    timer.unref();
     this.idleTimers.set(id, timer);
   }
 
@@ -352,7 +384,9 @@ export class LocalBackupImportService {
     if (!this.onProgress) return;
     try {
       this.onProgress(id, this.jobs.progress(id));
-    } catch {}
+    } catch {
+      // Progress reporting is best-effort.
+    }
   }
 
   private beginUpload(id: string, totalBytes: number): void {
@@ -416,18 +450,20 @@ export class LocalBackupImportService {
       }
 
       if (recordCount === 0) {
+        const metaRecord = record.type === "meta" ? record : null;
+        const recordFormatVersion: unknown = metaRecord?.formatVersion;
         if (
-          record.type !== "meta" ||
-          record.formatVersion !== 1 ||
-          !Number.isSafeInteger(record.revision) ||
-          record.revision < 0
+          !metaRecord ||
+          recordFormatVersion !== 1 ||
+          !Number.isSafeInteger(metaRecord.revision) ||
+          metaRecord.revision < 0
         ) {
           throw new Error(
             "Portable database stream must begin with valid metadata",
           );
         }
 
-        sourceRevision = record.revision;
+        sourceRevision = metaRecord.revision;
       } else if (record.type === "meta") {
         throw new Error("Portable database stream contains duplicate metadata");
       }
@@ -459,9 +495,9 @@ export class LocalBackupImportService {
       ),
       "Legacy backup database",
     );
-    const pluginStorage = decoded.pluginCustomStorage as
-      | JsonObject
-      | undefined;
+    const pluginStorage = isJsonObject(decoded.pluginCustomStorage)
+      ? decoded.pluginCustomStorage
+      : undefined;
     if (
       pluginStorage &&
       (pluginStorage._coldpluginIndex || pluginStorage._coldplugin)
@@ -476,7 +512,9 @@ export class LocalBackupImportService {
         pluginStorage,
         async (key) => {
           const path = active.coldEntries.get(key);
-          return path ? JSON.parse(await fs.readFile(path, "utf8")) : undefined;
+          if (!path) return undefined;
+          const value: unknown = JSON.parse(await fs.readFile(path, "utf8"));
+          return value;
         },
       );
     }
@@ -632,7 +670,10 @@ export class LocalBackupImportService {
     }
 
     for (const [type, count] of Object.entries(manifest.counts)) {
-      if ((state.counts[type] ?? 0) !== Number(count ?? 0)) {
+      const stateCount = Object.hasOwn(state.counts, type)
+        ? state.counts[type]
+        : 0;
+      if (stateCount !== Number(count)) {
         throw new Error(
           `Portable database stream ${type} count does not match`,
         );
@@ -640,9 +681,10 @@ export class LocalBackupImportService {
     }
 
     for (const [type, count] of Object.entries(state.counts)) {
-      if (
-        (manifest.counts as Record<string, number | undefined>)[type] !== count
-      ) {
+      const manifestCount = isBackupRecordType(type)
+        ? manifest.counts[type]
+        : undefined;
+      if (manifestCount !== count) {
         throw new Error(
           `Portable database stream ${type} count does not match`,
         );
@@ -675,19 +717,28 @@ export class LocalBackupImportService {
       sourceKind,
       finalizing: false,
       coldEntries: new Map<string, string>(),
-    } as Omit<ActiveImport, "parser">;
+    };
+    let active: ActiveImport | null = null;
     try {
       const parser = await this.staging.createSession(
         id,
         {
           onBeforeFinish: async () => {
-            const active = shell as ActiveImport;
-            if (active.deferredLegacy) {
-              await this.stageLegacyDatabase(id, active, active.deferredLegacy);
+            const current = active;
+            if (!current) {
+              throw new Error("Import session is not ready");
+            }
+            if (current.deferredLegacy) {
+              await this.stageLegacyDatabase(id, current, current.deferredLegacy);
             }
           },
-          onBufferedEntry: async (entry: BufferedBackupEntry): Promise<void> =>
-            await this.handleBufferedEntry(id, shell as ActiveImport, entry),
+          onBufferedEntry: async (entry: BufferedBackupEntry): Promise<void> => {
+            const current = active;
+            if (!current) {
+              throw new Error("Import session is not ready");
+            }
+            await this.handleBufferedEntry(id, current, entry);
+          },
           openAssetEntry: async (
             entry: StreamedBackupEntry,
           ): Promise<BackupImportEntryWriter> => {
@@ -717,7 +768,8 @@ export class LocalBackupImportService {
         },
         { totalBytes },
       );
-      return Object.assign(shell, { parser });
+      active = { ...shell, parser };
+      return active;
     } catch (error) {
       await restore.abort().catch(() => {});
       throw error;
@@ -806,7 +858,9 @@ export class LocalBackupImportService {
       const message = error instanceof Error ? error.message : String(error);
       try {
         this.settle(id, "error", { error: message });
-      } catch {}
+      } catch {
+        // Settlement is best-effort; the original error is rethrown below.
+      }
       throw error;
     } finally {
       this.clearIdleTimer(id);
@@ -832,7 +886,9 @@ export class LocalBackupImportService {
       const message = error instanceof Error ? error.message : String(error);
       try {
         this.settle(id, "error", { error: message });
-      } catch {}
+      } catch {
+        // Settlement is best-effort; the original error is rethrown below.
+      }
       throw error;
     }
   }
@@ -882,7 +938,9 @@ export class LocalBackupImportService {
       const message = error instanceof Error ? error.message : String(error);
       try {
         this.settle(id, "error", { error: message });
-      } catch {}
+      } catch {
+        // Settlement is best-effort; the original error is rethrown below.
+      }
       throw error;
     }
   }

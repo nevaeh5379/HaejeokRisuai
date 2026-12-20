@@ -2,6 +2,23 @@ import { gunzipSync } from "node:zlib";
 import { RISU_SAVE_BLOCK_HEADER_BYTES } from "../legacyHeaders.ts";
 import type { JsonObject, JsonValue } from "../../../protocol/json.ts";
 
+/** Deep JSON-shape guard for decoded block payloads. */
+function isJsonValue(value: unknown): value is JsonValue {
+  if (
+    value === null ||
+    typeof value === "string" ||
+    typeof value === "boolean" ||
+    typeof value === "number"
+  ) {
+    return true;
+  }
+  if (Array.isArray(value)) return value.every(isJsonValue);
+  if (typeof value === "object") {
+    return Object.values(value).every(isJsonValue);
+  }
+  return false;
+}
+
 export function isRisuSaveBlocks(data: Uint8Array): boolean {
   return RISU_SAVE_BLOCK_HEADER_BYTES.every(
     (value, index) => data[index] === value,
@@ -13,7 +30,8 @@ export function decodeRisuSaveBlocks(
   data: Uint8Array,
   maxOutputBytes?: number,
 ): JsonObject {
-  const database: JsonObject = Object.create(null);
+  const database: JsonObject = {};
+  Reflect.setPrototypeOf(database, null);
   const decoder = new TextDecoder();
   const directory = new Set<string>();
   const loadedBlocks = new Set<string>();
@@ -55,26 +73,37 @@ export function decodeRisuSaveBlocks(
     if (maxOutputBytes !== undefined && decodedBytes > maxOutputBytes) {
       throw new Error("RisuSave exceeds decoded size limit");
     }
-    const value = JSON.parse(decoder.decode(bytes));
+    const parsed: unknown = JSON.parse(decoder.decode(bytes));
+    if (!isJsonValue(parsed)) {
+      throw new Error("RisuSave block payload is not valid JSON");
+    }
+    const value = parsed;
     switch (type) {
       case 1: {
-        const { __directory: entries, ...root } = value;
-        if (entries !== undefined) {
-          if (
-            !Array.isArray(entries) ||
-            entries.some((entry) => typeof entry !== "string")
-          ) {
-            throw new Error("Invalid RisuSave block directory");
+        if (value && typeof value === "object" && !Array.isArray(value)) {
+          const { __directory: _directory, ...root } = value;
+          if (Object.hasOwn(value, "__directory")) {
+            const directoryValue = value.__directory;
+            if (!Array.isArray(directoryValue)) {
+              throw new Error("Invalid RisuSave block directory");
+            }
+            for (const entry of directoryValue) {
+              if (typeof entry !== "string") {
+                throw new Error("Invalid RisuSave block directory");
+              }
+              directory.add(entry);
+            }
           }
-          for (const entry of entries) directory.add(entry);
+          Object.assign(database, root);
         }
-        Object.assign(database, root);
         break;
       }
       case 2:
       case 7: {
-        const characters = (database.characters ??= []);
-        (characters as JsonValue[]).push(value);
+        const characters = database.characters;
+        const characterList = Array.isArray(characters) ? characters : [];
+        characterList.push(value);
+        database.characters = characterList;
         break;
       }
       case 4:
@@ -84,12 +113,17 @@ export function decodeRisuSaveBlocks(
         database.modules = value;
         break;
       case 8:
-        Object.defineProperty(database, value.key, {
-          value: value.data,
-          enumerable: true,
-          writable: true,
-          configurable: true,
-        });
+        if (value && typeof value === "object" && !Array.isArray(value)) {
+          const key = value.key;
+          if (typeof key === "string") {
+            Object.defineProperty(database, key, {
+              value: value.data,
+              enumerable: true,
+              writable: true,
+              configurable: true,
+            });
+          }
+        }
         break;
       case 9:
         database.plugins = value;
@@ -102,8 +136,15 @@ export function decodeRisuSaveBlocks(
         break;
       case 12:
         if (name.startsWith("kv:")) {
-          const spaces = (database.upstreamSaveKV ??= Object.create(null));
-          (spaces as JsonObject)[name.slice(3)] = value;
+          const spaces = database.upstreamSaveKV;
+          if (spaces && typeof spaces === "object" && !Array.isArray(spaces)) {
+            spaces[name.slice(3)] = value;
+          } else {
+            const created: JsonObject = {};
+            Reflect.setPrototypeOf(created, null);
+            created[name.slice(3)] = value;
+            database.upstreamSaveKV = created;
+          }
         }
         break;
       case 6:

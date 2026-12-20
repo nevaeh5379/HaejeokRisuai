@@ -8,6 +8,7 @@ import type {
   triggerscript,
 } from "./database.ts";
 import type { OnnxModelFiles } from "./onnxModelFiles.ts";
+import type { JsonObject } from "../json.ts";
 
 export interface CharacterFields {
   illustration?: IllustrationOverrides;
@@ -154,7 +155,7 @@ export interface CharacterFields {
   virtualscript?: string;
   scriptstate?: { [key: string]: string | number | boolean };
   depth_prompt?: { depth: number; prompt: string };
-  extentions?: { [key: string]: any };
+  extentions?: JsonObject;
   largePortrait?: boolean;
   lorePlus?: boolean;
   inlayViewScreen?: boolean;

@@ -80,8 +80,22 @@ function isRecord(value: unknown): value is JsonObject {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
+function isLegacyDatabaseLike(value: unknown): value is LegacyDatabaseLike {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isLegacyCharacterLike(value: unknown): value is LegacyCharacterLike {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isLegacyMessageList(value: unknown): value is LegacyMessageLike[] {
+  return Array.isArray(value);
+}
+
 function randomUUID(): string {
-  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
+  if (typeof globalThis.crypto.randomUUID === "function") {
+    return globalThis.crypto.randomUUID();
+  }
   throw new Error("A backup compatibility idFactory is required");
 }
 
@@ -118,10 +132,10 @@ function materializeColdChat(
 
   const key = pointer.slice(coldStorageHeader.length);
   const stored = coldStorageValue(values, key);
-  if (Array.isArray(stored)) {
-    chat.message = cloneValue(stored as LegacyMessageLike[]);
-  } else if (isRecord(stored) && Array.isArray(stored.message)) {
-    chat.message = cloneValue(stored.message as LegacyMessageLike[]);
+  if (isLegacyMessageList(stored)) {
+    chat.message = cloneValue(stored);
+  } else if (isRecord(stored) && isLegacyMessageList(stored.message)) {
+    chat.message = cloneValue(stored.message);
     chat.hypaV2Data = cloneValue(stored.hypaV2Data);
     chat.hypaV3Data = cloneValue(stored.hypaV3Data);
     chat.scriptstate = cloneValue(stored.scriptstate);
@@ -140,10 +154,10 @@ function materializeColdCharacterForCompatibility(
 ): LegacyCharacterLike {
   const { cloneValue, coldStorageHeader } = resolveOptions(options);
   let base: LegacyCharacterLike = source;
-  let wholeCharacterRestored = !source?.coldstorage;
-  const stored = coldStorageValue(values, source?.coldstorage);
-  if (isRecord(stored) && isRecord(stored.character)) {
-    const restored = stored.character as LegacyCharacterLike;
+  let wholeCharacterRestored = !source.coldstorage;
+  const stored = coldStorageValue(values, source.coldstorage);
+  if (isRecord(stored) && isLegacyCharacterLike(stored.character)) {
+    const restored = stored.character;
     if (!source.chaId || restored.chaId === source.chaId) {
       base = restored;
       wholeCharacterRestored = true;
@@ -209,7 +223,7 @@ function remapBookmarks(chat: LegacyChatLike, idMap: Map<string, string>) {
 
   const next: LegacyBookmarkLike[] = [];
   for (const bookmark of chat.bookmarks) {
-    const oldId = typeof bookmark === "string" ? bookmark : bookmark?.messageId;
+    const oldId = typeof bookmark === "string" ? bookmark : bookmark.messageId;
     if (!oldId) continue;
     const messageId = idMap.get(oldId);
     if (!messageId) continue;
@@ -284,7 +298,7 @@ function expandChatBranchesForCompatibility(
   options: CompatibilityOptions = {},
 ) {
   const { cloneValue } = resolveOptions(options);
-  const state = source?.branchState;
+  const state = source.branchState;
   if (!state || !Array.isArray(state.branches) || state.branches.length <= 1) {
     const chat = cloneValue(source);
     delete chat.branch;
@@ -383,17 +397,16 @@ function makeLegacyCompatibleDatabase<T>(
   coldStorageValues: ColdStorageValueMap = new Map(),
   options: CompatibilityOptions = {},
 ): T {
-  if (!isRecord(database)) return database;
-  const db = database as LegacyDatabaseLike;
-  const portable: LegacyDatabaseLike = { ...db };
-  if (Array.isArray(db.characters)) {
+  if (!isLegacyDatabaseLike(database)) return database;
+  const db = database;
+  const portable = { ...db };
+  if (Array.isArray(portable.characters)) {
     portable.characters = expandCharactersForCompatibility(
-      db.characters,
+      portable.characters,
       options.idFactory || randomUUID,
       coldStorageValues,
       options,
     ).map((character) => {
-      if (!character || typeof character !== "object") return character;
       delete character.additionalAssetFolders;
       delete character.additionalAssetFolderAssignments;
       return character;
@@ -401,7 +414,7 @@ function makeLegacyCompatibleDatabase<T>(
   }
 
   delete portable.moduleFolders;
-  return portable as T;
+  return portable;
 }
 
 export type { LegacyCharacterLike, LegacyChatLike, LegacyMessageLike };

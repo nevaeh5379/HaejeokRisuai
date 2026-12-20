@@ -420,7 +420,7 @@ export interface DatabaseSettings extends PresetSettings {
   showFirstMessagePages: boolean;
   streamGeminiThoughts: boolean;
   hubServerType?: string;
-  pluginCustomStorage: { [key: string]: any };
+  pluginCustomStorage: JsonRecord;
   ImagenModel: string;
   ImagenImageSize: string;
   ImagenAspectRatio: string;
@@ -678,16 +678,15 @@ export interface groupChat {
   hideChatIcon?: boolean;
   lastInteraction?: number;
 
-  //lazy hack for typechecking
-  voicevoxConfig?: any;
+  voicevoxConfig?: NonNullable<character["voicevoxConfig"]>;
   ttsSpeech?: string;
-  naittsConfig?: any;
+  naittsConfig?: NonNullable<character["naittsConfig"]>;
   oaiVoice?: string;
-  oaiTTSConfig?: any;
-  hfTTS?: any;
+  oaiTTSConfig?: NonNullable<character["oaiTTSConfig"]>;
+  hfTTS?: NonNullable<character["hfTTS"]>;
   vits?: OnnxModelFiles;
-  gptSoVitsConfig?: any;
-  fishSpeechConfig?: any;
+  gptSoVitsConfig?: NonNullable<character["gptSoVitsConfig"]>;
+  fishSpeechConfig?: NonNullable<character["fishSpeechConfig"]>;
   ttsReadOnlyQuoted?: boolean;
   exampleMessage?: string;
   systemPrompt?: string;
@@ -696,7 +695,7 @@ export interface groupChat {
   personality?: string;
   scenario?: string;
   translatorNote?: string;
-  additionalData?: any;
+  additionalData?: NonNullable<character["additionalData"]>;
   depth_prompt?: { depth: number; prompt: string };
   additionalAssets?: [string, string, string][];
   utilityBot?: boolean;

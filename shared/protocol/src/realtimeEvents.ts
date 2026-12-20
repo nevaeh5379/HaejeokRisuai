@@ -255,7 +255,7 @@ function readNonNegativeInteger(value: unknown): number | undefined {
  */
 function readStringArray(value: unknown): readonly string[] | undefined {
   if (!Array.isArray(value)) return undefined;
-  const entries: JsonValue[] = value;
+  const entries = value as JsonValue[];
   for (const entry of entries) {
     if (
       typeof entry !== "string" ||

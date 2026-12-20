@@ -2,6 +2,7 @@ import type {
   CompatibilityOptions,
   ColdStorageValueMap,
 } from "./compatibility.ts";
+import type { JsonRecord, JsonValue } from "../../protocol/json.ts";
 import { makeLegacyCompatibleDatabase } from "./compatibility.ts";
 import { expandPortableDatabaseBranchGraphsForCompatibility } from "./portableBranches.ts";
 import type { LocalBackupMode } from "./api.ts";
@@ -19,6 +20,30 @@ export interface PortableBackupDatabaseOptions {
 }
 
 /**
+ * Mutable draft view of a portable backup database used by the preparation
+ * helpers below. The index signature keeps arbitrary database keys copyable;
+ * `characters` is typed narrowly so compatibility expansion stays sound.
+ */
+interface PortableBackupDatabaseDraft extends JsonRecord {
+  personas?: Array<{
+    name?: JsonValue;
+    icon?: JsonValue;
+    personaPrompt?: JsonValue;
+    note?: JsonValue;
+    largePortrait?: boolean;
+  }>;
+  selectedPersona?: number;
+  botPresetsId?: number;
+  characters?: Array<{ chats?: Array<{ id?: string }> }>;
+}
+
+function isPortableBackupDatabaseDraft(
+  value: unknown,
+): value is PortableBackupDatabaseDraft {
+  return typeof value === "object" && value !== null;
+}
+
+/**
  * Prepares a loaded portable database snapshot for a local backup export.
  *
  * Performs a shallow top-level copy: nested values are shared by reference,
@@ -28,12 +53,12 @@ export interface PortableBackupDatabaseOptions {
  * materialized) using the shared compatibility helpers.
  */
 export function buildPortableLocalBackupDatabase(
-  db: Record<string, any>,
+  db: PortableBackupDatabaseDraft,
   mode: PortableBackupMode,
   coldStorageValues?: ColdStorageValueMap,
   options: PortableBackupDatabaseOptions = {},
-): Record<string, any> {
-  const cleanDb: Record<string, any> = {};
+): PortableBackupDatabaseDraft {
+  const cleanDb: PortableBackupDatabaseDraft = {};
   for (const [key, value] of Object.entries(db)) {
     if (
       key === "account" ||
@@ -62,10 +87,14 @@ export function buildPortableLocalBackupDatabase(
  * required defaults.
  */
 export function normalizePortableBackupSnapshot<T extends object>(db: T): T {
-  const draft = db as Record<string, any>;
+  if (!isPortableBackupDatabaseDraft(db)) {
+    throw new Error("Portable backup snapshot must be an object");
+  }
+  const draft: PortableBackupDatabaseDraft = db;
   draft.pluginCustomStorage ??= {};
-  if (!draft.personas || draft.personas.length === 0) {
-    draft.personas = [
+  let personas = draft.personas;
+  if (!personas || personas.length === 0) {
+    personas = [
       {
         name: draft.username ?? "User",
         icon: draft.userIcon ?? "",
@@ -74,21 +103,22 @@ export function normalizePortableBackupSnapshot<T extends object>(db: T): T {
         largePortrait: false,
       },
     ];
+    draft.personas = personas;
   } else {
-    for (const persona of draft.personas) {
-      if (persona) persona.largePortrait ??= false;
+    for (const persona of personas) {
+      persona.largePortrait ??= false;
     }
   }
 
   if (
     typeof draft.selectedPersona !== "number" ||
     !Number.isInteger(draft.selectedPersona) ||
-    !draft.personas[draft.selectedPersona]
+    !personas[draft.selectedPersona]
   ) {
     draft.selectedPersona = 0;
   }
 
-  const activePersona = draft.personas[draft.selectedPersona];
+  const activePersona = personas[draft.selectedPersona];
   draft.username = activePersona.name;
   draft.userIcon = activePersona.icon;
   draft.userNote = activePersona.note ?? "";

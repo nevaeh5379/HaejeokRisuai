@@ -421,7 +421,7 @@ class SqlCommitParser {
       throw new this.PayloadError(`${field} must be an array`);
     }
 
-    return value;
+    return value as JsonValue[];
   }
 
   private assertId(value: unknown, field: string): asserts value is string {

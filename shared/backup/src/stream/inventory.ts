@@ -1,6 +1,19 @@
 import { COLD_STORAGE_HEADER } from "../coldStorage.ts";
 import type { LegacyBackupSqlRecord } from "../legacyRecords.ts";
 import type { BackupAssetMap, BackupAssetScope } from "../assetScope.ts";
+import type { JsonObject, JsonValue } from "../../../protocol/json.ts";
+
+function isJsonObject(value: unknown): value is JsonObject {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Reads one part of a tuple-shaped asset reference ([id, label]). */
+function assetRefPart(
+  value: JsonValue | undefined,
+  index: 0 | 1,
+): JsonValue | undefined {
+  return Array.isArray(value) ? value[index] : undefined;
+}
 
 /**
  * Character bookkeeping reconstructed from a streamed database, used to
@@ -107,12 +120,13 @@ export function collectStreamingInventoryRecord(
   if (options.scope) collectAssetRecord(record, options);
 
   if (record.type === "character") {
-    const data = record.data as Record<string, any> | undefined;
+    const data = isJsonObject(record.data) ? record.data : undefined;
     const coldstorage =
       typeof data?.coldstorage === "string" ? data.coldstorage : undefined;
-    const coldStoragedChats = Array.isArray(data?.coldStoragedChats)
-      ? data.coldStoragedChats.filter(
-          (key: unknown): key is string => typeof key === "string",
+    const rawColdStoragedChats = data?.coldStoragedChats;
+    const coldStoragedChats = Array.isArray(rawColdStoragedChats)
+      ? rawColdStoragedChats.filter(
+          (key): key is string => typeof key === "string",
         )
       : [];
     if (coldstorage) inventory.referencedColdStorageKeys.add(coldstorage);
@@ -122,7 +136,7 @@ export function collectStreamingInventoryRecord(
 
     inventory.coldStorageCharacters.set(record.id, {
       chaId: record.id,
-      name: data?.name ?? "Unknown Character",
+      name: typeof data?.name === "string" ? data.name : "Unknown Character",
       coldstorage,
       coldStoragedChats,
       chats: [],
@@ -136,7 +150,7 @@ export function collectStreamingInventoryRecord(
   }
 
   if (record.type !== "message" || record.position !== 0) return;
-  const firstMessage = record.data as Record<string, any> | undefined;
+  const firstMessage = isJsonObject(record.data) ? record.data : undefined;
   if (
     typeof firstMessage?.data !== "string" ||
     !firstMessage.data.startsWith(coldStorageHeader)
@@ -198,15 +212,16 @@ function collectAssetRecord(
   }
 
   if (record.type === "module") {
-    const mod = record.data as any;
-    const moduleName = mod?.name ?? "Unknown Module";
+    const mod = isJsonObject(record.data) ? record.data : undefined;
+    const moduleName = typeof mod?.name === "string" ? mod.name : "Unknown Module";
     addAsset(mod?.icon, "Module", `${moduleName} Icon`);
     if (scope === "all") {
-      for (const asset of mod?.assets ?? []) {
+      const assets = mod?.assets;
+      for (const asset of Array.isArray(assets) ? assets : []) {
         addAsset(
-          asset?.[1],
+          assetRefPart(asset, 1),
           "Module",
-          `${moduleName} - ${asset?.[0] ?? "Asset"}`,
+          `${moduleName} - ${String(assetRefPart(asset, 0) ?? "Asset")}`,
         );
       }
     }
@@ -216,19 +231,20 @@ function collectAssetRecord(
 
   if (record.type === "preset") {
     if (scope === "essential") {
-      const preset = record.data as any;
+      const preset = isJsonObject(record.data) ? record.data : undefined;
       addAsset(
         preset?.image,
         "Preset",
-        `${preset?.name ?? "Preset"} Preset Image`,
+        `${typeof preset?.name === "string" ? preset.name : "Preset"} Preset Image`,
       );
     }
     return;
   }
 
   if (record.type === "character") {
-    const data = record.data as Record<string, any> | undefined;
-    const characterName = data?.name ?? "Unknown Character";
+    const data = isJsonObject(record.data) ? record.data : undefined;
+    const characterName =
+      typeof data?.name === "string" ? data.name : "Unknown Character";
     addAsset(
       data?.image,
       characterName,
@@ -236,21 +252,42 @@ function collectAssetRecord(
     );
     if (scope !== "all") return;
 
-    for (const emotion of data?.emotionImages ?? []) {
-      addAsset(emotion?.[1], characterName, emotion?.[0] ?? "Emotion");
+    const emotionImages = data?.emotionImages;
+    for (const emotion of Array.isArray(emotionImages) ? emotionImages : []) {
+      addAsset(
+        assetRefPart(emotion, 1),
+        characterName,
+        String(assetRefPart(emotion, 0) ?? "Emotion"),
+      );
     }
 
     if (data?.type === "group") return;
-    for (const asset of data?.additionalAssets ?? []) {
-      addAsset(asset?.[1], characterName, asset?.[0] ?? "Asset");
+    const additionalAssets = data?.additionalAssets;
+    for (const asset of Array.isArray(additionalAssets)
+      ? additionalAssets
+      : []) {
+      addAsset(
+        assetRefPart(asset, 1),
+        characterName,
+        String(assetRefPart(asset, 0) ?? "Asset"),
+      );
     }
 
-    for (const [name, key] of Object.entries(data?.vits?.files ?? {})) {
+    const vits = data?.vits;
+    const vitsFiles =
+      isJsonObject(vits) && isJsonObject(vits.files) ? vits.files : undefined;
+    for (const [name, key] of Object.entries(vitsFiles ?? {})) {
       addAsset(key, characterName, name);
     }
 
-    for (const asset of data?.ccAssets ?? []) {
-      addAsset(asset?.uri, characterName, asset?.name ?? "Asset");
+    const ccAssets = data?.ccAssets;
+    for (const asset of Array.isArray(ccAssets) ? ccAssets : []) {
+      const assetRecord = isJsonObject(asset) ? asset : undefined;
+      addAsset(
+        assetRecord?.uri,
+        characterName,
+        typeof assetRecord?.name === "string" ? assetRecord.name : "Asset",
+      );
     }
   }
 }

@@ -60,12 +60,13 @@ interface PortableDatabaseLike {
 const NATIVE_BRANCH_GRAPHS_KEY = "haejeokBranchGraphs";
 
 function cloneValue<T>(value: T): T {
-  if (typeof structuredClone === "function") return structuredClone(value);
-  return JSON.parse(JSON.stringify(value)) as T;
+  return structuredClone(value);
 }
 
 function randomUUID(): string {
-  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
+  if (typeof globalThis.crypto.randomUUID === "function") {
+    return globalThis.crypto.randomUUID();
+  }
   throw new Error("A portable branch idFactory is required");
 }
 
@@ -76,14 +77,16 @@ function stripLegacyBranchFields<T extends PortableChatLike>(chat: T): T {
   return chat;
 }
 
-function branchRoot(graph: PortableBranchGraph | undefined) {
+function branchRoot(
+  graph: PortableBranchGraph | undefined,
+): PortableBranchGraph["branches"][number] | undefined {
   const branches = Array.isArray(graph?.branches) ? graph.branches : [];
-  const ids = new Set(branches.map((branch) => branch?.id).filter(Boolean));
+  const ids = new Set(branches.map((branch) => branch.id).filter(Boolean));
   return (
-    branches.find((branch) => branch?.reason === "root") ||
+    branches.find((branch) => branch.reason === "root") ||
     branches.find(
       (branch) =>
-        branch?.id &&
+        branch.id &&
         (!branch.parentBranchId || !ids.has(branch.parentBranchId)),
     ) ||
     branches[0]
@@ -94,17 +97,17 @@ function portableBranchPath(
   graph: PortableBranchGraph | undefined,
   branchId: string,
 ): PortableMessageLike[] {
-  const branch = (graph?.branches || []).find((item) => item?.id === branchId);
+  const branch = (graph?.branches || []).find((item) => item.id === branchId);
   if (!branch || !graph) return [];
   const messageById = new Map<string, PortableMessageLike>(
-    (graph.messages || [])
+    graph.messages
       .filter((message): message is { chatId: string } =>
-        Boolean(message?.chatId),
+        Boolean(message.chatId),
       )
       .map((message) => [message.chatId, message]),
   );
   const parentById = new Map<string, string | undefined>(
-    (graph.links || []).map((link) => [link.messageId, link.parentMessageId]),
+    graph.links.map((link) => [link.messageId, link.parentMessageId]),
   );
   const reversed: PortableMessageLike[] = [];
   const seen = new Set<string>();
@@ -157,15 +160,15 @@ async function loadPortableBranchGraphForExport(
   for (const branch of graph.branches) {
     const messages = await loadBranchMessages(chatId, branch.id);
     for (const message of messages || []) {
-      if (message?.chatId && !fullMessagesById.has(message.chatId)) {
+      if (message.chatId && !fullMessagesById.has(message.chatId)) {
         fullMessagesById.set(message.chatId, message);
       }
     }
   }
 
   const missingMessageIds: string[] = [];
-  const messages = (graph.messages || []).map((message) => {
-    if (!message?.chatId) {
+  const messages = graph.messages.map((message) => {
+    if (!message.chatId) {
       throw new Error(
         `Branch export encountered a message without an id in ${chatId}`,
       );
@@ -191,8 +194,7 @@ async function attachPortableDatabaseBranchGraphs<T extends PortableDatabaseLike
   const result = cloneValue(database);
   const graphs: PortableBranchGraphMap = {};
   for (const character of result.characters || []) {
-    for (const chat of character?.chats || []) {
-      if (!chat) continue;
+    for (const chat of character.chats || []) {
       stripLegacyBranchFields(chat);
       if (!chat.id) continue;
       const graph = await loadGraph(chat.id);
@@ -202,45 +204,43 @@ async function attachPortableDatabaseBranchGraphs<T extends PortableDatabaseLike
     }
   }
 
-  const record = result as PortableDatabaseLike;
+  const record = result;
   if (Object.keys(graphs).length > 0) record[NATIVE_BRANCH_GRAPHS_KEY] = graphs;
   else delete record[NATIVE_BRANCH_GRAPHS_KEY];
   return result;
 }
 
 function extractPortableDatabaseBranchGraphs<T extends PortableDatabaseLike>(
-  source: T | undefined,
+  source: T,
 ): { database: T; branchGraphs: PortableBranchGraphMap } {
-  const database = cloneValue((source || {}) as T);
+  const database = cloneValue(source);
   const raw = database[NATIVE_BRANCH_GRAPHS_KEY];
   const branchGraphs: PortableBranchGraphMap =
-    raw && typeof raw === "object"
-      ? cloneValue(raw as PortableBranchGraphMap)
-      : {};
+    raw && typeof raw === "object" ? cloneValue(raw) : {};
   delete database[NATIVE_BRANCH_GRAPHS_KEY];
   return { database, branchGraphs };
 }
 
 function preparePortableDatabaseForBranchRestore<T extends PortableDatabaseLike>(
-  source: T | undefined,
+  source: T,
 ): { database: T; branchGraphs: PortableBranchGraphMap } {
   // Restore owns the freshly decoded database object, so transfer the branch
   // graph out of it instead of deep-cloning the entire database and graph.
   // This avoids retaining several complete copies of large chat histories.
-  const database = (
-    source && typeof source === "object" ? source : {}
-  ) as T;
+  const database = source;
   const raw = database[NATIVE_BRANCH_GRAPHS_KEY];
   const branchGraphs: PortableBranchGraphMap =
-    raw && typeof raw === "object" ? (raw as PortableBranchGraphMap) : {};
+    raw && typeof raw === "object" ? raw : {};
   delete database[NATIVE_BRANCH_GRAPHS_KEY];
   for (const character of database.characters || []) {
-    const chats = character?.chats;
+    const chats = character.chats;
     if (!chats) continue;
     for (let index = 0; index < chats.length; index++) {
       const chat = chats[index];
-      if (!chat?.id) continue;
-      const graph = branchGraphs[chat.id];
+      if (!chat.id) continue;
+      const graph = Object.hasOwn(branchGraphs, chat.id)
+        ? branchGraphs[chat.id]
+        : undefined;
       if (graph) {
         chats[index] = preparePortableChatForBranchRestore(chat, graph);
       }
@@ -274,7 +274,7 @@ function remapBookmarks(chat: PortableChatLike, idMap: Map<string, string>) {
 
   const next: PortableBookmarkLike[] = [];
   for (const bookmark of chat.bookmarks) {
-    const oldId = typeof bookmark === "string" ? bookmark : bookmark?.messageId;
+    const oldId = typeof bookmark === "string" ? bookmark : bookmark.messageId;
     if (!oldId) continue;
     const messageId = idMap.get(oldId);
     if (!messageId) continue;
@@ -360,12 +360,12 @@ function expandPortableDatabaseBranchGraphsForCompatibility<
   const { database, branchGraphs } =
     extractPortableDatabaseBranchGraphs(source);
   for (const character of database.characters || []) {
-    const sourceChats = Array.isArray(character?.chats) ? character.chats : [];
+    const sourceChats = Array.isArray(character.chats) ? character.chats : [];
     const nextChats: PortableChatLike[] = [];
     let nextChatPage = 0;
     for (let index = 0; index < sourceChats.length; index++) {
       const chat = sourceChats[index];
-      const graph = chat?.id ? branchGraphs[chat.id] : undefined;
+      const graph = chat.id ? branchGraphs[chat.id] : undefined;
       const expanded = graph
         ? expandChatBranchGraphForCompatibility(chat, graph, idFactory)
         : {
