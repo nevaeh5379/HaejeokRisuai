@@ -10,7 +10,6 @@ import type {
   SqlCreateChatBranchInput,
   SqlMessagePage,
 } from "../../../shared/storage/src/sqlStorage.ts";
-import { groupMessageRows } from "../../common/sqlStorageCommon.ts";
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
 import { rebuildMessage } from "../relationalCodec.ts";
 import type { JsonObject } from "../../../shared/protocol/json.ts";
@@ -38,7 +37,7 @@ function mapBranchRow(row: BranchRow): SqlChatBranchSummary {
     ...(row.fork_message_id ? { forkMessageId: row.fork_message_id } : {}),
     ...(row.head_message_id ? { headMessageId: row.head_message_id } : {}),
     reason: row.reason,
-    createdAt: Number(row.created_at ?? 0),
+    createdAt: Number(row.created_at),
   };
 }
 
@@ -143,6 +142,44 @@ export async function ensureChatBranchGraph(
   return created?.branch_id ?? null;
 }
 
+/** One branch head reached by an insert batch. */
+type BranchHead = {
+  chatId: string;
+  branchId: string;
+  messageId: string;
+  position: number;
+};
+
+/** Keeps the deepest inserted message per branch as the new head. */
+function collectBranchHeads(
+  incoming: readonly { chatId: string; id: string; position: number }[],
+  inserted: readonly {
+    chat_id: string;
+    message_id: string;
+    origin_branch_id: string;
+  }[],
+): Map<string, BranchHead> {
+  const positionByKey = new Map<string, number>(
+    incoming.map((item) => [`${item.chatId}\0${item.id}`, item.position]),
+  );
+  const heads = new Map<string, BranchHead>();
+  for (const row of inserted) {
+    const key = `${row.chat_id}\0${row.origin_branch_id}`;
+    const position =
+      positionByKey.get(`${row.chat_id}\0${row.message_id}`) ?? 0;
+    const prev = heads.get(key);
+    if (!prev || position >= prev.position) {
+      heads.set(key, {
+        chatId: row.chat_id,
+        branchId: row.origin_branch_id,
+        messageId: row.message_id,
+        position,
+      });
+    }
+  }
+  return heads;
+}
+
 /**
  * Links newly inserted messages to each chat's active branch and advances the
  * active branch head pointer.
@@ -196,28 +233,7 @@ export async function linkIncomingMessagesToActiveBranches(
 
   if (inserted.rows.length === 0) return;
 
-  const positionByKey = new Map<string, number>(
-    incoming.map((item) => [`${item.chatId}\0${item.id}`, item.position]),
-  );
-
-  const heads = new Map<
-    string,
-    { chatId: string; branchId: string; messageId: string; position: number }
-  >();
-  for (const row of inserted.rows) {
-    const key = `${row.chat_id}\0${row.origin_branch_id}`;
-    const position = positionByKey.get(`${row.chat_id}\0${row.message_id}`) ?? 0;
-    const prev = heads.get(key);
-    if (!prev || position >= prev.position) {
-      heads.set(key, {
-        chatId: row.chat_id,
-        branchId: row.origin_branch_id,
-        messageId: row.message_id,
-        position,
-      });
-    }
-  }
-
+  const heads = collectBranchHeads(incoming, inserted.rows);
   for (const head of heads.values()) {
     await trx
       .updateTable("chat.branches")
@@ -276,6 +292,138 @@ export async function detachMessagesFromBranchGraph(
   }
 }
 
+/** Message relation row carrying its chat and message keys. */
+type MessageRelationRow = { chat_id: string; message_id: string };
+
+/** Message relation rows loaded for one hydration pass. */
+type HydrationRelations = {
+  attributes: readonly MessageRelationRow[];
+  generations: readonly MessageRelationRow[];
+  promptInfos: readonly MessageRelationRow[];
+  promptToggles: readonly MessageRelationRow[];
+  promptItems: readonly MessageRelationRow[];
+};
+
+/** Groups rows by their chat/message key, preserving row order. */
+function groupRowsByMessage<T extends MessageRelationRow>(
+  rows: readonly T[],
+): Map<string, T[]> {
+  const grouped = new Map<string, T[]>();
+  for (const row of rows) {
+    const key = `${row.chat_id}\0${row.message_id}`;
+    const items = grouped.get(key) ?? [];
+    items.push(row);
+    grouped.set(key, items);
+  }
+  return grouped;
+}
+
+/** Loads generation and prompt rows for a full hydration pass. */
+function loadFullMessageRelations(
+  trx: DbOrTrx,
+  chatIds: readonly string[],
+  ids: readonly string[],
+) {
+  return Promise.all([
+    trx
+      .selectFrom("chat.message_generation")
+      .selectAll()
+      .where("chat_id", "in", chatIds)
+      .where("message_id", "in", ids)
+      .execute(),
+    trx
+      .selectFrom("chat.message_prompt_info")
+      .selectAll()
+      .where("chat_id", "in", chatIds)
+      .where("message_id", "in", ids)
+      .execute(),
+    trx
+      .selectFrom("chat.message_prompt_toggles")
+      .selectAll()
+      .where("chat_id", "in", chatIds)
+      .where("message_id", "in", ids)
+      .orderBy("message_id", "asc")
+      .orderBy("position", "asc")
+      .execute(),
+    trx
+      .selectFrom("chat.message_prompt_items")
+      .selectAll()
+      .where("chat_id", "in", chatIds)
+      .where("message_id", "in", ids)
+      .orderBy("message_id", "asc")
+      .orderBy("position", "asc")
+      .execute(),
+  ]);
+}
+
+/** Loads the relation rows one hydration mode needs. */
+async function loadMessageRelations(
+  trx: DbOrTrx,
+  chatIds: readonly string[],
+  ids: readonly string[],
+  mode: "full" | "generation" | "graph",
+): Promise<HydrationRelations> {
+  const empty: HydrationRelations = {
+    attributes: [],
+    generations: [],
+    promptInfos: [],
+    promptToggles: [],
+    promptItems: [],
+  };
+
+  if (mode === "graph") {
+    const generations = await trx
+      .selectFrom("chat.message_generation")
+      .selectAll()
+      .where("chat_id", "in", chatIds)
+      .where("message_id", "in", ids)
+      .execute();
+    return { ...empty, generations };
+  }
+
+  const attributes = await trx
+    .selectFrom("chat.message_attributes")
+    .selectAll()
+    .where("chat_id", "in", chatIds)
+    .where("message_id", "in", ids)
+    .orderBy("message_id", "asc")
+    .orderBy("key", "asc")
+    .execute();
+
+  if (mode === "generation") {
+    return { ...empty, attributes };
+  }
+
+  const [generations, promptInfos, promptToggles, promptItems] =
+    await loadFullMessageRelations(trx, chatIds, ids);
+  return { attributes, generations, promptInfos, promptToggles, promptItems };
+}
+
+/** Rebuilds message rows with their loaded relation rows. */
+function hydrateMessageRows(
+  messageRows: readonly JsonObject[],
+  relations: HydrationRelations,
+): Message[] {
+  const attrMap = groupRowsByMessage(relations.attributes);
+  const genMap = groupRowsByMessage(relations.generations);
+  const promptInfoMap = groupRowsByMessage(relations.promptInfos);
+  const promptTogglesMap = groupRowsByMessage(relations.promptToggles);
+  const promptItemsMap = groupRowsByMessage(relations.promptItems);
+
+  return messageRows.map((row) => {
+    const key = `${row.chat_id}\0${row.id}`;
+    return Object.assign([], [
+      rebuildMessage(row, {
+        attributes: attrMap.get(key),
+        generation: genMap.get(key),
+        promptInfo: promptInfoMap.get(key),
+        promptToggles: promptTogglesMap.get(key),
+        promptItems: promptItemsMap.get(key),
+      }),
+    ])[0];
+  });
+}
+
 async function hydrateMessagesForChats(
   trx: DbOrTrx,
   chatIds: readonly string[],
@@ -285,88 +433,8 @@ async function hydrateMessagesForChats(
   const ids = messageRows.map((row) => String(row.id));
   if (ids.length === 0 || chatIds.length === 0) return [];
 
-  let attributes: JsonObject[] = [];
-  let generations: JsonObject[] = [];
-  let promptInfos: JsonObject[] = [];
-  let promptToggles: JsonObject[] = [];
-  let promptItems: JsonObject[] = [];
-
-  if (mode === "graph") {
-    generations = (await trx
-      .selectFrom("chat.message_generation")
-      .selectAll()
-      .where("chat_id", "in", chatIds)
-      .where("message_id", "in", ids)
-      .execute()) as unknown as JsonObject[];
-  } else {
-    attributes = (await trx
-      .selectFrom("chat.message_attributes")
-      .selectAll()
-      .where("chat_id", "in", chatIds)
-      .where("message_id", "in", ids)
-      .orderBy("message_id", "asc")
-      .orderBy("key", "asc")
-      .execute()) as unknown as JsonObject[];
-
-    if (mode !== "generation") {
-      [generations, promptInfos, promptToggles, promptItems] = (await Promise.all([
-        trx
-          .selectFrom("chat.message_generation")
-          .selectAll()
-          .where("chat_id", "in", chatIds)
-          .where("message_id", "in", ids)
-          .execute(),
-        trx
-          .selectFrom("chat.message_prompt_info")
-          .selectAll()
-          .where("chat_id", "in", chatIds)
-          .where("message_id", "in", ids)
-          .execute(),
-        trx
-          .selectFrom("chat.message_prompt_toggles")
-          .selectAll()
-          .where("chat_id", "in", chatIds)
-          .where("message_id", "in", ids)
-          .orderBy("message_id", "asc")
-          .orderBy("position", "asc")
-          .execute(),
-        trx
-          .selectFrom("chat.message_prompt_items")
-          .selectAll()
-          .where("chat_id", "in", chatIds)
-          .where("message_id", "in", ids)
-          .orderBy("message_id", "asc")
-          .orderBy("position", "asc")
-          .execute(),
-      ])) as unknown as [
-        JsonObject[],
-        JsonObject[],
-        JsonObject[],
-        JsonObject[],
-      ];
-    }
-  }
-
-  const attrMap = groupMessageRows(attributes);
-  const genMap = new Map(
-    generations.map((row) => [`${row.chat_id}\0${row.message_id}`, row]),
-  );
-  const promptInfoMap = new Map(
-    promptInfos.map((row) => [`${row.chat_id}\0${row.message_id}`, row]),
-  );
-  const promptTogglesMap = groupMessageRows(promptToggles);
-  const promptItemsMap = groupMessageRows(promptItems);
-
-  return messageRows.map((row) => {
-    const key = `${row.chat_id}\0${row.id}`;
-    return rebuildMessage(row, {
-      attributes: attrMap.get(key),
-      generation: genMap.get(key),
-      promptInfo: promptInfoMap.get(key),
-      promptToggles: promptTogglesMap.get(key),
-      promptItems: promptItemsMap.get(key),
-    }) as Message;
-  });
+  const relations = await loadMessageRelations(trx, chatIds, ids, mode);
+  return hydrateMessageRows(messageRows, relations);
 }
 
 async function hydrateMessages(
@@ -438,12 +506,27 @@ export async function loadActiveBranchMessagesMany(
   );
   for (let i = 0; i < messagesResult.rows.length; i++) {
     const cid = String(messagesResult.rows[i].chat_id);
-    if (!result[cid]) {
-      result[cid] = [];
-    }
     result[cid].push(hydrated[i]);
   }
   return result;
+}
+
+/** Window bounds of one branch message page. */
+function branchPageWindow(
+  total: number,
+  options: { before?: number; limit?: number },
+): { offset: number; pageSize: number } {
+  const end =
+    options.before === undefined
+      ? total
+      : Math.max(0, Math.min(total, Math.floor(Number(options.before) || 0)));
+  const requestedLimit =
+    options.limit === undefined
+      ? end
+      : Math.max(1, Math.floor(Number(options.limit) || 1));
+  const offset = Math.max(0, end - requestedLimit);
+  const pageSize = Math.max(0, end - offset);
+  return { offset, pageSize };
 }
 
 /**
@@ -479,16 +562,7 @@ export async function loadBranchPage(
   `.execute(trx);
 
   const total = Number(countResult.rows[0]?.total ?? 0);
-  const end =
-    options.before === undefined
-      ? total
-      : Math.max(0, Math.min(total, Math.floor(Number(options.before) || 0)));
-  const requestedLimit =
-    options.limit === undefined
-      ? end
-      : Math.max(1, Math.floor(Number(options.limit) || 1));
-  const offset = Math.max(0, end - requestedLimit);
-  const pageSize = Math.max(0, end - offset);
+  const { offset, pageSize } = branchPageWindow(total, options);
 
   if (pageSize === 0) {
     return { messages: [], offset, total, hasMore: offset > 0 };
@@ -555,6 +629,39 @@ export async function listChatBranches(
   });
 }
 
+/** Branch rows of one chat joined with its active branch pointer. */
+async function loadBranchRowsWithActive(trx: DbOrTrx, chatId: string) {
+  return trx
+    .selectFrom("chat.branches as branch")
+    .leftJoin("chat.active_branches as active", "active.chat_id", "branch.chat_id")
+    .select([
+      "branch.id",
+      "branch.chat_id",
+      "branch.parent_branch_id",
+      "branch.fork_message_id",
+      "branch.head_message_id",
+      "branch.reason",
+      "branch.created_at",
+      "active.branch_id as active_branch_id",
+    ])
+    .where("branch.chat_id", "=", chatId)
+    .orderBy("branch.created_at", "asc")
+    .orderBy("branch.id", "asc")
+    .execute();
+}
+
+/** Link summaries for branch-linked message rows. */
+function mapBranchLinks(rows: readonly JsonObject[]) {
+  return rows.map((row) => ({
+    messageId: String(row.id),
+    position: Number(row.position) || 0,
+    ...(row.parent_message_id
+      ? { parentMessageId: String(row.parent_message_id) }
+      : {}),
+    originBranchId: String(row.origin_branch_id),
+  }));
+}
+
 /**
  * Loads the complete branch graph (branches, active branch ID, messages, links) for a chat.
  *
@@ -570,23 +677,7 @@ export async function loadChatBranchGraph(
   return db.transaction().execute(async (trx) => {
     await ensureChatBranchGraph(trx, chatId);
 
-    const branchRows = await trx
-      .selectFrom("chat.branches as branch")
-      .leftJoin("chat.active_branches as active", "active.chat_id", "branch.chat_id")
-      .select([
-        "branch.id",
-        "branch.chat_id",
-        "branch.parent_branch_id",
-        "branch.fork_message_id",
-        "branch.head_message_id",
-        "branch.reason",
-        "branch.created_at",
-        "active.branch_id as active_branch_id",
-      ])
-      .where("branch.chat_id", "=", chatId)
-      .orderBy("branch.created_at", "asc")
-      .orderBy("branch.id", "asc")
-      .execute();
+    const branchRows = await loadBranchRowsWithActive(trx, chatId);
 
     const graphResult = await sql<JsonObject>`
       SELECT messages.*, links.parent_message_id, links.origin_branch_id
@@ -598,20 +689,12 @@ export async function loadChatBranchGraph(
     `.execute(trx);
 
     const messages = await hydrateMessages(trx, chatId, graphResult.rows, "graph");
-    const links = graphResult.rows.map((row) => ({
-      messageId: String(row.id),
-      position: Number(row.position) || 0,
-      ...(row.parent_message_id
-        ? { parentMessageId: String(row.parent_message_id) }
-        : {}),
-      originBranchId: String(row.origin_branch_id),
-    }));
 
     return {
       branches: branchRows.map((row) => mapBranchRow(row)),
       activeBranchId: branchRows[0]?.active_branch_id ?? undefined,
       messages,
-      links,
+      links: mapBranchLinks(graphResult.rows),
     };
   });
 }
@@ -638,30 +721,14 @@ export async function loadChatBranchGraphPage(
   return db.transaction().execute(async (trx) => {
     await ensureChatBranchGraph(trx, chatId);
 
-    const branchRows = await trx
-      .selectFrom("chat.branches as branch")
-      .leftJoin("chat.active_branches as active", "active.chat_id", "branch.chat_id")
-      .select([
-        "branch.id",
-        "branch.chat_id",
-        "branch.parent_branch_id",
-        "branch.fork_message_id",
-        "branch.head_message_id",
-        "branch.reason",
-        "branch.created_at",
-        "active.branch_id as active_branch_id",
-      ])
-      .where("branch.chat_id", "=", chatId)
-      .orderBy("branch.created_at", "asc")
-      .orderBy("branch.id", "asc")
-      .execute();
+    const branchRows = await loadBranchRowsWithActive(trx, chatId);
 
     const countRow = await trx
       .selectFrom("chat.message_branch_links")
       .select((eb) => eb.fn.countAll<string>().as("total"))
       .where("chat_id", "=", chatId)
       .executeTakeFirstOrThrow();
-    const total = Number(countRow.total ?? 0);
+    const total = Number(countRow.total);
 
     const rowsResult = await sql<JsonObject>`
       SELECT messages.*, links.parent_message_id, links.origin_branch_id
@@ -674,20 +741,12 @@ export async function loadChatBranchGraphPage(
     `.execute(trx);
 
     const messages = await hydrateMessages(trx, chatId, rowsResult.rows, "full");
-    const links = rowsResult.rows.map((row) => ({
-      messageId: String(row.id),
-      position: Number(row.position) || 0,
-      ...(row.parent_message_id
-        ? { parentMessageId: String(row.parent_message_id) }
-        : {}),
-      originBranchId: String(row.origin_branch_id),
-    }));
 
     return {
       branches: branchRows.map((row) => mapBranchRow(row)),
       activeBranchId: branchRows[0]?.active_branch_id ?? undefined,
       messages,
-      links,
+      links: mapBranchLinks(rowsResult.rows),
       offset,
       total,
       hasMore: offset + rowsResult.rows.length < total,
@@ -726,19 +785,20 @@ export async function loadBranchMessages(
   });
 }
 
-/**
- * Creates a new branch on a chat and activates it atomically.
- *
- * @param db - Kysely database instance.
- * @param input - Branch creation parameters.
- * @param onRevision - Optional callback invoked with the new storage revision.
- * @returns Summary of the newly created branch.
- */
-export async function createChatBranch(
-  db: Kysely<PostgresDatabase>,
+/** Validated fields of one chat branch creation request. */
+type ChatBranchCreateRequest = {
+  chatId: string;
+  branchId: string;
+  parentBranchId: string | undefined;
+  forkMessageId: string | undefined;
+  reason: SqlChatBranchReason;
+  createdAt: number;
+};
+
+/** Validates and normalizes one chat branch creation request. */
+function normalizeBranchCreateInput(
   input: SqlCreateChatBranchInput,
-  onRevision?: (rev: number) => void,
-): Promise<SqlChatBranchSummary> {
+): ChatBranchCreateRequest {
   const chatId = assertNonEmptyId(input.chatId, "chatId");
   const branchId = assertNonEmptyId(input.id, "branchId");
   if (input.parentBranchId !== undefined) {
@@ -753,67 +813,114 @@ export async function createChatBranch(
   const createdAt = Number.isFinite(Number(input.createdAt))
     ? Math.trunc(Number(input.createdAt))
     : Date.now();
+  return {
+    chatId,
+    branchId,
+    parentBranchId: input.parentBranchId,
+    forkMessageId: input.forkMessageId,
+    reason: input.reason,
+    createdAt,
+  };
+}
+
+/** Resolves the parent branch to fork from, checking that it exists. */
+async function resolveParentBranchId(
+  trx: DbOrTrx,
+  chatId: string,
+  requestedParentBranchId: string | undefined,
+): Promise<string> {
+  const active = await trx
+    .selectFrom("chat.active_branches")
+    .select("branch_id")
+    .where("chat_id", "=", chatId)
+    .executeTakeFirst();
+
+  const parentBranchId = requestedParentBranchId ?? active?.branch_id;
+  if (!parentBranchId) {
+    throw new PostgresPayloadError("Chat branch root does not exist");
+  }
+
+  const parentExists = await trx
+    .selectFrom("chat.branches")
+    .select("id")
+    .where("chat_id", "=", chatId)
+    .where("id", "=", parentBranchId)
+    .executeTakeFirst();
+  if (!parentExists) {
+    throw new PostgresPayloadError("Parent chat branch does not exist");
+  }
+  return parentBranchId;
+}
+
+/** Inserts the new branch row and activates it. */
+async function insertChatBranch(
+  trx: DbOrTrx,
+  request: ChatBranchCreateRequest,
+  parentBranchId: string,
+) {
+  const forkMessageId = request.forkMessageId ?? null;
+  const inserted = await trx
+    .insertInto("chat.branches")
+    .values({
+      chat_id: request.chatId,
+      id: request.branchId,
+      parent_branch_id: parentBranchId,
+      fork_message_id: forkMessageId,
+      head_message_id: forkMessageId,
+      reason: request.reason,
+      created_at: request.createdAt,
+    })
+    .returning([
+      "id",
+      "chat_id",
+      "parent_branch_id",
+      "fork_message_id",
+      "head_message_id",
+      "reason",
+      "created_at",
+    ])
+    .executeTakeFirstOrThrow();
+
+  await trx
+    .insertInto("chat.active_branches")
+    .values({ chat_id: request.chatId, branch_id: request.branchId })
+    .onConflict((oc) =>
+      oc.column("chat_id").doUpdateSet({ branch_id: request.branchId }),
+    )
+    .execute();
+
+  return mapBranchRow(inserted);
+}
+
+/**
+ * Creates a new branch on a chat and activates it atomically.
+ *
+ * @param db - Kysely database instance.
+ * @param input - Branch creation parameters.
+ * @param onRevision - Optional callback invoked with the new storage revision.
+ * @returns Summary of the newly created branch.
+ */
+export async function createChatBranch(
+  db: Kysely<PostgresDatabase>,
+  input: SqlCreateChatBranchInput,
+  onRevision?: (rev: number) => void,
+): Promise<SqlChatBranchSummary> {
+  const request = normalizeBranchCreateInput(input);
 
   return db.transaction().execute(async (trx) => {
     await lockStorageRevision(trx);
-    await ensureChatBranchGraph(trx, chatId);
+    await ensureChatBranchGraph(trx, request.chatId);
 
-    const active = await trx
-      .selectFrom("chat.active_branches")
-      .select("branch_id")
-      .where("chat_id", "=", chatId)
-      .executeTakeFirst();
-
-    const parentBranchId = input.parentBranchId ?? active?.branch_id;
-    if (!parentBranchId) {
-      throw new PostgresPayloadError("Chat branch root does not exist");
-    }
-
-    const parentExists = await trx
-      .selectFrom("chat.branches")
-      .select("id")
-      .where("chat_id", "=", chatId)
-      .where("id", "=", parentBranchId)
-      .executeTakeFirst();
-    if (!parentExists) {
-      throw new PostgresPayloadError("Parent chat branch does not exist");
-    }
+    const parentBranchId = await resolveParentBranchId(
+      trx,
+      request.chatId,
+      request.parentBranchId,
+    );
 
     const rev = await beginRevision(trx, "branch:create");
     onRevision?.(rev);
 
-    const forkMessageId = input.forkMessageId ?? null;
-    const inserted = await trx
-      .insertInto("chat.branches")
-      .values({
-        chat_id: chatId,
-        id: branchId,
-        parent_branch_id: parentBranchId,
-        fork_message_id: forkMessageId,
-        head_message_id: forkMessageId,
-        reason: input.reason,
-        created_at: createdAt,
-      })
-      .returning([
-        "id",
-        "chat_id",
-        "parent_branch_id",
-        "fork_message_id",
-        "head_message_id",
-        "reason",
-        "created_at",
-      ])
-      .executeTakeFirstOrThrow();
-
-    await trx
-      .insertInto("chat.active_branches")
-      .values({ chat_id: chatId, branch_id: branchId })
-      .onConflict((oc) =>
-        oc.column("chat_id").doUpdateSet({ branch_id: branchId }),
-      )
-      .execute();
-
-    return mapBranchRow(inserted);
+    return insertChatBranch(trx, request, parentBranchId);
   });
 }
 

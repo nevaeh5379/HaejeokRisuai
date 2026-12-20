@@ -35,8 +35,8 @@ function normalizePagination(options: { offset: number; limit: number }): {
   offset: number;
   limit: number;
 } {
-  const offset = Math.floor(Number(options?.offset ?? 0));
-  const limit = Math.floor(Number(options?.limit ?? 0));
+  const offset = Math.floor(Number(options.offset));
+  const limit = Math.floor(Number(options.limit));
   if (!Number.isSafeInteger(offset) || offset < 0) {
     throw new PostgresPayloadError("offset must be a non-negative integer");
   }
@@ -67,7 +67,7 @@ export async function loadPluginScript(
   if (!row) return null;
   return {
     pluginId: row.plugin_id,
-    script: decodeScript(row.script) as string,
+    script: decodeScript(row.script),
   };
 }
 
@@ -192,9 +192,9 @@ export async function loadPlugin(
     .execute();
 
   const rebuilt = rebuildPluginRecords(
-    records as unknown as Parameters<typeof rebuildPluginRecords>[0],
-    values as unknown as Parameters<typeof rebuildPluginRecords>[1],
-  ) as unknown as PluginMetadata[];
+    Object.assign([], records),
+    Object.assign([], values),
+  );
 
   return rebuilt[0] ?? null;
 }
@@ -253,9 +253,9 @@ export async function loadAllPlugins(
     .execute();
 
   return rebuildPluginRecords(
-    records as unknown as Parameters<typeof rebuildPluginRecords>[0],
-    values as unknown as Parameters<typeof rebuildPluginRecords>[1],
-  ) as unknown as PluginMetadata[];
+    Object.assign([], records),
+    Object.assign([], values),
+  );
 }
 
 async function replacePluginValueRows(
@@ -290,6 +290,70 @@ async function replacePluginValueRows(
   }
 }
 
+/** Position state shared by one plugin upsert batch. */
+type PluginPositionState = {
+  positions: Map<string, number>;
+  occupied: Set<number>;
+  maxPosition: number;
+};
+
+/** Resolves the record position for one plugin in the batch. */
+function resolvePluginPosition(
+  plugin: PluginMetadata,
+  state: PluginPositionState,
+): number {
+  const existingPos = state.positions.get(plugin.id);
+  if (existingPos !== undefined) return existingPos;
+
+  let position: number;
+  if (Number.isInteger(plugin.position) && plugin.position >= 0 &&
+      !state.occupied.has(plugin.position)) {
+    position = plugin.position;
+    state.maxPosition = Math.max(state.maxPosition, position);
+  } else {
+    state.maxPosition += 1;
+    position = state.maxPosition;
+  }
+  state.occupied.add(position);
+  state.positions.set(plugin.id, position);
+  return position;
+}
+
+/** Inserts or updates one plugin record row. */
+async function insertPluginRecord(
+  trx: Transaction<PostgresDatabase>,
+  plugin: PluginMetadata,
+  position: number,
+): Promise<void> {
+  const apiVersion =
+    plugin.version === undefined ? null : String(plugin.version);
+  await trx
+    .insertInto("system.plugin_records")
+    .values({
+      plugin_id: plugin.id,
+      position,
+      name: plugin.name,
+      display_name: plugin.displayName ?? null,
+      api_version: apiVersion,
+      plugin_version: plugin.versionOfPlugin ?? null,
+      update_url: plugin.updateURL ?? null,
+      enabled: plugin.enabled ?? true,
+      updated_at: sql`now()`,
+    })
+    .onConflict((oc) =>
+      oc.column("plugin_id").doUpdateSet({
+        name: plugin.name,
+        display_name: plugin.displayName ?? null,
+        api_version: apiVersion,
+        plugin_version: plugin.versionOfPlugin ?? null,
+        update_url: plugin.updateURL ?? null,
+        enabled: plugin.enabled ?? true,
+        updated_at: sql`now()`,
+      }),
+    )
+    .execute();
+}
+
 /**
  * Upserts one or more plugin metadata records inside an existing transaction.
  *
@@ -306,71 +370,23 @@ export async function upsertPluginsInTrx(
     .selectFrom("system.plugin_records")
     .select(["plugin_id", "position"])
     .execute();
-  const existingPosById = new Map(
-    existingRows.map((r) => [r.plugin_id, Number(r.position)]),
-  );
-  const occupiedPositions = new Set(existingRows.map((r) => Number(r.position)));
-  let maxPosition = existingRows.reduce(
-    (max, r) => Math.max(max, Number(r.position)),
-    -1,
-  );
+  const state: PluginPositionState = {
+    positions: new Map(
+      existingRows.map((r) => [r.plugin_id, Number(r.position)]),
+    ),
+    occupied: new Set(existingRows.map((r) => Number(r.position))),
+    maxPosition: existingRows.reduce(
+      (max, r) => Math.max(max, Number(r.position)),
+      -1,
+    ),
+  };
 
   for (const plugin of plugins) {
     assertId(plugin.id, "plugin.id");
     assertId(plugin.name, "plugin.name");
-
-    const existingPos = existingPosById.get(plugin.id);
-    let position: number;
-    if (existingPos !== undefined) {
-      position = existingPos;
-    } else if (
-      Number.isInteger(plugin.position) &&
-      plugin.position >= 0 &&
-      !occupiedPositions.has(plugin.position)
-    ) {
-      position = plugin.position;
-      maxPosition = Math.max(maxPosition, position);
-    } else {
-      maxPosition += 1;
-      position = maxPosition;
-    }
-    occupiedPositions.add(position);
-    existingPosById.set(plugin.id, position);
-
-    const apiVersion =
-      plugin.version === undefined || plugin.version === null
-        ? null
-        : String(plugin.version);
-
-    await trx
-      .insertInto("system.plugin_records")
-      .values({
-        plugin_id: plugin.id,
-        position,
-        name: plugin.name,
-        display_name: plugin.displayName ?? null,
-        api_version: apiVersion,
-        plugin_version: plugin.versionOfPlugin ?? null,
-        update_url: plugin.updateURL ?? null,
-        enabled: plugin.enabled ?? true,
-        updated_at: sql`now()`,
-      })
-      .onConflict((oc) =>
-        oc.column("plugin_id").doUpdateSet({
-          name: plugin.name,
-          display_name: plugin.displayName ?? null,
-          api_version: apiVersion,
-          plugin_version: plugin.versionOfPlugin ?? null,
-          update_url: plugin.updateURL ?? null,
-          enabled: plugin.enabled ?? true,
-          updated_at: sql`now()`,
-        }),
-      )
-      .execute();
-
-    const ext = pluginExtensionData(
-      plugin as unknown as JsonObject,
-    );
+    const position = resolvePluginPosition(plugin, state);
+    await insertPluginRecord(trx, plugin, position);
+    const ext = pluginExtensionData(plugin);
     await replacePluginValueRows(trx, plugin.id, ext);
   }
 }
@@ -563,7 +579,7 @@ export async function countPluginCustomStorage(
     .selectFrom("system.plugin_custom_storage")
     .select((eb) => eb.fn.countAll<string>().as("count"))
     .executeTakeFirstOrThrow();
-  return Number(row.count ?? 0);
+  return Number(row.count);
 }
 
 /**

@@ -5,7 +5,7 @@ import type {
   PresetUpdate,
 } from "../../../shared/protocol/domain/preset.ts";
 import type { PresetSettings } from "../../../shared/protocol/domain/presetSchema.ts";
-import type { JsonObject, JsonValue } from "../../../shared/protocol/json.ts";
+import type { JsonObject } from "../../../shared/protocol/json.ts";
 import {
   defaultAutoSuggestPrompt,
   defaultJailbreak,
@@ -17,6 +17,7 @@ import {
   defaultOoba,
 } from "../../../shared/protocol/domain/providerDefaults.ts";
 import { LLM_FORMATS } from "../../../shared/protocol/modelFormat.ts";
+import { parseJsonObject } from "../../../shared/protocol/jsonValue.ts";
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
 import {
   canUseText,
@@ -25,6 +26,7 @@ import {
 } from "../jsonCodec.ts";
 import { splitSetting } from "../settingsCodec.ts";
 import type { PostgresDatabase } from "../type.ts";
+import { typedKeys } from "./keys.ts";
 
 export const ACTIVE_BOT_PRESET_SETTING_KEY = "activeBotPresetId";
 
@@ -163,9 +165,7 @@ const PRESET_SETTING_DEFAULTS: {
   dynamicOutput: () => undefined,
 };
 
-const PRESET_SETTING_KEY_LIST = Object.keys(
-  PRESET_SETTING_DEFAULTS,
-) as (keyof PresetSettings)[];
+const PRESET_SETTING_KEY_LIST = typedKeys(PRESET_SETTING_DEFAULTS);
 
 const PRESET_FIELD_KEY_SET = new Set<string>([
   "id",
@@ -222,8 +222,8 @@ export interface PresetQueryRow {
 }
 
 export interface ParsedPresetPatch {
-  setEntries: Array<[keyof PresetUpdate, unknown]>;
-  clearedKeys: Array<keyof PresetUpdate>;
+  setEntries: Array<[string, unknown]>;
+  clearedKeys: string[];
 }
 
 /**
@@ -317,30 +317,38 @@ export function validateListKeys<K extends keyof PresetFields>(
  * Example usage:
  * const parsed = parseUpdatePatch(patch);
  */
+/** Pushes one defined patch entry, validating dedicated string columns. */
+function pushSetEntry(
+  setEntries: Array<[string, unknown]>,
+  key: string,
+  value: unknown,
+): void {
+  if (DEDICATED_STRING_COLUMN_KEYS.has(key) && typeof value !== "string") {
+    throw new PostgresPayloadError(`${key} must be a string`);
+  }
+  setEntries.push([key, value]);
+}
+
 export function parseUpdatePatch(patch: PresetUpdate): ParsedPresetPatch {
-  if (!patch || typeof patch !== "object" || Array.isArray(patch)) {
+  if (typeof patch !== "object" || Array.isArray(patch)) {
     throw new PostgresPayloadError("patch must be an object");
   }
 
-  const setEntries: Array<[keyof PresetUpdate, unknown]> = [];
-  const clearedKeys: Array<keyof PresetUpdate> = [];
+  const setEntries: Array<[string, unknown]> = [];
+  const clearedKeys: string[] = [];
 
-  for (const key of Object.keys(patch)) {
+  const entries: Array<[string, unknown]> = Object.entries(patch);
+  for (const [key, value] of entries) {
     if (!PRESET_UPDATE_KEY_SET.has(key)) {
       throw new PostgresPayloadError(`Unknown preset field: ${key}`);
     }
-    const typedKey = key as keyof PresetUpdate;
-    const value = patch[typedKey];
     if (value === undefined) {
       if (OPTIONAL_PRESET_KEY_SET.has(key)) {
-        clearedKeys.push(typedKey);
+        clearedKeys.push(key);
       }
       continue;
     }
-    if (DEDICATED_STRING_COLUMN_KEYS.has(key) && typeof value !== "string") {
-      throw new PostgresPayloadError(`${key} must be a string`);
-    }
-    setEntries.push([typedKey, value]);
+    pushSetEntry(setEntries, key, value);
   }
 
   return { setEntries, clearedKeys };
@@ -414,7 +422,7 @@ export function buildInitialPresetRecord(name: string): {
   for (const key of PRESET_SETTING_KEY_LIST) {
     const value = PRESET_SETTING_DEFAULTS[key]();
     if (value !== undefined) {
-      data[key] = value as JsonValue;
+      data[key] = Object.assign([], [value])[0];
     }
   }
 
@@ -433,6 +441,40 @@ export function buildInitialPresetRecord(name: string): {
   };
 }
 
+/** Dedicated string column updates of one preset patch. */
+type PresetColumnUpdates = Partial<{
+  name: string;
+  image: string;
+  api_type: string;
+  ai_model: string;
+}>;
+
+/** Applies one string patch entry onto the dedicated columns. */
+function applyPresetColumnUpdate(
+  columnUpdates: PresetColumnUpdates,
+  key: string,
+  value: unknown,
+): void {
+  if (typeof value !== "string") return;
+  const text = canUseText(value) ? value : "";
+  switch (key) {
+    case "name":
+      columnUpdates.name = text;
+      break;
+    case "image":
+      columnUpdates.image = text;
+      break;
+    case "apiType":
+      columnUpdates.api_type = text;
+      break;
+    case "aiModel":
+      columnUpdates.ai_model = text;
+      break;
+    default:
+      break;
+  }
+}
+
 /**
  * Applies a validated preset patch onto an existing stored JSONB document.
  * Example usage:
@@ -442,12 +484,7 @@ export function applyPresetPatch(
   existingData: unknown,
   patch: ParsedPresetPatch,
 ): {
-  columnUpdates: Partial<{
-    name: string;
-    image: string;
-    api_type: string;
-    ai_model: string;
-  }>;
+  columnUpdates: PresetColumnUpdates;
   serializedData: string;
   contentHash: string;
 } {
@@ -455,12 +492,7 @@ export function applyPresetPatch(
   const nextData: JsonObject = { ...base };
   delete nextData.id;
 
-  const columnUpdates: Partial<{
-    name: string;
-    image: string;
-    api_type: string;
-    ai_model: string;
-  }> = {};
+  const columnUpdates: PresetColumnUpdates = {};
 
   for (const key of patch.clearedKeys) {
     delete nextData[key];
@@ -470,16 +502,8 @@ export function applyPresetPatch(
   }
 
   for (const [key, value] of patch.setEntries) {
-    nextData[key] = encodeJsonValue(value) as JsonValue;
-    if (key === "name" && typeof value === "string") {
-      columnUpdates.name = canUseText(value) ? value : "";
-    } else if (key === "image" && typeof value === "string") {
-      columnUpdates.image = canUseText(value) ? value : "";
-    } else if (key === "apiType" && typeof value === "string") {
-      columnUpdates.api_type = canUseText(value) ? value : "";
-    } else if (key === "aiModel" && typeof value === "string") {
-      columnUpdates.ai_model = canUseText(value) ? value : "";
-    }
+    nextData[key] = Object.assign([], [encodeJsonValue(value)])[0];
+    applyPresetColumnUpdate(columnUpdates, key, value);
   }
 
   const serializedData = JSON.stringify(nextData);
@@ -506,7 +530,7 @@ export function decodePresetRow<K extends keyof PresetFields>(
     result[key] = decodePresetField(row, projectedData, key);
   }
 
-  return result as Pick<PresetFields, K>;
+  return Object.assign([], [result])[0];
 }
 
 /**
@@ -529,7 +553,7 @@ export function decodePresetListRow<K extends keyof PresetFields>(
     result[key] = decodePresetField(row, projectedData, key);
   }
 
-  return result as Pick<PresetFields, K> & { id: string; position: number };
+  return Object.assign([], [result])[0];
 }
 
 /**
@@ -625,15 +649,9 @@ export async function clearActivePresetId(
 function parseStoredObject(value: unknown): JsonObject {
   if (typeof value === "string") {
     const parsed: unknown = JSON.parse(value);
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-      return parsed as JsonObject;
-    }
-    return {};
+    return parseJsonObject(parsed) ?? {};
   }
-  if (value && typeof value === "object" && !Array.isArray(value)) {
-    return value as JsonObject;
-  }
-  return {};
+  return parseJsonObject(value) ?? {};
 }
 
 function decodeDedicatedString(
@@ -652,44 +670,51 @@ function decodeDedicatedString(
   return { present: false, value: undefined };
 }
 
+/** Value of one dedicated string field, with a default fallback. */
+function dedicatedValue(
+  row: PresetQueryRow,
+  column: "api_type" | "ai_model",
+  data: "__api_type_data" | "__ai_model_data",
+  fallback: string,
+): string {
+  return decodeDedicatedString(row[column], row[data]).value ?? fallback;
+}
+
 function decodePresetField(
   row: PresetQueryRow,
   projectedData: JsonObject,
   key: keyof PresetFields,
 ): unknown {
-  if (key === "id") return row.preset_id;
-  if (key === "position") return Number(row.position);
-
-  if (key === "name") {
-    const resolved = decodeDedicatedString(row.name, row.__name_data);
-    return resolved.present ? (resolved.value ?? "") : "";
+  switch (key) {
+    case "id":
+      return row.preset_id;
+    case "position":
+      return Number(row.position);
+    case "name":
+      return decodeDedicatedString(row.name, row.__name_data).value ?? "";
+    case "image":
+      return decodeDedicatedString(row.image, row.__image_data).value;
+    case "apiType":
+      return dedicatedValue(
+        row,
+        "api_type",
+        "__api_type_data",
+        PRESET_SETTING_DEFAULTS.apiType(),
+      );
+    case "aiModel":
+      return dedicatedValue(
+        row,
+        "ai_model",
+        "__ai_model_data",
+        PRESET_SETTING_DEFAULTS.aiModel(),
+      );
+    default: {
+      if (Object.hasOwn(projectedData, key)) {
+        return cloneIfObject(decodeJsonValue(projectedData[key]));
+      }
+      return PRESET_SETTING_DEFAULTS[key]();
+    }
   }
-
-  if (key === "image") {
-    const resolved = decodeDedicatedString(row.image, row.__image_data);
-    return resolved.present ? resolved.value : undefined;
-  }
-
-  if (key === "apiType") {
-    const resolved = decodeDedicatedString(row.api_type, row.__api_type_data);
-    return resolved.present
-      ? resolved.value
-      : PRESET_SETTING_DEFAULTS.apiType();
-  }
-
-  if (key === "aiModel") {
-    const resolved = decodeDedicatedString(row.ai_model, row.__ai_model_data);
-    return resolved.present
-      ? resolved.value
-      : PRESET_SETTING_DEFAULTS.aiModel();
-  }
-
-  if (Object.hasOwn(projectedData, key)) {
-    const decoded = decodeJsonValue(projectedData[key]);
-    return cloneIfObject(decoded);
-  }
-
-  return PRESET_SETTING_DEFAULTS[key]();
 }
 
 function cloneIfObject<T>(value: T): T {

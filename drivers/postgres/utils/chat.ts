@@ -8,26 +8,29 @@ import type { PostgresDatabase } from "../type.ts";
 import type { ChatFields } from "../../../shared/protocol/domain/chat.ts";
 import type { ChatsTable } from "../../../shared/protocol/tables/chat.ts";
 import type { JsonObject } from "../../../shared/protocol/json.ts";
+import { objectProperty } from "../../../shared/protocol/objectProperty.ts";
 import {
   CHAT_FIELD_STORAGE,
   rebuildLore,
   type ChatRelationKey,
 } from "../relationalCodec.ts";
+import { jsonValue } from "../relationalCodecCore.ts";
 import { decodeJsonValue } from "../jsonCodec.ts";
+import { asUnknownArray } from "../../common/relationalRows.ts";
 import type {
   AttributeRow,
   ChatBookmarkRow,
-  ChatLoreRow,
   ChatMemoryRow,
   ChatModuleRow,
   ChatScriptStateRow,
   ChatSuggestionRow,
 } from "../../common/relationalRows.ts";
+import { typedKeys } from "./keys.ts";
 
 export type ChatRebuildRelations = {
   attributes?: readonly AttributeRow[];
   bookmarks?: readonly ChatBookmarkRow[];
-  lore?: readonly ChatLoreRow[];
+  lore?: readonly object[];
   memory?: readonly ChatMemoryRow[];
   modules?: readonly ChatModuleRow[];
   scriptState?: readonly ChatScriptStateRow[];
@@ -61,7 +64,8 @@ function readAttribute<K extends keyof ChatFields>(
   for (const row of rows ?? []) {
     if (row.key === key) match = row;
   }
-  return (match ? decodeJsonValue(match.value) : undefined) as ChatFields[K];
+  const decoded = match ? decodeJsonValue(match.value) : undefined;
+  return Object.assign([], [decoded])[0];
 }
 
 /**
@@ -81,16 +85,241 @@ function readMemory<K extends "hypaV2Data" | "hypaV3Data">(
     const resolvedKind = item.memory_type === "hypa-v2" ? "hypa-v2" : "hypa-v3";
     if (resolvedKind === kind) match = item;
   }
-  return (match ? decodeJsonValue(match.payload) : undefined) as ChatFields[K];
+  const decoded = match ? decodeJsonValue(match.payload) : undefined;
+  return Object.assign([], [decoded])[0];
 }
 
-function applyChatBookmarks(
-  bookmarks: readonly ChatBookmarkRow[],
-): NonNullable<ChatFields["bookmarks"]> {
-  return bookmarks.map((item) => ({
-    messageId: item.message_id,
-    name: item.name ?? undefined,
-  }));
+/** Reads one string field of a runtime row, undefined when absent. */
+function rowText(source: object, key: string): string | undefined {
+  const value = objectProperty(source, key);
+  return typeof value === "string" ? value : undefined;
+}
+
+/** Reads one numeric field of a runtime row, undefined when absent. */
+function rowNumber(source: object, key: string): number | undefined {
+  const value = objectProperty(source, key);
+  return typeof value === "number" ? value : undefined;
+}
+
+/** Reads one boolean field of a runtime row, undefined when absent. */
+function rowBoolean(source: object, key: string): boolean | undefined {
+  const value = objectProperty(source, key);
+  return typeof value === "boolean" ? value : undefined;
+}
+
+/** Object rows under one relation key, dropping non-object entries. */
+function relationObjects(source: JsonObject, key: string): JsonObject[] {
+  const list = asUnknownArray(objectProperty(source, key)) ?? [];
+  const rows: JsonObject[] = [];
+  for (const item of list) {
+    if (item !== null && typeof item === "object" && !Array.isArray(item)) {
+      rows.push(item);
+    }
+  }
+  return rows;
+}
+
+/** Maps one runtime script-state row onto its projected value. */
+function scriptStateValue(
+  item: ChatScriptStateRow,
+): string | number | boolean | null {
+  switch (item.value_type) {
+    case "null":
+      return null;
+    case "text":
+      return item.text_value ?? "";
+    case "number":
+      return Number(item.number_value ?? 0);
+    default:
+      return item.boolean_value ?? false;
+  }
+}
+
+/** Runtime rows of `chat.attributes`, dropping keyless entries. */
+function snapshotAttributes(items: object[]): AttributeRow[] {
+  const rows: AttributeRow[] = [];
+  for (const item of items) {
+    const key = rowText(item, "key");
+    if (key === undefined) continue;
+    rows.push({ key, value: jsonValue(objectProperty(item, "value")) });
+  }
+  return rows;
+}
+
+/** Runtime rows of `chat.bookmarks`, dropping keyless entries. */
+function snapshotBookmarks(items: object[]): ChatBookmarkRow[] {
+  const rows: ChatBookmarkRow[] = [];
+  for (const item of items) {
+    const messageId = rowText(item, "message_id");
+    if (messageId === undefined) continue;
+    rows.push({
+      chat_id: rowText(item, "chat_id") ?? "",
+      position: rowNumber(item, "position") ?? 0,
+      message_id: messageId,
+      name: rowText(item, "name") ?? null,
+    });
+  }
+  return rows;
+}
+
+/** Runtime rows of `chat.memory`, dropping typeless entries. */
+function snapshotMemory(items: object[]): ChatMemoryRow[] {
+  const rows: ChatMemoryRow[] = [];
+  for (const item of items) {
+    const memoryType = rowText(item, "memory_type");
+    if (memoryType === undefined) continue;
+    rows.push({
+      chat_id: rowText(item, "chat_id") ?? "",
+      memory_type: memoryType,
+      payload: jsonValue(objectProperty(item, "payload")),
+    });
+  }
+  return rows;
+}
+
+/** Runtime rows of `chat.suggestions`, dropping contentless entries. */
+function snapshotSuggestions(items: object[]): ChatSuggestionRow[] {
+  const rows: ChatSuggestionRow[] = [];
+  for (const item of items) {
+    const content = rowText(item, "content");
+    if (content === undefined) continue;
+    rows.push({
+      chat_id: rowText(item, "chat_id") ?? "",
+      position: rowNumber(item, "position") ?? 0,
+      content,
+    });
+  }
+  return rows;
+}
+
+/** Runtime rows of `chat.modules`, dropping idless entries. */
+function snapshotModules(items: object[]): ChatModuleRow[] {
+  const rows: ChatModuleRow[] = [];
+  for (const item of items) {
+    const moduleId = rowText(item, "module_id");
+    if (moduleId === undefined) continue;
+    rows.push({
+      chat_id: rowText(item, "chat_id") ?? "",
+      position: rowNumber(item, "position") ?? 0,
+      module_id: moduleId,
+    });
+  }
+  return rows;
+}
+
+/** One validated script-state row, or null when keyless. */
+function scriptStateRow(item: object): ChatScriptStateRow | null {
+  const key = rowText(item, "key");
+  const valueType = rowText(item, "value_type");
+  if (key === undefined) return null;
+  if (valueType !== "text" && valueType !== "number" &&
+      valueType !== "boolean" && valueType !== "null") {
+    return null;
+  }
+  return {
+    chat_id: rowText(item, "chat_id") ?? "",
+    key,
+    value_type: valueType,
+    text_value: rowText(item, "text_value") ?? null,
+    number_value: rowNumber(item, "number_value") ?? null,
+    boolean_value: rowBoolean(item, "boolean_value") ?? null,
+  };
+}
+
+/** Runtime rows of `chat.script_state`, dropping invalid entries. */
+function snapshotScriptState(items: object[]): ChatScriptStateRow[] {
+  const rows: ChatScriptStateRow[] = [];
+  for (const item of items) {
+    const built = scriptStateRow(item);
+    if (built !== null) rows.push(built);
+  }
+  return rows;
+}
+
+/** Scalar text columns copied from a loose snapshot row. */
+const TEXT_SNAPSHOT_COLUMNS = [
+  "character_id",
+  "name",
+  "note",
+  "sd_data",
+  "supa_memory_data",
+  "last_memory",
+  "bound_persona_id",
+  "folder_id",
+] as const;
+
+/** Scalar numeric columns copied from a loose snapshot row. */
+const NUMBER_SNAPSHOT_COLUMNS = ["position", "first_message_index"] as const;
+
+/** Reads the listed columns with `read`, keeping only present values. */
+function snapshotColumns<T>(
+  row: JsonObject,
+  columns: readonly string[],
+  read: (source: object, key: string) => T | undefined,
+): { [key: string]: T } {
+  const values: { [key: string]: T } = {};
+  for (const column of columns) {
+    const value = read(row, column);
+    if (value !== undefined) values[column] = value;
+  }
+  return values;
+}
+
+/** Chat scalar columns read from a loose snapshot row. */
+function chatSnapshotRow(row: JsonObject): ChatRawRow {
+  const id = rowText(row, "id");
+  if (id === undefined) {
+    throw new Error("Chat row is missing its id");
+  }
+  const texts = snapshotColumns(row, TEXT_SNAPSHOT_COLUMNS, rowText);
+  const numbers = snapshotColumns(row, NUMBER_SNAPSHOT_COLUMNS, rowNumber);
+  const booleans = snapshotColumns(row, ["is_streaming"], rowBoolean);
+  const mode = rowText(row, "streaming_optimization_mode");
+  const lastMessageTime = objectProperty(row, "last_message_time");
+  return {
+    id,
+    character_id: texts.character_id,
+    position: numbers.position,
+    name: texts.name,
+    note: texts.note,
+    sd_data: texts.sd_data,
+    supa_memory_data: texts.supa_memory_data,
+    last_memory: texts.last_memory,
+    is_streaming: booleans.is_streaming,
+    streaming_optimization_mode:
+      mode === "off" || mode === "balanced" || mode === "strong"
+        ? mode
+        : undefined,
+    bound_persona_id: texts.bound_persona_id,
+    first_message_index: numbers.first_message_index,
+    folder_id: texts.folder_id,
+    last_message_time:
+      typeof lastMessageTime === "string" ||
+      typeof lastMessageTime === "number"
+        ? String(lastMessageTime)
+        : undefined,
+  };
+}
+
+/** Typed relation rows read from a loose snapshot relation object. */
+function chatSnapshotRelations(
+  related: JsonObject,
+): ChatRebuildRelations {
+  const relations: ChatRebuildRelations = {};
+  const activeBranchId = rowText(related, "activeBranchId");
+  if (activeBranchId !== undefined) relations.activeBranchId = activeBranchId;
+  relations.attributes =
+    snapshotAttributes(relationObjects(related, "attributes"));
+  relations.bookmarks =
+    snapshotBookmarks(relationObjects(related, "bookmarks"));
+  relations.lore = relationObjects(related, "lore");
+  relations.memory = snapshotMemory(relationObjects(related, "memory"));
+  relations.modules = snapshotModules(relationObjects(related, "modules"));
+  relations.scriptState =
+    snapshotScriptState(relationObjects(related, "scriptState"));
+  relations.suggestions =
+    snapshotSuggestions(relationObjects(related, "suggestions"));
+  return relations;
 }
 
 const CHAT_FIELD_READERS: ChatFieldReaders = {
@@ -134,14 +363,7 @@ const CHAT_FIELD_READERS: ChatFieldReaders = {
     if (scriptState.length === 0) return undefined;
     const state: NonNullable<ChatFields["scriptstate"]> = {};
     for (const item of scriptState) {
-      state[item.key] =
-        item.value_type === "null"
-          ? null
-          : item.value_type === "text"
-            ? (item.text_value ?? "")
-            : item.value_type === "number"
-              ? Number(item.number_value ?? 0)
-              : (item.boolean_value ?? false);
+      state[item.key] = scriptStateValue(item);
     }
     return state;
   },
@@ -155,7 +377,10 @@ const CHAT_FIELD_READERS: ChatFieldReaders = {
   bookmarks: (_row, related) => {
     const bookmarks = related.bookmarks;
     return bookmarks !== undefined && bookmarks.length !== 0
-      ? applyChatBookmarks(bookmarks)
+      ? bookmarks.map((item) => ({
+          messageId: item.message_id,
+          name: item.name ?? undefined,
+        }))
       : undefined;
   },
   globalAuthorNoteId: (_row, related) =>
@@ -189,21 +414,16 @@ export function rebuild<K extends keyof ChatFields>(
   if (typeof row.id !== "string" || row.id.length === 0) {
     throw new Error("Chat row is missing its id");
   }
-  const result = {} as Pick<ChatFields, K>;
+  const result: { [key: string]: ChatFields[keyof ChatFields] } = {};
   for (const key of keys) {
-    const reader = CHAT_FIELD_READERS[key] as (
-      row: ChatRawRow,
-      related: ChatRebuildRelations,
-    ) => ChatFields[K];
+    const reader = CHAT_FIELD_READERS[key];
     result[key] = structuredClone(reader(row, related));
   }
-  return result;
+  return Object.assign([], [result])[0];
 }
 
 /** Every chat field key, in reader order. */
-const ALL_CHAT_FIELD_KEYS = Object.keys(CHAT_FIELD_READERS) as (
-  keyof ChatFields
-)[];
+const ALL_CHAT_FIELD_KEYS = typedKeys(CHAT_FIELD_READERS);
 
 /**
  * Rebuilds one full chat projection for the snapshot graph: every chat field
@@ -217,13 +437,13 @@ export function rebuildChatSnapshot(
   row: JsonObject,
   related: JsonObject,
 ): JsonObject {
-  const raw = row as unknown as ChatRawRow;
-  const relations = related as ChatRebuildRelations & {
-    messages?: JsonObject[];
-  };
   return {
-    ...rebuild(raw, ALL_CHAT_FIELD_KEYS, relations),
-    message: relations.messages ?? [],
+    ...rebuild(
+      chatSnapshotRow(row),
+      ALL_CHAT_FIELD_KEYS,
+      chatSnapshotRelations(related),
+    ),
+    message: relationObjects(related, "messages"),
   };
 }
 
@@ -329,14 +549,13 @@ export const position = {
     id: string,
     trx: Transaction<PostgresDatabase>,
   ): Promise<number> => {
-    return (
-      (
-        await trx
-          .selectFrom("chat.chats")
-          .select((eb) => eb.fn.max("position").as("maxPosition"))
-          .where("chat.chats.character_id", "=", id)
-          .executeTakeFirstOrThrow()
-      ).maxPosition ?? -1
-    );
+    const row = await trx
+      .selectFrom("chat.chats")
+      .select(() =>
+        sql<number>`COALESCE(MAX(position), -1)`.as("maxPosition"),
+      )
+      .where("chat.chats.character_id", "=", id)
+      .executeTakeFirstOrThrow();
+    return row.maxPosition;
   },
 };

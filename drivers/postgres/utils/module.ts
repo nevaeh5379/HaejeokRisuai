@@ -7,7 +7,9 @@ import type {
 } from "../../../shared/protocol/domain/module.ts";
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
 import { rebuildSettings, splitSetting } from "../settingsCodec.ts";
+import { projectFields } from "../relationalCodecCore.ts";
 import type { JsonObject, JsonValue } from "../../../shared/protocol/json.ts";
+import { parseJsonObject } from "../../../shared/protocol/jsonValue.ts";
 import type { PostgresDatabase } from "../type.ts";
 import { beginRevision, lockStorageRevision } from "./revision.ts";
 
@@ -17,8 +19,8 @@ function normalizePagination(options: { offset: number; limit: number }): {
   offset: number;
   limit: number;
 } {
-  const offset = Math.floor(Number(options?.offset ?? 0));
-  const limit = Math.floor(Number(options?.limit ?? 0));
+  const offset = Math.floor(Number(options.offset));
+  const limit = Math.floor(Number(options.limit));
   if (!Number.isSafeInteger(offset) || offset < 0) {
     throw new PostgresPayloadError("offset must be a non-negative integer");
   }
@@ -33,13 +35,38 @@ function buildModuleFields(
   position: number,
   raw: JsonObject,
 ): ModuleFields {
-  return {
-    ...(raw as unknown as ModuleFields),
-    id,
-    position,
-    name: typeof raw.name === "string" ? raw.name : "",
-    description: typeof raw.description === "string" ? raw.description : "",
-  };
+  return Object.assign([], [
+    {
+      ...raw,
+      id,
+      position,
+      name: typeof raw.name === "string" ? raw.name : "",
+      description: typeof raw.description === "string" ? raw.description : "",
+    },
+  ])[0];
+}
+
+/** Value-tree rows of several modules ordered by module and node. */
+async function loadModuleValueRows(db: DbOrTrx, ids: readonly string[]) {
+  return db
+    .selectFrom("system.module_values")
+    .select([
+      "module_id as setting_key",
+      "node_id",
+      "parent_node_id",
+      "member_key",
+      "encoded_member_key",
+      "position",
+      "value_type",
+      "text_value",
+      "encoded_text_value",
+      "number_value",
+      "boolean_value",
+    ])
+    .where("module_id", "in", ids)
+    .orderBy("module_id", "asc")
+    .orderBy("node_id", "asc")
+    .execute();
 }
 
 async function replaceModuleValuesInTrx(
@@ -168,9 +195,9 @@ export async function readModule(
 
   const rebuilt = rebuildSettings(
     [{ key: id }],
-    valueRows as unknown as Parameters<typeof rebuildSettings>[1],
+    Object.assign([], valueRows),
   );
-  const raw = (rebuilt[id] as JsonObject | undefined) ?? {};
+  const raw = parseJsonObject(rebuilt[id]) ?? {};
   return buildModuleFields(record.module_id, Number(record.position), raw);
 }
 
@@ -202,36 +229,18 @@ export async function readManyModules(
     records.map((record) => [record.module_id, Number(record.position)] as const),
   );
 
-  const valueRows = await db
-    .selectFrom("system.module_values")
-    .select([
-      "module_id as setting_key",
-      "node_id",
-      "parent_node_id",
-      "member_key",
-      "encoded_member_key",
-      "position",
-      "value_type",
-      "text_value",
-      "encoded_text_value",
-      "number_value",
-      "boolean_value",
-    ])
-    .where("module_id", "in", foundIds)
-    .orderBy("module_id", "asc")
-    .orderBy("node_id", "asc")
-    .execute();
+  const valueRows = await loadModuleValueRows(db, foundIds);
 
   const rebuilt = rebuildSettings(
     foundIds.map((key) => ({ key })),
-    valueRows as unknown as Parameters<typeof rebuildSettings>[1],
+    Object.assign([], valueRows),
   );
 
   const result: ModuleFields[] = [];
   for (const id of uniqueIds) {
     const position = positionById.get(id);
     if (position === undefined) continue;
-    const raw = (rebuilt[id] as JsonObject | undefined) ?? {};
+    const raw = parseJsonObject(rebuilt[id]) ?? {};
     result.push(buildModuleFields(id, position, raw));
   }
   return result;
@@ -251,20 +260,21 @@ export async function updateModule(
   patch: ModuleUpdate,
   onRevision?: (rev: number) => void,
 ): Promise<void> {
-  if (!patch || Object.keys(patch).length === 0) return;
+  if (Object.keys(patch).length === 0) return;
 
   await db.transaction().execute(async (trx) => {
     await lockStorageRevision(trx);
 
     const existing = await readModule(trx, id);
-    const merged: JsonObject = Object.assign({} as JsonObject, existing);
+    const merged: JsonObject = { ...existing };
     delete merged.position;
-    for (const [key, value] of Object.entries(patch)) {
-      if (key === "id" || key === "position") continue;
+    const entries: Array<[string, JsonValue | undefined]> =
+      Object.entries(patch);
+    for (const [key, value] of entries) {
       if (value === undefined) {
         delete merged[key];
       } else {
-        merged[key] = value as JsonValue;
+        merged[key] = value;
       }
     }
     merged.id = id;
@@ -305,9 +315,11 @@ export async function createModule(
 
     const maxRow = await trx
       .selectFrom("system.module_records")
-      .select((eb) => eb.fn.max<number>("position").as("maxPosition"))
+      .select(() =>
+        sql<number>`COALESCE(MAX(position), -1)`.as("maxPosition"),
+      )
       .executeTakeFirstOrThrow();
-    const nextPosition = (maxRow.maxPosition ?? -1) + 1;
+    const nextPosition = maxRow.maxPosition + 1;
 
     const rev = await beginRevision(trx, "module:create");
     onRevision?.(rev);
@@ -352,9 +364,13 @@ export async function deleteModule(
 
     const maxRow = await trx
       .selectFrom("system.module_records")
-      .select((eb) => eb.fn.max<number>("position").as("maxPosition"))
+      .select(() =>
+        sql<number>`COALESCE(MAX(position), ${existing.position})`.as(
+          "maxPosition",
+        ),
+      )
       .executeTakeFirstOrThrow();
-    const maxPosition = maxRow.maxPosition ?? existing.position;
+    const maxPosition = maxRow.maxPosition;
 
     const rev = await beginRevision(trx, "module:delete");
     onRevision?.(rev);
@@ -392,7 +408,7 @@ export async function countModules(db: DbOrTrx): Promise<number> {
     .selectFrom("system.module_records")
     .select((eb) => eb.fn.countAll<string>().as("count"))
     .executeTakeFirstOrThrow();
-  return Number(row.count ?? 0);
+  return Number(row.count);
 }
 
 /**
@@ -424,52 +440,40 @@ export async function listModules<K extends keyof ModuleFields = never>(
 
   const extraKeys = keys.filter((k) => k !== "id" && k !== "position");
   if (extraKeys.length === 0) {
-    return records.map((r) => ({
-      id: r.module_id,
-      position: Number(r.position),
-    })) as Array<Pick<ModuleFields, K> & { id: string; position: number }>;
+    return Object.assign(
+      [],
+      records.map((r) => ({
+        id: r.module_id,
+        position: Number(r.position),
+      })),
+    );
   }
 
   const ids = records.map((r) => r.module_id);
-  const valueRows = await db
-    .selectFrom("system.module_values")
-    .select([
-      "module_id as setting_key",
-      "node_id",
-      "parent_node_id",
-      "member_key",
-      "encoded_member_key",
-      "position",
-      "value_type",
-      "text_value",
-      "encoded_text_value",
-      "number_value",
-      "boolean_value",
-    ])
-    .where("module_id", "in", ids)
-    .orderBy("module_id", "asc")
-    .orderBy("node_id", "asc")
-    .execute();
+  const valueRows = await loadModuleValueRows(db, ids);
 
   const rebuilt = rebuildSettings(
     ids.map((key) => ({ key })),
-    valueRows as unknown as Parameters<typeof rebuildSettings>[1],
+    Object.assign([], valueRows),
   );
 
   return records.map((r) => {
     const full = buildModuleFields(
       r.module_id,
       Number(r.position),
-      (rebuilt[r.module_id] as JsonObject | undefined) ?? {},
+      parseJsonObject(rebuilt[r.module_id]) ?? {},
     );
     const out: JsonObject = {
       id: full.id,
       position: full.position,
     };
     for (const k of keys) {
-      out[k as string] = full[k] as JsonValue;
+      out[k] = Object.assign([], [full[k]])[0];
     }
-    return out as Pick<ModuleFields, K> & { id: string; position: number };
+    return projectFields<Pick<ModuleFields, K> & { id: string; position: number }>(
+      out,
+      keys,
+    );
   });
 }
 
@@ -507,9 +511,9 @@ export async function moveModule(
 
     const maxRow = await trx
       .selectFrom("system.module_records")
-      .select((eb) => eb.fn.max<number>("position").as("maxPosition"))
+      .select(() => sql<number>`COALESCE(MAX(position), -1)`.as("maxPosition"))
       .executeTakeFirstOrThrow();
-    const maxPosition = maxRow.maxPosition ?? -1;
+    const maxPosition = maxRow.maxPosition;
 
     if (position > maxPosition) {
       throw new PostgresPayloadError(

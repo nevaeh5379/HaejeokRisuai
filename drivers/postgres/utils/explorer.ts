@@ -77,7 +77,7 @@ export async function listExplorerTables(
       row_count: string;
     }>`${sql.raw(unionParts.join(" UNION ALL "))}`.execute(db);
     for (const row of countResult.rows) {
-      counts.set(row.table_name, Number(row.row_count ?? 0));
+      counts.set(row.table_name, Number(row.row_count));
     }
   }
 
@@ -140,6 +140,129 @@ async function getTableColumns(
   }));
 }
 
+/** Options accepted by the explorer table data query. */
+type ExplorerTableOptions = {
+  offset?: number;
+  limit?: number;
+  sortColumn?: string;
+  sortOrder?: "asc" | "desc";
+  search?: string;
+  columns?: string[];
+};
+
+/** Validates and filters the visible columns of one explorer table. */
+function resolveVisibleColumns(
+  columns: NodePostgresColumnInfo[],
+  selected: string[] | undefined,
+): NodePostgresColumnInfo[] {
+  if (selected === undefined) return columns;
+  if (selected.length === 0) {
+    throw new PostgresPayloadError("column list must not be empty");
+  }
+  const visibleNames: string[] = [];
+  for (const name of selected) {
+    const validatedCol = assertDbExplorerIdentifier(name, "column name");
+    if (!columns.some((c) => c.name === validatedCol)) {
+      throw new PostgresPayloadError("column was not found in the table");
+    }
+    if (!visibleNames.includes(validatedCol)) {
+      visibleNames.push(validatedCol);
+    }
+  }
+  return columns.filter((c) => visibleNames.includes(c.name));
+}
+
+/** Pagination window of one explorer page. */
+function parseExplorerWindow(options: ExplorerTableOptions): {
+  offset: number;
+  limit: number;
+} {
+  const parsedOffset = Number.parseInt(String(options.offset ?? 0), 10);
+  const offset =
+    Number.isSafeInteger(parsedOffset) && parsedOffset >= 0 ? parsedOffset : 0;
+  const parsedLimit = Number.parseInt(String(options.limit ?? 50), 10);
+  const limit = Number.isSafeInteger(parsedLimit)
+    ? Math.min(Math.max(parsedLimit, 1), DB_EXPLORER_MAX_ROWS)
+    : 50;
+  return { offset, limit };
+}
+
+/** Resolves the sort column of one explorer query. */
+function resolveExplorerSort(
+  columns: NodePostgresColumnInfo[],
+  sortColumn: string | undefined,
+): string {
+  if (!sortColumn || sortColumn.length === 0) return columns[0].name;
+  const match = columns.find((c) => c.name === sortColumn);
+  if (!match) {
+    throw new PostgresPayloadError("sort column was not found in the table");
+  }
+  return match.name;
+}
+
+/** Query parameters of one explorer page fetch. */
+type ExplorerPageRequest = {
+  db: Kysely<PostgresDatabase>;
+  quotedTable: string;
+  selectList: string;
+  orderExpr: string;
+  limit: number;
+  offset: number;
+  search: string;
+  columnNames: readonly string[];
+};
+
+/** One page of explorer rows plus its total count. */
+type ExplorerPageResult = { rows: JsonObject[]; total: number };
+
+/** Fetches one explorer page, optionally ILIKE-filtered over its columns. */
+async function fetchExplorerPage(
+  request: ExplorerPageRequest,
+): Promise<ExplorerPageResult> {
+  const table = sql.raw(request.quotedTable);
+  const selectList = sql.raw(request.selectList);
+  const order = sql.raw(request.orderExpr);
+
+  if (request.search.length === 0) {
+    const rowResult = await sql<JsonObject>`
+      SELECT ${selectList}
+      FROM ${table}
+      ORDER BY ${order} NULLS LAST
+      LIMIT ${request.limit} OFFSET ${request.offset}
+    `.execute(request.db);
+    const countResult = await sql<{ total: string }>`
+      SELECT COUNT(*)::text AS total
+      FROM ${table}
+    `.execute(request.db);
+    return {
+      rows: rowResult.rows,
+      total: Number(countResult.rows[0]?.total ?? 0),
+    };
+  }
+
+  const escaped = `%${request.search.replace(/([%_\\])/g, "\\$1")}%`;
+  const conditions = request.columnNames.map(
+    (name) => sql`(${sql.raw(`"${name}"`)})::text ILIKE ${escaped}`,
+  );
+  const whereExpr = sql`WHERE (${sql.join(conditions, sql` OR `)})`;
+  const rowResult = await sql<JsonObject>`
+    SELECT ${selectList}
+    FROM ${table}
+    ${whereExpr}
+    ORDER BY ${order} NULLS LAST
+    LIMIT ${request.limit} OFFSET ${request.offset}
+  `.execute(request.db);
+  const countResult = await sql<{ total: string }>`
+    SELECT COUNT(*)::text AS total
+    FROM ${table}
+    ${whereExpr}
+  `.execute(request.db);
+  return {
+    rows: rowResult.rows,
+    total: Number(countResult.rows[0]?.total ?? 0),
+  };
+}
+
 /**
  * Fetches paged, optionally filtered and sorted rows for a database explorer table.
  *
@@ -151,121 +274,55 @@ async function getTableColumns(
 export async function getExplorerTableData(
   db: Kysely<PostgresDatabase>,
   table: string,
-  options?: {
-    offset?: number;
-    limit?: number;
-    sortColumn?: string;
-    sortOrder?: "asc" | "desc";
-    search?: string;
-    columns?: string[];
-  },
+  options: ExplorerTableOptions = {},
 ): Promise<NodePostgresTableData> {
   const validated = assertDbExplorerIdentifier(table, "table name");
-  const quotedTable = sql.raw(quoteIdentifier(validated));
   const columns = await getTableColumns(db, validated);
   if (columns.length === 0) {
     throw new PostgresPayloadError("table has no columns");
   }
 
-  let visibleColumns = columns;
-  if (options?.columns !== undefined) {
-    if (!Array.isArray(options.columns) || options.columns.length === 0) {
-      throw new PostgresPayloadError("column list must not be empty");
-    }
-    const visibleNames: string[] = [];
-    for (const name of options.columns) {
-      const validatedCol = assertDbExplorerIdentifier(name, "column name");
-      if (!columns.some((c) => c.name === validatedCol)) {
-        throw new PostgresPayloadError("column was not found in the table");
-      }
-      if (!visibleNames.includes(validatedCol)) {
-        visibleNames.push(validatedCol);
-      }
-    }
-    visibleColumns = columns.filter((c) => visibleNames.includes(c.name));
-  }
-
-  const parsedOffset = Number.parseInt(String(options?.offset ?? 0), 10);
-  const offset =
-    Number.isSafeInteger(parsedOffset) && parsedOffset >= 0 ? parsedOffset : 0;
-
-  const parsedLimit = Number.parseInt(String(options?.limit ?? 50), 10);
-  const limit = Number.isSafeInteger(parsedLimit)
-    ? Math.min(Math.max(parsedLimit, 1), DB_EXPLORER_MAX_ROWS)
-    : 50;
-
-  let sortColumn = columns[0].name;
-  if (options?.sortColumn && options.sortColumn.length > 0) {
-    const match = columns.find((c) => c.name === options.sortColumn);
-    if (!match) {
-      throw new PostgresPayloadError("sort column was not found in the table");
-    }
-    sortColumn = match.name;
-  }
-  const sortOrder = options?.sortOrder === "desc" ? "DESC" : "ASC";
-
-  const selectList = sql.raw(
-    visibleColumns
-      .map((col) => selectColumnExpression(col.name, col.dataType))
-      .join(", "),
-  );
-
+  const visibleColumns = resolveVisibleColumns(columns, options.columns);
+  const { offset, limit } = parseExplorerWindow(options);
+  const sortColumn = resolveExplorerSort(columns, options.sortColumn);
+  const sortOrder = options.sortOrder === "desc" ? "DESC" : "ASC";
+  const selectList = visibleColumns
+    .map((col) => selectColumnExpression(col.name, col.dataType))
+    .join(", ");
   const searchTerm =
-    typeof options?.search === "string"
+    typeof options.search === "string"
       ? options.search.trim().slice(0, 200)
       : "";
 
-  let rows: JsonObject[];
-  let total: number;
-
-  if (searchTerm.length > 0) {
-    const escaped = `%${searchTerm.replace(/([%_\\])/g, "\\$1")}%`;
-    const conditions = visibleColumns.map(
-      (col) => sql`(${sql.raw(`"${col.name}"`)})::text ILIKE ${escaped}`,
-    );
-    const whereExpr = sql`WHERE (${sql.join(conditions, sql` OR `)})`;
-
-    const rowResult = await sql<JsonObject>`
-      SELECT ${selectList}
-      FROM ${quotedTable}
-      ${whereExpr}
-      ORDER BY ${sql.raw(`"${sortColumn}" ${sortOrder}`)} NULLS LAST
-      LIMIT ${limit} OFFSET ${offset}
-    `.execute(db);
-    rows = rowResult.rows;
-
-    const countResult = await sql<{ total: string }>`
-      SELECT COUNT(*)::text AS total
-      FROM ${quotedTable}
-      ${whereExpr}
-    `.execute(db);
-    total = Number(countResult.rows[0]?.total ?? 0);
-  } else {
-    const rowResult = await sql<JsonObject>`
-      SELECT ${selectList}
-      FROM ${quotedTable}
-      ORDER BY ${sql.raw(`"${sortColumn}" ${sortOrder}`)} NULLS LAST
-      LIMIT ${limit} OFFSET ${offset}
-    `.execute(db);
-    rows = rowResult.rows;
-
-    const countResult = await sql<{ total: string }>`
-      SELECT COUNT(*)::text AS total
-      FROM ${quotedTable}
-    `.execute(db);
-    total = Number(countResult.rows[0]?.total ?? 0);
-  }
+  const page = await fetchExplorerPage({
+    db,
+    quotedTable: quoteIdentifier(validated),
+    selectList,
+    orderExpr: `"${sortColumn}" ${sortOrder}`,
+    limit,
+    offset,
+    search: searchTerm,
+    columnNames: visibleColumns.map((col) => col.name),
+  });
 
   return {
     table: validated,
     columns: visibleColumns,
     allColumns: columns,
-    rows,
+    rows: page.rows,
     offset,
     limit,
-    total,
+    total: page.total,
   };
 }
+
+/** Aggregate row of one model's token usage. */
+type TokenUsageRow = {
+  model: string;
+  message_count: number;
+  total_input_tokens: string;
+  total_output_tokens: string;
+};
 
 /**
  * Aggregates token usage per model across active and cold-storage messages.
@@ -276,12 +333,7 @@ export async function getExplorerTableData(
 export async function getTokenUsageStats(
   db: Kysely<PostgresDatabase>,
 ): Promise<NodePostgresTokenUsage[]> {
-  const result = await sql<{
-    model: string;
-    message_count: number;
-    total_input_tokens: string;
-    total_output_tokens: string;
-  }>`
+  const result = await sql<TokenUsageRow>`
     SELECT model,
            COUNT(*)::integer AS message_count,
            COALESCE(SUM(input_tokens), 0)::bigint AS total_input_tokens,
@@ -298,35 +350,55 @@ export async function getTokenUsageStats(
 
   return result.rows.map((row) => ({
     model: row.model,
-    messageCount: Number(row.message_count ?? 0),
-    totalInputTokens: Number(row.total_input_tokens ?? 0),
-    totalOutputTokens: Number(row.total_output_tokens ?? 0),
+    messageCount: Number(row.message_count),
+    totalInputTokens: Number(row.total_input_tokens),
+    totalOutputTokens: Number(row.total_output_tokens),
   }));
 }
 
-/**
- * Computes chat and message statistics per character or group bot.
- *
- * @param db - Kysely database instance.
- * @returns Per-bot session and message metrics ordered by character position.
- */
-export async function getBotChatStats(
-  db: Kysely<PostgresDatabase>,
-): Promise<NodePostgresBotChatStats[]> {
-  const result = await sql<{
-    id: string;
-    name: string;
-    image: string | null;
-    kind: "character" | "group";
-    total_sessions: number;
-    total_messages: number;
-    user_messages: number;
-    bot_messages: number;
-    longest_session_messages: number;
-    last_active_date: string | null;
-    avg_bot_message_len: number;
-    avg_user_message_len: number;
-  }>`
+/** Aggregate row of one bot's chat statistics. */
+type BotChatStatsRow = {
+  id: string;
+  name: string;
+  image: string | null;
+  kind: "character" | "group";
+  total_sessions: number;
+  total_messages: number;
+  user_messages: number;
+  bot_messages: number;
+  longest_session_messages: number;
+  last_active_date: string | null;
+  avg_bot_message_len: number;
+  avg_user_message_len: number;
+};
+
+/** Maps one aggregate row onto its bot chat statistics entry. */
+function mapBotChatStatsRow(row: BotChatStatsRow): NodePostgresBotChatStats {
+  const totalSessions = Number(row.total_sessions);
+  const totalMessages = Number(row.total_messages);
+  return {
+    id: row.id,
+    name: row.name,
+    avatarKey: row.image ?? undefined,
+    image: row.image ?? undefined,
+    isGroup: row.kind === "group",
+    totalSessions,
+    totalMessages,
+    userMessages: Number(row.user_messages),
+    botMessages: Number(row.bot_messages),
+    longestSessionMessages: Number(row.longest_session_messages),
+    lastActiveDate:
+      row.last_active_date === null ? null : Number(row.last_active_date),
+    avgBotMessageLen: Number(row.avg_bot_message_len),
+    avgUserMessageLen: Number(row.avg_user_message_len),
+    avgMessagesPerSession:
+      totalSessions > 0 ? Math.round(totalMessages / totalSessions) : 0,
+  };
+}
+
+/** Per-bot session and message statistics query. */
+function botChatStatsQuery() {
+  return sql<BotChatStatsRow>`
     WITH session_counts AS (
       SELECT
         ch.character_id,
@@ -370,28 +442,18 @@ export async function getBotChatStats(
              cms.total_messages, cms.user_messages, cms.bot_messages,
              cms.avg_bot_len, cms.avg_user_len
     ORDER BY c.position ASC
-  `.execute(db);
+  `;
+}
 
-  return result.rows.map((row) => {
-    const totalSessions = Number(row.total_sessions ?? 0);
-    const totalMessages = Number(row.total_messages ?? 0);
-    return {
-      id: row.id,
-      name: row.name,
-      avatarKey: row.image ?? undefined,
-      image: row.image ?? undefined,
-      isGroup: row.kind === "group",
-      totalSessions,
-      totalMessages,
-      userMessages: Number(row.user_messages ?? 0),
-      botMessages: Number(row.bot_messages ?? 0),
-      longestSessionMessages: Number(row.longest_session_messages ?? 0),
-      lastActiveDate:
-        row.last_active_date === null ? null : Number(row.last_active_date),
-      avgBotMessageLen: Number(row.avg_bot_message_len ?? 0),
-      avgUserMessageLen: Number(row.avg_user_message_len ?? 0),
-      avgMessagesPerSession:
-        totalSessions > 0 ? Math.round(totalMessages / totalSessions) : 0,
-    };
-  });
+/**
+ * Computes chat and message statistics per character or group bot.
+ *
+ * @param db - Kysely database instance.
+ * @returns Per-bot session and message metrics ordered by character position.
+ */
+export async function getBotChatStats(
+  db: Kysely<PostgresDatabase>,
+): Promise<NodePostgresBotChatStats[]> {
+  const result = await botChatStatsQuery().execute(db);
+  return result.rows.map(mapBotChatStatsRow);
 }

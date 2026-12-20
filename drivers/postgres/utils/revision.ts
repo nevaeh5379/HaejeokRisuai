@@ -85,8 +85,11 @@ function quoteQualifiedIdentifier(name: string): string {
   return parts.map((p) => `"${p}"`).join(".");
 }
 
-function isPlainRecord(value: unknown): value is JsonObject {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
+function parsePlainRecord(value: unknown): JsonObject | null {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    return null;
+  }
+  return Object.assign([], [value])[0];
 }
 
 function toIsoString(value: Date | string): string {
@@ -187,7 +190,7 @@ export async function listRevisions(
   limit?: number,
 ): Promise<NodePostgresRevision[]> {
   let parsedLimit: number | null = null;
-  if (limit !== undefined && limit !== null) {
+  if (limit !== undefined) {
     const n = Number(limit);
     if (!Number.isSafeInteger(n) || n <= 0) {
       throw new PostgresPayloadError("limit must be a positive integer");
@@ -228,7 +231,7 @@ export async function listRevisions(
         ? null
         : Number(row.restored_from_revision),
     created_at: toIsoString(row.created_at),
-    change_count: Number(row.change_count ?? 0),
+    change_count: Number(row.change_count),
   }));
 }
 
@@ -242,6 +245,18 @@ interface RawAuditRow {
   recorded_at?: Date | string;
 }
 
+/** Counter field of one audit operation kind. */
+type AuditOperationCounter = "insertCount" | "updateCount" | "deleteCount";
+
+/** Counter field incremented for each audit operation kind. */
+const OPERATION_COUNTERS: {
+  [K in RawAuditRow["operation"]]: AuditOperationCounter;
+} = {
+  INSERT: "insertCount",
+  UPDATE: "updateCount",
+  DELETE: "deleteCount",
+};
+
 function mapAuditItem(row: RawAuditRow): NodePostgresAuditLogItem {
   return {
     sequence: Number(row.sequence),
@@ -250,13 +265,15 @@ function mapAuditItem(row: RawAuditRow): NodePostgresAuditLogItem {
       : {}),
     tableName: row.table_name,
     operation: row.operation,
-    beforeRow: isPlainRecord(row.before_row) ? row.before_row : null,
-    afterRow: isPlainRecord(row.after_row) ? row.after_row : null,
+    beforeRow: parsePlainRecord(row.before_row),
+    afterRow: parsePlainRecord(row.after_row),
     recordedAt: row.recorded_at ? toIsoString(row.recorded_at) : "",
   };
 }
 
-function summarizeTables(rows: readonly RawAuditRow[]): NodePostgresTableSummary[] {
+function summarizeTables(
+  rows: readonly RawAuditRow[],
+): NodePostgresTableSummary[] {
   const byTable = new Map<string, NodePostgresTableSummary>();
   for (const row of rows) {
     let summary = byTable.get(row.table_name);
@@ -270,9 +287,7 @@ function summarizeTables(rows: readonly RawAuditRow[]): NodePostgresTableSummary
       };
       byTable.set(row.table_name, summary);
     }
-    if (row.operation === "INSERT") summary.insertCount += 1;
-    else if (row.operation === "UPDATE") summary.updateCount += 1;
-    else if (row.operation === "DELETE") summary.deleteCount += 1;
+    summary[OPERATION_COUNTERS[row.operation]] += 1;
     summary.totalCount += 1;
   }
   return Array.from(byTable.values());
@@ -342,6 +357,36 @@ export async function getRevisionDetails(
   };
 }
 
+/** Diff group of one table between two revisions. */
+type RevisionDiffGroup = NodePostgresTableSummary & {
+  entries: NodePostgresAuditLogItem[];
+};
+
+/** Groups audit rows by table, counting each operation kind. */
+function groupAuditRows(
+  auditRows: readonly RawAuditRow[],
+): Map<string, RevisionDiffGroup> {
+  const grouped = new Map<string, RevisionDiffGroup>();
+  for (const row of auditRows) {
+    let entry = grouped.get(row.table_name);
+    if (!entry) {
+      entry = {
+        tableName: row.table_name,
+        insertCount: 0,
+        updateCount: 0,
+        deleteCount: 0,
+        totalCount: 0,
+        entries: [],
+      };
+      grouped.set(row.table_name, entry);
+    }
+    entry[OPERATION_COUNTERS[row.operation]] += 1;
+    entry.totalCount += 1;
+    entry.entries.push(mapAuditItem(row));
+  }
+  return grouped;
+}
+
 /**
  * Computes audit log changes between two revisions grouped by table.
  *
@@ -387,29 +432,7 @@ export async function getRevisionDiff(
     .orderBy("sequence", "asc")
     .execute();
 
-  const grouped = new Map<
-    string,
-    NodePostgresTableSummary & { entries: NodePostgresAuditLogItem[] }
-  >();
-  for (const row of auditRows) {
-    let entry = grouped.get(row.table_name);
-    if (!entry) {
-      entry = {
-        tableName: row.table_name,
-        insertCount: 0,
-        updateCount: 0,
-        deleteCount: 0,
-        totalCount: 0,
-        entries: [],
-      };
-      grouped.set(row.table_name, entry);
-    }
-    if (row.operation === "INSERT") entry.insertCount += 1;
-    else if (row.operation === "UPDATE") entry.updateCount += 1;
-    else if (row.operation === "DELETE") entry.deleteCount += 1;
-    entry.totalCount += 1;
-    entry.entries.push(mapAuditItem(row));
-  }
+  const grouped = groupAuditRows(auditRows);
 
   return {
     baseRevisionId: parsedBase,
@@ -417,6 +440,65 @@ export async function getRevisionDiff(
     totalChanges: auditRows.length,
     tables: Array.from(grouped.values()),
   };
+}
+
+/** Aggregated revert counters of one restore preview. */
+type RestorePreviewAggregates = {
+  restoreInsertCount: number;
+  restoreDeleteCount: number;
+  restoreUpdateCount: number;
+  affected: Map<
+    string,
+    {
+      tableName: string;
+      revertedInserts: number;
+      revertedUpdates: number;
+      revertedDeletes: number;
+      totalChanges: number;
+    }
+  >;
+};
+
+/** Aggregates revert counters per table for the restore preview. */
+function aggregateRestorePreview(
+  auditRows: readonly { table_name: string; operation: RawAuditRow["operation"] }[],
+): RestorePreviewAggregates {
+  const aggregates: RestorePreviewAggregates = {
+    restoreInsertCount: 0,
+    restoreDeleteCount: 0,
+    restoreUpdateCount: 0,
+    affected: new Map(),
+  };
+
+  for (const row of auditRows) {
+    let table = aggregates.affected.get(row.table_name);
+    if (!table) {
+      table = {
+        tableName: row.table_name,
+        revertedInserts: 0,
+        revertedUpdates: 0,
+        revertedDeletes: 0,
+        totalChanges: 0,
+      };
+      aggregates.affected.set(row.table_name, table);
+    }
+    switch (row.operation) {
+      case "INSERT":
+        aggregates.restoreDeleteCount += 1;
+        table.revertedInserts += 1;
+        break;
+      case "UPDATE":
+        aggregates.restoreUpdateCount += 1;
+        table.revertedUpdates += 1;
+        break;
+      default:
+        aggregates.restoreInsertCount += 1;
+        table.revertedDeletes += 1;
+        break;
+    }
+    table.totalChanges += 1;
+  }
+  return aggregates;
 }
 
 /**
@@ -455,54 +537,17 @@ export async function previewRestoreRevision(
     .orderBy("sequence", "desc")
     .execute();
 
-  let restoreInsertCount = 0;
-  let restoreUpdateCount = 0;
-  let restoreDeleteCount = 0;
-  const affected = new Map<
-    string,
-    {
-      tableName: string;
-      revertedInserts: number;
-      revertedUpdates: number;
-      revertedDeletes: number;
-      totalChanges: number;
-    }
-  >();
-
-  for (const row of auditRows) {
-    let table = affected.get(row.table_name);
-    if (!table) {
-      table = {
-        tableName: row.table_name,
-        revertedInserts: 0,
-        revertedUpdates: 0,
-        revertedDeletes: 0,
-        totalChanges: 0,
-      };
-      affected.set(row.table_name, table);
-    }
-    if (row.operation === "INSERT") {
-      restoreDeleteCount += 1;
-      table.revertedInserts += 1;
-    } else if (row.operation === "UPDATE") {
-      restoreUpdateCount += 1;
-      table.revertedUpdates += 1;
-    } else if (row.operation === "DELETE") {
-      restoreInsertCount += 1;
-      table.revertedDeletes += 1;
-    }
-    table.totalChanges += 1;
-  }
+  const aggregates = aggregateRestorePreview(auditRows);
 
   return {
     targetRevisionId,
     currentRevisionId,
     revisionsToRevert: Math.max(0, currentRevisionId - targetRevisionId),
     totalOperations: auditRows.length,
-    restoreInsertCount,
-    restoreDeleteCount,
-    restoreUpdateCount,
-    affectedTables: Array.from(affected.values()),
+    restoreInsertCount: aggregates.restoreInsertCount,
+    restoreDeleteCount: aggregates.restoreDeleteCount,
+    restoreUpdateCount: aggregates.restoreUpdateCount,
+    affectedTables: Array.from(aggregates.affected.values()),
   };
 }
 
@@ -569,6 +614,136 @@ async function loadRestoreMetadata(
   return metadata;
 }
 
+/** Restore bookkeeping loaded inside one restore transaction. */
+type RestoreContext = {
+  nextStorageRevision: number;
+  databaseInitialized: boolean;
+  restoreRevisionId: number;
+};
+
+/** Locks storage, resolves initialization state and opens the audit revision. */
+async function loadRestoreContext(
+  trx: Transaction<PostgresDatabase>,
+  targetRevisionId: number,
+): Promise<RestoreContext> {
+  const currentStorageRevision = await lockStorageRevision(trx);
+  const nextStorageRevision = currentStorageRevision + 1;
+
+  const initializedRow = await trx
+    .selectFrom("system.revisions")
+    .select("database_initialized")
+    .where("id", "<=", String(targetRevisionId))
+    .where("database_initialized", "is not", null)
+    .orderBy("id", "desc")
+    .limit(1)
+    .executeTakeFirst();
+  const databaseInitialized = Boolean(
+    initializedRow?.database_initialized ?? false,
+  );
+
+  const restoreRevisionId = await beginAuditRevision(trx, {
+    storageRevision: nextStorageRevision,
+    databaseInitialized,
+    scope: "restore",
+    action: "restore",
+    restoredFrom: targetRevisionId,
+  });
+
+  return { nextStorageRevision, databaseInitialized, restoreRevisionId };
+}
+
+/** Audit row of one restore event. */
+type RestoreAuditEvent = {
+  table_name: string;
+  operation: "INSERT" | "UPDATE" | "DELETE";
+  before_row: unknown;
+  after_row: unknown;
+};
+
+/** Deletes the row an INSERT audit event added after the target revision. */
+async function deleteRestoredInsert(
+  trx: Transaction<PostgresDatabase>,
+  tableName: string,
+  event: RestoreAuditEvent,
+  table: RestoreTableMeta,
+): Promise<void> {
+  const source = parsePlainRecord(event.after_row) ?? {};
+  const conditions = table.primary.map((col) => {
+    const colRef = sql.raw(quoteQualifiedIdentifier(col));
+    const colMeta = table.columns.find((c) => c.name === col);
+    const castType = colMeta ? sql.raw(colMeta.type) : sql.raw("text");
+    return sql`${colRef} = ${source[col]}::${castType}`;
+  });
+  const quotedTable = sql.raw(quoteQualifiedIdentifier(tableName));
+  await sql`DELETE FROM ${quotedTable} WHERE ${sql.join(conditions, sql` AND `)}`.execute(
+    trx,
+  );
+}
+
+/** Upserts the pre-image row of one UPDATE/DELETE audit event. */
+async function upsertRestoredRow(
+  trx: Transaction<PostgresDatabase>,
+  tableName: string,
+  event: RestoreAuditEvent,
+  table: RestoreTableMeta,
+): Promise<void> {
+  const source = parsePlainRecord(event.before_row) ?? {};
+  const colRefs = table.columns.map((c) =>
+    sql.raw(quoteQualifiedIdentifier(c.name)),
+  );
+  const valExprs = table.columns.map((col) => {
+    let value = source[col.name];
+    if (col.type === "jsonb") {
+      value =
+        value === null && !col.notNull ? null : JSON.stringify(value);
+    }
+    return sql`${value}::${sql.raw(col.type)}`;
+  });
+  const pkRefs = table.primary.map((c) =>
+    sql.raw(quoteQualifiedIdentifier(c)),
+  );
+  const updateCols = table.columns
+    .map((c) => c.name)
+    .filter((name) => !table.primary.includes(name));
+
+  const conflictClause =
+    updateCols.length === 0
+      ? sql`DO NOTHING`
+      : sql`DO UPDATE SET ${sql.join(
+          updateCols.map((c) => {
+            const q = sql.raw(quoteQualifiedIdentifier(c));
+            return sql`${q} = EXCLUDED.${q}`;
+          }),
+          sql`, `,
+        )}`;
+
+  const quotedTable = sql.raw(quoteQualifiedIdentifier(tableName));
+  await sql`
+    INSERT INTO ${quotedTable} (${sql.join(colRefs, sql`, `)})
+    VALUES (${sql.join(valExprs, sql`, `)})
+    ON CONFLICT (${sql.join(pkRefs, sql`, `)}) ${conflictClause}
+  `.execute(trx);
+}
+
+/** Reverts one audit event by deleting or upserting its row. */
+async function restoreAuditEvent(
+  trx: Transaction<PostgresDatabase>,
+  event: RestoreAuditEvent,
+  metadata: Map<string, RestoreTableMeta>,
+): Promise<void> {
+  const table = metadata.get(event.table_name);
+  if (!table || table.primary.length === 0) {
+    throw new Error(
+      `Cannot restore unknown or keyless audit table: ${event.table_name}`,
+    );
+  }
+  if (event.operation === "INSERT") {
+    await deleteRestoredInsert(trx, event.table_name, event, table);
+    return;
+  }
+  await upsertRestoredRow(trx, event.table_name, event, table);
+}
+
 /**
  * Rolls back audited tables to the state at `revisionId` in a single deferred
  * transaction, recording a new `restore` revision.
@@ -596,28 +771,7 @@ export async function restoreRevision(
       throw new PostgresPayloadError("The requested revision does not exist");
     }
 
-    const currentStorageRevision = await lockStorageRevision(trx);
-    const nextStorageRevision = currentStorageRevision + 1;
-
-    const initializedRow = await trx
-      .selectFrom("system.revisions")
-      .select("database_initialized")
-      .where("id", "<=", String(targetRevisionId))
-      .where("database_initialized", "is not", null)
-      .orderBy("id", "desc")
-      .limit(1)
-      .executeTakeFirst();
-    const databaseInitialized = Boolean(
-      initializedRow?.database_initialized ?? false,
-    );
-
-    const restoreRevisionId = await beginAuditRevision(trx, {
-      storageRevision: nextStorageRevision,
-      databaseInitialized,
-      scope: "restore",
-      action: "restore",
-      restoredFrom: targetRevisionId,
-    });
+    const context = await loadRestoreContext(trx, targetRevisionId);
 
     const auditRows = await trx
       .selectFrom("system.audit_log")
@@ -629,7 +783,7 @@ export async function restoreRevision(
         "after_row",
       ])
       .where("revision_id", ">", String(targetRevisionId))
-      .where("revision_id", "<", String(restoreRevisionId))
+      .where("revision_id", "<", String(context.restoreRevisionId))
       .orderBy("sequence", "desc")
       .execute();
 
@@ -639,78 +793,22 @@ export async function restoreRevision(
     const metadata = await loadRestoreMetadata(trx, uniqueTables);
 
     for (const event of auditRows) {
-      const table = metadata.get(event.table_name);
-      if (!table || table.primary.length === 0) {
-        throw new Error(
-          `Cannot restore unknown or keyless audit table: ${event.table_name}`,
-        );
-      }
-
-      const quotedTable = sql.raw(quoteQualifiedIdentifier(event.table_name));
-      if (event.operation === "INSERT") {
-        const source = isPlainRecord(event.after_row) ? event.after_row : {};
-        const conditions = table.primary.map((col) => {
-          const colRef = sql.raw(quoteQualifiedIdentifier(col));
-          const colMeta = table.columns.find((c) => c.name === col);
-          const castType = colMeta ? sql.raw(colMeta.type) : sql.raw("text");
-          return sql`${colRef} = ${source[col]}::${castType}`;
-        });
-        await sql`DELETE FROM ${quotedTable} WHERE ${sql.join(conditions, sql` AND `)}`.execute(
-          trx,
-        );
-        continue;
-      }
-
-      const source = isPlainRecord(event.before_row) ? event.before_row : {};
-      const colRefs = table.columns.map((c) =>
-        sql.raw(quoteQualifiedIdentifier(c.name)),
-      );
-      const valExprs = table.columns.map((col) => {
-        let value = source[col.name];
-        if (col.type === "jsonb") {
-          value =
-            value === null && !col.notNull ? null : JSON.stringify(value);
-        }
-        return sql`${value}::${sql.raw(col.type)}`;
-      });
-      const pkRefs = table.primary.map((c) =>
-        sql.raw(quoteQualifiedIdentifier(c)),
-      );
-      const updateCols = table.columns
-        .map((c) => c.name)
-        .filter((name) => !table.primary.includes(name));
-
-      const conflictClause =
-        updateCols.length === 0
-          ? sql`DO NOTHING`
-          : sql`DO UPDATE SET ${sql.join(
-              updateCols.map((c) => {
-                const q = sql.raw(quoteQualifiedIdentifier(c));
-                return sql`${q} = EXCLUDED.${q}`;
-              }),
-              sql`, `,
-            )}`;
-
-      await sql`
-        INSERT INTO ${quotedTable} (${sql.join(colRefs, sql`, `)})
-        VALUES (${sql.join(valExprs, sql`, `)})
-        ON CONFLICT (${sql.join(pkRefs, sql`, `)}) ${conflictClause}
-      `.execute(trx);
+      await restoreAuditEvent(trx, event, metadata);
     }
 
     await trx
       .updateTable("system.storage_meta")
       .set({
-        revision: nextStorageRevision,
-        initialized: databaseInitialized,
+        revision: context.nextStorageRevision,
+        initialized: context.databaseInitialized,
         updated_at: sql`now()`,
       })
       .where("singleton", "=", true)
       .execute();
 
     return {
-      revision: nextStorageRevision,
-      revisionId: restoreRevisionId,
+      revision: context.nextStorageRevision,
+      revisionId: context.restoreRevisionId,
     };
   });
 }

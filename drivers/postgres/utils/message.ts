@@ -9,6 +9,12 @@ import type {
 } from "../../../shared/storage/src/sqlStorage.ts";
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
 import { splitMessage } from "../relationalCodec.ts";
+import { objectProperty } from "../../../shared/protocol/objectProperty.ts";
+import type {
+  AttributeRow,
+  MessageGenerationRow,
+  MessagePromptSplit,
+} from "../../common/relationalRows.ts";
 import type { PostgresDatabase } from "../type.ts";
 import {
   detachMessagesFromBranchGraph,
@@ -18,6 +24,37 @@ import {
   loadBranchPage,
 } from "./branch.ts";
 import { beginRevision, lockStorageRevision } from "./revision.ts";
+
+/** Aggregate row of one recent chat summary. */
+type RecentChatRow = {
+  character_id: string;
+  character_name: string;
+  character_image: string | null;
+  character_kind: "character" | "group";
+  chat_id: string;
+  chat_position: number;
+  chat_name: string;
+  folder_id: string | null;
+  last_message_time: string | null;
+  last_message_text: string | null;
+};
+
+/** Maps one recent-chat row onto its summary entry. */
+function mapRecentChatRow(row: RecentChatRow): RecentChat {
+  return {
+    characterId: row.character_id,
+    characterName: row.character_name,
+    characterImage: row.character_image ?? null,
+    characterType: row.character_kind,
+    chatId: row.chat_id,
+    chatPosition: Number(row.chat_position),
+    chatName: row.chat_name,
+    folderId: row.folder_id ?? null,
+    lastDate:
+      row.last_message_time === null ? null : Number(row.last_message_time),
+    lastMessage: row.last_message_text ?? "",
+  };
+}
 
 /**
  * Lists recent chats across non-trashed characters, pinning `activeChatId` first when provided.
@@ -38,18 +75,7 @@ export async function listRecentChats(
     : 50;
   const activeId = activeChatId ?? null;
 
-  const result = await sql<{
-    character_id: string;
-    character_name: string;
-    character_image: string | null;
-    character_kind: "character" | "group";
-    chat_id: string;
-    chat_position: number;
-    chat_name: string;
-    folder_id: string | null;
-    last_message_time: string | null;
-    last_message_text: string | null;
-  }>`
+  const result = await sql<RecentChatRow>`
     SELECT ch.character_id,
            c.name AS character_name,
            c.image AS character_image,
@@ -78,94 +104,38 @@ export async function listRecentChats(
     LIMIT ${limit}
   `.execute(db);
 
-  return result.rows.map((row) => ({
-    characterId: row.character_id,
-    characterName: row.character_name,
-    characterImage: row.character_image ?? null,
-    characterType: row.character_kind,
-    chatId: row.chat_id,
-    chatPosition: Number(row.chat_position ?? 0),
-    chatName: row.chat_name,
-    folderId: row.folder_id ?? null,
-    lastDate:
-      row.last_message_time === null ? null : Number(row.last_message_time),
-    lastMessage: row.last_message_text ?? "",
-  }));
+  return result.rows.map(mapRecentChatRow);
 }
 
-interface SplitMessageResult {
-  core: {
-    chat_id: string;
-    id: string;
-    position: number;
-    role: "user" | "char";
-    content_text: string | null;
-    content_binary: Buffer | null;
-    saying_character_id: string | null;
-    sent_time: number | null;
-    sender_name: string | null;
-    other_user: boolean | null;
-    disabled_scope: "false" | "true" | "allBefore" | null;
-    is_comment: boolean | null;
-  };
-  attributes: Array<{ key: string; value: string }>;
-  generation: {
-    chat_id: string;
-    message_id: string;
-    model: string | null;
-    generation_id: string | null;
-    input_tokens: number | null;
-    output_tokens: number | null;
-    max_context: number | null;
-    stage1_time: number | null;
-    stage2_time: number | null;
-    stage3_time: number | null;
-    stage4_time: number | null;
-  } | null;
-  prompt: {
-    info: { chat_id: string; message_id: string; prompt_name: string | null } | null;
-    toggles: Array<{
-      chat_id: string;
-      message_id: string;
-      position: number;
-      toggle_key: string;
-      toggle_value: string | null;
-    }>;
-    items: Array<{
-      chat_id: string;
-      message_id: string;
-      position: number;
-      payload: string;
-    }>;
-  } | null;
-}
+/** Inputs of one message upsert inside an open transaction. */
+type UpsertMessageInput = {
+  chatId: string;
+  messageId: string;
+  position: number;
+  data: unknown;
+};
 
-/**
- * Upserts a single split message and all of its child tables within an existing transaction.
- *
- * @param trx - Active database transaction.
- * @param chatId - Owning chat ID.
- * @param messageId - Message ID.
- * @param position - Zero-based message position.
- * @param data - Raw message payload to split and persist.
- * @returns Summary of the persisted message identity and position.
- */
-export async function upsertMessageInTransaction(
+/** Core `chat.messages` columns written by one message upsert. */
+type MessageCoreWrite = {
+  chat_id: string;
+  id: string;
+  position: number;
+  role: "user" | "char";
+  content_text: string | null;
+  content_binary: Buffer | null;
+  saying_character_id: string | null;
+  sent_time: number | null;
+  sender_name: string | null;
+  other_user: boolean | null;
+  disabled_scope: "false" | "true" | "allBefore" | null;
+  is_comment: boolean | null;
+};
+
+/** Inserts or updates the core `chat.messages` row. */
+async function upsertMessageCoreRow(
   trx: Transaction<PostgresDatabase>,
-  chatId: string,
-  messageId: string,
-  position: number,
-  data: unknown,
-): Promise<{ chatId: string; id: string; position: number }> {
-  const split = splitMessage({
-    id: messageId,
-    chatId,
-    position,
-    data,
-  }) as SplitMessageResult;
-
-  const core = split.core;
-
+  core: MessageCoreWrite,
+): Promise<void> {
   await trx
     .insertInto("chat.messages")
     .values({
@@ -199,87 +169,122 @@ export async function upsertMessageInTransaction(
       }),
     )
     .execute();
+}
 
-  const attrKeys = split.attributes.map((a) => a.key);
-  if (split.attributes.length > 0) {
-    await trx
-      .insertInto("chat.message_attributes")
-      .values(
-        split.attributes.map((a) => ({
-          chat_id: chatId,
-          message_id: core.id,
-          key: a.key,
-          value: JSON.stringify(a.value),
-        })),
-      )
-      .onConflict((oc) =>
-        oc
-          .columns(["chat_id", "message_id", "key"])
-          .doUpdateSet((eb) => ({ value: eb.ref("excluded.value") })),
-      )
-      .execute();
-
+/** Replaces the attribute rows of one message, deleting stale keys. */
+async function upsertMessageAttributes(
+  trx: Transaction<PostgresDatabase>,
+  chatId: string,
+  messageId: string,
+  attributes: readonly AttributeRow[],
+): Promise<void> {
+  if (attributes.length === 0) {
     await trx
       .deleteFrom("chat.message_attributes")
       .where("chat_id", "=", chatId)
-      .where("message_id", "=", core.id)
-      .where("key", "not in", attrKeys)
+      .where("message_id", "=", messageId)
       .execute();
-  } else {
-    await trx
-      .deleteFrom("chat.message_attributes")
-      .where("chat_id", "=", chatId)
-      .where("message_id", "=", core.id)
-      .execute();
+    return;
   }
 
-  if (split.generation) {
-    const gen = split.generation;
-    await trx
-      .insertInto("chat.message_generation")
-      .values(gen)
-      .onConflict((oc) =>
-        oc.columns(["chat_id", "message_id"]).doUpdateSet({
-          model: gen.model,
-          generation_id: gen.generation_id,
-          input_tokens: gen.input_tokens,
-          output_tokens: gen.output_tokens,
-          max_context: gen.max_context,
-          stage1_time: gen.stage1_time,
-          stage2_time: gen.stage2_time,
-          stage3_time: gen.stage3_time,
-          stage4_time: gen.stage4_time,
-        }),
-      )
-      .execute();
-  } else {
+  const attrKeys = attributes.map((a) => a.key);
+  await trx
+    .insertInto("chat.message_attributes")
+    .values(
+      attributes.map((a) => ({
+        chat_id: chatId,
+        message_id: messageId,
+        key: a.key,
+        value: JSON.stringify(a.value),
+      })),
+    )
+    .onConflict((oc) =>
+      oc
+        .columns(["chat_id", "message_id", "key"])
+        .doUpdateSet((eb) => ({ value: eb.ref("excluded.value") })),
+    )
+    .execute();
+
+  await trx
+    .deleteFrom("chat.message_attributes")
+    .where("chat_id", "=", chatId)
+    .where("message_id", "=", messageId)
+    .where("key", "not in", attrKeys)
+    .execute();
+}
+
+/** Replaces the generation row of one message, deleting it when absent. */
+async function upsertMessageGeneration(
+  trx: Transaction<PostgresDatabase>,
+  chatId: string,
+  messageId: string,
+  generation: MessageGenerationRow | null,
+): Promise<void> {
+  if (!generation) {
     await trx
       .deleteFrom("chat.message_generation")
       .where("chat_id", "=", chatId)
-      .where("message_id", "=", core.id)
+      .where("message_id", "=", messageId)
       .execute();
+    return;
   }
 
-  if (split.prompt?.info) {
-    const info = split.prompt.info;
-    await trx
-      .insertInto("chat.message_prompt_info")
-      .values(info)
-      .onConflict((oc) =>
-        oc
-          .columns(["chat_id", "message_id"])
-          .doUpdateSet({ prompt_name: info.prompt_name }),
-      )
-      .execute();
-  } else {
+  const gen = generation;
+  await trx
+    .insertInto("chat.message_generation")
+    .values(gen)
+    .onConflict((oc) =>
+      oc.columns(["chat_id", "message_id"]).doUpdateSet({
+        model: gen.model,
+        generation_id: gen.generation_id,
+        input_tokens: gen.input_tokens,
+        output_tokens: gen.output_tokens,
+        max_context: gen.max_context,
+        stage1_time: gen.stage1_time,
+        stage2_time: gen.stage2_time,
+        stage3_time: gen.stage3_time,
+        stage4_time: gen.stage4_time,
+      }),
+    )
+    .execute();
+}
+
+/** Replaces the prompt-info row of one message, deleting it when absent. */
+async function upsertMessagePromptInfo(
+  trx: Transaction<PostgresDatabase>,
+  chatId: string,
+  messageId: string,
+  prompt: MessagePromptSplit | null,
+): Promise<void> {
+  const info = prompt?.info;
+  if (!info) {
     await trx
       .deleteFrom("chat.message_prompt_info")
       .where("chat_id", "=", chatId)
-      .where("message_id", "=", core.id)
+      .where("message_id", "=", messageId)
       .execute();
+    return;
   }
 
-  const toggles = split.prompt?.toggles ?? [];
+  await trx
+    .insertInto("chat.message_prompt_info")
+    .values(info)
+    .onConflict((oc) =>
+      oc
+        .columns(["chat_id", "message_id"])
+        .doUpdateSet({ prompt_name: info.prompt_name }),
+    )
+    .execute();
+}
+
+/** Replaces the prompt-toggle rows of one message, pruning stale positions. */
+async function upsertMessagePromptToggles(
+  trx: Transaction<PostgresDatabase>,
+  chatId: string,
+  messageId: string,
+  prompt: MessagePromptSplit | null,
+): Promise<void> {
+  const toggles = prompt?.toggles ?? [];
   for (let start = 0; start < toggles.length; start += 500) {
     await trx
       .insertInto("chat.message_prompt_toggles")
@@ -295,11 +300,19 @@ export async function upsertMessageInTransaction(
   await trx
     .deleteFrom("chat.message_prompt_toggles")
     .where("chat_id", "=", chatId)
-    .where("message_id", "=", core.id)
+    .where("message_id", "=", messageId)
     .where("position", ">=", toggles.length)
     .execute();
+}
 
-  const items = split.prompt?.items ?? [];
+/** Replaces the prompt-item rows of one message, pruning stale positions. */
+async function upsertMessagePromptItems(
+  trx: Transaction<PostgresDatabase>,
+  chatId: string,
+  messageId: string,
+  prompt: MessagePromptSplit | null,
+): Promise<void> {
+  const items = prompt?.items ?? [];
   if (items.length > 0) {
     await trx
       .insertInto("chat.message_prompt_items")
@@ -319,11 +332,38 @@ export async function upsertMessageInTransaction(
   await trx
     .deleteFrom("chat.message_prompt_items")
     .where("chat_id", "=", chatId)
-    .where("message_id", "=", core.id)
+    .where("message_id", "=", messageId)
     .where("position", ">=", items.length)
     .execute();
+}
 
-  return { chatId, id: core.id, position: core.position };
+/**
+ * Upserts a single split message and all of its child tables within an existing transaction.
+ *
+ * @param trx - Active database transaction.
+ * @param input - Chat ID, message ID, position and raw payload to split and persist.
+ * @returns Summary of the persisted message identity and position.
+ */
+export async function upsertMessageInTransaction(
+  trx: Transaction<PostgresDatabase>,
+  input: UpsertMessageInput,
+): Promise<{ chatId: string; id: string; position: number }> {
+  const split = splitMessage({
+    id: input.messageId,
+    chatId: input.chatId,
+    position: input.position,
+    data: input.data,
+  });
+  const core = split.core;
+
+  await upsertMessageCoreRow(trx, core);
+  await upsertMessageAttributes(trx, input.chatId, core.id, split.attributes);
+  await upsertMessageGeneration(trx, input.chatId, core.id, split.generation);
+  await upsertMessagePromptInfo(trx, input.chatId, core.id, split.prompt);
+  await upsertMessagePromptToggles(trx, input.chatId, core.id, split.prompt);
+  await upsertMessagePromptItems(trx, input.chatId, core.id, split.prompt);
+
+  return { chatId: input.chatId, id: core.id, position: core.position };
 }
 
 /**
@@ -345,11 +385,14 @@ export async function saveMessage(
   if (typeof chatId !== "string" || chatId.trim().length === 0) {
     throw new PostgresPayloadError("chatId must be a non-empty string");
   }
-  const messageId =
+  const rawId = objectProperty(message, "id");
+  const chatIdText =
     typeof message.chatId === "string" && message.chatId.length > 0
       ? message.chatId
-      : (message as { id?: string }).id;
-  if (typeof messageId !== "string" || messageId.trim().length === 0) {
+      : undefined;
+  const fallbackId = typeof rawId === "string" ? rawId : undefined;
+  const messageId = chatIdText ?? fallbackId;
+  if (messageId === undefined || messageId.trim().length === 0) {
     throw new PostgresPayloadError("message must have a non-empty chatId");
   }
 
@@ -358,13 +401,12 @@ export async function saveMessage(
     const revision = await beginRevision(trx, "message:save");
     onRevision?.(revision);
 
-    const saved = await upsertMessageInTransaction(
-      trx,
+    const saved = await upsertMessageInTransaction(trx, {
       chatId,
       messageId,
-      message.position ?? 0,
-      message,
-    );
+      position: message.position,
+      data: message,
+    });
     await ensureChatBranchGraph(trx, chatId);
     await linkIncomingMessagesToActiveBranches(trx, [saved]);
 
@@ -487,6 +529,42 @@ export async function pageMessages(
   });
 }
 
+/** Aggregate row of one message search hit. */
+type MessageSearchRow = {
+  storage_state: "active" | "cold";
+  archive_id: string | null;
+  character_id: string | null;
+  character_name: string | null;
+  chat_id: string | null;
+  chat_name: string;
+  message_id: string;
+  position: number;
+  role: "user" | "char";
+  sent_time: string | null;
+  sender_name: string | null;
+  snippet: string;
+};
+
+/** Maps one search hit row onto its result entry. */
+function mapMessageSearchRow(
+  row: MessageSearchRow,
+): NodePostgresMessageSearchResult {
+  return {
+    storageState: row.storage_state,
+    archiveId: row.archive_id,
+    characterId: row.character_id,
+    characterName: row.character_name,
+    chatId: row.chat_id,
+    chatName: row.chat_name,
+    messageId: row.message_id,
+    position: Number(row.position),
+    role: row.role,
+    sentTime: row.sent_time === null ? null : Number(row.sent_time),
+    senderName: row.sender_name,
+    snippet: row.snippet,
+  };
+}
+
 /**
  * Searches messages across active and/or cold storage using PostgreSQL full-text search.
  *
@@ -519,20 +597,7 @@ export async function searchMessages(
     ? Math.min(Math.max(parsedLimit, 1), 500)
     : 50;
 
-  const result = await sql<{
-    storage_state: "active" | "cold";
-    archive_id: string | null;
-    character_id: string | null;
-    character_name: string | null;
-    chat_id: string | null;
-    chat_name: string;
-    message_id: string;
-    position: number;
-    role: "user" | "char";
-    sent_time: string | null;
-    sender_name: string | null;
-    snippet: string;
-  }>`
+  const result = await sql<MessageSearchRow>`
     SELECT
       m.storage_state,
       m.archive_id,
@@ -561,18 +626,5 @@ export async function searchMessages(
     LIMIT ${limit}
   `.execute(db);
 
-  return result.rows.map((row) => ({
-    storageState: row.storage_state,
-    archiveId: row.archive_id,
-    characterId: row.character_id,
-    characterName: row.character_name,
-    chatId: row.chat_id,
-    chatName: row.chat_name,
-    messageId: row.message_id,
-    position: Number(row.position ?? 0),
-    role: row.role,
-    sentTime: row.sent_time === null ? null : Number(row.sent_time),
-    senderName: row.sender_name,
-    snippet: row.snippet,
-  }));
+  return result.rows.map(mapMessageSearchRow);
 }

@@ -4,7 +4,9 @@ import { sql, type Kysely, type Transaction } from "kysely";
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
 import { decodeJsonValue, encodeJsonValue } from "../jsonCodec.ts";
 import { splitMessage } from "../relationalCodec.ts";
-import type { JsonObject, JsonValue } from "../../../shared/protocol/json.ts";
+import { asUnknownArray } from "../../common/relationalRows.ts";
+import type { JsonValue } from "../../../shared/protocol/json.ts";
+import { objectProperty } from "../../../shared/protocol/objectProperty.ts";
 import type { PostgresDatabase } from "../type.ts";
 import { beginAuditRevision } from "./revision.ts";
 
@@ -38,8 +40,8 @@ function normalizePagination(options: { offset: number; limit: number }): {
   offset: number;
   limit: number;
 } {
-  const offset = Math.floor(Number(options?.offset ?? 0));
-  const limit = Math.floor(Number(options?.limit ?? 0));
+  const offset = Math.floor(Number(options.offset));
+  const limit = Math.floor(Number(options.limit));
   if (!Number.isSafeInteger(offset) || offset < 0) {
     throw new PostgresPayloadError("offset must be a non-negative integer");
   }
@@ -60,7 +62,7 @@ export async function countColdStorage(db: DbOrTrx): Promise<number> {
     .selectFrom("cold.archives")
     .select((eb) => eb.fn.countAll<string>().as("count"))
     .executeTakeFirstOrThrow();
-  return Number(row.count ?? 0);
+  return Number(row.count);
 }
 
 /**
@@ -121,6 +123,36 @@ export async function getColdStorageItem(
   return null;
 }
 
+/** Reads one string field of a runtime object, undefined when absent. */
+function rowText(source: object, key: string): string | undefined {
+  const value = objectProperty(source, key);
+  return typeof value === "string" ? value : undefined;
+}
+
+/** Chat mirror fields read from one cold archive payload. */
+type ColdChatMirror = {
+  chatId: string | null;
+  name: string;
+  note: string;
+  messages: JsonValue[];
+};
+
+/** Reads the optional embedded chat mirror of a cold archive value. */
+function coldChatMirror(value: unknown): ColdChatMirror | null {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    return null;
+  }
+  const messages = asUnknownArray(objectProperty(value, "message"));
+  if (messages === null) return null;
+  const chatId = rowText(value, "id");
+  return {
+    chatId: chatId ?? null,
+    name: rowText(value, "name") ?? "",
+    note: rowText(value, "note") ?? "",
+    messages,
+  };
+}
+
 /**
  * Upserts a cold storage archive payload by UUID key with audit revision tracking.
  *
@@ -167,71 +199,83 @@ export async function setColdStorageItem(
       DELETE FROM cold.chats WHERE archive_id = ${normalizedKey}::uuid
     `.execute(trx);
 
-    if (
-      value !== null &&
-      typeof value === "object" &&
-      !Array.isArray(value) &&
-      Array.isArray((value as JsonObject).message)
-    ) {
-      const chatObj = value as JsonObject;
-      const messages = chatObj.message as JsonValue[];
-      await sql`
-        INSERT INTO cold.chats (archive_id, position, original_chat_id, name, note)
-        VALUES (
-          ${normalizedKey}::uuid,
-          0,
-          ${typeof chatObj.id === "string" ? chatObj.id : null},
-          ${typeof chatObj.name === "string" ? chatObj.name : ""},
-          ${typeof chatObj.note === "string" ? chatObj.note : ""}
-        )
-      `.execute(trx);
-
-      for (let i = 0; i < messages.length; i++) {
-        const msg = messages[i];
-        if (!msg || typeof msg !== "object") continue;
-        const msgRec = msg as JsonObject;
-        const msgId =
-          typeof msgRec.chatId === "string" && msgRec.chatId.length > 0
-            ? msgRec.chatId
-            : `cold-msg-${i}`;
-        const split = splitMessage({
-          id: msgId,
-          chatId: normalizedKey,
-          position: i,
-          data: msgRec,
-        });
-        const core = split.core;
-        await sql`
-          INSERT INTO cold.messages (
-            archive_id, chat_position, position, original_message_id,
-            role, content_text, content_binary, saying_character_id,
-            sent_time, sender_name, other_user, disabled_scope, is_comment
-          ) VALUES (
-            ${normalizedKey}::uuid, 0, ${i}, ${core.id},
-            ${core.role}, ${core.content_text}, ${core.content_binary},
-            ${core.saying_character_id}, ${core.sent_time}, ${core.sender_name},
-            ${core.other_user}, ${core.disabled_scope}, ${core.is_comment}
-          )
-        `.execute(trx);
-
-        if (split.generation) {
-          const gen = split.generation;
-          await sql`
-            INSERT INTO cold.message_generation (
-              archive_id, chat_position, message_position,
-              model, generation_id, input_tokens, output_tokens, max_context,
-              stage1_time, stage2_time, stage3_time, stage4_time
-            ) VALUES (
-              ${normalizedKey}::uuid, 0, ${i},
-              ${gen.model}, ${gen.generation_id}, ${gen.input_tokens},
-              ${gen.output_tokens}, ${gen.max_context},
-              ${gen.stage1_time}, ${gen.stage2_time}, ${gen.stage3_time}, ${gen.stage4_time}
-            )
-          `.execute(trx);
-        }
-      }
-    }
+    await mirrorColdChats(trx, normalizedKey, value);
   });
+}
+
+/** Mirrors the optional embedded chat of one cold archive payload. */
+async function mirrorColdChats(
+  trx: Transaction<PostgresDatabase>,
+  archiveId: string,
+  value: unknown,
+): Promise<void> {
+  const mirror = coldChatMirror(value);
+  if (mirror === null) return;
+
+  await sql`
+    INSERT INTO cold.chats (archive_id, position, original_chat_id, name, note)
+    VALUES (
+      ${archiveId}::uuid,
+      0,
+      ${mirror.chatId},
+      ${mirror.name},
+      ${mirror.note}
+    )
+  `.execute(trx);
+
+  for (let i = 0; i < mirror.messages.length; i++) {
+    await mirrorColdMessage(trx, archiveId, i, mirror.messages[i]);
+  }
+}
+
+/** Mirrors one message, and its generation when present, of the cold chat. */
+async function mirrorColdMessage(
+  trx: Transaction<PostgresDatabase>,
+  archiveId: string,
+  position: number,
+  message: JsonValue,
+): Promise<void> {
+  if (!message || typeof message !== "object" || Array.isArray(message)) {
+    return;
+  }
+  const chatId = rowText(message, "chatId");
+  const msgId =
+    chatId !== undefined && chatId.length > 0 ? chatId : `cold-msg-${position}`;
+  const split = splitMessage({
+    id: msgId,
+    chatId: archiveId,
+    position,
+    data: message,
+  });
+  const core = split.core;
+  await sql`
+    INSERT INTO cold.messages (
+      archive_id, chat_position, position, original_message_id,
+      role, content_text, content_binary, saying_character_id,
+      sent_time, sender_name, other_user, disabled_scope, is_comment
+    ) VALUES (
+      ${archiveId}::uuid, 0, ${position}, ${core.id},
+      ${core.role}, ${core.content_text}, ${core.content_binary},
+      ${core.saying_character_id}, ${core.sent_time}, ${core.sender_name},
+      ${core.other_user}, ${core.disabled_scope}, ${core.is_comment}
+    )
+  `.execute(trx);
+
+  if (split.generation) {
+    const gen = split.generation;
+    await sql`
+      INSERT INTO cold.message_generation (
+        archive_id, chat_position, message_position,
+        model, generation_id, input_tokens, output_tokens, max_context,
+        stage1_time, stage2_time, stage3_time, stage4_time
+      ) VALUES (
+        ${archiveId}::uuid, 0, ${position},
+        ${gen.model}, ${gen.generation_id}, ${gen.input_tokens},
+        ${gen.output_tokens}, ${gen.max_context},
+        ${gen.stage1_time}, ${gen.stage2_time}, ${gen.stage3_time}, ${gen.stage4_time}
+      )
+    `.execute(trx);
+  }
 }
 
 /**

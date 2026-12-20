@@ -3,6 +3,7 @@ import type {
   AuthorNoteUpdate,
 } from "../../../shared/protocol/domain/authorNote.ts";
 import type { JsonObject } from "../../../shared/protocol/json.ts";
+import { projectFields } from "../relationalCodecCore.ts";
 import {
   AuthorNoteError,
   EMPTY_AUTHOR_NOTE_HASH,
@@ -59,14 +60,17 @@ export function validateListKeys(
   let includeUpdatedAt = false;
 
   for (const key of keys) {
-    if (key === "name") {
-      includeName = true;
-    } else if (key === "updatedAt") {
-      includeUpdatedAt = true;
-    } else {
-      throw new PostgresPayloadError(
-        `Unsupported author note list key: ${String(key)}`,
-      );
+    switch (key) {
+      case "name":
+        includeName = true;
+        break;
+      case "updatedAt":
+        includeUpdatedAt = true;
+        break;
+      default:
+        throw new PostgresPayloadError(
+          `Unsupported author note list key: ${String(key)}`,
+        );
     }
   }
 
@@ -146,11 +150,14 @@ export function toAuthorNoteListItem<K extends AuthorNoteListKey>(
   selection: AuthorNoteListSelection,
 ): Pick<AuthorNoteFields, K> & { id: string } {
   const item: JsonObject = { id: row.id };
+  const keys: string[] = ["id"];
   if (selection.includeName) {
     item.name = row.id === NO_AUTHOR_NOTE ? "" : (row.name ?? "");
+    keys.push("name");
   }
   if (selection.includeUpdatedAt) {
     item.updatedAt = Number(row.updated_at);
+    keys.push("updatedAt");
   }
-  return item as Pick<AuthorNoteFields, K> & { id: string };
+  return projectFields<Pick<AuthorNoteFields, K> & { id: string }>(item, keys);
 }

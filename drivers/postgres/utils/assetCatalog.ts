@@ -187,7 +187,7 @@ export async function removeCatalogKeys(
     .deleteFrom(CATALOG_TABLE)
     .where("asset_key", "in", unique)
     .executeTakeFirst();
-  return Number(result?.numDeletedRows ?? 0);
+  return Number(result.numDeletedRows);
 }
 
 /**
