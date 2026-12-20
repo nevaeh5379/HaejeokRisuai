@@ -88,8 +88,10 @@ export default defineConfig([
     rules: {
       "@typescript-eslint/no-floating-promises": "error",
       "@typescript-eslint/no-misused-promises": "error",
+      "@typescript-eslint/no-unsafe-argument": "error",
       "@typescript-eslint/no-unsafe-assignment": "error",
       "@typescript-eslint/no-unsafe-call": "error",
+      "@typescript-eslint/no-unsafe-member-access": "error",
       "@typescript-eslint/no-unsafe-return": "error",
       "@typescript-eslint/no-unnecessary-condition": "error",
       "@typescript-eslint/only-throw-error": "error",
@@ -129,6 +131,50 @@ export default defineConfig([
       "sonarjs/cognitive-complexity": ["error", 12],
       "sonarjs/no-duplicated-branches": "error",
       "sonarjs/no-identical-functions": "error",
+      "no-restricted-properties": [
+        "error",
+        {
+          object: "Object",
+          property: "assign",
+          message:
+            "Avoid Object.assign. It can bypass types and mutate readonly properties; use object spread ({ ...a, ...b }) or schema parsing instead.",
+        },
+        {
+          object: "Object",
+          property: "create",
+          message:
+            "Avoid Object.create, which returns any in TypeScript. Use an object literal or Map instead.",
+        },
+        {
+          object: "Object",
+          property: "defineProperty",
+          message:
+            "Avoid Object.defineProperty, which bypasses the type system. Use regular property declarations instead.",
+        },
+        {
+          object: "Object",
+          property: "defineProperties",
+          message:
+            "Avoid Object.defineProperties, which bypasses the type system.",
+        },
+        {
+          object: "Object",
+          property: "setPrototypeOf",
+          message: "Avoid mutating prototypes with Object.setPrototypeOf.",
+        },
+        {
+          object: "Reflect",
+          property: "get",
+          message:
+            "Avoid Reflect.get, which returns any and bypasses type checking.",
+        },
+        {
+          object: "Reflect",
+          property: "set",
+          message:
+            "Avoid Reflect.set, which bypasses type checking and readonly constraints.",
+        },
+      ],
       "no-restricted-syntax": [
         "error",
         {
