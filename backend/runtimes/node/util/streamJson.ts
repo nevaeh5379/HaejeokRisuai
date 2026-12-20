@@ -1,59 +1,163 @@
 "use strict";
 
 import { Readable } from "stream";
+import { objectProperty } from "../../../../shared/protocol/objectProperty.ts";
 
-const DEFAULT_CHUNK_BYTES: any = 64 * 1024;
+const DEFAULT_CHUNK_BYTES = 64 * 1024;
+const MAX_ATOMIC_ENTRIES = 32;
+const MAX_ARRAY_BATCH = 128;
 
-function prepareValue(value?: any, key?: any): any {
-  if (
-    value &&
-    typeof value === "object" &&
-    typeof value.toJSON === "function"
-  ) {
-    return value.toJSON(key);
-  }
+type JsonChunk = string | undefined;
 
-  return value;
+interface JsonStreamOptions {
+  chunkBytes?: number;
+  highWaterMark?: number;
 }
 
-function canSerializeAtomically(value?: any): any {
-  const entries: any = Array.isArray(value) ? value : Object.values(value);
-  if (entries.length > 32) return false;
-  for (const child of entries) {
-    if (!child || typeof child !== "object") continue;
-    if (Array.isArray(child) && child.length > 32) return false;
-    if (!Array.isArray(child) && Object.keys(child).length > 32) return false;
+function prepareValue(value: unknown, key: string | undefined): unknown {
+  if (value === null || typeof value !== "object") return value;
+  if (!("toJSON" in value)) return value;
+  const toJSON = value.toJSON;
+  if (typeof toJSON !== "function") return value;
+  return Reflect.apply(toJSON, value, [key]);
+}
+
+function childIsTooWide(child: unknown): boolean {
+  if (child === null || typeof child !== "object") return false;
+  if (Array.isArray(child)) return child.length > MAX_ATOMIC_ENTRIES;
+  return Object.keys(child).length > MAX_ATOMIC_ENTRIES;
+}
+
+function canSerializeAtomically(value: object): boolean {
+  const children = Array.isArray(value) ? value : Object.values(value);
+  if (children.length > MAX_ATOMIC_ENTRIES) return false;
+  for (const child of children) {
+    if (childIsTooWide(child)) return false;
   }
   return true;
 }
 
+function* serializeScalar(value: unknown): Generator<JsonChunk> {
+  if (typeof value === "bigint") {
+    throw new TypeError("Do not know how to serialize a BigInt");
+  }
+  if (typeof value === "number") {
+    yield Number.isFinite(value) ? String(value) : "null";
+    return;
+  }
+  if (typeof value === "string" || typeof value === "boolean") {
+    yield JSON.stringify(value);
+    return;
+  }
+  yield undefined;
+}
+
+function findAtomicBatchEnd(value: object[], index: number): number {
+  let batchEnd = index;
+  while (batchEnd < value.length && batchEnd - index < MAX_ARRAY_BATCH) {
+    const candidate = prepareValue(value[batchEnd], String(batchEnd));
+    if (
+      candidate !== null &&
+      typeof candidate === "object" &&
+      !canSerializeAtomically(candidate)
+    ) {
+      break;
+    }
+    batchEnd += 1;
+  }
+  return batchEnd;
+}
+
+function* serializeElement(
+  value: unknown,
+  key: string | undefined,
+  ancestors: Set<object>,
+): Generator<JsonChunk> {
+  const parts = serializeValue(value, key, ancestors);
+  const first = parts.next();
+  if (first.done || first.value === undefined) {
+    yield "null";
+    return;
+  }
+  yield first.value;
+  yield* parts;
+}
+
+function* serializeArray(
+  value: object[],
+  ancestors: Set<object>,
+): Generator<JsonChunk> {
+  yield "[";
+  for (let index = 0; index < value.length;) {
+    if (index > 0) yield ",";
+    const batchEnd = findAtomicBatchEnd(value, index);
+    if (batchEnd > index) {
+      const encodedBatch = JSON.stringify(value.slice(index, batchEnd));
+      yield encodedBatch.slice(1, -1);
+      index = batchEnd;
+      continue;
+    }
+    yield* serializeElement(value[index], String(index), ancestors);
+    index += 1;
+  }
+  yield "]";
+}
+
+function* serializeObject(
+  value: object,
+  ancestors: Set<object>,
+): Generator<JsonChunk> {
+  yield "{";
+  let wroteProperty = false;
+  for (const propertyKey of Object.keys(value)) {
+    const parts = serializeValue(
+      objectProperty(value, propertyKey),
+      propertyKey,
+      ancestors,
+    );
+    const first = parts.next();
+    if (first.done || first.value === undefined) continue;
+    if (wroteProperty) yield ",";
+    wroteProperty = true;
+    yield JSON.stringify(propertyKey);
+    yield ":";
+    yield first.value;
+    yield* parts;
+  }
+  yield "}";
+}
+
+function* serializeComposite(
+  value: object,
+  ancestors: Set<object>,
+): Generator<JsonChunk> {
+  ancestors.add(value);
+  try {
+    if (Array.isArray(value)) {
+      yield* serializeArray(value, ancestors);
+      return;
+    }
+    yield* serializeObject(value, ancestors);
+  } finally {
+    ancestors.delete(value);
+  }
+}
+
 function* serializeValue(
-  input?: any,
-  key?: any,
-  ancestors?: any,
-): Generator<any> {
-  const value: any = prepareValue(input, key);
+  input: unknown,
+  key: string | undefined,
+  ancestors: Set<object>,
+): Generator<JsonChunk> {
+  const value = prepareValue(input, key);
 
   if (value === null) {
     yield "null";
     return;
   }
 
-  switch (typeof value) {
-    case "string":
-    case "boolean":
-      yield JSON.stringify(value);
-      return;
-    case "number":
-      yield Number.isFinite(value) ? String(value) : "null";
-      return;
-    case "bigint":
-      throw new TypeError("Do not know how to serialize a BigInt");
-    case "object":
-      break;
-    default:
-      yield undefined;
-      return;
+  if (typeof value !== "object") {
+    yield* serializeScalar(value);
+    return;
   }
 
   if (ancestors.has(value)) {
@@ -66,103 +170,35 @@ function* serializeValue(
     yield JSON.stringify(value);
     return;
   }
-  ancestors.add(value);
 
-  try {
-    if (Array.isArray(value)) {
-      yield "[";
-      for (let index: any = 0; index < value.length;) {
-        if (index > 0) yield ",";
-        let batchEnd: any = index;
-        while (batchEnd < value.length && batchEnd - index < 128) {
-          const candidate: any = prepareValue(
-            value[batchEnd],
-            String(batchEnd),
-          );
-          if (
-            candidate &&
-            typeof candidate === "object" &&
-            !canSerializeAtomically(candidate)
-          ) {
-            break;
-          }
-          batchEnd += 1;
-        }
-        if (batchEnd > index) {
-          const encodedBatch: any = JSON.stringify(
-            value.slice(index, batchEnd),
-          );
-          yield encodedBatch.slice(1, -1);
-          index = batchEnd;
-          continue;
-        }
-        const parts: any = serializeValue(
-          value[index],
-          String(index),
-          ancestors,
-        );
-        const first: any = parts.next();
-        if (first.done || first.value === undefined) {
-          yield "null";
-          index += 1;
-          continue;
-        }
-        yield first.value;
-        yield* parts;
-        index += 1;
-      }
-      yield "]";
-      return;
-    }
-
-    yield "{";
-    let wroteProperty: any = false;
-    for (const propertyKey of Object.keys(value)) {
-      const parts: any = serializeValue(
-        value[propertyKey],
-        propertyKey,
-        ancestors,
-      );
-      const first: any = parts.next();
-      if (first.done || first.value === undefined) continue;
-      if (wroteProperty) yield ",";
-      wroteProperty = true;
-      yield JSON.stringify(propertyKey);
-      yield ":";
-      yield first.value;
-      yield* parts;
-    }
-    yield "}";
-  } finally {
-    ancestors.delete(value);
-  }
+  yield* serializeComposite(value, ancestors);
 }
 
 function* stringifyJsonChunks(
-  value?: any,
-  chunkBytes: any = DEFAULT_CHUNK_BYTES,
-): Generator<any> {
+  value: unknown,
+  chunkBytes: number = DEFAULT_CHUNK_BYTES,
+): Generator<string> {
   if (!Number.isSafeInteger(chunkBytes) || chunkBytes < 1) {
     throw new TypeError("chunkBytes must be a positive safe integer");
   }
 
-  let buffered: any = [];
-  let bufferedBytes: any = 0;
+  let buffered: string[] = [];
+  let bufferedBytes = 0;
   for (const part of serializeValue(value, "", new Set())) {
-    if (part === undefined)
-    // JSON.stringify(undefined) returns undefined. Readable.from cannot emit it.
-    {
+    if (part === undefined) {
+      // JSON.stringify(undefined) returns undefined. Readable.from cannot emit it.
       return;
     }
 
-    const partBytes: any = Buffer.byteLength(part);
+    const partBytes = Buffer.byteLength(part);
     if (bufferedBytes > 0 && bufferedBytes + partBytes >= chunkBytes) {
       yield buffered.join("");
       buffered = [];
       bufferedBytes = 0;
     }
-    if (partBytes >= chunkBytes) yield part;
-    else {
+    if (partBytes >= chunkBytes) {
+      yield part;
+    } else {
       buffered.push(part);
       bufferedBytes += partBytes;
     }
@@ -170,7 +206,7 @@ function* stringifyJsonChunks(
   if (bufferedBytes > 0) yield buffered.join("");
 }
 
-function createJsonStream(value?: any, options: any = {}): any {
+function createJsonStream(value: unknown, options: JsonStreamOptions = {}): Readable {
   return Readable.from(stringifyJsonChunks(value, options.chunkBytes), {
     objectMode: false,
     encoding: "utf8",

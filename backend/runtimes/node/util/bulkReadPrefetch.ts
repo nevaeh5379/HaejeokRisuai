@@ -1,33 +1,45 @@
-const DEFAULT_BULK_READ_PREFETCH: any = 4;
-const MAX_BULK_READ_PREFETCH: any = 8;
+const DEFAULT_BULK_READ_PREFETCH = 4;
+const MAX_BULK_READ_PREFETCH = 8;
 
-function normalizePrefetchConcurrency(value?: any): any {
+interface PrefetchValue<T> {
+  item: T;
+  value: unknown;
+}
+
+interface PrefetchError<T> {
+  item: T;
+  error: unknown;
+}
+
+type PrefetchResult<T> = PrefetchValue<T> | PrefetchError<T>;
+
+function normalizePrefetchConcurrency(value?: unknown): number {
   if (value === undefined || value === null || value === "") {
     return DEFAULT_BULK_READ_PREFETCH;
   }
 
-  const parsed: any = Number.parseInt(String(value), 10);
+  const parsed = Number.parseInt(String(value), 10);
   if (!Number.isFinite(parsed)) return DEFAULT_BULK_READ_PREFETCH;
   return Math.min(MAX_BULK_READ_PREFETCH, Math.max(1, parsed));
 }
 
-async function* prefetchInOrder(
-  items?: any,
-  load?: any,
-  concurrency?: any,
-): AsyncGenerator<any> {
-  const values: any = Array.isArray(items) ? items : Array.from(items);
-  const limit: any = normalizePrefetchConcurrency(concurrency);
-  const pending: any = new Map();
-  let nextToStart: any = 0;
+async function* prefetchInOrder<T>(
+  items: Iterable<T>,
+  load: (item: T) => Promise<unknown>,
+  concurrency?: unknown,
+): AsyncGenerator<PrefetchResult<T>> {
+  const values = Array.from(items);
+  const limit = normalizePrefetchConcurrency(concurrency);
+  const pending = new Map<number, Promise<PrefetchResult<T>>>();
+  let nextToStart = 0;
 
-  const start: any = (index?: any) => {
-    const item: any = values[index];
-    const result: any = Promise.resolve()
+  const start = (index: number): void => {
+    const item = values[index];
+    const result = Promise.resolve()
       .then(() => load(item))
       .then(
-        (value?: any) => ({ item, value }),
-        (error?: any) => ({ item, error }),
+        (value: unknown) => ({ item, value }),
+        (error: unknown) => ({ item, error }),
       );
     pending.set(index, result);
   };
@@ -37,9 +49,10 @@ async function* prefetchInOrder(
     nextToStart += 1;
   }
 
-  for (let index: any = 0; index < values.length; index += 1) {
-    const result: any = await pending.get(index);
+  for (let index = 0; index < values.length; index += 1) {
+    const result = await pending.get(index);
     pending.delete(index);
+    if (result === undefined) continue;
 
     if (nextToStart < values.length) {
       start(nextToStart);
