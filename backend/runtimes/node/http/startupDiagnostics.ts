@@ -1,13 +1,18 @@
 "use strict";
 
-const DEFAULT_STORAGE_STARTUP_TIMEOUT_MS: any = 180000;
-const DEFAULT_STORAGE_CONNECT_TIMEOUT_MS: any = 30000;
-const DEFAULT_STORAGE_HEARTBEAT_MS: any = 10000;
+import { objectProperty } from "../../../../shared/protocol/objectProperty.ts";
+
+const DEFAULT_STORAGE_STARTUP_TIMEOUT_MS = 180000;
+const DEFAULT_STORAGE_CONNECT_TIMEOUT_MS = 30000;
+const DEFAULT_STORAGE_HEARTBEAT_MS = 10000;
 
 class StartupTimeoutError extends Error {
-  [key: string]: any;
+  code: string;
+  scope: string | undefined;
+  operation: string;
+  timeoutMs: number | undefined;
 
-  constructor(scope?: any, operation?: any, timeoutMs?: any) {
+  constructor(scope: string | undefined, operation: string, timeoutMs: number) {
     super(`${operation} did not finish within ${formatDuration(timeoutMs)}`);
     this.name = "StartupTimeoutError";
     this.code = "RISUAI_STARTUP_TIMEOUT";
@@ -18,12 +23,12 @@ class StartupTimeoutError extends Error {
 }
 
 function readBoundedInteger(
-  value?: any,
-  fallback?: any,
-  min?: any,
-  max?: any,
-): any {
-  const parsed: any = Number.parseInt(value, 10);
+  value: string | undefined,
+  fallback: number,
+  min: number,
+  max: number,
+): number {
+  const parsed = Number.parseInt(value ?? "", 10);
   if (!Number.isSafeInteger(parsed) || parsed < min || parsed > max) {
     return fallback;
   }
@@ -39,15 +44,15 @@ type StorageStartupSettings = {
 };
 
 function readStorageStartupSettings(
-  env: any = process.env,
+  env: NodeJS.ProcessEnv = process.env,
 ): StorageStartupSettings {
-  const startupTimeoutMs: any = readBoundedInteger(
+  const startupTimeoutMs = readBoundedInteger(
     env.RISU_STORAGE_STARTUP_TIMEOUT_MS,
     DEFAULT_STORAGE_STARTUP_TIMEOUT_MS,
     1000,
     3600000,
   );
-  const defaultConnectTimeoutMs: any = Math.min(
+  const defaultConnectTimeoutMs = Math.min(
     DEFAULT_STORAGE_CONNECT_TIMEOUT_MS,
     startupTimeoutMs,
   );
@@ -68,20 +73,20 @@ function readStorageStartupSettings(
   };
 }
 
-function formatDuration(milliseconds?: any): any {
+function formatDuration(milliseconds: number): string {
   if (milliseconds < 1000) return `${Math.max(0, Math.round(milliseconds))}ms`;
-  const seconds: any = milliseconds / 1000;
+  const seconds = milliseconds / 1000;
   if (seconds < 10) return `${seconds.toFixed(1)}s`;
   return `${Math.round(seconds)}s`;
 }
 
-function isAsciiLetter(char?: any): any {
-  const code: any = char?.charCodeAt(0) ?? 0;
+function isAsciiLetter(char: string | undefined): boolean {
+  const code = char?.charCodeAt(0) ?? 0;
   return (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
 }
 
-function isUrlSchemeChar(char?: any): any {
-  const code: any = char?.charCodeAt(0) ?? 0;
+function isUrlSchemeChar(char: string | undefined): boolean {
+  const code = char?.charCodeAt(0) ?? 0;
   return (
     isAsciiLetter(char) ||
     (code >= 48 && code <= 57) ||
@@ -91,46 +96,55 @@ function isUrlSchemeChar(char?: any): any {
   );
 }
 
-function redactUrlCredentials(value?: any): any {
-  let result: any = "";
-  let cursor: any = 0;
-  let searchFrom: any = 0;
+function findSchemeEnd(value: string, from: number): number {
+  return value.indexOf("://", from);
+}
+
+function skipSchemeCharsBackward(value: string, from: number): number {
+  let index = from;
+  while (index > 0 && isUrlSchemeChar(value[index - 1])) {
+    index -= 1;
+  }
+  return index;
+}
+
+function findAuthorityEnd(value: string, from: number): number {
+  let index = from;
+  while (index < value.length && !"/?# \t\r\n".includes(value[index])) {
+    index += 1;
+  }
+  return index;
+}
+
+function redactUrlCredentials(value: string): string {
+  let result = "";
+  let cursor = 0;
+  let searchFrom = 0;
 
   while (searchFrom < value.length) {
-    const schemeEnd: any = value.indexOf("://", searchFrom);
+    const schemeEnd = findSchemeEnd(value, searchFrom);
     if (schemeEnd < 0) break;
 
-    let schemeStart: any = schemeEnd;
-    while (schemeStart > 0 && isUrlSchemeChar(value[schemeStart - 1])) {
-      schemeStart -= 1;
-    }
-
-    if (schemeStart === schemeEnd || !isAsciiLetter(value[schemeStart])) {
-      searchFrom = schemeEnd + 3;
+    const schemeStart = skipSchemeCharsBackward(value, schemeEnd);
+    if (schemeStart !== schemeEnd && isAsciiLetter(value[schemeStart])) {
+      const authorityStart = schemeEnd + 3;
+      const authorityEnd = findAuthorityEnd(value, authorityStart);
+      const atIndex = value.lastIndexOf("@", authorityEnd - 1);
+      if (atIndex >= authorityStart) {
+        result += value.slice(cursor, authorityStart) + "<redacted>@";
+        cursor = atIndex + 1;
+      }
+      searchFrom = Math.max(authorityEnd, schemeEnd + 3);
       continue;
     }
 
-    const authorityStart: any = schemeEnd + 3;
-    let authorityEnd: any = authorityStart;
-    while (
-      authorityEnd < value.length &&
-      !"/?# \t\r\n".includes(value[authorityEnd])
-    ) {
-      authorityEnd += 1;
-    }
-
-    const atIndex: any = value.lastIndexOf("@", authorityEnd - 1);
-    if (atIndex >= authorityStart) {
-      result += value.slice(cursor, authorityStart) + "<redacted>@";
-      cursor = atIndex + 1;
-    }
-    searchFrom = Math.max(authorityEnd, schemeEnd + 3);
+    searchFrom = schemeEnd + 3;
   }
 
   return result + value.slice(cursor);
 }
 
-function sanitizeSensitiveText(value?: any): any {
+function sanitizeSensitiveText(value: unknown): string {
   if (value === null || value === undefined) return "";
   return redactUrlCredentials(String(value)).replace(
     /\b(password|passwd|pwd|secret|token|access[_-]?key|api[_-]?key)=([^\s&,;]+)/gi,
@@ -138,33 +152,50 @@ function sanitizeSensitiveText(value?: any): any {
   );
 }
 
-function describePostgresTarget(connectionString?: any): any {
+function describePostgresTarget(connectionString: string | undefined): string {
   if (!connectionString) return "legacy file storage (PostgreSQL disabled)";
   try {
-    const target: any = new URL(connectionString);
-    const host: any = target.hostname.includes(":")
+    const target = new URL(connectionString);
+    const host = target.hostname.includes(":")
       ? `[${target.hostname}]`
       : target.hostname;
-    const port: any = target.port || "5432";
-    const database: any =
+    const port = target.port || "5432";
+    const database =
       decodeURIComponent(target.pathname.replace(/^\//, "")) ||
       "(default database)";
-    const sslMode: any = target.searchParams.get("sslmode");
+    const sslMode = target.searchParams.get("sslmode");
     return `${host || "(local socket)"}:${port}/${database}${sslMode ? ` (sslmode=${sslMode})` : ""}`;
   } catch {
     return "configured PostgreSQL target (connection URL is not parseable)";
   }
 }
 
-function describeOracleTarget(tnsAlias?: any, walletPath: any = ""): any {
-  const alias: any =
+function describeOracleTarget(
+  tnsAlias: string | undefined,
+  walletPath: string = "",
+): string {
+  const alias =
     typeof tnsAlias === "string" && /^[A-Za-z0-9_.-]+$/.test(tnsAlias)
       ? tnsAlias
       : "configured TNS descriptor";
   return `${alias}${walletPath ? " (wallet configured)" : ""}`;
 }
 
-function describeStorageTarget(vendor?: any, storage?: any): any {
+/** Vendor-agnostic connection fields a storage target may expose. */
+type StorageTargetDescriptor = {
+  enabled?: boolean;
+  connectionString?: string;
+  tnsAlias?: string;
+  walletPath?: string;
+  server?: string;
+  port?: number;
+  database?: string;
+};
+
+function describeStorageTarget(
+  vendor: string | undefined,
+  storage: StorageTargetDescriptor | undefined,
+): string {
   if (!storage?.enabled) return `legacy file storage (${vendor} disabled)`;
   if (vendor === "postgres") {
     return describePostgresTarget(storage.connectionString);
@@ -172,7 +203,6 @@ function describeStorageTarget(vendor?: any, storage?: any): any {
   if (vendor === "oracle") {
     return describeOracleTarget(storage.tnsAlias, storage.walletPath);
   }
-
   if (vendor === "azure") {
     return `${storage.server || "(missing server)"}:${storage.port || 1433}/${storage.database || "(missing database)"}`;
   }
@@ -180,56 +210,172 @@ function describeStorageTarget(vendor?: any, storage?: any): any {
   return `${vendor || "unknown"} storage`;
 }
 
-function errorDiagnostic(error?: any): any {
-  const fields: any = [];
+function readErrorProperty(error: unknown, key: string): unknown {
+  if (typeof error !== "object" || error === null) return undefined;
+  return objectProperty(error, key);
+}
+
+function errorDiagnostic(error: unknown): string {
+  if (typeof error !== "object" || error === null) return "";
+  const fields: string[] = [];
   for (const key of ["code", "errno", "syscall", "address", "port"]) {
-    if (
-      error?.[key] !== undefined &&
-      error?.[key] !== null &&
-      error[key] !== ""
-    ) {
-      fields.push(`${key}=${sanitizeSensitiveText(error[key])}`);
+    const value = objectProperty(error, key);
+    if (value !== undefined && value !== null && value !== "") {
+      fields.push(`${key}=${sanitizeSensitiveText(value)}`);
     }
   }
 
   return fields.join(", ");
 }
 
-function startupErrorHint(error?: any): any {
-  const code: any = error?.code;
-  const message: any = String(error?.message || "").toLowerCase();
+function readErrorText(error: unknown): unknown {
+  const message = readErrorProperty(error, "message");
+  if (message) return message;
+  return error || "Unknown error";
+}
+
+const STARTUP_ERROR_HINTS: Record<string, string> = {
+  ENOTFOUND: "Database hostname lookup failed. Check the hostname and Docker network/service name.",
+  EAI_AGAIN: "Database hostname lookup failed. Check the hostname and Docker network/service name.",
+  ECONNREFUSED: "The database endpoint rejected or reset the connection. Check that it is running, healthy, and listening on the configured port.",
+  ECONNRESET: "The database endpoint rejected or reset the connection. Check that it is running, healthy, and listening on the configured port.",
+  ETIMEDOUT: "The database connection timed out. Check routing, firewall rules, TLS settings, and database load.",
+  ESOCKET: "The database connection timed out. Check routing, firewall rules, TLS settings, and database load.",
+  "28P01": "Database authentication failed. Check the configured user and password.",
+  "28000": "Database authentication failed. Check the configured user and password.",
+  "ORA-01017": "Database authentication failed. Check the configured user and password.",
+  ELOGIN: "Database authentication failed. Check the configured user and password.",
+  "3D000": "The configured PostgreSQL database does not exist.",
+};
+
+function startupErrorHint(error: unknown): string {
+  const rawCode = readErrorProperty(error, "code");
+  const code = typeof rawCode === "string" ? rawCode : "";
+  const message = String(readErrorProperty(error, "message") || "").toLowerCase();
   if (code === "RISUAI_STARTUP_TIMEOUT") {
     return "The active operation is shown in the last progress line. Check database reachability, locks, and server load, or raise RISU_STORAGE_STARTUP_TIMEOUT_MS.";
   }
-
-  if (["ENOTFOUND", "EAI_AGAIN"].includes(code)) {
-    return "Database hostname lookup failed. Check the hostname and Docker network/service name.";
-  }
-
-  if (["ECONNREFUSED", "ECONNRESET"].includes(code)) {
-    return "The database endpoint rejected or reset the connection. Check that it is running, healthy, and listening on the configured port.";
-  }
-
   if (
-    ["ETIMEDOUT", "ESOCKET"].includes(code) ||
     message.includes("connection timeout") ||
     message.includes("connection timed out")
   ) {
-    return "The database connection timed out. Check routing, firewall rules, TLS settings, and database load.";
+    return STARTUP_ERROR_HINTS.ETIMEDOUT;
   }
-
-  if (["28P01", "28000", "ORA-01017", "ELOGIN"].includes(code)) {
-    return "Database authentication failed. Check the configured user and password.";
-  }
-
-  if (code === "3D000") {
-    return "The configured PostgreSQL database does not exist.";
-  }
-
-  return "";
+  return STARTUP_ERROR_HINTS[code] ?? "";
 }
 
-async function runStartupStage(options?: any, task?: any): Promise<any> {
+type StartupStageLogger = {
+  log: (message: string) => void;
+  warn: (message: string) => void;
+  error: (message: string) => void;
+};
+
+type StartupStageOptions = {
+  scope?: string;
+  operation: string;
+  detail?: string;
+  timeoutMs?: number;
+  heartbeatMs?: number;
+  logger?: StartupStageLogger;
+};
+
+function annotateStartupError(
+  error: unknown,
+  operation: string,
+  scope: string,
+): void {
+  if (typeof error !== "object" || error === null) return;
+  const currentOperation = objectProperty(error, "startupOperation");
+  const currentScope = objectProperty(error, "startupScope");
+  Object.assign(error, {
+    startupOperation: currentOperation || operation,
+    startupScope: currentScope || scope,
+  });
+}
+
+function logStartupFailure(
+  logger: StartupStageLogger,
+  stage: { scope: string; operation: string },
+  elapsedMs: number,
+  error: unknown,
+): void {
+  const message = sanitizeSensitiveText(readErrorText(error));
+  logger.error(
+    `[${stage.scope}] ${stage.operation} failed after ${formatDuration(elapsedMs)}: ${message}`,
+  );
+  const diagnostic = errorDiagnostic(error);
+  if (diagnostic) logger.error(`[${stage.scope}] Diagnostic: ${diagnostic}`);
+  const hint = startupErrorHint(error);
+  if (hint) logger.error(`[${stage.scope}] Hint: ${hint}`);
+}
+
+type StartupTimeoutHandle = {
+  promise: Promise<never>;
+  clear: () => void;
+};
+
+function createStartupTimeout(
+  scope: string,
+  operation: string,
+  timeoutMs: number,
+): StartupTimeoutHandle {
+  let timeout: NodeJS.Timeout | null = null;
+  const promise = new Promise<never>((_resolve, reject) => {
+    timeout = setTimeout(
+      () => reject(new StartupTimeoutError(scope, operation, timeoutMs)),
+      timeoutMs,
+    );
+  });
+  return {
+    promise,
+    clear: () => {
+      if (timeout) clearTimeout(timeout);
+    },
+  };
+}
+
+function createHeartbeat(
+  logger: StartupStageLogger,
+  stage: { scope: string; operation: string; startedAt: number },
+  heartbeatMs: number,
+): NodeJS.Timeout | null {
+  if (heartbeatMs <= 0) return null;
+  return setInterval(() => {
+    logger.warn(
+      `[${stage.scope}] ${stage.operation} is still running (${formatDuration(Date.now() - stage.startedAt)} elapsed).`,
+    );
+  }, heartbeatMs);
+}
+
+function formatStageStart(
+  scope: string,
+  operation: string,
+  detail: string,
+): string {
+  return `[${scope}] ${operation} started${detail ? ` (${detail})` : ""}.`;
+}
+
+function maybeCreateStartupTimeout(
+  scope: string,
+  operation: string,
+  timeoutMs: number,
+): StartupTimeoutHandle | null {
+  if (timeoutMs <= 0) return null;
+  return createStartupTimeout(scope, operation, timeoutMs);
+}
+
+function raceStartupTimeout<T>(
+  operationPromise: Promise<T>,
+  timeoutHandle: StartupTimeoutHandle | null,
+): Promise<T> {
+  if (!timeoutHandle) return operationPromise;
+  return Promise.race([operationPromise, timeoutHandle.promise]);
+}
+
+async function runStartupStage<T>(
+  options: StartupStageOptions,
+  task: () => Promise<T>,
+): Promise<T> {
   const {
     scope = "Startup",
     operation,
@@ -237,67 +383,33 @@ async function runStartupStage(options?: any, task?: any): Promise<any> {
     timeoutMs = 0,
     heartbeatMs = DEFAULT_STORAGE_HEARTBEAT_MS,
     logger = console,
-  } = options || {};
-  if (!operation || typeof task !== "function") {
+  } = options;
+  if (!operation) {
     throw new TypeError("runStartupStage requires an operation and task");
   }
 
-  const startedAt: any = Date.now();
-  const safeDetail: any = sanitizeSensitiveText(detail);
-  logger.log(
-    `[${scope}] ${operation} started${safeDetail ? ` (${safeDetail})` : ""}.`,
-  );
+  const startedAt = Date.now();
+  const safeDetail = sanitizeSensitiveText(detail);
+  logger.log(formatStageStart(scope, operation, safeDetail));
 
-  let heartbeat: any = null;
-  if (heartbeatMs > 0) {
-    heartbeat = setInterval(() => {
-      logger.warn(
-        `[${scope}] ${operation} is still running (${formatDuration(Date.now() - startedAt)} elapsed).`,
-      );
-    }, heartbeatMs);
-  }
-
-  let timeout: any = null;
-  const operationPromise: any = Promise.resolve().then(task);
-  const guardedPromise: any =
-    timeoutMs > 0
-      ? Promise.race([
-          operationPromise,
-          new Promise((_?: any, reject?: any) => {
-            timeout = setTimeout(
-              () =>
-                reject(new StartupTimeoutError(scope, operation, timeoutMs)),
-              timeoutMs,
-            );
-          }),
-        ])
-      : operationPromise;
+  const heartbeat = createHeartbeat(logger, { scope, operation, startedAt }, heartbeatMs);
+  const timeoutHandle = maybeCreateStartupTimeout(scope, operation, timeoutMs);
+  const operationPromise = Promise.resolve().then(task);
+  const guardedPromise = raceStartupTimeout(operationPromise, timeoutHandle);
 
   try {
-    const result: any = await guardedPromise;
+    const result = await guardedPromise;
     logger.log(
       `[${scope}] ${operation} completed in ${formatDuration(Date.now() - startedAt)}.`,
     );
     return result;
-  } catch (error: any) {
-    if (error && typeof error === "object") {
-      error.startupOperation ||= operation;
-      error.startupScope ||= scope;
-    }
-    const message: any = sanitizeSensitiveText(
-      error?.message || error || "Unknown error",
-    );
-    logger.error(
-      `[${scope}] ${operation} failed after ${formatDuration(Date.now() - startedAt)}: ${message}`,
-    );
-    const diagnostic: any = errorDiagnostic(error);
-    if (diagnostic) logger.error(`[${scope}] Diagnostic: ${diagnostic}`);
-    const hint: any = startupErrorHint(error);
-    if (hint) logger.error(`[${scope}] Hint: ${hint}`);
+  } catch (error) {
+    annotateStartupError(error, operation, scope);
+    logStartupFailure(logger, { scope, operation }, Date.now() - startedAt, error);
     throw error;
   } finally {
     if (heartbeat) clearInterval(heartbeat);
-    if (timeout) clearTimeout(timeout);
+    timeoutHandle?.clear();
   }
 }
 
