@@ -38,7 +38,7 @@ export async function readNote(
   chat: Pick<ChatFields, "note" | "globalAuthorNoteId">,
 ): Promise<string> {
   const source = NoteSource.get(chat);
-  if (source.mode === "local") return chat.note ?? "";
+  if (source.mode === "local") return chat.note;
   if (source.noteId === NO_AUTHOR_NOTE) return "";
   const { fields } = await getCachedAuthorNote(source.noteId);
   return fields?.content ?? "";
@@ -50,6 +50,7 @@ export async function materializeChatNote<
   T extends Pick<ChatFields, "note" | "globalAuthorNoteId">,
 >(chat: T): Promise<Omit<T, "globalAuthorNoteId"> & { note: string }> {
   const note = await readNote(chat);
-  const { globalAuthorNoteId: _removed, ...exported } = chat;
+  const { globalAuthorNoteId, ...exported } = chat;
+  void globalAuthorNoteId;
   return { ...exported, note };
 }

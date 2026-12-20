@@ -1,4 +1,8 @@
-import type { ChatTab, ChatTabsSnapshot } from "./chatTabs.svelte";
+import type {
+  ChatTab,
+  ChatTabGroup,
+  ChatTabsSnapshot,
+} from "./chatTabs.svelte";
 
 export const MAIN_CHAT_WORKSPACE_WINDOW_ID = "main";
 
@@ -23,6 +27,17 @@ export interface ChatWorkspaceSnapshot {
 
 function cloneTab(tab: ChatTab): ChatTab {
   return { ...tab, fileInput: [...tab.fileInput] };
+}
+
+/**
+ * Checks whether a workspace snapshot carries a supported schema version.
+ * 워크스페이스 스냅샷이 지원되는 스키마 버전을 담고 있는지 확인합니다.
+ *
+ * @param version - Version value read from the snapshot. 스냅샷에서 읽은 버전 값입니다.
+ * @returns `true` when the version is supported. 버전이 지원되면 `true`입니다.
+ */
+function isSupportedWorkspaceVersion(version: number): boolean {
+  return version === 1;
 }
 
 export function cloneTabsSnapshot(
@@ -78,7 +93,7 @@ export class ChatWindowManager {
     const window = this.windows.get(id);
     if (!window) return null;
     window.tabs = cloneTabsSnapshot(tabs);
-    return this.getWindow(id)!;
+    return this.cloneWindow(window);
   }
 
   updateBounds(id: string, bounds: ChatWorkspaceBounds): void {
@@ -89,6 +104,53 @@ export class ChatWindowManager {
   removeWindow(id: string): boolean {
     if (id === MAIN_CHAT_WORKSPACE_WINDOW_ID) return false;
     return this.windows.delete(id);
+  }
+
+  /**
+   * Repairs the source group after a tab was spliced out: drops the group
+   * when it became empty, otherwise re-elects its active tab.
+   * 탭이 제거된 후 소스 그룹을 복구합니다: 그룹이 비었으면 제거하고,
+   * 그렇지 않으면 활성 탭을 새로 선택합니다.
+   */
+  private repairSourceGroup(
+    window: ChatWorkspaceWindowState,
+    sourceGroup: ChatTabGroup,
+    movedTabId: string,
+  ): void {
+    const remaining = window.tabs.tabs.filter(
+      (tab) => tab.groupId === sourceGroup.id,
+    );
+    if (remaining.length === 0 && window.tabs.groups.length > 1) {
+      const groupIndex = window.tabs.groups.findIndex(
+        (group) => group.id === sourceGroup.id,
+      );
+      window.tabs.groups.splice(groupIndex, 1);
+      if (window.tabs.focusedGroupId === sourceGroup.id) {
+        window.tabs.focusedGroupId = window.tabs.groups[0]?.id ?? "";
+      }
+      return;
+    }
+    if (sourceGroup.activeTabId === movedTabId) {
+      sourceGroup.activeTabId = remaining.length > 0 ? remaining[0].id : null;
+    }
+  }
+
+  /**
+   * Resolves the destination group for a moved tab, preferring the explicit
+   * target, then the focused group, then the first group.
+   * 이동할 탭의 대상 그룹을 결정합니다: 명시적 대상을 먼저, 그 다음 포커스된
+   * 그룹, 그 다음 첫 그룹을 선택합니다.
+   */
+  private resolveTargetGroup(
+    window: ChatWorkspaceWindowState,
+    targetGroupId?: string,
+  ): ChatTabGroup | undefined {
+    const groups = window.tabs.groups;
+    return (
+      groups.find((group) => group.id === targetGroupId) ??
+      groups.find((group) => group.id === window.tabs.focusedGroupId) ??
+      groups[0]
+    );
   }
 
   moveTab(
@@ -107,10 +169,7 @@ export class ChatWindowManager {
     if (tabIndex === -1) return null;
     const sourceTab = sourceTabs[tabIndex];
 
-    const targetTabs = targetWindow.tabs.tabs;
-    for (let i = 0; i < targetTabs.length; i++) {
-      if (targetTabs[i].id === tabId) return null;
-    }
+    if (targetWindow.tabs.tabs.some((tab) => tab.id === tabId)) return null;
 
     const sourceGroups = sourceWindow.tabs.groups;
     const sourceGroup = sourceGroups.find(
@@ -119,36 +178,9 @@ export class ChatWindowManager {
     if (!sourceGroup) return null;
 
     sourceTabs.splice(tabIndex, 1);
+    this.repairSourceGroup(sourceWindow, sourceGroup, tabId);
 
-    let remainingInSourceGroup = 0;
-    let firstRemainingId: string | null = null;
-    for (let i = 0; i < sourceTabs.length; i++) {
-      if (sourceTabs[i].groupId === sourceGroup.id) {
-        if (remainingInSourceGroup === 0) firstRemainingId = sourceTabs[i].id;
-
-        remainingInSourceGroup++;
-      }
-    }
-
-    if (remainingInSourceGroup === 0 && sourceGroups.length > 1) {
-      const groupIndex = sourceGroups.findIndex(
-        (group) => group.id === sourceGroup.id,
-      );
-      if (groupIndex !== -1) sourceGroups.splice(groupIndex, 1);
-
-      if (sourceWindow.tabs.focusedGroupId === sourceGroup.id) {
-        sourceWindow.tabs.focusedGroupId = sourceGroups[0]?.id ?? "";
-      }
-    } else if (sourceGroup.activeTabId === tabId) {
-      sourceGroup.activeTabId = firstRemainingId;
-    }
-
-    const targetGroup =
-      targetWindow.tabs.groups.find((group) => group.id === targetGroupId) ??
-      targetWindow.tabs.groups.find(
-        (group) => group.id === targetWindow.tabs.focusedGroupId,
-      ) ??
-      targetWindow.tabs.groups[0];
+    const targetGroup = this.resolveTargetGroup(targetWindow, targetGroupId);
     if (!targetGroup) return null;
     const moved = {
       ...cloneTab(sourceTab),
@@ -180,7 +212,7 @@ export class ChatWindowManager {
   }
 
   restore(snapshot: ChatWorkspaceSnapshot): void {
-    if (snapshot.version !== 1) {
+    if (!isSupportedWorkspaceVersion(snapshot.version)) {
       throw new Error("Unsupported chat workspace version");
     }
     this.windows.clear();

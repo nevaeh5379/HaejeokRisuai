@@ -8,7 +8,7 @@ export const SERVICE_WORKER_PROTOCOL_VERSION = "v3";
 export async function hasCompatibleServiceWorkerController(): Promise<boolean> {
   if (
     typeof navigator === "undefined" ||
-    !navigator.serviceWorker?.controller
+    !navigator.serviceWorker.controller
   ) {
     return false;
   }

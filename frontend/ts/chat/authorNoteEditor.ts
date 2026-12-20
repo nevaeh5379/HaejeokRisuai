@@ -5,7 +5,7 @@ import type { AuthorNote } from "@risuai/protocol/domain/authorNote.ts";
 export class AuthorNoteEditor {
   draft = "";
   private saved = "";
-  error: unknown = null;
+  error: Error | null = null;
   detached = false;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private pending: Promise<void> | null = null;
@@ -57,11 +57,41 @@ export class AuthorNoteEditor {
     }
     this.notify();
   }
-  async flush(force = false): Promise<void> {
+  /**
+   * Cancels any pending debounce timer so a flush runs immediately.
+   * 대기 중인 디바운스 타이머를 취소하여 flush가 즉시 실행되도록 합니다.
+   */
+  private cancelTimer(): void {
     if (this.timer) {
       clearTimeout(this.timer);
       this.timer = null;
     }
+  }
+  /**
+   * Starts (or reuses) the pending note save for the given draft and tracks
+   * its outcome on `this.error`.
+   * 주어진 초안에 대한 저장 대기를 시작(또는 재사용)하고 결과를 `this.error`에
+   * 추적합니다.
+   */
+  private startPendingSave(draft: string): Promise<void> {
+    return this.note
+      .update({ content: draft })
+      .then(() => {
+        this.saved = draft;
+        this.error = null;
+      })
+      .catch((error: unknown) => {
+        this.error =
+          error instanceof Error ? error : new Error(String(error));
+        throw this.error;
+      })
+      .finally(() => {
+        this.pending = null;
+        this.notify();
+      });
+  }
+  async flush(force = false): Promise<void> {
+    this.cancelTimer();
     if (this.loading) await this.loading.catch(() => undefined);
     if (this.pending) {
       await this.pending;
@@ -70,20 +100,7 @@ export class AuthorNoteEditor {
     if (this.error && !force) throw this.error;
     if (!this.ready || (!force && this.draft === this.saved)) return;
     const draft = this.draft;
-    this.pending = this.note
-      .update({ content: draft })
-      .then(() => {
-        this.saved = draft;
-        this.error = null;
-      })
-      .catch((error) => {
-        this.error = error;
-        throw error;
-      })
-      .finally(() => {
-        this.pending = null;
-        this.notify();
-      });
+    this.pending = this.startPendingSave(draft);
     await this.pending;
     if (this.draft !== this.saved) await this.flush();
   }
@@ -93,10 +110,7 @@ export class AuthorNoteEditor {
     await this.flush();
   }
   async reload() {
-    if (this.timer) {
-      clearTimeout(this.timer);
-      this.timer = null;
-    }
+    this.cancelTimer();
     if (this.pending) await this.pending.catch(() => undefined);
     const { content } = await this.note.get();
     this.draft = this.saved = content;

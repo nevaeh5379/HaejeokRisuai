@@ -30,13 +30,17 @@ export function createChatAssetNameIndex(
   const normalized: NormalizedAsset[] = [];
   const exact = new Map<string, string>();
   for (const asset of assets) {
-    const name = String(asset?.[0] ?? "").toLocaleLowerCase();
-    const path = asset?.[1];
+    const name = String(asset[0]).toLocaleLowerCase();
+    const path = asset[1];
     if (!name || !path) continue;
     normalized.push({ name, path });
     exact.set(name, path);
   }
-  normalized.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  normalized.sort((a, b) => {
+    if (a.name < b.name) return -1;
+    if (a.name > b.name) return 1;
+    return 0;
+  });
   return { exact, sorted: normalized };
 }
 
@@ -89,11 +93,10 @@ export function resolveCurrentChatAsset(
   rawName: string,
   distance: (left: string, right: string) => number,
 ): string | undefined {
-  if (!character || typeof character !== "object") return undefined;
   const now = Date.now();
   const additionalAssets = character.additionalAssets;
   const additionalAssetCount = additionalAssets?.length ?? 0;
-  let cached = resolverCache.get(character as object);
+  let cached = resolverCache.get(character);
   if (
     !cached ||
     cached.additionalAssets !== additionalAssets ||
@@ -107,7 +110,7 @@ export function resolveCurrentChatAsset(
       expiresAt: now + CACHE_TTL_MS,
       index: createChatAssetNameIndex(assets),
     };
-    resolverCache.set(character as object, cached);
+    resolverCache.set(character, cached);
   }
   return resolveChatAssetFromIndex(cached.index, rawName, distance);
 }

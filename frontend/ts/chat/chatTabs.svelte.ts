@@ -35,47 +35,54 @@ export interface ChatTabsSnapshot {
 const MAX_CHAT_GROUPS = 2;
 
 function createGroupId(): string {
-  return (
-    globalThis.crypto?.randomUUID?.() ??
-    `chat-group-${Date.now()}-${Math.random().toString(36).slice(2)}`
-  );
+  try {
+    return globalThis.crypto.randomUUID();
+  } catch {
+    return `chat-group-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  }
 }
 
 function createTabId(): string {
-  return (
-    globalThis.crypto?.randomUUID?.() ??
-    `chat-tab-${Date.now()}-${Math.random().toString(36).slice(2)}`
-  );
+  try {
+    return globalThis.crypto.randomUUID();
+  } catch {
+    return `chat-tab-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  }
 }
 
-export async function findChatTarget(
+/**
+ * Resolves the active-selection character/chat pair through SQL reads.
+ * 활성 선택 캐릭터/채팅 쌍을 SQL 조회로 해석합니다.
+ */
+async function findActiveSelectionTarget(
   chatId: string,
 ): Promise<ChatTarget | null> {
-  if (!chatId) return null;
-  if (
-    chatId === activeSelection.chatId &&
-    activeSelection.chaId
-  ) {
-    const characterId = activeSelection.chaId;
-    try {
-      const sql = await getSqlStorage();
-      const [character, chat] = await Promise.all([
-        sql.character.read(characterId, "name"),
-        sql.chat.read(chatId, "name"),
-      ]);
-      return {
-        characterId,
-        chatId,
-        characterName: character.name || "RisuAI",
-        chatName: chat.name || "Chat",
-      };
-    } catch {
-      return null;
-    }
-  }
+  const characterId = activeSelection.chaId;
   try {
     const sql = await getSqlStorage();
-    if (!sql.chat.listRecent) return null;
+    const [character, chat] = await Promise.all([
+      sql.character.read(characterId, "name"),
+      sql.chat.read(chatId, "name"),
+    ]);
+    return {
+      characterId,
+      chatId,
+      characterName: character.name || "RisuAI",
+      chatName: chat.name || "Chat",
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Resolves a chat target through the recent-chat list when it is not the
+ * active selection.
+ * 활성 선택이 아닌 채팅 대상은 최근 채팅 목록으로 해석합니다.
+ */
+async function findRecentChatTarget(chatId: string): Promise<ChatTarget | null> {
+  try {
+    const sql = await getSqlStorage();
     const rows = await sql.chat.listRecent(200);
     const row = rows.find((r) => r.chatId === chatId);
     if (!row) return null;
@@ -88,6 +95,16 @@ export async function findChatTarget(
   } catch {
     return null;
   }
+}
+
+export async function findChatTarget(
+  chatId: string,
+): Promise<ChatTarget | null> {
+  if (!chatId) return null;
+  if (chatId === activeSelection.chatId && activeSelection.chaId) {
+    return findActiveSelectionTarget(chatId);
+  }
+  return findRecentChatTarget(chatId);
 }
 
 export class ChatTabsStore {
@@ -166,11 +183,11 @@ export class ChatTabsStore {
   }
 
   get activeTabId(): string | null {
-    return this.focusedGroup?.activeTabId ?? null;
+    return this.focusedGroup.activeTabId;
   }
 
   set activeTabId(value: string | null) {
-    if (this.focusedGroup) this.focusedGroup.activeTabId = value;
+    this.focusedGroup.activeTabId = value;
   }
 
   get activeTab(): ChatTab | undefined {
@@ -392,50 +409,86 @@ export class ChatTabsStore {
     } = { activeChanged: false, activeTab: this.activeTab ?? null };
 
     for (const groupId of new Set(removed.map((tab) => tab.groupId))) {
-      const groupIndex = this.groups.findIndex((group) => group.id === groupId);
-      if (groupIndex < 0) continue;
-      const group = this.groups[groupIndex];
-      const wasFocused = this.focusedGroupId === group.id;
-      const remaining = this.tabsForGroup(group.id);
-
-      if (remaining.length === 0) {
-        if (this.groups.length > 1) {
-          this.groups.splice(groupIndex, 1);
-          if (wasFocused) {
-            const nextGroup =
-              this.groups[Math.min(groupIndex, this.groups.length - 1)] ??
-              this.groups[0];
-            this.focusedGroupId = nextGroup.id;
-            focusedResult = {
-              activeChanged: true,
-              activeTab: this.activeTabForGroup(nextGroup.id) ?? null,
-            };
-          }
-        } else {
-          // The last group survives with no active tab; the pane falls back
-          // to the selectedCharID/chatPage selection like before tabs existed.
-          group.activeTabId = null;
-          if (wasFocused) {
-            focusedResult = { activeChanged: true, activeTab: null };
-          }
-        }
-        continue;
-      }
-
-      if (
-        group.activeTabId &&
-        remaining.some((tab) => tab.id === group.activeTabId)
-      ) {
-        continue;
-      }
-
-      const next = remaining[0] ?? null;
-      group.activeTabId = next?.id ?? null;
-      if (next) next.unread = false;
-      if (wasFocused) focusedResult = { activeChanged: true, activeTab: next };
+      const result = this.repairGroupAfterRemoval(groupId);
+      if (result) focusedResult = result;
     }
 
     return focusedResult;
+  }
+
+  /**
+   * Repairs one group after its tabs were removed: drops the group when it
+   * became empty, otherwise promotes a replacement active tab.
+   * 탭 제거 후 한 그룹을 복구합니다: 그룹이 비었으면 제거하고, 그렇지 않으면
+   * 대체 활성 탭을 승격합니다.
+   */
+  private repairGroupAfterRemoval(
+    groupId: string,
+  ): { activeChanged: boolean; activeTab: ChatTab | null } | null {
+    const groupIndex = this.groups.findIndex((group) => group.id === groupId);
+    if (groupIndex < 0) return null;
+    const group = this.groups[groupIndex];
+    const wasFocused = this.focusedGroupId === group.id;
+    const remaining = this.tabsForGroup(group.id);
+
+    if (remaining.length === 0) {
+      return this.removeEmptyGroup(group, groupIndex, wasFocused);
+    }
+    return this.promoteReplacementTab(group, wasFocused, remaining);
+  }
+
+  /**
+   * Removes a group that lost all of its tabs, refocusing the neighbouring
+   * group when the removed one was focused.
+   * 모든 탭을 잃은 그룹을 제거하며, 제거된 그룹에 포커스가 있었다면 인접
+   * 그룹으로 포커스를 옮깁니다.
+   */
+  private removeEmptyGroup(
+    group: ChatTabGroup,
+    groupIndex: number,
+    wasFocused: boolean,
+  ): { activeChanged: boolean; activeTab: ChatTab | null } | null {
+    if (this.groups.length > 1) {
+      this.groups.splice(groupIndex, 1);
+      if (!wasFocused) return null;
+      const nextGroup = this.groups[
+        Math.min(groupIndex, this.groups.length - 1)
+      ];
+      this.focusedGroupId = nextGroup.id;
+      return {
+        activeChanged: true,
+        activeTab: this.activeTabForGroup(nextGroup.id) ?? null,
+      };
+    }
+
+    // The last group survives with no active tab; the pane falls back
+    // to the selectedCharID/chatPage selection like before tabs existed.
+    group.activeTabId = null;
+    if (wasFocused) return { activeChanged: true, activeTab: null };
+    return null;
+  }
+
+  /**
+   * Promotes a remaining tab to active when the group lost its active tab.
+   * 그룹이 활성 탭을 잃었을 때 남은 탭을 활성 탭으로 승격합니다.
+   */
+  private promoteReplacementTab(
+    group: ChatTabGroup,
+    wasFocused: boolean,
+    remaining: ChatTab[],
+  ): { activeChanged: boolean; activeTab: ChatTab | null } | null {
+    if (
+      group.activeTabId &&
+      remaining.some((tab) => tab.id === group.activeTabId)
+    ) {
+      return null;
+    }
+
+    const next = remaining.length > 0 ? remaining[0] : null;
+    group.activeTabId = next?.id ?? null;
+    if (next) next.unread = false;
+    if (wasFocused) return { activeChanged: true, activeTab: next };
+    return null;
   }
 
   detach(tabId: string): {
@@ -465,19 +518,70 @@ export class ChatTabsStore {
     return { activeChanged: true, activeTab: null, becameEmpty: true };
   }
 
-  close(tabId: string): { activeChanged: boolean; activeTab: ChatTab | null } {
-    if (this.tabs.length <= 1) {
+  /**
+   * Removes the group that just lost its only tab and returns the focus
+   * result for the caller.
+   * 유일한 탭을 막 잃은 그룹을 제거하고 호출자를 위한 포커스 결과를 반환합니다.
+   */
+  private closeLastTabGroup(
+    group: ChatTabGroup,
+    wasFocused: boolean,
+  ): { activeChanged: boolean; activeTab: ChatTab | null } {
+    const index = this.groups.findIndex((item) => item.id === group.id);
+    this.groups.splice(index, 1);
+    if (!wasFocused) {
       return { activeChanged: false, activeTab: this.activeTab ?? null };
     }
+    const nextGroup = this.groups[Math.min(index, this.groups.length - 1)];
+    this.focusedGroupId = nextGroup.id;
+    return {
+      activeChanged: true,
+      activeTab: this.activeTabForGroup(nextGroup.id) ?? null,
+    };
+  }
+
+  /**
+   * Elects the next active tab inside a group after the active tab was
+   * closed, propagating the focus change to the caller.
+   * 활성 탭이 닫힌 후 그룹 내의 다음 활성 탭을 선출하고 포커스 변경을
+   * 호출자에게 전달합니다.
+   */
+  private electNextActiveInGroup(
+    group: ChatTabGroup,
+    groupIndex: number,
+    wasFocused: boolean,
+  ): { activeChanged: boolean; activeTab: ChatTab | null } {
+    const remaining = this.tabsForGroup(group.id);
+    const next =
+      remaining.length > 0
+        ? remaining[Math.min(groupIndex, remaining.length - 1)]
+        : null;
+    group.activeTabId = next?.id ?? null;
+    if (next) next.unread = false;
+    return {
+      activeChanged: wasFocused,
+      activeTab: wasFocused ? next : (this.activeTab ?? null),
+    };
+  }
+
+  /**
+   * Builds the "nothing changed" close result with the current active tab.
+   * "아무것도 변경되지 않음" close 결과를 현재 활성 탭과 함께 만듭니다.
+   */
+  private unchangedCloseResult(): {
+    activeChanged: boolean;
+    activeTab: ChatTab | null;
+  } {
+    return { activeChanged: false, activeTab: this.activeTab ?? null };
+  }
+
+  close(tabId: string): { activeChanged: boolean; activeTab: ChatTab | null } {
+    if (this.tabs.length <= 1) return this.unchangedCloseResult();
 
     const tab = this.tabs.find((item) => item.id === tabId);
-    if (!tab) {
-      return { activeChanged: false, activeTab: this.activeTab ?? null };
-    }
+    if (!tab) return this.unchangedCloseResult();
     const group = this.getGroup(tab.groupId);
-    if (!group) {
-      return { activeChanged: false, activeTab: this.activeTab ?? null };
-    }
+    if (!group) return this.unchangedCloseResult();
     const groupTabs = this.tabsForGroup(group.id);
     const groupIndex = groupTabs.findIndex((item) => item.id === tabId);
     const wasGroupActive = group.activeTabId === tabId;
@@ -485,33 +589,13 @@ export class ChatTabsStore {
     this.tabs.splice(this.tabs.indexOf(tab), 1);
 
     if (groupTabs.length === 1 && this.groups.length > 1) {
-      const index = this.groups.findIndex((item) => item.id === group.id);
-      this.groups.splice(index, 1);
-      if (wasFocused) {
-        const nextGroup =
-          this.groups[Math.min(index, this.groups.length - 1)] ??
-          this.groups[0];
-        this.focusedGroupId = nextGroup.id;
-        return {
-          activeChanged: true,
-          activeTab: this.activeTabForGroup(nextGroup.id) ?? null,
-        };
-      }
-      return { activeChanged: false, activeTab: this.activeTab ?? null };
+      return this.closeLastTabGroup(group, wasFocused);
     }
 
     if (wasGroupActive) {
-      const remaining = this.tabsForGroup(group.id);
-      const next =
-        remaining[Math.min(groupIndex, remaining.length - 1)] ?? null;
-      group.activeTabId = next?.id ?? null;
-      if (next) next.unread = false;
-      return {
-        activeChanged: wasFocused,
-        activeTab: wasFocused ? next : (this.activeTab ?? null),
-      };
+      return this.electNextActiveInGroup(group, groupIndex, wasFocused);
     }
-    return { activeChanged: false, activeTab: this.activeTab ?? null };
+    return this.unchangedCloseResult();
   }
 
   closeOthers(tabId: string): void {
@@ -530,7 +614,6 @@ export class ChatTabsStore {
     if (!tab) return;
     const groupTabs = this.tabsForGroup(tab.groupId);
     const index = groupTabs.findIndex((item) => item.id === tabId);
-    if (index < 0) return;
     const removeIds = new Set(
       groupTabs.slice(index + 1).map((item) => item.id),
     );
@@ -574,7 +657,11 @@ export class ChatTabsStore {
     const sourceIndex = this.groups.findIndex(
       (group) => group.id === tab.groupId,
     );
-    const targetGroup = this.groups[sourceIndex + direction];
+    const targetIndex = sourceIndex + direction;
+    const targetGroup: ChatTabGroup | undefined =
+      targetIndex >= 0 && targetIndex < this.groups.length
+        ? this.groups[targetIndex]
+        : undefined;
     if (!targetGroup) return null;
     return this.moveTab(
       tabId,
@@ -674,58 +761,86 @@ export class ChatTabsStore {
 export const chatTabsStore = new ChatTabsStore();
 let navigationSequence = 0;
 
-export async function navigateToChatTab(tabId: string): Promise<boolean> {
-  const tab = chatTabsStore.tabs.find((item) => item.id === tabId);
-  if (!tab) return false;
+type SqlStorage = Awaited<ReturnType<typeof getSqlStorage>>;
 
-  // Validate the target BEFORE activating the tab. Activating first would
-  // leave a stale tab (deleted character/chat) as the active one, which
-  // deadlocks the chat screen on its "loading chat data" gate.
-  let characterIndex = -1;
-  let chatIndex = -1;
-  let sql: Awaited<ReturnType<typeof getSqlStorage>>;
+interface LocatedCharacter {
+  sql: SqlStorage;
+  characterIndex: number;
+}
+
+/**
+ * Locates the tab's character in the SQL catalog, pruning the tab when the
+ * character is gone. Returns `null` on lookup failure or missing character.
+ * 탭의 캐릭터를 SQL 카탈로그에서 찾고, 캐릭터가 없으면 탭을 정리합니다.
+ * 조회 실패거나 캐릭터가 없으면 `null`을 반환합니다.
+ */
+async function locateTabCharacter(
+  tab: ChatTab,
+): Promise<LocatedCharacter | null> {
   try {
-    sql = await getSqlStorage();
+    const sql = await getSqlStorage();
     const characterCount = await sql.character.count();
     const characters =
       characterCount > 0
         ? await sql.character.list({ offset: 0, limit: characterCount })
         : [];
-    characterIndex = characters.findIndex(
+    const characterIndex = characters.findIndex(
       (character) => character.chaId === tab.characterId,
     );
+    if (characterIndex < 0) {
+      chatTabsStore.pruneCharacter(tab.characterId);
+      return null;
+    }
+    return { sql, characterIndex };
   } catch (error) {
     console.error("[ChatTabs] Failed to load character list:", error);
-    return false;
+    return null;
   }
-  if (characterIndex < 0) {
-    chatTabsStore.pruneCharacter(tab.characterId);
-    return false;
-  }
+}
 
+/**
+ * Verifies the tab's chat still exists under its character, pruning the tab
+ * when it does not.
+ * 탭의 채팅이 해당 캐릭터 아래에 아직 존재하는지 확인하고, 없으면 탭을
+ * 정리합니다.
+ */
+async function verifyTabChat(sql: SqlStorage, tab: ChatTab): Promise<boolean> {
   try {
     const chats = await sql.chat.list(tab.characterId);
-    chatIndex = chats.findIndex((chat) => chat.id === tab.chatId);
+    const chatIndex = chats.findIndex((chat) => chat.id === tab.chatId);
+    if (chatIndex < 0) {
+      chatTabsStore.pruneChat(tab.chatId);
+      return false;
+    }
+    return true;
   } catch (error) {
     console.error("[ChatTabs] Failed to verify chat tab target:", error);
     return false;
   }
-  if (chatIndex < 0) {
-    chatTabsStore.pruneChat(tab.chatId);
-    return false;
-  }
+}
+
+/**
+ * Activates an already-verified tab and guards against concurrent
+ * navigation and realtime sync removals.
+ * 이미 검증된 탭을 활성화하며 동시 내비게이션과 실시간 동기화 삭제를
+ * 방지합니다.
+ */
+async function activateVerifiedTab(
+  tab: ChatTab,
+  characterIndex: number,
+): Promise<boolean> {
   const sequence = ++navigationSequence;
 
   chatTabsStore.navigating = true;
   try {
-    chatTabsStore.setActive(tabId);
+    chatTabsStore.setActive(tab.id);
     if (activeSelection.chaId !== tab.characterId) {
       const { changeChar } = await import("../character/operations");
       await changeChar(characterIndex, { chatId: tab.chatId });
     }
     if (
       sequence !== navigationSequence ||
-      chatTabsStore.activeTabId !== tabId
+      chatTabsStore.activeTabId !== tab.id
     ) {
       return false;
     }
@@ -744,6 +859,20 @@ export async function navigateToChatTab(tabId: string): Promise<boolean> {
   } finally {
     if (sequence === navigationSequence) chatTabsStore.navigating = false;
   }
+}
+
+export async function navigateToChatTab(tabId: string): Promise<boolean> {
+  const tab = chatTabsStore.tabs.find((item) => item.id === tabId);
+  if (!tab) return false;
+
+  // Validate the target BEFORE activating the tab. Activating first would
+  // leave a stale tab (deleted character/chat) as the active one, which
+  // deadlocks the chat screen on its "loading chat data" gate.
+  const located = await locateTabCharacter(tab);
+  if (!located) return false;
+  if (!(await verifyTabChat(located.sql, tab))) return false;
+
+  return activateVerifiedTab(tab, located.characterIndex);
 }
 
 export async function openChatTargetInTab(

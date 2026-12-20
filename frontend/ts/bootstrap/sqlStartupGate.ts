@@ -1,3 +1,4 @@
+import * as v from "valibot";
 import { alertError } from "../gui/alert";
 import { isCapacitor, isTauri } from "../core/platform";
 import { LoadingStatusState, sqlConfiguredStore } from "../core/stores.svelte";
@@ -8,7 +9,44 @@ import {
   type INodeSqlStorageAdmin,
   type ISqlStorage,
 } from "@risuai/storage-core/sqlStorage";
+import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 import type { NodeSqlStorageRuntime } from "@risuai/protocol/storageConfig.ts";
+
+/**
+ * Runtime shape check for the Node storage admin surface. The admin type
+ * is only reachable on the Node backend, where `isNodeSqlStorageAdmin`
+ * already confirmed the backend kind.
+ * 노드 저장소 관리자 표면에 대한 런타임 형태 검사. 관리자 타입은 노드
+ * 백엔드에서만 도달 가능하며, `isNodeSqlStorageAdmin`이 이미 백엔드 종류를
+ * 확인했기 때문이다.
+ */
+const nodeAdminSchema = v.custom<INodeSqlStorageAdmin>(
+  (value) => typeof value === "object" && value !== null,
+);
+
+/** Runtime check for a zero-argument method returning any value. */
+const errorReaderSchema = v.custom<() => unknown>(
+  (value) => typeof value === "function",
+);
+
+/**
+ * Reads the last native SQLite initialization error when the storage
+ * backend exposes a `getLastInitError` method.
+ * 저장소 백엔드가 `getLastInitError` 메서드를 노출하는 경우 마지막 네이티브
+ * SQLite 초기화 오류를 읽습니다.
+ *
+ * @param storage - Active SQL storage instance. 활성 SQL 저장소 인스턴스입니다.
+ * @returns The native error text, or `null` when unavailable. 네이티브 오류
+ *   텍스트이며 사용할 수 없으면 `null`입니다.
+ */
+function readNativeSqlInitError(storage: ISqlStorage): string | null {
+  const probe = objectProperty(storage, "getLastInitError");
+  const parsed = v.safeParse(errorReaderSchema, probe);
+  if (!parsed.success) return null;
+  const error: unknown = parsed.output();
+  if (!error) return null;
+  return String(error);
+}
 
 /**
  * Reads the node server's SQL runtime state from `/api/db-config`.
@@ -61,6 +99,40 @@ function gateSqlSetup(): null {
 }
 
 /**
+ * Checks whether the node server reports an unconfigured or degraded SQL
+ * runtime that must stop startup.
+ * 노드 서버가 시작을 멈춰야 하는 미구성 또는 열화된 SQL 런타임을 보고하는지
+ * 확인합니다.
+ */
+async function shouldGateNodeSql(
+  nodeAdmin: INodeSqlStorageAdmin,
+): Promise<boolean> {
+  const runtime = await probeNodeSqlRuntime(nodeAdmin);
+  return runtime?.status === "unconfigured" || runtime?.status === "degraded";
+}
+
+/**
+ * Alerts the user about a failed SQL initialization, tailored to native
+ * versus browser runtimes.
+ * 실패한 SQL 초기화에 대해 네이티브와 브라우저 런타임에 맞게 사용자에게
+ * 경고합니다.
+ */
+function alertSqlInitFailure(storage: ISqlStorage): void {
+  if (isTauri || isCapacitor) {
+    const nativeError = readNativeSqlInitError(storage);
+    void alertError(
+      nativeError
+        ? `Failed to initialize native SQLite storage: ${nativeError}`
+        : "Failed to initialize native SQLite storage. Please check the application logs for details.",
+    );
+  } else {
+    void alertError(
+      "This browser does not support SQLite WASM (OPFS required). Please use a modern browser.",
+    );
+  }
+}
+
+/**
  * Initialises the environment-appropriate SQL storage backend (open DB,
  * apply schema). Returns the initialised storage, or `null` when startup
  * must stop because either the Node SQL configuration UI gate is being
@@ -72,17 +144,16 @@ export async function initSqlStorageOrGate(): Promise<ISqlStorage | null> {
   const storage = await getSqlStorage();
   setSqlRuntime(storage);
 
-  const nodeAdmin = isNodeSqlStorageAdmin(storage) ? storage : null;
+  const nodeAdmin = isNodeSqlStorageAdmin(storage);
   if (nodeAdmin) {
     // Ask the server for its state first: while SQL is down the `root.init`
     // probe is answered with 503, which would surface as a bare error alert
     // instead of the setup/recovery gate.
     // 먼저 서버에 상태를 묻습니다. SQL이 죽어 있는 동안 `root.init` 프로브는
     // 503으로 응답하므로, 설정/복구 게이트 대신 맨 오류 경고가 뜹니다.
-    const runtime = await probeNodeSqlRuntime(nodeAdmin);
-    if (runtime?.status === "unconfigured" || runtime?.status === "degraded") {
-      return gateSqlSetup();
-    }
+    const admin = v.safeParse(nodeAdminSchema, nodeAdmin);
+    if (!admin.success) return gateSqlSetup();
+    if (await shouldGateNodeSql(admin.output)) return gateSqlSetup();
   }
 
   let ok = false;
@@ -103,21 +174,7 @@ export async function initSqlStorageOrGate(): Promise<ISqlStorage | null> {
     // The SQL settings gate UI is shown by the app.
     return gateSqlSetup();
   }
-  if (isTauri || isCapacitor) {
-    const nativeError =
-      typeof (storage as any).getLastInitError === "function"
-        ? (storage as any).getLastInitError()
-        : null;
-    alertError(
-      nativeError
-        ? `Failed to initialize native SQLite storage: ${nativeError}`
-        : "Failed to initialize native SQLite storage. Please check the application logs for details.",
-    );
-  } else {
-    alertError(
-      "This browser does not support SQLite WASM (OPFS required). Please use a modern browser.",
-    );
-  }
+  alertSqlInitFailure(storage);
 
   return null;
 }

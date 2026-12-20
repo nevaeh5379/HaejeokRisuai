@@ -13,7 +13,7 @@ import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 export async function updateHeightMode(heightMode?: string): Promise<void> {
   const resolvedHeightMode =
     heightMode ?? (await (await getSqlStorage()).setting.get("heightMode"));
-  const root = document.querySelector(":root") as HTMLElement;
+  const root = document.documentElement;
   switch (resolvedHeightMode) {
     case "auto":
       root.style.setProperty("--risu-height-size", "100%");
@@ -48,11 +48,11 @@ export async function applyStartupAppearance(): Promise<void> {
     "heightMode",
     "betaMobileGUI",
   ]);
-  applyUITheme();
-  updateColorScheme();
-  updateTextThemeAndCSS();
-  updateAnimationSpeed();
+  void applyUITheme();
+  void updateColorScheme();
+  void updateTextThemeAndCSS();
+  void updateAnimationSpeed();
   await updateHeightMode(settings.heightMode);
-  updateGuisize();
+  void updateGuisize();
   syncMobileGUI(settings.betaMobileGUI ?? false);
 }

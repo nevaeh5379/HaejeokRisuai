@@ -25,7 +25,7 @@ export function getSelectedFirstMessage(
   );
   return normalizedIndex === -1
     ? (firstMessage ?? "")
-    : (alternateGreetings[normalizedIndex] ?? firstMessage ?? "");
+    : alternateGreetings[normalizedIndex];
 }
 
 export function getNextFirstMessageIndex(

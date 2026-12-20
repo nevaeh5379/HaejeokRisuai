@@ -50,8 +50,10 @@ export function getAbsoluteChatMessageIndex(
 ): number {
   if (localIndex < 0) return localIndex;
   const offset =
-    Number.isSafeInteger(messageOffset) && (messageOffset ?? 0) > 0
-      ? messageOffset!
+    messageOffset !== undefined &&
+    Number.isSafeInteger(messageOffset) &&
+    messageOffset > 0
+      ? messageOffset
       : 0;
   return offset + localIndex;
 }

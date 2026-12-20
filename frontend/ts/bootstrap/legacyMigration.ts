@@ -33,7 +33,10 @@ export async function migrateLegacyDataIfNeeded(
   const success = await migrateLegacyDatabase(storage, legacyDb, (status) => {
     LoadingStatusState.text = status;
   });
-  if (success) alertNormal(m.migrateLocalToSqlSuccess());
-  else alertError("Migration failed. Your legacy data is preserved.");
+  if (success) {
+    alertNormal(m.migrateLocalToSqlSuccess());
+  } else {
+    void alertError("Migration failed. Your legacy data is preserved.");
+  }
   return success;
 }

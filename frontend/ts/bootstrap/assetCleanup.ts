@@ -19,7 +19,7 @@ import {
 } from "../storage/backup/remoteSaveCleanup";
 import { getSqlRuntime } from "../storage/sql/sqlRuntime";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
-import type { character, groupChat } from "@risuai/protocol/domain/legacy/character.ts";
+import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
 
 /**
  * Minimal file operations the startup asset sweep needs. Lets the cleanup
@@ -73,9 +73,8 @@ function createForageStartupFs(): StartupFs {
       return (await forageStorage.keys()).includes(path);
     },
     async read(path) {
-      return (await forageStorage.getItem(
-        path,
-      )) as unknown as Uint8Array | null;
+      const value: unknown = await forageStorage.getItem(path);
+      return value instanceof Uint8Array ? value : null;
     },
     async write(path, data) {
       await forageStorage.setItem(path, data);
@@ -101,9 +100,72 @@ async function sweepUncleanableAssets(
     try {
       const basename = getBasename(key);
       if (!uncleanable.has(basename)) await fs.remove(key);
-    } catch (error) {
+    } catch {
       console.log("error", key);
     }
+  }
+}
+
+interface RemoteSaveMeta {
+  hasMeta: boolean;
+  lastUsed: unknown;
+}
+
+/**
+ * Reads the `.meta` bookkeeping file of a remote save payload. A corrupt
+ * meta content still counts as "seen" so the grace clock keeps running.
+ * 원격 세이브 페이로드의 `.meta` 기록 파일을 읽습니다. 손상된 메타 내용도
+ * "확인됨"으로 간주하여 유예 시계가 계속 진행되도록 합니다.
+ */
+async function readRemoteSaveMeta(
+  fs: StartupFs,
+  metaPath: string,
+): Promise<RemoteSaveMeta> {
+  let meta: Uint8Array | null;
+  try {
+    meta = await fs.read(metaPath);
+  } catch {
+    return { hasMeta: false, lastUsed: undefined };
+  }
+  if (!meta) return { hasMeta: false, lastUsed: undefined };
+  try {
+    const parsed: unknown = JSON.parse(new TextDecoder().decode(meta));
+    const metaJson = parseJsonObject(parsed);
+    return { hasMeta: true, lastUsed: metaJson?.lastUsed };
+  } catch {
+    return { hasMeta: true, lastUsed: undefined };
+  }
+}
+
+/**
+ * Applies the cleanup policy to a single stale remote save payload.
+ * 오래된 단일 원격 세이브 페이로드에 정리 정책을 적용합니다.
+ */
+async function cleanupRemoteSave(
+  fs: StartupFs,
+  key: string,
+  activeCharacterIds: Set<string>,
+): Promise<void> {
+  const fileName = getBasename(key);
+  const payloadName = getRemoteSavePayloadName(fileName);
+  if (!payloadName || activeCharacterIds.has(payloadName)) return;
+
+  const metaPath = `${key}.meta`;
+  const meta = await readRemoteSaveMeta(fs, metaPath);
+  const cleanupAction = getRemoteSaveCleanupAction({
+    fileName,
+    activeCharacterIds,
+    hasMeta: meta.hasMeta,
+    metaLastUsed: meta.lastUsed,
+  });
+  if (cleanupAction === "create-meta") {
+    await fs.write(
+      metaPath,
+      new TextEncoder().encode(JSON.stringify({ lastUsed: Date.now() })),
+    );
+  } else if (cleanupAction === "delete") {
+    await fs.remove(key);
+    await fs.remove(metaPath);
   }
 }
 
@@ -121,38 +183,8 @@ async function cleanupRemoteSaves(
   const keys = await fs.list("remotes");
   for (const key of keys) {
     try {
-      const fileName = getBasename(key);
-      const payloadName = getRemoteSavePayloadName(fileName);
-      if (!payloadName || activeCharacterIds.has(payloadName)) continue;
-
-      const metaPath = `${key}.meta`;
-      let hasMeta = false;
-      let metaLastUsed: unknown;
-      try {
-        const meta = await fs.read(metaPath);
-        if (meta) {
-          hasMeta = true;
-          const metaJson = JSON.parse(new TextDecoder().decode(meta));
-          metaLastUsed = metaJson.lastUsed;
-        }
-      } catch (error) {}
-
-      const cleanupAction = getRemoteSaveCleanupAction({
-        fileName,
-        activeCharacterIds,
-        hasMeta,
-        metaLastUsed,
-      });
-      if (cleanupAction === "create-meta") {
-        await fs.write(
-          metaPath,
-          new TextEncoder().encode(JSON.stringify({ lastUsed: Date.now() })),
-        );
-      } else if (cleanupAction === "delete") {
-        await fs.remove(key);
-        await fs.remove(metaPath);
-      }
-    } catch (error) {
+      await cleanupRemoteSave(fs, key, activeCharacterIds);
+    } catch {
       console.log("error", key);
     }
   }
@@ -205,11 +237,11 @@ export async function cleanChunks(): Promise<void> {
         personas,
       },
       "basename",
-      {
-        chars: characters as unknown as (character | groupChat)[],
-      },
     ),
   );
+  for (const character of characters) {
+    if (character.image) uncleanable.add(getBasename(character.image));
+  }
 
   const fs: StartupFs = isTauri
     ? createTauriStartupFs()
