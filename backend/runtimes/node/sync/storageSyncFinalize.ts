@@ -1,28 +1,42 @@
 "use strict";
 
+import { parseJsonObject } from "../../../../shared/protocol/jsonValue.ts";
+import { objectProperty } from "../../../../shared/protocol/objectProperty.ts";
+import type { LegacyObject } from "../serverTypes.ts";
 import { createStorageSyncSummary } from "./storageSync.ts";
+import type {
+  RecoveryAssetStorage,
+  StorageSyncRecoveryStore,
+} from "./storageSyncRecovery.ts";
+import { parseAssetPlan } from "./storageSyncShared.ts";
+import type {
+  AssetPlan,
+  FinalizeSessionView,
+} from "./storageSyncShared.ts";
 
 class StorageSyncFinalizeError extends Error {
-  [key: string]: any;
+  readonly code: string;
+  currentRevision?: number;
 
-  constructor(message?: any, code: any = "finalize_preflight_failed") {
+  constructor(message?: string, code: string = "finalize_preflight_failed") {
     super(message);
     this.name = "StorageSyncFinalizeError";
     this.code = code;
   }
 }
 
-function summaryFingerprint(summary?: any): any {
+function summaryFingerprint(summary?: unknown): string {
+  const parsed = parseJsonObject(summary) ?? {};
   return JSON.stringify({
-    protocolVersion: summary?.protocolVersion,
-    revision: summary?.revision,
-    initialized: summary?.initialized,
-    records: summary?.records,
-    assets: summary?.assets,
+    protocolVersion: objectProperty(parsed, "protocolVersion"),
+    revision: objectProperty(parsed, "revision"),
+    initialized: objectProperty(parsed, "initialized"),
+    records: objectProperty(parsed, "records"),
+    assets: objectProperty(parsed, "assets"),
   });
 }
 
-function assertReadySession(session?: any): any {
+function assertReadySession(session?: FinalizeSessionView): void {
   if (
     !session ||
     session.role !== "target" ||
@@ -41,16 +55,73 @@ function assertReadySession(session?: any): any {
     );
   }
 }
-async function preflightStorageSyncFinalize(options?: any): Promise<any> {
+
+interface PreflightSqlStorage {
+  getStorageSyncSummary?: () => Promise<unknown>;
+}
+
+interface PreflightAssetStorage {
+  getStats?: () => Promise<unknown>;
+}
+
+interface SqlStagingView {
+  validate: (session: FinalizeSessionView) => Promise<unknown>;
+}
+
+interface AssetStagingView {
+  getPlan: (session: FinalizeSessionView) => unknown;
+  verifySkippedAssets: (
+    session: FinalizeSessionView,
+    activeStorage: unknown,
+  ) => Promise<unknown>;
+  applyReadyAssets: (
+    session: FinalizeSessionView,
+    activeStorage: unknown,
+  ) => Promise<unknown>;
+}
+
+interface PreflightOptions {
+  session: FinalizeSessionView;
+  sqlStaging: SqlStagingView;
+  assetStaging: AssetStagingView;
+  sqlStorage: PreflightSqlStorage;
+  assetStorage: PreflightAssetStorage;
+}
+
+interface FinalizePreflightResult {
+  status: "ready";
+  targetRevision: number;
+  sourceRevision: unknown;
+  recordCount: unknown;
+  skippedAssetsVerified: unknown;
+}
+
+function requireAssetPlan(
+  assetStaging: AssetStagingView,
+  session: FinalizeSessionView,
+): AssetPlan {
+  const plan = parseAssetPlan(assetStaging.getPlan(session));
+  if (!plan) {
+    throw new StorageSyncFinalizeError(
+      "Storage sync asset plan is invalid",
+      "assets_not_ready",
+    );
+  }
+  return plan;
+}
+
+async function preflightStorageSyncFinalize(
+  options: PreflightOptions,
+): Promise<FinalizePreflightResult> {
   const { session, sqlStaging, assetStaging, sqlStorage, assetStorage } =
     options;
   assertReadySession(session);
 
-  const assetPlan: any = assetStaging.getPlan(session);
+  const assetPlan = requireAssetPlan(assetStaging, session);
   if (
     assetPlan.remainingBytes !== 0 ||
     assetPlan.assets.some(
-      (asset?: any) => asset.state !== "ready" && asset.state !== "skipped",
+      (asset) => asset.state !== "ready" && asset.state !== "skipped",
     )
   ) {
     throw new StorageSyncFinalizeError(
@@ -59,10 +130,7 @@ async function preflightStorageSyncFinalize(options?: any): Promise<any> {
     );
   }
 
-  const currentSummary: any = await createStorageSyncSummary(
-    sqlStorage,
-    assetStorage,
-  );
+  const currentSummary = await createStorageSyncSummary(sqlStorage, assetStorage);
   if (
     summaryFingerprint(currentSummary) !== summaryFingerprint(session.summary)
   ) {
@@ -72,12 +140,14 @@ async function preflightStorageSyncFinalize(options?: any): Promise<any> {
     );
   }
 
-  const skippedAssets: any = await assetStaging.verifySkippedAssets(
+  const skippedAssets = await assetStaging.verifySkippedAssets(
     session,
     assetStorage,
   );
-  const validation: any = await sqlStaging.validate(session);
-  if (validation.sourceRevision !== session.peerRevision) {
+  const skipped = parseJsonObject(skippedAssets) ?? {};
+  const validation = parseJsonObject(await sqlStaging.validate(session)) ?? {};
+  const sourceRevision = objectProperty(validation, "sourceRevision");
+  if (sourceRevision !== session.peerRevision) {
     throw new StorageSyncFinalizeError(
       "Validated SQL source revision does not match the sync session",
       "source_revision_mismatch",
@@ -87,37 +157,49 @@ async function preflightStorageSyncFinalize(options?: any): Promise<any> {
   return {
     status: "ready",
     targetRevision: currentSummary.revision,
-    sourceRevision: validation.sourceRevision,
-    recordCount: validation.recordCount,
-    skippedAssetsVerified: skippedAssets.verifiedCount,
+    sourceRevision,
+    recordCount: objectProperty(validation, "recordCount"),
+    skippedAssetsVerified: objectProperty(skipped, "verifiedCount"),
   };
 }
 
+type FinalizePhase = "finalizing" | "draining";
+
+interface ActiveFinalize {
+  sessionId: string;
+  startedAt: number;
+  phase: FinalizePhase;
+  token: symbol;
+  resolveDrain?: () => void;
+}
+
 class StorageSyncFinalizeGate {
-  [key: string]: any;
+  private active: ActiveFinalize | null = null;
+  private activeRequests = 0;
 
-  constructor() {
-    this.active = null;
-    this.activeRequests = 0;
-  }
-
-  enterRequest(): any {
+  enterRequest(): (() => void) | null {
     if (this.active) return null;
     this.activeRequests++;
-    let released: any = false;
+    let released = false;
     return () => {
       if (released) return;
       released = true;
       this.activeRequests = Math.max(0, this.activeRequests - 1);
-      if (this.activeRequests === 0 && this.active?.resolveDrain) {
-        const resolve: any = this.active.resolveDrain;
-        delete this.active.resolveDrain;
+      const active = this.active;
+      if (this.activeRequests === 0 && active?.resolveDrain) {
+        const resolve = active.resolveDrain;
+        delete active.resolveDrain;
         resolve();
       }
     };
   }
 
-  async acquire(sessionId?: any): Promise<any> {
+  private activeFor(token: symbol): ActiveFinalize | null {
+    const active = this.active;
+    return active !== null && active.token === token ? active : null;
+  }
+
+  async acquire(sessionId: unknown): Promise<() => void> {
     if (this.active) {
       throw new StorageSyncFinalizeError(
         `Storage sync finalize is already running for session ${this.active.sessionId}`,
@@ -125,37 +207,40 @@ class StorageSyncFinalizeGate {
       );
     }
 
-    const token: any = Symbol("storage-sync-finalize");
-    let resolveDrain: any = null;
-    const drained: any =
+    const token = Symbol("storage-sync-finalize");
+    let resolveDrain: () => void = () => {};
+    const drained =
       this.activeRequests === 0
         ? Promise.resolve()
-        : new Promise((resolve?: any) => {
-            resolveDrain = resolve;
+        : new Promise<void>((resolve) => {
+            resolveDrain = () => {
+              resolve();
+            };
           });
     this.active = {
       sessionId: String(sessionId),
       startedAt: Date.now(),
       phase: this.activeRequests === 0 ? "finalizing" : "draining",
       token,
-      ...(resolveDrain ? { resolveDrain } : {}),
+      resolveDrain,
     };
     await drained;
-    if (this.active?.token === token) this.active.phase = "finalizing";
-    let released: any = false;
+    const current = this.activeFor(token);
+    if (current) current.phase = "finalizing";
+    let released = false;
     return () => {
       if (released) return;
       released = true;
-      if (this.active?.token === token) this.active = null;
+      if (this.activeFor(token)) this.active = null;
     };
   }
 
-  isLocked(): any {
+  isLocked(): boolean {
     return this.active !== null;
   }
 
-  status(): any {
-    if (!this.active) return null;
+  status(): LegacyObject {
+    if (!this.active) return {};
     return {
       sessionId: this.active.sessionId,
       startedAt: this.active.startedAt,
@@ -165,17 +250,76 @@ class StorageSyncFinalizeGate {
   }
 }
 
-function asTargetChanged(error?: any): any {
-  if (!Number.isSafeInteger(error?.revision)) return error;
-  const wrapped: any = new StorageSyncFinalizeError(
-    `Storage sync target changed to revision ${error.revision} before commit`,
-    "target_changed",
-  );
-  wrapped.currentRevision = error.revision;
-  return wrapped;
+function asTargetChanged(error: unknown): unknown {
+  if (typeof error === "object" && error !== null && "revision" in error) {
+    const revision = error.revision;
+    if (typeof revision === "number" && Number.isSafeInteger(revision)) {
+      const wrapped = new StorageSyncFinalizeError(
+        `Storage sync target changed to revision ${revision} before commit`,
+        "target_changed",
+      );
+      wrapped.cause = error;
+      wrapped.currentRevision = revision;
+      return wrapped;
+    }
+  }
+  return error;
 }
 
-async function finalizeStorageSyncReplacement(options?: any): Promise<any> {
+function describeError(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+interface FinalizeTransactionContext {
+  currentRevision: number;
+  previousRevisionId: unknown;
+  databaseInitialized: unknown;
+}
+
+interface FinalizeTransactionOutcome {
+  revision: number;
+  revisionId: number | null;
+  sqlResult: unknown;
+}
+
+interface FinalizeSqlStorage {
+  getStorageSyncSummary?: () => Promise<unknown>;
+  runStorageSyncFinalizeTransaction: (
+    expectedRevision: number,
+    apply: (
+      client: unknown,
+      transactionContext: FinalizeTransactionContext,
+    ) => Promise<{ sqlResult: unknown }>,
+  ) => Promise<FinalizeTransactionOutcome>;
+}
+
+type ApplySqlRecords = (input: {
+  session: FinalizeSessionView;
+  sqlStaging: SqlStagingView;
+  sqlStorage: FinalizeSqlStorage;
+  client: unknown;
+  transactionContext: FinalizeTransactionContext;
+}) => Promise<unknown>;
+
+interface FinalizeOptions {
+  session: FinalizeSessionView;
+  sqlStaging: SqlStagingView;
+  assetStaging: AssetStagingView;
+  sqlStorage: FinalizeSqlStorage;
+  assetStorage: RecoveryAssetStorage;
+  recoveryStore: StorageSyncRecoveryStore;
+  applySqlRecords: ApplySqlRecords;
+  gate: StorageSyncFinalizeGate | null;
+}
+
+interface StagedApplyResult {
+  assetsApplied: unknown;
+  transaction: FinalizeTransactionOutcome;
+}
+
+async function applyStagedSync(
+  options: FinalizeOptions,
+): Promise<StagedApplyResult> {
   const {
     session,
     sqlStaging,
@@ -184,88 +328,116 @@ async function finalizeStorageSyncReplacement(options?: any): Promise<any> {
     assetStorage,
     recoveryStore,
     applySqlRecords,
-    gate,
   } = options;
-  const release: any = gate ? await gate.acquire(session?.id) : () => {};
+  const assets = parseJsonObject(
+    await assetStaging.applyReadyAssets(session, assetStorage),
+  ) ?? {};
+  const transaction = await sqlStorage.runStorageSyncFinalizeTransaction(
+    Number(session.serverRevision),
+    async (client, transactionContext) => {
+      recoveryStore.attachDatabaseRecoveryPoint(session.id, {
+        storageRevision: transactionContext.currentRevision,
+        revisionId: transactionContext.previousRevisionId,
+        initialized: transactionContext.databaseInitialized,
+      });
+      const sqlResult = await applySqlRecords({
+        session,
+        sqlStaging,
+        sqlStorage,
+        client,
+        transactionContext,
+      });
+      return { sqlResult };
+    },
+  );
+  return { assetsApplied: objectProperty(assets, "applied"), transaction };
+}
+
+async function rollbackAssets(
+  recoveryStore: StorageSyncRecoveryStore,
+  sessionId: unknown,
+  assetStorage: RecoveryAssetStorage,
+  cause: unknown,
+): Promise<void> {
   try {
-    const preflight: any = await preflightStorageSyncFinalize({
-      session,
-      sqlStaging,
-      assetStaging,
-      sqlStorage,
+    await recoveryStore.restoreAssets(
+      recoveryStore.read(sessionId),
       assetStorage,
-    });
-    const assetPlan: any = assetStaging.getPlan(session);
-    const recovery: any = await recoveryStore.prepare(
+    );
+  } catch (restoreError) {
+    const rollbackError = new StorageSyncFinalizeError(
+      `Storage sync failed and asset rollback also failed: ${describeError(restoreError)}`,
+      "asset_rollback_failed",
+    );
+    rollbackError.cause = cause;
+    throw rollbackError;
+  }
+}
+
+interface FinalizeResult {
+  status: "completed";
+  revision: number;
+  revisionId: number | null;
+  targetRevisionBefore: number;
+  sourceRevision: unknown;
+  recordCount: unknown;
+  assetsApplied: unknown;
+  recoveryId: unknown;
+  recoveryPromoted: boolean;
+  recoveryWarning: string | null;
+  sqlResult: unknown;
+}
+
+async function finalizeStorageSyncReplacement(
+  options: FinalizeOptions,
+): Promise<FinalizeResult> {
+  const { session, gate } = options;
+  const release = gate ? await gate.acquire(session.id) : () => {};
+  try {
+    const preflight = await preflightStorageSyncFinalize(options);
+    const assetPlan = requireAssetPlan(options.assetStaging, session);
+    await options.recoveryStore.prepare(
       session,
       assetPlan,
-      assetStorage,
+      options.assetStorage,
     );
-    const hasReadyAssets: any = assetPlan.assets.some(
-      (asset?: any) => asset.state === "ready",
+    const hasReadyAssets = assetPlan.assets.some(
+      (asset) => asset.state === "ready",
     );
-    let assetResult: any = { applied: 0 };
-    let dbResult: any;
+    let staged: StagedApplyResult;
     try {
-      assetResult = await assetStaging.applyReadyAssets(session, assetStorage);
-      dbResult = await sqlStorage.runStorageSyncFinalizeTransaction(
-        session.serverRevision,
-        async (client?: any, transactionContext?: any) => {
-          recoveryStore.attachDatabaseRecoveryPoint(session.id, {
-            storageRevision: transactionContext.currentRevision,
-            revisionId: transactionContext.previousRevisionId,
-            initialized: transactionContext.databaseInitialized,
-          });
-          const sqlResult: any = await applySqlRecords({
-            session,
-            sqlStaging,
-            sqlStorage,
-            client,
-            transactionContext,
-          });
-          return { sqlResult };
-        },
-      );
-    } catch (error: any) {
+      staged = await applyStagedSync(options);
+    } catch (error) {
       if (hasReadyAssets) {
-        try {
-          await recoveryStore.restoreAssets(
-            recoveryStore.read(session.id),
-            assetStorage,
-          );
-        } catch (restoreError: any) {
-          const rollbackError: any = new StorageSyncFinalizeError(
-            `Storage sync failed and asset rollback also failed: ${restoreError?.message || restoreError}`,
-            "asset_rollback_failed",
-          );
-          rollbackError.cause = error;
-          throw rollbackError;
-        }
+        await rollbackAssets(
+          options.recoveryStore,
+          session.id,
+          options.assetStorage,
+          error,
+        );
       }
-
       throw asTargetChanged(error);
     }
-
-    let recoveryPromoted: any = true;
-    let recoveryWarning: any = null;
+    let recoveryPromoted = true;
+    let recoveryWarning: string | null = null;
     try {
-      await recoveryStore.promote(session.id);
-    } catch (error: any) {
+      await options.recoveryStore.promote(session.id);
+    } catch (error) {
       recoveryPromoted = false;
-      recoveryWarning = error?.message || String(error);
+      recoveryWarning = describeError(error);
     }
     return {
       status: "completed",
-      revision: dbResult.revision,
-      revisionId: dbResult.revisionId,
+      revision: staged.transaction.revision,
+      revisionId: staged.transaction.revisionId,
       targetRevisionBefore: preflight.targetRevision,
       sourceRevision: preflight.sourceRevision,
       recordCount: preflight.recordCount,
-      assetsApplied: assetResult.applied,
+      assetsApplied: staged.assetsApplied,
       recoveryId: session.id,
       recoveryPromoted,
       recoveryWarning,
-      sqlResult: dbResult.sqlResult,
+      sqlResult: staged.transaction.sqlResult,
     };
   } finally {
     release();
