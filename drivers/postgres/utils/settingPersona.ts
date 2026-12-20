@@ -263,7 +263,7 @@ export async function listPersonas<K extends keyof PersonaFields = never>(
     }
     return projectFields<
       Pick<PersonaFields, K> & { id: string; position: number }
-    >(out, keys);
+    >(out, [...keys, "id", "position"]);
   });
 }
 

@@ -266,7 +266,10 @@ export async function listAuthorNotes<K extends "name" | "updatedAt" = never>(
       if (k === "name") out.name = row.name;
       if (k === "updatedAt") out.updatedAt = Number(row.updated_at);
     }
-    return projectFields<Pick<AuthorNoteFields, K> & { id: string }>(out, keys);
+    return projectFields<Pick<AuthorNoteFields, K> & { id: string }>(
+      out,
+      [...keys, "id"],
+    );
   });
 }
 

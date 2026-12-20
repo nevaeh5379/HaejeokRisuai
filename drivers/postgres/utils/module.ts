@@ -472,7 +472,7 @@ export async function listModules<K extends keyof ModuleFields = never>(
     }
     return projectFields<Pick<ModuleFields, K> & { id: string; position: number }>(
       out,
-      keys,
+      [...keys, "id", "position"],
     );
   });
 }
