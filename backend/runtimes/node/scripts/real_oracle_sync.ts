@@ -7,11 +7,6 @@ import {
   loadOracleEnvFile,
   readOracleConfigFromEnv,
 } from "../storage/storageDriver.ts";
-import {
-  splitCharacter,
-  splitChat,
-  splitMessage,
-} from "../../../../drivers/postgres/relationalCodec.ts";
 
 const unpackr = new Unpackr({
   int64AsType: "number",
@@ -110,26 +105,86 @@ function parseBackupArchive(filePath) {
   return { dbData, entryCount, fileSize: stat.size };
 }
 
-/**
- * Uploads a RisuAI backup .bin file to Oracle Database.
- */
-async function syncBackupToOracle(backupPath, options = {}) {
-  if (options.envPath) loadOracleEnvFile(options.envPath);
-  else loadOracleEnvFile();
+/** Collects root-level (non-character) settings upserts from the decoded DB. */
+function collectRootUpserts(db) {
+  return Object.keys(db)
+    .filter((k) => !["characters"].includes(k))
+    .map((k) => ({ key: k, value: db[k] }));
+}
 
-  const config = readOracleConfigFromEnv();
-  if (!config.user || !config.password || !config.tnsAlias) {
-    throw new Error(
-      "Oracle DB credentials not found. Please set ORACLE_USER, ORACLE_PASSWORD, ORACLE_TNS_ALIAS or configure .env.oracle",
-    );
+/** Collects character entries from the decoded DB. */
+function collectCharacters(db) {
+  return (db.characters || []).map((char, i) => ({
+    id: char.chaId || `char-${i}`,
+    position: i,
+    data: char,
+  }));
+}
+
+/** Collects message entries for a single chat. */
+function collectChatMessages(c, messagesForSync) {
+  if (!c.message) return;
+  for (let k = 0; k < c.message.length; k++) {
+    messagesForSync.push({
+      id: c.message[k].id || `msg-${k}`,
+      chatId: c.id,
+      position: k,
+      data: c.message[k],
+    });
   }
+}
 
-  console.log("[Oracle Sync] Connecting to Oracle Database:", {
-    user: config.user,
-    tns: config.tnsAlias,
-    walletPath: config.walletPath || "(default)",
-  });
+/** Collects all chats and messages across every character in the decoded DB. */
+function collectChatsAndMessages(db) {
+  const allChatsForSync = [];
+  const allMessagesForSync = [];
+  for (const char of db.characters || []) {
+    if (!char.chats) continue;
+    char.chats.forEach((c, j) => {
+      allChatsForSync.push({
+        id: c.id || `chat-${j}`,
+        characterId: char.chaId,
+        position: j,
+        data: c,
+      });
+      collectChatMessages(c, allMessagesForSync);
+    });
+  }
+  return { allChatsForSync, allMessagesForSync };
+}
 
+/** Creates the sync progress reporter writing to stdout. */
+function createProgressReporter(startTime) {
+  return (info) => {
+    const elapsed = ((Date.now() - startTime) / 1000).toFixed(1);
+    if (info.stage === "bulk_insert") {
+      const pct = Math.round((info.current / info.total) * 100);
+      process.stdout.write(
+        `\r⏳ [${elapsed}s] ${info.table}: ${info.current} / ${info.total} (${pct}%)        `,
+      );
+      if (info.current >= info.total) console.log();
+      return;
+    }
+    console.log(`\n⏳ [${elapsed}s] [${info.percent || 0}%] ${info.message}`);
+  };
+}
+
+/** Parses and decodes the backup archive, logging progress along the way. */
+function parseAndDecodeBackup(backupPath, label) {
+  console.log(`${label} Parsing backup archive: ${backupPath}...`);
+  const { dbData, entryCount, fileSize } = parseBackupArchive(backupPath);
+  const sizeMb = (fileSize / (1024 * 1024)).toFixed(2);
+  console.log(
+    `${label} Archive parsed (${sizeMb} MB, ${entryCount} total entries).`,
+  );
+  console.log(`${label} Decoding database.risudat...`);
+  const db = decodeRisuDb(new Uint8Array(dbData));
+  console.log(`${label} Decoded ${db.characters?.length || 0} characters.`);
+  return db;
+}
+
+/** Creates and initializes the Oracle storage client. */
+async function createOracleStorage(config, options, label) {
   const storage = new OracleStorage({
     user: config.user,
     password: config.password,
@@ -139,70 +194,71 @@ async function syncBackupToOracle(backupPath, options = {}) {
     poolMax: options.poolMax || 10,
     enabled: true,
   });
-
   await storage.initialize();
-  console.log("[Oracle Sync] OracleStorage initialized successfully.");
+  console.log(`${label} OracleStorage initialized successfully.`);
+  return storage;
+}
 
-  console.log(`[Oracle Sync] Parsing backup archive: ${backupPath}...`);
-  const { dbData, entryCount, fileSize } = parseBackupArchive(backupPath);
-  const sizeMb = (fileSize / (1024 * 1024)).toFixed(2);
+/** Runs the post-sync shallow verification against the Oracle DB. */
+async function shallowVerifyOracle(storage, label) {
+  console.log(`${label} Testing loadStartupData() from Oracle DB...`);
+  const loaded = await storage.loadStartupData();
   console.log(
-    `[Oracle Sync] Archive parsed (${sizeMb} MB, ${entryCount} total entries).`,
+    `${label} Verification succeeded! Loaded characters: ${loaded.characters?.length}, Revision: ${loaded.revision}`,
   );
+}
 
-  console.log("[Oracle Sync] Decoding database.risudat...");
-  const db = decodeRisuDb(new Uint8Array(dbData));
-  const charCount = db.characters?.length || 0;
-  console.log(`[Oracle Sync] Decoded ${charCount} characters.`);
-
-  const rootKeys = Object.keys(db).filter((k) => !["characters"].includes(k));
-  const rootUpserts = rootKeys.map((k) => ({ key: k, value: db[k] }));
-
-  const allChars = (db.characters || []).map((char, i) => ({
-    id: char.chaId || `char-${i}`,
-    position: i,
-    data: char,
-  }));
-
-  const allChatsForSync = [];
-  const allMessagesForSync = [];
-  for (const char of db.characters || []) {
-    if (char.chats) {
-      for (let j = 0; j < char.chats.length; j++) {
-        const c = char.chats[j];
-        allChatsForSync.push({
-          id: c.id || `chat-${j}`,
-          characterId: char.chaId,
-          position: j,
-          data: c,
-        });
-        if (c.message) {
-          for (let k = 0; k < c.message.length; k++) {
-            allMessagesForSync.push({
-              id: c.message[k].id || `msg-${k}`,
-              chatId: c.id,
-              position: k,
-              data: c.message[k],
-            });
-          }
-        }
-      }
-    }
+/** Validates Oracle credentials read from the environment. */
+function requireOracleCredentials(config) {
+  if (!config.user || !config.password || !config.tnsAlias) {
+    throw new Error(
+      "Oracle DB credentials not found. Please set ORACLE_USER, ORACLE_PASSWORD, ORACLE_TNS_ALIAS or configure .env.oracle",
+    );
   }
+}
+
+/** Closes storage and returns the --dry-run summary. */
+async function finishDryRun(storage, allChars, allChatsForSync, allMessagesForSync) {
+  console.log("[Oracle Sync] --dry-run specified. Skipping DB sync.");
+  await storage.close();
+  return {
+    dryRun: true,
+    characters: allChars.length,
+    chats: allChatsForSync.length,
+    messages: allMessagesForSync.length,
+  };
+}
+
+/**
+ * Uploads a RisuAI backup .bin file to Oracle Database.
+ */
+async function syncBackupToOracle(backupPath, options = {}) {
+  if (options.envPath) loadOracleEnvFile(options.envPath);
+  else loadOracleEnvFile();
+
+  const config = readOracleConfigFromEnv();
+  requireOracleCredentials(config);
+
+  console.log("[Oracle Sync] Connecting to Oracle Database:", {
+    user: config.user,
+    tns: config.tnsAlias,
+    walletPath: config.walletPath || "(default)",
+  });
+
+  const storage = await createOracleStorage(config, options, "[Oracle Sync]");
+
+  const db = parseAndDecodeBackup(backupPath, "[Oracle Sync]");
+
+  const rootUpserts = collectRootUpserts(db);
+  const allChars = collectCharacters(db);
+  const { allChatsForSync, allMessagesForSync } = collectChatsAndMessages(db);
 
   console.log(
     `[Oracle Sync] Payload summary: ${allChars.length} characters, ${allChatsForSync.length} chats, ${allMessagesForSync.length} messages, ${rootUpserts.length} settings`,
   );
 
   if (options.dryRun) {
-    console.log("[Oracle Sync] --dry-run specified. Skipping DB sync.");
-    await storage.close();
-    return {
-      dryRun: true,
-      characters: allChars.length,
-      chats: allChatsForSync.length,
-      messages: allMessagesForSync.length,
-    };
+    return finishDryRun(storage, allChars, allChatsForSync, allMessagesForSync);
   }
 
   const currentMeta = await storage.getState();
@@ -211,10 +267,7 @@ async function syncBackupToOracle(backupPath, options = {}) {
   const syncPayload = {
     baseRevision: currentMeta.revision,
     replaceAll: options.replaceAll !== false,
-    root: {
-      upserts: rootUpserts,
-      deletes: [],
-    },
+    root: { upserts: rootUpserts, deletes: [] },
     characters: allChars,
     characterIds: allChars.map((c) => c.id),
     chats: allChatsForSync,
@@ -227,20 +280,9 @@ async function syncBackupToOracle(backupPath, options = {}) {
     "[Oracle Sync] Executing storage.sync() against Oracle Database...",
   );
   const startTime = Date.now();
-  const onProgress = (info) => {
-    const elapsed = ((Date.now() - startTime) / 1000).toFixed(1);
-    if (info.stage === "bulk_insert") {
-      const pct = Math.round((info.current / info.total) * 100);
-      process.stdout.write(
-        `\r⏳ [${elapsed}s] ${info.table}: ${info.current} / ${info.total} (${pct}%)        `,
-      );
-      if (info.current >= info.total) console.log();
-    } else {
-      console.log(`\n⏳ [${elapsed}s] [${info.percent || 0}%] ${info.message}`);
-    }
-  };
-
-  const result = await storage.sync(syncPayload, { onProgress });
+  const result = await storage.sync(syncPayload, {
+    onProgress: createProgressReporter(startTime),
+  });
   const duration = ((Date.now() - startTime) / 1000).toFixed(2);
   console.log(
     `\n🎉 Real Oracle sync SUCCESS! Result:`,
@@ -249,16 +291,42 @@ async function syncBackupToOracle(backupPath, options = {}) {
   );
 
   if (options.shallowVerify !== false) {
-    console.log("[Oracle Sync] Testing loadStartupData() from Oracle DB...");
-    const loaded = await storage.loadStartupData();
-    console.log(
-      `[Oracle Sync] Verification succeeded! Loaded characters: ${loaded.characters?.length}, Revision: ${loaded.revision}`,
-    );
+    await shallowVerifyOracle(storage, "[Oracle Sync]");
   }
 
   await storage.close();
   console.log("[Oracle Sync] Connection closed cleanly.");
   return result;
+}
+
+/** Consumes the value following a value-taking CLI flag, if present. */
+function parseValueFlag(options, arg, next) {
+  if (arg === "--env" && next !== undefined) {
+    options.envPath = next;
+    return true;
+  }
+  if ((arg === "--file" || arg === "-f") && next !== undefined) {
+    options.filePath = next;
+    return true;
+  }
+  return false;
+}
+
+/** Applies a boolean CLI flag to the parsed options object. */
+function applyBooleanFlag(options, arg) {
+  if (arg === "--help" || arg === "-h") {
+    options.help = true;
+    return true;
+  }
+  if (arg === "--dry-run") {
+    options.dryRun = true;
+    return true;
+  }
+  if (arg === "--no-shallow") {
+    options.shallowVerify = false;
+    return true;
+  }
+  return false;
 }
 
 function parseCliArgs() {
@@ -273,16 +341,10 @@ function parseCliArgs() {
 
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
-    if (arg === "--help" || arg === "-h") options.help = true;
-    else if (arg === "--dry-run") options.dryRun = true;
-    else if (arg === "--no-shallow") options.shallowVerify = false;
-    else if (arg === "--env" && i + 1 < args.length) {
-      options.envPath = args[++i];
-    } else if ((arg === "--file" || arg === "-f") && i + 1 < args.length) {
-      options.filePath = args[++i];
-    } else if (!arg.startsWith("-") && !options.filePath) {
-      options.filePath = arg;
-    }
+    if (applyBooleanFlag(options, arg)) continue;
+    const next = i + 1 < args.length ? args[i + 1] : undefined;
+    if (parseValueFlag(options, arg, next)) i++;
+    else if (!arg.startsWith("-") && !options.filePath) options.filePath = arg;
   }
   return options;
 }

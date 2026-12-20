@@ -106,26 +106,78 @@ function parseBackupArchive(filePath) {
   return { dbData, entryCount, fileSize: stat.size };
 }
 
-/**
- * Uploads a RisuAI backup .bin file to Azure SQL Database.
- */
-async function syncBackupToAzure(backupPath, options = {}) {
-  if (options.envPath) loadAzureEnvFile(options.envPath);
-  else loadAzureEnvFile();
+/** Collects root-level (non-character) settings upserts from the decoded DB. */
+function collectRootUpserts(db) {
+  return Object.keys(db)
+    .filter((k) => !["characters"].includes(k))
+    .map((k) => ({ key: k, value: db[k] }));
+}
 
-  const config = readAzureConfigFromEnv();
-  if (!config.server || !config.database || !config.user || !config.password) {
-    throw new Error(
-      "Azure SQL DB credentials not found. Please set AZURE_HOST, AZURE_DATABASE, AZURE_USERNAME, AZURE_PASSWORD or configure .env.azure",
-    );
+/** Collects character entries from the decoded DB. */
+function collectCharacters(db) {
+  return (db.characters || []).map((char, i) => ({
+    id: char.chaId || `char-${i}`,
+    position: i,
+    data: char,
+  }));
+}
+
+/** Collects message entries for a single chat. */
+function collectChatMessages(c, messagesForSync) {
+  if (!c.message) return;
+  for (let k = 0; k < c.message.length; k++) {
+    messagesForSync.push({
+      id: c.message[k].id || `msg-${k}`,
+      chatId: c.id,
+      position: k,
+      data: c.message[k],
+    });
   }
+}
 
-  console.log("[Azure Sync] Connecting to Azure SQL Database:", {
-    server: config.server,
-    database: config.database,
-    user: config.user,
-  });
+/** Collects all chats and messages across every character in the decoded DB. */
+function collectChatsAndMessages(db) {
+  const allChatsForSync = [];
+  const allMessagesForSync = [];
+  for (const char of db.characters || []) {
+    if (!char.chats) continue;
+    char.chats.forEach((c, j) => {
+      allChatsForSync.push({
+        id: c.id || `chat-${j}`,
+        characterId: char.chaId,
+        position: j,
+        data: c,
+      });
+      collectChatMessages(c, allMessagesForSync);
+    });
+  }
+  return { allChatsForSync, allMessagesForSync };
+}
 
+/** Creates the sync progress reporter writing to stdout. */
+function createProgressReporter(startTime) {
+  return (info) => {
+    const elapsed = ((Date.now() - startTime) / 1000).toFixed(1);
+    console.log(`⏳ [${elapsed}s] [${info.stage}] ${info.message}`);
+  };
+}
+
+/** Parses and decodes the backup archive, logging progress along the way. */
+function parseAndDecodeBackup(backupPath, label) {
+  console.log(`${label} Parsing backup archive: ${backupPath}...`);
+  const { dbData, entryCount, fileSize } = parseBackupArchive(backupPath);
+  const sizeMb = (fileSize / (1024 * 1024)).toFixed(2);
+  console.log(
+    `${label} Archive parsed (${sizeMb} MB, ${entryCount} total entries).`,
+  );
+  console.log(`${label} Decoding database.risudat...`);
+  const db = decodeRisuDb(new Uint8Array(dbData));
+  console.log(`${label} Decoded ${db.characters?.length || 0} characters.`);
+  return db;
+}
+
+/** Creates and initializes the Azure SQL storage client. */
+async function createAzureStorage(config, options, label) {
   const storage = new AzureStorage({
     server: config.server,
     database: config.database,
@@ -135,70 +187,97 @@ async function syncBackupToAzure(backupPath, options = {}) {
     poolMax: options.poolMax || 10,
     enabled: true,
   });
-
   await storage.initialize();
-  console.log("[Azure Sync] AzureStorage initialized successfully.");
+  console.log(`${label} AzureStorage initialized successfully.`);
+  return storage;
+}
 
-  console.log(`[Azure Sync] Parsing backup archive: ${backupPath}...`);
-  const { dbData, entryCount, fileSize } = parseBackupArchive(backupPath);
-  const sizeMb = (fileSize / (1024 * 1024)).toFixed(2);
+/** Runs the post-sync shallow verification against the Azure SQL DB. */
+async function shallowVerifyAzure(storage, label) {
+  console.log(`${label} Testing loadStartupData() from Azure SQL DB...`);
+  const loaded = await storage.loadStartupData();
   console.log(
-    `[Azure Sync] Archive parsed (${sizeMb} MB, ${entryCount} total entries).`,
+    `${label} Startup verification succeeded! Loaded characters: ${loaded.characters?.length}, Revision: ${loaded.revision}`,
   );
+}
 
-  console.log("[Azure Sync] Decoding database.risudat...");
-  const db = decodeRisuDb(new Uint8Array(dbData));
-  const charCount = db.characters?.length || 0;
-  console.log(`[Azure Sync] Decoded ${charCount} characters.`);
+/** Validates Azure SQL credentials read from the environment. */
+function requireAzureCredentials(config) {
+  if (
+    !config.server ||
+    !config.database ||
+    !config.user ||
+    !config.password
+  ) {
+    throw new Error(
+      "Azure SQL DB credentials not found. Please set AZURE_HOST, AZURE_DATABASE, AZURE_USERNAME, AZURE_PASSWORD or configure .env.azure",
+    );
+  }
+}
 
-  const rootKeys = Object.keys(db).filter((k) => !["characters"].includes(k));
-  const rootUpserts = rootKeys.map((k) => ({ key: k, value: db[k] }));
-
-  const allChars = (db.characters || []).map((char, i) => ({
-    id: char.chaId || `char-${i}`,
-    position: i,
-    data: char,
-  }));
-
-  const allChatsForSync = [];
-  const allMessagesForSync = [];
-  for (const char of db.characters || []) {
-    if (char.chats) {
-      for (let j = 0; j < char.chats.length; j++) {
-        const c = char.chats[j];
-        allChatsForSync.push({
-          id: c.id || `chat-${j}`,
-          characterId: char.chaId,
-          position: j,
-          data: c,
-        });
-        if (c.message) {
-          for (let k = 0; k < c.message.length; k++) {
-            allMessagesForSync.push({
-              id: c.message[k].id || `msg-${k}`,
-              chatId: c.id,
-              position: k,
-              data: c.message[k],
-            });
-          }
-        }
-      }
+/** Runs the post-sync full verification snapshot check. */
+async function runFullVerify(storage) {
+  console.log(
+    "[Azure Sync] Testing exportDatabaseSnapshot() with messages from Azure SQL DB...",
+  );
+  const fullLoaded = await storage.exportDatabaseSnapshot();
+  let totalLoadedChats = 0;
+  let totalLoadedMessages = 0;
+  for (const c of fullLoaded.database?.characters || []) {
+    if (!c.chats) continue;
+    totalLoadedChats += c.chats.length;
+    for (const ch of c.chats) {
+      if (ch.message) totalLoadedMessages += ch.message.length;
     }
   }
+
+  console.log(
+    `[Azure Sync] Full verification succeeded! Characters: ${fullLoaded.database?.characters?.length}, Chats: ${totalLoadedChats}, Messages: ${totalLoadedMessages}`,
+  );
+}
+
+/** Closes storage and returns the --dry-run summary. */
+async function finishDryRun(storage, allChars, allChatsForSync, allMessagesForSync) {
+  console.log("[Azure Sync] --dry-run specified. Skipping DB sync.");
+  await storage.close();
+  return {
+    dryRun: true,
+    characters: allChars.length,
+    chats: allChatsForSync.length,
+    messages: allMessagesForSync.length,
+  };
+}
+
+/**
+ * Uploads a RisuAI backup .bin file to Azure SQL Database.
+ */
+async function syncBackupToAzure(backupPath, options = {}) {
+  if (options.envPath) loadAzureEnvFile(options.envPath);
+  else loadAzureEnvFile();
+
+  const config = readAzureConfigFromEnv();
+  requireAzureCredentials(config);
+
+  console.log("[Azure Sync] Connecting to Azure SQL Database:", {
+    server: config.server,
+    database: config.database,
+    user: config.user,
+  });
+
+  const storage = await createAzureStorage(config, options, "[Azure Sync]");
+
+  const db = parseAndDecodeBackup(backupPath, "[Azure Sync]");
+
+  const rootUpserts = collectRootUpserts(db);
+  const allChars = collectCharacters(db);
+  const { allChatsForSync, allMessagesForSync } = collectChatsAndMessages(db);
 
   console.log(
     `[Azure Sync] Payload summary: ${allChars.length} characters, ${allChatsForSync.length} chats, ${allMessagesForSync.length} messages, ${rootUpserts.length} settings`,
   );
 
   if (options.dryRun) {
-    console.log("[Azure Sync] --dry-run specified. Skipping DB sync.");
-    await storage.close();
-    return {
-      dryRun: true,
-      characters: allChars.length,
-      chats: allChatsForSync.length,
-      messages: allMessagesForSync.length,
-    };
+    return finishDryRun(storage, allChars, allChatsForSync, allMessagesForSync);
   }
 
   const currentMeta = await storage.getState();
@@ -207,10 +286,7 @@ async function syncBackupToAzure(backupPath, options = {}) {
   const syncPayload = {
     baseRevision: currentMeta.revision,
     replaceAll: options.replaceAll !== false,
-    root: {
-      upserts: rootUpserts,
-      deletes: [],
-    },
+    root: { upserts: rootUpserts, deletes: [] },
     characters: allChars,
     characterIds: allChars.map((c) => c.id),
     chats: allChatsForSync,
@@ -223,12 +299,9 @@ async function syncBackupToAzure(backupPath, options = {}) {
     "[Azure Sync] Executing storage.sync() against Azure SQL Database...",
   );
   const startTime = Date.now();
-  const onProgress = (info) => {
-    const elapsed = ((Date.now() - startTime) / 1000).toFixed(1);
-    console.log(`⏳ [${elapsed}s] [${info.stage}] ${info.message}`);
-  };
-
-  const result = await storage.sync(syncPayload, { onProgress });
+  const result = await storage.sync(syncPayload, {
+    onProgress: createProgressReporter(startTime),
+  });
   const duration = ((Date.now() - startTime) / 1000).toFixed(2);
   console.log(
     `\n🎉 Real Azure SQL sync SUCCESS! Result:`,
@@ -237,37 +310,44 @@ async function syncBackupToAzure(backupPath, options = {}) {
   );
 
   if (options.shallowVerify !== false) {
-    console.log("[Azure Sync] Testing loadStartupData() from Azure SQL DB...");
-    const loaded = await storage.loadStartupData();
-    console.log(
-      `[Azure Sync] Startup verification succeeded! Loaded characters: ${loaded.characters?.length}, Revision: ${loaded.revision}`,
-    );
+    await shallowVerifyAzure(storage, "[Azure Sync]");
   }
 
-  if (options.fullVerify) {
-    console.log(
-      "[Azure Sync] Testing exportDatabaseSnapshot() with messages from Azure SQL DB...",
-    );
-    const fullLoaded = await storage.exportDatabaseSnapshot();
-    let totalLoadedChats = 0;
-    let totalLoadedMessages = 0;
-    for (const c of fullLoaded.database?.characters || []) {
-      if (c.chats) {
-        totalLoadedChats += c.chats.length;
-        for (const ch of c.chats) {
-          if (ch.message) totalLoadedMessages += ch.message.length;
-        }
-      }
-    }
-
-    console.log(
-      `[Azure Sync] Full verification succeeded! Characters: ${fullLoaded.database?.characters?.length}, Chats: ${totalLoadedChats}, Messages: ${totalLoadedMessages}`,
-    );
-  }
+  if (options.fullVerify) await runFullVerify(storage);
 
   await storage.close();
   console.log("[Azure Sync] Connection closed cleanly.");
   return result;
+}
+
+/** Consumes the value following a value-taking CLI flag, if present. */
+function parseValueFlag(options, arg, next) {
+  if (arg === "--env" && next !== undefined) {
+    options.envPath = next;
+    return true;
+  }
+  return false;
+}
+
+/** Applies a boolean CLI flag to the parsed options object. */
+function applyBooleanFlag(options, arg) {
+  if (arg === "--help" || arg === "-h") {
+    options.help = true;
+    return true;
+  }
+  if (arg === "--dry-run") {
+    options.dryRun = true;
+    return true;
+  }
+  if (arg === "--no-shallow") {
+    options.shallowVerify = false;
+    return true;
+  }
+  if (arg === "--no-full") {
+    options.fullVerify = false;
+    return true;
+  }
+  return false;
 }
 
 function parseCliArgs() {
@@ -283,25 +363,17 @@ function parseCliArgs() {
 
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
-    if (arg === "--help" || arg === "-h") options.help = true;
-    else if (arg === "--dry-run") options.dryRun = true;
-    else if (arg === "--no-shallow") options.shallowVerify = false;
-    else if (arg === "--no-full") options.fullVerify = false;
-    else if (arg === "--env" && i + 1 < args.length) {
-      options.envPath = args[++i];
-    } else if (!arg.startsWith("-") && !options.filePath) {
-      options.filePath = arg;
-    }
+    if (applyBooleanFlag(options, arg)) continue;
+    const next = i + 1 < args.length ? args[i + 1] : undefined;
+    if (parseValueFlag(options, arg, next)) i++;
+    else if (!arg.startsWith("-") && !options.filePath) options.filePath = arg;
   }
 
   return options;
 }
 
-if (require.main === module) {
-  const options = parseCliArgs();
-
-  if (options.help) {
-    console.log(`
+function printUsage() {
+  console.log(`
 RisuAI Real Azure SQL Sync & Verification CLI
 
 Usage:
@@ -319,9 +391,9 @@ Default backup file search:
   2. Binary1.bin
   3. save/backup.bin
 `);
-    process.exit(0);
-  }
+}
 
+function findDefaultBackupFile(options) {
   const defaultCandidates = [
     options.filePath,
     path.join(process.cwd(), "Binary1.bin"),
@@ -329,14 +401,21 @@ Default backup file search:
     path.join(__dirname, "../../../Binary1.bin"),
   ].filter(Boolean);
 
-  let backupFile = null;
   for (const candidate of defaultCandidates) {
-    if (fs.existsSync(candidate)) {
-      backupFile = candidate;
-      break;
-    }
+    if (fs.existsSync(candidate)) return candidate;
+  }
+  return null;
+}
+
+async function main() {
+  const options = parseCliArgs();
+
+  if (options.help) {
+    printUsage();
+    process.exit(0);
   }
 
+  const backupFile = findDefaultBackupFile(options);
   if (!backupFile) {
     console.error(
       "Error: No backup .bin file found. Specify path via argument: node real_azure_sync.ts Binary1.bin",
@@ -344,12 +423,14 @@ Default backup file search:
     process.exit(1);
   }
 
-  syncBackupToAzure(backupFile, options)
-    .then(() => process.exit(0))
-    .catch((err) => {
-      console.error("\n❌ Azure SQL Sync failed with error:", err);
-      process.exit(1);
-    });
+  await syncBackupToAzure(backupFile, options);
+}
+
+if (require.main === module) {
+  main().catch((err) => {
+    console.error("\n❌ Azure SQL Sync failed with error:", err);
+    process.exit(1);
+  });
 }
 
 export { syncBackupToAzure, parseBackupArchive, decodeRisuDb };

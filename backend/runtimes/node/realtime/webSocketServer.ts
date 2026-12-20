@@ -409,16 +409,19 @@ export function attachWebSocketServer(
     noServer: true,
     maxPayload: STORAGE_RPC_WS_MAX_PAYLOAD,
   });
-  server.on("upgrade", (req, socket, head) => {
-    void handleUpgrade(req, socket, head, {
-      deps,
-      servers: {
-        realtime: realtimeWsServer,
-        storageRpc: storageRpcWsServer,
-        proxy: wsServer,
-      },
-    });
-  });
+  server.on(
+    "upgrade",
+    (req: IncomingMessage, socket: Duplex, head: Buffer) => {
+      void handleUpgrade(req, socket, head, {
+        deps,
+        servers: {
+          realtime: realtimeWsServer,
+          storageRpc: storageRpcWsServer,
+          proxy: wsServer,
+        },
+      });
+    },
+  );
   attachRealtimeServer(realtimeWsServer, deps);
   attachStorageRpcServer(storageRpcWsServer, deps);
   wsServer.on(

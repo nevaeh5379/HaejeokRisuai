@@ -4,6 +4,64 @@ import {
   readOracleConfigFromEnv,
 } from "../storage/storageDriver.ts";
 
+const verifiedTables = [
+  "system_settings",
+  "system_setting_values",
+  "character_characters",
+  "character_attributes",
+  "character_assets",
+  "character_lore_entries",
+  "chat_chats",
+  "chat_attributes",
+  "chat_messages",
+  "chat_message_attributes",
+  "chat_message_prompt_toggles",
+  "chat_message_prompt_items",
+];
+
+/** Validates Oracle credentials read from the environment. */
+function requireOracleCredentials(config) {
+  if (!config.user || !config.password || !config.tnsAlias) {
+    throw new Error(
+      "Oracle DB credentials not found. Please set ORACLE_USER, ORACLE_PASSWORD, ORACLE_TNS_ALIAS or configure .env.oracle",
+    );
+  }
+}
+
+/** Logs the row count of every verified table, tolerating inaccessible ones. */
+async function logTableRecordCounts(conn) {
+  console.log("\nTable Record Counts:");
+  console.log("----------------------------------------");
+  for (const table of verifiedTables) {
+    try {
+      const res = await conn.execute(`SELECT COUNT(*) AS CNT FROM ${table}`);
+      const count = res.rows[0][0];
+      console.log(
+        `  • ${table.padEnd(30)}: ${String(count).padStart(8)} rows`,
+      );
+    } catch (e) {
+      console.log(
+        `  • ${table.padEnd(30)}: (Table not accessible / ${e.message})`,
+      );
+    }
+  }
+}
+
+/** Logs a small sample of characters; inaccessible queries are ignored. */
+async function logSampleCharacters(conn) {
+  try {
+    const sampleChars = await conn.execute(
+      `SELECT id, name FROM character_characters FETCH FIRST 5 ROWS ONLY`,
+    );
+    console.log("\nSample Characters:");
+    for (const r of sampleChars.rows) {
+      console.log(`  • ID: ${r[0]} | Name: ${r[1]}`);
+    }
+  } catch {
+    // Sample query is best-effort; table may be inaccessible.
+  }
+}
+
 /**
  * CLI utility to inspect and verify Oracle Database state and table records.
  */
@@ -12,11 +70,7 @@ async function verifyOracleDatabase(options = {}) {
   else loadOracleEnvFile();
 
   const config = readOracleConfigFromEnv();
-  if (!config.user || !config.password || !config.tnsAlias) {
-    throw new Error(
-      "Oracle DB credentials not found. Please set ORACLE_USER, ORACLE_PASSWORD, ORACLE_TNS_ALIAS or configure .env.oracle",
-    );
-  }
+  requireOracleCredentials(config);
 
   const storage = new OracleStorage({ ...config, poolMax: 5, enabled: true });
   await storage.initialize();
@@ -33,46 +87,8 @@ async function verifyOracleDatabase(options = {}) {
 
   const conn = await storage.pool.getConnection();
   try {
-    const tables = [
-      "system_settings",
-      "system_setting_values",
-      "character_characters",
-      "character_attributes",
-      "character_assets",
-      "character_lore_entries",
-      "chat_chats",
-      "chat_attributes",
-      "chat_messages",
-      "chat_message_attributes",
-      "chat_message_prompt_toggles",
-      "chat_message_prompt_items",
-    ];
-
-    console.log("\nTable Record Counts:");
-    console.log("----------------------------------------");
-    for (const table of tables) {
-      try {
-        const res = await conn.execute(`SELECT COUNT(*) AS CNT FROM ${table}`);
-        const count = res.rows[0][0];
-        console.log(
-          `  • ${table.padEnd(30)}: ${String(count).padStart(8)} rows`,
-        );
-      } catch (e) {
-        console.log(
-          `  • ${table.padEnd(30)}: (Table not accessible / ${e.message})`,
-        );
-      }
-    }
-
-    try {
-      const sampleChars = await conn.execute(
-        `SELECT id, name FROM character_characters FETCH FIRST 5 ROWS ONLY`,
-      );
-      console.log("\nSample Characters:");
-      for (const r of sampleChars.rows) {
-        console.log(`  • ID: ${r[0]} | Name: ${r[1]}`);
-      }
-    } catch (e) {}
+    await logTableRecordCounts(conn);
+    await logSampleCharacters(conn);
   } finally {
     await conn.close();
   }
@@ -103,10 +119,8 @@ function parseCliArgs() {
   return options;
 }
 
-if (require.main === module) {
-  const opts = parseCliArgs();
-  if (opts.help) {
-    console.log(`
+function printUsage() {
+  console.log(`
 Usage:
   node server/node/scripts/verifyOracleDatabase.ts [options]
 
@@ -115,6 +129,12 @@ Options:
   --no-shallow    Skip shallow load test
   --help, -h      Show this help message
 `);
+}
+
+if (require.main === module) {
+  const opts = parseCliArgs();
+  if (opts.help) {
+    printUsage();
     process.exit(0);
   }
   verifyOracleDatabase(opts).catch((err) => {

@@ -7,11 +7,7 @@ import {
   loadOracleEnvFile,
   readOracleConfigFromEnv,
 } from "../storage/storageDriver.ts";
-import {
-  splitCharacter,
-  splitChat,
-  splitMessage,
-} from "../../../../drivers/postgres/relationalCodec.ts";
+import { splitMessage } from "../../../../drivers/postgres/relationalCodec.ts";
 
 const unpackr = new Unpackr({ int64AsType: "number", useRecords: false });
 const magicCompressedHeader = new Uint8Array([
@@ -63,6 +59,55 @@ function parseBackupArchive(filePath) {
   return dbData;
 }
 
+/** Collects split message rows for every chat message in the decoded DB. */
+function collectSplitMessages(db) {
+  const splitMessages = [];
+  for (const char of db.characters) {
+    if (!char.chats) continue;
+    char.chats.forEach((chat) => {
+      if (!chat.message) return;
+      for (let k = 0; k < chat.message.length; k++) {
+        splitMessages.push(
+          splitMessage({
+            id: chat.message[k].id || `m-${k}`,
+            chatId: chat.id,
+            position: k,
+            data: chat.message[k],
+          }),
+        );
+      }
+    });
+  }
+  return splitMessages;
+}
+
+const messageColumns = [
+  "chat_id",
+  "id",
+  "position",
+  "role",
+  "content_text",
+  "content_binary",
+  "saying_character_id",
+  "sent_time",
+  "sender_name",
+  "other_user",
+  "disabled_scope",
+  "is_comment",
+];
+
+async function bulkInsertSample(storage, conn, splitMessages) {
+  console.time("500 messages bulk insert");
+  await storage._bulkInsertRows(
+    conn,
+    "chat_messages",
+    messageColumns,
+    splitMessages.slice(0, 500).map((m) => m.core),
+  );
+  console.timeEnd("500 messages bulk insert");
+  console.log("500 messages bulk insert test SUCCESS!");
+}
+
 async function test() {
   loadOracleEnvFile();
   const config = readOracleConfigFromEnv();
@@ -81,53 +126,12 @@ async function test() {
   const db = decodeRisuDb(new Uint8Array(dbData));
   console.log(`Decoded: ${db.characters.length} characters`);
 
-  const splitMessages = [];
-  for (const char of db.characters) {
-    if (char.chats) {
-      for (let j = 0; j < char.chats.length; j++) {
-        if (char.chats[j].message) {
-          for (let k = 0; k < char.chats[j].message.length; k++) {
-            splitMessages.push(
-              splitMessage({
-                id: char.chats[j].message[k].id || `m-${k}`,
-                chatId: char.chats[j].id,
-                position: k,
-                data: char.chats[j].message[k],
-              }),
-            );
-          }
-        }
-      }
-    }
-  }
-
+  const splitMessages = collectSplitMessages(db);
   console.log(`Total Messages in archive: ${splitMessages.length}`);
 
   const conn = await storage.pool.getConnection();
   try {
-    console.time("500 messages bulk insert");
-    const messageColumns = [
-      "chat_id",
-      "id",
-      "position",
-      "role",
-      "content_text",
-      "content_binary",
-      "saying_character_id",
-      "sent_time",
-      "sender_name",
-      "other_user",
-      "disabled_scope",
-      "is_comment",
-    ];
-    await storage._bulkInsertRows(
-      conn,
-      "chat_messages",
-      messageColumns,
-      splitMessages.slice(0, 500).map((m) => m.core),
-    );
-    console.timeEnd("500 messages bulk insert");
-    console.log("500 messages bulk insert test SUCCESS!");
+    await bulkInsertSample(storage, conn, splitMessages);
   } finally {
     await conn.rollback();
     await conn.close();
