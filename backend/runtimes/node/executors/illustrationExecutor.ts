@@ -706,7 +706,8 @@ function buildAcceptanceChange(
     ) {
       throw new TypeError("A prepared submodel request is required");
     }
-    Object.assign(item, { runId, status: "queued" });
+    item.runId = runId;
+    item.status = "queued";
     delete item.error;
     delete item.errorDetails;
   };

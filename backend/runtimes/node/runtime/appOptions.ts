@@ -17,13 +17,13 @@ import { createStorageSyncSummary } from "../sync/storageSync.ts";
 import { normalizeAuthHeader } from "../http/headerValues.ts";
 import {
   StoragePayloadError,
-  SUPPORTED_VENDORS,
   applyBackupConfig,
   isVendorConfigComplete,
   normalizeVendorParams,
   removeBackupConfig,
   testConnection,
 } from "../storage/storageDriver.ts";
+import { SQL_DATABASE_VENDORS } from "../../../../shared/protocol/storageConfig.ts";
 import { keyToHex } from "../storage/assetStorage.ts";
 import { registerBackupRoutes } from "../api/db/backup/routes.ts";
 import type { DbConfigRouteDependencies } from "../api/dbConfig/routes.ts";
@@ -314,7 +314,7 @@ function configureRoutes(services: NodeServices) {
       savePath: services.savePath,
       maskPostgresConnectionString:
         services.storage.maskPostgresConnectionString,
-      supportedVendors: asVendorList(SUPPORTED_VENDORS),
+      supportedVendors: asVendorList(SQL_DATABASE_VENDORS),
       testConnection,
       normalizeVendorParams,
       isVendorConfigComplete,

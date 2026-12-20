@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { custom, parse } from "valibot";
 import settings from "../../../protocol/settings.ts";
 import type { JsonObject } from "../../../protocol/json.ts";
 
@@ -59,6 +60,9 @@ interface FullPayloadSourceCharacter {
   chats?: FullPayloadSourceChat[];
   detailsLoaded?: boolean;
 }
+
+/** Identity schema bridging untrusted character rows into the source shape. */
+const sourceCharacterSchema = custom<FullPayloadSourceCharacter>(() => true);
 
 /** Accumulated payload rows emitted while walking the source database. */
 interface FullBackupPayloadRows {
@@ -211,9 +215,10 @@ function parseSourceCharacters(
 ): FullPayloadSourceCharacter[] {
   const sourceCharacters: FullPayloadSourceCharacter[] = [];
   if (!Array.isArray(value)) return sourceCharacters;
-  for (const item of value) {
+  for (let index = 0; index < value.length; index += 1) {
+    const item: unknown = value[index];
     if (item && typeof item === "object" && !Array.isArray(item)) {
-      sourceCharacters.push(item);
+      sourceCharacters.push(parse(sourceCharacterSchema, item));
     }
   }
   return sourceCharacters;

@@ -203,7 +203,10 @@ async function ensureTags(
   );
   const prompts = await context.runtime.prompts(tags, context.target);
   return context.runtime.update(context.target, context.version, ({ item }) => {
-    Object.assign(requireItemBatch(item).entries[index], prompts, { tags });
+    const batchEntry = requireItemBatch(item).entries[index];
+    batchEntry.prompt = prompts.prompt;
+    batchEntry.negativePrompt = prompts.negativePrompt;
+    batchEntry.tags = tags;
   });
 }
 
@@ -218,7 +221,9 @@ async function ensurePrompt(
   if (!tags) throw new Error("Illustration entry has no tags");
   const prompts = await context.runtime.prompts(tags, context.target);
   return context.runtime.update(context.target, context.version, ({ item }) => {
-    Object.assign(requireItemBatch(item).entries[index], prompts);
+    const batchEntry = requireItemBatch(item).entries[index];
+    batchEntry.prompt = prompts.prompt;
+    batchEntry.negativePrompt = prompts.negativePrompt;
   });
 }
 
@@ -236,7 +241,9 @@ async function completeEntry(options: CompleteEntryOptions): Promise<void> {
   if (!tags || !prompt) throw new Error("Illustration entry is incomplete");
   const record = await context.runtime.update(context.target, context.version, ({ item }) => {
     item.status = "generating";
-    Object.assign(item, { tags, prompt, negativePrompt: entry.negativePrompt });
+    item.tags = tags;
+    item.prompt = prompt;
+    item.negativePrompt = entry.negativePrompt;
     delete item.error;
     delete item.errorDetails;
   });
@@ -264,7 +271,8 @@ async function completeEntry(options: CompleteEntryOptions): Promise<void> {
       imageTags[imageId] = tags;
       item.imageTags = imageTags;
       message.data = message.data.replace(item.token, token);
-      Object.assign(item, { token, imageId });
+      item.token = token;
+      item.imageId = imageId;
     },
   );
   if (completed) resources.storedId = undefined;

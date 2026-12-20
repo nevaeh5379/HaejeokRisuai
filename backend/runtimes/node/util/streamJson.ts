@@ -2,6 +2,7 @@
 
 import { Readable } from "stream";
 import { objectProperty } from "../../../../shared/protocol/objectProperty.ts";
+import type { JsonValue } from "../../../../shared/protocol/json.ts";
 
 const DEFAULT_CHUNK_BYTES = 64 * 1024;
 const MAX_ATOMIC_ENTRIES = 32;
@@ -52,7 +53,10 @@ function* serializeScalar(value: unknown): Generator<JsonChunk> {
   yield undefined;
 }
 
-function findAtomicBatchEnd(value: object[], index: number): number {
+function findAtomicBatchEnd(
+  value: readonly JsonValue[],
+  index: number,
+): number {
   let batchEnd = index;
   while (batchEnd < value.length && batchEnd - index < MAX_ARRAY_BATCH) {
     const candidate = prepareValue(value[batchEnd], String(batchEnd));
@@ -84,7 +88,7 @@ function* serializeElement(
 }
 
 function* serializeArray(
-  value: object[],
+  value: readonly JsonValue[],
   ancestors: Set<object>,
 ): Generator<JsonChunk> {
   yield "[";
@@ -134,7 +138,10 @@ function* serializeComposite(
   ancestors.add(value);
   try {
     if (Array.isArray(value)) {
-      yield* serializeArray(value, ancestors);
+      yield* serializeArray(
+        value.map((entry: JsonValue): JsonValue => entry),
+        ancestors,
+      );
       return;
     }
     yield* serializeObject(value, ancestors);

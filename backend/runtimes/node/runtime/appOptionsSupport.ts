@@ -59,15 +59,16 @@ export interface FinalizeGateView {
 }
 
 /** Bridges an untyped legacy object into the JSON route shape. 타입 없는 레거시 객체를 JSON 라우트 형태로 잇습니다. */
-export function asLegacyObject(value: LegacyObject): LegacyObject {
-  return Object.assign({}, value);
+export function asLegacyObject(value: unknown): LegacyObject {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  return { ...value };
 }
 
 /** Bridges an untyped promise into the JSON route shape. 타입 없는 프로미스를 JSON 라우트 형태로 잇습니다. */
 export function asLegacyPromise(
-  value: Promise<LegacyObject>,
+  value: unknown,
 ): Promise<LegacyObject> {
-  return Promise.resolve(value);
+  return Promise.resolve(value).then((resolved) => asLegacyObject(resolved));
 }
 
 /** Bridges the untyped finalize gate. 타입 없는 finalize 게이트를 잇습니다. */

@@ -1,5 +1,6 @@
 "use strict";
 
+import { custom, parse } from "valibot";
 import { objectProperty } from "../../../../shared/protocol/objectProperty.ts";
 
 const DEFAULT_STORAGE_STARTUP_TIMEOUT_MS = 180000;
@@ -279,18 +280,30 @@ type StartupStageOptions = {
   logger?: StartupStageLogger;
 };
 
+/** Startup diagnostic fields stamped onto thrown errors. 던져진 에러에 각인되는 시작 진단 필드. */
+interface StartupAnnotationTarget {
+  startupOperation?: string;
+  startupScope?: string;
+}
+
+/** Identity schema bridging untrusted errors into the annotation target. 신뢰할 수 없는 에러를 주석 대상으로 잇는 아이덴티티 스키마. */
+const startupAnnotationSchema = custom<StartupAnnotationTarget>(() => true);
+
 function annotateStartupError(
   error: unknown,
   operation: string,
   scope: string,
 ): void {
   if (typeof error !== "object" || error === null) return;
+  const annotated = parse(startupAnnotationSchema, error);
   const currentOperation = objectProperty(error, "startupOperation");
   const currentScope = objectProperty(error, "startupScope");
-  Object.assign(error, {
-    startupOperation: currentOperation || operation,
-    startupScope: currentScope || scope,
-  });
+  annotated.startupOperation =
+    typeof currentOperation === "string" && currentOperation
+      ? currentOperation
+      : operation;
+  annotated.startupScope =
+    typeof currentScope === "string" && currentScope ? currentScope : scope;
 }
 
 function logStartupFailure(

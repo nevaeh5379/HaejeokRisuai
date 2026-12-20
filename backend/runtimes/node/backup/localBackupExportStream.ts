@@ -205,6 +205,11 @@ async function readAllPluginCustomStorageKeys(
   return keys;
 }
 
+/** Encodes one logical asset name to its hex storage key. 하나의 논리 자산 이름을 16진수 저장소 키로 인코딩합니다. */
+function hexAssetKey(key: string): string {
+  return String(keyToHex(key));
+}
+
 /** Opens one server-backup storage entry. 서버 백업 저장소 항목 하나를 엽니다. */
 async function openServerBackupStorageEntry(
   storage: AssetStorage,
@@ -212,8 +217,8 @@ async function openServerBackupStorageEntry(
 ) {
   const opened =
     typeof storage.openReadStream === "function"
-      ? await storage.openReadStream(keyToHex(key))
-      : await storage.read(keyToHex(key));
+      ? await storage.openReadStream(hexAssetKey(key))
+      : await storage.read(hexAssetKey(key));
   return {
     exists: Boolean(opened.exists),
     source: opened.stream ?? opened.buffer ?? null,

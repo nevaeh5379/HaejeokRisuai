@@ -229,10 +229,20 @@ export const SQL_COMMIT_IMPACT_CHANNEL: symbol = Symbol.for(
 );
 
 /**
- * Installs the internal impact sink on an options object. The property is
- * non-enumerable, so plain spreads and JSON responses cannot leak it.
- * 옵션 객체에 내부 영향 콜백을 설치합니다. 프로퍼티는 열거 불가능하므로
- * 일반 스프레드나 JSON 응답으로 새어 나가지 않습니다.
+ * Internal registry that carries the impact sink between databaseMutations
+ * and the storage vendors. The sink stays off the options object entirely, so
+ * plain spreads and JSON responses cannot leak it.
+ * databaseMutations와 저장소 벤더 사이에서 내부 영향 콜백을 전달하는 내부
+ * 레지스트리입니다. 콜백은 옵션 객체 위에 노출되지 않으므로 일반 스프레드나
+ * JSON 응답으로 새어 나갈 수 없습니다.
+ */
+const IMPACT_SINKS = new WeakMap<object, SqlCommitImpactSink>();
+
+/**
+ * Installs the internal impact sink on an options object. The sink is kept in
+ * a private registry, so plain spreads and JSON responses cannot leak it.
+ * 옵션 객체에 내부 영향 콜백을 설치합니다. 콜백은 비공개 레지스트리에
+ * 보관되므로 일반 스프레드나 JSON 응답으로 새어 나가지 않습니다.
  *
  * @param options - Mutation options traveling into storage.sync(). storage.sync()로 전달되는 뮤테이션 옵션입니다.
  * @param sink - Callback receiving the derived impact. 도출된 영향을 받는 콜백입니다.
@@ -241,12 +251,7 @@ export function attachSqlCommitImpactSink(
   options: object,
   sink: SqlCommitImpactSink,
 ): void {
-  Object.defineProperty(options, SQL_COMMIT_IMPACT_CHANNEL, {
-    value: sink,
-    enumerable: false,
-    configurable: true,
-    writable: true,
-  });
+  IMPACT_SINKS.set(options, sink);
 }
 
 /**
@@ -264,7 +269,7 @@ export function readSqlCommitImpactSink(
   if (options === null) return null;
   if (typeof options !== "object" && typeof options !== "function") return null;
 
-  const candidate: unknown = Reflect.get(options, SQL_COMMIT_IMPACT_CHANNEL);
+  const candidate: SqlCommitImpactSink | undefined = IMPACT_SINKS.get(options);
   if (typeof candidate !== "function") return null;
   return (impact: SqlCommitImpact) => {
     Reflect.apply(candidate, undefined, [impact]);

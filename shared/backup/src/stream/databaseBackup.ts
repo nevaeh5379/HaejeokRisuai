@@ -1,3 +1,4 @@
+import { custom, parse } from "valibot";
 import type { LegacyBackupSqlRecord } from "../legacyRecords.ts";
 
 export const PREFIX = "database.stream/";
@@ -6,6 +7,9 @@ export const MANIFEST_NAME = `${PREFIX}manifest.risudat`;
 export const DB_STREAM_VERSION = "1.1" as const;
 
 export type BackupRecord = LegacyBackupSqlRecord;
+
+/** Identity schema bridging untrusted record rows into the backup shape. */
+const backupRecordSchema = custom<BackupRecord>(() => true);
 
 export interface LegacyFragment {
   format: "risu-portable-database-fragment";
@@ -114,8 +118,8 @@ function parseRecordBatch(value: unknown): BackupRecord[] | null {
   if (!Array.isArray(value)) return null;
   if (value.length === 0 || value.length > MAX_FRAGMENT_RECORDS) return null;
   const records: BackupRecord[] = [];
-  for (const record of value) {
-    records.push(record);
+  for (let index = 0; index < value.length; index += 1) {
+    records.push(parse(backupRecordSchema, value[index]));
   }
   return records;
 }

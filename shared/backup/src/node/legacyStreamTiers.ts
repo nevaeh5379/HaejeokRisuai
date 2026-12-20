@@ -93,7 +93,8 @@ export class RecordTierWriter {
   }
 
   async appendRawMessageFile(path: string): Promise<void> {
-    for await (const chunk of createReadStream(path)) {
+    const chunks: AsyncIterable<Uint8Array> = createReadStream(path);
+    for await (const chunk of chunks) {
       await writeToStream(this.messages, chunk);
     }
   }
@@ -120,7 +121,8 @@ export class RecordTierWriter {
         this.chatPath,
         this.messagePath,
       ]) {
-        for await (const chunk of createReadStream(path)) {
+        const chunks: AsyncIterable<Uint8Array> = createReadStream(path);
+        for await (const chunk of chunks) {
           await writeToStream(output, chunk);
         }
       }

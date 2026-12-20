@@ -10,6 +10,11 @@ import { loadSharp } from "../util/runtimeModules.ts";
 import { streamZip } from "../util/zipStream.ts";
 import { streamResponse, type ByteSink } from "../http/streamResponse.ts";
 
+/** Encodes one logical asset name to its hex storage key. 하나의 논리 자산 이름을 16진수 저장소 키로 인코딩합니다. */
+function hexAssetKey(key: string): string {
+  return String(keyToHex(key));
+}
+
 /** One archive member prepared for ZIP streaming. ZIP 스트리밍을 위해 준비된 아카이브 멤버 하나입니다. */
 interface CharxZipEntry {
   name: string;
@@ -157,8 +162,8 @@ async function openAssetEntry(
 }> {
   const result =
     typeof storage.openReadStream === "function"
-      ? await storage.openReadStream(keyToHex(source))
-      : await storage.read(keyToHex(source));
+      ? await storage.openReadStream(hexAssetKey(source))
+      : await storage.read(hexAssetKey(source));
   if (!result.exists) {
     throw new Error(`CharX asset not found: ${source}`);
   }
@@ -220,8 +225,8 @@ async function loadPreviewEntry(
   const previewSource = validatePreviewPath(body.previewSource);
   const loaded =
     typeof storage.openReadStream === "function"
-      ? await storage.openReadStream(keyToHex(previewSource))
-      : await storage.read(keyToHex(previewSource));
+      ? await storage.openReadStream(hexAssetKey(previewSource))
+      : await storage.read(hexAssetKey(previewSource));
   if (!loaded.exists) {
     throw new Error(`CharX JPEG preview not found: ${previewSource}`);
   }

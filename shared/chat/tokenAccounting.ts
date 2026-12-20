@@ -97,8 +97,9 @@ async function countChatTokensDetailed(
 
   const state: ChatTokenCountState = { index: 0 };
   const detailed: number[] = [];
+  const countValues: number[] = counts.map((entry: number): number => entry);
   for (const chat of chats) {
-    detailed.push(countChatTokenCost(chat, counts, state, options));
+    detailed.push(countChatTokenCost(chat, countValues, state, options));
   }
   return detailed;
 }

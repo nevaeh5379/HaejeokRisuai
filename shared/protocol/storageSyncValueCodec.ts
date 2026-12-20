@@ -1,4 +1,5 @@
-import type { JsonObject } from "./json.ts";
+import { custom, parse } from "valibot";
+import type { JsonObject, JsonValue } from "./json.ts";
 import { objectProperty } from "./objectProperty.ts";
 
 const SPECIAL_TAG = "__risu_storage_sync_special_v1_4bd9821f__";
@@ -9,17 +10,15 @@ interface SpecialValue {
   value: unknown;
 }
 
+/** Identity schema bridging codec values into the JSON property shape. 코덱 값을 JSON 프로퍼티 형태로 잇는 아이덴티티 스키마. */
+const jsonValueSchema = custom<JsonValue>(() => true);
+
 function defineValue(
-  target: object,
+  target: JsonObject,
   key: string,
   value: unknown,
 ): void {
-  Object.defineProperty(target, key, {
-    value,
-    enumerable: true,
-    configurable: true,
-    writable: true,
-  });
+  target[key] = parse(jsonValueSchema, value);
 }
 
 function encodeSpecialNumber(value: number): number | JsonObject {

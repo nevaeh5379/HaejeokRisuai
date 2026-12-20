@@ -91,7 +91,8 @@ async function hashReadable(
     hash.update(source);
     return hash.digest("hex");
   }
-  for await (const chunk of source) {
+  const chunks: AsyncIterable<Uint8Array> = source;
+  for await (const chunk of chunks) {
     hash.update(chunk);
   }
   return hash.digest("hex");

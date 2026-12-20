@@ -424,7 +424,8 @@ async function copyUpstreamBody(
   stream: WriteStream,
   writeFailure: WriteFailureState,
 ): Promise<void> {
-  for await (const chunk of body) {
+  const chunks: AsyncIterable<Buffer | undefined> = body;
+  for await (const chunk of chunks) {
     if (job.controller.signal.aborted) break;
     if (!chunk || chunk.length === 0) continue;
     if (writeFailure.error) throw writeFailure.error;

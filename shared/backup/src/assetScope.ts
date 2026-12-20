@@ -86,7 +86,8 @@ function parseAssetReferenceData(
 
 function collectPersonaIconKeys(target: Set<string>, value: unknown): void {
   if (!Array.isArray(value)) return;
-  for (const persona of value) {
+  for (let index = 0; index < value.length; index += 1) {
+    const persona: unknown = value[index];
     if (persona && typeof persona === "object" && "icon" in persona) {
       addAssetKey(target, persona.icon);
     }
@@ -95,7 +96,8 @@ function collectPersonaIconKeys(target: Set<string>, value: unknown): void {
 
 function collectOrderItemKeys(target: Set<string>, value: unknown): void {
   if (!Array.isArray(value)) return;
-  for (const item of value) {
+  for (let index = 0; index < value.length; index += 1) {
+    const item: unknown = value[index];
     if (!item || typeof item !== "object") continue;
     if ("img" in item) addAssetKey(target, item.img);
     if ("imgFile" in item) addAssetKey(target, item.imgFile);

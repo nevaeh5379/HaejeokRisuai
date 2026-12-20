@@ -97,7 +97,9 @@ function applyRootBlock(
   }
   const root = { ...value };
   delete root.__directory;
-  Object.assign(database, root);
+  for (const key of Object.keys(root)) {
+    database[key] = root[key];
+  }
 }
 
 function appendCharacterBlock(database: JsonObject, value: JsonValue): void {
@@ -114,12 +116,7 @@ function applyPluginStorageBlock(
   if (!value || typeof value !== "object" || Array.isArray(value)) return;
   const key = value.key;
   if (typeof key !== "string") return;
-  Object.defineProperty(database, key, {
-    value: value.data,
-    enumerable: true,
-    writable: true,
-    configurable: true,
-  });
+  database[key] = value.data;
 }
 
 function applyKvBlock(

@@ -1,3 +1,4 @@
+import { custom, parse } from "valibot";
 import { COLD_STORAGE_HEADER } from "./coldStorage.ts";
 import { parseJsonShape, parsePlainObject } from "./jsonShape.ts";
 import type { JsonValue } from "../../protocol/json.ts";
@@ -16,6 +17,9 @@ type LegacyMessageLike = {
   chatId?: string;
   data?: JsonValue;
 };
+
+/** Identity schema bridging untrusted message rows into the legacy shape. */
+const legacyMessageSchema = custom<LegacyMessageLike>(() => true);
 
 type LegacyBookmarkLike = {
   messageId: string;
@@ -79,9 +83,10 @@ function isLegacyMessageShape(value: unknown): boolean {
 function parseMessageList(value: unknown): LegacyMessageLike[] | null {
   if (!Array.isArray(value)) return null;
   const messages: LegacyMessageLike[] = [];
-  for (const item of value) {
+  for (let index = 0; index < value.length; index += 1) {
+    const item: unknown = value[index];
     if (!isLegacyMessageShape(item)) return null;
-    messages.push(item);
+    messages.push(parse(legacyMessageSchema, item));
   }
   return messages;
 }

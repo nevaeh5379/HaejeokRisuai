@@ -421,7 +421,8 @@ export async function readStorageSyncSqlRecords(
     highWaterMark: STORAGE_SYNC_SQL_READ_CHUNK_BYTES,
   });
   try {
-    for await (const chunk of stream) {
+    const chunks: AsyncIterable<Buffer> = stream;
+    for await (const chunk of chunks) {
       await reader.processChunk(chunk);
     }
     return reader.finish();

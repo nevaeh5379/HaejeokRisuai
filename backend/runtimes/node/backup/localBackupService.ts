@@ -1,5 +1,6 @@
 import * as fsSync from "node:fs";
 import * as path from "node:path";
+import { Writable } from "node:stream";
 import { RESTORE_APPLY_BATCH_RECORDS } from "../../../../drivers/common/restoreRecords.ts";
 import {
   LocalBackupDatabaseStreamStore,
@@ -362,6 +363,74 @@ async function abortRestore(
   }
 }
 
+/** Typed view of one restore asset write stream. 복원 자산 기록 스트림 하나의 타입 뷰입니다. */
+interface RestoreAssetWriterView {
+  stream: Writable;
+  done(): Promise<unknown>;
+  abort?(): Promise<void>;
+}
+
+/** Typed view of one restore asset storage handle. 복원 자산 저장소 핸들 하나의 타입 뷰입니다. */
+interface RestoreAssetStorageView {
+  createWriteStream(
+    key: string,
+    options: { generateThumbnail: boolean },
+  ): RestoreAssetWriterView;
+}
+
+/** Calls one asset writer method and adopts its result. 자산 기록기 메서드 하나를 호출하고 그 결과를 승계합니다. */
+function callRestoreWriterMethod(
+  fn: unknown,
+  receiver: object,
+): Promise<unknown> {
+  if (typeof fn !== "function") {
+    throw new Error("Asset write stream method is unavailable");
+  }
+  const result: unknown = Reflect.apply(fn, receiver, []);
+  return Promise.resolve(result);
+}
+
+/** Views one runtime handle as a restore asset writer. 런타임 핸들 하나를 복원 자산 기록기로 봅니다. */
+function viewRestoreAssetWriter(value: unknown): RestoreAssetWriterView {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("Asset write stream is unavailable");
+  }
+  const stream = objectProperty(value, "stream");
+  if (!(stream instanceof Writable)) {
+    throw new Error("Asset write stream is not writable");
+  }
+  const done = objectProperty(value, "done");
+  const abort = objectProperty(value, "abort");
+  return {
+    stream,
+    done: () => callRestoreWriterMethod(done, value),
+    ...(typeof abort === "function"
+      ? {
+          abort: async () => {
+            await callRestoreWriterMethod(abort, value);
+          },
+        }
+      : {}),
+  };
+}
+
+/** Views the untyped asset storage handle for direct restore. 직접 복원용 타입 없는 자산 저장소 핸들을 봅니다. */
+function viewRestoreAssetStorage(value: unknown): RestoreAssetStorageView {
+  if (!value || typeof value !== "object") {
+    throw new Error("Asset storage is unavailable");
+  }
+  return {
+    createWriteStream: (key, options) => {
+      const fn = objectProperty(value, "createWriteStream");
+      if (typeof fn !== "function") {
+        throw new Error("Asset storage lacks createWriteStream");
+      }
+      const stream: unknown = Reflect.apply(fn, value, [key, options]);
+      return viewRestoreAssetWriter(stream);
+    },
+  };
+}
+
 /** Builds the restore-session adapter for the import service. 가져오기 서비스를 위한 복원 세션 어댑터를 만듭니다. */
 function createRestoreAdapter(deps: {
   storageRuntime: StorageRuntime;
@@ -395,7 +464,7 @@ function createRestoreAdapter(deps: {
         },
         async openAsset(key: string, size: number) {
           return await openDirectRestoreAsset(
-            deps.assetStorageManager.getStorage(),
+            viewRestoreAssetStorage(deps.assetStorageManager.getStorage()),
             key,
             size,
             catalog.add,

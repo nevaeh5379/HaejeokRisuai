@@ -134,7 +134,10 @@ async function writeFilePath(
 ): Promise<void> {
   const fileHandle = await fs.open(filePath, "r");
   try {
-    for await (const chunk of fileHandle.createReadStream({ autoClose: false })) {
+    const chunks: AsyncIterable<Buffer> = fileHandle.createReadStream({
+      autoClose: false,
+    });
+    for await (const chunk of chunks) {
       await Packet.write(sink, Packet.createChunk(fileId, chunk));
     }
   } finally {

@@ -7,6 +7,8 @@ import type {
   SqlCommit,
   SqlCommitResult,
 } from "../../../../shared/protocol/src/sqlCommit.ts";
+import { objectProperty } from "../../../../shared/protocol/objectProperty.ts";
+import { custom, parse } from "valibot";
 import type { BackendApiRouter } from "../../../api/router.ts";
 import { createStorageRouter } from "../api/storageRouter.ts";
 import { createStorageMutationObserver } from "../storage/mutationObserver.ts";
@@ -114,14 +116,20 @@ interface IllustrationAssets {
   remove(keys: string[]): Promise<unknown>;
 }
 
+/** Identity schema bridging untrusted asset handles. 신뢰할 수 없는 자산 핸들을 잇는 아이덴티티 스키마. */
+const illustrationAssetsSchema = custom<IllustrationAssets>(() => true);
+
 /** Typed pass-through bridging legacy factories that still report `any`. 레거시 팩터리의 `any`를 잇는 타입 투영입니다. */
 function asService<T>(value: T): T {
   return value;
 }
 
 /** Bridges the untyped illustration asset handle. 타입 없는 삽화 자산 핸들을 잇습니다. */
-function asIllustrationAssets(value: IllustrationAssets): IllustrationAssets {
-  return { ...value };
+function asIllustrationAssets(value: unknown): IllustrationAssets {
+  if (!value || typeof value !== "object") {
+    throw new Error("Illustration asset storage is unavailable");
+  }
+  return parse(illustrationAssetsSchema, value);
 }
 
 /** Bridges the untyped prefetch helper into the numeric bulk setting. 타입 없는 프리페치 도우미의 수치를 잇습니다. */
@@ -332,9 +340,12 @@ function createStorageRpcRouting(
   const getRpcStorage = () => {
     const active = storage.getStorage();
     return new Proxy(active, {
-      get(target, prop, receiver) {
+      get(target, prop) {
         if (prop === "close") return async () => {};
-        const value: unknown = Reflect.get(target, prop, receiver);
+        const value: unknown =
+          typeof prop === "string"
+            ? objectProperty(target, prop)
+            : Object.getOwnPropertyDescriptor(target, prop)?.value;
         return bindProxyMethod(target, value);
       },
     });
