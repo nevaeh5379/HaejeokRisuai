@@ -105,8 +105,6 @@ export type VectorIndexSearchResult = Array<Array<[string, number]>>;
 export interface VectorIndexSearchResponse {
   results: VectorIndexSearchResult;
 }
-("use strict");
-
 const TOKENIZER_ENCODINGS: readonly ["cl100k_base", "o200k_base"] =
   Object.freeze(["cl100k_base", "o200k_base"]);
 const VECTOR_SEARCH_METRICS: readonly ["cosine", "dot"] = Object.freeze([

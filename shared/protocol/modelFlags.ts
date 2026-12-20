@@ -1,6 +1,4 @@
 export type LLMFlagValue = (typeof LLM_FLAGS)[keyof typeof LLM_FLAGS];
-("use strict");
-
 const LLM_FLAGS: Readonly<{
   hasImageInput: 0;
   hasImageOutput: 1;

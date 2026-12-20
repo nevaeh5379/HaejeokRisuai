@@ -1,5 +1,3 @@
-import type { OpenAIChat } from "../../chat/types.ts";
-import type { HypaV3Settings } from "./hypav3Preset.ts";
 import type { DisplayMode as ModalDisplayMode } from "./hypaV3DisplayMode.ts";
 
 export interface HypaV3Data {

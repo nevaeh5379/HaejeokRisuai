@@ -1,3 +1,4 @@
+import * as v from "valibot";
 import type { JsonObject, SqlBindValue } from "../json.ts";
 import {
   AuthorNoteError,
@@ -16,20 +17,28 @@ export interface AuthorNoteSql {
   dialect: "sqlite" | "postgres" | "oracle" | "azure";
 }
 export function authorNoteTables(db: Pick<AuthorNoteSql, "dialect">) {
-  return db.dialect === "postgres"
-    ? {
-        notes: "system.global_author_notes",
-        settings: "system.global_author_note_settings",
-      }
-    : db.dialect === "azure"
-      ? {
-          notes: "[system].[global_author_notes]",
-          settings: "[system].[global_author_note_settings]",
-        }
-      : {
-          notes: "global_author_notes",
-          settings: "global_author_note_settings",
-        };
+  if (db.dialect === "postgres") {
+    return {
+      notes: "system.global_author_notes",
+      settings: "system.global_author_note_settings",
+    };
+  }
+  if (db.dialect === "azure") {
+    return {
+      notes: "[system].[global_author_notes]",
+      settings: "[system].[global_author_note_settings]",
+    };
+  }
+  return {
+    notes: "global_author_notes",
+    settings: "global_author_note_settings",
+  };
+}
+
+function compareAuthorNotes(a: AuthorNoteMetadata, b: AuthorNoteMetadata) {
+  if (a.name !== b.name) return a.name < b.name ? -1 : 1;
+  if (a.id !== b.id) return a.id < b.id ? -1 : 1;
+  return 0;
 }
 function metadata(row: JsonObject): AuthorNoteMetadata {
   return {
@@ -47,17 +56,7 @@ export async function listAuthorNotes(
     )
   )
     .map(metadata)
-    .sort((a, b) =>
-      a.name < b.name
-        ? -1
-        : a.name > b.name
-          ? 1
-          : a.id < b.id
-            ? -1
-            : a.id > b.id
-              ? 1
-              : 0,
-    );
+    .sort(compareAuthorNotes);
 }
 export async function getAuthorNote(
   db: AuthorNoteSql,
@@ -68,7 +67,7 @@ export async function getAuthorNote(
       `SELECT id, name, updated_at FROM ${authorNoteTables(db).notes} WHERE id = ?`,
       [id],
     )
-  )[0];
+  ).at(0);
   return row ? metadata(row) : null;
 }
 export async function readAuthorNote(
@@ -80,7 +79,7 @@ export async function readAuthorNote(
       `SELECT id, name, content, content_hash, updated_at FROM ${authorNoteTables(db).notes} WHERE id = ?`,
       [id],
     )
-  )[0];
+  ).at(0);
   return row
     ? {
         ...metadata(row),
@@ -96,7 +95,7 @@ export async function allowAuthorNoteScriptWrite(
     await db.query(
       `SELECT allow_script_write FROM ${authorNoteTables(db).settings} WHERE singleton = 1`,
     )
-  )[0];
+  ).at(0);
   return (
     row?.allow_script_write === true || Number(row?.allow_script_write) === 1
   );
@@ -138,139 +137,199 @@ export async function resetAuthorNotes(db: AuthorNoteSql): Promise<void> {
     [db.dialect === "postgres" ? false : 0],
   );
 }
+type StagedAuthorNote = AuthorNoteMetadata & { contentHash: string };
+
+interface AuthorNoteApplyContext {
+  db: AuthorNoteSql;
+  tables: ReturnType<typeof authorNoteTables>;
+  saved: AuthorNoteRow[];
+  staged: Map<string, StagedAuthorNote | null>;
+  cleared: boolean;
+  scriptWrite: boolean | undefined;
+}
+
+async function updateScriptWrite(
+  context: AuthorNoteApplyContext,
+  value: boolean,
+): Promise<void> {
+  context.scriptWrite = value;
+  await context.db.execute(
+    `UPDATE ${context.tables.settings} SET allow_script_write = ?, updated_at = ? WHERE singleton = 1`,
+    [
+      context.db.dialect === "postgres" ? value : Number(value),
+      Date.now(),
+    ],
+  );
+}
+
+async function stageRestoredRow(
+  context: AuthorNoteApplyContext,
+  row: AuthorNoteRow,
+): Promise<void> {
+  if (row.id === NO_AUTHOR_NOTE) return;
+  const contentHash = await hashAuthorNote(row.content);
+  await insert(context.db, { ...row, contentHash });
+  context.staged.set(row.id, {
+    id: row.id,
+    name: row.name,
+    updatedAt: row.updatedAt,
+    contentHash,
+  });
+}
+
+async function applyRestore(
+  context: AuthorNoteApplyContext,
+  op: Extract<AuthorNoteOperation, { type: "restore" }>,
+): Promise<void> {
+  if (op.clear !== false) {
+    await resetAuthorNotes(context.db);
+    context.staged.clear();
+    context.cleared = true;
+  }
+  for (const row of op.rows) await stageRestoredRow(context, row);
+  if (op.clear !== false) {
+    await updateScriptWrite(context, op.allowScriptWrite);
+  }
+}
+
+async function applyCreate(
+  context: AuthorNoteApplyContext,
+  op: Extract<AuthorNoteOperation, { type: "create" }>,
+): Promise<void> {
+  const now = Date.now();
+  const row = {
+    id: op.id,
+    name: op.name,
+    content: op.content,
+    contentHash: await hashAuthorNote(op.content),
+    updatedAt: now,
+  };
+  await insert(context.db, row);
+  context.saved.push(row);
+  context.staged.set(row.id, {
+    id: row.id,
+    name: row.name,
+    updatedAt: now,
+    contentHash: row.contentHash,
+  });
+}
+
+async function loadCurrentNote(
+  context: AuthorNoteApplyContext,
+  id: string,
+): Promise<StagedAuthorNote | null> {
+  const staged = context.staged.get(id);
+  if (staged) return staged;
+  if (context.staged.has(id) || context.cleared) return null;
+  const row = (
+    await context.db.query(
+      `SELECT id, name, content_hash, updated_at FROM ${context.tables.notes} WHERE id = ?`,
+      [id],
+    )
+  ).at(0);
+  return row
+    ? { ...metadata(row), contentHash: String(row.content_hash) }
+    : null;
+}
+
+async function applyRemove(
+  context: AuthorNoteApplyContext,
+  id: string,
+): Promise<void> {
+  await context.db.execute(
+    `DELETE FROM ${context.tables.notes} WHERE id = ?`,
+    [id],
+  );
+  context.staged.set(id, null);
+}
+
+async function applyRename(
+  context: AuthorNoteApplyContext,
+  op: Extract<AuthorNoteOperation, { type: "rename" }>,
+  current: StagedAuthorNote,
+): Promise<void> {
+  await context.db.execute(
+    `UPDATE ${context.tables.notes} SET name = ${context.db.dialect === "oracle" ? "COALESCE(?, EMPTY_CLOB())" : "?"} WHERE id = ?`,
+    [op.name, op.id],
+  );
+  context.staged.set(op.id, { ...current, name: op.name });
+}
+
+function assertContentOperation(
+  op: Extract<AuthorNoteOperation, { type: "content" }>,
+  current: StagedAuthorNote,
+  scriptWrite: boolean,
+): void {
+  if (op.script && !scriptWrite) {
+    throw new AuthorNoteError("script-blocked", op.id);
+  }
+  if (op.script && op.force) throw new AuthorNoteError("protected", op.id);
+  if (!op.force && op.expectedHash === null) {
+    throw new AuthorNoteError("unread", op.id);
+  }
+  if (!op.force && op.expectedHash !== current.contentHash) {
+    throw new AuthorNoteError("conflict", op.id);
+  }
+}
+
+async function applyContent(
+  context: AuthorNoteApplyContext,
+  op: Extract<AuthorNoteOperation, { type: "content" }>,
+  current: StagedAuthorNote,
+): Promise<void> {
+  const now = Date.now();
+  const scriptWrite =
+    context.scriptWrite ?? (await allowAuthorNoteScriptWrite(context.db));
+  assertContentOperation(op, current, scriptWrite);
+  const hash = await hashAuthorNote(op.content);
+  const content =
+    context.db.dialect === "oracle" ? "COALESCE(?, EMPTY_CLOB())" : "?";
+  await context.db.execute(
+    `UPDATE ${context.tables.notes} SET content = ${content}, content_hash = ?, updated_at = ? WHERE id = ?${op.force ? "" : " AND content_hash = ?"}`,
+    [op.content, hash, now, op.id, ...(op.force ? [] : [op.expectedHash])],
+  );
+  context.saved.push({
+    ...current,
+    content: op.content,
+    contentHash: hash,
+    updatedAt: now,
+  });
+  context.staged.set(op.id, { ...current, contentHash: hash, updatedAt: now });
+}
+
+async function applyMutation(
+  context: AuthorNoteApplyContext,
+  op: Exclude<AuthorNoteOperation, { type: "restore" | "settings" | "create" }>,
+): Promise<void> {
+  const current = await loadCurrentNote(context, op.id);
+  if (!current) throw new AuthorNoteError("missing", op.id);
+  if (op.type === "remove") await applyRemove(context, op.id);
+  else if (op.type === "rename") await applyRename(context, op, current);
+  else await applyContent(context, op, current);
+}
+
 /** Called under the backend's revision lock; native SQLite queues the returned SQL in the same guarded transaction. */
 export async function applyAuthorNotes(
   db: AuthorNoteSql,
   raw?: AuthorNoteOperation[],
 ): Promise<AuthorNoteRow[]> {
   const operations = parseAuthorNoteOperations(raw) ?? [];
-  const saved: AuthorNoteRow[] = [];
-  const tables = authorNoteTables(db);
-  const staged = new Map<
-    string,
-    (AuthorNoteMetadata & { contentHash: string }) | null
-  >();
-  let cleared = false;
-  let stagedScriptWrite: boolean | undefined;
+  const context: AuthorNoteApplyContext = {
+    db,
+    tables: authorNoteTables(db),
+    saved: [],
+    staged: new Map(),
+    cleared: false,
+    scriptWrite: undefined,
+  };
   for (const op of operations) {
-    if (op.type === "restore") {
-      if (op.clear !== false) {
-        await resetAuthorNotes(db);
-        staged.clear();
-        cleared = true;
-        stagedScriptWrite = op.allowScriptWrite;
-      }
-      for (const row of op.rows) {
-        if (row.id === NO_AUTHOR_NOTE) continue;
-        const contentHash = await hashAuthorNote(row.content);
-        await insert(db, { ...row, contentHash });
-        staged.set(row.id, {
-          id: row.id,
-          name: row.name,
-          updatedAt: row.updatedAt,
-          contentHash,
-        });
-      }
-      if (op.clear !== false) {
-        await db.execute(
-          `UPDATE ${tables.settings} SET allow_script_write = ?, updated_at = ? WHERE singleton = 1`,
-          [
-            db.dialect === "postgres"
-              ? op.allowScriptWrite
-              : Number(op.allowScriptWrite),
-            Date.now(),
-          ],
-        );
-      }
-      continue;
-    }
-    if (op.type === "settings") {
-      stagedScriptWrite = op.allowScriptWrite;
-      await db.execute(
-        `UPDATE ${tables.settings} SET allow_script_write = ?, updated_at = ? WHERE singleton = 1`,
-        [
-          db.dialect === "postgres"
-            ? op.allowScriptWrite
-            : Number(op.allowScriptWrite),
-          Date.now(),
-        ],
-      );
-      continue;
-    }
-    const now = Date.now();
-    if (op.type === "create") {
-      const row = {
-        id: op.id,
-        name: op.name,
-        content: op.content,
-        contentHash: await hashAuthorNote(op.content),
-        updatedAt: now,
-      };
-      await insert(db, row);
-      saved.push(row);
-      staged.set(row.id, {
-        id: row.id,
-        name: row.name,
-        updatedAt: now,
-        contentHash: row.contentHash,
-      });
-      continue;
-    }
-    const baseline =
-      staged.has(op.id) || cleared
-        ? undefined
-        : (
-            await db.query(
-              `SELECT id, name, content_hash, updated_at FROM ${tables.notes} WHERE id = ?`,
-              [op.id],
-            )
-          )[0];
-    const current = staged.has(op.id)
-      ? staged.get(op.id)
-      : baseline
-        ? { ...metadata(baseline), contentHash: String(baseline.content_hash) }
-        : null;
-    if (!current) throw new AuthorNoteError("missing", op.id);
-    if (op.type === "remove") {
-      await db.execute(`DELETE FROM ${tables.notes} WHERE id = ?`, [op.id]);
-      staged.set(op.id, null);
-    } else if (op.type === "rename") {
-      await db.execute(
-        `UPDATE ${tables.notes} SET name = ${db.dialect === "oracle" ? "COALESCE(?, EMPTY_CLOB())" : "?"} WHERE id = ?`,
-        [op.name, op.id],
-      );
-      staged.set(op.id, { ...current, name: op.name });
-    } else {
-      if (
-        op.script &&
-        !(stagedScriptWrite ?? (await allowAuthorNoteScriptWrite(db)))
-      ) {
-        throw new AuthorNoteError("script-blocked", op.id);
-      }
-      if (op.script && op.force) throw new AuthorNoteError("protected", op.id);
-      if (!op.force && op.expectedHash === null) {
-        throw new AuthorNoteError("unread", op.id);
-      }
-      if (!op.force && op.expectedHash !== current.contentHash) {
-        throw new AuthorNoteError("conflict", op.id);
-      }
-      const hash = await hashAuthorNote(op.content);
-      const content =
-        db.dialect === "oracle" ? "COALESCE(?, EMPTY_CLOB())" : "?";
-      await db.execute(
-        `UPDATE ${tables.notes} SET content = ${content}, content_hash = ?, updated_at = ? WHERE id = ?${op.force ? "" : " AND content_hash = ?"}`,
-        [op.content, hash, now, op.id, ...(op.force ? [] : [op.expectedHash])],
-      );
-      saved.push({
-        ...current,
-        content: op.content,
-        contentHash: hash,
-        updatedAt: now,
-      });
-      staged.set(op.id, { ...current, contentHash: hash, updatedAt: now });
-    }
+    if (op.type === "restore") await applyRestore(context, op);
+    else if (op.type === "settings") {
+      await updateScriptWrite(context, op.allowScriptWrite);
+    } else if (op.type === "create") await applyCreate(context, op);
+    else await applyMutation(context, op);
   }
-  return saved;
+  return context.saved;
 }
 
 interface NoteCommit {
@@ -282,66 +341,83 @@ interface NoteReceipt {
   authorNotes?: Pick<AuthorNoteRow, "id" | "contentHash" | "updatedAt">[];
 }
 function revisionTable(db: AuthorNoteSql) {
-  return db.dialect === "postgres"
-    ? "system.revisions"
-    : db.dialect === "azure"
-      ? "[system].[revisions]"
-      : "system_revisions";
+  if (db.dialect === "postgres") return "system.revisions";
+  if (db.dialect === "azure") return "[system].[revisions]";
+  return "system_revisions";
 }
+
+const noteReceiptSchema = v.object({
+  revision: v.number(),
+  authorNotes: v.optional(
+    v.array(
+      v.object({
+        id: v.string(),
+        contentHash: v.string(),
+        updatedAt: v.number(),
+      }),
+    ),
+  ),
+});
+const RECEIPT_COLUMNS = [
+  "note_commit_key",
+  "note_commit_hash",
+  "note_commit_result",
+] as const;
+
+async function ensureSqliteReceipts(db: AuthorNoteSql, table: string) {
+  const columns = await db.query(`PRAGMA table_info(${table})`);
+  for (const name of RECEIPT_COLUMNS) {
+    if (!columns.some((column) => column.name === name)) {
+      await db.execute(`ALTER TABLE ${table} ADD COLUMN ${name} TEXT`);
+    }
+  }
+}
+
+async function ensurePostgresReceipts(db: AuthorNoteSql, table: string) {
+  for (const name of RECEIPT_COLUMNS) {
+    await db.execute(
+      `ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS ${name} TEXT`,
+    );
+  }
+}
+
+async function ensureAzureReceipts(db: AuthorNoteSql, table: string) {
+  for (const name of RECEIPT_COLUMNS) {
+    await db.execute(
+      `IF COL_LENGTH('system.revisions', '${name}') IS NULL ALTER TABLE ${table} ADD ${name} NVARCHAR(MAX)`,
+    );
+  }
+}
+
+async function ensureOracleReceipts(db: AuthorNoteSql, table: string) {
+  const columns = await db.query(
+    "SELECT column_name FROM user_tab_columns WHERE table_name = 'SYSTEM_REVISIONS'",
+  );
+  for (const [name, type] of [
+    ["note_commit_key", "VARCHAR2(128)"],
+    ["note_commit_hash", "VARCHAR2(64)"],
+    ["note_commit_result", "CLOB"],
+  ]) {
+    if (
+      !columns.some(
+        (column) => String(column.column_name).toLowerCase() === name,
+      )
+    ) {
+      await db.execute(`ALTER TABLE ${table} ADD (${name} ${type})`);
+    }
+  }
+}
+
 /** Additive upgrade of the existing revision ledger, without another domain table. */
 export async function ensureAuthorNoteReceipts(
   db: AuthorNoteSql,
 ): Promise<void> {
   const table = revisionTable(db);
-  if (db.dialect === "sqlite") {
-    const columns = await db.query(`PRAGMA table_info(${table})`);
-    for (const name of [
-      "note_commit_key",
-      "note_commit_hash",
-      "note_commit_result",
-    ]) {
-      if (!columns.some((column) => column.name === name)) {
-        await db.execute(`ALTER TABLE ${table} ADD COLUMN ${name} TEXT`);
-      }
-    }
-  } else if (db.dialect === "postgres") {
-    for (const name of [
-      "note_commit_key",
-      "note_commit_hash",
-      "note_commit_result",
-    ]) {
-      await db.execute(
-        `ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS ${name} TEXT`,
-      );
-    }
-  } else if (db.dialect === "azure") {
-    for (const name of [
-      "note_commit_key",
-      "note_commit_hash",
-      "note_commit_result",
-    ]) {
-      await db.execute(
-        `IF COL_LENGTH('system.revisions', '${name}') IS NULL ALTER TABLE ${table} ADD ${name} NVARCHAR(MAX)`,
-      );
-    }
-  } else {
-    const columns = await db.query(
-      "SELECT column_name FROM user_tab_columns WHERE table_name = 'SYSTEM_REVISIONS'",
-    );
-    for (const [name, type] of [
-      ["note_commit_key", "VARCHAR2(128)"],
-      ["note_commit_hash", "VARCHAR2(64)"],
-      ["note_commit_result", "CLOB"],
-    ]) {
-      if (
-        !columns.some(
-          (column) => String(column.column_name).toLowerCase() === name,
-        )
-      ) {
-        await db.execute(`ALTER TABLE ${table} ADD (${name} ${type})`);
-      }
-    }
-  }
+  if (db.dialect === "sqlite") await ensureSqliteReceipts(db, table);
+  else if (db.dialect === "postgres") {
+    await ensurePostgresReceipts(db, table);
+  } else if (db.dialect === "azure") await ensureAzureReceipts(db, table);
+  else await ensureOracleReceipts(db, table);
 }
 export async function readAuthorNoteReceipt(
   db: AuthorNoteSql,
@@ -353,7 +429,7 @@ export async function readAuthorNoteReceipt(
       `SELECT note_commit_hash, note_commit_result FROM ${revisionTable(db)} WHERE note_commit_key = ?`,
       [commit.idempotencyKey],
     )
-  )[0];
+  ).at(0);
   if (!row) return null;
   if (
     String(row.note_commit_hash) !==
@@ -365,7 +441,9 @@ export async function readAuthorNoteReceipt(
       "Author note idempotency key reused with different operations",
     );
   }
-  return JSON.parse(String(row.note_commit_result)) as NoteReceipt;
+  const parsed = v.safeParse(noteReceiptSchema, JSON.parse(String(row.note_commit_result)));
+  if (!parsed.success) throw new Error("Invalid author note receipt");
+  return parsed.output;
 }
 export async function writeAuthorNoteReceipt(
   db: AuthorNoteSql,

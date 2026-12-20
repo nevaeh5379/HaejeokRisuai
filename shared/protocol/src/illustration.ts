@@ -97,6 +97,51 @@ export class IllustrationRequestError extends Error {
   }
 }
 //TODO need Refactoring.
+function errorProperty(error: unknown, key: string): unknown {
+  if (!error || typeof error !== "object") return undefined;
+  return Object.getOwnPropertyDescriptor(error, key)?.value;
+}
+
+function errorText(error: unknown): string {
+  if (typeof error === "string") return error.slice(0, 4096);
+  const message = errorProperty(error, "message");
+  return typeof message === "string" ? message.slice(0, 4096) : "";
+}
+
+const ERROR_CLASSIFIERS: readonly [RegExp, IllustrationErrorCode][] = [
+  [/timed?\s*out|timeout|took longer than expected/i, "timeout"],
+  [/Failed to fetch|fetch failed|NetworkError|Network request failed|Load failed|ECONNREFUSED|ENOTFOUND|ECONNRESET|EAI_AGAIN|ERR_CONNECTION/i, "connection"],
+  [/invalid image data|no accepted image|Cannot read properties|not valid JSON|Unexpected token/i, "invalidResponse"],
+  [/exceed.*context limit/i, "contextLimit"],
+  [/no image tags/i, "emptyTags"],
+  [/returned no image|no result URL/i, "noImage"],
+  [/Invalid URL|URL is not set|enter .*API key|prepared submodel request is missing|cannot prepare a server illustration request|provider is unavailable|provider is not set|unsupported.*provider/i, "configuration"],
+  [/incorrect API key|invalid.api.key|unauthorized|authentication failed/i, "auth"],
+  [/rate.limit|insufficient.quota|quota exceeded/i, "rateLimit"],
+];
+
+function classifyErrorText(text: string, name: unknown): IllustrationErrorCode {
+  if (name === "TimeoutError") return "timeout";
+  if (name === "SyntaxError") return "invalidResponse";
+  for (const [pattern, code] of ERROR_CLASSIFIERS) {
+    if (pattern.test(text)) return code;
+  }
+  return "unknown";
+}
+
+function statusFromError(error: unknown, text: string): number {
+  const status = errorProperty(error, "status");
+  if (typeof status === "number") return status;
+  const match = /\b(?:HTTP|status(?: code)?)\s*[:=]?\s*([45]\d{2})\b/i.exec(text);
+  return match ? Number(match[1]) : Number.NaN;
+}
+
+function statusCode(status: number): IllustrationErrorCode {
+  if (status === 401 || status === 403) return "auth";
+  if (status === 429) return "rateLimit";
+  return status >= 500 ? "server" : "http";
+}
+
 /** Classifies errors into bounded diagnostics; arbitrary response text is never persisted. */
 export function describeIllustrationError(
   error: unknown,
@@ -112,78 +157,17 @@ export function describeIllustrationError(
         : {}),
     };
   }
-  const value = error as {
-    message?: unknown;
-    name?: unknown;
-    cause?: { code?: unknown };
-    status?: unknown;
-  } | null;
-  const text = (
-    typeof error === "string"
-      ? error
-      : typeof value?.message === "string"
-        ? value.message
-        : ""
-  ).slice(0, 4096);
-  let code: IllustrationErrorCode = "unknown";
-  if (
-    value?.name === "TimeoutError" ||
-    /timed?\s*out|timeout|took longer than expected/i.test(text)
-  ) {
-    code = "timeout";
-  } else if (
-    /Failed to fetch|fetch failed|NetworkError|Network request failed|Load failed|ECONNREFUSED|ENOTFOUND|ECONNRESET|EAI_AGAIN|ERR_CONNECTION/i.test(
-      `${text} ${value?.cause?.code ?? ""}`,
-    )
-  ) {
-    code = "connection";
-  } else if (
-    value?.name === "SyntaxError" ||
-    /invalid image data|no accepted image|Cannot read properties|not valid JSON|Unexpected token/i.test(
-      text,
-    )
-  ) {
-    code = "invalidResponse";
-  } else if (/exceed.*context limit/i.test(text)) code = "contextLimit";
-  else if (/no image tags/i.test(text)) code = "emptyTags";
-  else if (/returned no image|no result URL/i.test(text)) code = "noImage";
-  else if (
-    /Invalid URL|URL is not set|enter .*API key|prepared submodel request is missing|cannot prepare a server illustration request|provider is unavailable|provider is not set|unsupported.*provider/i.test(
-      text,
-    )
-  ) {
-    code = "configuration";
-  } else if (
-    /incorrect API key|invalid.api.key|unauthorized|authentication failed/i.test(
-      text,
-    )
-  ) {
-    code = "auth";
-  } else if (/rate.limit|insufficient.quota|quota exceeded/i.test(text)) {
-    code = "rateLimit";
-  }
+  const text = errorText(error);
+  const cause = errorProperty(error, "cause");
+  const causeCode = errorProperty(cause, "code");
+  const code = classifyErrorText(
+    `${text} ${typeof causeCode === "string" ? causeCode : ""}`,
+    errorProperty(error, "name"),
+  );
   if (code !== "unknown") return { stage, code };
-  const status =
-    typeof value?.status === "number"
-      ? value.status
-      : Number(
-          /\b(?:HTTP|status(?: code)?)\s*[:=]?\s*([45]\d{2})\b/i.exec(
-            text,
-          )?.[1],
-        );
+  const status = statusFromError(error, text);
   if (Number.isInteger(status) && status >= 400 && status <= 599) {
-    return {
-      stage,
-      status,
-      code:
-        status === 401 || status === 403
-          ? "auth"
-          : status === 429
-            ? "rateLimit"
-            : status >= 500
-              ? "server"
-              : "http",
-    };
+    return { stage, status, code: statusCode(status) };
   }
   return { stage, code };
 }
@@ -424,7 +408,7 @@ export function resolveIllustrationSettings(
     "basePrompt",
     "negativePrompt",
   ] as const) {
-    result[key] = append(base[key] ?? "", character?.[key] ?? "");
+    result[key] = append(base[key], character?.[key] ?? "");
   }
 
   result.recentMessages = Number.isFinite(result.recentMessages)
@@ -476,78 +460,104 @@ export const isIllustrationBusy = (status: IllustrationStatus) =>
  * Skips fenced/indented code, matching backtick spans, reasoning/pre/code regions and escaped markers.
  * 한국어: 코드 블록·들여쓴 코드·인라인 코드·사고 및 pre/code 영역·이스케이프 표식은 제외.
  */
-export function findIllustrationMarkers(text: string): number[] {
-  const positions: number[] = [];
-  let fence = "";
-  let inline = 0;
-  const thoughts: string[] = [];
-  for (let i = 0; i < text.length;) {
-    if (i === 0 || text[i - 1] === "\n") {
-      const line = text.slice(
-        i,
-        text.indexOf("\n", i) < 0 ? text.length : text.indexOf("\n", i),
-      );
-      const fenced = /^( {0,3})(`{3,}|~{3,})/.exec(line);
-      if (fenced) {
-        const run = fenced[2];
-        if (!fence) fence = run;
-        else if (
-          run[0] === fence[0] &&
-          run.length >= fence.length &&
-          /^\s*$/.test(line.slice(fenced[0].length))
-        ) {
-          fence = "";
-        }
-        i += line.length + (i + line.length < text.length ? 1 : 0);
-        continue;
-      }
-      if (fence || /^( {4}|\t)/.test(line)) {
-        i += line.length + (i + line.length < text.length ? 1 : 0);
-        continue;
-      }
+interface MarkerScan {
+  fence: string;
+  inline: number;
+  thoughts: string[];
+  positions: number[];
+}
+
+function lineLength(text: string, index: number): number {
+  const newline = text.indexOf("\n", index);
+  return newline < 0 ? text.length - index : newline - index;
+}
+
+function advanceLine(text: string, index: number): number {
+  const length = lineLength(text, index);
+  return length + (index + length < text.length ? 1 : 0);
+}
+
+function scanFenceLine(text: string, index: number, scan: MarkerScan): number {
+  if (index !== 0 && text[index - 1] !== "\n") return -1;
+  const line = text.slice(index, index + lineLength(text, index));
+  const fenced = /^( {0,3})(`{3,}|~{3,})/.exec(line);
+  if (fenced) {
+    const run = fenced[2];
+    if (!scan.fence) scan.fence = run;
+    else if (
+      run[0] === scan.fence[0] &&
+      run.length >= scan.fence.length &&
+      /^\s*$/.test(line.slice(fenced[0].length))
+    ) {
+      scan.fence = "";
     }
-    if (text[i] === "`" && (i === 0 || text[i - 1] !== "\\")) {
-      const run = /^`+/.exec(text.slice(i))![0].length;
-      if (inline === run) inline = 0;
-      else if (!inline) {
-        const closing = /`+/g;
-        closing.lastIndex = i + run;
-        let match: RegExpExecArray | null;
-        while ((match = closing.exec(text))) {
-          if (match[0].length === run && text[match.index - 1] !== "\\") {
-            inline = run;
-            break;
-          }
-        }
-      }
-      i += run;
-      continue;
-    }
-    if (!inline) {
-      const tag =
-        /^<(\/)?(thoughts?|think|analysis|reasoning|pre|code)\b[^>]*>/i.exec(
-          text.slice(i),
-        );
-      if (tag) {
-        const name = tag[2].toLowerCase();
-        if (!tag[1]) thoughts.push(name);
-        else if (thoughts.at(-1) === name) thoughts.pop();
-        i += tag[0].length;
-        continue;
-      }
-      if (
-        !thoughts.length &&
-        text.startsWith("<Illustration>", i) &&
-        (i === 0 || text[i - 1] !== "\\")
-      ) {
-        positions.push(i);
-        i += "<Illustration>".length;
-        continue;
-      }
-    }
-    i++;
+    return advanceLine(text, index);
   }
-  return positions;
+  return scan.fence || /^( {4}|\t)/.test(line)
+    ? advanceLine(text, index)
+    : -1;
+}
+
+function scanInline(text: string, index: number, scan: MarkerScan): number {
+  if (text[index] !== "`" || (index !== 0 && text[index - 1] === "\\")) {
+    return -1;
+  }
+  const opening = /^`+/.exec(text.slice(index));
+  if (!opening) return -1;
+  const run = opening[0].length;
+  if (scan.inline === run) scan.inline = 0;
+  else if (!scan.inline) {
+    const closing = /`+/g;
+    closing.lastIndex = index + run;
+    let match: RegExpExecArray | null;
+    while ((match = closing.exec(text))) {
+      if (match[0].length === run && text[match.index - 1] !== "\\") {
+        scan.inline = run;
+        break;
+      }
+    }
+  }
+  return run;
+}
+
+function scanTag(text: string, index: number, scan: MarkerScan): number {
+  if (scan.inline) return -1;
+  const tag =
+    /^<(\/)?(thoughts?|think|analysis|reasoning|pre|code)\b[^>]*>/i.exec(
+      text.slice(index),
+    );
+  if (tag) {
+    const name = tag[2].toLowerCase();
+    if (!tag[1]) scan.thoughts.push(name);
+    else if (scan.thoughts.at(-1) === name) scan.thoughts.pop();
+    return tag[0].length;
+  }
+  if (
+    scan.thoughts.length ||
+    !text.startsWith("<Illustration>", index) ||
+    (index !== 0 && text[index - 1] === "\\")
+  ) {
+    return -1;
+  }
+  scan.positions.push(index);
+  return "<Illustration>".length;
+}
+
+export function findIllustrationMarkers(text: string): number[] {
+  const scan: MarkerScan = {
+    fence: "",
+    inline: 0,
+    thoughts: [],
+    positions: [],
+  };
+  for (let i = 0; i < text.length;) {
+    const advanced =
+      scanFenceLine(text, i, scan) ||
+      scanInline(text, i, scan) ||
+      scanTag(text, i, scan);
+    i += advanced > 0 ? advanced : 1;
+  }
+  return scan.positions;
 }
 
 /**
@@ -690,15 +700,18 @@ export function stripIllustrationMedia(text: string): string {
  * 한국어: 현재 답변은 대상 자리 직전까지만 포함하므로 이후 장면은 제외.
  */
 export function buildIllustrationPrompt(
-  settings: IllustrationSettings,
-  history: IllustrationMessage[],
-  message: IllustrationMessage,
-  item: Illustration,
-  context: IllustrationContext,
+  ...args: [
+    IllustrationSettings,
+    IllustrationMessage[],
+    IllustrationMessage,
+    Illustration,
+    IllustrationContext,
+  ]
 ): {
   required: IllustrationPromptMessage[];
   history: IllustrationPromptMessage[];
 } {
+  const [settings, history, message, item, context] = args;
   const sections: string[] = [];
   for (const [flag, key, title] of [
     ["includeDescription", "description", "Character"],
@@ -753,7 +766,7 @@ export async function fitIllustrationPrompt(
   outputTokens = 300,
 ): Promise<IllustrationPromptMessage[]> {
   const history = [...prompt.history];
-  while (true) {
+  for (;;) {
     const messages = [prompt.required[0], ...history, prompt.required[1]];
     if ((await count(messages)) + outputTokens <= maxContext) return messages;
     if (!history.length) {

@@ -1,6 +1,4 @@
 export type LLMFormatValue = (typeof LLM_FORMATS)[keyof typeof LLM_FORMATS];
-("use strict");
-
 const LLM_FORMATS: Readonly<{
   OpenAICompatible: 0;
   OpenAILegacyInstruct: 1;

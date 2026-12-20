@@ -1,4 +1,7 @@
+import * as v from "valibot";
+
 import type { OpenAIChat } from "../chat/types.ts";
+import { objectProperty } from "./objectProperty.ts";
 
 import type { TokenizerEncoding } from "./compute.ts";
 
@@ -39,31 +42,70 @@ export interface NodeChatContinuationDecision {
   resultTokens: number;
   reason: "minimum-tokens" | "incomplete" | null;
 }
-"use strict";
 
-import type { JsonObject } from "./json.ts";
-import { TOKENIZER_ENCODINGS } from "./compute.ts";
-
-const VALID_ENCODINGS = new Set<string>(TOKENIZER_ENCODINGS);
-const VALID_ROLES = new Set<string>([
+const TOKENIZER_ENCODINGS = ["cl100k_base", "o200k_base"] as const;
+const VALID_ROLES = [
   "system",
   "user",
   "assistant",
   "function",
-]);
+] as const;
 
-interface IntegerBounds {
-  min?: number;
-  max?: number;
+const roleSchema = v.picklist(VALID_ROLES);
+function validOptionalName(value: unknown): boolean {
+  return value === undefined || value === null || typeof value === "string";
 }
-
-type NormalizedInteger =
-  | { value: number; error?: never }
-  | { value?: never; error: string };
-
-type NormalizedChatMessage =
-  | { value: OpenAIChat; error?: never }
-  | { value?: never; error: string };
+function validOptionalThoughts(value: unknown): boolean {
+  if (value === undefined) return true;
+  return (
+    Array.isArray(value) && value.every((item) => typeof item === "string")
+  );
+}
+function validOptionalMultimodals(value: unknown): boolean {
+  return value === undefined || value === null || Array.isArray(value);
+}
+const messageSchema = v.custom<OpenAIChat>((value) => {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return false;
+  }
+  if (
+    !v.safeParse(roleSchema, objectProperty(value, "role")).success ||
+    typeof objectProperty(value, "content") !== "string"
+  ) {
+    return false;
+  }
+  return (
+    validOptionalName(objectProperty(value, "name")) &&
+    validOptionalThoughts(objectProperty(value, "thoughts")) &&
+    validOptionalMultimodals(objectProperty(value, "multimodals"))
+  );
+});
+const messageArraySchema = v.pipe(
+  v.array(messageSchema),
+  v.maxLength(4096, "formated may contain at most 4096 messages"),
+);
+const integer = (min: number, max: number) =>
+  v.pipe(v.number(), v.integer(), v.minValue(min), v.maxValue(max));
+const encodingSchema = v.picklist(TOKENIZER_ENCODINGS);
+const planSchema = v.object({
+  formated: messageArraySchema,
+  maxContextTokens: integer(1, 10_000_000),
+  maxResponseTokens: integer(0, 10_000_000),
+  chatAdditionalTokens: integer(0, 1024),
+  encoding: encodingSchema,
+  useName: v.optional(v.literal(true)),
+  countThoughts: v.optional(v.literal(true)),
+  supportsInlayImage: v.optional(v.literal(true)),
+  visionQuality: v.optional(v.string()),
+  model: v.optional(v.pipe(v.string(), v.transform((value) => value.slice(0, 512)))),
+});
+const continuationSchema = v.object({
+  result: v.string(),
+  encoding: encodingSchema,
+  usedContinueTokens: integer(0, 10_000_000),
+  minimumTokens: integer(0, 10_000_000),
+  continueIncomplete: v.optional(v.literal(true)),
+});
 
 type NormalizedChatPlanRequest =
   | { value: NodeChatPlanRequest; error?: never }
@@ -73,122 +115,29 @@ type NormalizedChatContinuationRequest =
   | { value: NodeChatContinuationRequest; error?: never }
   | { value?: never; error: string };
 
-function isTokenizerEncoding(value: string): value is TokenizerEncoding {
-  return VALID_ENCODINGS.has(value);
-}
-
-function finiteInteger(
-  value: unknown,
-  name: string,
-  { min = 0, max = Number.MAX_SAFE_INTEGER }: IntegerBounds = {},
-): NormalizedInteger {
-  if (
-    typeof value !== "number" ||
-    !Number.isInteger(value) ||
-    value < min ||
-    value > max
-  ) {
-    return { error: `${name} must be an integer from ${min} to ${max}` };
-  }
-
-  return { value };
-}
-
-function normalizeChatMessage(message: unknown, index: number): NormalizedChatMessage {
-  if (!message || typeof message !== "object" || Array.isArray(message)) {
-    return { error: `formated[${index}] must be an object` };
-  }
-  const body = message as JsonObject;
-  const role = body.role;
-
-  if (
-    typeof role !== "string" ||
-    !VALID_ROLES.has(role) ||
-    typeof body.content !== "string"
-  ) {
-    return { error: `formated[${index}] has an invalid role or content` };
-  }
-
-  if (body.name != null && typeof body.name !== "string") {
-    return { error: `formated[${index}].name must be a string` };
-  }
-
-  if (
-    body.thoughts != null &&
-    (!Array.isArray(body.thoughts) ||
-      body.thoughts.some((value) => typeof value !== "string"))
-  ) {
-    return { error: `formated[${index}].thoughts must be an array of strings` };
-  }
-
-  if (body.multimodals != null && !Array.isArray(body.multimodals)) {
-    return { error: `formated[${index}].multimodals must be an array` };
-  }
-
-  return { value: body as OpenAIChat };
-}
-
 function normalizeChatPlanRequest(
   input: unknown,
 ): NormalizedChatPlanRequest;
 function normalizeChatPlanRequest(
   input?: unknown,
-): NormalizedChatPlanRequest | NormalizedChatMessage | NormalizedInteger {
-  if (!input || typeof input !== "object" || Array.isArray(input)) {
-    return { error: "Request body must be an object" };
+): NormalizedChatPlanRequest {
+  const parsed = v.safeParse(planSchema, input);
+  if (!parsed.success) {
+    return { error: parsed.issues[0].message };
   }
-  const body = input as JsonObject;
-  if (!Array.isArray(body.formated)) {
-    return { error: "formated must be an array" };
-  }
-  if (body.formated.length > 4096) {
-    return { error: "formated may contain at most 4096 messages" };
-  }
-
-  const messages: OpenAIChat[] = [];
-  for (let index = 0; index < body.formated.length; index++) {
-    const normalized = normalizeChatMessage(body.formated[index], index);
-    if ("error" in normalized) return normalized;
-    messages.push(normalized.value);
-  }
-
-  const maxContext = finiteInteger(body.maxContextTokens, "maxContextTokens", {
-    min: 1,
-    max: 10_000_000,
-  });
-  if ("error" in maxContext) return maxContext;
-  const maxResponse = finiteInteger(
-    body.maxResponseTokens,
-    "maxResponseTokens",
-    { min: 0, max: 10_000_000 },
-  );
-  if ("error" in maxResponse) return maxResponse;
-  const additional = finiteInteger(
-    body.chatAdditionalTokens,
-    "chatAdditionalTokens",
-    { min: 0, max: 1024 },
-  );
-  if ("error" in additional) return additional;
-  if (
-    typeof body.encoding !== "string" ||
-    !isTokenizerEncoding(body.encoding)
-  ) {
-    return { error: "encoding is not supported" };
-  }
-
+  const value = parsed.output;
   return {
     value: {
-      formated: messages,
-      maxContextTokens: maxContext.value,
-      maxResponseTokens: maxResponse.value,
-      chatAdditionalTokens: additional.value,
-      encoding: body.encoding,
-      useName: body.useName === true,
-      countThoughts: body.countThoughts === true,
-      supportsInlayImage: body.supportsInlayImage === true,
-      visionQuality:
-        typeof body.visionQuality === "string" ? body.visionQuality : "high",
-      model: typeof body.model === "string" ? body.model.slice(0, 512) : "",
+      formated: value.formated,
+      maxContextTokens: value.maxContextTokens,
+      maxResponseTokens: value.maxResponseTokens,
+      chatAdditionalTokens: value.chatAdditionalTokens,
+      encoding: value.encoding,
+      useName: value.useName === true,
+      countThoughts: value.countThoughts === true,
+      supportsInlayImage: value.supportsInlayImage === true,
+      visionQuality: value.visionQuality ?? "high",
+      model: value.model ?? "",
     },
   };
 }
@@ -198,41 +147,19 @@ function normalizeChatContinuationRequest(
 ): NormalizedChatContinuationRequest;
 function normalizeChatContinuationRequest(
   input?: unknown,
-): NormalizedChatContinuationRequest | NormalizedInteger {
-  if (!input || typeof input !== "object" || Array.isArray(input)) {
-    return { error: "Request body must be an object" };
+): NormalizedChatContinuationRequest {
+  const parsed = v.safeParse(continuationSchema, input);
+  if (!parsed.success) {
+    return { error: parsed.issues[0].message };
   }
-  const body = input as JsonObject;
-  if (typeof body.result !== "string") {
-    return { error: "result must be a string" };
-  }
-  if (
-    typeof body.encoding !== "string" ||
-    !isTokenizerEncoding(body.encoding)
-  ) {
-    return { error: "encoding is not supported" };
-  }
-  const used = finiteInteger(
-    body.usedContinueTokens,
-    "usedContinueTokens",
-    {
-      min: 0,
-      max: 10_000_000,
-    },
-  );
-  if ("error" in used) return used;
-  const minimum = finiteInteger(body.minimumTokens, "minimumTokens", {
-    min: 0,
-    max: 10_000_000,
-  });
-  if ("error" in minimum) return minimum;
+  const value = parsed.output;
   return {
     value: {
-      result: body.result,
-      encoding: body.encoding,
-      usedContinueTokens: used.value,
-      minimumTokens: minimum.value,
-      continueIncomplete: body.continueIncomplete === true,
+      result: value.result,
+      encoding: value.encoding,
+      usedContinueTokens: value.usedContinueTokens,
+      minimumTokens: value.minimumTokens,
+      continueIncomplete: value.continueIncomplete === true,
     },
   };
 }

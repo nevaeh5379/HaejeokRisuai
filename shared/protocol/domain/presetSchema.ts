@@ -128,25 +128,25 @@ export const naiDefaults = {
 };
 
 const axisModels = { memory: "", emotion: "", translate: "", otherAx: "" };
-const separateParameters = {
-  memory: {},
-  emotion: {},
-  translate: {},
-  otherAx: {},
-  overrides: {},
-} as {
+const separateParameters: {
   memory: SeparateParameters;
   emotion: SeparateParameters;
   translate: SeparateParameters;
   otherAx: SeparateParameters;
   overrides: Record<string, SeparateParameters>;
-};
-const providerOverrides = {
+} = {
   memory: {},
   emotion: {},
   translate: {},
   otherAx: {},
-} as Record<keyof typeof axisModels, ProviderModelOverride>;
+  overrides: {},
+};
+const providerOverrides: Record<keyof typeof axisModels, ProviderModelOverride> = {
+  memory: {},
+  emotion: {},
+  translate: {},
+  otherAx: {},
+};
 
 export const presetSchema = v.object({
   apiType: retain(defaultString("gemini-3-flash-preview")),
@@ -259,12 +259,18 @@ export const presetSchema = v.object({
   seperateModelsForAxModels: defaultBoolean(false),
   seperateModels: defaultObject(axisModels),
   providerModelOverrides: defaultObject(providerOverrides),
-  fallbackModels: defaultObject({
-    memory: [] as string[],
-    emotion: [] as string[],
-    translate: [] as string[],
-    otherAx: [] as string[],
-    model: [] as string[],
+  fallbackModels: defaultObject<{
+    memory: string[];
+    emotion: string[];
+    translate: string[];
+    otherAx: string[];
+    model: string[];
+  }>({
+    memory: [],
+    emotion: [],
+    translate: [],
+    otherAx: [],
+    model: [],
   }),
   fallbackWhenBlankResponse: defaultBoolean(false),
   seperateParameters: defaultObject(separateParameters),
@@ -280,8 +286,11 @@ export const presetSchema = v.object({
 
 export type PresetSettings = v.InferOutput<typeof presetSchema>;
 export type PresetSettingKey = keyof PresetSettings;
+const PRESET_SETTING_KEY_SCHEMA = v.array(
+  v.picklist(Object.keys(presetSchema.entries)),
+);
 export const PRESET_SETTING_KEYS = Object.freeze(
-  Object.keys(presetSchema.entries) as PresetSettingKey[],
+  v.parse(PRESET_SETTING_KEY_SCHEMA, Object.keys(presetSchema.entries)),
 );
 export function retainsMissingPresetField(key: PresetSettingKey): boolean {
   return retainedFields.has(presetSchema.entries[key]);

@@ -1,5 +1,3 @@
-import type { JsonObject } from "./json.ts";
-
 export type ModelJobStatus = (typeof MODEL_JOB_STATUSES)[number];
 
 export type TerminalModelJobStatus =
@@ -74,7 +72,6 @@ export type NormalizeModelJobCreateResult =
       httpStatus?: never;
     }
   | { value?: never; error: string; httpStatus: number };
-("use strict");
 
 const MODEL_JOB_STATUSES: readonly ["running", "done", "failed", "aborted"] =
   Object.freeze(["running", "done", "failed", "aborted"]);
@@ -83,6 +80,80 @@ const MODEL_JOB_TERMINAL_STATUSES: readonly ["done", "failed", "aborted"] =
 const MODEL_JOB_FILTERS: readonly ["active", "unclaimed", "running"] =
   Object.freeze(["active", "unclaimed", "running"]);
 const DEFAULT_MODEL_JOB_MAX_BODY_BYTES: number = 16 * 1024 * 1024;
+
+function property(value: object, key: string): unknown {
+  return Object.getOwnPropertyDescriptor(value, key)?.value;
+}
+
+function optionalString(value: unknown): string | null {
+  return typeof value === "string" ? value : null;
+}
+
+function boundedString(value: unknown, maxLength: number): string | null {
+  return typeof value === "string" ? value.slice(0, maxLength) : null;
+}
+
+function parseTargetUrl(value: unknown): URL | null {
+  if (typeof value !== "string" || !value) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === "http:" || url.protocol === "https:" ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+function parseHeaders(value: unknown): Record<string, string> | undefined {
+  if (value === undefined) return undefined;
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
+  const result: Record<string, string> = {};
+  for (const [key, item] of Object.entries(value)) {
+    if (typeof item !== "string") return undefined;
+    result[key] = item;
+  }
+  return result;
+}
+
+function normalizeValue(
+  body: object,
+  targetUrl: URL,
+  maxBodyBytes: number,
+): NormalizeModelJobCreateResult {
+  const rawBody = property(body, "body");
+  const requestBody = typeof rawBody === "string" ? rawBody : "";
+  if (Buffer.byteLength(requestBody, "utf8") > maxBodyBytes) {
+    return { error: "Request body too large", httpStatus: 413 };
+  }
+  const methodValue = property(body, "method");
+  const method =
+    typeof methodValue === "string" ? methodValue.toUpperCase() : "POST";
+  if (method !== "POST") return { error: "Invalid method", httpStatus: 400 };
+
+  const generationId = optionalString(property(body, "generationId"));
+  const protocolValue = property(body, "protocol");
+  const model = boundedString(property(body, "model"), 160);
+  const speakerId = boundedString(property(body, "speakerId"), 160);
+  const timeout = property(body, "timeoutMs");
+  return {
+    value: {
+      targetUrl: targetUrl.toString(),
+      targetOrigin: `${targetUrl.origin}${targetUrl.pathname}`,
+      method: "POST",
+      headers: parseHeaders(property(body, "headers")),
+      body: requestBody,
+      chatId: "",
+      generationId,
+      protocol: typeof protocolValue === "string" ? protocolValue : "unknown",
+      model,
+      speakerId,
+      streaming: property(body, "streaming") === true,
+      recoverable: property(body, "recoverable") !== false,
+      timeoutMs: typeof timeout === "number" ? timeout : undefined,
+    },
+  };
+}
 
 function normalizeModelJobCreateRequest(
   arg: unknown,
@@ -94,58 +165,18 @@ function normalizeModelJobCreateRequest(
     maxBodyBytes?: number;
   } = {},
 ): NormalizeModelJobCreateResult {
-  const body =
-    arg && typeof arg === "object" && !Array.isArray(arg)
-      ? (arg as JsonObject)
-      : {};
-  const chatId = typeof body.chatId === "string" ? body.chatId : "";
-  if (!chatId) return { error: "chatId is required", httpStatus: 400 };
-
-  let parsedUrl: URL;
-  try {
-    parsedUrl = new URL(String(body.targetUrl || ""));
-  } catch {
-    return { error: "Invalid target URL", httpStatus: 400 };
+  if (!arg || typeof arg !== "object" || Array.isArray(arg)) {
+    return { error: "chatId is required", httpStatus: 400 };
   }
-  if (!["http:", "https:"].includes(parsedUrl.protocol)) {
-    return { error: "Invalid target URL", httpStatus: 400 };
+  const chatId = property(arg, "chatId");
+  if (typeof chatId !== "string" || !chatId) {
+    return { error: "chatId is required", httpStatus: 400 };
   }
-
-  const method =
-    typeof body.method === "string" ? body.method.toUpperCase() : "POST";
-  if (method !== "POST") return { error: "Invalid method", httpStatus: 400 };
-
-  const requestBody = typeof body.body === "string" ? body.body : "";
-  if (Buffer.byteLength(requestBody, "utf8") > maxBodyBytes) {
-    return { error: "Request body too large", httpStatus: 413 };
-  }
-
-  const headers =
-    body.headers &&
-    typeof body.headers === "object" &&
-    !Array.isArray(body.headers)
-      ? (body.headers as Record<string, string>)
-      : undefined;
-
-  return {
-    value: {
-      targetUrl: parsedUrl.toString(),
-      targetOrigin: `${parsedUrl.origin}${parsedUrl.pathname}`,
-      method,
-      headers,
-      body: requestBody,
-      chatId,
-      generationId:
-        typeof body.generationId === "string" ? body.generationId : null,
-      protocol: typeof body.protocol === "string" ? body.protocol : "unknown",
-      model: typeof body.model === "string" ? body.model.slice(0, 160) : null,
-      speakerId:
-        typeof body.speakerId === "string" ? body.speakerId.slice(0, 160) : null,
-      streaming: body.streaming === true,
-      recoverable: body.recoverable !== false,
-      timeoutMs: typeof body.timeoutMs === "number" ? body.timeoutMs : undefined,
-    },
-  };
+  const targetUrl = parseTargetUrl(property(arg, "targetUrl"));
+  if (!targetUrl) return { error: "Invalid target URL", httpStatus: 400 };
+  const result = normalizeValue(arg, targetUrl, maxBodyBytes);
+  if ("error" in result) return result;
+  return { value: { ...result.value, chatId } };
 }
 
 export {

@@ -1,5 +1,3 @@
-import type { OpenAIChat } from "../../chat/types.ts";
-
 export interface HypaV2Data {
   lastMainChunkID: number; // can be removed, but exists to more readability of the code.
   mainChunks: {

@@ -8,6 +8,8 @@ import type {
   triggerscript,
 } from "./database.ts";
 import type { OnnxModelFiles } from "./onnxModelFiles.ts";
+import * as v from "valibot";
+import { parse, array } from "valibot";
 import type { JsonObject } from "../json.ts";
 
 export interface CharacterFields {
@@ -288,10 +290,15 @@ const FIELD_NAMES = {
   customModuleToggle: true,
 } satisfies Record<keyof CharacterFields, true>;
 
+const KEY_SET = new Set<string>(Object.keys(FIELD_NAMES));
+const characterKeySchema: v.GenericSchema<keyof CharacterFields, keyof CharacterFields> =
+  v.custom<keyof CharacterFields>(
+    (value): boolean => typeof value === "string" && KEY_SET.has(value),
+  );
+const CHARACTER_KEY_SCHEMA = array(characterKeySchema);
 export const CHARACTER_KEYS = Object.freeze(
-  Object.keys(FIELD_NAMES) as (keyof CharacterFields)[],
+  parse(CHARACTER_KEY_SCHEMA, Object.keys(FIELD_NAMES)),
 );
-const KEY_SET = new Set<string>(CHARACTER_KEYS);
 
 const CHARACTER_DEFAULTS: Partial<CharacterFields> = {
   type: "character",
@@ -334,8 +341,8 @@ const CHARACTER_DEFAULTS: Partial<CharacterFields> = {
 export function characterDefault<K extends keyof CharacterFields>(
   key: K,
 ): CharacterFields[K] | undefined {
-  return structuredClone(CHARACTER_DEFAULTS[key]) as
-    CharacterFields[K] | undefined;
+  const value = CHARACTER_DEFAULTS[key];
+  return value === undefined ? undefined : structuredClone(value);
 }
 
 export function validateCharacterKeys(
@@ -350,7 +357,7 @@ export function validateCharacterKeys(
     }
   }
 
-  return [...new Set(keys)] as (keyof CharacterFields)[];
+  return parse(CHARACTER_KEY_SCHEMA, [...new Set(keys)]);
 }
 
 export function validateCharacterUpdate(
@@ -361,7 +368,8 @@ export function validateCharacterUpdate(
     if (!KEY_SET.has(key)) {
       throw new TypeError(`Unknown character field: ${key}`);
     }
-    const field = key as keyof CharacterFields;
+    const fields = parse(CHARACTER_KEY_SCHEMA, [key]);
+    const field = fields[0];
     const value = patch[field];
     if (
       value === undefined &&
@@ -380,7 +388,7 @@ export function validateCharacterUpdate(
 }
 
 type CharacterRead = <K extends keyof CharacterFields>(
-  ...keys: [K, ...K[]]
+  ...keys: readonly K[]
 ) => Promise<Pick<CharacterFields, K>>;
 type CharacterWrite = (patch: CharacterUpdate) => Promise<void>;
 
@@ -399,8 +407,7 @@ export class Character {
   get<K extends keyof CharacterFields>(
     ...keys: [K, ...K[]]
   ): Promise<Pick<CharacterFields, K>> {
-    const unique = validateCharacterKeys(keys) as [K, ...K[]];
-    return this.#read(...unique);
+    return this.#read(...validateCharacterKeys(keys));
   }
 
   update(patch: CharacterUpdate): Promise<void> {

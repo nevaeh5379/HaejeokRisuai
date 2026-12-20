@@ -1,4 +1,6 @@
 import type { JsonObject } from "./json.ts";
+import { parseJsonObject } from "./jsonValue.ts";
+import { objectProperty } from "./objectProperty.ts";
 import type {
   ChatFailureResponse,
   ChatSuccessResponse,
@@ -41,11 +43,22 @@ export type NodeProviderTransportResult =
         data: unknown;
       };
     };
-("use strict");
 
 type NormalizedNodeProviderRequest =
   | { value: NodeProviderExecutionRequest; error?: never }
   | { value?: never; error: string };
+
+function parseFormat(value: unknown): number | null {
+  if (
+    typeof value !== "number" ||
+    !Number.isInteger(value) ||
+    value < 0 ||
+    value > 1000
+  ) {
+    return null;
+  }
+  return value;
+}
 
 function normalizeNodeProviderExecutionRequest(
   input: unknown,
@@ -56,30 +69,15 @@ function normalizeNodeProviderExecutionRequest(
   if (!input || typeof input !== "object" || Array.isArray(input)) {
     return { error: "Request body must be an object" };
   }
-  const body = input as JsonObject;
 
-  if (
-    !Number.isInteger(body.format) ||
-    (body.format as number) < 0 ||
-    (body.format as number) > 1000
-  ) {
+  const format = parseFormat(objectProperty(input, "format"));
+  if (format === null) {
     return { error: "format must be an integer from 0 to 1000" };
   }
+  const payload = parseJsonObject(objectProperty(input, "payload"));
+  if (!payload) return { error: "payload must be an object" };
 
-  if (
-    !body.payload ||
-    typeof body.payload !== "object" ||
-    Array.isArray(body.payload)
-  ) {
-    return { error: "payload must be an object" };
-  }
-
-  return {
-    value: {
-      format: body.format as number,
-      payload: body.payload as JsonObject,
-    },
-  };
+  return { value: { format, payload } };
 }
 
 const normalizeNodeProviderTransportRequest:

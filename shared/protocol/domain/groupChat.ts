@@ -1,3 +1,5 @@
+import * as v from "valibot";
+import { parse, array } from "valibot";
 import type {
   customscript,
   loreBook,
@@ -94,11 +96,16 @@ const FIELD_NAMES = {
  * Frozen list of all valid `GroupChatFields` keys.
  * 유효한 모든 `GroupChatFields` 키의 동결된 목록입니다.
  */
+const KEY_SET = new Set<string>(Object.keys(FIELD_NAMES));
+const groupChatKeySchema: v.GenericSchema<keyof GroupChatFields, keyof GroupChatFields> =
+  v.custom<keyof GroupChatFields>(
+    (value): boolean => typeof value === "string" && KEY_SET.has(value),
+  );
+const GROUP_CHAT_KEY_SCHEMA = array(groupChatKeySchema);
 export const GROUP_CHAT_KEYS = Object.freeze(
-  Object.keys(FIELD_NAMES) as (keyof GroupChatFields)[],
+  parse(GROUP_CHAT_KEY_SCHEMA, Object.keys(FIELD_NAMES)),
 );
 
-const KEY_SET = new Set<string>(GROUP_CHAT_KEYS);
 
 const GROUP_CHAT_DEFAULTS: Partial<GroupChatFields> = {
   type: "group",
@@ -126,9 +133,8 @@ const GROUP_CHAT_DEFAULTS: Partial<GroupChatFields> = {
 export function groupChatDefault<K extends keyof GroupChatFields>(
   key: K,
 ): GroupChatFields[K] | undefined {
-  return structuredClone(GROUP_CHAT_DEFAULTS[key]) as
-    | GroupChatFields[K]
-    | undefined;
+  const value = GROUP_CHAT_DEFAULTS[key];
+  return value === undefined ? undefined : structuredClone(value);
 }
 
 /**
@@ -149,7 +155,7 @@ export function validateGroupChatKeys(
       throw new TypeError(`Unknown group chat field: ${key}`);
     }
   }
-  return [...new Set(keys)] as (keyof GroupChatFields)[];
+  return parse(GROUP_CHAT_KEY_SCHEMA, [...new Set(keys)]);
 }
 
 /**
@@ -169,7 +175,7 @@ export function validateGroupChatUpdate(
     if (!KEY_SET.has(key)) {
       throw new TypeError(`Unknown group chat field: ${key}`);
     }
-    const field = key as keyof GroupChatFields;
+    const field = parse(GROUP_CHAT_KEY_SCHEMA, [key])[0];
     const value = patch[field];
     if (
       value === undefined &&
@@ -187,7 +193,7 @@ export function validateGroupChatUpdate(
 }
 
 type GroupChatRead = <K extends keyof GroupChatFields>(
-  ...keys: [K, ...K[]]
+  ...keys: readonly K[]
 ) => Promise<Pick<GroupChatFields, K>>;
 type GroupChatWrite = (patch: GroupChatUpdate) => Promise<void>;
 

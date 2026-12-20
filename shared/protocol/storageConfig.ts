@@ -170,8 +170,6 @@ export interface NodeS3ProgressEvent {
   percentage: number;
   currentKey?: string;
 }
-("use strict");
-
 const SQL_DATABASE_VENDORS: readonly ["postgres", "oracle", "azure"] =
   Object.freeze(["postgres", "oracle", "azure"]);
 const SQL_RUNTIME_STATUSES: readonly [

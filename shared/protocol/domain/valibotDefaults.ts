@@ -13,9 +13,9 @@ import {
   type BaseSchema,
   type InferOutput,
   type ObjectEntries,
+  type ObjectSchema,
 } from "valibot";
 
-import type { JsonRecord } from "../json.ts";
 
 export function defaultString(value = "") {
   return fallback(string(), value);
@@ -69,9 +69,9 @@ export function defaultStringArray() {
   return defaultArray(string());
 }
 
-type ParsedDefaults<TEntries extends ObjectEntries> = {
-  -readonly [TKey in keyof TEntries]-?: InferOutput<TEntries[TKey]>;
-};
+type ParsedDefaults<TEntries extends ObjectEntries> = InferOutput<
+  ObjectSchema<TEntries, undefined>
+>;
 
 export function parseDefaults<const TEntries extends ObjectEntries>(
   entries: TEntries,
@@ -79,19 +79,20 @@ export function parseDefaults<const TEntries extends ObjectEntries>(
 ): ParsedDefaults<TEntries> {
   return parse(object(entries), input, {
     abortEarly: true,
-  }) as ParsedDefaults<TEntries>;
+  });
 }
 
 export function mergeDefaults<const TEntries extends ObjectEntries>(
   entries: TEntries,
   input: unknown,
-): JsonRecord & ParsedDefaults<TEntries> {
+): ParsedDefaults<TEntries> {
   const source =
     input !== null && typeof input === "object" && !Array.isArray(input)
       ? input
       : {};
-  return {
+  const result: ParsedDefaults<TEntries> = {
     ...source,
     ...parseDefaults(entries, source),
-  } as JsonRecord & ParsedDefaults<TEntries>;
+  };
+  return result;
 }

@@ -61,28 +61,148 @@ export async function hashAuthorNote(content: string): Promise<string> {
     byte.toString(16).padStart(2, "0"),
   ).join("");
 }
-/** Unvalidated restore row exactly as it arrives from storage or a client. */
-interface RawAuthorNoteRestoreRow {
-  id?: string;
-  name?: string;
-  content?: string;
-  /** Trusted as-is: the parser validates every other field but the hash. */
-  contentHash: string;
-  updatedAt?: number;
+function property(value: object, key: string): unknown {
+  return Object.getOwnPropertyDescriptor(value, key)?.value;
 }
 
-/** Unvalidated author-note operation object exactly as it arrives. */
-interface RawAuthorNoteOperation {
-  id?: string;
-  type?: string;
-  name?: string;
-  content?: string;
-  expectedHash?: string | null;
-  force?: boolean;
-  script?: boolean;
-  clear?: boolean;
-  allowScriptWrite?: boolean;
-  rows?: RawAuthorNoteRestoreRow[];
+function parseSettingsOperation(raw: object): AuthorNoteOperation {
+  const allowScriptWrite = property(raw, "allowScriptWrite");
+  if (typeof allowScriptWrite !== "boolean") {
+    throw new Error("Invalid author note setting");
+  }
+  return { type: "settings", allowScriptWrite };
+}
+
+function restoreRowFields(entry: object) {
+  const id = property(entry, "id");
+  const name = property(entry, "name");
+  const content = property(entry, "content");
+  const contentHash = property(entry, "contentHash");
+  const updatedAt = property(entry, "updatedAt");
+  if (
+    typeof id !== "string" ||
+    !id ||
+    id.length > 128 ||
+    typeof name !== "string" ||
+    typeof content !== "string" ||
+    typeof contentHash !== "string" ||
+    typeof updatedAt !== "number"
+  ) {
+    return null;
+  }
+  return { id, name, content, contentHash, updatedAt };
+}
+
+function parseRestoreRow(
+  entry: unknown,
+  ids: Set<string>,
+): AuthorNoteRow {
+  if (!entry || typeof entry !== "object") {
+    throw new Error("Invalid author note restore row");
+  }
+  const fields = restoreRowFields(entry);
+  if (
+    !fields ||
+    !Number.isSafeInteger(fields.updatedAt) ||
+    fields.updatedAt < 0 ||
+    ids.has(fields.id)
+  ) {
+    throw new Error("Invalid author note restore row");
+  }
+  ids.add(fields.id);
+  return fields;
+}
+
+function parseRestoreOperation(raw: object): AuthorNoteOperation {
+  const rows = property(raw, "rows");
+  const allowScriptWrite = property(raw, "allowScriptWrite");
+  if (!Array.isArray(rows) || typeof allowScriptWrite !== "boolean") {
+    throw new Error("Invalid author note restore");
+  }
+  const ids = new Set<string>();
+  return {
+    type: "restore",
+    rows: rows.map((entry) => parseRestoreRow(entry, ids)),
+    allowScriptWrite,
+    clear: property(raw, "clear") === false ? false : true,
+  };
+}
+
+function parseCreateOrRename(
+  raw: object,
+  id: string,
+  type: "create" | "rename",
+): AuthorNoteOperation {
+  const name = property(raw, "name");
+  if (typeof name !== "string") {
+    throw new Error(`Invalid author note ${type}`);
+  }
+  if (type === "rename") return { type, id, name };
+  const content = property(raw, "content");
+  if (typeof content !== "string") {
+    throw new Error("Invalid author note create");
+  }
+  return { type, id, name, content };
+}
+
+function optionalBoolean(raw: object, key: string): boolean | undefined {
+  const value = property(raw, key);
+  if (value !== undefined && typeof value !== "boolean") {
+    throw new Error("Invalid author note content");
+  }
+  return value;
+}
+
+function parseContentOperation(
+  raw: object,
+  id: string,
+): AuthorNoteOperation {
+  const content = property(raw, "content");
+  const expectedHash = property(raw, "expectedHash");
+  if (
+    typeof content !== "string" ||
+    (expectedHash !== null &&
+      (typeof expectedHash !== "string" ||
+        !/^[a-f0-9]{64}$/.test(expectedHash)))
+  ) {
+    throw new Error("Invalid author note content");
+  }
+  return {
+    type: "content",
+    id,
+    content,
+    expectedHash: typeof expectedHash === "string" ? expectedHash : null,
+    force: optionalBoolean(raw, "force"),
+    script: optionalBoolean(raw, "script"),
+  };
+}
+
+function parseIdOperation(raw: object, id: string): AuthorNoteOperation {
+  const type = property(raw, "type");
+  if (type === "remove") return { type: "remove", id };
+  if (type === "create" || type === "rename") {
+    return parseCreateOrRename(raw, id, type);
+  }
+  if (type === "content") return parseContentOperation(raw, id);
+  throw new Error("Unknown author note operation");
+}
+
+function parseAuthorNoteOperation(raw: unknown): AuthorNoteOperation {
+  if (!raw || typeof raw !== "object") {
+    throw new Error("Invalid author note operation");
+  }
+  const type = property(raw, "type");
+  if (type === "settings") return parseSettingsOperation(raw);
+  if (type === "restore") return parseRestoreOperation(raw);
+
+  const id = property(raw, "id");
+  if (typeof id !== "string" || !id || id.length > 128) {
+    throw new Error("Invalid author note id");
+  }
+  if (id === NO_AUTHOR_NOTE) {
+    throw new AuthorNoteError("protected", id);
+  }
+  return parseIdOperation(raw, id);
 }
 
 export function parseAuthorNoteOperations(
@@ -90,101 +210,5 @@ export function parseAuthorNoteOperations(
 ): AuthorNoteOperation[] | undefined {
   if (value === undefined) return undefined;
   if (!Array.isArray(value)) throw new Error("authorNotes must be an array");
-  return value.map((raw): AuthorNoteOperation => {
-    if (!raw || typeof raw !== "object") {
-      throw new Error("Invalid author note operation");
-    }
-    const row = raw as RawAuthorNoteOperation;
-    if (row.type === "settings") {
-      if (typeof row.allowScriptWrite !== "boolean") {
-        throw new Error("Invalid author note setting");
-      }
-      return { type: "settings", allowScriptWrite: row.allowScriptWrite };
-    }
-    if (row.type === "restore") {
-      if (
-        !Array.isArray(row.rows) ||
-        typeof row.allowScriptWrite !== "boolean"
-      ) {
-        throw new Error("Invalid author note restore");
-      }
-      const ids = new Set<string>();
-      const rows = row.rows.map((entry): AuthorNoteRow => {
-        if (
-          !entry ||
-          typeof entry.id !== "string" ||
-          !entry.id ||
-          entry.id.length > 128 ||
-          typeof entry.name !== "string" ||
-          typeof entry.content !== "string" ||
-          typeof entry.updatedAt !== "number" ||
-          !Number.isSafeInteger(entry.updatedAt) ||
-          entry.updatedAt < 0 ||
-          ids.has(entry.id)
-        ) {
-          throw new Error("Invalid author note restore row");
-        }
-        ids.add(entry.id);
-        return {
-          id: entry.id,
-          name: entry.name,
-          content: entry.content,
-          contentHash: entry.contentHash,
-          updatedAt: entry.updatedAt,
-        };
-      });
-      return {
-        type: "restore",
-        rows,
-        allowScriptWrite: row.allowScriptWrite,
-        clear: row.clear === false ? false : true,
-      };
-    }
-    if (typeof row.id !== "string" || !row.id || row.id.length > 128) {
-      throw new Error("Invalid author note id");
-    }
-    if (row.id === NO_AUTHOR_NOTE) {
-      throw new AuthorNoteError("protected", row.id);
-    }
-    switch (row.type) {
-      case "remove":
-        return { type: "remove", id: row.id };
-      case "create":
-        if (typeof row.content !== "string" || typeof row.name !== "string") {
-          throw new Error("Invalid author note create");
-        }
-        return {
-          type: "create",
-          id: row.id,
-          name: row.name,
-          content: row.content,
-        };
-      case "rename":
-        if (typeof row.name !== "string") {
-          throw new Error("Invalid author note name");
-        }
-        return { type: "rename", id: row.id, name: row.name };
-      case "content":
-        if (
-          typeof row.content !== "string" ||
-          (row.expectedHash !== null &&
-            (typeof row.expectedHash !== "string" ||
-              !/^[a-f0-9]{64}$/.test(row.expectedHash))) ||
-          (row.force !== undefined && typeof row.force !== "boolean") ||
-          (row.script !== undefined && typeof row.script !== "boolean")
-        ) {
-          throw new Error("Invalid author note content");
-        }
-        return {
-          type: "content",
-          id: row.id,
-          content: row.content,
-          expectedHash: row.expectedHash as string | null,
-          force: row.force as boolean | undefined,
-          script: row.script as boolean | undefined,
-        };
-      default:
-        throw new Error("Unknown author note operation");
-    }
-  });
+  return value.map(parseAuthorNoteOperation);
 }
