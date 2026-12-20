@@ -3,6 +3,7 @@ import type { ChatUpdate } from "../../../../shared/protocol/domain/chat.ts";
 import type { ChatTables } from "../../../../shared/protocol/tables/chat.ts";
 import { splitLore } from "../../relationalCodec.ts";
 import { encodeJsonValue } from "../../jsonCodec.ts";
+import { typedKeys } from "../../utils/keys.ts";
 
 //TODO 중복 선언?
 export const CHAT_RELATIONS = {
@@ -53,7 +54,6 @@ const relationMappers: RelationMappers = {
   scriptstate: (id, values) => {
     const rows: Insertable<ChatTables["chat.script_state"]>[] = [];
     for (const [key, value] of Object.entries(values)) {
-      if (value === undefined) continue;
       const row: Insertable<ChatTables["chat.script_state"]> = {
         chat_id: id,
         key,
@@ -103,14 +103,14 @@ function getRows<K extends Key>(
   patch: ChatUpdate,
 ): Rows[K] {
   const value = patch[key];
-  return relationMappers[key](id, value as NonNullable<ChatUpdate[K]>, patch);
+  if (value === undefined) return undefined;
+  return relationMappers[key](id, value, patch);
 }
 
 export const Relation = {
   fromPatch(id: string, patch: ChatUpdate): Rows {
     const relations: Rows = {};
-    for (const key of Object.keys(patch) as Key[]) {
-      if (!Object.hasOwn(relationMappers, key)) continue;
+    for (const key of typedKeys(relationMappers)) {
       if (patch[key] === undefined) continue;
       Object.assign(relations, { [key]: getRows(id, key, patch) });
     }

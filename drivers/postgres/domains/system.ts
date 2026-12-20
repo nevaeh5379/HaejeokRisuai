@@ -57,14 +57,22 @@ export class TableStorage implements ISqlStorageDomain<"table"> {
       },
     ): Promise<NodePostgresTableData> {
     const startedAt = Date.now();
+    const {
+      offset = null,
+      limit = null,
+      sortColumn = null,
+      sortOrder = null,
+      search,
+      columns = null,
+    } = options ?? {};
     tableLog.debug("table.data start", {
       table,
-      offset: options?.offset ?? null,
-      limit: options?.limit ?? null,
-      sortColumn: options?.sortColumn ?? null,
-      sortOrder: options?.sortOrder ?? null,
-      hasSearch: options?.search !== undefined,
-      columns: options?.columns ?? null,
+      offset,
+      limit,
+      sortColumn,
+      sortOrder,
+      hasSearch: search !== undefined,
+      columns,
     });
     const data = await explorerUtils.getExplorerTableData(
       this.ctx.db,

@@ -1,4 +1,4 @@
-import { sql, type Selectable } from "kysely";
+import { sql, type Insertable, type Selectable, type Transaction } from "kysely";
 import { randomUUID } from "node:crypto";
 import {
   Chat,
@@ -11,15 +11,18 @@ import type {
   RecentChat,
   SqlChatListItem,
 } from "../../../shared/storage/src/sqlStorage.ts";
-import type { JsonObject, JsonValue } from "../../../shared/protocol/json.ts";
-import type { ChatsTable } from "../../../shared/protocol/tables/chat.ts";
+import type { ChatsTable, ChatTables } from "../../../shared/protocol/tables/chat.ts";
 import { chatPatch } from "../patch/chat/index.ts";
+import type { Rows as ChatAttributePatchRows } from "../patch/chat/attributes.ts";
+import type { Rows as ChatRelationPatchRows } from "../patch/chat/relation.ts";
 import { CHAT_RELATIONS } from "../patch/chat/relation.ts";
 import { containsNul } from "../relationalCodec.ts";
 import * as chat from "../utils/chat.ts";
 import { typedKeys } from "../utils/keys.ts";
+import { sameRelationRows } from "./chatRelationCompare.ts";
 import * as messageUtils from "../utils/message.ts";
 import { beginRevision, lockStorageRevision } from "../utils/revision.ts";
+import type { PostgresDatabase } from "../type.ts";
 import type { ChatReaders } from "./chatReaders.ts";
 import { type ISqlStorageDomain,
   insertBatched,
@@ -29,62 +32,13 @@ import { type ISqlStorageDomain,
 
 const chatLog = namespaceLogger("chat");
 
-function canonicalizeRelationValue(value: unknown): unknown {
-  if (value === undefined || value === null) return null;
-  if (typeof value === "string") {
-    const trimmed = value.trim();
-    if (
-      (trimmed.startsWith("{") && trimmed.endsWith("}")) ||
-      (trimmed.startsWith("[") && trimmed.endsWith("]"))
-    ) {
-      try {
-        return canonicalizeRelationValue(JSON.parse(trimmed));
-      } catch {
-        return value;
-      }
-    }
-    return value;
-  }
-  if (Array.isArray(value)) return value.map(canonicalizeRelationValue);
-  if (typeof value === "object") {
-    const sorted: JsonObject = {};
-    for (const key of Object.keys(value as JsonObject).sort()) {
-      sorted[key] = canonicalizeRelationValue(
-        (value as JsonObject)[key],
-      ) as JsonValue;
-    }
-    return sorted;
-  }
-  return value;
-}
-
-/**
- * Compares existing relation table rows with incoming insertable rows to skip
- * no-op delete+insert cycles that would otherwise pollute `system.audit_log`.
- * 기존 관계 테이블 행과 새로 들어온 삽입 대상 행을 비교하여, `system.audit_log`를
- * 오염시키는 무변경 삭제+삽입 사이클을 건너뜁니다.
- *
- * @param existingRows - Rows currently stored in PostgreSQL. 현재 PostgreSQL에 저장된 행들입니다.
- * @param nextRows - Candidate replacement rows. 교체 후보 행들입니다.
- * @returns `true` when both row sets are equivalent. 두 행 집합이 동등하면 `true`입니다.
- */
-function sameRelationRows(
-  existingRows: readonly JsonObject[],
-  nextRows: readonly JsonObject[],
-): boolean {
-  if (existingRows.length !== nextRows.length) return false;
-  if (existingRows.length === 0) return true;
-  const existingKeys = existingRows
-    .map((row) => JSON.stringify(canonicalizeRelationValue(row)))
-    .sort();
-  const nextKeys = nextRows
-    .map((row) => JSON.stringify(canonicalizeRelationValue(row)))
-    .sort();
-  for (let i = 0; i < existingKeys.length; i++) {
-    if (existingKeys[i] !== nextKeys[i]) return false;
-  }
-  return true;
-}
+/** Row shape read back from `character.chat_folders` for reordering. */
+type ChatFolderRowShape = {
+  folder_id: string;
+  name: string | null;
+  color: string | null;
+  folded: boolean;
+};
 
 /**
  * PostgreSQL `ChatStorage` implementation conforming to `ISqlStorage["chat"]`.
@@ -253,6 +207,130 @@ export class ChatStorage implements ISqlStorageDomain<"chat"> {
   /**
    * Atomic patch: omitted fields survive; supplied collections replace only that field
    */
+  private async upsertChatMemoryRows(
+    trx: Transaction<PostgresDatabase>,
+    memoryRows: NonNullable<ChatRelationPatchRows["hypaV2Data"]>,
+  ): Promise<void> {
+    await trx
+      .insertInto("chat.memory")
+      .values(memoryRows)
+      .onConflict((oc) =>
+        oc
+          .columns(["chat_id", "memory_type"])
+          .doUpdateSet((eb) => ({
+            payload: eb.ref("excluded.payload"),
+          }))
+          .where((eb) =>
+            eb(
+              eb.ref("chat.memory.payload"),
+              "is distinct from",
+              eb.ref("excluded.payload"),
+            ),
+          ),
+      )
+      .execute();
+  }
+
+  private async replaceChatRelation(
+    trx: Transaction<PostgresDatabase>,
+    id: string,
+    table: keyof ChatTables,
+    rows: readonly Insertable<ChatTables[keyof ChatTables]>[],
+  ): Promise<void> {
+    const existingRows = await trx
+      .selectFrom(table)
+      .selectAll()
+      .where("chat_id", "=", id)
+      .execute();
+    if (sameRelationRows(existingRows, rows)) return;
+    if (existingRows.length > 0) {
+      await trx.deleteFrom(table).where("chat_id", "=", id).execute();
+    }
+    if (rows.length > 0) {
+      await insertBatched(trx, table, rows);
+    }
+  }
+
+  private async applyEncodedChatRelations(
+    trx: Transaction<PostgresDatabase>,
+    id: string,
+    relations: ChatRelationPatchRows,
+  ): Promise<void> {
+    for (const key of typedKeys(relations)) {
+      const rows = relations[key];
+      if (!rows) continue;
+
+      if (key === "hypaV2Data" || key === "hypaV3Data") {
+        const memoryRows = relations[key];
+        if (!memoryRows) continue;
+        await this.upsertChatMemoryRows(trx, memoryRows);
+        continue;
+      }
+
+      const { table } = CHAT_RELATIONS[key];
+      await this.replaceChatRelation(trx, id, table, rows);
+    }
+  }
+
+  private async listChatFolderRows(
+    trx: Transaction<PostgresDatabase>,
+    characterId: string,
+  ): Promise<ChatFolderRowShape[]> {
+    return trx
+      .selectFrom("character.chat_folders")
+      .select(["folder_id", "name", "color", "folded"])
+      .where("character_id", "=", characterId)
+      .orderBy("position", "asc")
+      .execute();
+  }
+
+  private async reinsertChatFolders(
+    trx: Transaction<PostgresDatabase>,
+    characterId: string,
+    folders: readonly ChatFolderRowShape[],
+  ): Promise<void> {
+    await trx
+      .deleteFrom("character.chat_folders")
+      .where("character_id", "=", characterId)
+      .execute();
+    await trx
+      .insertInto("character.chat_folders")
+      .values(
+        folders.map((row, idx) => ({
+          character_id: characterId,
+          position: idx,
+          folder_id: row.folder_id,
+          name: row.name,
+          color: row.color,
+          folded: row.folded,
+        })),
+      )
+      .execute();
+  }
+
+  private async upsertEncodedChatAttributes(
+    trx: Transaction<PostgresDatabase>,
+    attributes: ChatAttributePatchRows,
+  ): Promise<void> {
+    if (!attributes.length) return;
+    await trx
+      .insertInto("chat.attributes")
+      .values(attributes)
+      .onConflict((oc) =>
+        oc
+          .columns(["chat_id", "key"])
+          .doUpdateSet((eb) => ({ value: eb.ref("excluded.value") }))
+          .where((eb) =>
+            eb(
+              eb.ref("chat.attributes.value"),
+              "is distinct from",
+              eb.ref("excluded.value"),
+            ),
+          ),
+      )
+      .execute();
+  }
+
   async update(id: string, patch: ChatUpdate): Promise<void> {
     const startedAt = Date.now();
     chatLog.debug("chat.update start", {
@@ -260,7 +338,7 @@ export class ChatStorage implements ISqlStorageDomain<"chat"> {
       patchKeys: Object.keys(patch),
     });
     // undefined는 생략된 필드로 취급합니다. 모든 필드가 undefined인 경우 건너 뜁니다.
-    if (Object.values(patch).every((value) => value === undefined)) {
+    if (typedKeys(patch).every((key) => patch[key] === undefined)) {
       chatLog.debug("chat.update skipped: empty patch", { id });
       return;
     }
@@ -279,71 +357,8 @@ export class ChatStorage implements ISqlStorageDomain<"chat"> {
       if (Object.keys(encoded.columns).length > 0) {
         await chat.updateColumns(id, encoded.columns, trx);
       }
-      const relationsKeys = typedKeys(encoded.relations);
-
-      for (const key of relationsKeys) {
-        if (key === "hypaV2Data" || key === "hypaV3Data") {
-          const memoryRows = encoded.relations[key];
-          if (!memoryRows) continue;
-          await trx
-            .insertInto("chat.memory")
-            .values(memoryRows)
-            .onConflict((oc) =>
-              oc
-                .columns(["chat_id", "memory_type"])
-                .doUpdateSet((eb) => ({
-                  payload: eb.ref("excluded.payload"),
-                }))
-                .where((eb) =>
-                  eb(
-                    eb.ref("chat.memory.payload"),
-                    "is distinct from",
-                    eb.ref("excluded.payload"),
-                  ),
-                ),
-            )
-            .execute();
-          continue;
-        }
-
-        const rows = encoded.relations[key];
-        if (!rows) continue;
-
-        const { table } = CHAT_RELATIONS[key];
-        const existingRows = await trx
-          .selectFrom(table)
-          .selectAll()
-          .where("chat_id", "=", id)
-          .execute();
-        if (sameRelationRows(existingRows as JsonObject[], rows)) {
-          continue;
-        }
-        if (existingRows.length > 0) {
-          await trx.deleteFrom(table).where("chat_id", "=", id).execute();
-        }
-        if (rows.length > 0) {
-          await insertBatched(trx, table, rows);
-        }
-      }
-
-      if (encoded.attributes.length) {
-        await trx
-          .insertInto("chat.attributes")
-          .values(encoded.attributes)
-          .onConflict((oc) =>
-            oc
-              .columns(["chat_id", "key"])
-              .doUpdateSet((eb) => ({ value: eb.ref("excluded.value") }))
-              .where((eb) =>
-                eb(
-                  eb.ref("chat.attributes.value"),
-                  "is distinct from",
-                  eb.ref("excluded.value"),
-                ),
-              ),
-          )
-          .execute();
-      }
+      await this.applyEncodedChatRelations(trx, id, encoded.relations);
+      await this.upsertEncodedChatAttributes(trx, encoded.attributes);
     });
     chatLog.debug("chat.update done", {
       id,
@@ -416,7 +431,7 @@ export class ChatStorage implements ISqlStorageDomain<"chat"> {
     return rows.map((row) => ({
       id: row.id,
       position: row.position,
-      name: row.name ?? "",
+      name: row.name,
       folderId: row.folder_id ?? undefined,
       lastDate:
         row.last_message_time == null
@@ -653,25 +668,13 @@ export class ChatStorage implements ISqlStorageDomain<"chat"> {
         position: position ?? null,
       });
       const id = randomUUID();
-      const created: ChatFolder = {
-        id,
-        name,
-        folded: false,
-      };
+      const created: ChatFolder = { id, name, folded: false };
 
       await this.ctx.db.transaction().execute(async (trx) => {
         await lockStorageRevision(trx);
-        const existing = await trx
-          .selectFrom("character.chat_folders")
-          .select(["folder_id", "name", "color", "folded"])
-          .where("character_id", "=", characterId)
-          .orderBy("position", "asc")
-          .execute();
-
+        const existing = await this.listChatFolderRows(trx, characterId);
         if (position !== undefined && position > existing.length) {
-          throw new Error(
-            `Invalid position: must not exceed ${existing.length}`,
-          );
+          throw new Error(`Invalid position: must not exceed ${existing.length}`);
         }
 
         await beginRevision(trx, "chat:folder:create");
@@ -690,37 +693,12 @@ export class ChatStorage implements ISqlStorageDomain<"chat"> {
             .executeTakeFirstOrThrow();
         } else {
           const next = [...existing];
-          next.splice(insertAt, 0, {
-            folder_id: id,
-            name,
-            color: null,
-            folded: false,
-          });
-          await trx
-            .deleteFrom("character.chat_folders")
-            .where("character_id", "=", characterId)
-            .execute();
-          await trx
-            .insertInto("character.chat_folders")
-            .values(
-              next.map((row, idx) => ({
-                character_id: characterId,
-                position: idx,
-                folder_id: row.folder_id,
-                name: row.name,
-                color: row.color,
-                folded: row.folded,
-              })),
-            )
-            .execute();
+          next.splice(insertAt, 0, { folder_id: id, name, color: null, folded: false });
+          await this.reinsertChatFolders(trx, characterId, next);
         }
       });
 
-      chatLog.debug("chat.folder.create done", {
-        characterId,
-        id,
-        ms: Date.now() - startedAt,
-      });
+      chatLog.debug("chat.folder.create done", { characterId, id, ms: Date.now() - startedAt });
       return created;
     },
 
@@ -884,23 +862,7 @@ export class ChatStorage implements ISqlStorageDomain<"chat"> {
         const [moved] = next.splice(currentIndex, 1);
         next.splice(position, 0, moved);
 
-        await trx
-          .deleteFrom("character.chat_folders")
-          .where("character_id", "=", characterId)
-          .execute();
-        await trx
-          .insertInto("character.chat_folders")
-          .values(
-            next.map((row, idx) => ({
-              character_id: characterId,
-              position: idx,
-              folder_id: row.folder_id,
-              name: row.name,
-              color: row.color,
-              folded: row.folded,
-            })),
-          )
-          .execute();
+        await this.reinsertChatFolders(trx, characterId, next);
       });
 
       chatLog.debug("chat.folder.move done", {

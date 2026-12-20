@@ -4,13 +4,13 @@ import {
   PostgresDialect as KyselyPostgresDialect,
   sql,
   type PostgresPool,
+  type PostgresPoolClient,
 } from "kysely";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Pool } from "pg";
 import type { Database } from "../../shared/protocol/domain/legacy/database.ts";
-import type { JsonObject, SqlBindValue } from "../../shared/protocol/json.ts";
 import type {
   SqlCommit,
   SqlCommitResult,
@@ -67,17 +67,7 @@ export type PostgresStorageContract = PostgresStorage;
 
 /** Minimal injectable pool for character statement execution. */
 type PoolLike = {
-  connect(): Promise<{
-    query(
-      text: string,
-      parameters: readonly SqlBindValue[],
-    ): Promise<{
-      rows: JsonObject[];
-      rowCount?: number | null;
-      command?: string;
-    }>;
-    release(): void;
-  }>;
+  connect(): Promise<PostgresPoolClient>;
   end(): Promise<void>;
   options?: object;
 };
@@ -189,14 +179,13 @@ export class PostgresStorage implements ISqlStorage {
     injected?: PoolLike,
   ) {
     const pool = injected ?? new Pool({ max: poolMax, connectionString });
+    const pgPool: PostgresPool = {
+      connect: () => pool.connect(),
+      end: () => pool.end(),
+      options: pool.options ?? {},
+    };
     return new Kysely<PostgresDatabase>({
-      dialect: new KyselyPostgresDialect({
-        pool: {
-          connect: () => pool.connect(),
-          end: () => pool.end(),
-          options: pool.options ?? {},
-        } as PostgresPool,
-      }),
+      dialect: new KyselyPostgresDialect({ pool: pgPool }),
     });
   }
 
@@ -238,7 +227,7 @@ export class PostgresStorage implements ISqlStorage {
       .where("singleton", "=", true)
       .executeTakeFirstOrThrow();
 
-    const revision = Number(row.revision ?? 0);
+    const revision = Number(row.revision || 0);
     this.setCurrentRevision(revision);
     driverLog.debug("getState done", {
       revision,
@@ -249,6 +238,67 @@ export class PostgresStorage implements ISqlStorage {
       revision,
       initialized: Boolean(row.initialized),
     };
+  }
+
+  /** Apply `schema.sql` and verify the stored schema version/layout. */
+  private async initSchema() {
+    const schemaSql = await fs.readFile(
+      path.join(POSTGRES_DIR, "schema.sql"),
+      "utf8",
+    );
+    await sql.raw(schemaSql).execute(this.db);
+
+    const meta = await this.db
+      .selectFrom("system.storage_meta")
+      .select(["schema_version", "schema_layout", "revision"])
+      .where("singleton", "=", true)
+      .executeTakeFirstOrThrow();
+
+    if (
+      Number(meta.schema_version) !== POSTGRES_SCHEMA_VERSION ||
+      meta.schema_layout !== RELATIONAL_SCHEMA_LAYOUT
+    ) {
+      throw new Error(
+        `Unsupported PostgreSQL schema ${meta.schema_version}/${meta.schema_layout}; ` +
+          `expected ${POSTGRES_SCHEMA_VERSION}/${RELATIONAL_SCHEMA_LAYOUT}.`,
+      );
+    }
+    driverLog.debug("init schema checked", {
+      schemaVersion: Number(meta.schema_version),
+      schemaLayout: meta.schema_layout,
+    });
+    return meta;
+  }
+
+  /** Create the `last_message_time` trigger and its function if missing. */
+  private async initMessageTrigger(): Promise<void> {
+    const existingTrigger = await sql`
+      SELECT 1 FROM pg_trigger
+      WHERE tgrelid = 'chat.messages'::regclass
+        AND tgname = 'messages_last_message_time_after_insert'
+        AND NOT tgisinternal
+    `.execute(this.db);
+
+    if (existingTrigger.rows.length === 0) {
+      await sql`
+        UPDATE chat.chats AS ch
+        SET last_message_time = (
+          SELECT m.sent_time
+          FROM chat.messages AS m
+          WHERE m.chat_id = ch.id
+          ORDER BY m.position DESC, m.sent_time DESC NULLS LAST, m.id DESC
+          LIMIT 1
+        ),
+        updated_at = NOW()
+      `.execute(this.db);
+      driverLog.debug("init messages trigger created");
+    }
+
+    const lastMessageTimeSql = await fs.readFile(
+      path.join(POSTGRES_DIR, "last-message-time.sql"),
+      "utf8",
+    );
+    await sql.raw(lastMessageTimeSql).execute(this.db);
   }
 
   /**
@@ -262,63 +312,10 @@ export class PostgresStorage implements ISqlStorage {
     this.initPromise = (async () => {
       const startedAt = Date.now();
       driverLog.debug("init start");
-      const schemaSql = await fs.readFile(
-        path.join(POSTGRES_DIR, "schema.sql"),
-        "utf8",
-      );
-      await sql.raw(schemaSql).execute(this.db);
-
-      const meta = await this.db
-        .selectFrom("system.storage_meta")
-        .select(["schema_version", "schema_layout", "revision"])
-        .where("singleton", "=", true)
-        .executeTakeFirstOrThrow();
-
-      if (
-        Number(meta.schema_version) !== POSTGRES_SCHEMA_VERSION ||
-        meta.schema_layout !== RELATIONAL_SCHEMA_LAYOUT
-      ) {
-        throw new Error(
-          `Unsupported PostgreSQL schema ${meta.schema_version}/${meta.schema_layout}; ` +
-            `expected ${POSTGRES_SCHEMA_VERSION}/${RELATIONAL_SCHEMA_LAYOUT}.`,
-        );
-      }
-      driverLog.debug("init schema checked", {
-        schemaVersion: Number(meta.schema_version),
-        schemaLayout: meta.schema_layout,
-      });
-
-      const existingTrigger = await sql`
-        SELECT 1 FROM pg_trigger
-        WHERE tgrelid = 'chat.messages'::regclass
-          AND tgname = 'messages_last_message_time_after_insert'
-          AND NOT tgisinternal
-      `.execute(this.db);
-
-      if (existingTrigger.rows.length === 0) {
-        await sql`
-          UPDATE chat.chats AS ch
-          SET last_message_time = (
-            SELECT m.sent_time
-            FROM chat.messages AS m
-            WHERE m.chat_id = ch.id
-            ORDER BY m.position DESC, m.sent_time DESC NULLS LAST, m.id DESC
-            LIMIT 1
-          ),
-          updated_at = NOW()
-        `.execute(this.db);
-        driverLog.debug("init messages trigger created");
-      }
-
-      const lastMessageTimeSql = await fs.readFile(
-        path.join(POSTGRES_DIR, "last-message-time.sql"),
-        "utf8",
-      );
-      await sql.raw(lastMessageTimeSql).execute(this.db);
-
+      const meta = await this.initSchema();
+      await this.initMessageTrigger();
       await runAttributesFallbackMigration(this.db);
-
-      this.setCurrentRevision(Number(meta.revision ?? 0));
+      this.setCurrentRevision(Number(meta.revision || 0));
       this.enabled = true;
       driverLog.debug("init done", {
         revision: this.currentRevision,
@@ -356,21 +353,21 @@ export class PostgresStorage implements ISqlStorage {
       WHERE meta.singleton = TRUE
     `.execute(this.db);
 
-    const row = result.rows[0];
-    if (!row) {
+    if (result.rows.length === 0) {
       driverLog.debug("getStorageSyncSummary done", {
         found: false,
         ms: Date.now() - startedAt,
       });
       return null;
     }
+    const row = result.rows[0];
 
-    const revision = Number(row.revision ?? 0);
+    const revision = Number(row.revision || 0);
     this.setCurrentRevision(revision);
-    const settings = Number(row.settings_count ?? 0);
-    const characters = Number(row.characters_count ?? 0);
-    const chats = Number(row.chats_count ?? 0);
-    const messages = Number(row.messages_count ?? 0);
+    const settings = Number(row.settings_count || 0);
+    const characters = Number(row.characters_count || 0);
+    const chats = Number(row.chats_count || 0);
+    const messages = Number(row.messages_count || 0);
 
     const summary: SqlStorageSyncSummary = {
       revision,

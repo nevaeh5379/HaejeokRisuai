@@ -79,7 +79,7 @@ export class AuthorNoteStorage implements ISqlStorageDomain<"authorNote"> {
     authorNoteLog.debug("authorNote.read done", {
       id,
       name: fields.name,
-      contentLength: fields.content?.length ?? 0,
+      contentLength: fields.content.length,
       ms: Date.now() - startedAt,
     });
     return fields;
@@ -154,7 +154,7 @@ export class AuthorNoteStorage implements ISqlStorageDomain<"authorNote"> {
     const startedAt = Date.now();
     authorNoteLog.debug("authorNote.create start", {
       name,
-      contentLength: content?.length ?? 0,
+      contentLength: content.length,
     });
     authorNoteUtils.validateCreateInput(name, content);
 

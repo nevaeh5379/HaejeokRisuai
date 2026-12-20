@@ -34,7 +34,7 @@ export class MessageStorage implements ISqlStorageDomain<"message"> {
       chatId,
       position: message.position,
       role: message.role,
-      dataLength: message.data?.length ?? 0,
+      dataLength: message.data.length,
     });
     const result = await messageUtils.saveMessage(
       this.ctx.db,
@@ -174,7 +174,7 @@ export class MessageStorage implements ISqlStorageDomain<"message"> {
     ): Promise<NodePostgresMessageSearchResult[]> {
     const startedAt = Date.now();
     messageLog.debug("message.search start", {
-      queryLength: query?.length ?? 0,
+      queryLength: query.length,
       scope: scope ?? null,
       limit: limit ?? null,
     });

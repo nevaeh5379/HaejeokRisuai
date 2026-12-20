@@ -6,14 +6,14 @@ import type {
 import type { CharacterTables } from "../../../../shared/protocol/tables/character.ts";
 import { isCharacterAttributeKey } from "../../relationalCodec.ts";
 import { encodeJsonValue } from "../../jsonCodec.ts";
+import { typedKeys } from "../../utils/keys.ts";
 
 export type Rows = Insertable<CharacterTables["character.attributes"]>[];
 export type Keys = (keyof CharacterFields)[];
 
 export const Attributes = {
   fromPatch(id: string, patch: CharacterUpdate): Rows {
-    return (Object.keys(patch) as Keys)
-      .filter((e) => patch[e] !== undefined && isCharacterAttributeKey(e))
+    return typedKeys(patch)      .filter((e) => patch[e] !== undefined && isCharacterAttributeKey(e))
       .map((e) => {
         return {
           character_id: id,

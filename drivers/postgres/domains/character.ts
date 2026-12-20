@@ -14,13 +14,14 @@ import type {
 import type { CharactersTable } from "../../../shared/protocol/tables/character.ts";
 import { encodeJsonValue } from "../jsonCodec.ts";
 import { characterPatch } from "../patch/character/index.ts";
+import type { Rows as CharacterAttributePatchRows } from "../patch/character/attributes.ts";
+import type { Rows as CharacterRelationPatchRows } from "../patch/character/relation.ts";
 import {
   CHARACTER_FIELD_COLUMNS,
   CHARACTER_RELATIONS,
   containsNul,
   decodeCharacterReadRow,
   isCharacterAttributeKey,
-  type CharacterReadRow,
 } from "../relationalCodec.ts";
 import type { PostgresDatabase } from "../type.ts";
 import * as characterUtils from "../utils/character.ts";
@@ -33,6 +34,39 @@ import { type ISqlStorageDomain,
 } from "./shared.ts";
 
 const characterLog = namespaceLogger("character");
+
+/** Cast-free keyed lookup over the character column schema constant. */
+const FIELD_COLUMN_INDEX: { [key: string]: keyof CharactersTable } =
+  CHARACTER_FIELD_COLUMNS;
+
+/** Relation keys of the schema constant, in declaration order. */
+const RELATION_KEYS = typedKeys(CHARACTER_RELATIONS);
+
+/** One member of the `CHARACTER_RELATIONS` schema constant. */
+type CharacterRelationSpec =
+  (typeof CHARACTER_RELATIONS)[keyof typeof CHARACTER_RELATIONS];
+
+/** Column, relation and attribute keys requested by one read projection. */
+type CharacterKeyPlan = {
+  columns: Set<keyof CharactersTable>;
+  relationKeys: (keyof typeof CHARACTER_RELATIONS)[];
+  attributeKeys: (keyof CharacterFields)[];
+};
+
+function planCharacterKeys(
+  keys: readonly (keyof CharacterFields)[],
+): CharacterKeyPlan {
+  const columns = new Set<keyof CharactersTable>(["id", "kind"]);
+  const unique = new Set<string>(keys);
+  const relationKeys = RELATION_KEYS.filter((key) => unique.has(key));
+  const attributeKeys = keys.filter((key) => isCharacterAttributeKey(key));
+  for (const key of keys) {
+    if (Object.hasOwn(FIELD_COLUMN_INDEX, key)) {
+      columns.add(FIELD_COLUMN_INDEX[key]);
+    }
+  }
+  return { columns, relationKeys, attributeKeys };
+}
 
 /**
  * PostgreSQL `CharacterStorage` implementation conforming to `ISqlStorage["character"]`.
@@ -74,6 +108,49 @@ export class CharacterStorage implements ISqlStorageDomain<"character"> {
     return map;
   }
 
+  private async loadRelationRows(
+    ids: readonly string[],
+    relation: CharacterRelationSpec,
+  ): Promise<Array<{ character_id: string } & JsonObject>> {
+    switch (relation.table) {
+      case "character.greetings":
+        return this.ctx.db
+          .selectFrom("character.greetings")
+          .selectAll()
+          .where("character_id", "in", ids)
+          .where("greeting_type", "=", relation.discriminator[1])
+          .orderBy("character_id", "asc")
+          .orderBy("position", "asc")
+          .execute();
+      case "character.scripts":
+        return this.ctx.db
+          .selectFrom("character.scripts")
+          .selectAll()
+          .where("character_id", "in", ids)
+          .where("script_kind", "=", relation.discriminator[1])
+          .orderBy("character_id", "asc")
+          .orderBy("position", "asc")
+          .execute();
+      case "character.assets":
+        return this.ctx.db
+          .selectFrom("character.assets")
+          .selectAll()
+          .where("character_id", "in", ids)
+          .where("asset_source", "=", relation.discriminator[1])
+          .orderBy("character_id", "asc")
+          .orderBy("position", "asc")
+          .execute();
+      default:
+        return this.ctx.db
+          .selectFrom(relation.table)
+          .selectAll()
+          .where("character_id", "in", ids)
+          .orderBy("character_id", "asc")
+          .orderBy("position", "asc")
+          .execute();
+    }
+  }
+
   /**
    * Batch loader of requested character relation tables grouped by `character_id`.
    * 요청된 캐릭터 관계 테이블을 `character_id`별로 묶어 배치 조회합니다.
@@ -91,49 +168,7 @@ export class CharacterStorage implements ISqlStorageDomain<"character"> {
 
     const entries = await Promise.all(
       keys.map(async (key) => {
-        const relation = CHARACTER_RELATIONS[key];
-        let rows: Array<{ character_id: string } & JsonObject>;
-        switch (relation.table) {
-          case "character.greetings":
-            rows = await this.ctx.db
-              .selectFrom("character.greetings")
-              .selectAll()
-              .where("character_id", "in", ids)
-              .where("greeting_type", "=", relation.discriminator[1])
-              .orderBy("character_id", "asc")
-              .orderBy("position", "asc")
-              .execute();
-            break;
-          case "character.scripts":
-            rows = await this.ctx.db
-              .selectFrom("character.scripts")
-              .selectAll()
-              .where("character_id", "in", ids)
-              .where("script_kind", "=", relation.discriminator[1])
-              .orderBy("character_id", "asc")
-              .orderBy("position", "asc")
-              .execute();
-            break;
-          case "character.assets":
-            rows = await this.ctx.db
-              .selectFrom("character.assets")
-              .selectAll()
-              .where("character_id", "in", ids)
-              .where("asset_source", "=", relation.discriminator[1])
-              .orderBy("character_id", "asc")
-              .orderBy("position", "asc")
-              .execute();
-            break;
-          default:
-            rows = await this.ctx.db
-              .selectFrom(relation.table)
-              .selectAll()
-              .where("character_id", "in", ids)
-              .orderBy("character_id", "asc")
-              .orderBy("position", "asc")
-              .execute();
-            break;
-        }
+        const rows = await this.loadRelationRows(ids, CHARACTER_RELATIONS[key]);
         return [key, rows] as const;
       }),
     );
@@ -272,7 +307,7 @@ export class CharacterStorage implements ISqlStorageDomain<"character"> {
     ): Promise<NodePostgresCharacterSearchResult[]> {
     const startedAt = Date.now();
     characterLog.debug("character.searchByTag start", {
-      tagLength: tag?.length ?? 0,
+      tagLength: tag.length,
       limit: limit ?? null,
     });
     const normalized = characterUtils.normalizeSearchQuery(tag, "tag");
@@ -321,7 +356,7 @@ export class CharacterStorage implements ISqlStorageDomain<"character"> {
     ): Promise<NodePostgresCharacterSearchResult[]> {
     const startedAt = Date.now();
     characterLog.debug("character.searchByName start", {
-      nameLength: name?.length ?? 0,
+      nameLength: name.length,
       limit: limit ?? null,
     });
     const normalized = characterUtils.normalizeSearchQuery(name, "name");
@@ -405,26 +440,9 @@ export class CharacterStorage implements ISqlStorageDomain<"character"> {
     ): Promise<Pick<CharacterFields, K>> {
     const startedAt = Date.now();
     characterLog.debug("character.read start", { id, keys });
-    const unique = validateCharacterKeys(keys) as K[];
-    const columns = new Set<keyof CharactersTable>(["id", "kind"]);
-    const attributeKeys: (keyof CharacterFields)[] = [];
-    const relationKeys: (keyof typeof CHARACTER_RELATIONS)[] = [];
-    for (const key of unique) {
-      if (Object.hasOwn(CHARACTER_FIELD_COLUMNS, key)) {
-        columns.add(
-          CHARACTER_FIELD_COLUMNS[
-            key as keyof typeof CHARACTER_FIELD_COLUMNS
-          ],
-        );
-      }
-      if (Object.hasOwn(CHARACTER_RELATIONS, key)) {
-        relationKeys.push(key as keyof typeof CHARACTER_RELATIONS);
-      }
-      if (isCharacterAttributeKey(key)) {
-        attributeKeys.push(key);
-      }
-    }
-
+    validateCharacterKeys(keys);
+    const unique = [...new Set(keys)];
+    const { columns, relationKeys, attributeKeys } = planCharacterKeys(unique);
     const row = (await this.ctx.db
       .selectFrom("character.characters")
       .select([...columns])
@@ -443,9 +461,11 @@ export class CharacterStorage implements ISqlStorageDomain<"character"> {
       {
         ...row,
         ...relationsByChar.get(id),
+        id,
+        kind: "character",
         __attributes: attributesByChar.get(id),
         __revision: 0,
-      } as CharacterReadRow,
+      },
       unique,
     );
     characterLog.debug("character.read done", {
@@ -463,7 +483,8 @@ export class CharacterStorage implements ISqlStorageDomain<"character"> {
       count: ids.length,
       keys,
     });
-    const unique = validateCharacterKeys(keys) as K[];
+    validateCharacterKeys(keys);
+    const unique = [...new Set(keys)];
     const uniqueIds = [...new Set(ids.filter(Boolean))];
     if (uniqueIds.length === 0) {
       characterLog.debug("character.readMany done", {
@@ -473,24 +494,7 @@ export class CharacterStorage implements ISqlStorageDomain<"character"> {
       return [];
     }
 
-    const columns = new Set<keyof CharactersTable>(["id", "kind"]);
-    const attributeKeys: (keyof CharacterFields)[] = [];
-    const relationKeys: (keyof typeof CHARACTER_RELATIONS)[] = [];
-    for (const key of unique) {
-      if (Object.hasOwn(CHARACTER_FIELD_COLUMNS, key)) {
-        columns.add(
-          CHARACTER_FIELD_COLUMNS[
-            key as keyof typeof CHARACTER_FIELD_COLUMNS
-          ],
-        );
-      }
-      if (Object.hasOwn(CHARACTER_RELATIONS, key)) {
-        relationKeys.push(key as keyof typeof CHARACTER_RELATIONS);
-      }
-      if (isCharacterAttributeKey(key)) {
-        attributeKeys.push(key);
-      }
-    }
+    const { columns, relationKeys, attributeKeys } = planCharacterKeys(unique);
 
     const rows = await this.ctx.db
       .selectFrom("character.characters")
@@ -517,9 +521,11 @@ export class CharacterStorage implements ISqlStorageDomain<"character"> {
         {
           ...row,
           ...relationsByChar.get(chaId),
+          id: chaId,
+          kind: "character",
           __attributes: attributesByChar.get(chaId),
           __revision: 0,
-        } as CharacterReadRow,
+        },
         unique,
       );
       return structuredClone({ ...values, chaId });
@@ -530,6 +536,82 @@ export class CharacterStorage implements ISqlStorageDomain<"character"> {
     });
     return items;
   }
+  private async deleteEncodedRelations(
+    trx: Transaction<PostgresDatabase>,
+    id: string,
+    relations: CharacterRelationPatchRows,
+  ): Promise<void> {
+    for (const key of typedKeys(relations)) {
+      const relation = CHARACTER_RELATIONS[key];
+      let deletion = trx
+        .deleteFrom(relation.table)
+        .where(sql.ref("character_id"), "=", id);
+      if ("discriminator" in relation) {
+        deletion = deletion.where(
+          sql.ref(relation.discriminator[0]),
+          "=",
+          relation.discriminator[1],
+        );
+      }
+      await deletion.execute();
+    }
+  }
+
+  private async nextAssetOffset(
+    trx: Transaction<PostgresDatabase>,
+    id: string,
+  ): Promise<number> {
+    const remaining = await trx
+      .selectFrom("character.assets")
+      .select((eb) => eb.fn.max<number>("position").as("position"))
+      .where("character_id", "=", id)
+      .executeTakeFirstOrThrow();
+    return (Number.isFinite(remaining.position) ? remaining.position : -1) + 1;
+  }
+
+  private async insertEncodedRelations(
+    trx: Transaction<PostgresDatabase>,
+    id: string,
+    relations: CharacterRelationPatchRows,
+  ): Promise<void> {
+    for (const key of typedKeys(relations)) {
+      const relation = CHARACTER_RELATIONS[key];
+      const rows = relations[key];
+      if (!rows?.length) continue;
+      let offset = 0;
+      if (relation.table === "character.assets") {
+        offset = await this.nextAssetOffset(trx, id);
+      }
+      if (relation.table === "character.assets" && offset) {
+        for (const row of rows) row.position += offset;
+      }
+      await insertBatched(trx, relation.table, rows);
+    }
+  }
+
+  private async upsertEncodedAttributes(
+    trx: Transaction<PostgresDatabase>,
+    attributes: CharacterAttributePatchRows,
+  ): Promise<void> {
+    if (!attributes.length) return;
+    await trx
+      .insertInto("character.attributes")
+      .values(attributes)
+      .onConflict((oc) =>
+        oc
+          .columns(["character_id", "key"])
+          .doUpdateSet((eb) => ({ value: eb.ref("excluded.value") }))
+          .where((eb) =>
+            eb(
+              eb.ref("character.attributes.value"),
+              "is distinct from",
+              eb.ref("excluded.value"),
+            ),
+          ),
+      )
+      .execute();
+  }
+
   async update(id: string, patch: CharacterUpdate): Promise<void> {
     const startedAt = Date.now();
     const patchKeys = Object.keys(patch);
@@ -562,56 +644,9 @@ export class CharacterStorage implements ISqlStorageDomain<"character"> {
         .execute();
 
       // Delete all patched relations first so asset kinds can share position keys.
-      for (const key of typedKeys(encoded.relations)) {
-        const relation = CHARACTER_RELATIONS[key];
-        let deletion = trx
-          .deleteFrom(relation.table)
-          .where(sql.ref("character_id"), "=", id);
-        if ("discriminator" in relation) {
-          deletion = deletion.where(
-            sql.ref(relation.discriminator[0]),
-            "=",
-            relation.discriminator[1],
-          );
-        }
-        await deletion.execute();
-      }
-      for (const key of typedKeys(encoded.relations)) {
-        const relation = CHARACTER_RELATIONS[key];
-        const rows = encoded.relations[key];
-        if (!rows?.length) continue;
-        let offset = 0;
-        if (relation.table === "character.assets") {
-          const remaining = await trx
-            .selectFrom("character.assets")
-            .select((eb) => eb.fn.max<number>("position").as("position"))
-            .where("character_id", "=", id)
-            .executeTakeFirstOrThrow();
-          offset = (remaining.position ?? -1) + 1;
-        }
-        if (relation.table === "character.assets" && offset) {
-          for (const row of rows) row.position += offset;
-        }
-        await insertBatched(trx, relation.table, rows);
-      }
-      if (encoded.attributes.length) {
-        await trx
-          .insertInto("character.attributes")
-          .values(encoded.attributes)
-          .onConflict((oc) =>
-            oc
-              .columns(["character_id", "key"])
-              .doUpdateSet((eb) => ({ value: eb.ref("excluded.value") }))
-              .where((eb) =>
-                eb(
-                  eb.ref("character.attributes.value"),
-                  "is distinct from",
-                  eb.ref("excluded.value"),
-                ),
-              ),
-          )
-          .execute();
-      }
+      await this.deleteEncodedRelations(trx, id, encoded.relations);
+      await this.insertEncodedRelations(trx, id, encoded.relations);
+      await this.upsertEncodedAttributes(trx, encoded.attributes);
     });
     characterLog.debug("character.update done", {
       id,

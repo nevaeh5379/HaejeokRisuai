@@ -23,7 +23,6 @@ export class SettingStorage implements ISqlStorageDomain<"setting"> {
   async get<K extends keyof SettingFields>(
       key: K,
     ): Promise<SettingFields[K] | undefined> {
-    const startedAt = Date.now();
     settingLog.debug("setting.get: ", { key });
     const value = await settingUtils.readSettingInTrx(this.ctx.db, key);
     if (value === undefined) {

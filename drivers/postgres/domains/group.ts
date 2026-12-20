@@ -7,16 +7,21 @@ import {
   validateGroupChatKeys,
   validateGroupChatUpdate,
 } from "../../../shared/protocol/domain/groupChat.ts";
+import type { CharacterUpdate } from "../../../shared/protocol/domain/character.ts";
 import type { CharacterTables, CharactersTable, GroupMembersTable } from "../../../shared/protocol/tables/character.ts";
-import type { JsonObject, JsonRecord, JsonValue } from "../../../shared/protocol/json.ts";
+import type { JsonObject, JsonRecord } from "../../../shared/protocol/json.ts";
 import { decodeJsonValue, encodeJsonValue } from "../jsonCodec.ts";
 import {
   CHARACTER_RELATIONS,
   containsNul,
   rebuildCharacter,
+  type CharacterRelation,
 } from "../relationalCodec.ts";
+import { projectFields } from "../relationalCodecCore.ts";
 import { Relation } from "../patch/character/relation.ts";
+import type { Rows as CharacterRelationPatchRows } from "../patch/character/relation.ts";
 import type { PostgresDatabase } from "../type.ts";
+import { typedKeys } from "../utils/keys.ts";
 import { beginRevision } from "../utils/revision.ts";
 import {
   insertBatched,
@@ -53,12 +58,13 @@ const GROUP_MEMBER_KEYS = new Set<keyof GroupChatFields>([
   "characterActive",
 ]);
 
-const GROUP_RELATION_KEYS = new Set<keyof GroupChatFields>([
-  "alternateGreetings",
-  "emotionImages",
-  "customscript",
-  "globalLore",
-]);
+/** Cast-free keyed lookup over the group column schema constant. */
+const GROUP_COLUMN_INDEX: { [key: string]: keyof CharactersTable } =
+  GROUP_FIELD_COLUMNS;
+
+/** Cast-free keyed lookup over the shared character relation constants. */
+const GROUP_RELATION_INDEX: { [key: string]: CharacterRelation } =
+  CHARACTER_RELATIONS;
 
 const VALID_GROUP_VIEW_SCREENS = new Set(["single", "multiple", "none", "emp"]);
 
@@ -68,26 +74,120 @@ type GroupSharedRelationKey =
   | "customscript"
   | "globalLore";
 
-function isGroupColumnKey(
-  key: keyof GroupChatFields,
-): key is keyof typeof GROUP_FIELD_COLUMNS {
-  return Object.hasOwn(GROUP_FIELD_COLUMNS, key);
-}
+const GROUP_RELATION_KEYS: readonly GroupSharedRelationKey[] = [
+  "alternateGreetings",
+  "emotionImages",
+  "customscript",
+  "globalLore",
+];
+const GROUP_RELATION_KEY_SET = new Set<string>(GROUP_RELATION_KEYS);
 
-function isGroupRelationKey(
+/** One member of `CHARACTER_RELATIONS` for a shared group relation key. */
+type GroupRelationSpec =
+  (typeof CHARACTER_RELATIONS)[GroupSharedRelationKey];
+
+function groupColumnOf(
   key: keyof GroupChatFields,
-): key is GroupSharedRelationKey {
-  return GROUP_RELATION_KEYS.has(key);
+): keyof CharactersTable | undefined {
+  return Object.hasOwn(GROUP_COLUMN_INDEX, key)
+    ? GROUP_COLUMN_INDEX[key]
+    : undefined;
 }
 
 function isGroupAttributeKey(key: keyof GroupChatFields): boolean {
   return (
     key !== "chaId" &&
     key !== "type" &&
-    !isGroupColumnKey(key) &&
-    !isGroupRelationKey(key) &&
+    groupColumnOf(key) === undefined &&
+    !GROUP_RELATION_KEY_SET.has(key) &&
     !GROUP_MEMBER_KEYS.has(key)
   );
+}
+
+function setPropertyValue(target: object, key: string, value: unknown): void {
+  Object.defineProperty(target, key, {
+    value,
+    enumerable: true,
+    configurable: true,
+    writable: true,
+  });
+}
+
+function setNullableColumn(
+  target: Updateable<CharactersTable>,
+  column: keyof CharactersTable,
+  value: unknown,
+): void {
+  Object.defineProperty(target, column, {
+    value: value === undefined ? null : value,
+    enumerable: true,
+    configurable: true,
+    writable: true,
+  });
+}
+
+/** Row payload loaded for one group projection. */
+type GroupReadLoad = {
+  attributes: JsonRecord;
+  relations: Partial<Record<string, JsonObject[]>>;
+  members: Selectable<GroupMembersTable>[];
+};
+
+/** Selected `character.characters` row projected by a group read. */
+type GroupReadRow = Partial<Selectable<CharactersTable>>;
+
+function memberProjection(
+  key: keyof GroupChatFields,
+  members: Selectable<GroupMembersTable>[],
+): string[] | number[] | boolean[] {
+  if (key === "characterTalks") {
+    return members.map((m) =>
+      m.talk_weight === null ? 0 : Number(m.talk_weight),
+    );
+  }
+  if (key === "characterActive") {
+    return members.map((m) => m.active ?? true);
+  }
+  return members.map((m) => m.character_id);
+}
+
+function relationProjection(
+  row: GroupReadRow,
+  relations: Partial<Record<string, JsonObject[]>>,
+  key: keyof GroupChatFields,
+): unknown {
+  const rel = GROUP_RELATION_INDEX[key];
+  const rows = relations[key] ?? [];
+  if (rows.length === 0) return groupChatDefault(key);
+  const sorted = [...rows].sort(
+    (a, b) => Number(a.position) - Number(b.position),
+  );
+  return rebuildCharacter(row, { [rel.related]: sorted })[key];
+}
+
+function projectGroupKey(
+  key: keyof GroupChatFields,
+  row: GroupReadRow,
+  loaded: GroupReadLoad,
+): unknown {
+  if (GROUP_MEMBER_KEYS.has(key)) {
+    return memberProjection(key, loaded.members);
+  }
+  const column = groupColumnOf(key);
+  if (column !== undefined) {
+    const raw = row[column];
+    if (raw != null) {
+      return GROUP_BIGINT_COLUMNS.has(column) ? Number(raw) : raw;
+    }
+    return groupChatDefault(key);
+  }
+  if (GROUP_RELATION_KEY_SET.has(key)) {
+    return relationProjection(row, loaded.relations, key);
+  }
+  if (isGroupAttributeKey(key) && Object.hasOwn(loaded.attributes, key)) {
+    return decodeJsonValue(loaded.attributes[key]);
+  }
+  return groupChatDefault(key);
 }
 
 /**
@@ -98,48 +198,17 @@ function isGroupAttributeKey(key: keyof GroupChatFields): boolean {
  *
  * @param row - Selected columns from `character.characters`. `character.characters`에서 조회한 컬럼입니다.
  * @param keys - Validated field keys to project. 투영할 검증된 필드 키 목록입니다.
- * @param attributes - Loaded `character.attributes` map. 로드된 `character.attributes` 맵입니다.
- * @param relations - Loaded shared relation rows keyed by field name. 필드 이름별 공용 관계 행 맵입니다.
- * @param members - Loaded `character.group_members` rows ordered by position. 위치순으로 정렬된 `character.group_members` 행입니다.
+ * @param loaded - Loaded attributes, shared relations and member rows. 로드된 속성, 공용 관계, 멤버 행입니다.
  * @returns Projected group chat fields. 투영된 그룹 채팅 필드입니다.
  */
 function decodeGroupReadRow<K extends keyof GroupChatFields>(
-  row: Partial<Selectable<CharactersTable>> & { id: string; kind: string },
+  row: GroupReadRow,
   keys: readonly K[],
-  attributes: JsonRecord,
-  relations: Partial<Record<GroupSharedRelationKey, JsonObject[]>>,
-  members: Selectable<GroupMembersTable>[],
+  loaded: GroupReadLoad,
 ): Pick<GroupChatFields, K> {
-  const values: { [K in keyof GroupChatFields]?: unknown } = {};
+  const values: JsonObject = {};
   for (const key of keys) {
-    let value: unknown = groupChatDefault(key);
-    if (isGroupColumnKey(key)) {
-      const column = GROUP_FIELD_COLUMNS[key];
-      const raw = row[column];
-      if (raw != null) {
-        value = GROUP_BIGINT_COLUMNS.has(column) ? Number(raw) : raw;
-      }
-    } else if (key === "characters") {
-      value = members.map((m) => m.character_id);
-    } else if (key === "characterTalks") {
-      value = members.map((m) =>
-        m.talk_weight === null ? 0 : Number(m.talk_weight),
-      );
-    } else if (key === "characterActive") {
-      value = members.map((m) => m.active ?? true);
-    } else if (isGroupRelationKey(key)) {
-      const rel = CHARACTER_RELATIONS[key];
-      const rows = relations[key] ?? [];
-      if (rows.length > 0) {
-        const sorted = [...rows].sort(
-          (a, b) => Number(a.position) - Number(b.position),
-        );
-        value = rebuildCharacter(row, { [rel.related]: sorted })[key];
-      }
-    } else if (isGroupAttributeKey(key) && Object.hasOwn(attributes, key)) {
-      value = decodeJsonValue(attributes[key]);
-    }
-
+    let value: unknown = projectGroupKey(key, row, loaded);
     if (
       key === "viewScreen" &&
       (typeof value !== "string" || !VALID_GROUP_VIEW_SCREENS.has(value))
@@ -148,9 +217,9 @@ function decodeGroupReadRow<K extends keyof GroupChatFields>(
     }
     if (key === "chaId") value = row.id;
     if (key === "type") value = "group";
-    values[key] = value;
+    setPropertyValue(values, key, value);
   }
-  return values as Pick<GroupChatFields, K>;
+  return projectFields<Pick<GroupChatFields, K>>(values, keys);
 }
 
 /**
@@ -166,7 +235,7 @@ export class GroupStorage implements ISqlStorageDomain<"group"> {
 
   /**
    * Batch loader of `character.attributes` grouped by `character_id`.
-   * `character_id`별로 묶인 `character.attributes` 배치 로더입니다.
+   * `character_id`별로 묶인 캐릭터 속성 배치 로더입니다.
    */
   private async readAttributesMany(
     ids: readonly string[],
@@ -190,7 +259,7 @@ export class GroupStorage implements ISqlStorageDomain<"group"> {
 
   /**
    * Batch loader of `character.group_members` grouped by `group_id`.
-   * `group_id`별로 묶인 `character.group_members` 배치 로더입니다.
+   * `group_id`별로 묶인 그룹 멤버 배치 로더입니다.
    */
   private async readMembersMany(
     ids: readonly string[],
@@ -213,6 +282,48 @@ export class GroupStorage implements ISqlStorageDomain<"group"> {
     return map;
   }
 
+  private async loadSharedRelationRows(
+    ids: readonly string[],
+    rel: GroupRelationSpec,
+  ): Promise<Array<{ character_id: string } & JsonObject>> {
+    if (rel.table === "character.greetings") {
+      return this.ctx.db
+        .selectFrom("character.greetings")
+        .selectAll()
+        .where("character_id", "in", ids)
+        .where("greeting_type", "=", rel.discriminator[1])
+        .orderBy("character_id", "asc")
+        .orderBy("position", "asc")
+        .execute();
+    }
+    if (rel.table === "character.scripts") {
+      return this.ctx.db
+        .selectFrom("character.scripts")
+        .selectAll()
+        .where("character_id", "in", ids)
+        .where("script_kind", "=", rel.discriminator[1])
+        .orderBy("character_id", "asc")
+        .orderBy("position", "asc")
+        .execute();
+    }
+    if (rel.table === "character.emotions") {
+      return this.ctx.db
+        .selectFrom("character.emotions")
+        .selectAll()
+        .where("character_id", "in", ids)
+        .orderBy("character_id", "asc")
+        .orderBy("position", "asc")
+        .execute();
+    }
+    return this.ctx.db
+      .selectFrom("character.lore_entries")
+      .selectAll()
+      .where("character_id", "in", ids)
+      .orderBy("character_id", "asc")
+      .orderBy("position", "asc")
+      .execute();
+  }
+
   /**
    * Batch loader of shared character relation tables grouped by `character_id`.
    * `character_id`별로 묶인 공용 캐릭터 관계 테이블 배치 로더입니다.
@@ -228,45 +339,13 @@ export class GroupStorage implements ISqlStorageDomain<"group"> {
       Partial<Record<GroupSharedRelationKey, JsonObject[]>>
     >();
     if (ids.length === 0 || keys.length === 0) return result;
+
     const loaded = await Promise.all(
       keys.map(async (key) => {
-        const rel = CHARACTER_RELATIONS[key];
-        let rows: Array<{ character_id: string } & JsonObject>;
-        if (rel.table === "character.greetings") {
-          rows = await this.ctx.db
-            .selectFrom("character.greetings")
-            .selectAll()
-            .where("character_id", "in", ids)
-            .where("greeting_type", "=", rel.discriminator[1])
-            .orderBy("character_id", "asc")
-            .orderBy("position", "asc")
-            .execute();
-        } else if (rel.table === "character.scripts") {
-          rows = await this.ctx.db
-            .selectFrom("character.scripts")
-            .selectAll()
-            .where("character_id", "in", ids)
-            .where("script_kind", "=", rel.discriminator[1])
-            .orderBy("character_id", "asc")
-            .orderBy("position", "asc")
-            .execute();
-        } else if (rel.table === "character.emotions") {
-          rows = await this.ctx.db
-            .selectFrom("character.emotions")
-            .selectAll()
-            .where("character_id", "in", ids)
-            .orderBy("character_id", "asc")
-            .orderBy("position", "asc")
-            .execute();
-        } else {
-          rows = await this.ctx.db
-            .selectFrom("character.lore_entries")
-            .selectAll()
-            .where("character_id", "in", ids)
-            .orderBy("character_id", "asc")
-            .orderBy("position", "asc")
-            .execute();
-        }
+        const rows = await this.loadSharedRelationRows(
+          ids,
+          CHARACTER_RELATIONS[key],
+        );
         return [key, rows] as const;
       }),
     );
@@ -293,6 +372,33 @@ export class GroupStorage implements ISqlStorageDomain<"group"> {
       .where("kind", "=", "group")
       .executeTakeFirst();
     return Boolean(existing);
+  }
+
+  /**
+   * Splits validated read keys into columns, member and attribute projections.
+   */
+  private planGroupKeys(
+    unique: readonly (keyof GroupChatFields)[],
+  ): {
+    columns: Set<keyof CharactersTable>;
+    relationKeys: GroupSharedRelationKey[];
+    attributeKeys: (keyof GroupChatFields)[];
+    needMembers: boolean;
+  } {
+    const columns = new Set<keyof CharactersTable>(["id", "kind"]);
+    const uniqueSet = new Set<string>(unique);
+    const attributeKeys: (keyof GroupChatFields)[] = [];
+    let needMembers = false;
+    for (const key of unique) {
+      const column = groupColumnOf(key);
+      if (column !== undefined) columns.add(column);
+      if (GROUP_MEMBER_KEYS.has(key)) needMembers = true;
+      if (isGroupAttributeKey(key)) attributeKeys.push(key);
+    }
+    const relationKeys = GROUP_RELATION_KEYS.filter((key) =>
+      uniqueSet.has(key),
+    );
+    return { columns, relationKeys, attributeKeys, needMembers };
   }
 
   /**
@@ -359,26 +465,16 @@ export class GroupStorage implements ISqlStorageDomain<"group"> {
   ): Promise<Pick<GroupChatFields, K>> {
     const startedAt = Date.now();
     groupLog.debug("group.read start", { id, keys });
-    const unique = validateGroupChatKeys(keys) as K[];
-    const columns = new Set<keyof CharactersTable>(["id", "kind"]);
-    const attributeKeys: (keyof GroupChatFields)[] = [];
-    const relationKeys: GroupSharedRelationKey[] = [];
-    let needMembers = false;
-
-    for (const key of unique) {
-      if (isGroupColumnKey(key)) columns.add(GROUP_FIELD_COLUMNS[key]);
-      if (isGroupRelationKey(key)) relationKeys.push(key);
-      if (GROUP_MEMBER_KEYS.has(key)) needMembers = true;
-      if (isGroupAttributeKey(key)) attributeKeys.push(key);
-    }
+    validateGroupChatKeys(keys);
+    const unique = [...new Set(keys)];
+    const { columns, relationKeys, attributeKeys, needMembers } =
+      this.planGroupKeys(unique);
 
     const row = (await this.ctx.db
       .selectFrom("character.characters")
       .select([...columns])
       .where("id", "=", id)
-      .executeTakeFirst()) as
-      | (Partial<Selectable<CharactersTable>> & { id: string; kind: string })
-      | undefined;
+      .executeTakeFirst()) satisfies Partial<Selectable<CharactersTable>> | undefined;
 
     if (row?.kind !== "group") {
       throw new Error(`Group chat not found: ${id}`);
@@ -391,13 +487,11 @@ export class GroupStorage implements ISqlStorageDomain<"group"> {
         this.readMembersMany([id], needMembers),
       ]);
 
-    const values = decodeGroupReadRow(
-      row,
-      unique,
-      attributesByGroup.get(id) ?? {},
-      relationsByGroup.get(id) ?? {},
-      membersByGroup.get(id) ?? [],
-    );
+    const values = decodeGroupReadRow(row, unique, {
+      attributes: attributesByGroup.get(id) ?? {},
+      relations: relationsByGroup.get(id) ?? {},
+      members: membersByGroup.get(id) ?? [],
+    });
     groupLog.debug("group.read done", { id, ms: Date.now() - startedAt });
     return values;
   }
@@ -413,30 +507,20 @@ export class GroupStorage implements ISqlStorageDomain<"group"> {
     const startedAt = Date.now();
     const uniqueIds = [...new Set(ids.filter(Boolean))];
     if (uniqueIds.length === 0) return [];
-    const uniqueKeys = validateGroupChatKeys(keys) as K[];
-    const columns = new Set<keyof CharactersTable>(["id", "kind"]);
-    const attributeKeys: (keyof GroupChatFields)[] = [];
-    const relationKeys: GroupSharedRelationKey[] = [];
-    let needMembers = false;
+    validateGroupChatKeys(keys);
+    const uniqueKeys = [...new Set(keys)];
+    const { columns, relationKeys, attributeKeys, needMembers } =
+      this.planGroupKeys(uniqueKeys);
 
-    for (const key of uniqueKeys) {
-      if (isGroupColumnKey(key)) columns.add(GROUP_FIELD_COLUMNS[key]);
-      if (isGroupRelationKey(key)) relationKeys.push(key);
-      if (GROUP_MEMBER_KEYS.has(key)) needMembers = true;
-      if (isGroupAttributeKey(key)) attributeKeys.push(key);
-    }
-
-    const rows = (await this.ctx.db
+    const rows = await this.ctx.db
       .selectFrom("character.characters")
       .select([...columns])
       .where("id", "in", uniqueIds)
       .where("kind", "=", "group")
-      .execute()) as Array<
-      Partial<Selectable<CharactersTable>> & { id: string; kind: string }
-    >;
+      .execute();
 
     if (rows.length === 0) return [];
-    const foundIds = rows.map((r) => r.id);
+    const foundIds = rows.map((r) => String(r.id));
 
     const [attributesByGroup, relationsByGroup, membersByGroup] =
       await Promise.all([
@@ -445,16 +529,17 @@ export class GroupStorage implements ISqlStorageDomain<"group"> {
         this.readMembersMany(foundIds, needMembers),
       ]);
 
-    const items = rows.map((row) => ({
-      ...decodeGroupReadRow(
-        row,
-        uniqueKeys,
-        attributesByGroup.get(row.id) ?? {},
-        relationsByGroup.get(row.id) ?? {},
-        membersByGroup.get(row.id) ?? [],
-      ),
-      chaId: row.id,
-    }));
+    const items = rows.map((row) => {
+      const groupId = String(row.id);
+      return {
+        ...decodeGroupReadRow(row, uniqueKeys, {
+          attributes: attributesByGroup.get(groupId) ?? {},
+          relations: relationsByGroup.get(groupId) ?? {},
+          members: membersByGroup.get(groupId) ?? [],
+        }),
+        chaId: groupId,
+      };
+    });
 
     groupLog.debug("group.readMany done", {
       count: items.length,
@@ -463,41 +548,139 @@ export class GroupStorage implements ISqlStorageDomain<"group"> {
     return items;
   }
 
-  /**
-   * Partially updates a group chat atomically, safely merging partial member array patches
-   * into `character.group_members`.
-   * 그룹 채팅을 원자적으로 부분 수정하며, 멤버 배열의 부분 패치도 `character.group_members`에
-   * 안전하게 병합합니다.
-   */
-  async update(id: string, patch: GroupChatUpdate): Promise<void> {
-    const startedAt = Date.now();
-    const patchKeys = Object.keys(patch) as (keyof GroupChatFields)[];
-    groupLog.debug("group.update start", { id, patchKeys });
-    validateGroupChatUpdate(id, patch);
-    if (patchKeys.length === 0) return;
+  private async applyGroupRelationPatches(
+    trx: Transaction<PostgresDatabase>,
+    id: string,
+    relationKeys: readonly GroupSharedRelationKey[],
+    encodedRelations: CharacterRelationPatchRows,
+  ): Promise<void> {
+    for (const key of relationKeys) {
+      const rel = CHARACTER_RELATIONS[key];
+      let deletion = trx
+        .deleteFrom(rel.table)
+        .where(sql.ref("character_id"), "=", id);
+      if ("discriminator" in rel) {
+        deletion = deletion.where(
+          sql.ref(rel.discriminator[0]),
+          "=",
+          rel.discriminator[1],
+        );
+      }
+      await deletion.execute();
+      const rows = encodedRelations[key];
+      if (rows?.length) {
+        await insertBatched(trx, rel.table, rows);
+      }
+    }
+  }
 
-    if (containsNul(patch)) {
-      throw new Error("includes \\0.");
+  private async applyMemberPatch(
+    trx: Transaction<PostgresDatabase>,
+    id: string,
+    patch: GroupChatUpdate,
+  ): Promise<void> {
+    let nextChars = patch.characters;
+    let nextTalks = patch.characterTalks;
+    let nextActive = patch.characterActive;
+
+    if (
+      nextChars === undefined ||
+      nextTalks === undefined ||
+      nextActive === undefined
+    ) {
+      const existing = await trx
+        .selectFrom("character.group_members")
+        .selectAll()
+        .where("group_id", "=", id)
+        .orderBy("position", "asc")
+        .execute();
+      nextChars ??= existing.map((m) => m.character_id);
+      nextTalks ??= existing.map((m) =>
+        m.talk_weight === null ? 0 : Number(m.talk_weight),
+      );
+      nextActive ??= existing.map((m) => m.active ?? true);
     }
 
+    await trx
+      .deleteFrom("character.group_members")
+      .where("group_id", "=", id)
+      .execute();
+
+    const memberRows: Insertable<GroupMembersTable>[] = nextChars.map(
+      (characterId, position) => ({
+        group_id: id,
+        position,
+        character_id: characterId,
+        talk_weight: nextTalks[position] ?? null,
+        active: nextActive[position] ?? null,
+      }),
+    );
+    if (memberRows.length > 0) {
+      await insertBatched(trx, "character.group_members", memberRows);
+    }
+  }
+
+  private async applyAttributePatches(
+    trx: Transaction<PostgresDatabase>,
+    id: string,
+    attributesDelete: readonly string[],
+    attributesUpsert: Insertable<CharacterTables["character.attributes"]>[],
+  ): Promise<void> {
+    if (attributesDelete.length > 0) {
+      await trx
+        .deleteFrom("character.attributes")
+        .where("character_id", "=", id)
+        .where("key", "in", attributesDelete)
+        .execute();
+    }
+
+    if (attributesUpsert.length > 0) {
+      await trx
+        .insertInto("character.attributes")
+        .values(attributesUpsert)
+        .onConflict((oc) =>
+          oc
+            .columns(["character_id", "key"])
+            .doUpdateSet((eb) => ({ value: eb.ref("excluded.value") }))
+            .where((eb) =>
+              eb(
+                eb.ref("character.attributes.value"),
+                "is distinct from",
+                eb.ref("excluded.value"),
+              ),
+            ),
+        )
+        .execute();
+    }
+  }
+
+  /**
+   * Classifies a group patch into column, relation and attribute deltas.
+   */
+  private classifyGroupPatch(
+    id: string,
+    patch: GroupChatUpdate,
+    patchKeys: readonly (keyof GroupChatFields)[],
+  ): {
+    columnPatch: Updateable<CharactersTable>;
+    relationKeys: GroupSharedRelationKey[];
+    attributesUpsert: Insertable<CharacterTables["character.attributes"]>[];
+    attributesDelete: string[];
+  } {
     const columnPatch: Updateable<CharactersTable> = {};
-    const relationKeys: GroupSharedRelationKey[] = [];
+    const patchKeySet = new Set<string>(patchKeys);
+    const relationKeys = GROUP_RELATION_KEYS.filter((key) =>
+      patchKeySet.has(key),
+    );
     const attributesUpsert: Insertable<CharacterTables["character.attributes"]>[] = [];
     const attributesDelete: string[] = [];
-    const hasMemberPatch =
-      "characters" in patch ||
-      "characterTalks" in patch ||
-      "characterActive" in patch;
 
     for (const key of patchKeys) {
       if (key === "chaId" || key === "type") continue;
       const value = patch[key];
-      if (isGroupColumnKey(key)) {
-        const col = GROUP_FIELD_COLUMNS[key];
-        (columnPatch as Record<string, JsonValue>)[col] =
-          (value === undefined ? null : value) as JsonValue;
-      } else if (isGroupRelationKey(key)) {
-        relationKeys.push(key);
+      const column = groupColumnOf(key);
+      if (column !== undefined) {
+        setNullableColumn(columnPatch, column, value);
       } else if (isGroupAttributeKey(key)) {
         if (value === undefined) {
           attributesDelete.push(key);
@@ -510,14 +693,39 @@ export class GroupStorage implements ISqlStorageDomain<"group"> {
         }
       }
     }
+    return { columnPatch, relationKeys, attributesUpsert, attributesDelete };
+  }
 
-    const encodedRelations = relationKeys.length
-      ? Relation.fromPatch(
-          id,
-          Object.fromEntries(
-            relationKeys.map((k) => [k, patch[k]]),
-          ) as Parameters<typeof Relation.fromPatch>[1],
-        )
+  /**
+   * Partially updates a group chat atomically, safely merging partial member array patches
+   * into `character.group_members`.
+   * 그룹 채팅을 원자적으로 부분 수정하며, 멤버 배열의 부분 패치도 `character.group_members`에
+   * 안전하게 병합합니다.
+   */
+  async update(id: string, patch: GroupChatUpdate): Promise<void> {
+    const startedAt = Date.now();
+    const patchKeys = typedKeys(patch);
+    groupLog.debug("group.update start", { id, patchKeys });
+    validateGroupChatUpdate(id, patch);
+    if (patchKeys.length === 0) return;
+
+    if (containsNul(patch)) {
+      throw new Error("includes \\0.");
+    }
+
+    const { columnPatch, relationKeys, attributesUpsert, attributesDelete } =
+      this.classifyGroupPatch(id, patch, patchKeys);
+    const hasMemberPatch =
+      "characters" in patch ||
+      "characterTalks" in patch ||
+      "characterActive" in patch;
+
+    const relationPatch: CharacterUpdate = {};
+    for (const key of relationKeys) {
+      setPropertyValue(relationPatch, key, patch[key]);
+    }
+    const encodedRelations: CharacterRelationPatchRows = relationKeys.length
+      ? Relation.fromPatch(id, relationPatch)
       : {};
 
     await this.ctx.db.transaction().execute(async (trx) => {
@@ -533,93 +741,21 @@ export class GroupStorage implements ISqlStorageDomain<"group"> {
         .where("id", "=", id)
         .execute();
 
-      for (const key of relationKeys) {
-        const rel = CHARACTER_RELATIONS[key];
-        let deletion = trx
-          .deleteFrom(rel.table)
-          .where(sql.ref("character_id"), "=", id);
-        if ("discriminator" in rel) {
-          deletion = deletion.where(
-            sql.ref(rel.discriminator[0]),
-            "=",
-            rel.discriminator[1],
-          );
-        }
-        await deletion.execute();
-        const rows = encodedRelations[key];
-        if (rows?.length) {
-          await insertBatched(trx, rel.table, rows);
-        }
-      }
-
+      await this.applyGroupRelationPatches(
+        trx,
+        id,
+        relationKeys,
+        encodedRelations,
+      );
       if (hasMemberPatch) {
-        let nextChars = patch.characters;
-        let nextTalks = patch.characterTalks;
-        let nextActive = patch.characterActive;
-
-        if (
-          nextChars === undefined ||
-          nextTalks === undefined ||
-          nextActive === undefined
-        ) {
-          const existing = await trx
-            .selectFrom("character.group_members")
-            .selectAll()
-            .where("group_id", "=", id)
-            .orderBy("position", "asc")
-            .execute();
-          nextChars ??= existing.map((m) => m.character_id);
-          nextTalks ??= existing.map((m) =>
-            m.talk_weight === null ? 0 : Number(m.talk_weight),
-          );
-          nextActive ??= existing.map((m) => m.active ?? true);
-        }
-
-        await trx
-          .deleteFrom("character.group_members")
-          .where("group_id", "=", id)
-          .execute();
-
-        const memberRows: Insertable<GroupMembersTable>[] = nextChars.map(
-          (characterId, position) => ({
-            group_id: id,
-            position,
-            character_id: characterId,
-            talk_weight: nextTalks[position] ?? null,
-            active: nextActive[position] ?? null,
-          }),
-        );
-        if (memberRows.length > 0) {
-          await insertBatched(trx, "character.group_members", memberRows);
-        }
+        await this.applyMemberPatch(trx, id, patch);
       }
-
-      if (attributesDelete.length > 0) {
-        await trx
-          .deleteFrom("character.attributes")
-          .where("character_id", "=", id)
-          .where("key", "in", attributesDelete)
-          .execute();
-      }
-
-      if (attributesUpsert.length > 0) {
-        await trx
-          .insertInto("character.attributes")
-          .values(attributesUpsert)
-          .onConflict((oc) =>
-            oc
-              .columns(["character_id", "key"])
-              .doUpdateSet((eb) => ({ value: eb.ref("excluded.value") }))
-              .where((eb) =>
-                eb(
-                  eb.ref("character.attributes.value"),
-                  "is distinct from",
-                  eb.ref("excluded.value"),
-                ),
-              ),
-          )
-          .execute();
-      }
+      await this.applyAttributePatches(
+        trx,
+        id,
+        attributesDelete,
+        attributesUpsert,
+      );
     });
 
     groupLog.debug("group.update done", { id, ms: Date.now() - startedAt });

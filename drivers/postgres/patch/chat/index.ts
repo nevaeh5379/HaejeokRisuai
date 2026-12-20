@@ -2,15 +2,14 @@ import type { Updateable } from "kysely";
 import type { ChatUpdate } from "../../../../shared/protocol/domain/chat.ts";
 import type { ChatsTable } from "../../../../shared/protocol/tables/chat.ts";
 import { CHAT_FIELD_STORAGE } from "../../relationalCodec.ts";
+import { typedKeys } from "../../utils/keys.ts";
 import { Attributes } from "./attributes.ts";
 import { Relation } from "./relation.ts";
 
 export function getColumn(patch: ChatUpdate): Updateable<ChatsTable> {
   const columns: Updateable<ChatsTable> = {};
-  const keys = (Object.keys(patch) as (keyof ChatUpdate)[]).filter(
-    (v) => patch[v] !== undefined,
-  );
-  for (const key of keys) {
+  for (const key of typedKeys(patch)) {
+    if (patch[key] === undefined) continue;
     const storage = CHAT_FIELD_STORAGE[key];
     if (storage.kind !== "column") continue;
     Object.assign(columns, { [storage.column]: patch[key] });

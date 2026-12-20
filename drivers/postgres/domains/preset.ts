@@ -36,42 +36,22 @@ export class PresetStorage implements ISqlStorageDomain<"preset"> {
     }
     if (plan.includeName) {
       query = query
-        .select([
-          "bp.name",
-          sql<unknown>`CASE WHEN bp.name = '' AND bp.data ? 'name' THEN bp.data -> 'name' END`.as(
-            "__name_data",
-          ),
-        ])
+        .select(["bp.name", sql<unknown>`CASE WHEN bp.name = '' AND bp.data ? 'name' THEN bp.data -> 'name' END`.as("__name_data")])
         .$castTo<presetUtils.PresetQueryRow>();
     }
     if (plan.includeImage) {
       query = query
-        .select([
-          "bp.image",
-          sql<unknown>`CASE WHEN bp.image = '' AND bp.data ? 'image' THEN bp.data -> 'image' END`.as(
-            "__image_data",
-          ),
-        ])
+        .select(["bp.image", sql<unknown>`CASE WHEN bp.image = '' AND bp.data ? 'image' THEN bp.data -> 'image' END`.as("__image_data")])
         .$castTo<presetUtils.PresetQueryRow>();
     }
     if (plan.includeApiType) {
       query = query
-        .select([
-          "bp.api_type",
-          sql<unknown>`CASE WHEN bp.api_type = '' AND bp.data ? 'apiType' THEN bp.data -> 'apiType' END`.as(
-            "__api_type_data",
-          ),
-        ])
+        .select(["bp.api_type", sql<unknown>`CASE WHEN bp.api_type = '' AND bp.data ? 'apiType' THEN bp.data -> 'apiType' END`.as("__api_type_data")])
         .$castTo<presetUtils.PresetQueryRow>();
     }
     if (plan.includeAiModel) {
       query = query
-        .select([
-          "bp.ai_model",
-          sql<unknown>`CASE WHEN bp.ai_model = '' AND bp.data ? 'aiModel' THEN bp.data -> 'aiModel' END`.as(
-            "__ai_model_data",
-          ),
-        ])
+        .select(["bp.ai_model", sql<unknown>`CASE WHEN bp.ai_model = '' AND bp.data ? 'aiModel' THEN bp.data -> 'aiModel' END`.as("__ai_model_data")])
         .$castTo<presetUtils.PresetQueryRow>();
     }
     if (plan.jsonKeys.length > 0) {
@@ -220,7 +200,7 @@ export class PresetStorage implements ISqlStorageDomain<"preset"> {
         .selectFrom("system.bot_presets")
         .select((eb) => eb.fn.max<number>("position").as("maxPosition"))
         .executeTakeFirstOrThrow();
-      const nextPosition = (maxRow.maxPosition ?? -1) + 1;
+      const nextPosition = (Number.isFinite(maxRow.maxPosition) ? maxRow.maxPosition : -1) + 1;
 
       await beginRevision(trx, "preset:create");
 
@@ -270,7 +250,7 @@ export class PresetStorage implements ISqlStorageDomain<"preset"> {
         .selectFrom("system.bot_presets")
         .select((eb) => eb.fn.max<number>("position").as("maxPosition"))
         .executeTakeFirstOrThrow();
-      const maxPosition = maxRow.maxPosition ?? existing.position;
+      const maxPosition = Number.isFinite(maxRow.maxPosition) ? maxRow.maxPosition : existing.position;
 
       await beginRevision(trx, "preset:delete");
 
@@ -395,7 +375,7 @@ export class PresetStorage implements ISqlStorageDomain<"preset"> {
         .selectFrom("system.bot_presets")
         .select((eb) => eb.fn.max<number>("position").as("maxPosition"))
         .executeTakeFirstOrThrow();
-      const maxPosition = maxRow.maxPosition ?? -1;
+      const maxPosition = Number.isFinite(maxRow.maxPosition) ? maxRow.maxPosition : -1;
 
       if (position > maxPosition) {
         throw new PostgresPayloadError(

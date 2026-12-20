@@ -35,7 +35,7 @@ export class PluginStorage implements IPluginStorage {
       pluginLog.debug("plugin.script.load done", {
         pluginId,
         found: script !== null,
-        scriptLength: script?.script?.length ?? null,
+        scriptLength: script?.script.length ?? null,
         ms: Date.now() - startedAt,
       });
       return script;
@@ -48,7 +48,7 @@ export class PluginStorage implements IPluginStorage {
       const startedAt = Date.now();
       pluginLog.debug("plugin.script.upsert start", {
         pluginId: script.pluginId,
-        scriptLength: script.script?.length ?? 0,
+        scriptLength: script.script.length,
       });
       await pluginUtils.upsertPluginScript(
         this.ctx.db,

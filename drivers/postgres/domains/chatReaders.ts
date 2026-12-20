@@ -43,31 +43,33 @@ export class ChatReaders {
    * `CHAT_FIELD_STORAGE`. `Record<ChatRelationKey, …>` makes an added relation
    * a compile error until its reader exists.
    */
-  readonly chatRelationReaders = {
+  readonly chatRelationReaders: {
+    [K in ChatRelationKey]: (id: string) => Promise<ChatRelationReaderRow[K][]>;
+  } = {
     lore: (id: string) => this.readChatLore(id),
     suggestions: (id: string) => this.readChatSuggestions(id),
     modules: (id: string) => this.readChatModules(id),
     scriptState: (id: string) => this.readChatScriptState(id),
     bookmarks: (id: string) => this.readChatBookmarks(id),
     memory: (id: string) => this.readChatMemory(id),
-  } satisfies {
-    [K in ChatRelationKey]: (id: string) => Promise<ChatRelationReaderRow[K][]>;
   };
 
   /** Reads only the relations the requested fields need, in one round trip. */
   async readChatRelations<K extends ChatRelationKey>(
     id: string,
     keys: readonly K[],
-  ) {
+  ): Promise<Partial<{ [P in K]: ChatRelationReaderRow[P][] }>> {
     const entries = await Promise.all(
       keys.map(
         async (key) => [key, await this.chatRelationReaders[key](id)] as const,
       ),
     );
 
-    return Object.fromEntries(entries) as Partial<{
-      [P in K]: Awaited<ReturnType<(typeof this.chatRelationReaders)[P]>>;
-    }>;
+    const related: Partial<{ [P in K]: ChatRelationReaderRow[P][] }> = {};
+    for (const [key, rows] of entries) {
+      related[key] = rows;
+    }
+    return related;
   }
 
   readChatAttributes(
@@ -173,30 +175,13 @@ export class ChatReaders {
     return map;
   }
 
-  /**
-   * Batch loader of requested chat relations grouped by `chat_id`.
-   * 요청된 채팅 관계 테이블을 `chat_id`별로 묶어 배치 조회합니다.
-   */
-  async readChatRelationsMany<K extends ChatRelationKey>(
-    ids: readonly string[],
-    keys: readonly K[],
-  ): Promise<
-    Map<
-      string,
-      Partial<{
-        [P in K]: Awaited<ReturnType<(typeof this.chatRelationReaders)[P]>>;
-      }>
-    >
-  > {
-    const result = new Map<
-      string,
-      Partial<{
-        [P in K]: Awaited<ReturnType<(typeof this.chatRelationReaders)[P]>>;
-      }>
-    >();
-    if (ids.length === 0 || keys.length === 0) return result;
-
-    const batchReaders = {
+  /** Batched raw readers for every chat relation, filtered by `ids`. */
+  private chatBatchReaders(ids: readonly string[]) {
+    const readers: {
+      [K in ChatRelationKey]: () => Promise<
+        (ChatRelationReaderRow[K] & { chat_id: string })[]
+      >;
+    } = {
       lore: () =>
         this.ctx.db
           .selectFrom("chat.lore_entries")
@@ -242,9 +227,25 @@ export class ChatReaders {
           .where("chat_id", "in", ids)
           .where("memory_type", "in", ["hypa-v2", "hypa-v3"])
           .execute(),
-    } satisfies {
-      [K in ChatRelationKey]: () => Promise<ChatRelationReaderRow[K][]>;
     };
+    return readers;
+  }
+
+  /**
+   * Batch loader of requested chat relations grouped by `chat_id`.
+   * 요청된 채팅 관계 테이블을 `chat_id`별로 묶어 배치 조회합니다.
+   */
+  async readChatRelationsMany<K extends ChatRelationKey>(
+    ids: readonly string[],
+    keys: readonly K[],
+  ): Promise<Map<string, Partial<{ [P in K]: ChatRelationReaderRow[P][] }>>> {
+    const result = new Map<
+      string,
+      Partial<{ [P in K]: ChatRelationReaderRow[P][] }>
+    >();
+    if (ids.length === 0 || keys.length === 0) return result;
+
+    const batchReaders = this.chatBatchReaders(ids);
 
     const entries = await Promise.all(
       keys.map(async (key) => [key, await batchReaders[key]()] as const),
@@ -252,19 +253,15 @@ export class ChatReaders {
 
     for (const [key, rows] of entries) {
       for (const row of rows) {
-        const entry = (result.get(row.chat_id) ?? {}) as Record<
-          string,
-          object[]
-        >;
+        const chatId = row.chat_id;
+        let entry = result.get(chatId);
+        if (!entry) {
+          entry = {};
+          result.set(chatId, entry);
+        }
         const list = entry[key] ?? [];
         list.push(row);
         entry[key] = list;
-        result.set(
-          row.chat_id,
-          entry as Partial<{
-            [P in K]: Awaited<ReturnType<(typeof this.chatRelationReaders)[P]>>;
-          }>,
-        );
       }
     }
     return result;

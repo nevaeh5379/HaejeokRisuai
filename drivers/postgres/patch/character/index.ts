@@ -1,22 +1,17 @@
 import type { Updateable } from "kysely";
-import type {
-  CharacterFields,
-  CharacterUpdate,
-} from "../../../../shared/protocol/domain/character.ts";
+import type { CharacterUpdate } from "../../../../shared/protocol/domain/character.ts";
 import type { CharactersTable } from "../../../../shared/protocol/tables/character.ts";
-import { CHARACTER_FIELD_COLUMNS } from "../../relationalCodec.ts";
+import { characterColumn } from "../../relationalCodec.ts";
+import { typedKeys } from "../../utils/keys.ts";
 import { Attributes } from "./attributes.ts";
 import { Relation } from "./relation.ts";
 
 export function getColumn(patch: CharacterUpdate): Updateable<CharactersTable> {
   const columns: Updateable<CharactersTable> = {};
-  const keys = (Object.keys(patch) as (keyof CharacterFields)[]).filter(
-    (v) => patch[v] !== undefined,
-  );
-  for (const key of keys) {
-    if (!Object.hasOwn(CHARACTER_FIELD_COLUMNS, key)) continue;
-    const column =
-      CHARACTER_FIELD_COLUMNS[key as keyof typeof CHARACTER_FIELD_COLUMNS];
+  for (const key of typedKeys(patch)) {
+    if (patch[key] === undefined) continue;
+    const column = characterColumn(key);
+    if (column === undefined) continue;
 
     // The field map pairs domain values with their corresponding SQL columns.
     Object.assign(columns, { [column]: patch[key] });

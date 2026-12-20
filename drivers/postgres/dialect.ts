@@ -58,6 +58,26 @@ function quote(column: string): string {
   return `"${column}"`;
 }
 
+/** One write value coerced to the bind shape a column type accepts. */
+function toColumnBindValue(
+  value: SqlWriteValue | undefined,
+  type: SqlColumnType,
+): SqlBindValue {
+  if (type === "json") {
+    return value === undefined ? null : JSON.stringify(value);
+  }
+  if (
+    typeof value === "string" ||
+    typeof value === "number" ||
+    typeof value === "boolean"
+  ) {
+    return value;
+  }
+  if (value instanceof Uint8Array) return value;
+  if (value instanceof Date) return value.toISOString();
+  return null;
+}
+
 /** Column-major parameter batches, JSON already serialized for `jsonb`. */
 function columnBatches(
   columns: readonly SqlColumnSpec[],
@@ -66,13 +86,7 @@ function columnBatches(
   return columns.map(([column, type]) => {
     const values: SqlBindValue[] = new Array(rows.length);
     for (let index = 0; index < rows.length; index++) {
-      const value = rows[index][column];
-      values[index] =
-        type === "json"
-          ? value === undefined
-            ? null
-            : JSON.stringify(value)
-          : ((value ?? null) as SqlBindValue);
+      values[index] = toColumnBindValue(rows[index][column], type);
     }
     return values;
   });
@@ -138,18 +152,19 @@ export class PostgresDialect implements SqlDialect {
 
   async upsertRows(table: string, rows: readonly SqlWriteRow[]): Promise<void> {
     const spec = sqlTable(table);
-    if (!spec.key || spec.key.length === 0) {
+    const key = spec.key;
+    if (!key || key.length === 0) {
       await this.insertRows(table, rows);
       return;
     }
     const { columns } = writableTable(table);
     const valueColumns = columns
       .map(([column]) => column)
-      .filter((column) => !spec.key!.includes(column));
+      .filter((column) => !key.includes(column));
     await this.insert(
       table,
       rows,
-      buildUpsertClause(table, spec.key, valueColumns, Boolean(spec.touch)),
+      buildUpsertClause(table, key, valueColumns, Boolean(spec.touch)),
     );
   }
 
@@ -160,13 +175,10 @@ export class PostgresDialect implements SqlDialect {
   ): Promise<void> {
     if (rows.length === 0 || keyColumns.length === 0) return;
     const { columns } = writableTable(table);
-    const types = keyColumns.map(
-      (column) =>
-        PG_COLUMN_TYPES[
-          (columns.find(([name]) => name === column)?.[1] ??
-            "key") as SqlColumnType
-        ],
-    );
+    const types = keyColumns.map((column) => {
+      const found = columns.find(([name]) => name === column);
+      return PG_COLUMN_TYPES[found?.[1] ?? "key"];
+    });
     for (const batch of sqlBatches(rows)) {
       const params = keyColumns.map((_column, index) =>
         batch.map((row) => row[index] ?? null),
