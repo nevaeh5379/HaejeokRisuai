@@ -461,7 +461,7 @@ export class GroupStorage implements ISqlStorageDomain<"group"> {
    */
   async read<K extends keyof GroupChatFields>(
     id: string,
-    ...keys: [K, ...K[]]
+    ...keys: K[]
   ): Promise<Pick<GroupChatFields, K>> {
     const startedAt = Date.now();
     groupLog.debug("group.read start", { id, keys });

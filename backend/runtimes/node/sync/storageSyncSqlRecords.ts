@@ -10,7 +10,7 @@ export type StorageSyncSqlRecordState = {
 export type StorageSyncSqlRecord = JsonRecord & { type: string };
 interface StorageSyncSqlRecordOptions {
   expectedRecordCount?: number;
-  expectedSourceRevision?: number;
+  expectedSourceRevision?: number | null;
   onRecord?: (
     record: StorageSyncSqlRecord,
     index: number,

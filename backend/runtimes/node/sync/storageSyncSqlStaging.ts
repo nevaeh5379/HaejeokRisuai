@@ -3,109 +3,253 @@
 import * as crypto from "crypto";
 import * as fs from "fs";
 import * as path from "path";
+import { parseJsonObject } from "../../../../shared/protocol/jsonValue.ts";
+import { objectProperty } from "../../../../shared/protocol/objectProperty.ts";
 import { writeJsonAtomic } from "./storageSyncPersistence.ts";
-import { STORAGE_SYNC_CHUNK_SIZE_BYTES } from "./storageSync.ts";
 import {
   StorageSyncSqlRecordError,
   readStorageSyncSqlRecords,
 } from "./storageSyncSqlRecords.ts";
+import type { StorageSyncSqlRecord } from "./storageSyncSqlRecords.ts";
+import { hashReadable } from "./storageSyncStaging.ts";
+import {
+  hasErrorCode,
+  requireChunkBuffer,
+  requireChunkOffset,
+  requireSessionId,
+  statFileIfExists,
+  writeFileChunk,
+} from "./storageSyncShared.ts";
 
-const STORAGE_SYNC_SQL_FORMAT_VERSION: any = 1;
-const MAX_SYNC_SQL_STREAM_BYTES: any = 64 * 1024 * 1024 * 1024;
-const MAX_SYNC_SQL_RECORDS: any = 5_000_000;
+const STORAGE_SYNC_SQL_FORMAT_VERSION = 1;
+const MAX_SYNC_SQL_STREAM_BYTES = 64 * 1024 * 1024 * 1024;
+const MAX_SYNC_SQL_RECORDS = 5_000_000;
+const SESSION_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
+const HEX64_PATTERN = /^[0-9a-f]{64}$/;
+const EMPTY_SHA256 = crypto.createHash("sha256").digest("hex");
 
+/** Failure raised while validating or staging storage-sync SQL streams.
+ * 저장소 동기화 SQL 스트림을 검증하거나 스테이징하는 중 발생하는 실패입니다.
+ */
 class StorageSyncSqlError extends Error {
-  [key: string]: any;
+  readonly code: string;
+  recordIndex?: number | null;
 
-  constructor(message?: any, code: any = "invalid_sql_stream") {
+  /** Creates a SQL staging error with an optional error code.
+   * 선택적 오류 코드를 가진 SQL 스테이징 오류를 만듭니다.
+   */
+  constructor(message?: string, code: string = "invalid_sql_stream") {
     super(message);
     this.name = "StorageSyncSqlError";
     this.code = code;
   }
 }
 
-function sha256File(filePath?: any): any {
-  return new Promise((resolve?: any, reject?: any) => {
-    const hash: any = crypto.createHash("sha256");
-    const stream: any = fs.createReadStream(filePath);
-    stream.on("data", (chunk?: any) => hash.update(chunk));
-    stream.on("error", reject);
-    stream.on("end", () => resolve(hash.digest("hex")));
-  });
+/** Builds a storage-sync SQL error with the given code.
+ * 지정된 코드로 저장소 동기화 SQL 오류를 만듭니다.
+ */
+function makeSqlError(
+  message: string,
+  code: string = "invalid_sql_stream",
+): StorageSyncSqlError {
+  return new StorageSyncSqlError(message, code);
 }
 
-function normalizePlan(input?: any): any {
-  const formatVersion: any = Number(input?.formatVersion);
-  const size: any = Number(input?.size);
-  const recordCount: any = Number(input?.recordCount);
-  const sha256: any = String(input?.sha256 || "").toLowerCase();
+/** Validated SQL stream plan fields.
+ * 검증된 SQL 스트림 플랜 필드입니다.
+ */
+interface SqlStreamPlan {
+  formatVersion: number;
+  size: number;
+  recordCount: number;
+  sha256: string;
+}
+
+/** SQL stream plan plus its on-disk staging progress.
+ * 디스크 스테이징 진행 상태가 추가된 SQL 스트림 플랜입니다.
+ */
+interface SqlStreamState extends SqlStreamPlan {
+  offset: number;
+  state: string;
+}
+
+/** Serialized SQL stream plan returned to API consumers.
+ * API 소비자에게 반환되는 직렬화된 SQL 스트림 플랜입니다.
+ */
+interface SerializedSqlPlan extends SqlStreamState {
+  status: unknown;
+}
+
+/** Mutable view of the storage-sync session mutated by SQL staging.
+ * SQL 스테이징이 변경하는 저장소 동기화 세션의 가변 뷰입니다.
+ */
+interface SqlStagingSession {
+  id?: unknown;
+  role?: unknown;
+  status?: unknown;
+  assets?: unknown;
+  sql?: unknown;
+  sqlUploadInProgress?: unknown;
+  peerRevision?: unknown;
+}
+
+/** Options accepted by SQL stream validation.
+ * SQL 스트림 검증이 허용하는 옵션입니다.
+ */
+interface SqlValidateOptions {
+  onRecord?: (record: StorageSyncSqlRecord, index: number) => unknown;
+}
+
+/** Checks whether a number is a non-negative safe integer within a bound.
+ * 경계 내의 음이 아닌 안전 정수인지 확인합니다.
+ */
+function isBoundedInteger(value: number, max: number): boolean {
+  return Number.isSafeInteger(value) && value >= 0 && value <= max;
+}
+
+/** Validates SQL stream plan fields without throwing.
+ * 발생시키지 않고 SQL 스트림 플랜 필드를 검증합니다.
+ */
+function parsePlanFields(input: unknown): SqlStreamPlan | null {
+  const parsed = parseJsonObject(input) ?? {};
+  const formatVersion = Number(objectProperty(parsed, "formatVersion"));
+  const size = Number(objectProperty(parsed, "size"));
+  const recordCount = Number(objectProperty(parsed, "recordCount"));
+  const sha256Value = objectProperty(parsed, "sha256");
+  const sha256 =
+    typeof sha256Value === "string" ? sha256Value.toLowerCase() : "";
   if (
     formatVersion !== STORAGE_SYNC_SQL_FORMAT_VERSION ||
-    !Number.isSafeInteger(size) ||
-    size < 0 ||
-    size > MAX_SYNC_SQL_STREAM_BYTES ||
-    !Number.isSafeInteger(recordCount) ||
-    recordCount < 0 ||
-    recordCount > MAX_SYNC_SQL_RECORDS ||
-    !/^[0-9a-f]{64}$/.test(sha256)
+    !isBoundedInteger(size, MAX_SYNC_SQL_STREAM_BYTES) ||
+    !isBoundedInteger(recordCount, MAX_SYNC_SQL_RECORDS) ||
+    !HEX64_PATTERN.test(sha256) ||
+    (size === 0) !== (recordCount === 0)
   ) {
-    throw new StorageSyncSqlError("Storage sync SQL stream plan is invalid");
+    return null;
   }
-
-  if ((size === 0) !== (recordCount === 0)) {
-    throw new StorageSyncSqlError(
-      "Empty SQL streams must have zero records and non-empty streams must have records",
-    );
-  }
-
   return { formatVersion, size, recordCount, sha256 };
 }
 
-function serializePlan(session?: any): any {
-  if (!session.sql) {
+/** Validates and normalizes an incoming SQL stream plan descriptor.
+ * 수신된 SQL 스트림 플랜 서술자를 검증하고 정규화합니다.
+ */
+function normalizePlan(input: unknown): SqlStreamPlan {
+  const plan = parsePlanFields(input);
+  if (!plan) {
+    throw new StorageSyncSqlError("Storage sync SQL stream plan is invalid");
+  }
+  return plan;
+}
+
+/** Parses the persisted SQL stream state attached to a session.
+ * 세션에 첨부된 영속화된 SQL 스트림 상태를 구문 분석합니다.
+ */
+function parseSqlStreamState(value: unknown): SqlStreamState | null {
+  const plan = parsePlanFields(value);
+  if (!plan) return null;
+  const parsed = parseJsonObject(value) ?? {};
+  const offset = objectProperty(parsed, "offset");
+  const state = objectProperty(parsed, "state");
+  if (
+    typeof offset !== "number" ||
+    !Number.isSafeInteger(offset) ||
+    offset < 0 ||
+    typeof state !== "string"
+  ) {
+    return null;
+  }
+  return { ...plan, offset, state };
+}
+
+/** Serializes the session SQL plan for API responses.
+ * API 응답을 위해 세션 SQL 플랜을 직렬화합니다.
+ */
+function serializePlan(session: SqlStagingSession): SerializedSqlPlan {
+  const state = parseSqlStreamState(session.sql);
+  if (!state) {
     throw new StorageSyncSqlError(
       "Storage sync SQL stream has not been planned",
     );
   }
 
-  return { ...session.sql, status: session.status };
+  return { ...state, status: session.status };
 }
 
-class StorageSyncSqlStagingStore {
-  [key: string]: any;
+/** Converts a session peer revision into the record validator option.
+ * 세션 피어 리비전을 레코드 검증기 옵션으로 변환합니다.
+ */
+function parseExpectedSourceRevision(
+  value: unknown,
+): number | null | undefined {
+  if (typeof value === "number") return value;
+  if (value === null) return null;
+  return undefined;
+}
 
-  constructor(rootPath?: any) {
+/** On-disk staging store for storage-sync SQL streams.
+ * 저장소 동기화 SQL 스트림용 디스크 스테이징 저장소입니다.
+ */
+class StorageSyncSqlStagingStore {
+  private readonly rootPath: string;
+
+  /** Creates a staging store rooted at the given directory.
+   * 지정된 디렉터리를 루트로 하는 스테이징 저장소를 만듭니다.
+   */
+  constructor(rootPath: string) {
     this.rootPath = path.resolve(rootPath);
   }
 
-  sessionDirectory(sessionId?: any): any {
-    if (!/^[A-Za-z0-9_-]{1,128}$/.test(sessionId)) {
+  /** Resolves and validates the on-disk directory for a session.
+   * 세션의 디스크 디렉터리를 해석하고 검증합니다.
+   */
+  sessionDirectory(sessionId: string): string {
+    if (!SESSION_ID_PATTERN.test(sessionId)) {
       throw new StorageSyncSqlError("Invalid storage sync session id");
     }
 
     return path.join(this.rootPath, sessionId);
   }
 
-  filePath(sessionId?: any): any {
+  /** Resolves the staged SQL file path for a session.
+   * 세션의 스테이징된 SQL 파일 경로를 해석합니다.
+   */
+  filePath(sessionId: string): string {
     return path.join(this.sessionDirectory(sessionId), "sql.ndjson.part");
   }
 
-  planPath(sessionId?: any): any {
+  /** Resolves the SQL plan file path for a session.
+   * 세션의 SQL 플랜 파일 경로를 해석합니다.
+   */
+  planPath(sessionId: string): string {
     return path.join(this.sessionDirectory(sessionId), "sql-plan.json");
   }
 
-  persistPlan(session?: any): any {
-    const { formatVersion, size, recordCount, sha256 } = session.sql;
-    writeJsonAtomic(this.planPath(session.id), {
+  /** Persists the SQL plan file for a session.
+   * 세션의 SQL 플랜 파일을 영속화합니다.
+   */
+  persistPlan(session: SqlStagingSession): void {
+    const state = parseSqlStreamState(session.sql);
+    if (!state) {
+      throw new StorageSyncSqlError(
+        "Storage sync SQL stream has not been planned",
+      );
+    }
+    writeJsonAtomic(this.planPath(requireSessionId(session)), {
       version: 1,
-      formatVersion,
-      size,
-      recordCount,
-      sha256,
+      formatVersion: state.formatVersion,
+      size: state.size,
+      recordCount: state.recordCount,
+      sha256: state.sha256,
     });
   }
 
-  async plan(session?: any, input?: any): Promise<any> {
+  /** Declares and initializes a SQL stream plan for a target session.
+   * 대상 세션에 대한 SQL 스트림 플랜을 선언하고 초기화합니다.
+   */
+  async plan(
+    session: SqlStagingSession,
+    input: unknown,
+  ): Promise<SerializedSqlPlan> {
     if (session.role !== "target") {
       throw new StorageSyncSqlError(
         "Only target sync sessions accept SQL streams",
@@ -120,8 +264,9 @@ class StorageSyncSqlStagingStore {
       );
     }
 
-    const plan: any = normalizePlan(input);
-    const filePath: any = this.filePath(session.id);
+    const plan = normalizePlan(input);
+    const sessionId = requireSessionId(session);
+    const filePath = this.filePath(sessionId);
     await fs.promises.mkdir(path.dirname(filePath), { recursive: true });
     session.sql = {
       ...plan,
@@ -130,8 +275,7 @@ class StorageSyncSqlStagingStore {
     };
     session.sqlUploadInProgress = false;
     if (plan.size === 0) {
-      const emptyHash: any = crypto.createHash("sha256").digest("hex");
-      if (plan.sha256 !== emptyHash) {
+      if (plan.sha256 !== EMPTY_SHA256) {
         delete session.sql;
         throw new StorageSyncSqlError(
           "Empty SQL stream checksum mismatch",
@@ -140,57 +284,57 @@ class StorageSyncSqlStagingStore {
       }
       await fs.promises.writeFile(filePath, Buffer.alloc(0));
       session.status = "sql-ready";
-    } else session.status = "receiving-sql";
+    } else {
+      session.status = "receiving-sql";
+    }
 
     try {
       this.persistPlan(session);
-    } catch (error: any) {
+    } catch (error) {
       delete session.sql;
       session.status = session.assets ? "assets-ready" : "created";
-      await this.cleanupSql(session.id);
+      await this.cleanupSql(sessionId);
       throw error;
     }
     return serializePlan(session);
   }
 
-  getPlan(session?: any): any {
+  /** Returns the serialized SQL plan for the session.
+   * 세션의 직렬화된 SQL 플랜을 반환합니다.
+   */
+  getPlan(session: SqlStagingSession): SerializedSqlPlan {
     return serializePlan(session);
   }
 
-  async writeChunk(session?: any, offset?: any, data?: any): Promise<any> {
-    if (session.role !== "target" || !session.sql) {
+  /** Appends one SQL stream chunk to the staged file.
+   * 스테이징된 파일에 SQL 스트림 청크를 추가합니다.
+   */
+  async writeChunk(
+    session: SqlStagingSession,
+    offset: unknown,
+    data: unknown,
+  ): Promise<SerializedSqlPlan> {
+    const state =
+      session.role === "target" ? parseSqlStreamState(session.sql) : null;
+    if (!state) {
       throw new StorageSyncSqlError("Storage sync SQL stream is not planned");
     }
-
-    if (
-      !(data instanceof Uint8Array) ||
-      data.byteLength > STORAGE_SYNC_CHUNK_SIZE_BYTES
-    ) {
-      throw new StorageSyncSqlError(
-        `Storage sync SQL chunks must not exceed ${STORAGE_SYNC_CHUNK_SIZE_BYTES} bytes`,
-        "chunk_too_large",
-      );
-    }
-
-    if (
-      !Number.isSafeInteger(offset) ||
-      offset < 0 ||
-      offset !== session.sql.offset
-    ) {
-      throw new StorageSyncSqlError(
-        `Storage sync SQL offset mismatch; expected ${session.sql.offset}`,
-        "offset_mismatch",
-      );
-    }
-
-    if (offset + data.byteLength > session.sql.size) {
+    session.sql = state;
+    const buffer = requireChunkBuffer(data, "SQL", makeSqlError);
+    const chunkOffset = requireChunkOffset(
+      state.offset,
+      offset,
+      "SQL",
+      makeSqlError,
+    );
+    if (chunkOffset + buffer.length > state.size) {
       throw new StorageSyncSqlError(
         "Storage sync SQL chunk exceeds declared size",
         "sql_size_mismatch",
       );
     }
 
-    if (session.sql.state === "ready") return serializePlan(session);
+    if (state.state === "ready") return serializePlan(session);
     if (session.sqlUploadInProgress) {
       throw new StorageSyncSqlError(
         "Storage sync SQL upload is already in progress",
@@ -200,63 +344,58 @@ class StorageSyncSqlStagingStore {
 
     session.sqlUploadInProgress = true;
     try {
-      const filePath: any = this.filePath(session.id);
-      const handle: any = await fs.promises.open(
-        filePath,
-        offset === 0 ? "w" : "r+",
-      );
-      try {
-        const buffer: any = Buffer.from(data);
-        let written: any = 0;
-        while (written < buffer.length) {
-          const result: any = await handle.write(
-            buffer,
-            written,
-            buffer.length - written,
-            offset + written,
-          );
-          if (!result.bytesWritten) {
-            throw new StorageSyncSqlError(
-              "Storage sync SQL chunk write made no progress",
-              "sql_write_failed",
-            );
-          }
-
-          written += result.bytesWritten;
-        }
-      } finally {
-        await handle.close();
-      }
-      session.sql.offset += data.byteLength;
-      session.sql.state = "receiving";
-      if (session.sql.offset === session.sql.size) {
-        const digest: any = await sha256File(filePath);
-        if (digest !== session.sql.sha256) {
-          await fs.promises.rm(filePath, { force: true });
-          session.sql.offset = 0;
-          session.sql.state = "pending";
-          throw new StorageSyncSqlError(
-            "Storage sync SQL stream checksum mismatch",
-            "sql_checksum_mismatch",
-          );
-        }
-        session.sql.state = "ready";
-        session.status = "sql-ready";
-      } else session.status = "receiving-sql";
-
+      const filePath = this.filePath(requireSessionId(session));
+      await writeFileChunk(filePath, chunkOffset, buffer, () => {
+        throw new StorageSyncSqlError(
+          "Storage sync SQL chunk write made no progress",
+          "sql_write_failed",
+        );
+      });
+      state.offset += buffer.length;
+      state.state = "receiving";
+      await this.finalizeSqlWrite(filePath, state, session);
       return serializePlan(session);
     } finally {
       session.sqlUploadInProgress = false;
     }
   }
 
-  async validate(session?: any, options: any = {}): Promise<any> {
-    if (
-      session.role !== "target" ||
-      !session.sql ||
-      session.sql.state !== "ready" ||
-      session.sql.offset !== session.sql.size
-    ) {
+  /** Finalizes the SQL stream once its full size arrives, verifying the checksum.
+   * SQL 스트림 전체 크기가 도착하면 체크섬을 검증하며 스트림을 마무리합니다.
+   */
+  private async finalizeSqlWrite(
+    filePath: string,
+    state: SqlStreamState,
+    session: SqlStagingSession,
+  ): Promise<void> {
+    if (state.offset !== state.size) {
+      session.status = "receiving-sql";
+      return;
+    }
+    const digest = await hashReadable(fs.createReadStream(filePath));
+    if (digest !== state.sha256) {
+      await fs.promises.rm(filePath, { force: true });
+      state.offset = 0;
+      state.state = "pending";
+      throw new StorageSyncSqlError(
+        "Storage sync SQL stream checksum mismatch",
+        "sql_checksum_mismatch",
+      );
+    }
+    state.state = "ready";
+    session.status = "sql-ready";
+  }
+
+  /** Validates the staged SQL stream records.
+   * 스테이징된 SQL 스트림 레코드를 검증합니다.
+   */
+  async validate(
+    session: SqlStagingSession,
+    options: SqlValidateOptions = {},
+  ): Promise<unknown> {
+    const state =
+      session.role === "target" ? parseSqlStreamState(session.sql) : null;
+    if (!state || state.state !== "ready" || state.offset !== state.size) {
       throw new StorageSyncSqlError(
         "Storage sync SQL stream is not ready for validation",
         "sql_not_ready",
@@ -264,84 +403,111 @@ class StorageSyncSqlStagingStore {
     }
 
     try {
-      return await readStorageSyncSqlRecords(this.filePath(session.id), {
-        expectedRecordCount: session.sql.recordCount,
-        expectedSourceRevision: session.peerRevision,
-        onRecord: options.onRecord,
-      });
-    } catch (error: any) {
+      return await readStorageSyncSqlRecords(
+        this.filePath(requireSessionId(session)),
+        {
+          expectedRecordCount: state.recordCount,
+          expectedSourceRevision: parseExpectedSourceRevision(
+            session.peerRevision,
+          ),
+          onRecord: options.onRecord,
+        },
+      );
+    } catch (error) {
       if (!(error instanceof StorageSyncSqlRecordError)) throw error;
-      const wrapped: any = new StorageSyncSqlError(error.message, error.code);
+      const wrapped = new StorageSyncSqlError(error.message, error.code);
       wrapped.recordIndex = error.recordIndex;
       throw wrapped;
     }
   }
 
-  async hydrateSession(session?: any): Promise<any> {
+  /** Restores SQL staging state from disk for a session.
+   * 세션에 대해 디스크로부터 SQL 스테이징 상태를 복원합니다.
+   */
+  async hydrateSession(session: SqlStagingSession): Promise<boolean> {
     if (session.sql) return true;
-    let raw: any;
+    const sessionId = requireSessionId(session);
+    const plan = await this.loadPersistedPlan(sessionId);
+    if (!plan) return false;
+    const state = await this.hydrateSqlStream(
+      this.filePath(sessionId),
+      plan,
+    );
+    if (!state) {
+      await this.cleanupSql(sessionId);
+      return false;
+    }
+    session.sql = state;
+    session.sqlUploadInProgress = false;
+    session.status = state.state === "ready" ? "sql-ready" : "receiving-sql";
+    return true;
+  }
+
+  /** Loads and validates the persisted SQL plan file.
+   * 영속화된 SQL 플랜 파일을 로드하고 검증합니다.
+   */
+  private async loadPersistedPlan(
+    sessionId: string,
+  ): Promise<SqlStreamPlan | null> {
+    let raw: unknown;
     try {
       raw = JSON.parse(
-        await fs.promises.readFile(this.planPath(session.id), "utf8"),
+        await fs.promises.readFile(this.planPath(sessionId), "utf8"),
       );
-    } catch (error: any) {
-      if (error?.code === "ENOENT") return false;
-      await this.cleanupSql(session.id);
-      return false;
+    } catch (error) {
+      if (hasErrorCode(error, "ENOENT")) return null;
+      await this.cleanupSql(sessionId);
+      return null;
     }
-    if (raw?.version !== 1) {
-      await this.cleanupSql(session.id);
-      return false;
+    const parsed = parseJsonObject(raw);
+    const plan = parsed && parsed.version === 1 ? parsePlanFields(parsed) : null;
+    if (!plan) {
+      await this.cleanupSql(sessionId);
+      return null;
     }
-    let plan: any;
-    try {
-      plan = normalizePlan(raw);
-    } catch {
-      await this.cleanupSql(session.id);
-      return false;
-    }
-    const filePath: any = this.filePath(session.id);
-    let actualSize: any = 0;
-    let exists: any = true;
-    try {
-      actualSize = (await fs.promises.stat(filePath)).size;
-    } catch (error: any) {
-      if (error?.code !== "ENOENT") throw error;
-      exists = false;
-    }
+    return plan;
+  }
+
+  /** Hydrates the staged SQL file state for a validated plan.
+   * 검증된 플랜에 대해 스테이징된 SQL 파일 상태를 하이드레이션합니다.
+   */
+  private async hydrateSqlStream(
+    filePath: string,
+    plan: SqlStreamPlan,
+  ): Promise<SqlStreamState | null> {
+    const disk = await statFileIfExists(filePath);
+    let actualSize = disk.size;
+    let exists = disk.exists;
     if (actualSize > plan.size) {
       await fs.promises.rm(filePath, { force: true });
       actualSize = 0;
       exists = false;
     }
-    let state: any = actualSize > 0 ? "receiving" : "pending";
+    let state = actualSize > 0 ? "receiving" : "pending";
     if (plan.size === 0) {
-      const emptyHash: any = crypto.createHash("sha256").digest("hex");
-      if (plan.sha256 !== emptyHash) {
-        await this.cleanupSql(session.id);
-        return false;
-      }
+      if (plan.sha256 !== EMPTY_SHA256) return null;
       if (!exists) {
         await fs.promises.mkdir(path.dirname(filePath), { recursive: true });
         await fs.promises.writeFile(filePath, Buffer.alloc(0));
       }
       state = "ready";
     } else if (exists && actualSize === plan.size) {
-      const digest: any = await sha256File(filePath);
-      if (digest === plan.sha256) state = "ready";
-      else {
+      const digest = await hashReadable(fs.createReadStream(filePath));
+      if (digest === plan.sha256) {
+        state = "ready";
+      } else {
         await fs.promises.rm(filePath, { force: true });
         actualSize = 0;
         state = "pending";
       }
     }
-    session.sql = { ...plan, offset: actualSize, state };
-    session.sqlUploadInProgress = false;
-    session.status = state === "ready" ? "sql-ready" : "receiving-sql";
-    return true;
+    return { ...plan, offset: actualSize, state };
   }
 
-  async cleanupSql(sessionId?: any): Promise<any> {
+  /** Removes the staged SQL file and plan for a session.
+   * 세션의 스테이징된 SQL 파일과 플랜을 제거합니다.
+   */
+  async cleanupSql(sessionId: string): Promise<void> {
     await Promise.all([
       fs.promises.rm(this.filePath(sessionId), { force: true }),
       fs.promises.rm(this.planPath(sessionId), { force: true }),

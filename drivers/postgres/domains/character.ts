@@ -436,7 +436,7 @@ export class CharacterStorage implements ISqlStorageDomain<"character"> {
   }
   async read<K extends keyof CharacterFields>(
       id: string,
-      ...keys: [K, ...K[]]
+      ...keys: K[]
     ): Promise<Pick<CharacterFields, K>> {
     const startedAt = Date.now();
     characterLog.debug("character.read start", { id, keys });
