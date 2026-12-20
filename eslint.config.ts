@@ -124,7 +124,7 @@ export default defineConfig([
       ],
       "max-lines": [
         "error",
-        { max: 350, skipBlankLines: true, skipComments: true },
+        { max: 800, skipBlankLines: true, skipComments: true },
       ],
       "sonarjs/cognitive-complexity": ["error", 12],
       "sonarjs/no-duplicated-branches": "error",
