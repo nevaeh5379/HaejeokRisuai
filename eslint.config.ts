@@ -1,4 +1,6 @@
 import js from "@eslint/js";
+import eslintComments from "@eslint-community/eslint-plugin-eslint-comments";
+import sonarjs from "eslint-plugin-sonarjs";
 import globals from "globals";
 import tseslint from "typescript-eslint";
 import { defineConfig, globalIgnores } from "eslint/config";
@@ -50,9 +52,91 @@ export default defineConfig([
   tseslint.configs.recommended,
   {
     files: ["**/*.{ts,mts,cts}"],
+    ignores: [
+      "android-e2e/**",
+      "e2e/**",
+      "tests/**",
+      "scripts/**",
+      "tooling/**",
+      "backend/runtimes/node/scripts/**",
+      "backend/runtimes/worker/localSqliteWorker.ts",
+      "capacitor.config.ts",
+      "drivers/postgres/dialect.ts",
+      "drivers/sqlite/adapters/nodeAdapter.ts",
+      "drivers/sqlite/adapters/wasmAdapter.ts",
+      "drivers/sqlite/driver.ts",
+      "shared/chat/index.ts",
+      "eslint.config.ts",
+      "playwright.config.ts",
+      "vitest.config.ts",
+      "vitest.setup.ts",
+    ],
+    languageOptions: {
+      parserOptions: {
+        project: [
+          "./tsconfig.json",
+          "./tsconfig.node.json",
+          "./shared/protocol/tsconfig.json",
+          "./shared/storage/tsconfig.json",
+          "./shared/backup/tsconfig.json",
+          "./frontend/api/remote/tsconfig.json",
+          "./backend/runtimes/node/tsconfig.server.json",
+        ],
+        tsconfigRootDir: import.meta.dirname,
+      },
+    },
     rules: {
+      "@typescript-eslint/no-floating-promises": "error",
+      "@typescript-eslint/no-misused-promises": "error",
+      "@typescript-eslint/no-unsafe-assignment": "error",
+      "@typescript-eslint/no-unsafe-call": "error",
+      "@typescript-eslint/no-unsafe-return": "error",
+      "@typescript-eslint/no-unnecessary-condition": "error",
+      "@typescript-eslint/only-throw-error": "error",
+      "@typescript-eslint/require-await": "error",
+    },
+  },
+  {
+    files: ["**/*.{ts,mts,cts}"],
+    plugins: {
+      "@eslint-community/eslint-comments": eslintComments,
+      sonarjs,
+    },
+    rules: {
+      "@eslint-community/eslint-comments/no-use": "error",
+      "@typescript-eslint/no-explicit-any": "error",
+      "@typescript-eslint/no-non-null-assertion": "error",
+      "@typescript-eslint/consistent-type-assertions": [
+        "error",
+        { assertionStyle: "never" },
+      ],
+      "no-empty": ["error", { allowEmptyCatch: false }],
+      "no-useless-catch": "error",
+      "no-nested-ternary": "error",
+      "no-else-return": "error",
+      "no-param-reassign": "error",
+      complexity: ["error", 10],
+      "max-depth": ["error", 3],
+      "max-params": ["error", 4],
+      "max-lines-per-function": [
+        "error",
+        { max: 60, skipBlankLines: true, skipComments: true },
+      ],
+      "max-lines": [
+        "error",
+        { max: 350, skipBlankLines: true, skipComments: true },
+      ],
+      "sonarjs/cognitive-complexity": ["error", 12],
+      "sonarjs/no-duplicated-branches": "error",
+      "sonarjs/no-identical-functions": "error",
       "no-restricted-syntax": [
         "error",
+        {
+          // Block excessive/unchecked type predicate guards (`x is T`).
+          selector: "TSTypePredicate",
+          message:
+            "Avoid type predicates (`x is T`). Return a parsed/narrowed value (e.g. `T | null`) or validate with a schema instead.",
+        },
         {
           // Block Record<string, unknown>, Record<PropertyKey, unknown>, etc.
           selector:
