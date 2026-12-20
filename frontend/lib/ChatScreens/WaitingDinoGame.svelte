@@ -1,6 +1,6 @@
 <script lang="ts">
     import { onMount, onDestroy } from 'svelte';
-    import { language } from 'src/lang';
+    import * as m from "src/paraglide/messages";
 
     type GameState = 'idle' | 'running' | 'frozen' | 'over';
 
@@ -601,13 +601,13 @@
                 class="absolute inset-0 flex flex-col items-center justify-center gap-1 cursor-pointer bg-bgcolor/40"
                 onclick={handleStartClick}
             >
-                <span class="font-semibold text-sm" style="color:{themeColors.fg}">{language.dinoPressStart}</span>
-                <span class="text-xs opacity-60" style="color:{themeColors.fg}">{language.dinoWaitingDescription}</span>
+                <span class="font-semibold text-sm" style="color:{themeColors.fg}">{m.dinoPressStart()}</span>
+                <span class="text-xs opacity-60" style="color:{themeColors.fg}">{m.dinoWaitingDescription()}</span>
             </div>
         {:else if gameState === 'frozen'}
             <div class="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-bgcolor/90">
-                <span class="font-bold text-base text-green-500">{language.dinoResponseArrived}</span>
-                <span class="text-sm" style="color:{themeColors.fg}">{language.dinoScore}: {score} / HI: {highScore}</span>
+                <span class="font-bold text-base text-green-500">{m.dinoResponseArrived()}</span>
+                <span class="text-sm" style="color:{themeColors.fg}">{m.dinoScore()}: {score} / HI: {highScore}</span>
                 {#if frozenMessage}
                     <span class="text-xs opacity-70">{frozenMessage}</span>
                 {/if}
@@ -619,9 +619,9 @@
                 class="absolute inset-0 flex flex-col items-center justify-center gap-1 cursor-pointer bg-bgcolor/60"
                 onclick={handleRestartClick}
             >
-                <span class="font-bold text-base" style="color:{themeColors.fg}">{language.dinoGameOver}</span>
+                <span class="font-bold text-base" style="color:{themeColors.fg}">{m.dinoGameOver()}</span>
                 <span class="text-xs opacity-70" style="color:{themeColors.fg}">
-                    {isNewHighScore ? language.dinoNewHighScore : language.dinoTapToRestart}
+                    {isNewHighScore ? m.dinoNewHighScore() : m.dinoTapToRestart()}
                 </span>
             </div>
         {/if}

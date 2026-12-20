@@ -32,7 +32,7 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     } from "@lucide/svelte";
     import { alertConfirm, alertNormal } from "src/ts/gui/alert";
     import { checkCharOrder } from "src/ts/character/order";
-    import { language } from "src/lang";
+    import * as m from "src/paraglide/messages";
     import AirisuMascot from "../UI/AirisuMascot.svelte";
     import { getSafeNavigatorLanguages } from 'src/ts/util/locale';
 
@@ -394,7 +394,7 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
                         class:hover:text-textcolor={!showTrash}
                     >
                         <TrashIcon size={14} />
-                        <span>{language.trash}</span>
+                        <span>{m.trash()}</span>
                         <span class="text-[10px] opacity-80">({trashCount})</span>
                     </button>
                 {/if}
@@ -411,9 +411,9 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
                     >
                         <ArrowUpDownIcon size={14} />
                         <span class="text-[11px] font-medium hidden xs:inline">
-                            {sortMode === 'recent' ? (language.recent || 'Recent') :
-                             sortMode === 'name' ? (language.name || 'Name') :
-                             sortMode === 'chats' ? (language.Chat || 'Chats') : 'Newest'}
+                            {sortMode === 'recent' ? (m.recent() || 'Recent') :
+                             sortMode === 'name' ? (m.name() || 'Name') :
+                             sortMode === 'chats' ? (m.Chat() || 'Chats') : 'Newest'}
                         </span>
                     </button>
 
@@ -430,21 +430,21 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
                                 onclick={() => { sortMode = 'recent'; showSortMenu = false; }}
                                 class="flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium text-left transition-colors {sortMode === 'recent' ? 'bg-selected text-white font-semibold' : 'text-textcolor hover:bg-darkbutton'}"
                             >
-                                <span>{language.recent || 'Recent'}</span>
+                                <span>{m.recent() || 'Recent'}</span>
                                 {#if sortMode === 'recent'}<CheckIcon size={12} />{/if}
                             </button>
                             <button
                                 onclick={() => { sortMode = 'name'; showSortMenu = false; }}
                                 class="flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium text-left transition-colors {sortMode === 'name' ? 'bg-selected text-white font-semibold' : 'text-textcolor hover:bg-darkbutton'}"
                             >
-                                <span>{language.name || 'Name'}</span>
+                                <span>{m.name() || 'Name'}</span>
                                 {#if sortMode === 'name'}<CheckIcon size={12} />{/if}
                             </button>
                             <button
                                 onclick={() => { sortMode = 'chats'; showSortMenu = false; }}
                                 class="flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium text-left transition-colors {sortMode === 'chats' ? 'bg-selected text-white font-semibold' : 'text-textcolor hover:bg-darkbutton'}"
                             >
-                                <span>{language.Chat || 'Chats'}</span>
+                                <span>{m.Chat() || 'Chats'}</span>
                                 {#if sortMode === 'chats'}<CheckIcon size={12} />{/if}
                             </button>
                             <button
@@ -511,7 +511,7 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
             <div class="flex items-center justify-between bg-draculared/10 border border-draculared/30 rounded-xl px-3 py-1.5 text-xs">
                 <span class="text-draculared font-semibold flex items-center gap-1.5">
                     <TrashIcon size={14} />
-                    <span>{language.trash}</span>
+                    <span>{m.trash()}</span>
                 </span>
                 <button
                     onclick={handleEmptyTrash}
@@ -565,14 +565,14 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
                             class="w-full py-2.5 rounded-xl bg-selected hover:bg-selected/90 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-sm transition-all active:scale-[0.98]"
                         >
                             <PlusIcon size={16} />
-                            <span>{language.createfromScratch}</span>
+                            <span>{m.createfromScratch()}</span>
                         </button>
                         <button
                             onclick={handleImportCard}
                             class="w-full py-2.5 rounded-xl bg-darkbutton border border-darkborderc hover:border-selected text-textcolor font-semibold text-xs flex items-center justify-center gap-2 transition-colors active:scale-[0.98]"
                         >
                             <UploadIcon size={16} />
-                            <span>{language.importCharacter}</span>
+                            <span>{m.importCharacter()}</span>
                         </button>
                         <button
                             onclick={handleOpenRealm}
@@ -815,7 +815,7 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
                     onclick={handleCreateNewChar}
                     class="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-darkbg border border-darkborderc shadow-lg text-xs font-semibold text-textcolor hover:bg-darkbutton transition-all active:scale-95 cursor-pointer"
                 >
-                    <span>{language.createfromScratch}</span>
+                    <span>{m.createfromScratch()}</span>
                     <PlusIcon size={15} class="text-textcolor2" />
                 </button>
 
@@ -824,7 +824,7 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
                     onclick={handleImportCard}
                     class="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-darkbg border border-darkborderc shadow-lg text-xs font-semibold text-textcolor hover:bg-darkbutton transition-all active:scale-95 cursor-pointer"
                 >
-                    <span>{language.importCharacter}</span>
+                    <span>{m.importCharacter()}</span>
                     <UploadIcon size={15} class="text-textcolor2" />
                 </button>
 
@@ -894,7 +894,7 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
                     </div>
                     <div class="flex flex-col min-w-0 flex-1">
                         <span class="font-bold text-base text-textcolor truncate">{activeActionMenuChar.item.name || "Character"}</span>
-                        <span class="text-xs text-textcolor2">{language.Chat}</span>
+                        <span class="text-xs text-textcolor2">{m.Chat()}</span>
                     </div>
                     <button
                         onclick={() => { activeActionMenuChar = null; }}
@@ -944,7 +944,7 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
                         class="flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-darkbutton text-textcolor text-sm font-medium transition-colors"
                     >
                         <DownloadIcon size={18} class="text-emerald-400" />
-                        <span>{language.exportCharacter}</span>
+                        <span>{m.exportCharacter()}</span>
                     </button>
 
                     <!-- 4. Delete Character (Move to Trash) -->
@@ -957,7 +957,7 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
                         class="flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-draculared/10 text-draculared text-sm font-medium transition-colors"
                     >
                         <TrashIcon size={18} />
-                        <span>{language.delete}</span>
+                        <span>{m.delete()}</span>
                     </button>
                 </div>
             </div>

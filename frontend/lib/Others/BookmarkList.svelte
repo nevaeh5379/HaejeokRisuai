@@ -13,7 +13,7 @@
     import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
     import { CHARACTER_KEYS } from "@risuai/protocol/domain/character.ts";
     import type { character } from "@risuai/protocol/domain/legacy/character.ts";
-    import { language } from "src/lang";
+    import * as m from "src/paraglide/messages";
     import { alertInput } from "src/ts/gui/alert";
 
     const close = () => $bookmarkListOpen = false;
@@ -179,7 +179,7 @@
         if (index < 0) return;
         const bookmark = bookmarks[index];
 
-        const newName = await alertInput(language.bookmarkAskNameOrCancel, [], bookmark.name || '');
+        const newName = await alertInput(m.bookmarkAskNameOrCancel(), [], bookmark.name || '');
         if (newName && newName.trim() !== '') {
             const next = [...bookmarks];
             next[index] = { ...bookmark, name: newName };
@@ -231,12 +231,12 @@
 >
     <div class="bg-darkbg p-3 rounded-md flex flex-col max-w-4xl w-full max-h-[90%] overflow-y-auto">
         <div class="flex items-center text-textcolor mb-4">
-            <h2 class="text-xl font-bold">{language.bookmarks}</h2>
+            <h2 class="text-xl font-bold">{m.bookmarks()}</h2>
             <div class="ml-auto flex items-center gap-2">
                 <button 
                     class="text-textcolor2 hover:text-green-500" 
                     onclick={toggleExpandAll}
-                    title={expandAll ? language.collapseAll : language.expandAll}
+                    title={expandAll ? m.collapseAll() : m.expandAll()}
                 >
                     {#if expandAll}
                         <BookLockIcon size={20} />
@@ -251,7 +251,7 @@
         </div>
         
         {#if bookmarkedMessages.length === 0}
-            <p class="text-textcolor2">{language.noBookmarks}</p>
+            <p class="text-textcolor2">{m.noBookmarks()}</p>
         {:else}
             <div class="flex flex-col gap-2">
                 {#each bookmarkedMessages as msg (msg.chatId)}
@@ -265,7 +265,7 @@
                         >
                             <span class="grow text-left truncate">{msg.bookmarkName || msg.data.substring(0, 30) + '...'}</span>
                             <div class="shrink-0 flex items-center gap-2 ml-2">
-                                <button class="text-textcolor2 hover:text-blue-500" title={language.goToChat} onclick={(e) => { e.stopPropagation(); goToChat(msg.originalIndex); }}>
+                                <button class="text-textcolor2 hover:text-blue-500" title={m.goToChat()} onclick={(e) => { e.stopPropagation(); goToChat(msg.originalIndex); }}>
                                     <ArrowRightIcon size={20} />
                                 </button>
                                 <button class="text-textcolor2 hover:text-green-500" onclick={(e) => { e.stopPropagation(); editName(msg.chatId); }}>

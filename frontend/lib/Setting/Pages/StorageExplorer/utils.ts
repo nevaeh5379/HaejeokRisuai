@@ -1,7 +1,7 @@
 import { forageStorage } from "src/ts/core/globalApi.svelte";
 import { NodeStorage } from "src/ts/storage/files/nodeStorage";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-import { language } from "src/lang";
+import * as m from "src/paraglide/messages";
 import type {
   AssetUsageInfo,
   AssetUsageMap,
@@ -258,7 +258,7 @@ export async function runStorageAnalysis(
 
     // Main avatar
     if (char.image) {
-      const avatarLabel = language.storageMainAvatar || "Main Avatar";
+      const avatarLabel = m.storageMainAvatar() || "Main Avatar";
       avatarKey = addAsset(char.image, "avatar", avatarLabel, avatarLabel);
     }
 
@@ -305,7 +305,7 @@ export async function runStorageAnalysis(
     // Custom Background
     const customBg = (char as any).customBackground;
     if (customBg) {
-      const bgLabel = language.storageBackground || "Background";
+      const bgLabel = m.storageBackground() || "Background";
       addAsset(customBg, "background", bgLabel, bgLabel);
     }
 
@@ -395,7 +395,7 @@ export async function runStorageAnalysis(
     moduleEntries.push({
       module: persona.embeddedModule,
       storageId: `persona:${persona.id || index}:embedded`,
-      displayName: `${persona.embeddedModule.name || persona.name} (${language.storageEmbeddedModule})`,
+      displayName: `${persona.embeddedModule.name || persona.name} (${m.storageEmbeddedModule()})`,
     });
   }
 
@@ -404,7 +404,7 @@ export async function runStorageAnalysis(
     const moduleAssets: BotAssetItem[] = [];
     const seenKeys = new Set<string>();
 
-    const modDisplayName = displayName || language.storageUnnamedModule;
+    const modDisplayName = displayName || m.storageUnnamedModule();
 
     const addModuleAsset = (
       key: string | undefined,
@@ -447,7 +447,7 @@ export async function runStorageAnalysis(
       return resolved.matchedKey;
     };
 
-    const iconLabel = language.storageModuleIcon || "Module Icon";
+    const iconLabel = m.storageModuleIcon() || "Module Icon";
     const iconKey = addModuleAsset(
       module.icon,
       "moduleIcon",
@@ -457,7 +457,7 @@ export async function runStorageAnalysis(
 
     for (const asset of module.assets || []) {
       if (Array.isArray(asset) && asset[1]) {
-        const origName = asset[0] || asset[2] || language.storageModuleAsset;
+        const origName = asset[0] || asset[2] || m.storageModuleAsset();
         const ext =
           asset[2] || (asset[0] ? extractExtension(asset[0]) : undefined);
         addModuleAsset(asset[1], "moduleAsset", origName, origName, ext);
@@ -492,7 +492,7 @@ export async function runStorageAnalysis(
         ownerId: persona.id || `persona:${index}`,
         ownerName: persona.name || "Persona",
         ownerType: "persona",
-        originalName: language.storagePersonaIcon || "Persona Icon",
+        originalName: m.storagePersonaIcon() || "Persona Icon",
         assetType: "avatar",
       });
     }
@@ -510,7 +510,7 @@ export async function runStorageAnalysis(
       ownerId: "global:customBackground",
       ownerName: "Global Background",
       ownerType: "background",
-      originalName: language.storageBackground || "Background",
+      originalName: m.storageBackground() || "Background",
       assetType: "background",
     });
   }
@@ -531,7 +531,7 @@ export async function runStorageAnalysis(
           ownerId: `folder:${item.id || index}`,
           ownerName: item.name || "Folder",
           ownerType: "other",
-          originalName: language.storageFolderIcon || "Folder Icon",
+          originalName: m.storageFolderIcon() || "Folder Icon",
           assetType: "avatar",
         });
       }

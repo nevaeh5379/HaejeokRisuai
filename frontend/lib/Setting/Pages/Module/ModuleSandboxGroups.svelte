@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { language } from "src/lang";
+  import * as m from "src/paraglide/messages";
   import ModelList from "src/lib/UI/ModelList.svelte";
   import { alertConfirm, alertInput } from "src/ts/gui/alert";
   import type { ModuleSandboxGroup, ModuleSandboxMember } from "@risuai/protocol/domain/modules.ts";
@@ -249,7 +249,7 @@
 
   async function createGroup(position = defaultPosition(groups.length)) {
     await addModuleSandboxGroup(
-      `${language.moduleSandboxGroups.bundle} ${groups.length + 1}`,
+      `${m.moduleSandboxGroups_bundle()} ${groups.length + 1}`,
       position,
     );
   }
@@ -265,7 +265,7 @@
   }
 
   async function removeGroup(id: string) {
-    if (!(await alertConfirm(language.moduleSandboxGroups.removeGroupConfirm)))
+    if (!(await alertConfirm(m.moduleSandboxGroups_removeGroupConfirm())))
       return;
     await removeModuleSandboxGroup(id);
     delete positions[id];
@@ -274,7 +274,7 @@
 
   async function renameGroup(group: ModuleSandboxGroup) {
     const name = await alertInput(
-      language.moduleSandboxGroups.title,
+      m.moduleSandboxGroups_title(),
       undefined,
       group.name,
     );
@@ -336,7 +336,7 @@
   function moduleName(moduleId: string) {
     return (
       modules.find((module) => module.id === moduleId)?.name ??
-      language.moduleSandboxGroups.missingModule
+      m.moduleSandboxGroups_missingModule()
     );
   }
 </script>
@@ -348,12 +348,12 @@
 />
 
 <div class="flex items-start justify-between gap-3 pb-3">
-  <p class="text-sm text-textcolor2">{language.moduleSandboxGroups.usage}</p>
+  <p class="text-sm text-textcolor2">{m.moduleSandboxGroups_usage()}</p>
   <button
     type="button"
     class="shrink-0 rounded-md border border-darkborderc bg-darkbutton px-3 py-2 text-sm hover:bg-selected cursor-pointer"
     onclick={() => createGroup()}
-  >{language.moduleSandboxGroups.new}</button>
+  >{m.moduleSandboxGroups_new()}</button>
 </div>
 
 <div class="h-[70vh] min-h-[32rem] overflow-auto rounded-lg border border-darkborderc bg-darkbg">
@@ -361,7 +361,7 @@
     class="relative text-textcolor/10"
     style={`width: ${canvasWidth}px; height: ${canvasHeight}px; background-image: radial-gradient(currentColor 1px, transparent 1px); background-size: 24px 24px;`}
     role="region"
-    aria-label={language.moduleSandboxGroups.title}
+    aria-label={m.moduleSandboxGroups_title()}
     ondblclick={createGroupAt}
   >
     {#each groups as group, index (group.id)}
@@ -383,24 +383,24 @@
             type="button"
             class="shrink-0 rounded px-2 py-1 text-xs text-textcolor2 hover:bg-textcolor/10 hover:text-textcolor cursor-pointer"
             onclick={() => renameGroup(group)}
-          >{language.edit}</button>
+          >{m.edit()}</button>
           <button
             type="button"
             class="shrink-0 rounded px-2 py-1 text-xs text-textcolor2 hover:bg-textcolor/10 hover:text-draculared cursor-pointer"
             onclick={() => removeGroup(group.id)}
-          >{language.moduleSandboxGroups.remove}</button>
+          >{m.moduleSandboxGroups_remove()}</button>
         </div>
 
         <div class="border-b border-darkborderc p-3">
           <div class="mb-1 text-xs text-textcolor2">
-            {language.moduleSandboxGroups.modelShort}
+            {m.moduleSandboxGroups_modelShort()}
           </div>
           <ModelList
             value={group.subModel}
             onChange={(value) =>
               updateModuleSandboxGroup(group.id, { subModel: value })}
             blankable
-            noneText={language.moduleSandboxGroups.defaultShort}
+            noneText={m.moduleSandboxGroups_defaultShort()}
             noMargin
           />
         </div>
@@ -414,7 +414,7 @@
               <button
                 type="button"
                 aria-pressed={member.dependency === true}
-                title={language.moduleSandboxGroups.dependencyHelp}
+                title={m.moduleSandboxGroups_dependencyHelp()}
                 class="shrink-0 rounded px-2 py-1 text-xs hover:bg-textcolor/10 cursor-pointer {member.dependency ? 'bg-textcolor/10 text-textcolor' : 'text-textcolor2'}"
                 onclick={() =>
                   setSandboxMemberDependency(
@@ -422,7 +422,7 @@
                     member.instanceId,
                     !member.dependency,
                   )}
-              >{language.moduleSandboxGroups.dependency}</button>
+              >{m.moduleSandboxGroups_dependency()}</button>
               <button
                 type="button"
                 class="shrink-0 rounded px-2 py-1 text-xs text-textcolor2 hover:bg-textcolor/10 hover:text-draculared cursor-pointer"
@@ -431,20 +431,20 @@
                     group.id,
                     member.instanceId,
                   )}
-              >{language.moduleSandboxGroups.remove}</button>
+              >{m.moduleSandboxGroups_remove()}</button>
             </div>
           {/each}
         </div>
 
         <div class="flex gap-2 border-t border-darkborderc p-3">
           <select
-            aria-label={language.modules}
+            aria-label={m.modules()}
             class="min-w-0 grow rounded-md border border-darkborderc bg-darkbutton px-2 py-2 text-sm"
             value={moduleChoice[group.id] ?? ""}
             onchange={(event) =>
               (moduleChoice[group.id] = event.currentTarget.value)}
           >
-            <option value="">{language.modules}</option>
+            <option value="">{m.modules()}</option>
             {#each modules.filter((module) => !group.members.some((member) => member.moduleId === module.id)) as module (module.id)}
               <option value={module.id}>{module.name}</option>
             {/each}
@@ -454,7 +454,7 @@
             disabled={!moduleChoice[group.id]}
             class="rounded-md border border-darkborderc bg-darkbutton px-3 py-2 text-sm hover:bg-selected disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
             onclick={() => addModule(group.id)}
-          >{language.moduleSandboxGroups.add}</button>
+          >{m.moduleSandboxGroups_add()}</button>
         </div>
       </section>
     {/each}

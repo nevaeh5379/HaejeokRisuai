@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { language } from "src/lang";
+    import * as m from "src/paraglide/messages";
     import { defaultHotkeys } from "src/ts/gui/defaulthotkeys";
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
@@ -20,7 +20,40 @@
     let hotkeys = $state<Hotkey[]>([]);
     let hydrated = $state(false);
     let pendingWrites = 0;
-    const hotkeyDescriptions: Record<string, string> = language.hotkeyDesc;
+    /**
+     * Explicit lookup map from Paraglide message functions, keyed by hotkey action.
+     *
+     * 한국어: 단축키 액션별 Paraglide 메시지 함수의 명시적 조회 맵.
+     */
+    const hotkeyDescriptions: Record<string, () => string> = {
+        reroll: m.hotkeyDesc_reroll,
+        unreroll: m.hotkeyDesc_unreroll,
+        translate: m.hotkeyDesc_translate,
+        remove: m.hotkeyDesc_remove,
+        edit: m.hotkeyDesc_edit,
+        copy: m.hotkeyDesc_copy,
+        send: m.hotkeyDesc_send,
+        settings: m.hotkeyDesc_settings,
+        home: m.hotkeyDesc_home,
+        presets: m.hotkeyDesc_presets,
+        persona: m.hotkeyDesc_persona,
+        modelSelect: m.hotkeyDesc_modelSelect,
+        toggleCSS: m.hotkeyDesc_toggleCSS,
+        prevChar: m.hotkeyDesc_prevChar,
+        nextChar: m.hotkeyDesc_nextChar,
+        quickMenu: m.hotkeyDesc_quickMenu,
+        quickSettings: m.hotkeyDesc_quickSettings,
+        toggleVoice: m.hotkeyDesc_toggleVoice,
+        toggleLog: m.hotkeyDesc_toggleLog,
+        previewRequest: m.hotkeyDesc_previewRequest,
+        import: m.hotkeyDesc_import,
+        export: m.hotkeyDesc_export,
+        webcam: m.hotkeyDesc_webcam,
+        focusInput: m.hotkeyDesc_focusInput,
+        scrollToActiveChar: m.hotkeyDesc_scrollToActiveChar,
+        popupEditor: m.hotkeyDesc_popupEditor,
+        loadout: m.hotkeyDesc_loadout,
+    };
 
     /**
      * Persists the complete hotkey list to root settings.
@@ -70,7 +103,7 @@
 
 {#if window.innerWidth < 768}
     <span class="text-red-500">
-        {language.screenTooSmall}
+        {m.screenTooSmall()}
     </span>
 
 {:else}
@@ -78,13 +111,13 @@
     <table>
         <thead>
             <tr>
-                <th>{language.hotkey}</th>
+                <th>{m.hotkey()}</th>
             </tr>
         </thead>
         <tbody>
             {#each hotkeys as hotkey, index}
                 <tr>
-                    <td>{hotkeyDescriptions[hotkey.action] ?? hotkey.action}</td>
+                    <td>{hotkeyDescriptions[hotkey.action]?.() ?? hotkey.action}</td>
                     <td>
 
                         <button

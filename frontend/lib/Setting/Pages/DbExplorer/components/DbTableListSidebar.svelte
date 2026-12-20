@@ -12,8 +12,7 @@
         TableIcon,
         XIcon
     } from '@lucide/svelte'
-    import { language } from 'src/lang'
-    import TextInput from 'src/lib/UI/GUI/TextInput.svelte'
+    import * as m from "src/paraglide/messages";import TextInput from 'src/lib/UI/GUI/TextInput.svelte'
     import type { ParsedTableInfo } from '../types'
 
     interface Props {
@@ -129,7 +128,7 @@
             <div class="flex items-center gap-2 min-w-0">
                 <LayersIcon size={15} class="text-textcolor2 shrink-0" />
                 <span class="text-xs font-bold text-textcolor uppercase tracking-wider truncate">
-                    {language.postgresDbExplorerTables}
+                    {m.postgresDbExplorerTables()}
                 </span>
                 <span class="rounded-full bg-darkbutton px-1.5 py-0.2 text-[10px] font-mono text-textcolor2">
                     {tables.length}
@@ -157,7 +156,7 @@
                     class="flex items-center gap-1 rounded-md px-2 py-0.5 text-xs whitespace-nowrap transition-colors {selectedSchema === 'all' ? 'bg-selected text-textcolor font-semibold shadow-xs' : 'text-textcolor2 hover:bg-darkbutton hover:text-textcolor'}"
                     onclick={() => onSelectSchema('all')}
                 >
-                    <span>{language.postgresDbExplorerAllSchemas ?? 'All'}</span>
+                    <span>{m.postgresDbExplorerAllSchemas() ?? 'All'}</span>
                     <span class="text-[10px] opacity-70 font-mono">({tables.length})</span>
                 </button>
                 {#each availableSchemas as schema (schema)}
@@ -185,7 +184,7 @@
                     size="sm"
                     fullwidth={true}
                     oninput={(e) => onFilterChange((e.currentTarget as HTMLInputElement).value)}
-                    placeholder={language.postgresDbExplorerFilterTables}
+                    placeholder={m.postgresDbExplorerFilterTables()}
                     className="pl-7 pr-6 py-1 text-xs bg-darkbg/90 border-darkborderc/80 rounded-lg focus:border-selected"
                 />
                 {#if tableFilter}
@@ -255,7 +254,7 @@
                     </div>
                 {:else}
                     <div class="py-8 text-center text-xs text-textcolor2">
-                        {language.postgresDbExplorerNoTables}
+                        {m.postgresDbExplorerNoTables()}
                     </div>
                 {/each}
             {:else}
@@ -280,7 +279,7 @@
                         </button>
                     {:else}
                         <div class="py-8 text-center text-xs text-textcolor2">
-                            {language.postgresDbExplorerNoTables}
+                            {m.postgresDbExplorerNoTables()}
                         </div>
                     {/each}
                 </div>

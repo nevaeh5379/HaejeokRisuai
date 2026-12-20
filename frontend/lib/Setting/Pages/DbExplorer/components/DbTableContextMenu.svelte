@@ -10,8 +10,7 @@
         RefreshCwIcon,
         SearchIcon
     } from '@lucide/svelte'
-    import { language } from 'src/lang'
-    import type { TableContextMenuData } from '../types'
+    import * as m from "src/paraglide/messages";import type { TableContextMenuData } from '../types'
 
     interface Props {
         contextMenu: TableContextMenuData
@@ -86,7 +85,7 @@
                 onclick={() => onCopyValue(contextMenu.cellValue)}
             >
                 <CopyIcon size={14} class="text-textcolor2 shrink-0" />
-                <span>{language.postgresDbExplorerCopyValue}</span>
+                <span>{m.postgresDbExplorerCopyValue()}</span>
             </button>
             {#if contextMenu.row}
                 <button
@@ -95,7 +94,7 @@
                     onclick={() => onCopyRowJson(contextMenu.row!)}
                 >
                     <CopyIcon size={14} class="text-textcolor2 shrink-0" />
-                    <span>{language.postgresDbExplorerCopyRowJson}</span>
+                    <span>{m.postgresDbExplorerCopyRowJson()}</span>
                 </button>
                 <button
                     type="button"
@@ -103,7 +102,7 @@
                     onclick={() => onViewDetail(contextMenu.row!)}
                 >
                     <FileTextIcon size={14} class="text-textcolor2 shrink-0" />
-                    <span>{language.postgresDbExplorerViewDetail}</span>
+                    <span>{m.postgresDbExplorerViewDetail()}</span>
                 </button>
             {/if}
             {#if contextMenu.cellValue !== null && contextMenu.cellValue !== undefined}
@@ -113,7 +112,7 @@
                     onclick={() => onSearchValue(contextMenu.cellValue)}
                 >
                     <SearchIcon size={14} class="text-textcolor2 shrink-0" />
-                    <span>{language.postgresDbExplorerSearchThisValue}</span>
+                    <span>{m.postgresDbExplorerSearchThisValue()}</span>
                 </button>
             {/if}
             <div class="my-1 border-t border-darkborderc/60"></div>
@@ -125,7 +124,7 @@
                     onclick={() => onHideColumn(contextMenu.columnName!)}
                 >
                     <EyeOffIcon size={14} class="text-textcolor2 shrink-0" />
-                    <span>{language.postgresDbExplorerHideColumn}</span>
+                    <span>{m.postgresDbExplorerHideColumn()}</span>
                 </button>
                 <button
                     type="button"
@@ -133,7 +132,7 @@
                     onclick={() => onShowOnlyColumn(contextMenu.columnName!)}
                 >
                     <EyeIcon size={14} class="text-textcolor2 shrink-0" />
-                    <span>{language.postgresDbExplorerShowOnlyColumn}</span>
+                    <span>{m.postgresDbExplorerShowOnlyColumn()}</span>
                 </button>
             {/if}
         {:else if contextMenu.type === 'header'}
@@ -144,7 +143,7 @@
                     onclick={() => onSortColumn(contextMenu.columnName!, 'asc')}
                 >
                     <ArrowUpIcon size={14} class="text-textcolor2 shrink-0" />
-                    <span>{language.postgresDbExplorerSortAsc}</span>
+                    <span>{m.postgresDbExplorerSortAsc()}</span>
                 </button>
                 <button
                     type="button"
@@ -152,7 +151,7 @@
                     onclick={() => onSortColumn(contextMenu.columnName!, 'desc')}
                 >
                     <ArrowDownIcon size={14} class="text-textcolor2 shrink-0" />
-                    <span>{language.postgresDbExplorerSortDesc}</span>
+                    <span>{m.postgresDbExplorerSortDesc()}</span>
                 </button>
                 <button
                     type="button"
@@ -160,7 +159,7 @@
                     onclick={() => onCopyColumnName(contextMenu.columnName!)}
                 >
                     <CopyIcon size={14} class="text-textcolor2 shrink-0" />
-                    <span>{language.postgresDbExplorerCopyColumnName}</span>
+                    <span>{m.postgresDbExplorerCopyColumnName()}</span>
                 </button>
                 <div class="my-1 border-t border-darkborderc/60"></div>
                 <button
@@ -170,7 +169,7 @@
                     onclick={() => onHideColumn(contextMenu.columnName!)}
                 >
                     <EyeOffIcon size={14} class="text-textcolor2 shrink-0" />
-                    <span>{language.postgresDbExplorerHideColumn}</span>
+                    <span>{m.postgresDbExplorerHideColumn()}</span>
                 </button>
                 <button
                     type="button"
@@ -178,7 +177,7 @@
                     onclick={() => onShowOnlyColumn(contextMenu.columnName!)}
                 >
                     <EyeIcon size={14} class="text-textcolor2 shrink-0" />
-                    <span>{language.postgresDbExplorerShowOnlyColumn}</span>
+                    <span>{m.postgresDbExplorerShowOnlyColumn()}</span>
                 </button>
                 {#if hasHiddenColumns}
                     <button
@@ -187,7 +186,7 @@
                         onclick={onShowAllColumns}
                     >
                         <Columns3Icon size={14} class="text-textcolor2 shrink-0" />
-                        <span>{language.postgresDbExplorerAllColumns}</span>
+                        <span>{m.postgresDbExplorerAllColumns()}</span>
                     </button>
                 {/if}
             {/if}
@@ -199,7 +198,7 @@
                     onclick={() => onCopyTableName(contextMenu.tableName!)}
                 >
                     <CopyIcon size={14} class="text-textcolor2 shrink-0" />
-                    <span>{language.postgresDbExplorerCopyTableName}</span>
+                    <span>{m.postgresDbExplorerCopyTableName()}</span>
                 </button>
                 <button
                     type="button"
@@ -207,7 +206,7 @@
                     onclick={onRefreshTable}
                 >
                     <RefreshCwIcon size={14} class="text-textcolor2 shrink-0" />
-                    <span>{language.postgresDbExplorerRefresh}</span>
+                    <span>{m.postgresDbExplorerRefresh()}</span>
                 </button>
             {/if}
         {/if}

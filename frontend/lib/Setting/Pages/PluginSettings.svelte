@@ -7,7 +7,7 @@
     PowerIcon,
     PowerOffIcon,
   } from "@lucide/svelte";
-  import { language } from "src/lang";
+  import * as m from "src/paraglide/messages";
   import { alertConfirm, alertMd, alertSelect } from "src/ts/gui/alert";
   import { TriangleAlert } from "@lucide/svelte";
 
@@ -61,26 +61,26 @@
   });
 </script>
 
-<h2 class="mb-2 text-2xl font-bold mt-2">{language.plugin}</h2>
+<h2 class="mb-2 text-2xl font-bold mt-2">{m.plugin()}</h2>
 
-<span class="text-draculared text-xs mb-4">{language.pluginWarn}</span>
+<span class="text-draculared text-xs mb-4">{m.pluginWarn()}</span>
 
 {#if isLoading}
-  <div role="status" class="text-textcolor2 py-4">{language.loading}...</div>
+  <div role="status" class="text-textcolor2 py-4">{m.loading()}...</div>
 {:else if loadFailed}
   <div role="alert" class="text-textcolor2 py-4">
-    <p>{language.pluginLoadFailed}</p>
+    <p>{m.pluginLoadFailed()}</p>
     <button
       class="mt-2 hover:text-textcolor cursor-pointer"
       onclick={loadPluginSettings}
     >
-      {language.pluginLoadRetry}
+      {m.pluginLoadRetry()}
     </button>
   </div>
 {:else}
   <div class="border-solid border-darkborderc p-2 flex flex-col border-1">
     {#if !plugins || plugins.length === 0}
-      <span class="text-textcolor2">{language.noPlugins}</span>
+      <span class="text-textcolor2">{m.noPlugins()}</span>
     {/if}
     {#each plugins as plugin, i (plugin.id)}
       {#if i !== 0}
@@ -118,7 +118,7 @@
           <button
             class="text-yellow-400 hover:gray-200 cursor-pointer"
             onclick={() => {
-              alertMd(language.pluginV2Warning);
+              alertMd(m.pluginV2Warning());
             }}
           >
             <TriangleAlert />
@@ -148,7 +148,7 @@
                 class="text-green-400 hover:gray-200 cursor-pointer"
                 onclick={async () => {
                   const v = await alertConfirm(
-                    language.pluginUpdateFoundInstallIt,
+                    m.pluginUpdateFoundInstallIt(),
                   );
                   if (v) {
                     updatePlugin(plugin);
@@ -180,7 +180,7 @@
           class="textcolor2 hover:gray-200 cursor-pointer"
           onclick={async () => {
             const v = await alertConfirm(
-              language.removeConfirm + (plugin.displayName ?? plugin.name),
+              m.removeConfirm() + (plugin.displayName ?? plugin.name),
             );
             if (v) {
               const storage = await getSqlStorage();
@@ -210,7 +210,7 @@
       </div>
       {#if plugin.version === 1}
         <span class="text-draculared text-xs">
-          {language.pluginVersionWarn
+          {m.pluginVersionWarn()
             .replace("{{plugin_version}}", "API V1")
             .replace("{{required_version}}", "API V3")}
         </span>
@@ -301,7 +301,7 @@
                     }}
                     margin={false}
                     name={plugin?.argMeta?.[arg]?.checkbox === "1"
-                      ? language.enable
+                      ? m.enable()
                       : plugin?.argMeta?.[arg]?.checkbox}
                   />
                 {:else if plugin?.argMeta?.[arg]?.radio}
@@ -353,7 +353,7 @@
           await alertSelect([
             "Import plugin with hot reload",
             "Download plugin template",
-            language.cancel,
+            m.cancel(),
           ]),
         );
         switch (v) {

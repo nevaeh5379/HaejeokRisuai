@@ -55,7 +55,7 @@ import {
 } from "../process/modules/modules";
 import hljs from "highlight.js/lib/core";
 import "highlight.js/styles/atom-one-dark.min.css";
-import { language } from "src/lang";
+import * as m from "src/paraglide/messages";
 import katex from "katex";
 import { getModelInfo } from "../model/modellist";
 import {
@@ -743,7 +743,7 @@ async function renderHighlightableMarkdown(data: string) {
       } else if (lang === "error") {
         rendered = rendered.replace(
           placeholder,
-          `<div class="risu-error"><h1>${language.error}</h1>${md.utils.escapeHtml(code)}</div>`,
+          `<div class="risu-error"><h1>${m.error()}</h1>${md.utils.escapeHtml(code)}</div>`,
         );
       } else {
         const highlighted = hljs.highlight(code, {
@@ -1184,7 +1184,7 @@ function parseThoughtsAndTools(data: string) {
         j++;
       }
       if (depth === 0) {
-        result += `<details><summary>${language.cot}</summary>${data.substring(i + 10, j - 1)}</details>`;
+        result += `<details><summary>${m.cot()}</summary>${data.substring(i + 10, j - 1)}</details>`;
         i = j + 10;
         continue;
       }
@@ -1194,7 +1194,7 @@ function parseThoughtsAndTools(data: string) {
   return result.replace(
     /<tool_call>(.+?)<\/tool_call>/gms,
     (full, txt: string) => {
-      return `<div class="x-risu-tool-call">🛠️ ${language.toolCalled.replace("{{tool}}", txt.split("\uf100")?.[1] ?? "unknown")}</div>\n\n`;
+      return `<div class="x-risu-tool-call">🛠️ ${m.toolCalled().replace("{{tool}}", txt.split("\uf100")?.[1] ?? "unknown")}</div>\n\n`;
     },
   );
 }

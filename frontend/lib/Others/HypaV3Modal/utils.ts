@@ -7,7 +7,7 @@ import {
 import { alertConfirm } from "src/ts/gui/alert";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-import { language } from "src/lang";
+import * as m from "src/paraglide/messages";
 
 export async function alertConfirmTwice(
   firstMessage: string,
@@ -140,7 +140,7 @@ export function getCategoryName(
   categories: any[],
 ): string {
   const category = categories.find((c) => c.id === (categoryId || ""));
-  return category?.name || language.hypaV3Modal.unclassified;
+  return category?.name || m.hypaV3Modal_unclassified();
 }
 
 export function createCategoryId(): string {

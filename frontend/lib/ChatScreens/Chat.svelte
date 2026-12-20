@@ -58,7 +58,7 @@
   import { onDestroy, onMount } from "svelte";
   import { type Unsubscriber } from "svelte/store";
   import { v4 as uuidv4, v4 } from "uuid";
-  import { language } from "../../lang";
+  import * as m from "src/paraglide/messages";
   import {
     alertClear,
     alertConfirm,
@@ -388,11 +388,11 @@
     }
 
     const rm = appSettings.askRemoval
-      ? await alertConfirm(language.removeChat)
+      ? await alertConfirm(m.removeChat())
       : true;
     if (rm) {
       if (appSettings.instantRemove || rec) {
-        const r = await alertConfirm(language.instantRemoveConfirm);
+        const r = await alertConfirm(m.instantRemoveConfirm());
         if (!r) {
           const deletedIds = messages
             .slice(targetIndex)
@@ -870,7 +870,7 @@
     } else {
       const msgSender = message.role === "user" ? await getUserName() : name;
       const newName = await alertInput(
-        language.bookmarkAskNameOrDefault,
+        m.bookmarkAskNameOrDefault(),
         [],
         "",
       );
@@ -990,7 +990,7 @@
         >
           <RefreshCcwIcon size={20} />
           <span class="ml-1">
-            {language.retranslate}
+            {m.retranslate()}
           </span>
         </button>
         <button
@@ -1012,8 +1012,8 @@
           <PencilIcon size={20} />
           <span class="ml-1">
             {editTranslationMode
-              ? language.editTranslationSave
-              : language.editTranslation}
+              ? m.editTranslationSave()
+              : m.editTranslation()}
           </span>
         </button>
       {/if}
@@ -1047,7 +1047,7 @@
           {#if hideButtons}
             <span class="text-blue-500">
               <GitBranch size={20} class="inline-block mr-1" />
-              {language.branchedText.replace("{}", parts[3] ?? "")}
+              {m.branchedText().replace("{}", parts[3] ?? "")}
             </span>
           {:else}
             <button
@@ -1059,7 +1059,7 @@
               }}
             >
               <GitBranch size={20} class="inline-block mr-1" />
-              {language.branchedText.replace("{}", parts[3] ?? "")}
+              {m.branchedText().replace("{}", parts[3] ?? "")}
             </button>
           {/if}
         {/if}
@@ -1069,7 +1069,7 @@
     </div>
   {:else if blankMessage}
     <div class="w-full flex justify-center text-textcolor2 italic mb-12">
-      {language.noMessage}
+      {m.noMessage()}
     </div>
   {:else}
     {@const chatReloadPointer = displayController.revision}
@@ -1193,7 +1193,7 @@
           : msgDisplay;
         if (window.navigator.clipboard.write) {
           try {
-            alertWait(language.loading);
+            alertWait(m.loading());
             const fullCharacter = await loadFullCharacter();
             const root = document.querySelector(":root") as HTMLElement;
 
@@ -1478,23 +1478,23 @@
                 "text/html": new Blob([html], { type: "text/html" }),
               }),
             ]);
-            alertNormal(language.copied);
+            alertNormal(m.copied());
             return;
           } catch (e) {
             alertClear();
             window.navigator.clipboard.writeText(copyText).then(() => {
-              setStatusMessage(language.copied);
+              setStatusMessage(m.copied());
             });
           }
         }
         window.navigator.clipboard.writeText(copyText).then(() => {
-          setStatusMessage(language.copied);
+          setStatusMessage(m.copied());
         });
       }}
     >
       <CopyIcon size={20} />
       {#if showNames}
-        <span class="ml-1">{language.copy}</span>
+        <span class="ml-1">{m.copy()}</span>
       {/if}
     </button>
   {/if}
@@ -1551,7 +1551,7 @@
         <TrashIcon size={20} />
 
         {#if showNames}
-          <span class="ml-1">{language.remove}</span>
+          <span class="ml-1">{m.remove()}</span>
         {/if}
       </button>
     {/if}
@@ -1569,13 +1569,13 @@
     >
       <LanguagesIcon />
       {#if showNames}
-        <span class="ml-1">{language.translate}</span>
+        <span class="ml-1">{m.translate()}</span>
       {/if}
     </button>
   {/if}
   {#if idx > -1 && !isOptimizedStreamingMessage}
     <button
-      title={language.edit}
+      title={m.edit()}
       class={"flex items-center hover:text-blue-500 transition-colors button-icon-edit " +
         (editMode ? "text-blue-400" : "")}
       disabled={originalEditControlDisabled}
@@ -1584,12 +1584,12 @@
       <PencilIcon size={20} />
 
       {#if showNames}
-        <span class="ml-1">{language.edit}</span>
+        <span class="ml-1">{m.edit()}</span>
       {/if}
     </button>
     {#if editMode}
       <button
-        title={`${language.edit} (${language.branch})`}
+        title={`${m.edit()} (${m.branch()})`}
         class="flex items-center hover:text-blue-500 transition-colors button-icon-edit-branch"
         onclick={() => {
           editMode = false;
@@ -1598,7 +1598,7 @@
       >
         <GitBranch size={20} />
         {#if showNames}
-          <span class="ml-1">{language.edit} ({language.branch})</span>
+          <span class="ml-1">{m.edit()} ({m.branch()})</span>
         {/if}
       </button>
     {/if}
@@ -1652,7 +1652,7 @@
     >
       <BookmarkIcon size={20} />
       {#if showNames}
-        <span class="ml-1">{language.bookmark}</span>
+        <span class="ml-1">{m.bookmark()}</span>
       {/if}
     </button>
   {/if}
@@ -1697,7 +1697,7 @@
   >
     <SplitIcon size={20} />
     {#if showNames}
-      <span class="ml-1">{language.branch}</span>
+      <span class="ml-1">{m.branch()}</span>
     {/if}
   </button>
 
@@ -1720,7 +1720,7 @@
   >
     <PowerOff size={20} />
     {#if showNames}
-      <span class="ml-1">{language.disableMessage}</span>
+      <span class="ml-1">{m.disableMessage()}</span>
     {/if}
   </button>
 
@@ -1744,7 +1744,7 @@
   >
     <Scissors size={20} />
     {#if showNames}
-      <span class="ml-1">{language.disableAbove}</span>
+      <span class="ml-1">{m.disableAbove()}</span>
     {/if}
   </button>
 {/snippet}
@@ -2140,7 +2140,7 @@
                     }}
                   >
                     <PencilIcon size={16} />
-                    <span>{language.edit}</span>
+                    <span>{m.edit()}</span>
                   </button>
                 </div>
               </div>

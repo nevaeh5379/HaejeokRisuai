@@ -22,8 +22,7 @@
         UploadIcon,
         ZapIcon
     } from '@lucide/svelte'
-    import { language } from 'src/lang'
-    import Button from 'src/lib/UI/GUI/Button.svelte'
+    import * as m from "src/paraglide/messages";import Button from 'src/lib/UI/GUI/Button.svelte'
     import CheckInput from 'src/lib/UI/GUI/CheckInput.svelte'
     import NumberInput from 'src/lib/UI/GUI/NumberInput.svelte'
     import TextInput from 'src/lib/UI/GUI/TextInput.svelte'
@@ -225,11 +224,11 @@
 
     async function testBackupConnection() {
         if (!backupVendor) {
-            alertError(language.sqlSelectVendorFirst)
+            alertError(m.sqlSelectVendorFirst())
             return
         }
         if (!isBackupParamsComplete(backupVendor)) {
-            alertError(language.sqlConfigIncomplete)
+            alertError(m.sqlConfigIncomplete())
             return
         }
         backupTesting = true
@@ -237,9 +236,9 @@
             const storage = getNodeStorage()
             const result = await storage.sql.testBackupConnection(backupVendor, buildBackupParams(backupVendor))
             if (result.success) {
-                alertNormal(language.sqlConnectionSuccess)
+                alertNormal(m.sqlConnectionSuccess())
             } else {
-                alertError(result.error || language.sqlConnectionFailed)
+                alertError(result.error || m.sqlConnectionFailed())
             }
         } catch (error) {
             alertError(error)
@@ -250,14 +249,14 @@
 
     async function applyBackupConfiguration() {
         if (!backupVendor) {
-            alertError(language.sqlSelectVendorFirst)
+            alertError(m.sqlSelectVendorFirst())
             return
         }
         if (!isBackupParamsComplete(backupVendor)) {
-            alertError(language.sqlConfigIncomplete)
+            alertError(m.sqlConfigIncomplete())
             return
         }
-        if (!await alertConfirm(language.sqlBackupApplyConfirm)) {
+        if (!await alertConfirm(m.sqlBackupApplyConfirm())) {
             return
         }
         backupApplying = true
@@ -269,7 +268,7 @@
                 mirroring: { enabled: backupMirroring },
                 snapshot: { enabled: backupSnapshotEnabled, intervalMinutes: backupSnapshotInterval }
             })
-            alertNormal(language.sqlBackupApplySuccess)
+            alertNormal(m.sqlBackupApplySuccess())
             await refreshBackupStatus()
         } catch (error) {
             alertError(error)
@@ -279,21 +278,21 @@
     }
 
     async function resyncBackupNow() {
-        if (!await alertConfirm(language.sqlBackupResyncConfirm)) {
+        if (!await alertConfirm(m.sqlBackupResyncConfirm())) {
             return
         }
         backupResyncing = true
         backupProgressData = {
             stage: 'reading',
             percentage: 5,
-            message: language.sqlBackupProgressReading
+            message: m.sqlBackupProgressReading()
         }
         try {
             const storage = getNodeStorage()
             await storage.sql.resyncBackup((event) => {
                 backupProgressData = event
             })
-            alertNormal(language.sqlBackupResyncSuccess)
+            alertNormal(m.sqlBackupResyncSuccess())
             await refreshBackupStatus()
         } catch (error) {
             alertError(error)
@@ -306,21 +305,21 @@
     }
 
     async function restoreFromBackupNow() {
-        if (!await alertConfirm(language.sqlBackupRestoreToMainConfirm)) {
+        if (!await alertConfirm(m.sqlBackupRestoreToMainConfirm())) {
             return
         }
         backupRestoring = true
         backupProgressData = {
             stage: 'reading',
             percentage: 5,
-            message: language.sqlBackupProgressRestoring
+            message: m.sqlBackupProgressRestoring()
         }
         try {
             const storage = getNodeStorage()
             await storage.sql.restoreFromBackup((event) => {
                 backupProgressData = event
             })
-            alertNormal(language.sqlBackupRestoreToMainSuccess)
+            alertNormal(m.sqlBackupRestoreToMainSuccess())
             setTimeout(() => location.reload(), 500)
         } catch (error) {
             alertError(error)
@@ -330,14 +329,14 @@
     }
 
     async function removeBackupConfiguration() {
-        if (!await alertConfirm(language.sqlBackupRemoveConfirm)) {
+        if (!await alertConfirm(m.sqlBackupRemoveConfirm())) {
             return
         }
         backupRemoving = true
         try {
             const storage = getNodeStorage()
             await storage.sql.removeBackup()
-            alertNormal(language.sqlBackupRemoveSuccess)
+            alertNormal(m.sqlBackupRemoveSuccess())
             localBackup = null
             await refreshBackupStatus()
         } catch (error) {
@@ -348,7 +347,7 @@
     }
 
     function formatTime(value: string | null | undefined) {
-        if (!value) return language.sqlBackupNever
+        if (!value) return m.sqlBackupNever()
         return new Date(value).toLocaleString()
     }
 
@@ -401,7 +400,7 @@
                 onclick={() => activeSection = 'assets'}
             >
                 <HardDriveIcon class="h-4 w-4 shrink-0" />
-                <span>{language.storageTabBackend}</span>
+                <span>{m.storageTabBackend()}</span>
                 {#if config}
                     <span class="rounded-full bg-darkbutton px-1.5 py-0.2 text-[10px] font-mono text-textcolor2 border border-darkborderc/40">
                         {config.storageType.toUpperCase()}
@@ -415,13 +414,13 @@
                 onclick={() => activeSection = 'backup'}
             >
                 <ShieldCheckIcon class="h-4 w-4 shrink-0" />
-                <span>{language.sqlBackupTitle}</span>
+                <span>{m.sqlBackupTitle()}</span>
                 {#if localBackup?.configured}
                     <span class="rounded-full px-1.5 py-0.2 text-[10px] font-mono shrink-0 {localBackup.enabled ? 'bg-darkbutton border border-darkborderc text-textcolor flex items-center gap-1' : 'bg-darkbutton text-textcolor2'}">
                         {#if localBackup.enabled}
                             <span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
                         {/if}
-                        {localBackup.enabled ? language.storageActive : language.storageInactive}
+                        {localBackup.enabled ? m.storageActive() : m.storageInactive()}
                     </span>
                 {/if}
             </button>
@@ -455,13 +454,13 @@
                 <div class="flex items-center gap-2">
                     <h3 class="text-sm sm:text-base font-bold text-textcolor flex items-center gap-2">
                         <LayersIcon class="h-4.5 w-4.5 text-textcolor" />
-                        <span>{language.storageBackendSelect}</span>
+                        <span>{m.storageBackendSelect()}</span>
                     </h3>
                     <button
                         type="button"
                         class="text-textcolor2 hover:text-textcolor transition-colors cursor-pointer p-0.5"
-                        title={language.storageBackendSelectDescription}
-                        onclick={() => alertNormal(language.storageBackendSelectDescription)}
+                        title={m.storageBackendSelectDescription()}
+                        onclick={() => alertNormal(m.storageBackendSelectDescription())}
                         aria-label="도움말"
                     >
                         <CircleQuestionMarkIcon size={14} />
@@ -472,7 +471,7 @@
             {#if config?.managedByEnvironment}
                 <div class="flex items-start gap-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3.5 text-xs text-amber-200">
                     <AlertCircleIcon class="h-4 w-4 shrink-0 mt-0.5 text-amber-400" />
-                    <span class="leading-relaxed">{language.s3EnvironmentManaged}</span>
+                    <span class="leading-relaxed">{m.s3EnvironmentManaged()}</span>
                 </div>
             {/if}
 
@@ -484,21 +483,21 @@
                     class="group relative flex items-center justify-between rounded-xl border p-3.5 sm:p-4 text-left transition-all duration-150 cursor-pointer {storageType === 'fs' ? 'border-indigo-500/50 bg-indigo-500/10 text-textcolor ring-1 ring-indigo-500/30 shadow-xs font-medium' : 'border-darkborderc bg-bgcolor/40 hover:border-indigo-500/30 hover:bg-darkbg text-textcolor2'} {config?.managedByEnvironment ? 'pointer-events-none opacity-60' : ''}"
                     onclick={() => onSelectBackend('fs')}
                     disabled={config?.managedByEnvironment}
-                    title={language.storageBackendFsDesc}
+                    title={m.storageBackendFsDesc()}
                 >
                     <div class="flex items-center gap-3 min-w-0">
                         <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-darkbutton text-indigo-400 border border-darkborderc">
                             <FolderArchiveIcon class="h-4.5 w-4.5" />
                         </div>
                         <div class="min-w-0">
-                            <div class="text-xs sm:text-sm font-bold text-textcolor">{language.storageBackendLocalFs}</div>
+                            <div class="text-xs sm:text-sm font-bold text-textcolor">{m.storageBackendLocalFs()}</div>
                             <div class="text-[11px] text-textcolor2 truncate">서버 로컬 디스크</div>
                         </div>
                     </div>
                     {#if config?.storageType === 'fs'}
                         <span class="rounded-full bg-indigo-500/15 border border-indigo-500/30 px-2 py-0.5 text-[10px] font-semibold text-indigo-300 shrink-0 flex items-center gap-1">
                             <span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
-                            {language.storageActive}
+                            {m.storageActive()}
                         </span>
                     {/if}
                 </button>
@@ -509,21 +508,21 @@
                     class="group relative flex items-center justify-between rounded-xl border p-3.5 sm:p-4 text-left transition-all duration-150 cursor-pointer {storageType === 's3' ? 'border-blue-500/50 bg-blue-500/10 text-textcolor ring-1 ring-blue-500/30 shadow-xs font-medium' : 'border-darkborderc bg-bgcolor/40 hover:border-blue-500/30 hover:bg-darkbg text-textcolor2'} {config?.managedByEnvironment ? 'pointer-events-none opacity-60' : ''}"
                     onclick={() => onSelectBackend('s3')}
                     disabled={config?.managedByEnvironment}
-                    title={language.storageBackendS3Desc}
+                    title={m.storageBackendS3Desc()}
                 >
                     <div class="flex items-center gap-3 min-w-0">
                         <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-darkbutton text-blue-400 border border-darkborderc">
                             <ServerIcon class="h-4.5 w-4.5" />
                         </div>
                         <div class="min-w-0">
-                            <div class="text-xs sm:text-sm font-bold text-textcolor">{language.storageBackendS3}</div>
+                            <div class="text-xs sm:text-sm font-bold text-textcolor">{m.storageBackendS3()}</div>
                             <div class="text-[11px] text-textcolor2 truncate">RustFS, MinIO, S3, R2</div>
                         </div>
                     </div>
                     {#if config?.storageType === 's3' && config?.enabled}
                         <span class="rounded-full bg-blue-500/15 border border-blue-500/30 px-2 py-0.5 text-[10px] font-semibold text-blue-300 shrink-0 flex items-center gap-1">
                             <span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
-                            {language.storageActive}
+                            {m.storageActive()}
                         </span>
                     {/if}
                 </button>
@@ -534,21 +533,21 @@
                     class="group relative flex items-center justify-between rounded-xl border p-3.5 sm:p-4 text-left transition-all duration-150 cursor-pointer {storageType === 'azuresql' ? 'border-sky-500/50 bg-sky-500/10 text-textcolor ring-1 ring-sky-500/30 shadow-xs font-medium' : 'border-darkborderc bg-bgcolor/40 hover:border-sky-500/30 hover:bg-darkbg text-textcolor2'} {config?.azureManagedByEnvironment ? 'pointer-events-none opacity-60' : ''}"
                     onclick={() => onSelectBackend('azuresql')}
                     disabled={config?.azureManagedByEnvironment}
-                    title={language.storageBackendAzureSqlDesc}
+                    title={m.storageBackendAzureSqlDesc()}
                 >
                     <div class="flex items-center gap-3 min-w-0">
                         <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-darkbutton text-sky-400 border border-darkborderc">
                             <DatabaseIcon class="h-4.5 w-4.5" />
                         </div>
                         <div class="min-w-0">
-                            <div class="text-xs sm:text-sm font-bold text-textcolor">{language.storageBackendAzureSql}</div>
+                            <div class="text-xs sm:text-sm font-bold text-textcolor">{m.storageBackendAzureSql()}</div>
                             <div class="text-[11px] text-textcolor2 truncate">Azure SQL / MSSQL Blob</div>
                         </div>
                     </div>
                     {#if config?.storageType === 'azuresql' && config?.enabled}
                         <span class="rounded-full bg-sky-500/15 border border-sky-500/30 px-2 py-0.5 text-[10px] font-semibold text-sky-300 shrink-0 flex items-center gap-1">
                             <span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
-                            {language.storageActive}
+                            {m.storageActive()}
                         </span>
                     {/if}
                 </button>
@@ -566,13 +565,13 @@
                             <div class="flex items-center gap-2">
                                 <h4 class="text-sm sm:text-base font-bold text-textcolor flex items-center gap-2">
                                     <ServerIcon class="h-4.5 w-4.5 text-blue-400" />
-                                    <span>{language.storageConnectionSettings} (S3 / RustFS)</span>
+                                    <span>{m.storageConnectionSettings()} (S3 / RustFS)</span>
                                 </h4>
                                 <button
                                     type="button"
                                     class="text-textcolor2 hover:text-textcolor transition-colors cursor-pointer p-0.5"
-                                    title={language.s3StorageDescription}
-                                    onclick={() => alertNormal(language.s3StorageDescription)}
+                                    title={m.s3StorageDescription()}
+                                    onclick={() => alertNormal(m.s3StorageDescription())}
                                     aria-label="도움말"
                                 >
                                     <CircleQuestionMarkIcon size={14} />
@@ -584,12 +583,12 @@
                             <!-- S3 Endpoint (Full Width) -->
                             <div>
                                 <div class="flex items-center gap-1.5">
-                                    <label class="block text-xs font-medium text-textcolor2" for="s3-endpoint">{language.s3Endpoint}</label>
+                                    <label class="block text-xs font-medium text-textcolor2" for="s3-endpoint">{m.s3Endpoint()}</label>
                                     <button
                                         type="button"
                                         class="text-textcolor2/70 hover:text-textcolor transition-colors cursor-pointer"
-                                        title={language.s3EndpointHint}
-                                        onclick={() => alertNormal(language.s3EndpointHint)}
+                                        title={m.s3EndpointHint()}
+                                        onclick={() => alertNormal(m.s3EndpointHint())}
                                         aria-label="엔드포인트 도움말"
                                     >
                                         <CircleQuestionMarkIcon size={13} />
@@ -601,12 +600,12 @@
                             <!-- Bucket Name & Region (2 Columns) -->
                             <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
                                 <div>
-                                    <label class="block text-xs font-medium text-textcolor2" for="s3-bucket">{language.s3Bucket}</label>
+                                    <label class="block text-xs font-medium text-textcolor2" for="s3-bucket">{m.s3Bucket()}</label>
                                     <TextInput id="s3-bucket" bind:value={bucket} fullwidth={true} disabled={config?.managedByEnvironment} placeholder="risuai-assets" className="mt-1 text-xs" />
                                 </div>
 
                                 <div>
-                                    <label class="block text-xs font-medium text-textcolor2" for="s3-region">{language.s3Region}</label>
+                                    <label class="block text-xs font-medium text-textcolor2" for="s3-region">{m.s3Region()}</label>
                                     <TextInput id="s3-region" bind:value={region} fullwidth={true} disabled={config?.managedByEnvironment} placeholder="us-east-1" className="mt-1 text-xs" />
                                 </div>
                             </div>
@@ -614,12 +613,12 @@
                             <!-- Access Key & Secret Key (2 Columns) -->
                             <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
                                 <div>
-                                    <label class="block text-xs font-medium text-textcolor2" for="s3-access-key">{language.s3AccessKeyId}</label>
+                                    <label class="block text-xs font-medium text-textcolor2" for="s3-access-key">{m.s3AccessKeyId()}</label>
                                     <TextInput id="s3-access-key" bind:value={accessKeyId} fullwidth={true} disabled={config?.managedByEnvironment} placeholder="rustfsadmin" className="mt-1 text-xs" />
                                 </div>
 
                                 <div>
-                                    <label class="block text-xs font-medium text-textcolor2" for="s3-secret-key">{language.s3SecretAccessKey}</label>
+                                    <label class="block text-xs font-medium text-textcolor2" for="s3-secret-key">{m.s3SecretAccessKey()}</label>
                                     <TextInput id="s3-secret-key" bind:value={secretAccessKey} hideText={true} fullwidth={true} disabled={config?.managedByEnvironment} placeholder={config?.hasSecretAccessKey ? '•••••••••••• (저장됨 / 변경 시 입력)' : 'rustfsadmin'} className="mt-1 text-xs" />
                                 </div>
                             </div>
@@ -628,7 +627,7 @@
                         <!-- Checkbox Options -->
                         <div class="rounded-xl border border-darkborderc/80 bg-bgcolor/40 p-3.5 space-y-2.5 text-xs">
                             <div class="flex items-center gap-2">
-                                <CheckInput bind:check={forcePathStyle} name={language.s3ForcePathStyle} />
+                                <CheckInput bind:check={forcePathStyle} name={m.s3ForcePathStyle()} />
                                 <button
                                     type="button"
                                     class="text-textcolor2/70 hover:text-textcolor p-0.5 transition-colors cursor-pointer"
@@ -640,7 +639,7 @@
                                 </button>
                             </div>
                             <div class="flex items-center gap-2 pt-2 border-t border-darkborderc/40">
-                                <CheckInput bind:check={autoCreateBucket} name={language.s3AutoCreateBucket} />
+                                <CheckInput bind:check={autoCreateBucket} name={m.s3AutoCreateBucket()} />
                                 <button
                                     type="button"
                                     class="text-textcolor2/70 hover:text-textcolor p-0.5 transition-colors cursor-pointer"
@@ -656,11 +655,11 @@
                         {#if !config?.managedByEnvironment}
                             <div class="flex flex-wrap items-center gap-2.5 pt-3 border-t border-darkborderc/60">
                                 <Button disabled={busy || testingConnection} onclick={onTestConnection}>
-                                    {testingConnection ? language.s3Testing : language.s3TestConnection}
+                                    {testingConnection ? m.s3Testing() : m.s3TestConnection()}
                                 </Button>
 
                                 <Button className="bg-selected hover:opacity-90 font-medium" disabled={busy} onclick={onApplyConfiguration}>
-                                    {busy ? language.s3Applying : language.s3Apply}
+                                    {busy ? m.s3Applying() : m.s3Apply()}
                                 </Button>
                             </div>
                         {/if}
@@ -672,13 +671,13 @@
                             <div class="flex items-center gap-2">
                                 <h4 class="text-sm sm:text-base font-bold text-textcolor flex items-center gap-2">
                                     <DatabaseIcon class="h-4.5 w-4.5 text-sky-400" />
-                                    <span>{language.storageAzureSqlConnectionSettings}</span>
+                                    <span>{m.storageAzureSqlConnectionSettings()}</span>
                                 </h4>
                                 <button
                                     type="button"
                                     class="text-textcolor2 hover:text-textcolor transition-colors cursor-pointer p-0.5"
-                                    title={language.storageBackendAzureSqlDesc}
-                                    onclick={() => alertNormal(language.storageBackendAzureSqlDesc)}
+                                    title={m.storageBackendAzureSqlDesc()}
+                                    onclick={() => alertNormal(m.storageBackendAzureSqlDesc())}
                                     aria-label="도움말"
                                 >
                                     <CircleQuestionMarkIcon size={14} />
@@ -688,7 +687,7 @@
 
                         {#if config?.azureManagedByEnvironment}
                             <div class="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3.5 text-xs text-amber-200">
-                                {language.azureSqlManagedByEnv}
+                                {m.azureSqlManagedByEnv()}
                             </div>
                         {/if}
 
@@ -696,31 +695,31 @@
                             <!-- Host & Port (2 Columns) -->
                             <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
                                 <div class="sm:col-span-2">
-                                    <label class="block text-xs font-medium text-textcolor2" for="azure-server">{language.azureSqlHost}</label>
+                                    <label class="block text-xs font-medium text-textcolor2" for="azure-server">{m.azureSqlHost()}</label>
                                     <TextInput id="azure-server" bind:value={azureServer} fullwidth={true} disabled={config?.azureManagedByEnvironment} placeholder="your-server.database.windows.net" className="mt-1 text-xs" />
                                 </div>
 
                                 <div>
-                                    <label class="block text-xs font-medium text-textcolor2" for="azure-port">{language.azureSqlPort}</label>
+                                    <label class="block text-xs font-medium text-textcolor2" for="azure-port">{m.azureSqlPort()}</label>
                                     <TextInput id="azure-port" bind:value={azurePort} fullwidth={true} disabled={config?.azureManagedByEnvironment} placeholder="1433" className="mt-1 text-xs" />
                                 </div>
                             </div>
 
                             <!-- Database Name (Full Width) -->
                             <div>
-                                <label class="block text-xs font-medium text-textcolor2" for="azure-database">{language.azureSqlDatabase}</label>
+                                <label class="block text-xs font-medium text-textcolor2" for="azure-database">{m.azureSqlDatabase()}</label>
                                 <TextInput id="azure-database" bind:value={azureDatabase} fullwidth={true} disabled={config?.azureManagedByEnvironment} placeholder="risuai_assets" className="mt-1 text-xs" />
                             </div>
 
                             <!-- Username & Password (2 Columns) -->
                             <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
                                 <div>
-                                    <label class="block text-xs font-medium text-textcolor2" for="azure-user">{language.azureSqlUser}</label>
+                                    <label class="block text-xs font-medium text-textcolor2" for="azure-user">{m.azureSqlUser()}</label>
                                     <TextInput id="azure-user" bind:value={azureUser} fullwidth={true} disabled={config?.azureManagedByEnvironment} placeholder="admin" className="mt-1 text-xs" />
                                 </div>
 
                                 <div>
-                                    <label class="block text-xs font-medium text-textcolor2" for="azure-password">{language.azureSqlPassword}</label>
+                                    <label class="block text-xs font-medium text-textcolor2" for="azure-password">{m.azureSqlPassword()}</label>
                                     <TextInput id="azure-password" bind:value={azurePassword} hideText={true} fullwidth={true} disabled={config?.azureManagedByEnvironment} placeholder={config?.hasAzurePassword ? '•••••••••••• (저장됨 / 변경 시 입력)' : ''} className="mt-1 text-xs" />
                                 </div>
                             </div>
@@ -729,11 +728,11 @@
                         {#if !config?.azureManagedByEnvironment}
                             <div class="flex flex-wrap items-center gap-2.5 pt-3 border-t border-darkborderc/60">
                                 <Button disabled={busy || testingConnection} onclick={onTestConnection}>
-                                    {testingConnection ? language.s3Testing : language.s3TestConnection}
+                                    {testingConnection ? m.s3Testing() : m.s3TestConnection()}
                                 </Button>
 
                                 <Button className="bg-selected hover:opacity-90 font-medium" disabled={busy} onclick={onApplyConfiguration}>
-                                    {busy ? language.s3Applying : language.s3Apply}
+                                    {busy ? m.s3Applying() : m.s3Apply()}
                                 </Button>
                             </div>
                         {/if}
@@ -745,13 +744,13 @@
                             <div class="flex items-center gap-2">
                                 <h4 class="text-sm sm:text-base font-bold text-textcolor flex items-center gap-2">
                                     <FolderArchiveIcon class="h-4.5 w-4.5 text-indigo-400" />
-                                    <span>{language.storageBackendLocalFs}</span>
+                                    <span>{m.storageBackendLocalFs()}</span>
                                 </h4>
                                 <button
                                     type="button"
                                     class="text-textcolor2 hover:text-textcolor transition-colors cursor-pointer p-0.5"
-                                    title={language.storageBackendFsDesc}
-                                    onclick={() => alertNormal(language.storageBackendFsDesc)}
+                                    title={m.storageBackendFsDesc()}
+                                    onclick={() => alertNormal(m.storageBackendFsDesc())}
                                     aria-label="도움말"
                                 >
                                     <CircleQuestionMarkIcon size={14} />
@@ -771,7 +770,7 @@
                                     disabled={busy || (!config?.enabled && config?.storageType === 'fs')}
                                     onclick={onApplyConfiguration}
                                 >
-                                    {busy ? language.s3Applying : language.s3Apply}
+                                    {busy ? m.s3Applying() : m.s3Apply()}
                                 </Button>
                             </div>
                         {/if}
@@ -786,13 +785,13 @@
                     <div class="flex items-center justify-between border-b border-darkborderc/60 pb-3">
                         <h4 class="text-sm font-bold text-textcolor flex items-center gap-2">
                             <ArrowRightLeftIcon class="h-4 w-4 text-textcolor" />
-                            <span>{language.s3StatsAndTools}</span>
+                            <span>{m.s3StatsAndTools()}</span>
                         </h4>
                         <button
                             type="button"
                             class="text-textcolor2 hover:text-textcolor transition-colors cursor-pointer p-0.5"
-                            title={language.s3StatsAndToolsDescription}
-                            onclick={() => alertNormal(language.s3StatsAndToolsDescription)}
+                            title={m.s3StatsAndToolsDescription()}
+                            onclick={() => alertNormal(m.s3StatsAndToolsDescription())}
                             aria-label="도움말"
                         >
                             <CircleQuestionMarkIcon size={14} />
@@ -808,7 +807,7 @@
                                 </div>
                                 <div class="min-w-0">
                                     <div class="text-xs font-bold text-textcolor">
-                                        {config?.storageType === 'azuresql' ? language.azureSqlStorageMigrateFromLocal : language.s3MigrateFromLocal}
+                                        {config?.storageType === 'azuresql' ? m.azureSqlStorageMigrateFromLocal() : m.s3MigrateFromLocal()}
                                     </div>
                                     <div class="text-[11px] text-textcolor2 truncate">로컬 에셋을 외부 스토리지로 업로드</div>
                                 </div>
@@ -821,10 +820,10 @@
                             >
                                 {#if migrating}
                                     <RefreshCwIcon class="h-3.5 w-3.5 animate-spin" />
-                                    <span>{language.s3Migrating}</span>
+                                    <span>{m.s3Migrating()}</span>
                                 {:else}
                                     <UploadIcon class="h-3.5 w-3.5" />
-                                    <span>{language.storageUpload}</span>
+                                    <span>{m.storageUpload()}</span>
                                 {/if}
                             </Button>
                         </div>
@@ -837,7 +836,7 @@
                                 </div>
                                 <div class="min-w-0">
                                     <div class="text-xs font-bold text-textcolor">
-                                        {config?.storageType === 'azuresql' ? language.azureSqlStorageRollbackToLocal : language.s3RollbackToLocal}
+                                        {config?.storageType === 'azuresql' ? m.azureSqlStorageRollbackToLocal() : m.s3RollbackToLocal()}
                                     </div>
                                     <div class="text-[11px] text-textcolor2 truncate">외부 에셋을 로컬 디스크로 다운로드</div>
                                 </div>
@@ -850,10 +849,10 @@
                             >
                                 {#if rollingBack}
                                     <RefreshCwIcon class="h-3.5 w-3.5 animate-spin" />
-                                    <span>{language.s3RollingBack}</span>
+                                    <span>{m.s3RollingBack()}</span>
                                 {:else}
                                     <DownloadIcon class="h-3.5 w-3.5" />
-                                    <span>{language.storageDownload}</span>
+                                    <span>{m.storageDownload()}</span>
                                 {/if}
                             </Button>
                         </div>
@@ -867,7 +866,7 @@
                                     </div>
                                     <div class="min-w-0">
                                         <div class="text-xs font-bold text-rose-200">
-                                            {language.storagePurgeLocalFs}
+                                            {m.storagePurgeLocalFs()}
                                         </div>
                                         <div class="text-[11px] text-rose-300/80 truncate">
                                             중복 로컬 파일 {(storageSummary?.localFs?.totalObjects ?? 0).toLocaleString()}개 정리
@@ -882,7 +881,7 @@
                                 >
                                     {#if purgingLocal}
                                         <RefreshCwIcon class="h-3.5 w-3.5 animate-spin" />
-                                        <span>{language.storagePurging}</span>
+                                        <span>{m.storagePurging()}</span>
                                     {:else}
                                         <Trash2Icon class="h-3.5 w-3.5" />
                                         <span>정리</span>
@@ -1001,12 +1000,12 @@
                         <ShieldCheckIcon class="h-5 w-5" />
                     </div>
                     <div class="flex items-center gap-2">
-                        <h3 class="text-sm sm:text-base font-bold text-textcolor">{language.sqlBackupTitle}</h3>
+                        <h3 class="text-sm sm:text-base font-bold text-textcolor">{m.sqlBackupTitle()}</h3>
                         <button
                             type="button"
                             class="text-textcolor2 hover:text-textcolor transition-colors cursor-pointer p-0.5"
-                            title={language.sqlBackupDescription}
-                            onclick={() => alertNormal(language.sqlBackupDescription)}
+                            title={m.sqlBackupDescription()}
+                            onclick={() => alertNormal(m.sqlBackupDescription())}
                             aria-label="도움말"
                         >
                             <CircleQuestionMarkIcon size={14} />
@@ -1020,7 +1019,7 @@
                             {#if localBackup.enabled}
                                 <span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
                             {/if}
-                            {localBackup.enabled ? language.sqlBackupStatusEnabled : language.sqlBackupStatusDisabled}
+                            {localBackup.enabled ? m.sqlBackupStatusEnabled() : m.sqlBackupStatusDisabled()}
                         </span>
                     {/if}
                     <button
@@ -1042,36 +1041,36 @@
 
             <!-- Vendor Selector Cards -->
             <div class="space-y-2 pt-1">
-                <span class="text-xs font-semibold uppercase tracking-wider text-textcolor2">{language.sqlBackupChooseVendor}</span>
+                <span class="text-xs font-semibold uppercase tracking-wider text-textcolor2">{m.sqlBackupChooseVendor()}</span>
                 <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
                     <button
                         type="button"
                         class="rounded-xl border p-4 text-left transition-all cursor-pointer {backupVendor === 'postgres' ? 'border-darkborderc bg-selected text-textcolor ring-1 ring-darkborderc shadow-xs font-medium' : 'border-darkborderc bg-bgcolor/40 hover:border-darkborderc/80 hover:bg-darkbg text-textcolor2'}"
                         onclick={() => backupVendor = 'postgres'}
-                        title={language.sqlVendorPostgresDesc}
+                        title={m.sqlVendorPostgresDesc()}
                     >
-                        <div class="text-xs sm:text-sm font-bold text-textcolor">{language.sqlVendorPostgres}</div>
-                        <div class="mt-1 text-[11px] text-textcolor2 truncate">{language.sqlVendorPostgresDesc}</div>
+                        <div class="text-xs sm:text-sm font-bold text-textcolor">{m.sqlVendorPostgres()}</div>
+                        <div class="mt-1 text-[11px] text-textcolor2 truncate">{m.sqlVendorPostgresDesc()}</div>
                     </button>
 
                     <button
                         type="button"
                         class="rounded-xl border p-4 text-left transition-all cursor-pointer {backupVendor === 'oracle' ? 'border-darkborderc bg-selected text-textcolor ring-1 ring-darkborderc shadow-xs font-medium' : 'border-darkborderc bg-bgcolor/40 hover:border-darkborderc/80 hover:bg-darkbg text-textcolor2'}"
                         onclick={() => backupVendor = 'oracle'}
-                        title={language.sqlVendorOracleDesc}
+                        title={m.sqlVendorOracleDesc()}
                     >
-                        <div class="text-xs sm:text-sm font-bold text-textcolor">{language.sqlVendorOracle}</div>
-                        <div class="mt-1 text-[11px] text-textcolor2 truncate">{language.sqlVendorOracleDesc}</div>
+                        <div class="text-xs sm:text-sm font-bold text-textcolor">{m.sqlVendorOracle()}</div>
+                        <div class="mt-1 text-[11px] text-textcolor2 truncate">{m.sqlVendorOracleDesc()}</div>
                     </button>
 
                     <button
                         type="button"
                         class="rounded-xl border p-4 text-left transition-all cursor-pointer {backupVendor === 'azure' ? 'border-darkborderc bg-selected text-textcolor ring-1 ring-darkborderc shadow-xs font-medium' : 'border-darkborderc bg-bgcolor/40 hover:border-darkborderc/80 hover:bg-darkbg text-textcolor2'}"
                         onclick={() => backupVendor = 'azure'}
-                        title={language.sqlVendorAzureDesc}
+                        title={m.sqlVendorAzureDesc()}
                     >
-                        <div class="text-xs sm:text-sm font-bold text-textcolor">{language.sqlVendorAzure}</div>
-                        <div class="mt-1 text-[11px] text-textcolor2 truncate">{language.sqlVendorAzureDesc}</div>
+                        <div class="text-xs sm:text-sm font-bold text-textcolor">{m.sqlVendorAzure()}</div>
+                        <div class="mt-1 text-[11px] text-textcolor2 truncate">{m.sqlVendorAzureDesc()}</div>
                     </button>
                 </div>
             </div>
@@ -1092,7 +1091,7 @@
                         <div class="space-y-4">
                             <div>
                                 <label class="block text-xs font-medium text-textcolor2" for="backup-pg-connection-string">
-                                    {language.postgresConnectionString}
+                                    {m.postgresConnectionString()}
                                 </label>
                                 <TextInput
                                     id="backup-pg-connection-string"
@@ -1104,7 +1103,7 @@
                             </div>
 
                             <div class="w-full sm:w-48">
-                                <label class="block text-xs font-medium text-textcolor2" for="backup-pool-size">{language.postgresPoolSize}</label>
+                                <label class="block text-xs font-medium text-textcolor2" for="backup-pool-size">{m.postgresPoolSize()}</label>
                                 <NumberInput id="backup-pool-size" bind:value={backupPoolMax} min={1} max={100} fullwidth={true} className="mt-1 text-xs" />
                             </div>
                         </div>
@@ -1112,27 +1111,27 @@
                         <div class="space-y-4">
                             <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
                                 <div>
-                                    <label class="block text-xs font-medium text-textcolor2" for="backup-oracle-user">{language.oracleUser}</label>
+                                    <label class="block text-xs font-medium text-textcolor2" for="backup-oracle-user">{m.oracleUser()}</label>
                                     <TextInput id="backup-oracle-user" bind:value={backupOracleUser} fullwidth={true} className="mt-1 text-xs" />
                                 </div>
                                 <div>
-                                    <label class="block text-xs font-medium text-textcolor2" for="backup-oracle-password">{language.oraclePassword}</label>
+                                    <label class="block text-xs font-medium text-textcolor2" for="backup-oracle-password">{m.oraclePassword()}</label>
                                     <TextInput id="backup-oracle-password" bind:value={backupOraclePassword} hideText={true} fullwidth={true} className="mt-1 text-xs" />
                                 </div>
                                 <div>
-                                    <label class="block text-xs font-medium text-textcolor2" for="backup-oracle-tns">{language.oracleTnsAlias}</label>
+                                    <label class="block text-xs font-medium text-textcolor2" for="backup-oracle-tns">{m.oracleTnsAlias()}</label>
                                     <TextInput id="backup-oracle-tns" bind:value={backupOracleTnsAlias} fullwidth={true} className="mt-1 text-xs" />
                                 </div>
                                 <div>
-                                    <label class="block text-xs font-medium text-textcolor2" for="backup-oracle-pool">{language.postgresPoolSize}</label>
+                                    <label class="block text-xs font-medium text-textcolor2" for="backup-oracle-pool">{m.postgresPoolSize()}</label>
                                     <NumberInput id="backup-oracle-pool" bind:value={backupPoolMax} min={1} max={100} fullwidth={true} className="mt-1 text-xs" />
                                 </div>
                                 <div>
-                                    <label class="block text-xs font-medium text-textcolor2" for="backup-oracle-wallet">{language.oracleWalletPath}</label>
+                                    <label class="block text-xs font-medium text-textcolor2" for="backup-oracle-wallet">{m.oracleWalletPath()}</label>
                                     <TextInput id="backup-oracle-wallet" bind:value={backupOracleWalletPath} fullwidth={true} className="mt-1 text-xs" />
                                 </div>
                                 <div>
-                                    <label class="block text-xs font-medium text-textcolor2" for="backup-oracle-wallet-password">{language.oracleWalletPassword}</label>
+                                    <label class="block text-xs font-medium text-textcolor2" for="backup-oracle-wallet-password">{m.oracleWalletPassword()}</label>
                                     <TextInput id="backup-oracle-wallet-password" bind:value={backupOracleWalletPassword} hideText={true} fullwidth={true} className="mt-1 text-xs" />
                                 </div>
                             </div>
@@ -1141,33 +1140,33 @@
                         <div class="space-y-4">
                             <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
                                 <div class="sm:col-span-2">
-                                    <label class="block text-xs font-medium text-textcolor2" for="backup-azure-host">{language.azureHost}</label>
+                                    <label class="block text-xs font-medium text-textcolor2" for="backup-azure-host">{m.azureHost()}</label>
                                     <TextInput id="backup-azure-host" bind:value={backupAzureHost} fullwidth={true} placeholder="server.database.windows.net" className="mt-1 text-xs" />
                                 </div>
                                 <div>
-                                    <label class="block text-xs font-medium text-textcolor2" for="backup-azure-port">{language.azurePort}</label>
+                                    <label class="block text-xs font-medium text-textcolor2" for="backup-azure-port">{m.azurePort()}</label>
                                     <NumberInput id="backup-azure-port" bind:value={backupAzurePort} min={1} max={65535} fullwidth={true} className="mt-1 text-xs" />
                                 </div>
                             </div>
 
                             <div>
-                                <label class="block text-xs font-medium text-textcolor2" for="backup-azure-database">{language.azureDatabase}</label>
+                                <label class="block text-xs font-medium text-textcolor2" for="backup-azure-database">{m.azureDatabase()}</label>
                                 <TextInput id="backup-azure-database" bind:value={backupAzureDatabase} fullwidth={true} className="mt-1 text-xs" />
                             </div>
 
                             <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
                                 <div>
-                                    <label class="block text-xs font-medium text-textcolor2" for="backup-azure-username">{language.azureUsername}</label>
+                                    <label class="block text-xs font-medium text-textcolor2" for="backup-azure-username">{m.azureUsername()}</label>
                                     <TextInput id="backup-azure-username" bind:value={backupAzureUsername} fullwidth={true} className="mt-1 text-xs" />
                                 </div>
                                 <div>
-                                    <label class="block text-xs font-medium text-textcolor2" for="backup-azure-password">{language.azurePassword}</label>
+                                    <label class="block text-xs font-medium text-textcolor2" for="backup-azure-password">{m.azurePassword()}</label>
                                     <TextInput id="backup-azure-password" bind:value={backupAzurePassword} hideText={true} fullwidth={true} className="mt-1 text-xs" />
                                 </div>
                             </div>
 
                             <div class="w-full sm:w-48">
-                                <label class="block text-xs font-medium text-textcolor2" for="backup-azure-pool">{language.postgresPoolSize}</label>
+                                <label class="block text-xs font-medium text-textcolor2" for="backup-azure-pool">{m.postgresPoolSize()}</label>
                                 <NumberInput id="backup-azure-pool" bind:value={backupPoolMax} min={1} max={100} fullwidth={true} className="mt-1 text-xs" />
                             </div>
                         </div>
@@ -1183,12 +1182,12 @@
 
                     <div class="rounded-xl border border-darkborderc/80 bg-bgcolor/40 p-3.5 space-y-3">
                         <div class="flex items-center gap-2">
-                            <CheckInput bind:check={backupMirroring} name={language.sqlBackupMirroring} />
+                            <CheckInput bind:check={backupMirroring} name={m.sqlBackupMirroring()} />
                             <button
                                 type="button"
                                 class="text-textcolor2/70 hover:text-textcolor p-0.5 transition-colors cursor-pointer"
-                                title={language.sqlBackupMirroringDescription}
-                                onclick={() => alertNormal(language.sqlBackupMirroringDescription)}
+                                title={m.sqlBackupMirroringDescription()}
+                                onclick={() => alertNormal(m.sqlBackupMirroringDescription())}
                                 aria-label="도움말"
                             >
                                 <CircleQuestionMarkIcon size={14} />
@@ -1197,12 +1196,12 @@
 
                         <div class="space-y-2 pt-2 border-t border-darkborderc/40">
                             <div class="flex items-center gap-2">
-                                <CheckInput bind:check={backupSnapshotEnabled} name={language.sqlBackupSnapshot} />
+                                <CheckInput bind:check={backupSnapshotEnabled} name={m.sqlBackupSnapshot()} />
                                 <button
                                     type="button"
                                     class="text-textcolor2/70 hover:text-textcolor p-0.5 transition-colors cursor-pointer"
-                                    title={language.sqlBackupSnapshotDescription}
-                                    onclick={() => alertNormal(language.sqlBackupSnapshotDescription)}
+                                    title={m.sqlBackupSnapshotDescription()}
+                                    onclick={() => alertNormal(m.sqlBackupSnapshotDescription())}
                                     aria-label="도움말"
                                 >
                                     <CircleQuestionMarkIcon size={14} />
@@ -1212,7 +1211,7 @@
                             {#if backupSnapshotEnabled}
                                 <div class="pl-6 pt-1 w-full sm:w-64">
                                     <label class="block text-xs font-medium text-textcolor2" for="backup-snapshot-interval">
-                                        {language.sqlBackupSnapshotInterval}
+                                        {m.sqlBackupSnapshotInterval()}
                                     </label>
                                     <NumberInput
                                         id="backup-snapshot-interval"
@@ -1230,11 +1229,11 @@
                     <!-- Action Toolbar -->
                     <div class="flex flex-wrap items-center gap-2.5 pt-2">
                         <Button disabled={busy || backupTesting} onclick={testBackupConnection}>
-                            {backupTesting ? language.s3Testing : language.s3TestConnection}
+                            {backupTesting ? m.s3Testing() : m.s3TestConnection()}
                         </Button>
 
                         <Button className="bg-selected hover:opacity-90 font-medium" disabled={busy || backupApplying} onclick={applyBackupConfiguration}>
-                            {backupApplying ? language.s3Applying : language.sqlBackupApply}
+                            {backupApplying ? m.s3Applying() : m.sqlBackupApply()}
                         </Button>
                     </div>
                 </div>
@@ -1251,24 +1250,24 @@
                                 <span>백업 복제 상태</span>
                             </span>
                             {#if localBackup.inFlight && !backupResyncing && !backupRestoring}
-                                <span class="text-xs text-textcolor2 font-mono animate-pulse">{language.sqlBackupInProgress}</span>
+                                <span class="text-xs text-textcolor2 font-mono animate-pulse">{m.sqlBackupInProgress()}</span>
                             {/if}
                         </div>
 
                         <!-- 3 Metric Tiles -->
                         <div class="grid grid-cols-3 gap-2 font-mono">
                             <div class="rounded-xl bg-bgcolor/40 p-2.5 border border-darkborderc/60 text-center">
-                                <div class="text-[10px] text-textcolor2 uppercase font-medium">{language.sqlBackupPrimaryRevision}</div>
+                                <div class="text-[10px] text-textcolor2 uppercase font-medium">{m.sqlBackupPrimaryRevision()}</div>
                                 <div class="text-base font-bold text-textcolor mt-0.5">#{localBackup.primaryRevision ?? '—'}</div>
                             </div>
 
                             <div class="rounded-xl bg-bgcolor/40 p-2.5 border border-darkborderc/60 text-center">
-                                <div class="text-[10px] text-textcolor2 uppercase font-medium">{language.sqlBackupBackupRevision}</div>
+                                <div class="text-[10px] text-textcolor2 uppercase font-medium">{m.sqlBackupBackupRevision()}</div>
                                 <div class="text-base font-bold text-textcolor mt-0.5">#{localBackup.backupRevision ?? '—'}</div>
                             </div>
 
                             <div class="rounded-xl bg-bgcolor/40 p-2.5 border border-darkborderc/60 text-center">
-                                <div class="text-[10px] text-textcolor2 uppercase font-medium">{language.sqlBackupLag}</div>
+                                <div class="text-[10px] text-textcolor2 uppercase font-medium">{m.sqlBackupLag()}</div>
                                 <div class="text-base font-bold mt-0.5 {(localBackup.lag ?? 0) > 0 ? 'text-amber-400' : 'text-textcolor'}">
                                     {localBackup.lag ?? 0}
                                 </div>
@@ -1277,27 +1276,27 @@
 
                         <div class="space-y-1.5 pt-1 text-[11px] border-t border-darkborderc/40">
                             <p class="flex items-center justify-between py-0.5">
-                                <span>{language.sqlBackupLastMirror}:</span>
+                                <span>{m.sqlBackupLastMirror()}:</span>
                                 <span class="text-textcolor font-mono">{formatTime(localBackup.lastMirrorAt)}</span>
                             </p>
                             <p class="flex items-center justify-between py-0.5">
-                                <span>{language.sqlBackupLastSnapshot}:</span>
+                                <span>{m.sqlBackupLastSnapshot()}:</span>
                                 <span class="text-textcolor font-mono">{formatTime(localBackup.lastSnapshotAt)}</span>
                             </p>
                             <p class="flex items-center justify-between py-0.5">
-                                <span>{language.sqlBackupLastFullSync}:</span>
+                                <span>{m.sqlBackupLastFullSync()}:</span>
                                 <span class="text-textcolor font-mono">{formatTime(localBackup.lastFullSyncAt)}</span>
                             </p>
                         </div>
 
                         {#if localBackup.lastMirrorError}
-                            <p class="text-xs text-draculared bg-rose-500/10 border border-rose-500/20 p-2.5 rounded-xl">{language.sqlBackupLastError}: {localBackup.lastMirrorError}</p>
+                            <p class="text-xs text-draculared bg-rose-500/10 border border-rose-500/20 p-2.5 rounded-xl">{m.sqlBackupLastError()}: {localBackup.lastMirrorError}</p>
                         {/if}
                         {#if localBackup.lastSnapshotError}
-                            <p class="text-xs text-draculared bg-rose-500/10 border border-rose-500/20 p-2.5 rounded-xl">{language.sqlBackupLastError}: {localBackup.lastSnapshotError}</p>
+                            <p class="text-xs text-draculared bg-rose-500/10 border border-rose-500/20 p-2.5 rounded-xl">{m.sqlBackupLastError()}: {localBackup.lastSnapshotError}</p>
                         {/if}
                         {#if localBackup.lastFullSyncError}
-                            <p class="text-xs text-draculared bg-rose-500/10 border border-rose-500/20 p-2.5 rounded-xl">{language.sqlBackupLastError}: {localBackup.lastFullSyncError}</p>
+                            <p class="text-xs text-draculared bg-rose-500/10 border border-rose-500/20 p-2.5 rounded-xl">{m.sqlBackupLastError()}: {localBackup.lastFullSyncError}</p>
                         {/if}
                     </div>
 
@@ -1317,7 +1316,7 @@
                                     </div>
                                     <div class="min-w-0">
                                         <div class="text-xs font-bold text-textcolor">
-                                            {language.sqlBackupResync}
+                                            {m.sqlBackupResync()}
                                         </div>
                                         <div class="text-[11px] text-textcolor2 truncate">메인 데이터베이스 전체 백업</div>
                                     </div>
@@ -1330,7 +1329,7 @@
                                 >
                                     {#if backupResyncing}
                                         <RefreshCwIcon class="h-3.5 w-3.5 animate-spin" />
-                                        <span>{language.sqlBackupResyncBusy}</span>
+                                        <span>{m.sqlBackupResyncBusy()}</span>
                                     {:else}
                                         <span>백업 실행</span>
                                     {/if}
@@ -1345,7 +1344,7 @@
                                     </div>
                                     <div class="min-w-0">
                                         <div class="text-xs font-bold text-textcolor">
-                                            {language.sqlBackupRestoreToMain}
+                                            {m.sqlBackupRestoreToMain()}
                                         </div>
                                         <div class="text-[11px] text-textcolor2 truncate">백업 DB의 데이터를 메인 DB로 복원</div>
                                     </div>
@@ -1358,7 +1357,7 @@
                                 >
                                     {#if backupRestoring}
                                         <RefreshCwIcon class="h-3.5 w-3.5 animate-spin" />
-                                        <span>{language.sqlBackupRestoringBusy}</span>
+                                        <span>{m.sqlBackupRestoringBusy()}</span>
                                     {:else}
                                         <span>복구 실행</span>
                                     {/if}
@@ -1373,7 +1372,7 @@
                                     </div>
                                     <div class="min-w-0">
                                         <div class="text-xs font-bold text-rose-200">
-                                            {language.sqlBackupRemove}
+                                            {m.sqlBackupRemove()}
                                         </div>
                                         <div class="text-[11px] text-rose-300/80 truncate">백업 데이터베이스 연결 해제</div>
                                     </div>
@@ -1412,7 +1411,7 @@
                 {#if (backupResyncing || backupRestoring) && backupProgressData}
                     <div class="rounded-2xl border border-darkborderc bg-selected p-4 text-textcolor shadow-md animate-in fade-in duration-200">
                         <div class="flex items-center justify-between text-xs font-semibold">
-                            <span>{backupProgressData.message || (backupRestoring ? language.sqlBackupProgressRestoring : language.sqlBackupResyncBusy)}</span>
+                            <span>{backupProgressData.message || (backupRestoring ? m.sqlBackupProgressRestoring() : m.sqlBackupResyncBusy())}</span>
                             <span class="font-mono text-textcolor">{backupProgressData.percentage}%</span>
                         </div>
                         <div class="mt-2 h-2 w-full overflow-hidden rounded-full bg-darkbg">

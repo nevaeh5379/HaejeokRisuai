@@ -1,4 +1,4 @@
-import { language } from "src/lang";
+import * as m from "src/paraglide/messages";
 import { alertNormal } from "../../gui/alert";
 import { getSqlStorage } from "../../storage/sql/sqlStorageFactory";
 import { isRealmCreatorBlocked } from "../../realm/realmBlocking";
@@ -19,7 +19,7 @@ export async function canAccessRealmCreator(
   const blockedCreators =
     (await sql.setting.get("blockedRealmCreators")) ?? [];
   if (isRealmCreatorBlocked(blockedCreators, creator)) {
-    alertNormal(language.realmCreatorBlocked);
+    alertNormal(m.realmCreatorBlocked());
     return false;
   }
 

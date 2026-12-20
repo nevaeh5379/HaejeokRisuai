@@ -1,5 +1,5 @@
 import { v4 } from "uuid";
-import { language } from "src/lang";
+import * as m from "src/paraglide/messages";
 import { alertConfirm } from "../gui/alert";
 import { saveImage } from "../storage/files/assetPersistence";
 import {
@@ -165,10 +165,10 @@ export async function removeChar(
   type: "normal" | "permanent" | "permanentForce" = "normal",
 ): Promise<void> {
   if (type !== "permanentForce") {
-    const conf = await alertConfirm(language.removeConfirm + name);
+    const conf = await alertConfirm(m.removeConfirm() + name);
     if (!conf) return;
 
-    const conf2 = await alertConfirm(language.removeConfirm2 + name);
+    const conf2 = await alertConfirm(m.removeConfirm2() + name);
     if (!conf2) return;
   }
 

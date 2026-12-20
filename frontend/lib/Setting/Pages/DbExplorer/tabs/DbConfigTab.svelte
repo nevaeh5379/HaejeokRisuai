@@ -1,7 +1,6 @@
 <script lang="ts">
     import { onMount } from 'svelte'
-    import { language } from 'src/lang'
-    import Button from 'src/lib/UI/GUI/Button.svelte'
+    import * as m from "src/paraglide/messages";import Button from 'src/lib/UI/GUI/Button.svelte'
     import CheckInput from 'src/lib/UI/GUI/CheckInput.svelte'
     import NumberInput from 'src/lib/UI/GUI/NumberInput.svelte'
     import TextInput from 'src/lib/UI/GUI/TextInput.svelte'
@@ -169,11 +168,11 @@
             port: azurePort,
             poolMax: vendor === 'postgres' ? poolMax : vendorPoolMax,
         })) {
-            alertError(language.sqlConfigIncomplete)
+            alertError(m.sqlConfigIncomplete())
             return
         }
 
-        if (!await alertConfirm(language.postgresApplyConfirm)) {
+        if (!await alertConfirm(m.postgresApplyConfirm())) {
             return
         }
 
@@ -182,7 +181,7 @@
             const storage = getNodeStorage()
 
             await storage.sql.applyDatabaseConfig(vendor, params, migrate)
-            alertNormal(language.postgresApplySuccess)
+            alertNormal(m.postgresApplySuccess())
             onConfigChanged?.()
             setTimeout(() => location.reload(), 300)
         } catch (error) {
@@ -209,16 +208,16 @@
             port: azurePort,
             poolMax: vendor === 'postgres' ? poolMax : vendorPoolMax,
         })) {
-            alertError(language.sqlConfigIncomplete)
+            alertError(m.sqlConfigIncomplete())
             return
         }
         busy = true
         try {
             const result = await getNodeStorage().sql.testConnection(vendor, params)
             if (result.success) {
-                alertNormal(language.sqlConnectionSuccess)
+                alertNormal(m.sqlConnectionSuccess())
             } else {
-                alertError(result.error || language.sqlConnectionFailed)
+                alertError(result.error || m.sqlConnectionFailed())
             }
         } catch (error) {
             alertError(error)
@@ -283,20 +282,20 @@
 
     async function testBackupConnection() {
         if (!backupVendor) {
-            alertError(language.sqlSelectVendorFirst)
+            alertError(m.sqlSelectVendorFirst())
             return
         }
         if (!isBackupParamsComplete(backupVendor)) {
-            alertError(language.sqlConfigIncomplete)
+            alertError(m.sqlConfigIncomplete())
             return
         }
         backupTesting = true
         try {
             const result = await getNodeStorage().sql.testBackupConnection(backupVendor, buildBackupParams(backupVendor))
             if (result.success) {
-                alertNormal(language.sqlConnectionSuccess)
+                alertNormal(m.sqlConnectionSuccess())
             } else {
-                alertError(result.error || language.sqlConnectionFailed)
+                alertError(result.error || m.sqlConnectionFailed())
             }
         } catch (error) {
             alertError(error)
@@ -307,14 +306,14 @@
 
     async function applyBackupConfiguration() {
         if (!backupVendor) {
-            alertError(language.sqlSelectVendorFirst)
+            alertError(m.sqlSelectVendorFirst())
             return
         }
         if (!isBackupParamsComplete(backupVendor)) {
-            alertError(language.sqlConfigIncomplete)
+            alertError(m.sqlConfigIncomplete())
             return
         }
-        if (!await alertConfirm(language.sqlBackupApplyConfirm)) {
+        if (!await alertConfirm(m.sqlBackupApplyConfirm())) {
             return
         }
         backupApplying = true
@@ -325,7 +324,7 @@
                 mirroring: { enabled: backupMirroring },
                 snapshot: { enabled: backupSnapshotEnabled, intervalMinutes: backupSnapshotInterval },
             })
-            alertNormal(language.sqlBackupApplySuccess)
+            alertNormal(m.sqlBackupApplySuccess())
             await refreshBackup()
         } catch (error) {
             alertError(error)
@@ -335,20 +334,20 @@
     }
 
     async function resyncBackupNow() {
-        if (!await alertConfirm(language.sqlBackupResyncConfirm)) {
+        if (!await alertConfirm(m.sqlBackupResyncConfirm())) {
             return
         }
         backupResyncing = true
         backupProgressData = {
             stage: 'reading',
             percentage: 5,
-            message: language.sqlBackupProgressReading,
+            message: m.sqlBackupProgressReading(),
         }
         try {
             await getNodeStorage().sql.resyncBackup((event) => {
                 backupProgressData = event
             })
-            alertNormal(language.sqlBackupResyncSuccess)
+            alertNormal(m.sqlBackupResyncSuccess())
             await refreshBackup()
         } catch (error) {
             alertError(error)
@@ -361,20 +360,20 @@
     }
 
     async function restoreFromBackupNow() {
-        if (!await alertConfirm(language.sqlBackupRestoreToMainConfirm)) {
+        if (!await alertConfirm(m.sqlBackupRestoreToMainConfirm())) {
             return
         }
         backupRestoring = true
         backupProgressData = {
             stage: 'reading',
             percentage: 5,
-            message: language.sqlBackupProgressRestoring,
+            message: m.sqlBackupProgressRestoring(),
         }
         try {
             await getNodeStorage().sql.restoreFromBackup((event) => {
                 backupProgressData = event
             })
-            alertNormal(language.sqlBackupRestoreToMainSuccess)
+            alertNormal(m.sqlBackupRestoreToMainSuccess())
             setTimeout(() => location.reload(), 500)
         } catch (error) {
             alertError(error)
@@ -384,13 +383,13 @@
     }
 
     async function removeBackupConfiguration() {
-        if (!await alertConfirm(language.sqlBackupRemoveConfirm)) {
+        if (!await alertConfirm(m.sqlBackupRemoveConfirm())) {
             return
         }
         backupRemoving = true
         try {
             await getNodeStorage().sql.removeBackup()
-            alertNormal(language.sqlBackupRemoveSuccess)
+            alertNormal(m.sqlBackupRemoveSuccess())
             backup = null
             backupVendor = null
             await refreshBackup()
@@ -402,7 +401,7 @@
     }
 
     function formatBackupTime(value: string | null | undefined) {
-        if (!value) return language.sqlBackupNever
+        if (!value) return m.sqlBackupNever()
         return new Date(value).toLocaleString()
     }
 
@@ -417,20 +416,20 @@
     <section class="rounded-xl border border-darkborderc bg-darkbg p-4 sm:p-6 shadow-xs">
         <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
-                <h3 class="text-base sm:text-lg font-semibold text-textcolor">{language.sqlStorage}</h3>
-                <p class="mt-1 text-xs sm:text-sm text-textcolor2">{language.sqlStorageDescription}</p>
+                <h3 class="text-base sm:text-lg font-semibold text-textcolor">{m.sqlStorage()}</h3>
+                <p class="mt-1 text-xs sm:text-sm text-textcolor2">{m.sqlStorageDescription()}</p>
             </div>
             <div class="flex items-center gap-2">
                 {#if config?.enabled}
                     <span class="rounded-full bg-bgcolor/80 px-2.5 py-1 text-xs font-mono text-textcolor2 border border-darkborderc">
-                        {config.vendor === 'oracle' ? language.sqlVendorOracle :
-                         config.vendor === 'azure' ? language.sqlVendorAzure :
-                         language.sqlVendorPostgres}
+                        {config.vendor === 'oracle' ? m.sqlVendorOracle() :
+                         config.vendor === 'azure' ? m.sqlVendorAzure() :
+                         m.sqlVendorPostgres()}
                     </span>
                 {/if}
                 {#if config}
                     <span class="rounded-full px-2.5 py-1 text-xs font-medium {config.enabled ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' : 'bg-darkbutton text-textcolor2'}">
-                        {config.enabled ? language.postgresStatusEnabled : language.postgresStatusDisabled}
+                        {config.enabled ? m.postgresStatusEnabled() : m.postgresStatusDisabled()}
                     </span>
                 {/if}
             </div>
@@ -439,40 +438,40 @@
         {#if loadError}
             <p class="mt-4 rounded-lg border border-draculared/50 bg-draculared/10 p-3 text-sm text-draculared">{loadError}</p>
         {:else if !config}
-            <p class="mt-4 text-sm text-textcolor2">{language.postgresStatusLoading}</p>
+            <p class="mt-4 text-sm text-textcolor2">{m.postgresStatusLoading()}</p>
         {:else}
             {#if config.managedByEnvironment}
                 <div class="mt-4 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">
-                    {language.postgresEnvironmentManaged}
+                    {m.postgresEnvironmentManaged()}
                 </div>
             {/if}
 
             <!-- ── 데이터베이스 제공자 선택 ── -->
-            <p class="mt-5 text-xs font-semibold uppercase tracking-wider text-textcolor2">{language.sqlQuickSetupChooseVendor}</p>
+            <p class="mt-5 text-xs font-semibold uppercase tracking-wider text-textcolor2">{m.sqlQuickSetupChooseVendor()}</p>
             <div class="mt-2.5 grid gap-2.5 sm:grid-cols-3">
                 <button
                     type="button"
                     class="rounded-xl border p-3.5 text-left transition-all cursor-pointer {selectedVendor === 'postgres' ? 'border-blue-500 bg-blue-500/10 ring-1 ring-blue-500/40' : 'border-darkborderc bg-bgcolor/40 hover:border-darkborderc/80 hover:bg-darkbg'} {config.managedByEnvironment ? 'pointer-events-none opacity-60' : ''}"
                     onclick={() => selectedVendor = 'postgres'}
                 >
-                    <div class="text-sm font-semibold text-textcolor">{language.sqlVendorPostgres}</div>
-                    <div class="mt-1 text-xs text-textcolor2">{language.sqlVendorPostgresDesc}</div>
+                    <div class="text-sm font-semibold text-textcolor">{m.sqlVendorPostgres()}</div>
+                    <div class="mt-1 text-xs text-textcolor2">{m.sqlVendorPostgresDesc()}</div>
                 </button>
                 <button
                     type="button"
                     class="rounded-xl border p-3.5 text-left transition-all cursor-pointer {selectedVendor === 'oracle' ? 'border-red-500 bg-red-500/10 ring-1 ring-red-500/40' : 'border-darkborderc bg-bgcolor/40 hover:border-darkborderc/80 hover:bg-darkbg'} {config.managedByEnvironment ? 'pointer-events-none opacity-60' : ''}"
                     onclick={() => selectedVendor = 'oracle'}
                 >
-                    <div class="text-sm font-semibold text-textcolor">{language.sqlVendorOracle}</div>
-                    <div class="mt-1 text-xs text-textcolor2">{language.sqlVendorOracleDesc}</div>
+                    <div class="text-sm font-semibold text-textcolor">{m.sqlVendorOracle()}</div>
+                    <div class="mt-1 text-xs text-textcolor2">{m.sqlVendorOracleDesc()}</div>
                 </button>
                 <button
                     type="button"
                     class="rounded-xl border p-3.5 text-left transition-all cursor-pointer {selectedVendor === 'azure' ? 'border-sky-500 bg-sky-500/10 ring-1 ring-sky-500/40' : 'border-darkborderc bg-bgcolor/40 hover:border-darkborderc/80 hover:bg-darkbg'} {config.managedByEnvironment ? 'pointer-events-none opacity-60' : ''}"
                     onclick={() => selectedVendor = 'azure'}
                 >
-                    <div class="text-sm font-semibold text-textcolor">{language.sqlVendorAzure}</div>
-                    <div class="mt-1 text-xs text-textcolor2">{language.sqlVendorAzureDesc}</div>
+                    <div class="text-sm font-semibold text-textcolor">{m.sqlVendorAzure()}</div>
+                    <div class="mt-1 text-xs text-textcolor2">{m.sqlVendorAzureDesc()}</div>
                 </button>
             </div>
 
@@ -481,7 +480,7 @@
                 <div class="mt-5 space-y-4">
                     <div>
                         <label class="block text-xs font-medium text-textcolor2" for="postgres-connection-string">
-                            {language.postgresConnectionString}
+                            {m.postgresConnectionString()}
                         </label>
                         <TextInput
                             id="postgres-connection-string"
@@ -491,12 +490,12 @@
                             placeholder={config.connectionDisplay || 'postgresql://user:password@host:5432/database'}
                             className="mt-1 text-xs"
                         />
-                        <p class="mt-1 text-[11px] text-textcolor2">{language.postgresConnectionSecurity}</p>
+                        <p class="mt-1 text-[11px] text-textcolor2">{m.postgresConnectionSecurity()}</p>
                     </div>
 
                     <div class="w-full sm:w-48">
                         <label class="block text-xs font-medium text-textcolor2" for="postgres-pool-size">
-                            {language.postgresPoolSize}
+                            {m.postgresPoolSize()}
                         </label>
                         <NumberInput
                             id="postgres-pool-size"
@@ -515,27 +514,27 @@
             {#if selectedVendor === 'oracle'}
                 <div class="mt-5 grid grid-cols-1 gap-3.5 sm:grid-cols-2">
                     <div>
-                        <label class="block text-xs font-medium text-textcolor2" for="oracle-user">{language.oracleUser}</label>
+                        <label class="block text-xs font-medium text-textcolor2" for="oracle-user">{m.oracleUser()}</label>
                         <TextInput id="oracle-user" bind:value={oracleUser} fullwidth={true} disabled={config.managedByEnvironment} className="mt-1 text-xs" />
                     </div>
                     <div>
-                        <label class="block text-xs font-medium text-textcolor2" for="oracle-password">{language.oraclePassword}</label>
+                        <label class="block text-xs font-medium text-textcolor2" for="oracle-password">{m.oraclePassword()}</label>
                         <TextInput id="oracle-password" bind:value={oraclePassword} hideText={true} fullwidth={true} disabled={config.managedByEnvironment} className="mt-1 text-xs" />
                     </div>
                     <div>
-                        <label class="block text-xs font-medium text-textcolor2" for="oracle-tns-alias">{language.oracleTnsAlias}</label>
+                        <label class="block text-xs font-medium text-textcolor2" for="oracle-tns-alias">{m.oracleTnsAlias()}</label>
                         <TextInput id="oracle-tns-alias" bind:value={oracleTnsAlias} fullwidth={true} disabled={config.managedByEnvironment} className="mt-1 text-xs" />
                     </div>
                     <div>
-                        <label class="block text-xs font-medium text-textcolor2" for="oracle-wallet-path">{language.oracleWalletPath}</label>
+                        <label class="block text-xs font-medium text-textcolor2" for="oracle-wallet-path">{m.oracleWalletPath()}</label>
                         <TextInput id="oracle-wallet-path" bind:value={oracleWalletPath} fullwidth={true} disabled={config.managedByEnvironment} className="mt-1 text-xs" />
                     </div>
                     <div>
-                        <label class="block text-xs font-medium text-textcolor2" for="oracle-wallet-password">{language.oracleWalletPassword}</label>
+                        <label class="block text-xs font-medium text-textcolor2" for="oracle-wallet-password">{m.oracleWalletPassword()}</label>
                         <TextInput id="oracle-wallet-password" bind:value={oracleWalletPassword} hideText={true} fullwidth={true} disabled={config.managedByEnvironment} className="mt-1 text-xs" />
                     </div>
                     <div>
-                        <label class="block text-xs font-medium text-textcolor2" for="oracle-pool-size">{language.postgresPoolSize}</label>
+                        <label class="block text-xs font-medium text-textcolor2" for="oracle-pool-size">{m.postgresPoolSize()}</label>
                         <NumberInput id="oracle-pool-size" bind:value={vendorPoolMax} min={1} max={100} fullwidth={true} disabled={config.managedByEnvironment} className="mt-1 text-xs" />
                     </div>
                 </div>
@@ -545,27 +544,27 @@
             {#if selectedVendor === 'azure'}
                 <div class="mt-5 grid grid-cols-1 gap-3.5 sm:grid-cols-2">
                     <div>
-                        <label class="block text-xs font-medium text-textcolor2" for="azure-host">{language.azureHost}</label>
+                        <label class="block text-xs font-medium text-textcolor2" for="azure-host">{m.azureHost()}</label>
                         <TextInput id="azure-host" bind:value={azureHost} fullwidth={true} disabled={config.managedByEnvironment} placeholder="server.database.windows.net" className="mt-1 text-xs" />
                     </div>
                     <div>
-                        <label class="block text-xs font-medium text-textcolor2" for="azure-database">{language.azureDatabase}</label>
+                        <label class="block text-xs font-medium text-textcolor2" for="azure-database">{m.azureDatabase()}</label>
                         <TextInput id="azure-database" bind:value={azureDatabase} fullwidth={true} disabled={config.managedByEnvironment} className="mt-1 text-xs" />
                     </div>
                     <div>
-                        <label class="block text-xs font-medium text-textcolor2" for="azure-username">{language.azureUsername}</label>
+                        <label class="block text-xs font-medium text-textcolor2" for="azure-username">{m.azureUsername()}</label>
                         <TextInput id="azure-username" bind:value={azureUsername} fullwidth={true} disabled={config.managedByEnvironment} className="mt-1 text-xs" />
                     </div>
                     <div>
-                        <label class="block text-xs font-medium text-textcolor2" for="azure-password">{language.azurePassword}</label>
+                        <label class="block text-xs font-medium text-textcolor2" for="azure-password">{m.azurePassword()}</label>
                         <TextInput id="azure-password" bind:value={azurePassword} hideText={true} fullwidth={true} disabled={config.managedByEnvironment} className="mt-1 text-xs" />
                     </div>
                     <div>
-                        <label class="block text-xs font-medium text-textcolor2" for="azure-port">{language.azurePort}</label>
+                        <label class="block text-xs font-medium text-textcolor2" for="azure-port">{m.azurePort()}</label>
                         <NumberInput id="azure-port" bind:value={azurePort} min={1} max={65535} fullwidth={true} disabled={config.managedByEnvironment} className="mt-1 text-xs" />
                     </div>
                     <div>
-                        <label class="block text-xs font-medium text-textcolor2" for="azure-pool-size">{language.postgresPoolSize}</label>
+                        <label class="block text-xs font-medium text-textcolor2" for="azure-pool-size">{m.postgresPoolSize()}</label>
                         <NumberInput id="azure-pool-size" bind:value={vendorPoolMax} min={1} max={100} fullwidth={true} disabled={config.managedByEnvironment} className="mt-1 text-xs" />
                     </div>
                 </div>
@@ -573,26 +572,26 @@
 
             {#if config.enabled}
                 <div class="mt-4 flex items-center gap-3 text-xs text-textcolor2 bg-bgcolor/30 p-2.5 rounded-lg border border-darkborderc/50 font-mono">
-                    <span>{language.postgresRevision}: <strong class="text-textcolor">#{config.revision ?? 0}</strong></span>
+                    <span>{m.postgresRevision()}: <strong class="text-textcolor">#{config.revision ?? 0}</strong></span>
                     <span>·</span>
                     <span class={config.initialized ? 'text-emerald-400' : 'text-amber-400'}>
-                        {config.initialized ? language.postgresInitialized : language.postgresWaitingMigration}
+                        {config.initialized ? m.postgresInitialized() : m.postgresWaitingMigration()}
                     </span>
                 </div>
             {/if}
 
             {#if !config.managedByEnvironment}
                 <div class="mt-4 rounded-xl border border-darkborderc bg-bgcolor/30 p-3.5">
-                    <CheckInput bind:check={migrate} name={language.sqlQuickSetupMigration} />
-                    <p class="mt-1 pl-7 text-xs text-textcolor2">{language.sqlQuickSetupMigrationDescription}</p>
+                    <CheckInput bind:check={migrate} name={m.sqlQuickSetupMigration()} />
+                    <p class="mt-1 pl-7 text-xs text-textcolor2">{m.sqlQuickSetupMigrationDescription()}</p>
                 </div>
 
                 <div class="mt-5 flex flex-wrap gap-2.5">
                     <Button disabled={busy} onclick={testConnection}>
-                        {busy ? language.sqlTesting : language.sqlTestConnection}
+                        {busy ? m.sqlTesting() : m.sqlTestConnection()}
                     </Button>
                     <Button className="bg-selected hover:opacity-90 font-medium" disabled={busy} onclick={applyConfiguration}>
-                        {busy ? language.postgresApplying : language.sqlApplyAndConnect}
+                        {busy ? m.postgresApplying() : m.sqlApplyAndConnect()}
                     </Button>
                 </div>
             {/if}
@@ -603,12 +602,12 @@
     <section class="rounded-xl border border-darkborderc bg-darkbg p-4 sm:p-6 shadow-xs">
         <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
-                <h3 class="text-base sm:text-lg font-semibold text-textcolor">{language.sqlBackupTitle}</h3>
-                <p class="mt-1 text-xs sm:text-sm text-textcolor2">{language.sqlBackupDescription}</p>
+                <h3 class="text-base sm:text-lg font-semibold text-textcolor">{m.sqlBackupTitle()}</h3>
+                <p class="mt-1 text-xs sm:text-sm text-textcolor2">{m.sqlBackupDescription()}</p>
             </div>
             {#if backup}
                 <span class="rounded-full px-2.5 py-1 text-xs font-medium {backup.enabled ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' : 'bg-darkbutton text-textcolor2'}">
-                    {backup.enabled ? language.sqlBackupStatusEnabled : language.sqlBackupStatusDisabled}
+                    {backup.enabled ? m.sqlBackupStatusEnabled() : m.sqlBackupStatusDisabled()}
                 </span>
             {/if}
         </div>
@@ -616,34 +615,34 @@
         {#if backupLoadError}
             <p class="mt-4 rounded-lg border border-draculared/50 bg-draculared/10 p-3 text-sm text-draculared">{backupLoadError}</p>
         {:else if backup === null}
-            <p class="mt-4 text-sm text-textcolor2">{language.sqlBackupNotConfigured}</p>
+            <p class="mt-4 text-sm text-textcolor2">{m.sqlBackupNotConfigured()}</p>
         {:else}
             <!-- 제공자 선택 -->
-            <p class="mt-5 text-xs font-semibold uppercase tracking-wider text-textcolor2">{language.sqlBackupChooseVendor}</p>
+            <p class="mt-5 text-xs font-semibold uppercase tracking-wider text-textcolor2">{m.sqlBackupChooseVendor()}</p>
             <div class="mt-2.5 grid gap-2.5 sm:grid-cols-3">
                 <button
                     type="button"
                     class="rounded-xl border p-3.5 text-left transition-all cursor-pointer {backupVendor === 'postgres' ? 'border-blue-500 bg-blue-500/10 ring-1 ring-blue-500/40' : 'border-darkborderc bg-bgcolor/40 hover:border-darkborderc/80 hover:bg-darkbg'}"
                     onclick={() => backupVendor = 'postgres'}
                 >
-                    <div class="text-sm font-semibold text-textcolor">{language.sqlVendorPostgres}</div>
-                    <div class="mt-1 text-xs text-textcolor2">{language.sqlVendorPostgresDesc}</div>
+                    <div class="text-sm font-semibold text-textcolor">{m.sqlVendorPostgres()}</div>
+                    <div class="mt-1 text-xs text-textcolor2">{m.sqlVendorPostgresDesc()}</div>
                 </button>
                 <button
                     type="button"
                     class="rounded-xl border p-3.5 text-left transition-all cursor-pointer {backupVendor === 'oracle' ? 'border-red-500 bg-red-500/10 ring-1 ring-red-500/40' : 'border-darkborderc bg-bgcolor/40 hover:border-darkborderc/80 hover:bg-darkbg'}"
                     onclick={() => backupVendor = 'oracle'}
                 >
-                    <div class="text-sm font-semibold text-textcolor">{language.sqlVendorOracle}</div>
-                    <div class="mt-1 text-xs text-textcolor2">{language.sqlVendorOracleDesc}</div>
+                    <div class="text-sm font-semibold text-textcolor">{m.sqlVendorOracle()}</div>
+                    <div class="mt-1 text-xs text-textcolor2">{m.sqlVendorOracleDesc()}</div>
                 </button>
                 <button
                     type="button"
                     class="rounded-xl border p-3.5 text-left transition-all cursor-pointer {backupVendor === 'azure' ? 'border-sky-500 bg-sky-500/10 ring-1 ring-sky-500/40' : 'border-darkborderc bg-bgcolor/40 hover:border-darkborderc/80 hover:bg-darkbg'}"
                     onclick={() => backupVendor = 'azure'}
                 >
-                    <div class="text-sm font-semibold text-textcolor">{language.sqlVendorAzure}</div>
-                    <div class="mt-1 text-xs text-textcolor2">{language.sqlVendorAzureDesc}</div>
+                    <div class="text-sm font-semibold text-textcolor">{m.sqlVendorAzure()}</div>
+                    <div class="mt-1 text-xs text-textcolor2">{m.sqlVendorAzureDesc()}</div>
                 </button>
             </div>
 
@@ -652,7 +651,7 @@
                 <div class="mt-5 space-y-4">
                     <div>
                         <label class="block text-xs font-medium text-textcolor2" for="backup-pg-connection-string">
-                            {language.postgresConnectionString}
+                            {m.postgresConnectionString()}
                         </label>
                         <TextInput
                             id="backup-pg-connection-string"
@@ -666,46 +665,46 @@
             {:else if backupVendor === 'oracle'}
                 <div class="mt-5 grid grid-cols-1 gap-3.5 sm:grid-cols-2">
                     <div>
-                        <label class="block text-xs font-medium text-textcolor2" for="backup-oracle-user">{language.oracleUser}</label>
+                        <label class="block text-xs font-medium text-textcolor2" for="backup-oracle-user">{m.oracleUser()}</label>
                         <TextInput id="backup-oracle-user" bind:value={backupOracleUser} fullwidth={true} className="mt-1 text-xs" />
                     </div>
                     <div>
-                        <label class="block text-xs font-medium text-textcolor2" for="backup-oracle-password">{language.oraclePassword}</label>
+                        <label class="block text-xs font-medium text-textcolor2" for="backup-oracle-password">{m.oraclePassword()}</label>
                         <TextInput id="backup-oracle-password" bind:value={backupOraclePassword} hideText={true} fullwidth={true} className="mt-1 text-xs" />
                     </div>
                     <div>
-                        <label class="block text-xs font-medium text-textcolor2" for="backup-oracle-tns">{language.oracleTnsAlias}</label>
+                        <label class="block text-xs font-medium text-textcolor2" for="backup-oracle-tns">{m.oracleTnsAlias()}</label>
                         <TextInput id="backup-oracle-tns" bind:value={backupOracleTnsAlias} fullwidth={true} className="mt-1 text-xs" />
                     </div>
                     <div>
-                        <label class="block text-xs font-medium text-textcolor2" for="backup-oracle-wallet">{language.oracleWalletPath}</label>
+                        <label class="block text-xs font-medium text-textcolor2" for="backup-oracle-wallet">{m.oracleWalletPath()}</label>
                         <TextInput id="backup-oracle-wallet" bind:value={backupOracleWalletPath} fullwidth={true} className="mt-1 text-xs" />
                     </div>
                     <div>
-                        <label class="block text-xs font-medium text-textcolor2" for="backup-oracle-wallet-password">{language.oracleWalletPassword}</label>
+                        <label class="block text-xs font-medium text-textcolor2" for="backup-oracle-wallet-password">{m.oracleWalletPassword()}</label>
                         <TextInput id="backup-oracle-wallet-password" bind:value={backupOracleWalletPassword} hideText={true} fullwidth={true} className="mt-1 text-xs" />
                     </div>
                 </div>
             {:else if backupVendor === 'azure'}
                 <div class="mt-5 grid grid-cols-1 gap-3.5 sm:grid-cols-2">
                     <div>
-                        <label class="block text-xs font-medium text-textcolor2" for="backup-azure-host">{language.azureHost}</label>
+                        <label class="block text-xs font-medium text-textcolor2" for="backup-azure-host">{m.azureHost()}</label>
                         <TextInput id="backup-azure-host" bind:value={backupAzureHost} fullwidth={true} placeholder="server.database.windows.net" className="mt-1 text-xs" />
                     </div>
                     <div>
-                        <label class="block text-xs font-medium text-textcolor2" for="backup-azure-database">{language.azureDatabase}</label>
+                        <label class="block text-xs font-medium text-textcolor2" for="backup-azure-database">{m.azureDatabase()}</label>
                         <TextInput id="backup-azure-database" bind:value={backupAzureDatabase} fullwidth={true} className="mt-1 text-xs" />
                     </div>
                     <div>
-                        <label class="block text-xs font-medium text-textcolor2" for="backup-azure-username">{language.azureUsername}</label>
+                        <label class="block text-xs font-medium text-textcolor2" for="backup-azure-username">{m.azureUsername()}</label>
                         <TextInput id="backup-azure-username" bind:value={backupAzureUsername} fullwidth={true} className="mt-1 text-xs" />
                     </div>
                     <div>
-                        <label class="block text-xs font-medium text-textcolor2" for="backup-azure-password">{language.azurePassword}</label>
+                        <label class="block text-xs font-medium text-textcolor2" for="backup-azure-password">{m.azurePassword()}</label>
                         <TextInput id="backup-azure-password" bind:value={backupAzurePassword} hideText={true} fullwidth={true} className="mt-1 text-xs" />
                     </div>
                     <div>
-                        <label class="block text-xs font-medium text-textcolor2" for="backup-azure-port">{language.azurePort}</label>
+                        <label class="block text-xs font-medium text-textcolor2" for="backup-azure-port">{m.azurePort()}</label>
                         <NumberInput id="backup-azure-port" bind:value={backupAzurePort} min={1} max={65535} fullwidth={true} className="mt-1 text-xs" />
                     </div>
                 </div>
@@ -713,25 +712,25 @@
 
             {#if backupVendor}
                 <div class="mt-4 w-full sm:w-48">
-                    <label class="block text-xs font-medium text-textcolor2" for="backup-pool-size">{language.postgresPoolSize}</label>
+                    <label class="block text-xs font-medium text-textcolor2" for="backup-pool-size">{m.postgresPoolSize()}</label>
                     <NumberInput id="backup-pool-size" bind:value={backupPoolMax} min={1} max={100} fullwidth={true} className="mt-1 text-xs" />
                 </div>
             {/if}
 
             <!-- 백업 옵션 -->
             <div class="mt-5 rounded-xl border border-darkborderc bg-bgcolor/30 p-4 space-y-3">
-                <CheckInput bind:check={backupMirroring} name={language.sqlBackupMirroring} />
-                <p class="pl-7 text-xs text-textcolor2">{language.sqlBackupMirroringDescription}</p>
+                <CheckInput bind:check={backupMirroring} name={m.sqlBackupMirroring()} />
+                <p class="pl-7 text-xs text-textcolor2">{m.sqlBackupMirroringDescription()}</p>
 
                 <div class="pt-2 border-t border-darkborderc/40">
-                    <CheckInput bind:check={backupSnapshotEnabled} name={language.sqlBackupSnapshot} />
-                    <p class="pl-7 text-xs text-textcolor2">{language.sqlBackupSnapshotDescription}</p>
+                    <CheckInput bind:check={backupSnapshotEnabled} name={m.sqlBackupSnapshot()} />
+                    <p class="pl-7 text-xs text-textcolor2">{m.sqlBackupSnapshotDescription()}</p>
                 </div>
 
                 {#if backupSnapshotEnabled}
                     <div class="pl-7 pt-1 w-full sm:w-64">
                         <label class="block text-xs font-medium text-textcolor2" for="backup-snapshot-interval">
-                            {language.sqlBackupSnapshotInterval}
+                            {m.sqlBackupSnapshotInterval()}
                         </label>
                         <NumberInput
                             id="backup-snapshot-interval"
@@ -749,31 +748,31 @@
             {#if backup.configured}
                 <div class="mt-4 rounded-xl border border-darkborderc bg-bgcolor/40 p-4 text-xs text-textcolor2">
                     <div class="flex flex-wrap gap-x-6 gap-y-1.5 font-mono">
-                        <span>{language.sqlBackupPrimaryRevision}: <strong class="text-textcolor">#{backup.primaryRevision ?? '—'}</strong></span>
-                        <span>{language.sqlBackupBackupRevision}: <strong class="text-textcolor">#{backup.backupRevision ?? '—'}</strong></span>
+                        <span>{m.sqlBackupPrimaryRevision()}: <strong class="text-textcolor">#{backup.primaryRevision ?? '—'}</strong></span>
+                        <span>{m.sqlBackupBackupRevision()}: <strong class="text-textcolor">#{backup.backupRevision ?? '—'}</strong></span>
                         {#if backup.lag !== null}
                             <span class="flex items-center gap-1">
-                                {language.sqlBackupLag}:
+                                {m.sqlBackupLag()}:
                                 <span class="font-bold {backup.lag > 0 ? 'text-amber-400' : 'text-emerald-400'}">{backup.lag}</span>
                             </span>
                         {/if}
                     </div>
                     <div class="mt-3 space-y-1 text-xs text-textcolor2">
-                        <p>{language.sqlBackupLastMirror}: <span class="text-textcolor font-mono">{formatBackupTime(backup.lastMirrorAt)}</span></p>
-                        <p>{language.sqlBackupLastSnapshot}: <span class="text-textcolor font-mono">{formatBackupTime(backup.lastSnapshotAt)}</span></p>
-                        <p>{language.sqlBackupLastFullSync}: <span class="text-textcolor font-mono">{formatBackupTime(backup.lastFullSyncAt)}</span></p>
+                        <p>{m.sqlBackupLastMirror()}: <span class="text-textcolor font-mono">{formatBackupTime(backup.lastMirrorAt)}</span></p>
+                        <p>{m.sqlBackupLastSnapshot()}: <span class="text-textcolor font-mono">{formatBackupTime(backup.lastSnapshotAt)}</span></p>
+                        <p>{m.sqlBackupLastFullSync()}: <span class="text-textcolor font-mono">{formatBackupTime(backup.lastFullSyncAt)}</span></p>
                     </div>
                     {#if backup.inFlight && !backupResyncing && !backupRestoring}
-                        <p class="mt-2.5 text-xs text-blue-400 animate-pulse">{language.sqlBackupInProgress}</p>
+                        <p class="mt-2.5 text-xs text-blue-400 animate-pulse">{m.sqlBackupInProgress()}</p>
                     {/if}
                     {#if backup.lastMirrorError}
-                        <p class="mt-2 text-xs text-draculared">{language.sqlBackupLastError}: {backup.lastMirrorError}</p>
+                        <p class="mt-2 text-xs text-draculared">{m.sqlBackupLastError()}: {backup.lastMirrorError}</p>
                     {/if}
                     {#if backup.lastSnapshotError}
-                        <p class="mt-2 text-xs text-draculared">{language.sqlBackupLastError}: {backup.lastSnapshotError}</p>
+                        <p class="mt-2 text-xs text-draculared">{m.sqlBackupLastError()}: {backup.lastSnapshotError}</p>
                     {/if}
                     {#if backup.lastFullSyncError}
-                        <p class="mt-2 text-xs text-draculared">{language.sqlBackupLastError}: {backup.lastFullSyncError}</p>
+                        <p class="mt-2 text-xs text-draculared">{m.sqlBackupLastError()}: {backup.lastFullSyncError}</p>
                     {/if}
                 </div>
             {/if}
@@ -788,7 +787,7 @@
                                 <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
                             </svg>
                             <span class="text-sm font-semibold text-textcolor">
-                                {backupProgressData.message || (backupRestoring ? language.sqlBackupProgressRestoring : language.sqlBackupInProgress)}
+                                {backupProgressData.message || (backupRestoring ? m.sqlBackupProgressRestoring() : m.sqlBackupInProgress())}
                             </span>
                         </div>
                         <span class="text-sm font-bold text-blue-400 font-mono">
@@ -808,16 +807,16 @@
                     {#if backupProgressData.settingsCount !== undefined || backupProgressData.charactersCount !== undefined || backupProgressData.chatsCount !== undefined || backupProgressData.messagesCount !== undefined}
                         <div class="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-textcolor2">
                             {#if backupProgressData.settingsCount !== undefined}
-                                <span>{language.sqlBackupStatsSettings}: <span class="font-medium text-textcolor">{backupProgressData.settingsCount}</span></span>
+                                <span>{m.sqlBackupStatsSettings()}: <span class="font-medium text-textcolor">{backupProgressData.settingsCount}</span></span>
                             {/if}
                             {#if backupProgressData.charactersCount !== undefined}
-                                <span>{language.sqlBackupStatsCharacters}: <span class="font-medium text-textcolor">{backupProgressData.charactersCount}</span></span>
+                                <span>{m.sqlBackupStatsCharacters()}: <span class="font-medium text-textcolor">{backupProgressData.charactersCount}</span></span>
                             {/if}
                             {#if backupProgressData.chatsCount !== undefined}
-                                <span>{language.sqlBackupStatsChats}: <span class="font-medium text-textcolor">{backupProgressData.chatsCount}</span></span>
+                                <span>{m.sqlBackupStatsChats()}: <span class="font-medium text-textcolor">{backupProgressData.chatsCount}</span></span>
                             {/if}
                             {#if backupProgressData.messagesCount !== undefined}
-                                <span>{language.sqlBackupStatsMessages}: <span class="font-medium text-textcolor">{backupProgressData.messagesCount.toLocaleString()}</span></span>
+                                <span>{m.sqlBackupStatsMessages()}: <span class="font-medium text-textcolor">{backupProgressData.messagesCount.toLocaleString()}</span></span>
                             {/if}
                         </div>
                     {/if}
@@ -827,16 +826,16 @@
             <!-- 백업 조작 버튼 툴바 -->
             <div class="mt-5 flex flex-wrap gap-2.5">
                 <Button disabled={backupTesting || backupApplying || !backupVendor} onclick={testBackupConnection}>
-                    {backupTesting ? language.sqlTesting : language.sqlTestConnection}
+                    {backupTesting ? m.sqlTesting() : m.sqlTestConnection()}
                 </Button>
                 <Button className="bg-selected hover:opacity-90 font-medium" disabled={backupApplying || backupResyncing || backupRestoring || !backupVendor} onclick={applyBackupConfiguration}>
-                    {backupApplying ? language.postgresApplying : language.sqlBackupApply}
+                    {backupApplying ? m.postgresApplying() : m.sqlBackupApply()}
                 </Button>
 
                 {#if backup.configured}
                     <!-- 메인 -> 백업 수동 동기화 -->
                     <Button disabled={backupResyncing || backupRestoring || backupApplying} onclick={resyncBackupNow}>
-                        {backupResyncing ? language.sqlBackupResyncBusy : language.sqlBackupResync}
+                        {backupResyncing ? m.sqlBackupResyncBusy() : m.sqlBackupResync()}
                     </Button>
 
                     <!-- 백업 -> 메인 덮어쓰기 복원 (신설) -->
@@ -845,12 +844,12 @@
                         disabled={backupRestoring || backupResyncing || backupApplying}
                         onclick={restoreFromBackupNow}
                     >
-                        {backupRestoring ? language.sqlBackupRestoringBusy : language.sqlBackupRestoreToMain}
+                        {backupRestoring ? m.sqlBackupRestoringBusy() : m.sqlBackupRestoreToMain()}
                     </Button>
 
                     <!-- 백업 해제 -->
                     <Button styled="danger" disabled={backupRemoving || backupResyncing || backupRestoring || backupApplying} onclick={removeBackupConfiguration}>
-                        {backupRemoving ? language.postgresApplying : language.sqlBackupRemove}
+                        {backupRemoving ? m.postgresApplying() : m.sqlBackupRemove()}
                     </Button>
                 {/if}
             </div>

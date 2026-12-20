@@ -1,6 +1,6 @@
 <script lang="ts">
     import { BanIcon, BookIcon, FlagIcon, ImageIcon, PaperclipIcon, SmileIcon } from "@lucide/svelte";
-    import { language } from "src/lang";
+    import * as m from "src/paraglide/messages";
     import { alertConfirm, alertInput, alertNormal } from "src/ts/gui/alert";
     import { hubURL } from "src/ts/realm/hub";
     import { type hubType } from "src/ts/realm/hubCatalog";
@@ -77,8 +77,8 @@
                 {/each}
             </div>
             <div class="flex flex-wrap w-full flex-row gap-1 mt-2">
-                <span class="text-textcolor2" use:tooltip={language.popularityLevelDesc}>
-                    {language.popularityLevel.replace('{}', openedData.download.toString())}
+                <span class="text-textcolor2" use:tooltip={m.popularityLevelDesc()}>
+                    {m.popularityLevel().replace('{}', openedData.download.toString())}
                 </span>
                 
                 <div class="border-l-selected border-l ml-1 mr-1"></div>
@@ -103,7 +103,7 @@
 
         <div class="flex flex-row-reverse gap-2">
             {#if openedData.creator}
-                <button class="text-textcolor2 hover:text-red-500" use:tooltip={language.blockRealmCreator} onclick={async (e) => {
+                <button class="text-textcolor2 hover:text-red-500" use:tooltip={m.blockRealmCreator()} onclick={async (e) => {
                     e.stopPropagation()
                     const data = openedData
                     if(!data){
@@ -114,7 +114,7 @@
                         return
                     }
                     const creatorName = data.authorname ?? data.creatorName ?? creatorId
-                    const conf = await alertConfirm(language.blockRealmCreatorConfirm.replace('{{creator}}', creatorName))
+                    const conf = await alertConfirm(m.blockRealmCreatorConfirm().replace('{{creator}}', creatorName))
                     if(!conf){
                         return
                     }
@@ -129,7 +129,7 @@
                     )
                     onBlock(creatorId)
                     openedData = null
-                    alertNormal(language.realmCreatorBlockedSuccess)
+                    alertNormal(m.realmCreatorBlockedSuccess())
                 }}>
                     <BanIcon />
                 </button>
@@ -162,7 +162,7 @@
                     return
                 }
                 await navigator.clipboard.writeText(`https://realm.risuai.net/character/${data.id}`)
-                alertNormal(language.clipboardSuccess)
+                alertNormal(m.clipboardSuccess())
             })}>
                 <PaperclipIcon />
             </button>

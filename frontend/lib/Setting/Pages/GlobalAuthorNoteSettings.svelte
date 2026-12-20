@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { language } from "src/lang";
+  import * as m from "src/paraglide/messages";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
   import { alertError } from "src/ts/gui/alert";
   let enabled = $state(false);
@@ -25,5 +25,5 @@
     catch (e) { alertError(String(e)); }
     finally { ready = true; }
   }} />
-  {language.globalAuthorNote.allowScriptWrite}
+  {m.globalAuthorNote_allowScriptWrite()}
 </label>

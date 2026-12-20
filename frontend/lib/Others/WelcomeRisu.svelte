@@ -27,7 +27,8 @@
     Hash,
   } from "@lucide/svelte";
 
-  import { changeLanguage, language } from "src/lang";
+  import { changeLanguage } from "src/lang";
+  import * as m from "src/paraglide/messages";
   import { applyPresetToCurrentState } from "../../ts/storage/presets/presetService";
   import { installStartupData } from "src/ts/storage/database/databaseLifecycle";
   import { loadInitialData } from "src/ts/bootstrap/loadInitialData";
@@ -91,11 +92,14 @@
     ...(settingsQuery.data ?? {}),
   });
 
-  // Derived reactive language accessor
-  let l = $derived.by(() => {
-    langTick; // Track reactivity tick
-    return language;
-  });
+  /**
+   * Resolves a Paraglide message reactively when langTick increments.
+   * langTick이 증가할 때 반응형으로 Paraglide 메시지를 조회합니다.
+   */
+  function t(fn: () => string): string {
+    void langTick;
+    return fn();
+  }
 
   // Form State
   let username = $state("User");
@@ -253,60 +257,60 @@
     langTick; // Reactivity dependency
     if (migrationDone) {
       return (
-        l.setup?.migrationSuccessDesc ||
+        t(m.setup_migrationSuccessDesc) ||
         "성공적으로 이전되었어요! 이제 즐겨보세요~ 🎉"
       );
     }
     if (isMigrating) {
       return (
         migrationProgress ||
-        l.setup?.migrationInProgress ||
+        t(m.setup_migrationInProgress) ||
         "열심히 데이터를 변환하고 있어요..."
       );
     }
     if (migrationError) {
       return (
-        l.setup?.migrationFailedDesc ||
+        t(m.setup_migrationFailedDesc) ||
         "앗, 파일을 읽는 도중 오류가 발생했어요..."
       );
     }
     if (currentStage === "migration") {
       if (detectedLocalDb) {
         return (
-          l.setup?.detectedLegacyDbDesc ||
+          t(m.setup_detectedLegacyDbDesc) ||
           "기존 database.bin을 찾았어요! 바로 마이그레이션할까요?"
         );
       }
       return (
-        l.setup?.irisMigrationDrop ||
+        t(m.setup_irisMigrationDrop) ||
         "백업 파일(.bin, .risubackup)을 올려주시면 캐릭터와 대화를 고성능 SQL로 척척 복원해드릴게요!"
       );
     }
     if (currentStage === "quick-setup") {
       if (quickStep === 1)
-        return l.setup?.irisStep1 || "대화할 때 불릴 멋진 닉네임을 알려주세요!";
+        return t(m.setup_irisStep1) || "대화할 때 불릴 멋진 닉네임을 알려주세요!";
       if (quickStep === 2)
         return (
-          l.setup?.irisStep2 ||
+          t(m.setup_irisStep2) ||
           "사용하실 AI 모델 또는 커스텀 설정을 골라주세요!"
         );
       if (quickStep === 3)
         return (
-          l.setup?.irisStep3 || "API 키와 컨텍스트 용량을 직접 설정해주세요."
+          t(m.setup_irisStep3) || "API 키와 컨텍스트 용량을 직접 설정해주세요."
         );
       if (quickStep === 4)
         return (
-          l.setup?.irisStep4 ||
+          t(m.setup_irisStep4) ||
           "모든 준비가 완료되었습니다. 이제 Haejeok RisuAI를 시작합니다."
         );
     }
     if (detectedLocalDb) {
       return (
-        l.setup?.irisGatewayDetected ||
+        t(m.setup_irisGatewayDetected) ||
         "이전 데이터(database.bin)를 발견했습니다. 바로 복원하시겠습니까?"
       );
     }
-    return l.setup?.irisGatewayDefault || "원하시는 시작 방식을 선택해 주세요.";
+    return t(m.setup_irisGatewayDefault) || "원하시는 시작 방식을 선택해 주세요.";
   });
 
   async function handleLanguageSelect(langCode: string) {
@@ -385,7 +389,7 @@
       console.error("File restore error:", err);
       migrationError =
         err?.message ||
-        l.setup?.migrationFailedDesc ||
+        t(m.setup_migrationFailedDesc) ||
         "파일을 읽는 중 오류가 발생했습니다.";
     }
   }
@@ -403,7 +407,7 @@
     isMigrating = true;
     migrationError = null;
     migrationProgress =
-      l.setup?.migrationInProgress || "데이터를 SQL 저장소로 변환하는 중...";
+      t(m.setup_migrationInProgress) || "데이터를 SQL 저장소로 변환하는 중...";
 
     try {
       const storage = getSqlRuntime().storage ?? (await getSqlStorage());
@@ -425,7 +429,7 @@
       } else {
         isMigrating = false;
         migrationError =
-          l.setup?.migrationFailedDesc || "마이그레이션에 실패했습니다.";
+          t(m.setup_migrationFailedDesc) || "마이그레이션에 실패했습니다.";
       }
     } catch (err: any) {
       console.error("Migration error:", err);
@@ -452,7 +456,7 @@
           ? cause.message
           : String(
               cause ??
-                (l.setup?.storageConnectFail ||
+                (t(m.setup_storageConnectFail) ||
                   "저장소 서버에 연결하지 못했어요."),
             );
     } finally {
@@ -697,7 +701,7 @@
           class="w-full bg-bgcolor border border-borderc/30 rounded-xl p-3.5 shadow-sm text-xs leading-relaxed text-textcolor"
         >
           <div class="flex items-center gap-1 font-bold text-textcolor mb-1">
-            <span>{l.setup?.irisName || "아이리스 (Iris)"}</span>
+            <span>{t(m.setup_irisName) || "아이리스 (Iris)"}</span>
           </div>
           <p class="text-textcolor/90">
             {irisDialogue}
@@ -715,12 +719,12 @@
                 class="text-xl md:text-2xl font-bold tracking-tight text-textcolor flex items-center gap-2"
               >
                 <span>
-                  {l.setup?.welcomeTitle ||
+                  {t(m.setup_welcomeTitle) ||
                     "Haejeok RisuAI에 오신 것을 환영합니다."}
                 </span>
               </h1>
               <p class="text-textcolor2 text-xs md:text-sm mt-0.5">
-                {l.setup?.welcomeSubGreeting ||
+                {t(m.setup_welcomeSubGreeting) ||
                   "원하시는 시작 방법을 선택해주세요."}
               </p>
             </div>
@@ -737,15 +741,13 @@
                   </div>
                   <div>
                     <h3 class="font-bold text-sm text-textcolor">
-                      {l.setup?.detectedLegacyDbTitle ||
+                      {t(m.setup_detectedLegacyDbTitle) ||
                         "기존 저장 데이터(database.bin) 발견!"}
                     </h3>
                     <p class="text-xs text-textcolor2 mt-0.5">
-                      {l.setup?.migrationCharacters || "캐릭터"}
-                      {detectedLocalDb.stats.characterCount} · {l.setup
-                        ?.migrationChats || "대화"}
-                      {detectedLocalDb.stats.chatCount} · {l.setup
-                        ?.migrationPresets || "프리셋"}
+                      {t(m.setup_migrationCharacters) || "캐릭터"}
+                      {detectedLocalDb.stats.characterCount} · {t(m.setup_migrationChats) || "대화"}
+                      {detectedLocalDb.stats.chatCount} · {t(m.setup_migrationPresets) || "프리셋"}
                       {detectedLocalDb.stats.presetCount}
                     </p>
                   </div>
@@ -758,7 +760,7 @@
                   class="w-full sm:w-auto px-3.5 py-1.5 rounded-lg bg-darkbutton hover:bg-selected active:bg-selected border border-borderc/40 text-textcolor font-semibold text-xs transition-colors flex items-center justify-center gap-1.5 shrink-0"
                 >
                   <span>
-                    {l.setup?.migrateDetectedBtn || "바로 마이그레이션"}
+                    {t(m.setup_migrateDetectedBtn) || "바로 마이그레이션"}
                   </span>
                   <Zap class="w-3 h-3 text-textcolor2" />
                 </button>
@@ -783,7 +785,7 @@
                   <span
                     class="font-bold text-sm md:text-base text-textcolor break-keep"
                   >
-                    {l.setup?.gatewayMigrationTitle || "데이터 가져오기"}
+                    {t(m.setup_gatewayMigrationTitle) || "데이터 가져오기"}
                   </span>
                 </div>
                 <ChevronRight
@@ -808,7 +810,7 @@
                   <span
                     class="font-bold text-sm md:text-base text-textcolor break-keep"
                   >
-                    {l.setup?.gatewayQuickSetupTitle || "빠른 설정"}
+                    {t(m.setup_gatewayQuickSetupTitle) || "빠른 설정"}
                   </span>
                 </div>
                 <ChevronRight
@@ -825,7 +827,7 @@
                 >
                   <Server class="w-3.5 h-3.5 shrink-0" />
                   <span>
-                    {l.setup?.storageConnectedBadge || "서버 사용 중"}
+                    {t(m.setup_storageConnectedBadge) || "서버 사용 중"}
                   </span>
                 </div>
               {:else}
@@ -839,7 +841,7 @@
                 >
                   <Server class="w-4 h-4 text-textcolor2" />
                   <span>
-                    {l.setup?.storageRemoteLabel ||
+                    {t(m.setup_storageRemoteLabel) ||
                       "셀프 호스트 서버 연결 (베타)"}
                   </span>
                   <ChevronRight class="w-3.5 h-3.5 text-textcolor2" />
@@ -854,7 +856,7 @@
                 onclick={finishAndEnterApp}
                 class="text-xs text-textcolor2 hover:text-textcolor px-2.5 py-1 rounded hover:bg-darkbutton transition-colors flex items-center gap-1"
               >
-                <span>{l.setup.gatewaySkipTitle}</span>
+                <span>{t(m.setup_gatewaySkipTitle)}</span>
                 <ArrowRight class="w-3 h-3" />
               </button>
             </div>
@@ -879,14 +881,14 @@
                 class="text-xs text-textcolor2 hover:text-textcolor flex items-center gap-1 disabled:opacity-50 transition-colors"
               >
                 <ArrowLeft class="w-3.5 h-3.5" />
-                <span>{l.setup?.prevStep || "이전으로"}</span>
+                <span>{t(m.setup_prevStep) || "이전으로"}</span>
               </button>
               <h2
                 class="font-bold text-xs md:text-sm text-textcolor flex items-center gap-1.5"
               >
                 <Database class="w-4 h-4 text-blue-400" />
                 <span>
-                  {l.setup?.gatewayMigrationTitle || "데이터 마이그레이션"}
+                  {t(m.setup_gatewayMigrationTitle) || "데이터 마이그레이션"}
                 </span>
               </h2>
             </div>
@@ -914,13 +916,12 @@
                       <FolderCheck class="w-4 h-4 text-blue-400 shrink-0" />
                       <div>
                         <h4 class="font-bold text-xs text-textcolor">
-                          {l.setup?.detectedLegacyDbTitle ||
+                          {t(m.setup_detectedLegacyDbTitle) ||
                             "로컬 저장소에서 database.bin 감지됨"}
                         </h4>
                         <p class="text-[11px] text-textcolor2">
-                          {l.setup?.migrationCharacters || "캐릭터"}
-                          {detectedLocalDb.stats.characterCount} · {l.setup
-                            ?.migrationChats || "대화"}
+                          {t(m.setup_migrationCharacters) || "캐릭터"}
+                          {detectedLocalDb.stats.characterCount} · {t(m.setup_migrationChats) || "대화"}
                           {detectedLocalDb.stats.chatCount}
                         </p>
                       </div>
@@ -940,7 +941,7 @@
                         }}
                         class="px-3 py-1 rounded-lg bg-darkbutton hover:bg-selected active:bg-selected border border-borderc/40 text-textcolor font-medium text-xs transition-colors shrink-0"
                       >
-                        {l.setup?.startMigrationBtn || "바로 복원하기"}
+                        {t(m.setup_startMigrationBtn) || "바로 복원하기"}
                       </button>
                     {/if}
                   </div>
@@ -979,11 +980,11 @@
                   </div>
                   <div>
                     <h3 class="font-bold text-xs md:text-sm text-textcolor">
-                      {l.setup?.dropDatabaseBinTitle ||
+                      {t(m.setup_dropDatabaseBinTitle) ||
                         "백업 파일(.bin, .risubackup)을 여기에 끌어다 놓으세요"}
                     </h3>
                     <p class="text-[11px] text-textcolor2 mt-0.5">
-                      {l.setup?.dropDatabaseBinDesc ||
+                      {t(m.setup_dropDatabaseBinDesc) ||
                         "또는 클릭하여 파일 탐색기에서 백업 파일 선택"}
                     </p>
                   </div>
@@ -991,7 +992,7 @@
                     type="button"
                     class="px-3 py-1 rounded-lg bg-darkbg border border-borderc text-xs font-semibold text-textcolor pointer-events-none"
                   >
-                    {l.setup?.selectFileBtn || "파일 선택"}
+                    {t(m.setup_selectFileBtn) || "파일 선택"}
                   </button>
                 </div>
               </div>
@@ -1009,10 +1010,10 @@
                 </div>
                 <div>
                   <h3 class="text-lg font-bold text-textcolor">
-                    {l.setup?.migrationSuccessTitle || "마이그레이션 완료"}
+                    {t(m.setup_migrationSuccessTitle) || "마이그레이션 완료"}
                   </h3>
                   <p class="text-xs text-textcolor2 mt-0.5 max-w-sm">
-                    {l.setup?.migrationSuccessDesc ||
+                    {t(m.setup_migrationSuccessDesc) ||
                       "모든 캐릭터와 대화 기록이 새로운 고성능 SQL 저장소로 이전되었습니다."}
                   </p>
                 </div>
@@ -1022,7 +1023,7 @@
                   class="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs md:text-sm transition-colors flex items-center gap-2 mt-1"
                 >
                   <span>
-                    {l.setup?.finishSetup || "Haejeok RisuAI 시작하기"}
+                    {t(m.setup_finishSetup) || "Haejeok RisuAI 시작하기"}
                   </span>
                   <ArrowRight class="w-4 h-4" />
                 </button>
@@ -1052,7 +1053,7 @@
                 class="text-xs text-textcolor2 hover:text-textcolor flex items-center gap-1 transition-colors"
               >
                 <ArrowLeft class="w-3.5 h-3.5" />
-                <span>{l.setup?.prevStep || "이전"}</span>
+                <span>{t(m.setup_prevStep) || "이전"}</span>
               </button>
 
               <!-- Step Dots -->
@@ -1067,7 +1068,7 @@
               </div>
 
               <span class="text-xs font-semibold text-textcolor2">
-                {l.setup?.stepIndicator || "Step"}
+                {t(m.setup_stepIndicator) || "Step"}
                 {quickStep}/4
               </span>
             </div>
@@ -1084,7 +1085,7 @@
                       class="text-base md:text-lg font-bold text-textcolor flex items-center gap-2"
                     >
                       <User class="w-4 h-4 text-textcolor2" />
-                      <span>{l.setup?.nicknameTitle || "닉네임 설정"}</span>
+                      <span>{t(m.setup_nicknameTitle) || "닉네임 설정"}</span>
                     </h3>
                   </div>
 
@@ -1092,7 +1093,7 @@
                     <input
                       type="text"
                       bind:value={username}
-                      placeholder={l.setup?.nicknameInputPlaceholder ||
+                      placeholder={t(m.setup_nicknameInputPlaceholder) ||
                         "사용하실 닉네임을 입력해주세요"}
                       class="w-full px-4 py-3 rounded-xl bg-darkbutton/40 border border-borderc/40 text-textcolor text-sm focus:border-borderc focus:ring-1 focus:ring-selected outline-none transition-colors"
                       onkeydown={(e) => {
@@ -1113,7 +1114,7 @@
                     disabled={!username.trim()}
                     class="px-6 py-2.5 rounded-xl bg-darkbutton hover:bg-selected active:bg-selected border border-borderc/40 text-textcolor font-bold text-xs md:text-sm transition-all active:scale-[0.98] flex items-center gap-1.5 disabled:opacity-40 disabled:pointer-events-none shadow-sm"
                   >
-                    <span>{l.setup?.nextStep || "다음"}</span>
+                    <span>{t(m.setup_nextStep) || "다음"}</span>
                     <ArrowRight class="w-3.5 h-3.5" />
                   </button>
                 </div>
@@ -1128,11 +1129,11 @@
                   >
                     <Bot class="w-4 h-4 text-purple-400" />
                     <span>
-                      {l.setup?.selectAiModel || "AI 모델 제공자 선택"}
+                      {t(m.setup_selectAiModel) || "AI 모델 제공자 선택"}
                     </span>
                   </h3>
                   <p class="text-xs text-textcolor2 mt-0.5">
-                    {l.setup?.selectAiModelDesc ||
+                    {t(m.setup_selectAiModelDesc) ||
                       "주로 사용하실 AI 제공자를 선택해주세요."}
                   </p>
                 </div>
@@ -1172,14 +1173,14 @@
                     onclick={() => (quickStep = 1)}
                     class="px-3.5 py-1.5 rounded-lg border border-borderc text-xs font-semibold text-textcolor2 hover:text-textcolor transition-colors"
                   >
-                    {l.setup?.prevStep || "이전"}
+                    {t(m.setup_prevStep) || "이전"}
                   </button>
 
                   <button
                     onclick={() => (quickStep = 3)}
                     class="px-5 py-2 rounded-xl bg-darkbutton hover:bg-selected active:bg-selected border border-borderc/40 text-textcolor font-bold text-xs md:text-sm transition-all active:scale-[0.98] flex items-center gap-1.5 shadow-sm"
                   >
-                    <span>{l.setup?.nextStep || "다음 단계로"}</span>
+                    <span>{t(m.setup_nextStep) || "다음 단계로"}</span>
                     <ArrowRight class="w-3.5 h-3.5" />
                   </button>
                 </div>
@@ -1202,7 +1203,7 @@
                     <Key class="w-4 h-4 text-amber-400" />
                     <span>
                       {curProv?.name}
-                      {l.setup?.inputApiKeyTitle || "설정 및 컨텍스트"}
+                      {t(m.setup_inputApiKeyTitle) || "설정 및 컨텍스트"}
                     </span>
                   </h3>
                   {#if curProv?.keyLink}
@@ -1213,7 +1214,7 @@
                       class="text-xs text-blue-400 hover:underline flex items-center gap-1 mt-0.5"
                     >
                       <span>
-                        {l.setup?.apiKeyLink || "API 키 발급 페이지 바로가기"}
+                        {t(m.setup_apiKeyLink) || "API 키 발급 페이지 바로가기"}
                       </span>
                       <ExternalLink class="w-3 h-3" />
                     </a>
@@ -1227,14 +1228,14 @@
                       class="text-xs font-semibold text-textcolor flex items-center gap-1"
                     >
                       <Server class="w-3 h-3 text-blue-400" />
-                      {l.setup?.endpointUrlLabel || "엔드포인트 / 프록시 URL"}
+                      {t(m.setup_endpointUrlLabel) || "엔드포인트 / 프록시 URL"}
                     </span>
                     <input
                       type="text"
                       bind:value={customURL}
                       placeholder={selectedProvider === "ollama"
                         ? "http://127.0.0.1:11434"
-                        : l.setup?.endpointUrlPlaceholder ||
+                        : t(m.setup_endpointUrlPlaceholder) ||
                           "https://api.openai.com/v1"}
                       class="w-full px-3 py-2 rounded-xl bg-darkbutton/50 border border-borderc text-textcolor text-xs md:text-sm focus:border-blue-500 outline-none transition-colors"
                     />
@@ -1248,13 +1249,13 @@
                       class="text-xs font-semibold text-textcolor flex items-center gap-1"
                     >
                       <Cpu class="w-3 h-3 text-purple-400" />
-                      {l.setup?.modelNameLabel || "모델 이름 (선택/직접 입력)"}
+                      {t(m.setup_modelNameLabel) || "모델 이름 (선택/직접 입력)"}
                     </span>
                     <div class="flex flex-col gap-1.5">
                       <input
                         type="text"
                         bind:value={modelName}
-                        placeholder={l.setup?.modelNamePlaceholder ||
+                        placeholder={t(m.setup_modelNamePlaceholder) ||
                           "예: claude-3-7-sonnet, deepseek-chat, gpt-4o"}
                         class="w-full px-3 py-2 rounded-xl bg-darkbutton/50 border border-borderc text-textcolor text-xs md:text-sm focus:border-blue-500 outline-none transition-colors"
                       />
@@ -1293,7 +1294,7 @@
                       class="w-full px-3 py-2 rounded-xl bg-darkbutton/50 border border-borderc text-textcolor text-xs md:text-sm focus:border-blue-500 outline-none transition-colors"
                     />
                     <span class="text-[10px] text-textcolor2">
-                      {l.setup?.apiKeyDesc ||
+                      {t(m.setup_apiKeyDesc) ||
                         "키는 기기 내부에만 안전하게 저장됩니다."}
                     </span>
                   </div>
@@ -1308,7 +1309,7 @@
                       class="text-xs font-semibold text-textcolor flex items-center gap-1"
                     >
                       <Hash class="w-3 h-3 text-emerald-400" />
-                      {l.setup?.maxContextLabel ||
+                      {t(m.setup_maxContextLabel) ||
                         "최대 컨텍스트 토큰 (Max Context)"}
                     </span>
                     <span class="text-[11px] text-textcolor2">
@@ -1348,7 +1349,7 @@
                 <!-- Max Response Tokens (Output size) -->
                 <div class="flex items-center justify-between gap-2">
                   <span class="text-xs font-semibold text-textcolor">
-                    {l.setup?.maxResponseLabel || "최대 응답 토큰 (Max Output)"}
+                    {t(m.setup_maxResponseLabel) || "최대 응답 토큰 (Max Output)"}
                   </span>
                   <input
                     type="number"
@@ -1366,7 +1367,7 @@
                   class="flex flex-col gap-1 pt-1 border-t border-borderc/40"
                 >
                   <span class="text-xs font-semibold text-textcolor">
-                    {l.setup?.chatTranslationMode || "채팅 번역 모드"}
+                    {t(m.setup_chatTranslationMode) || "채팅 번역 모드"}
                   </span>
                   <div class="grid grid-cols-3 gap-1.5">
                     <button
@@ -1376,7 +1377,7 @@
                         ? 'bg-selected text-white border-blue-500'
                         : 'bg-darkbutton/40 border-borderc text-textcolor2 hover:text-textcolor'}"
                     >
-                      {l.setup?.chatTransModeEnglish || "영어 원문"}
+                      {t(m.setup_chatTransModeEnglish) || "영어 원문"}
                     </button>
                     <button
                       onclick={() => (chatLang = 1)}
@@ -1385,7 +1386,7 @@
                         ? 'bg-selected text-white border-blue-500'
                         : 'bg-darkbutton/40 border-borderc text-textcolor2 hover:text-textcolor'}"
                     >
-                      {l.setup?.chatTransModeAuto || "자동 번역"}
+                      {t(m.setup_chatTransModeAuto) || "자동 번역"}
                     </button>
                     <button
                       onclick={() => (chatLang = 2)}
@@ -1394,7 +1395,7 @@
                         ? 'bg-selected text-white border-blue-500'
                         : 'bg-darkbutton/40 border-borderc text-textcolor2 hover:text-textcolor'}"
                     >
-                      {l.setup?.chatTransModeDirect || "직접 입력"}
+                      {t(m.setup_chatTransModeDirect) || "직접 입력"}
                     </button>
                   </div>
                 </div>
@@ -1407,14 +1408,14 @@
                     onclick={() => (quickStep = 2)}
                     class="px-3.5 py-1.5 rounded-lg border border-borderc text-xs font-semibold text-textcolor2 hover:text-textcolor transition-colors"
                   >
-                    {l.setup?.prevStep || "이전"}
+                    {t(m.setup_prevStep) || "이전"}
                   </button>
 
                   <button
                     onclick={() => (quickStep = 4)}
                     class="px-5 py-2 rounded-xl bg-darkbutton hover:bg-selected active:bg-selected border border-borderc/40 text-textcolor font-bold text-xs md:text-sm transition-all active:scale-[0.98] flex items-center gap-1.5 shadow-sm"
                   >
-                    <span>{l.setup?.completeSetupBtn || "설정 완료하기"}</span>
+                    <span>{t(m.setup_completeSetupBtn) || "설정 완료하기"}</span>
                     <ArrowRight class="w-3.5 h-3.5" />
                   </button>
                 </div>
@@ -1433,10 +1434,10 @@
                 </div>
                 <div>
                   <h3 class="text-lg md:text-xl font-bold text-textcolor">
-                    {l.setup?.allDone || "모든 설정이 끝났어요!"}
+                    {t(m.setup_allDone) || "모든 설정이 끝났어요!"}
                   </h3>
                   <p class="text-xs text-textcolor2 mt-1 max-w-sm">
-                    {l.setup?.allSetMessage || "Haejeok RisuAI를 시작합니다."}
+                    {t(m.setup_allSetMessage) || "Haejeok RisuAI를 시작합니다."}
                   </p>
                 </div>
 
@@ -1445,7 +1446,7 @@
                   class="px-6 py-2.5 rounded-xl bg-darkbutton hover:bg-selected active:bg-selected border border-borderc/40 text-textcolor font-bold text-xs md:text-sm shadow-sm transition-all active:scale-[0.98] flex items-center gap-2 mt-1"
                 >
                   <span>
-                    {l.setup?.finishSetup || "Haejeok RisuAI 시작하기"}
+                    {t(m.setup_finishSetup) || "Haejeok RisuAI 시작하기"}
                   </span>
                   <ArrowRight class="w-4 h-4" />
                 </button>
@@ -1490,7 +1491,7 @@
                 <Server class="w-4 h-4" />
               </div>
               <span>
-                {l.setup?.storageRemoteLabel || "셀프 호스트 서버 연결 (베타)"}
+                {t(m.setup_storageRemoteLabel) || "셀프 호스트 서버 연결 (베타)"}
               </span>
             </h2>
             <button
@@ -1516,12 +1517,12 @@
           >
             <label class="block">
               <span class="text-xs font-bold text-textcolor">
-                {l.setup?.storageServerUrlLabel || "서버 주소"}
+                {t(m.setup_storageServerUrlLabel) || "서버 주소"}
               </span>
               <input
                 type="url"
                 bind:value={storageUrl}
-                placeholder={l.setup?.storageServerUrlPlaceholder ||
+                placeholder={t(m.setup_storageServerUrlPlaceholder) ||
                   "https://risu.example.com"}
                 autocomplete="url"
                 class="mt-1 w-full px-3 py-2.5 rounded-xl bg-darkbutton/30 border border-borderc/20 text-textcolor text-xs focus:border-borderc/50 outline-none transition-colors"
@@ -1533,10 +1534,10 @@
                 class="text-xs font-bold text-textcolor flex items-center gap-1.5"
               >
                 <span>
-                  {l.setup?.storageServerPasswordLabel || "서버 비밀번호"}
+                  {t(m.setup_storageServerPasswordLabel) || "서버 비밀번호"}
                 </span>
                 <Help
-                  text={l.setup?.storageServerPasswordDesc ||
+                  text={t(m.setup_storageServerPasswordDesc) ||
                     "비밀번호는 저장하지 않고 공개키 등록에만 사용해요."}
                 />
               </span>
@@ -1558,12 +1559,12 @@
                   class="rounded"
                 />
                 <span>
-                  {l.setup?.storageInsecureHttpLabel ||
+                  {t(m.setup_storageInsecureHttpLabel) ||
                     "안전하지 않은 HTTP 허용"}
                 </span>
               </label>
               <Help
-                text={l.setup?.storageInsecureHttpHelp ||
+                text={t(m.setup_storageInsecureHttpHelp) ||
                   "HTTP 허용 시 비암호화 통신이 가능하지만, 네트워크 상에서 내용과 인증 정보가 노출될 수 있어요."}
               />
             </div>
@@ -1584,9 +1585,9 @@
               >
                 {#if storageConnecting}
                   <RefreshCw class="w-3 h-3 animate-spin" />
-                  <span>{l.setup?.storageConnecting || "연결 확인 중..."}</span>
+                  <span>{t(m.setup_storageConnecting) || "연결 확인 중..."}</span>
                 {:else}
-                  <span>{l.setup?.storageConnectUse || "연결"}</span>
+                  <span>{t(m.setup_storageConnectUse) || "연결"}</span>
                 {/if}
               </button>
             </div>

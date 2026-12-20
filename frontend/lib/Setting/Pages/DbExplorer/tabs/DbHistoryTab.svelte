@@ -18,8 +18,7 @@
         TrendingUpIcon,
         XIcon
     } from '@lucide/svelte'
-    import { language } from 'src/lang'
-    import Button from 'src/lib/UI/GUI/Button.svelte'
+    import * as m from "src/paraglide/messages";import Button from 'src/lib/UI/GUI/Button.svelte'
     import TextInput from 'src/lib/UI/GUI/TextInput.svelte'
     import type { NodePostgresRevision } from 'src/ts/storage/sql/nodeStorageTypes'
     import type { HistoryScopeFilter } from '../types'
@@ -194,7 +193,7 @@
                 <SparklesIcon class="h-5 w-5 sm:h-6 sm:w-6" />
             </div>
             <div class="min-w-0">
-                <p class="text-[11px] sm:text-xs text-textcolor2 truncate">{language.dbHistoryActiveRevision}</p>
+                <p class="text-[11px] sm:text-xs text-textcolor2 truncate">{m.dbHistoryActiveRevision()}</p>
                 <p class="text-base sm:text-xl font-bold font-mono text-textcolor truncate">
                     {activeRevisionId ? `#${activeRevisionId}` : '—'}
                 </p>
@@ -207,7 +206,7 @@
                 <HistoryIcon class="h-5 w-5 sm:h-6 sm:w-6" />
             </div>
             <div class="min-w-0">
-                <p class="text-[11px] sm:text-xs text-textcolor2 truncate">{language.dbHistoryTotalRevisions}</p>
+                <p class="text-[11px] sm:text-xs text-textcolor2 truncate">{m.dbHistoryTotalRevisions()}</p>
                 <p class="text-base sm:text-xl font-bold font-mono text-textcolor truncate">
                     {revisions.length.toLocaleString()}
                 </p>
@@ -220,7 +219,7 @@
                 <RotateCcwIcon class="h-5 w-5 sm:h-6 sm:w-6" />
             </div>
             <div class="min-w-0">
-                <p class="text-[11px] sm:text-xs text-textcolor2 truncate">{language.dbHistoryTotalRestores}</p>
+                <p class="text-[11px] sm:text-xs text-textcolor2 truncate">{m.dbHistoryTotalRestores()}</p>
                 <p class="text-base sm:text-xl font-bold font-mono text-textcolor truncate">
                     {totalRestores.toLocaleString()}
                 </p>
@@ -233,7 +232,7 @@
                 <LayersIcon class="h-5 w-5 sm:h-6 sm:w-6" />
             </div>
             <div class="min-w-0">
-                <p class="text-[11px] sm:text-xs text-textcolor2 truncate">{language.dbHistoryTotalChanges}</p>
+                <p class="text-[11px] sm:text-xs text-textcolor2 truncate">{m.dbHistoryTotalChanges()}</p>
                 <p class="text-base sm:text-xl font-bold font-mono text-textcolor truncate">
                     {totalChanges.toLocaleString()}
                 </p>
@@ -246,7 +245,7 @@
                 <TrendingUpIcon class="h-5 w-5 sm:h-6 sm:w-6" />
             </div>
             <div class="min-w-0">
-                <p class="text-[11px] sm:text-xs text-textcolor2 truncate">{language.dbHistoryAvgChanges}</p>
+                <p class="text-[11px] sm:text-xs text-textcolor2 truncate">{m.dbHistoryAvgChanges()}</p>
                 <p class="text-base sm:text-xl font-bold font-mono text-textcolor truncate">
                     {avgChangesPerRev}
                 </p>
@@ -261,11 +260,11 @@
                 <SplitIcon class="h-5 w-5 text-violet-400" />
                 <div>
                     <span class="text-sm font-bold text-textcolor">
-                        {language.dbHistoryCompareMode}:
+                        {m.dbHistoryCompareMode()}:
                     </span>
                     <span class="text-xs text-textcolor2 ml-1">
                         {#if selectedCompareIds.length === 0}
-                            {language.dbHistoryCompareSelectPrompt} (0/2)
+                            {m.dbHistoryCompareSelectPrompt()} (0/2)
                         {:else if selectedCompareIds.length === 1}
                             Selected #{selectedCompareIds[0]} (1/2) - Select one more revision
                         {:else}
@@ -283,7 +282,7 @@
                     onclick={openCompareModal}
                 >
                     <SplitIcon size={14} class="mr-1.5 inline" />
-                    {language.dbHistoryCompareBtn(selectedCompareIds.length)}
+                    {m.dbHistoryCompareBtn({ count: selectedCompareIds.length })}
                 </Button>
                 <Button
                     size="sm"
@@ -304,8 +303,8 @@
         <!-- Title & Main Controls Bar -->
         <div class="flex flex-wrap items-center justify-between gap-3">
             <div>
-                <h3 class="text-base sm:text-lg font-semibold text-textcolor">{language.dbHistoryTimeline}</h3>
-                <p class="mt-0.5 text-xs text-textcolor2">{language.dbHistoryTimelineDesc}</p>
+                <h3 class="text-base sm:text-lg font-semibold text-textcolor">{m.dbHistoryTimeline()}</h3>
+                <p class="mt-0.5 text-xs text-textcolor2">{m.dbHistoryTimelineDesc()}</p>
             </div>
 
             <!-- Scope Tabs + Search + Compare Mode Toggle -->
@@ -317,28 +316,28 @@
                         class="rounded-md px-2.5 py-1 font-medium transition-colors cursor-pointer {selectedScope === 'all' ? 'bg-selected text-textcolor shadow-xs' : 'text-textcolor2 hover:text-textcolor'}"
                         onclick={() => selectedScope = 'all'}
                     >
-                        {language.dbHistoryScopeAll}
+                        {m.dbHistoryScopeAll()}
                     </button>
                     <button
                         type="button"
                         class="rounded-md px-2.5 py-1 font-medium transition-colors cursor-pointer {selectedScope === 'database' ? 'bg-selected text-textcolor shadow-xs' : 'text-textcolor2 hover:text-textcolor'}"
                         onclick={() => selectedScope = 'database'}
                     >
-                        {language.dbHistoryScopeDatabase}
+                        {m.dbHistoryScopeDatabase()}
                     </button>
                     <button
                         type="button"
                         class="rounded-md px-2.5 py-1 font-medium transition-colors cursor-pointer {selectedScope === 'cold-storage' ? 'bg-selected text-textcolor shadow-xs' : 'text-textcolor2 hover:text-textcolor'}"
                         onclick={() => selectedScope = 'cold-storage'}
                     >
-                        {language.dbHistoryScopeCold}
+                        {m.dbHistoryScopeCold()}
                     </button>
                     <button
                         type="button"
                         class="rounded-md px-2.5 py-1 font-medium transition-colors cursor-pointer {selectedScope === 'restore' ? 'bg-selected text-textcolor shadow-xs' : 'text-textcolor2 hover:text-textcolor'}"
                         onclick={() => selectedScope = 'restore'}
                     >
-                        {language.dbHistoryScopeRestore}
+                        {m.dbHistoryScopeRestore()}
                     </button>
                 </div>
 
@@ -351,7 +350,7 @@
                         bind:value={actionSearch}
                         size="sm"
                         fullwidth={true}
-                        placeholder={language.dbHistorySearchPlaceholder}
+                        placeholder={m.dbHistorySearchPlaceholder()}
                         className="pl-7 pr-6 text-xs"
                     />
                     {#if actionSearch}
@@ -366,7 +365,7 @@
 
                 <!-- Page Size Selector -->
                 <div class="flex items-center gap-1 text-xs font-mono">
-                    <span class="text-textcolor2 hidden sm:inline">{language.dbHistoryPageSize}:</span>
+                    <span class="text-textcolor2 hidden sm:inline">{m.dbHistoryPageSize()}:</span>
                     <select
                         class="rounded-lg border border-darkborderc bg-bgcolor px-2 py-1 text-xs text-textcolor focus:outline-hidden"
                         bind:value={pageSize}
@@ -374,7 +373,7 @@
                         <option value={50}>50</option>
                         <option value={100}>100</option>
                         <option value={200}>200</option>
-                        <option value="all">{language.dbHistoryPageSizeAll} ({revisions.length})</option>
+                        <option value="all">{m.dbHistoryPageSizeAll()} ({revisions.length})</option>
                     </select>
                 </div>
 
@@ -388,7 +387,7 @@
                     }}
                 >
                     <SplitIcon size={13} class="mr-1 inline text-violet-400" />
-                    <span>{language.dbHistoryCompareMode}</span>
+                    <span>{m.dbHistoryCompareMode()}</span>
                 </Button>
             </div>
         </div>
@@ -396,7 +395,7 @@
         <!-- Action Quick Filter Chips -->
         {#if uniqueActions.length > 0}
             <div class="flex flex-wrap items-center gap-1.5 pt-1 border-t border-darkborderc/40 text-xs">
-                <span class="text-textcolor2 font-medium mr-1">{language.dbHistoryFilterAction}:</span>
+                <span class="text-textcolor2 font-medium mr-1">{m.dbHistoryFilterAction()}:</span>
                 <button
                     type="button"
                     class="rounded-md px-2 py-0.5 font-mono text-[11px] font-medium transition-colors cursor-pointer border {
@@ -429,7 +428,7 @@
         <!-- ── Revision Cards List with Connected Timeline View ── -->
         {#if visibleRevisions.length === 0}
             <div class="rounded-xl border border-darkborderc bg-bgcolor/20 p-12 text-center text-xs text-textcolor2">
-                {language.postgresHistoryEmpty}
+                {m.postgresHistoryEmpty()}
             </div>
         {:else}
             <div class="relative space-y-3 pt-2">

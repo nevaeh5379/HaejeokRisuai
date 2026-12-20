@@ -36,7 +36,7 @@
     import type { CharacterUpdate } from "@risuai/protocol/domain/character.ts";
     import type { ExactChatUpdate } from "@risuai/protocol/domain/chat.ts";
     import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
-    import { language } from "src/lang";
+    import * as m from "src/paraglide/messages";
     import { getFileSrc } from "src/ts/core/globalApi.svelte";
     import { selectMultipleFile } from "src/ts/util/util";
     import { alertConfirm, alertInput } from "src/ts/gui/alert";
@@ -823,7 +823,7 @@
     async function handleDeleteSingle(originalIndex: number) {
         const assetName = rawAssets[originalIndex]?.[0] ?? "";
         const confirmed = await alertConfirm(
-            `${language.deleteAssetConfirm}\n(${assetName})`
+            `${m.deleteAssetConfirm()}\n(${assetName})`
         );
         if (!confirmed) return;
 
@@ -913,7 +913,7 @@
     async function handleBatchDelete() {
         if (selectedIndices.size === 0 || !currentChar?.additionalAssets) return;
         const confirmed = await alertConfirm(
-            `${language.deleteAssetConfirm} (${selectedIndices.size})`
+            `${m.deleteAssetConfirm()} (${selectedIndices.size})`
         );
         if (!confirmed) return;
 
@@ -1037,7 +1037,7 @@
             (a, idx) => idx !== inspectingAsset.originalIndex && a[0] === trimmed
         );
         if (collision) {
-            renameError = language.duplicateNameWarn;
+            renameError = m.duplicateNameWarn();
             return;
         }
 
@@ -1097,7 +1097,7 @@
         {#if isDraggingFiles}
             <div class="absolute inset-0 z-50 flex flex-col items-center justify-center bg-black/85 backdrop-blur-sm border-2 border-dashed border-blue-400 rounded-2xl text-blue-400 gap-4 pointer-events-none animate-in fade-in duration-150">
                 <UploadCloudIcon size={64} class="animate-bounce" />
-                <span class="text-xl font-bold">{language.dropFilesToUpload}</span>
+                <span class="text-xl font-bold">{m.dropFilesToUpload()}</span>
             </div>
         {/if}
 
@@ -1110,7 +1110,7 @@
                 <div class="flex flex-col">
                     <div class="flex items-center gap-2">
                         <h2 class="text-base sm:text-lg font-bold text-textcolor">
-                            {language.assetManager}
+                            {m.assetManager()}
                         </h2>
                         <span class="text-xs px-2.5 py-0.5 rounded-full bg-selected/20 text-selected border border-selected/30 font-medium">
                             {rawAssets.length}
@@ -1130,7 +1130,7 @@
                     <button
                         type="button"
                         class="p-1.5 rounded-md transition-colors cursor-pointer {viewMode === 'grid' ? 'bg-selected text-white shadow-sm' : 'text-textcolor2 hover:text-textcolor'}"
-                        title={language.viewGrid}
+                        title={m.viewGrid()}
                         onclick={() => { viewMode = "grid"; }}
                     >
                         <LayoutGridIcon size={16} />
@@ -1138,7 +1138,7 @@
                     <button
                         type="button"
                         class="p-1.5 rounded-md transition-colors cursor-pointer {viewMode === 'list' ? 'bg-selected text-white shadow-sm' : 'text-textcolor2 hover:text-textcolor'}"
-                        title={language.viewList}
+                        title={m.viewList()}
                         onclick={() => { viewMode = "list"; }}
                     >
                         <ListIcon size={16} />
@@ -1153,21 +1153,21 @@
                             class="px-2.5 py-1 rounded transition-colors cursor-pointer {gridSize === 'sm' ? 'bg-selected text-white font-semibold' : 'text-textcolor2 hover:text-textcolor'}"
                             onclick={() => { gridSize = "sm"; }}
                         >
-                            {language.smallSize}
+                            {m.smallSize()}
                         </button>
                         <button
                             type="button"
                             class="px-2.5 py-1 rounded transition-colors cursor-pointer {gridSize === 'md' ? 'bg-selected text-white font-semibold' : 'text-textcolor2 hover:text-textcolor'}"
                             onclick={() => { gridSize = "md"; }}
                         >
-                            {language.mediumSize}
+                            {m.mediumSize()}
                         </button>
                         <button
                             type="button"
                             class="px-2.5 py-1 rounded transition-colors cursor-pointer {gridSize === 'lg' ? 'bg-selected text-white font-semibold' : 'text-textcolor2 hover:text-textcolor'}"
                             onclick={() => { gridSize = "lg"; }}
                         >
-                            {language.largeSize}
+                            {m.largeSize()}
                         </button>
                     </div>
                 {/if}
@@ -1194,7 +1194,7 @@
                 <input
                     type="text"
                     bind:value={searchQuery}
-                    placeholder={language.searchAssets}
+                    placeholder={m.searchAssets()}
                     class="w-full bg-darkbg border border-darkborderc rounded-lg pl-9 pr-8 py-1.5 text-xs sm:text-sm text-textcolor placeholder-textcolor2/50 focus:outline-none focus:border-selected transition-colors"
                 />
                 {#if searchQuery}
@@ -1211,11 +1211,11 @@
             <!-- Category Filter Chips -->
             <div class="flex items-center gap-1.5 overflow-x-auto scrollbar-none">
                 {#each [
-                    { id: "all", label: language.filterAll, count: categoryCounts.all, icon: LayersIcon },
-                    { id: "image", label: language.filterImages, count: categoryCounts.image, icon: ImageIcon },
-                    { id: "audio", label: language.filterAudio, count: categoryCounts.audio, icon: MusicIcon },
-                    { id: "video", label: language.filterVideo, count: categoryCounts.video, icon: VideoIcon },
-                    { id: "font", label: language.filterFonts, count: categoryCounts.font + categoryCounts.other, icon: FileTextIcon }
+                    { id: "all", label: m.filterAll(), count: categoryCounts.all, icon: LayersIcon },
+                    { id: "image", label: m.filterImages(), count: categoryCounts.image, icon: ImageIcon },
+                    { id: "audio", label: m.filterAudio(), count: categoryCounts.audio, icon: MusicIcon },
+                    { id: "video", label: m.filterVideo(), count: categoryCounts.video, icon: VideoIcon },
+                    { id: "font", label: m.filterFonts(), count: categoryCounts.font + categoryCounts.other, icon: FileTextIcon }
                 ] as cat}
                     <button
                         type="button"
@@ -1240,10 +1240,10 @@
                         bind:value={sortOption}
                         class="bg-transparent text-textcolor focus:outline-none cursor-pointer text-xs"
                     >
-                        <option value="index" class="bg-darkbg">{language.sortIndex}</option>
-                        <option value="nameAsc" class="bg-darkbg">{language.sortNameAsc}</option>
-                        <option value="nameDesc" class="bg-darkbg">{language.sortNameDesc}</option>
-                        <option value="ext" class="bg-darkbg">{language.sortExtension}</option>
+                        <option value="index" class="bg-darkbg">{m.sortIndex()}</option>
+                        <option value="nameAsc" class="bg-darkbg">{m.sortNameAsc()}</option>
+                        <option value="nameDesc" class="bg-darkbg">{m.sortNameDesc()}</option>
+                        <option value="ext" class="bg-darkbg">{m.sortExtension()}</option>
                     </select>
                 </div>
 
@@ -1275,7 +1275,7 @@
                     onclick={handleAddFiles}
                 >
                     <PlusIcon size={15} />
-                    <span>{language.addAsset}</span>
+                    <span>{m.addAsset()}</span>
                 </button>
             </div>
         </div>
@@ -1292,14 +1292,14 @@
                         class="text-xs text-textcolor2 hover:text-textcolor underline cursor-pointer"
                         onclick={selectAll}
                     >
-                        {language.selectAll}
+                        {m.selectAll()}
                     </button>
                     <button
                         type="button"
                         class="text-xs text-textcolor2 hover:text-textcolor underline cursor-pointer"
                         onclick={deselectAll}
                     >
-                        {language.deselectAll}
+                        {m.deselectAll()}
                     </button>
                     <button
                         type="button"
@@ -1335,7 +1335,7 @@
                         onclick={handleBatchCopyTags}
                     >
                         <CopyIcon size={13} />
-                        <span>{language.copyTag}</span>
+                        <span>{m.copyTag()}</span>
                     </button>
 
                     <button
@@ -1345,7 +1345,7 @@
                         onclick={handleBatchExcludeToggle}
                     >
                         <ImageOffIcon size={13} />
-                        <span>{language.batchExclude}</span>
+                        <span>{m.batchExclude()}</span>
                     </button>
 
                     <button
@@ -1355,7 +1355,7 @@
                         onclick={handleBatchDelete}
                     >
                         <TrashIcon size={13} />
-                        <span>{language.batchDelete}</span>
+                        <span>{m.batchDelete()}</span>
                     </button>
                 </div>
             </div>
@@ -1554,8 +1554,8 @@
                         <UploadCloudIcon size={48} class="opacity-50 text-selected" />
                     </div>
                     <div class="flex flex-col gap-1 max-w-sm">
-                        <span class="text-base font-semibold text-textcolor">{language.noAssetsFound}</span>
-                        <span class="text-xs text-textcolor2">{language.dropFilesToUpload}</span>
+                        <span class="text-base font-semibold text-textcolor">{m.noAssetsFound()}</span>
+                        <span class="text-xs text-textcolor2">{m.dropFilesToUpload()}</span>
                     </div>
                     <button
                         type="button"
@@ -1563,13 +1563,13 @@
                         onclick={handleAddFiles}
                     >
                         <PlusIcon size={16} />
-                        <span>{language.addAsset}</span>
+                        <span>{m.addAsset()}</span>
                     </button>
                 </div>
             {:else if processedAssets.length === 0 && visibleFolders.length === 0}
                 <div class="flex flex-col items-center justify-center h-full min-h-[300px] text-center text-textcolor2 gap-2">
                     <SearchIcon size={36} class="opacity-40" />
-                    <span class="text-sm font-medium">{language.noAssetsFound}</span>
+                    <span class="text-sm font-medium">{m.noAssetsFound()}</span>
                 </div>
             {:else if viewMode === "grid"}
                 <!-- Full-Width Responsive Grid View -->
@@ -1643,7 +1643,7 @@
                                     <button
                                         type="button"
                                         class="p-1 rounded-md bg-white/15 hover:bg-white/30 text-white transition-colors cursor-pointer"
-                                        title={language.copyTag}
+                                        title={m.copyTag()}
                                         onclick={(e) => {
                                             e.stopPropagation();
                                             handleCopyTag(getDefaultMacroTag(ext, name), `card-${originalIndex}`);
@@ -1660,7 +1660,7 @@
                                     <button
                                         type="button"
                                         class="p-1 rounded-md bg-white/15 hover:bg-white/30 text-white transition-colors cursor-pointer {isExcluded ? 'text-red-400' : 'text-blue-300'}"
-                                        title={isExcluded ? language.promptExcluded : language.promptIncluded}
+                                        title={isExcluded ? m.promptExcluded() : m.promptIncluded()}
                                         onclick={(e) => {
                                             e.stopPropagation();
                                             togglePromptExclude(assetId);
@@ -1677,7 +1677,7 @@
                                     <button
                                         type="button"
                                         class="p-1 rounded-md bg-white/15 hover:bg-red-500 text-white transition-colors cursor-pointer"
-                                        title={language.delete}
+                                        title={m.delete()}
                                         onclick={(e) => {
                                             e.stopPropagation();
                                             handleDeleteSingle(originalIndex);
@@ -1712,11 +1712,11 @@
                                         <SquareIcon size={14} />
                                     </button>
                                 </th>
-                                <th class="py-2.5 px-3 w-16">{language.viewScreen}</th>
-                                <th class="py-2.5 px-3">{language.assetKey}</th>
-                                <th class="py-2.5 px-3 w-32">{language.macroFormats}</th>
-                                <th class="py-2.5 px-3 w-28 text-center">{language.promptInclusion}</th>
-                                <th class="py-2.5 px-3 w-28 text-right">{language.editDisplay}</th>
+                                <th class="py-2.5 px-3 w-16">{m.viewScreen()}</th>
+                                <th class="py-2.5 px-3">{m.assetKey()}</th>
+                                <th class="py-2.5 px-3 w-32">{m.macroFormats()}</th>
+                                <th class="py-2.5 px-3 w-28 text-center">{m.promptInclusion()}</th>
+                                <th class="py-2.5 px-3 w-28 text-right">{m.editDisplay()}</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -1797,7 +1797,7 @@
                                         >
                                             {#if copiedTagKey === `list-${originalIndex}`}
                                                 <CheckIcon size={12} class="text-green-400" />
-                                                <span class="text-green-400">{language.copied}</span>
+                                                <span class="text-green-400">{m.copied()}</span>
                                             {:else}
                                                 <CopyIcon size={12} />
                                                 <span class="truncate max-w-[130px]">{getDefaultMacroTag(ext, name)}</span>
@@ -1810,7 +1810,7 @@
                                         <button
                                             type="button"
                                             class="p-1 rounded text-xs transition-colors cursor-pointer {isExcluded ? 'text-textcolor2/50 hover:text-textcolor2' : 'text-blue-400 hover:text-blue-300'}"
-                                            title={isExcluded ? language.promptExcluded : language.promptIncluded}
+                                            title={isExcluded ? m.promptExcluded() : m.promptIncluded()}
                                             onclick={() => togglePromptExclude(assetId)}
                                         >
                                             {#if isExcluded}
@@ -1827,7 +1827,7 @@
                                             <button
                                                 type="button"
                                                 class="p-1.5 rounded hover:bg-textcolor/10 text-textcolor2 hover:text-textcolor transition-colors cursor-pointer"
-                                                title={language.viewScreen}
+                                                title={m.viewScreen()}
                                                 onclick={() => { inspectingIndex = originalIndex; }}
                                             >
                                                 <EyeIcon size={15} />
@@ -1835,7 +1835,7 @@
                                             <button
                                                 type="button"
                                                 class="p-1.5 rounded hover:bg-red-500/20 text-textcolor2 hover:text-red-400 transition-colors cursor-pointer"
-                                                title={language.delete}
+                                                title={m.delete()}
                                                 onclick={() => handleDeleteSingle(originalIndex)}
                                             >
                                                 <TrashIcon size={15} />
@@ -1908,7 +1908,7 @@
                     <button
                         type="button"
                         class="p-1 rounded-md text-textcolor2 hover:text-textcolor hover:bg-textcolor/10 transition-colors cursor-pointer"
-                        title={language.renameAsset}
+                        title={m.renameAsset()}
                         onclick={() => { isEditingName = true; }}
                     >
                         <Edit3Icon size={14} />
@@ -2021,7 +2021,7 @@
             >
                 {#if copiedTagKey === "lightbox-tag"}
                     <CheckIcon size={15} class="text-green-400" />
-                    <span class="text-green-400">{language.tagCopied}</span>
+                    <span class="text-green-400">{m.tagCopied()}</span>
                 {:else}
                     <CopyIcon size={15} />
                     <span class="truncate">{inspectingAsset.defaultTag}</span>
@@ -2036,10 +2036,10 @@
             >
                 {#if inspectingAsset.isExcluded}
                     <ImageOffIcon size={15} />
-                    <span>{language.promptExcluded}</span>
+                    <span>{m.promptExcluded()}</span>
                 {:else}
                     <ImageIcon size={15} />
-                    <span>{language.promptIncluded}</span>
+                    <span>{m.promptIncluded()}</span>
                 {/if}
             </button>
 
@@ -2050,7 +2050,7 @@
                 onclick={() => handleDeleteSingle(inspectingAsset.originalIndex)}
             >
                 <TrashIcon size={15} />
-                <span>{language.delete}</span>
+                <span>{m.delete()}</span>
             </button>
         </div>
     </div>

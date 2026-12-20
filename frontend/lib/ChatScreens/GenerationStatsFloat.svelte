@@ -1,7 +1,6 @@
 <script lang="ts">
     import { onDestroy, onMount } from 'svelte'
-    import { language } from '../../lang'
-    import { createDeferredTokenCalculator } from '../../ts/tokenizer/deferredTokenCalculator'
+    import * as m from "src/paraglide/messages";import { createDeferredTokenCalculator } from '../../ts/tokenizer/deferredTokenCalculator'
     import { calculateChatGenerationMetrics, chatGenerationStats, getChatGenerationStats } from '../../ts/process/chat/generationStats'
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
@@ -102,7 +101,7 @@
         <ModelRequestNoticeStack />
         {#if visibleStats && metrics}
             <GenerationToastCard
-                title={`${language.mainModel}: ${visibleStats.model || language.model}`}
+                title={`${m.mainModel()}: ${visibleStats.model || m.model()}`}
                 complete={visibleStats.phase === 'complete'}
                 tokens={outputTokens}
                 totalSeconds={metrics.totalSeconds}

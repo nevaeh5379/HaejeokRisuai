@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { language } from "src/lang";
+    import * as m from "src/paraglide/messages";
     import Button from "src/lib/UI/GUI/Button.svelte";
     import Check from "src/lib/UI/GUI/CheckInput.svelte";
     import TextAreaInput from "src/lib/UI/GUI/TextAreaInput.svelte";
@@ -115,7 +115,7 @@
     });
 
     async function addNewPersona() {
-        const sel = parseInt(await alertSelect([language.createfromScratch, language.importCharacter]));
+        const sel = parseInt(await alertSelect([m.createfromScratch(), m.importCharacter()]));
         if (sel === 0) {
             const storage = await getSqlStorage();
             const created = await storage.persona.create('New Persona');
@@ -152,7 +152,7 @@
     async function deleteCurrentPersona() {
         if (personas.length <= 1 || !selectedPersona) return;
         const currentName = selectedPersona.name ?? '';
-        const d = await alertConfirm(`${language.removeConfirm}${currentName}`);
+        const d = await alertConfirm(`${m.removeConfirm()}${currentName}`);
         if (d) {
             const deletingId = selectedPersona.id;
             const next = personas.find((p) => p.id !== deletingId);
@@ -192,7 +192,7 @@
                     <input 
                         type="text"
                         bind:value={searchQuery}
-                        placeholder={`${language.persona} (${personas.length})...`}
+                        placeholder={`${m.persona()} (${personas.length})...`}
                         class="w-full h-9 pl-8 pr-8 rounded-lg border border-darkborderc bg-darkbutton/70 text-textcolor placeholder-textcolor2/60 text-xs focus:outline-none focus:ring-1 focus:ring-selected/50 transition-all"
                     />
                     {#if searchQuery}
@@ -225,8 +225,8 @@
                 <button
                     onclick={addNewPersona}
                     class="h-9 w-9 rounded-lg bg-selected/20 hover:bg-selected/30 text-selected border border-selected/40 transition-colors cursor-pointer shrink-0 flex items-center justify-center font-medium shadow-xs"
-                    title={language.createfromScratch || "Add Persona"}
-                    aria-label={language.createfromScratch || "Add Persona"}
+                    title={m.createfromScratch() || "Add Persona"}
+                    aria-label={m.createfromScratch() || "Add Persona"}
                 >
                     <PlusIcon size={18} />
                 </button>
@@ -244,7 +244,7 @@
                         class="text-selected hover:text-selected/80 font-medium px-1.5 py-0.5 rounded hover:bg-selected/10 transition-colors cursor-pointer shrink-0 flex items-center gap-1 text-[11px]"
                     >
                         <PencilIcon size={11} />
-                        <span>{language.edit || '편집'}</span>
+                        <span>{m.edit() || '편집'}</span>
                     </button>
                 </div>
             {/if}
@@ -301,7 +301,7 @@
                                 <button
                                     onclick={(e) => handleEditPersona(persona.id, e)}
                                     class="p-1.5 rounded-md text-textcolor2 hover:text-textcolor hover:bg-darkbutton transition-colors cursor-pointer flex items-center justify-center"
-                                    title={language.edit || "Edit"}
+                                    title={m.edit() || "Edit"}
                                     aria-label="Edit persona"
                                 >
                                     <PencilIcon size={15} />
@@ -353,7 +353,7 @@
                                 <button
                                     onclick={(e) => handleEditPersona(persona.id, e)}
                                     class="absolute top-1 right-1 p-1 rounded bg-black/60 hover:bg-black/80 text-white/90 hover:text-white backdrop-blur-xs transition-colors cursor-pointer"
-                                    title={language.edit || "Edit"}
+                                    title={m.edit() || "Edit"}
                                     aria-label="Edit persona"
                                 >
                                     <PencilIcon size={13} />
@@ -394,7 +394,7 @@
                     aria-label="Back to persona list"
                 >
                     <ArrowLeft size={16} />
-                    <span>{language.goback || '목록'}</span>
+                    <span>{m.goback() || '목록'}</span>
                 </button>
 
                 <span class="font-bold text-xs sm:text-sm text-textcolor truncate max-w-[180px]">
@@ -460,7 +460,7 @@
                     <!-- Name & Note Inputs -->
                     <div class="flex flex-col gap-2 min-w-0 flex-1 w-full">
                         <div>
-                            <span class="block text-[11px] font-semibold text-textcolor2 mb-0.5">{language.name}</span>
+                            <span class="block text-[11px] font-semibold text-textcolor2 mb-0.5">{m.name()}</span>
                             <TextInput 
                                 marginBottom={false} 
                                 size="sm" 
@@ -473,7 +473,7 @@
 
 
                             <div>
-                                <span class="block text-[11px] font-semibold text-textcolor2 mb-0.5">{language.note}</span>
+                                <span class="block text-[11px] font-semibold text-textcolor2 mb-0.5">{m.note()}</span>
                                 <TextInput 
                                 marginBottom={false} 
                                 size="sm" 
@@ -481,7 +481,7 @@
                                     selectedPersona.note = value;
                                 }}
                                 oninput={() => persistSelectedPatch({ note: selectedPersona.note })}
-                                placeholder={language.personaNotePlaceholder}
+                                placeholder={m.personaNotePlaceholder()}
                                 fullwidth
                             />
                             </div>
@@ -490,7 +490,7 @@
                         <!-- Large Portrait Checkbox -->
                         {#if selectedPersona}
                             <div class="pt-0.5">
-                                <Check bind:check={selectedPersona.largePortrait} onChange={(checked) => persistSelectedPatch({ largePortrait: checked })} name={language.largePortrait || "세로형 큰 이미지"} />
+                                <Check bind:check={selectedPersona.largePortrait} onChange={(checked) => persistSelectedPatch({ largePortrait: checked })} name={m.largePortrait() || "세로형 큰 이미지"} />
                             </div>
                         {/if}
                     </div>
@@ -498,7 +498,7 @@
 
                 <!-- Description / Prompt Card -->
                 <div class="p-3 rounded-xl border border-darkborderc bg-darkbg/35 flex flex-col gap-1.5">
-                    <span class="block text-[11px] font-semibold text-textcolor2 shrink-0">{language.description}</span>
+                    <span class="block text-[11px] font-semibold text-textcolor2 shrink-0">{m.description()}</span>
                     <div class="w-full h-36">
                         <TextAreaInput 
                             autocomplete="off" 
@@ -518,13 +518,13 @@
                         <Button onclick={exportUserPersona} size="sm">
                             <span class="flex items-center justify-center gap-1.5 w-full text-xs">
                                 <DownloadIcon size={13} />
-                                <span>{language.export}</span>
+                                <span>{m.export()}</span>
                             </span>
                         </Button>
                         <Button onclick={importUserPersona} size="sm">
                             <span class="flex items-center justify-center gap-1.5 w-full text-xs">
                                 <UploadIcon size={13} />
-                                <span>{language.import}</span>
+                                <span>{m.import()}</span>
                             </span>
                         </Button>
                         <Button onclick={duplicateCurrentPersona} size="sm">
@@ -537,7 +537,7 @@
                             <Button styled="danger" size="sm" onclick={deleteCurrentPersona}>
                                 <span class="flex items-center justify-center gap-1.5 w-full text-xs">
                                     <TrashIcon size={13} />
-                                    <span>{language.remove}</span>
+                                    <span>{m.remove()}</span>
                                 </span>
                             </Button>
                         {/if}

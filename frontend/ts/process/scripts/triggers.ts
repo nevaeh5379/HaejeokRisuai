@@ -1,5 +1,5 @@
 import { alertToast } from "../../gui/alert";
-import { language } from "../../../lang";
+import * as m from "src/paraglide/messages";
 import { NoteSource } from "../../chat/authorNote";
 import { getSqlStorage } from "../../storage/sql/sqlStorageFactory";
 import { getCachedAuthorNote } from "../../storage/sql/character/authorNoteCache.svelte";
@@ -2252,7 +2252,7 @@ export async function runTrigger(
           } else if (!arg.displayMode) {
             const storage = await getSqlStorage();
             if (!(await storage.authorNote.scriptWrite.get())) {
-              alertToast(language.globalAuthorNote.scriptBlocked);
+              alertToast(m.globalAuthorNote_scriptBlocked());
               break;
             }
             if (!sharedNote || sharedNote.id === "__none__") break;
@@ -2261,7 +2261,7 @@ export async function runTrigger(
               authorNoteContent = value;
             } catch (error) {
               if (!(error instanceof AuthorNoteError)) throw error;
-              alertToast(language.globalAuthorNote.scriptConflict);
+              alertToast(m.globalAuthorNote_scriptConflict());
             }
           }
           break;

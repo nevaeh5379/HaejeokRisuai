@@ -6,7 +6,7 @@
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
   import { PRESET_SETTING_KEYS, createPresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
   import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
-  import { language } from "src/lang";
+  import * as m from "src/paraglide/messages";
     import TextInput from "../UI/GUI/TextInput.svelte";
     import TextAreaInput from "../UI/GUI/TextAreaInput.svelte";
     import Button from "../UI/GUI/Button.svelte";
@@ -494,10 +494,10 @@
     }
 </script>
 
-<h2 class="text-4xl text-textcolor my-6 font-black relative">{language.subtitles}</h2>
+<h2 class="text-4xl text-textcolor my-6 font-black relative">{m.subtitles()}</h2>
 
 {#if mode === 'whisperLocal'}
-    <span class="text-textcolor text-lg mt-4">{language.sourceLanguage}</span>
+    <span class="text-textcolor text-lg mt-4">{m.sourceLanguage()}</span>
     <SelectInput value={sourceLang === null ? 'auto' : sourceLang}>
         <OptionInput value="auto">Auto</OptionInput>
         {#each getLanguageCodes() as lang}
@@ -507,13 +507,13 @@
 {/if}
 
 
-<span class="text-textcolor text-lg mt-4">{language.destinationLanguage}</span>
+<span class="text-textcolor text-lg mt-4">{m.destinationLanguage()}</span>
 <TextInput bind:value={selLang} />
 
-<span class="text-textcolor text-lg mt-4">{language.prompt}</span>
+<span class="text-textcolor text-lg mt-4">{m.prompt()}</span>
 <TextAreaInput bind:value={prompt} />
 
-<span class="text-textcolor text-lg mt-4">{language.type}</span>
+<span class="text-textcolor text-lg mt-4">{m.type()}</span>
 <SelectInput bind:value={mode} onchange={(e) => {
     if(mode === 'llm'){
         prompt = LLMModePrompt
@@ -528,13 +528,13 @@
 </SelectInput>
 
 {#if !(modelInfo.flags.includes(LLMFlags.hasAudioInput) && modelInfo.flags.includes(LLMFlags.hasVideoInput)) && mode === 'llm'}
-    <span class="text-draculared text-lg mt-4">{language.subtitlesWarning1}</span>
+    <span class="text-draculared text-lg mt-4">{m.subtitlesWarning1()}</span>
 {/if}
 {#if !(modelInfo.flags.includes(LLMFlags.hasStreaming) && settings.useStreaming)}
-    <span class="text-draculared text-lg mt-4">{language.subtitlesWarning2}</span>
+    <span class="text-draculared text-lg mt-4">{m.subtitlesWarning2()}</span>
 {/if}
 {#if !('gpu' in navigator) && mode === 'whisperLocal'}
-    <span class="text-draculared text-lg mt-4">{language.noWebGPU}</span>
+    <span class="text-draculared text-lg mt-4">{m.noWebGPU()}</span>
 {/if}
 
 {#if !outputText}
@@ -546,7 +546,7 @@
             runWhisperMode()
         }
     }}>
-        {language.run}
+        {m.run()}
     </Button>
 {:else if vttB64 && fileB64}
     <details class="mt-4">
@@ -565,14 +565,14 @@
         {/key}
     </div>
 
-    <span class="text-textcolor text-lg mt-4">{language.download}</span>
+    <span class="text-textcolor text-lg mt-4">{m.download()}</span>
 
     <Button className="mt-4" onclick={() => {
         outputText = ''
         fileB64 = ''
         vttB64 = ''
     }}>
-        {language.reset}
+        {m.reset()}
     </Button>
 
     <Button className="mt-4" onclick={async () => {
@@ -592,6 +592,6 @@
             return
         }
     }}>
-        {language.download}
+        {m.download()}
     </Button>
 {/if}

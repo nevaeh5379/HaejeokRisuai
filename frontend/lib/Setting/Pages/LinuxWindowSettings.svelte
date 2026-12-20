@@ -1,7 +1,7 @@
 <script lang="ts">
     import SelectInput from "src/lib/UI/GUI/SelectInput.svelte";
     import SliderInput from "src/lib/UI/GUI/SliderInput.svelte";
-    import { language } from "src/lang";
+    import * as m from "src/paraglide/messages";
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
@@ -83,7 +83,7 @@
 
 {#if requested === "csd"}
     <div class="mt-4 flex flex-col gap-2 text-sm text-textcolor">
-        <span>{language.linuxCsdSidebarOpacity}</span>
+        <span>{m.linuxCsdSidebarOpacity()}</span>
         <SliderInput
             min={0}
             max={100}

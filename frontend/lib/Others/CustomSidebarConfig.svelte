@@ -4,7 +4,7 @@
     import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import Button from "../UI/GUI/Button.svelte";
-    import { language } from "src/lang";
+    import * as m from "src/paraglide/messages";
     import { getFullSettingsData, getLabel } from "src/ts/setting/utils";
     import TextInput from "../UI/GUI/TextInput.svelte";
 
@@ -103,13 +103,13 @@
                             id: crypto.randomUUID(),
                             type: "model",
                             subType: "none",
-                            label: language.model,
+                            label: m.model(),
                         },
                     ]);
                     configPage = "list";
                 }}
             >
-                {language.model}
+                {m.model()}
             </Button>
 
             <Button
@@ -120,13 +120,13 @@
                             id: crypto.randomUUID(),
                             type: "preset",
                             subType: "none",
-                            label: language.presets,
+                            label: m.presets(),
                         },
                     ]);
                     configPage = "list";
                 }}
             >
-                {language.presets}
+                {m.presets()}
             </Button>
 
             <Button
@@ -137,13 +137,13 @@
                             id: crypto.randomUUID(),
                             type: "loadout",
                             subType: "none",
-                            label: language.loadouts,
+                            label: m.loadouts(),
                         },
                     ]);
                     configPage = "list";
                 }}
             >
-                {language.loadouts}
+                {m.loadouts()}
             </Button>
 
             <Button
@@ -154,13 +154,13 @@
                             id: crypto.randomUUID(),
                             type: "persona",
                             subType: "none",
-                            label: language.persona,
+                            label: m.persona(),
                         },
                     ]);
                     configPage = "list";
                 }}
             >
-                {language.persona}
+                {m.persona()}
             </Button>
 
             <Button
@@ -169,7 +169,7 @@
                     configPage = "addSettingsSubmenu";
                 }}
             >
-                {language.settings}
+                {m.settings()}
             </Button>
 
             <Button

@@ -4,7 +4,7 @@ import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { CharEmotion } from "../../character/stores.svelte";
 import { tokenizeNum } from "../../tokenizer/tokenizer";
-import { language } from "../../../lang";
+import * as m from "src/paraglide/messages";
 import { requestChatData } from "../request/chatRequestOrchestrator";
 import { HypaProcesser } from "../memory/hypamemory";
 import { stableDiff } from "../image/stableDiff";
@@ -161,7 +161,7 @@ function handleModelEmotionResponse(
   try {
     commitEmotionFromText(currentChar, state, response.result);
   } catch (error) {
-    throwError(language.errors.httpError + `${error}`);
+    throwError(m.errors_httpError() + `${error}`);
   }
 }
 

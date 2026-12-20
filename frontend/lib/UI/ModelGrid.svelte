@@ -1,7 +1,6 @@
 <script lang="ts">
     import type { ModelGridItem, ModelGridPinnedItem } from 'src/ts/model/modelGrid'
-    import { language } from 'src/lang'
-    import TextInput from './GUI/TextInput.svelte'
+    import * as m from "src/paraglide/messages";import TextInput from './GUI/TextInput.svelte'
 
     interface Props {
         value?: string
@@ -24,14 +23,14 @@
     let sortDir   = $state<'asc' | 'desc'>('asc')
 
     let sortFields = $derived([
-        { key: 'name'     as const, label: language.openRouterSortByName     },
-        { key: 'price'    as const, label: language.openRouterSortByPrice    },
-        { key: 'provider' as const, label: language.openRouterSortByProvider },
+        { key: 'name'     as const, label: m.openRouterSortByName()     },
+        { key: 'price'    as const, label: m.openRouterSortByPrice()    },
+        { key: 'provider' as const, label: m.openRouterSortByProvider() },
     ])
 
     let sortDirs = $derived([
-        { key: 'asc'  as const, label: language.openRouterSortAsc  },
-        { key: 'desc' as const, label: language.openRouterSortDesc },
+        { key: 'asc'  as const, label: m.openRouterSortAsc()  },
+        { key: 'desc' as const, label: m.openRouterSortDesc() },
     ])
 
     let filteredItems = $derived.by(() => {
@@ -78,7 +77,7 @@
 <div class="mt-2 mb-4 flex flex-col gap-2">
     {#if !loading}
         <p class="text-sm text-textcolor2">
-            {language.model}: <span class="font-semibold text-base text-textcolor">{selectedLabel}</span>
+            {m.model()}: <span class="font-semibold text-base text-textcolor">{selectedLabel}</span>
         </p>
     {/if}
 
@@ -105,7 +104,7 @@
             </div>
         </div>
 
-        <TextInput bind:value={searchQuery} placeholder={language.openRouterSearchModel} size="sm" />
+        <TextInput bind:value={searchQuery} placeholder={m.openRouterSearchModel()} size="sm" />
     {/if}
 
     <div class="h-80 overflow-y-auto rounded-lg border border-darkborderc bg-bgcolor">
@@ -128,11 +127,11 @@
 
                 {#if items.length === 0}
                     <p class="col-span-full py-4 text-center text-sm text-textcolor2">
-                        {language.modelGridCouldNotLoad}
+                        {m.modelGridCouldNotLoad()}
                     </p>
                 {:else if filteredItems.length === 0}
                     <p class="col-span-full py-4 text-center text-sm text-textcolor2">
-                        {language.modelGridNoModelsMatch(searchQuery)}
+                        {m.modelGridNoModelsMatch({ q: searchQuery })}
                     </p>
                 {:else}
                     {#each filteredItems as item}
@@ -161,7 +160,7 @@
                             {/if}
 
                             {#if item.context_length > 0}
-                                <span class="mt-1 text-xs text-textcolor2">{language.modelGridContext(formatContext(item.context_length))}</span>
+                                <span class="mt-1 text-xs text-textcolor2">{m.modelGridContext({ n: formatContext(item.context_length) })}</span>
                             {/if}
                         </button>
                     {/each}

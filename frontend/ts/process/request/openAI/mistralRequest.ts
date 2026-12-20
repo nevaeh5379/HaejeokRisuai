@@ -1,5 +1,5 @@
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-import { language } from "src/lang";
+import * as m from "src/paraglide/messages";
 import {
   DEFAULT_MISTRAL_API_URL,
   decodeMistralResponse,
@@ -65,7 +65,7 @@ export async function requestMistral(
       {
         body,
         apiKey,
-        httpErrorPrefix: language.errors.httpError,
+        httpErrorPrefix: m.errors_httpError(),
       },
       arg.abortSignal,
     );
@@ -84,6 +84,6 @@ export async function requestMistral(
   return decodeMistralResponse(
     response.ok,
     response.data,
-    language.errors.httpError,
+    m.errors_httpError(),
   );
 }

@@ -15,7 +15,7 @@
         SlidersHorizontalIcon,
         PackageIcon
     } from "@lucide/svelte";
-    import { language } from "src/lang";
+    import * as m from "src/paraglide/messages";
     
 import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
@@ -98,34 +98,34 @@ import { deleteChatMessages } from "src/ts/storage/sql/messagePersistence";
             return $mobileBotTargetStore.title;
         }
         switch ($SettingsMenuIndex) {
-            case 0: return `${language.data} & ${language.backup}`;
-            case 1: return language.chatBot;
-            case 2: return language.otherBots;
-            case 3: return language.display;
-            case 4: return language.plugin;
-            case 6: return language.advancedSettings;
-            case 7: return language.community;
-            case 8: return language.globalLoreBook;
-            case 9: return language.globalRegexScript;
-            case 10: return language.language;
-            case 11: return language.accessibility;
-            case 12: return language.persona;
-            case 13: return language.promptTemplate;
-            case 14: return language.modules;
-            case 15: return language.hotkey;
-            case 77: return language.supporterThanks;
-            default: return language.settings;
+            case 0: return `${m.data()} & ${m.backup()}`;
+            case 1: return m.chatBot();
+            case 2: return m.otherBots();
+            case 3: return m.display();
+            case 4: return m.plugin();
+            case 6: return m.advancedSettings();
+            case 7: return m.community();
+            case 8: return m.globalLoreBook();
+            case 9: return m.globalRegexScript();
+            case 10: return m.language();
+            case 11: return m.accessibility();
+            case 12: return m.persona();
+            case 13: return m.promptTemplate();
+            case 14: return m.modules();
+            case 15: return m.hotkey();
+            case 77: return m.supporterThanks();
+            default: return m.settings();
         }
     });
 
     let sidebarTitle = $derived.by(() => {
         switch ($MobileSideBar) {
-            case 1: return language.Chat || "Chat Sessions";
-            case 2: return language.character || "Character";
+            case 1: return m.Chat() || "Chat Sessions";
+            case 2: return m.character() || "Character";
             case 3: return "Dev Tools";
             case 4: return "BTW";
-            case 6: return language.promptTemplate || "Toggles";
-            default: return language.menu;
+            case 6: return m.promptTemplate() || "Toggles";
+            default: return m.menu();
         }
     });
 
@@ -286,7 +286,7 @@ import { deleteChatMessages } from "src/ts/storage/sql/messagePersistence";
             <button
                 onclick={() => { openPersonaList.set(true); }}
                 class="relative p-1 rounded-full border border-darkborderc hover:border-selected transition-colors shrink-0"
-                title={`${language.persona || 'Persona'}: ${activePersonaName}`}
+                title={`${m.persona() || 'Persona'}: ${activePersonaName}`}
                 aria-label="Switch persona"
             >
                 <div class="w-6 h-6 rounded-full overflow-hidden bg-darkbg flex items-center justify-center">
@@ -348,7 +348,7 @@ import { deleteChatMessages } from "src/ts/storage/sql/messagePersistence";
                             class="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-textcolor hover:bg-darkbutton transition-colors"
                         >
                             <SearchIcon size={15} class="text-purple-400" />
-                            <span>{language.search || "Search Messages"}</span>
+                            <span>{m.search() || "Search Messages"}</span>
                         </button>
                         <button
                             onclick={() => { chatQuickMenuOpen = false; openPresetList.set(true); }}
@@ -362,7 +362,7 @@ import { deleteChatMessages } from "src/ts/storage/sql/messagePersistence";
                             class="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-textcolor hover:bg-darkbutton transition-colors"
                         >
                             <UserIcon size={15} class="text-teal-400" />
-                            <span>{language.persona || "Switch Persona"}</span>
+                            <span>{m.persona() || "Switch Persona"}</span>
                         </button>
                         <button
                             onclick={() => { chatQuickMenuOpen = false; openModuleMenu = true; }}
@@ -384,14 +384,14 @@ import { deleteChatMessages } from "src/ts/storage/sql/messagePersistence";
                             class="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-textcolor hover:bg-darkbutton transition-colors"
                         >
                             <DownloadIcon size={15} class="text-textcolor2" />
-                            <span>{language.export || "Export Chat"}</span>
+                            <span>{m.export() || "Export Chat"}</span>
                         </button>
                         <button
                             onclick={handleResetChat}
                             class="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-draculared hover:bg-draculared/10 transition-colors"
                         >
                             <RotateCcwIcon size={15} />
-                            <span>{language.reset || "Clear Chat"}</span>
+                            <span>{m.reset() || "Clear Chat"}</span>
                         </button>
                     </div>
                 {/if}
@@ -432,7 +432,7 @@ import { deleteChatMessages } from "src/ts/storage/sql/messagePersistence";
                 </button>
             {/if}
             <h1 class="font-bold text-base text-textcolor truncate m-0">
-                {$SettingsMenuIndex === -1 ? (language.settings || "Settings") : settingsMenuTitle}
+                {$SettingsMenuIndex === -1 ? (m.settings() || "Settings") : settingsMenuTitle}
             </h1>
         </div>
 
@@ -444,7 +444,7 @@ import { deleteChatMessages } from "src/ts/storage/sql/messagePersistence";
                 <SearchIcon size={16} />
             </div>
             <input
-                placeholder={`${language.search || 'Search'}...`}
+                placeholder={`${m.search() || 'Search'}...`}
                 bind:value={$MobileSearch}
                 class="w-full h-10 pl-9 pr-9 rounded-2xl bg-darkbutton/60 border border-darkborderc text-textcolor placeholder-textcolor2/70 text-xs focus:outline-none focus:border-selected focus:ring-1 focus:ring-selected/40 transition-colors"
             />
@@ -464,7 +464,7 @@ import { deleteChatMessages } from "src/ts/storage/sql/messagePersistence";
             <button
                 onclick={() => { messageSearchOpen.set(true); }}
                 class="p-2 rounded-xl text-textcolor2 hover:text-textcolor hover:bg-darkbutton transition-colors"
-                title={language.search || "Search"}
+                title={m.search() || "Search"}
                 aria-label="Search all messages"
             >
                 <SearchIcon size={18} />
@@ -474,7 +474,7 @@ import { deleteChatMessages } from "src/ts/storage/sql/messagePersistence";
             <button
                 onclick={() => { openPersonaList.set(true); }}
                 class="relative p-1 rounded-full border border-darkborderc hover:border-selected transition-colors"
-                title={`${language.persona || 'Persona'}: ${activePersonaName}`}
+                title={`${m.persona() || 'Persona'}: ${activePersonaName}`}
                 aria-label="Switch persona"
             >
                 <div class="w-7 h-7 rounded-full overflow-hidden bg-darkbg flex items-center justify-center">

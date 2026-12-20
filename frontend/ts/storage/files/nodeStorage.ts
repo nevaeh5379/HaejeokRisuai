@@ -1,4 +1,4 @@
-import { language } from "src/lang";
+import * as m from "src/paraglide/messages";
 import { alertError, alertInput, waitAlert } from "../../gui/alert";
 import {
   createNodeSqlStorage,
@@ -117,8 +117,8 @@ export class NodeStorage {
         requestPassword: (reason) =>
           alertInput(
             reason === "set-password"
-              ? language.setNodePassword
-              : language.inputNodePassword,
+              ? m.setNodePassword()
+              : m.inputNodePassword(),
           ),
         reportError: async (message, waitForDismissal) => {
           alertError(message);

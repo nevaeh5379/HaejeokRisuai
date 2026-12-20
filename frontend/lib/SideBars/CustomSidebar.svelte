@@ -7,7 +7,7 @@
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import Button from '../UI/GUI/Button.svelte';
 import type { CustomSideBarItem } from "@risuai/protocol/domain/database.ts";
-    import { language } from 'src/lang';
+    import * as m from "src/paraglide/messages";
     import TextInput from '../UI/GUI/TextInput.svelte';
     import { getFullSettingsData } from 'src/ts/setting/utils';
     import { getModelInfo } from 'src/ts/model/modellist';
@@ -93,13 +93,13 @@ import type { CustomSideBarItem } from "@risuai/protocol/domain/database.ts";
         {#if item.type === 'model'}
             <Button onclick={() => {
                 if ($MobileGUI) {
-                    openMobileSettingsPage(1, $selectedCharID, $MobileSideBar, { submenu: 0, modelTab: 'main', title: language.mainModelCardTitle || language.model });
+                    openMobileSettingsPage(1, $selectedCharID, $MobileSideBar, { submenu: 0, modelTab: 'main', title: m.mainModelCardTitle() || m.model() });
                 } else {
                     $SettingsMenuIndex = 1;
                     settingsOpen.set(true);
                 }
             }}>{
-                getModelInfo(activePresetFields?.aiModel ?? '')?.fullName || activePresetFields?.aiModel || language.none
+                getModelInfo(activePresetFields?.aiModel ?? '')?.fullName || activePresetFields?.aiModel || m.none()
             }</Button>
         {:else if item.type === 'preset'}
             <Button onclick={() => {
@@ -107,12 +107,12 @@ import type { CustomSideBarItem } from "@risuai/protocol/domain/database.ts";
             }}>{
                 activePresetFields?.name
                 ||
-                language.presets
+                m.presets()
             }</Button>
         {:else if item.type === 'loadout'}
             <Button onclick={() => {
                 loadoutModalStore.open = !loadoutModalStore.open
-            }}>{settings.lastLoadedLoadoutName || language.loadouts}</Button>
+            }}>{settings.lastLoadedLoadoutName || m.loadouts()}</Button>
         {:else if item.type === 'persona'}
             <Button className="flex" onclick={() => {
                 if(bindedPersona){

@@ -4,8 +4,7 @@
         RefreshCwIcon,
         XIcon
     } from '@lucide/svelte'
-    import { language } from 'src/lang'
-    import type { TabType, ViewTarget } from './types'
+    import * as m from "src/paraglide/messages";import type { TabType, ViewTarget } from './types'
 
     interface Props {
         currentTab: TabType
@@ -28,16 +27,16 @@
     }: Props = $props()
 
     const targetLabel = $derived.by(() => {
-        if (viewTarget === 's3') return language.storageTargetS3 ?? 'S3 / RustFS'
-        if (viewTarget === 'azuresql') return language.storageAzureSql ?? 'Azure SQL'
-        return language.storageLocalFs ?? 'Local FS'
+        if (viewTarget === 's3') return m.storageTargetS3() ?? 'S3 / RustFS'
+        if (viewTarget === 'azuresql') return m.storageAzureSql() ?? 'Azure SQL'
+        return m.storageLocalFs() ?? 'Local FS'
     })
 
     const tabLabel = $derived.by(() => {
-        if (currentTab === 'bots') return language.storageTabBots
-        if (currentTab === 'modules') return language.storageTabModules
-        if (currentTab === 'files') return language.storageTabAllFiles
-        if (currentTab === 'backend') return language.storageTabBackend
+        if (currentTab === 'bots') return m.storageTabBots()
+        if (currentTab === 'modules') return m.storageTabModules()
+        if (currentTab === 'files') return m.storageTabAllFiles()
+        if (currentTab === 'backend') return m.storageTabBackend()
         return ''
     })
 </script>
@@ -83,10 +82,10 @@
             class="flex h-9 items-center gap-1.5 rounded-lg border border-darkborderc bg-darkbutton px-2.5 sm:px-3 text-xs font-medium text-textcolor hover:bg-selected transition-colors disabled:opacity-50 cursor-pointer"
             disabled={loading || busy}
             onclick={onRefresh}
-            title={language.storageRefresh}
+            title={m.storageRefresh()}
         >
             <RefreshCwIcon class="h-3.5 w-3.5 {loading ? 'animate-spin' : ''}" />
-            <span class="hidden sm:inline">{language.storageRefresh}</span>
+            <span class="hidden sm:inline">{m.storageRefresh()}</span>
         </button>
 
         <!-- Close button -->
@@ -94,7 +93,7 @@
             type="button"
             class="flex h-9 w-9 items-center justify-center rounded-lg text-textcolor2 hover:bg-darkbutton hover:text-textcolor transition-colors cursor-pointer"
             onclick={onClose}
-            title={language.storageClose ?? 'Close'}
+            title={m.storageClose() ?? 'Close'}
             aria-label="Close"
         >
             <XIcon class="h-5 w-5" />

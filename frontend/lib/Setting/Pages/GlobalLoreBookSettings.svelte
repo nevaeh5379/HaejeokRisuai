@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { language } from "src/lang";
+    import * as m from "src/paraglide/messages";
     import Help from "src/lib/Others/Help.svelte";
     import LoreBookSetting from "src/lib/SideBars/LoreBook/LoreBookSetting.svelte";
     
@@ -27,7 +27,7 @@
   const loreBooks = $derived(settings.loreBook ?? []);
   const currentLoreBook = $derived(loreBooks[settings.loreBookPage ?? 0] ?? loreBooks[0]);
 </script>
-<h2 class="mb-2 text-2xl font-bold mt-2">{language.globalLoreBook} <Help key="lorebook" /></h2>
+<h2 class="mb-2 text-2xl font-bold mt-2">{m.globalLoreBook()} <Help key="lorebook" /></h2>
 <button onclick={() => {openLoreList = true}} class="mt-4 drop-shadow-lg p-3 flex justify-center items-center ml-2 mr-2 rounded-lg bg-selected mb-4">{currentLoreBook?.name ?? ""}</button>
 
 <LoreBookSetting globalMode />

@@ -2,8 +2,7 @@
     import { onMount, tick } from 'svelte'
     import { Ellipsis, GitBranch, Maximize, ZoomIn, ZoomOut, XIcon } from '@lucide/svelte'
 
-    import { language } from 'src/lang'
-    import { buildChatGraphGitRows, buildChatGraphPackedLanes, buildChatMessageGraph, getChatBranches, getChatBranchesFromPersistentGraph, type ChatBranchGraph, type ChatGraphDensity } from 'src/ts/gui/branches'
+    import * as m from "src/paraglide/messages";import { buildChatGraphGitRows, buildChatGraphPackedLanes, buildChatMessageGraph, getChatBranches, getChatBranchesFromPersistentGraph, type ChatBranchGraph, type ChatGraphDensity } from 'src/ts/gui/branches'
     import type { Chat } from '@risuai/protocol/domain/legacy/chat.ts'
     import type { SqlChatBranchGraphData } from '@risuai/storage-core/sqlStorage'
 
@@ -172,9 +171,9 @@
     }
 
     function reasonLabel(reason: 'root' | 'manual' | 'reroll'): string {
-        if(reason === 'root') return language.branchGraphOriginal
-        if(reason === 'reroll') return language.branchGraphReroll
-        return language.branch
+        if(reason === 'root') return m.branchGraphOriginal()
+        if(reason === 'reroll') return m.branchGraphReroll()
+        return m.branch()
     }
 
     function fitGraph(animate = true) {
@@ -543,42 +542,42 @@
         </div>
         <div class="min-w-0 flex-1">
             <div class="flex items-center gap-2">
-                <h2 class="m-0 truncate text-base font-bold text-textcolor sm:text-lg">{language.branchGraphTitle}</h2>
+                <h2 class="m-0 truncate text-base font-bold text-textcolor sm:text-lg">{m.branchGraphTitle()}</h2>
                 <span class="flex items-center gap-1 rounded-full border border-darkborderc/60 bg-bgcolor/60 px-2 py-0.5 text-[10px] text-textcolor2 sm:hidden">
                     <span class="size-1.5 rounded-full bg-green-500 shadow-[0_0_6px_rgb(34_197_94/0.7)]"></span>
-                    {language.branchGraphTimelineCount.replace('{}', graph.timelineCount.toString())}
+                    {m.branchGraphTimelineCount().replace('{}', graph.timelineCount.toString())}
                 </span>
             </div>
-            <div class="mt-0.5 hidden truncate text-xs text-textcolor2 sm:block">{language.branchGraphDescription}</div>
+            <div class="mt-0.5 hidden truncate text-xs text-textcolor2 sm:block">{m.branchGraphDescription()}</div>
         </div>
         <div class="hidden items-center gap-1.5 rounded-full border border-darkborderc/70 bg-bgcolor/70 px-3 py-1.5 text-xs text-textcolor2 sm:flex">
             <span class="size-1.5 rounded-full bg-green-500 shadow-[0_0_8px_rgb(34_197_94/0.75)]"></span>
-            {language.branchGraphMessageCount.replace('{}', graph.messageCount.toString())}
+            {m.branchGraphMessageCount().replace('{}', graph.messageCount.toString())}
             {#if graph.collapsedMessageCount > 0}
                 <span class="text-textcolor2/40">·</span>
-                {language.branchGraphCollapsedMessages.replace('{}', graph.collapsedMessageCount.toString())}
+                {m.branchGraphCollapsedMessages().replace('{}', graph.collapsedMessageCount.toString())}
             {/if}
             <span class="text-textcolor2/40">·</span>
-            {language.branchGraphTimelineCount.replace('{}', graph.timelineCount.toString())}
+            {m.branchGraphTimelineCount().replace('{}', graph.timelineCount.toString())}
         </div>
-        <button class="shrink-0 rounded-xl border border-darkborderc bg-bgcolor p-2 text-textcolor2 transition-colors hover:border-selected hover:text-textcolor" onclick={onclose} title={language.branchGraphClose} aria-label={language.branchGraphClose}>
+        <button class="shrink-0 rounded-xl border border-darkborderc bg-bgcolor p-2 text-textcolor2 transition-colors hover:border-selected hover:text-textcolor" onclick={onclose} title={m.branchGraphClose()} aria-label={m.branchGraphClose()}>
             <XIcon size={20} />
         </button>
     </header>
 
     <div class="graph-display-bar relative z-20 flex shrink-0 items-center gap-2 overflow-x-auto border-b border-darkborderc/60 bg-darkbg/90 px-3 py-1.5 text-xs text-textcolor2 sm:px-5 sm:py-2">
-        <span class="shrink-0 text-[11px] font-semibold text-textcolor sm:text-xs">{language.branchGraphLayout}</span>
+        <span class="shrink-0 text-[11px] font-semibold text-textcolor sm:text-xs">{m.branchGraphLayout()}</span>
         <div class="flex shrink-0 items-center rounded-xl border border-darkborderc/70 bg-bgcolor/70 p-0.5 sm:p-1">
-            <button class="graph-mode" class:graph-mode--active={layout === 'tree'} aria-pressed={layout === 'tree'} onclick={() => setLayout('tree')}>{language.branchGraphLayoutTree}</button>
-            <button class="graph-mode" class:graph-mode--active={layout === 'timeline'} aria-pressed={layout === 'timeline'} onclick={() => setLayout('timeline')}>{language.branchGraphLayoutTimeline}</button>
-            <button class="graph-mode" class:graph-mode--active={layout === 'git'} aria-pressed={layout === 'git'} onclick={() => setLayout('git')}>{language.branchGraphLayoutGit}</button>
-            <button class="graph-mode" class:graph-mode--active={layout === 'radial'} aria-pressed={layout === 'radial'} onclick={() => setLayout('radial')}>{language.branchGraphLayoutRadial}</button>
+            <button class="graph-mode" class:graph-mode--active={layout === 'tree'} aria-pressed={layout === 'tree'} onclick={() => setLayout('tree')}>{m.branchGraphLayoutTree()}</button>
+            <button class="graph-mode" class:graph-mode--active={layout === 'timeline'} aria-pressed={layout === 'timeline'} onclick={() => setLayout('timeline')}>{m.branchGraphLayoutTimeline()}</button>
+            <button class="graph-mode" class:graph-mode--active={layout === 'git'} aria-pressed={layout === 'git'} onclick={() => setLayout('git')}>{m.branchGraphLayoutGit()}</button>
+            <button class="graph-mode" class:graph-mode--active={layout === 'radial'} aria-pressed={layout === 'radial'} onclick={() => setLayout('radial')}>{m.branchGraphLayoutRadial()}</button>
         </div>
-        <span class="ml-1 shrink-0 text-[11px] font-semibold text-textcolor sm:text-xs">{language.branchGraphDensity}</span>
+        <span class="ml-1 shrink-0 text-[11px] font-semibold text-textcolor sm:text-xs">{m.branchGraphDensity()}</span>
         <div class="flex shrink-0 items-center rounded-xl border border-darkborderc/70 bg-bgcolor/70 p-0.5 sm:p-1">
-            <button class="graph-mode" class:graph-mode--active={density === 'smart'} aria-pressed={density === 'smart'} onclick={() => setDensity('smart')}>{language.branchGraphDensitySmart}</button>
-            <button class="graph-mode" class:graph-mode--active={density === 'all'} aria-pressed={density === 'all'} onclick={() => setDensity('all')}>{language.branchGraphDensityAll}</button>
-            <button class="graph-mode" class:graph-mode--active={density === 'branches'} aria-pressed={density === 'branches'} onclick={() => setDensity('branches')}>{language.branchGraphDensityBranches}</button>
+            <button class="graph-mode" class:graph-mode--active={density === 'smart'} aria-pressed={density === 'smart'} onclick={() => setDensity('smart')}>{m.branchGraphDensitySmart()}</button>
+            <button class="graph-mode" class:graph-mode--active={density === 'all'} aria-pressed={density === 'all'} onclick={() => setDensity('all')}>{m.branchGraphDensityAll()}</button>
+            <button class="graph-mode" class:graph-mode--active={density === 'branches'} aria-pressed={density === 'branches'} onclick={() => setDensity('branches')}>{m.branchGraphDensityBranches()}</button>
         </div>
         <button
             class="graph-mode ml-1 shrink-0 border border-darkborderc/70 bg-bgcolor/70"
@@ -586,7 +585,7 @@
             aria-pressed={focusCurrentPath}
             onclick={() => focusCurrentPath = !focusCurrentPath}
         >
-            {language.branchGraphFocusPath}
+            {m.branchGraphFocusPath()}
         </button>
     </div>
 
@@ -601,7 +600,7 @@
         onpointercancel={finishPan}
         ondblclick={handleDblClick}
         role="application"
-        aria-label={language.branchGraphTitle}
+        aria-label={m.branchGraphTitle()}
     >
         <div
             class="graph-canvas absolute left-0 top-0 touch-none select-none"
@@ -676,41 +675,41 @@
                                 <Ellipsis size={17} />
                             </span>
                             <span class="text-xs font-bold text-textcolor">
-                                {language.branchGraphCollapsedMessages.replace('{}', node.collapsedCount.toString())}
+                                {m.branchGraphCollapsedMessages().replace('{}', node.collapsedCount.toString())}
                             </span>
                             <span class="ml-auto text-[10px] tabular-nums text-textcolor2">
-                                {language.branchGraphCollapsedRange
+                                {m.branchGraphCollapsedRange()
                                     .replace('{}', (node.messageIndex + 1).toString())
                                     .replace('{}', (node.endMessageIndex + 1).toString())}
                             </span>
                         </div>
                         <div class="relative mt-2 flex min-h-0 flex-1 flex-col justify-center gap-1 text-[10px] leading-4 text-textcolor2">
-                            <div class="truncate" title={node.preview}>{node.preview || language.branchGraphNoMessages}</div>
+                            <div class="truncate" title={node.preview}>{node.preview || m.branchGraphNoMessages()}</div>
                             <div class="flex items-center gap-2 text-textcolor2/45"><span class="h-px flex-1 bg-textcolor2/20"></span>···<span class="h-px flex-1 bg-textcolor2/20"></span></div>
-                            <div class="truncate" title={node.endPreview}>{node.endPreview || language.branchGraphNoMessages}</div>
+                            <div class="truncate" title={node.endPreview}>{node.endPreview || m.branchGraphNoMessages()}</div>
                         </div>
                     {:else}
                         <div class="relative flex w-full min-w-0 items-center gap-2">
                             <span class="message-role flex shrink-0 items-center gap-1 rounded-full border border-selected/70 bg-selected/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-textcolor2">
                                 <span class="size-1.5 rounded-full" class:bg-green-500={node.role === 'char'} class:bg-textcolor2={node.role === 'user'}></span>
-                                {node.isComment ? language.branchGraphComment : node.role === 'user' ? language.branchGraphUser : language.branchGraphAssistant}
+                                {node.isComment ? m.branchGraphComment() : node.role === 'user' ? m.branchGraphUser() : m.branchGraphAssistant()}
                             </span>
                             <span class="text-[10px] tabular-nums text-textcolor2">#{node.messageIndex + 1}</span>
                             {#if node.branchPoint}
                                 <span class="flex items-center gap-1 rounded-full border border-selected bg-selected/30 px-2 py-0.5 text-[10px] font-bold text-textcolor">
                                     <GitBranch size={11} />
-                                    {language.branchGraphForkCount.replace('{}', node.continuationCount.toString())}
+                                    {m.branchGraphForkCount().replace('{}', node.continuationCount.toString())}
                                 </span>
                             {/if}
                             {#if node.activeTerminal}
                                 <span class="ml-auto flex items-center gap-1 text-[10px] font-bold uppercase text-green-500">
                                     <span class="size-1.5 rounded-full bg-green-500 shadow-[0_0_7px_rgb(34_197_94/0.8)]"></span>
-                                    {language.branchGraphActive}
+                                    {m.branchGraphActive()}
                                 </span>
                             {/if}
                         </div>
                         <div class="relative mt-2 line-clamp-2 w-full text-xs leading-4 text-textcolor" title={node.preview}>
-                            {node.preview || language.branchGraphNoMessages}
+                            {node.preview || m.branchGraphNoMessages()}
                         </div>
                         <div class="relative mt-auto flex min-h-4 w-full items-end gap-2 text-[10px] text-textcolor2">
                             {#if node.model}<span class="truncate" title={node.model}>{node.model}</span>{/if}
@@ -728,19 +727,19 @@
 
         <div class="pointer-events-none absolute bottom-[max(var(--risu-safe-area-inset-bottom),1.25rem)] left-1/2 z-30 -translate-x-1/2 sm:bottom-6">
             <div class="pointer-events-auto flex items-center gap-1 rounded-2xl border border-darkborderc/80 bg-darkbg/90 p-1.5 text-textcolor2 shadow-2xl backdrop-blur-sm">
-                <button class="graph-tool" onclick={() => zoomFromCenter(1 / 1.16)} title={language.branchGraphZoomOut} aria-label={language.branchGraphZoomOut}>
+                <button class="graph-tool" onclick={() => zoomFromCenter(1 / 1.16)} title={m.branchGraphZoomOut()} aria-label={m.branchGraphZoomOut()}>
                     <ZoomOut size={17} />
                 </button>
                 <span class="min-w-12 px-1 text-center text-[11px] font-bold tabular-nums text-textcolor">{Math.round(scale * 100)}%</span>
-                <button class="graph-tool" onclick={() => zoomFromCenter(1.16)} title={language.branchGraphZoomIn} aria-label={language.branchGraphZoomIn}>
+                <button class="graph-tool" onclick={() => zoomFromCenter(1.16)} title={m.branchGraphZoomIn()} aria-label={m.branchGraphZoomIn()}>
                     <ZoomIn size={17} />
                 </button>
                 <span class="mx-1 h-5 w-px bg-darkborderc/70"></span>
-                <button class="graph-tool" onclick={() => fitGraph()} title={language.branchGraphFit} aria-label={language.branchGraphFit}>
+                <button class="graph-tool" onclick={() => fitGraph()} title={m.branchGraphFit()} aria-label={m.branchGraphFit()}>
                     <Maximize size={17} />
                 </button>
                 {#if activeNode}
-                    <button class="graph-tool" onclick={focusActive} title={language.branchGraphFocusActive} aria-label={language.branchGraphFocusActive}>
+                    <button class="graph-tool" onclick={focusActive} title={m.branchGraphFocusActive()} aria-label={m.branchGraphFocusActive()}>
                         <GitBranch size={17} />
                     </button>
                 {/if}
@@ -748,7 +747,7 @@
         </div>
 
         <div class="pointer-events-none absolute bottom-[max(var(--risu-safe-area-inset-bottom),1.25rem)] right-5 hidden rounded-full border border-darkborderc/60 bg-darkbg/70 px-3 py-1.5 text-[11px] text-textcolor2 sm:block">
-            {language.branchGraphHint}
+            {m.branchGraphHint()}
         </div>
     </div>
 </div>

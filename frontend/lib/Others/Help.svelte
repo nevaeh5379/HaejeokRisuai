@@ -1,11 +1,11 @@
 <button
     type="button"
-    title={(name ? name + ' ' : '') + language.showHelp}
+    title={(name ? name + ' ' : '') + m.showHelp()}
     class="relative help inline-flex items-center cursor-pointer hover:text-green-500"
     style="vertical-align: -2px;"
     onclick={(e) => {
         e.stopPropagation();
-        const content = text ?? (key ? language.help[key] : '');
+        const content = text ?? (key ? getHelpMessage(key) : '');
         if (content) {
             alertMd(content, 'help');
         }
@@ -26,12 +26,14 @@
 </button>
 <script lang="ts">
     import { TriangleAlert, FlaskConicalIcon, CircleQuestionMarkIcon } from "@lucide/svelte";
-    import { language } from "src/lang";
+    import { getHelpMessage } from "src/lang";
+    import type { HelpKey } from "src/lang";
+    import * as m from "src/paraglide/messages";
     import { alertMd } from "src/ts/gui/alert";
 
     interface Props {
         unrecommended?: boolean;
-        key?: (keyof (typeof language.help));
+        key?: HelpKey;
         name?: string;
         text?: string;
     }

@@ -6,7 +6,7 @@ import {
   alertProgress,
   alertSelect,
 } from "../gui/alert";
-import { language } from "../../lang";
+import * as m from "src/paraglide/messages";
 import { isCapacitor, isTauri } from "./platform";
 
 const UPDATE_REMINDER_KEY = "risu_update_reminder";
@@ -175,7 +175,7 @@ async function promptForUpdate(candidate: UpdateCandidate): Promise<void> {
   if (isUpdateReminderActive(candidate.version)) return;
 
   const conf = await alertConfirm(
-    `${language.newVersion}\n\n${candidate.currentVersion} → ${candidate.version}`,
+    `${m.newVersion()}\n\n${candidate.currentVersion} → ${candidate.version}`,
   );
   if (conf) {
     clearUpdateReminder();
@@ -197,13 +197,13 @@ async function promptForUpdate(candidate: UpdateCandidate): Promise<void> {
 
   const selected = await alertSelect(
     [
-      language.remindIgnore,
-      language.remindLater1Day,
-      language.remindLater3Days,
-      language.remindLater5Days,
-      language.remindLater1Week,
+      m.remindIgnore(),
+      m.remindLater1Day(),
+      m.remindLater3Days(),
+      m.remindLater5Days(),
+      m.remindLater1Week(),
     ],
-    language.remindLaterQuestion,
+    m.remindLaterQuestion(),
   );
 
   switch (Number.parseInt(selected, 10)) {

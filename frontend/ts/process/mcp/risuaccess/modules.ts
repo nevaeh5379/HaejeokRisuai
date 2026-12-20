@@ -1,4 +1,4 @@
-import { language } from "src/lang";
+import * as m from "src/paraglide/messages";
 import { alertConfirm } from "src/ts/gui/alert";
 
 import {
@@ -53,7 +53,7 @@ async function updateModuleRecord(
 export class ModuleHandler extends MCPToolHandler {
   private promptAccess(tool: string, action: string) {
     return alertConfirm(
-      language.mcpAccessPrompt
+      m.mcpAccessPrompt()
         .replace("{{tool}}", tool)
         .replace("{{action}}", action),
     );

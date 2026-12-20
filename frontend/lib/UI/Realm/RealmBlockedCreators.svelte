@@ -1,6 +1,6 @@
 <script lang="ts">
     import { TrashIcon, XIcon } from "@lucide/svelte";
-    import { language } from "src/lang";
+    import * as m from "src/paraglide/messages";
     import { removeBlockedRealmCreator } from "src/ts/realm/realmBlocking";
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
@@ -28,14 +28,14 @@
 <div class="fixed left-0 top-0 z-[930] flex h-full w-full items-center justify-center bg-black/50 text-textcolor" role="button" tabindex="0" onclick={onClose}>
     <div class="flex max-h-full w-xl max-w-full flex-col gap-4 overflow-y-auto rounded-md bg-darkbg p-6" role="presentation" onclick={(e) => e.stopPropagation()}>
         <div class="flex items-center justify-between gap-4">
-            <h1 class="text-2xl font-bold">{language.blockedRealmCreators}</h1>
+            <h1 class="text-2xl font-bold">{m.blockedRealmCreators()}</h1>
             <button class="text-textcolor2 hover:text-green-500" onclick={onClose} aria-label="Close">
                 <XIcon />
             </button>
         </div>
 
         {#if blockedCreators.length === 0}
-            <p class="text-textcolor2">{language.noBlockedRealmCreators}</p>
+            <p class="text-textcolor2">{m.noBlockedRealmCreators()}</p>
         {:else}
             <div class="flex flex-col gap-2">
                 {#each blockedCreators as creator (creator.id)}
@@ -54,7 +54,7 @@
                             await onUnblock()
                         }}>
                             <TrashIcon size={18} />
-                            <span>{language.unblockRealmCreator}</span>
+                            <span>{m.unblockRealmCreator()}</span>
                         </button>
                     </div>
                 {/each}

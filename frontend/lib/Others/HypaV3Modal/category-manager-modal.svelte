@@ -6,7 +6,7 @@
     Trash2Icon,
     CheckIcon,
   } from "@lucide/svelte";
-  import { language } from "src/lang";
+  import * as m from "src/paraglide/messages";
   import type { SerializableHypaV3Data } from "@risuai/protocol/domain/hypaV3Data.ts";
   import type { Category, CategoryManagerState, SearchState, FilterState } from "./types";
   import { createCategoryId } from "./utils";
@@ -29,7 +29,7 @@
 
   const categories = $derived((() => {
     const savedCategories = hypaV3Data?.categories || [];
-    const uncategorized = { id: "", name: language.hypaV3Modal.unclassified };
+    const uncategorized = { id: "", name: m.hypaV3Modal_unclassified() };
 
     const hasUncategorized = savedCategories.some(c => c.id === "");
 
@@ -73,7 +73,7 @@
     if (!hypaV3Data) return;
     const id = createCategoryId();
     const currentCategories = hypaV3Data.categories || [];
-    const uncategorized = { id: "", name: language.hypaV3Modal.unclassified };
+    const uncategorized = { id: "", name: m.hypaV3Modal_unclassified() };
 
     const hasUncategorized = currentCategories.some(c => c.id === "");
     const baseCategories = hasUncategorized ? currentCategories : [uncategorized, ...currentCategories];
@@ -125,7 +125,7 @@
   <div class="fixed inset-0 z-[930] p-4 bg-black/70 flex items-center justify-center">
     <div class="bg-zinc-900 rounded-lg p-6 w-full max-w-md">
       <div class="flex justify-between items-center mb-6">
-        <h2 class="text-lg font-semibold text-zinc-300">{language.hypaV3Modal.categoryManager}</h2>
+        <h2 class="text-lg font-semibold text-zinc-300">{m.hypaV3Modal_categoryManager()}</h2>
         <div class="flex items-center gap-2">
           <!-- Add Category Button -->
           <button
@@ -153,7 +153,7 @@
             : 'bg-zinc-800 text-zinc-200 hover:bg-zinc-700'}"
           onclick={() => selectCategory('all')}
         >
-          <span class="flex-1 text-sm">{language.hypaV3Modal.allCategories} ({hypaV3Data?.summaries.length ?? 0})</span>
+          <span class="flex-1 text-sm">{m.hypaV3Modal_allCategories()} ({hypaV3Data?.summaries.length ?? 0})</span>
           <!-- Spacer to match button height -->
           <div class="flex gap-1">
             <div class="p-1.5 w-8 h-8"></div>
@@ -173,7 +173,7 @@
                 type="text"
                 class="flex-1 px-3 py-1.5 text-sm rounded-sm border border-zinc-600 bg-zinc-900 text-zinc-200 focus:outline-hidden focus:ring-2 focus:ring-blue-500"
                 bind:value={categoryManagerState.editingCategory.name}
-                placeholder={language.hypaV3Modal.categoryName}
+                placeholder={m.hypaV3Modal_categoryName()}
               />
               <button
                 class="p-1.5 text-green-400 hover:text-green-300 transition-colors"
@@ -221,8 +221,8 @@
         <!-- Empty State -->
         {#if categories.filter(c => c.id !== "").length === 0 && !categoryManagerState.editingCategory}
           <div class="text-center py-8 text-zinc-500 text-sm">
-            {language.hypaV3Modal.noCategoriesYet}<br>
-            <span class="text-xs">{language.hypaV3Modal.addNewCategoryHint}</span>
+            {m.hypaV3Modal_noCategoriesYet()}<br>
+            <span class="text-xs">{m.hypaV3Modal_addNewCategoryHint()}</span>
           </div>
         {/if}
       </div>

@@ -1,7 +1,6 @@
 <script lang="ts">
     import { ChevronDownIcon, ChevronUpIcon, Loader2Icon } from '@lucide/svelte'
-    import { language } from 'src/lang'
-    import type { NodeS3ProgressEvent } from '../types'
+    import * as m from "src/paraglide/messages";import type { NodeS3ProgressEvent } from '../types'
 
     interface Props {
         activeTask: 'migrate' | 'rollback' | null
@@ -22,7 +21,7 @@
             <div class="flex items-center gap-2 min-w-0">
                 <Loader2Icon class="h-4 w-4 animate-spin text-textcolor shrink-0" />
                 <h5 class="truncate text-xs sm:text-sm font-semibold">
-                    {activeTask === 'migrate' ? language.s3MigratingTitle : language.s3RollingBackTitle}
+                    {activeTask === 'migrate' ? m.s3MigratingTitle() : m.s3RollingBackTitle()}
                 </h5>
             </div>
             <div class="flex items-center gap-2 shrink-0">
@@ -56,15 +55,15 @@
             <!-- Details -->
             <div class="mt-2.5 flex items-center justify-between text-xs text-textcolor2">
                 <div>
-                    {progressData.current.toLocaleString()} / {progressData.total.toLocaleString()} {language.storageFiles}
+                    {progressData.current.toLocaleString()} / {progressData.total.toLocaleString()} {m.storageFiles()}
                 </div>
                 {#if activeTask === 'migrate'}
                     <div>
-                        {language.storageUpload}: <span class="font-medium text-textcolor">{progressData.migrated ?? 0}</span> · {language.storageSkip}: <span class="font-medium text-textcolor">{progressData.skipped ?? 0}</span>
+                        {m.storageUpload()}: <span class="font-medium text-textcolor">{progressData.migrated ?? 0}</span> · {m.storageSkip()}: <span class="font-medium text-textcolor">{progressData.skipped ?? 0}</span>
                     </div>
                 {:else}
                     <div>
-                        {language.storageDownload}: <span class="font-medium text-textcolor">{progressData.downloaded ?? 0}</span>
+                        {m.storageDownload()}: <span class="font-medium text-textcolor">{progressData.downloaded ?? 0}</span>
                     </div>
                 {/if}
             </div>

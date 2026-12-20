@@ -1,5 +1,5 @@
 import { v4 } from "uuid";
-import { language } from "src/lang";
+import * as m from "src/paraglide/messages";
 import {
   alertCardExport,
   alertError,
@@ -390,7 +390,7 @@ export async function exportCharacterCardNodeStream(
     );
   }
 
-  if (options.showSuccessAlert !== false) alertNormal(language.successExport);
+  if (options.showSuccessAlert !== false) alertNormal(m.successExport());
 }
 
 export async function exportCharacterCard(
@@ -540,7 +540,7 @@ export async function exportCharacterCard(
           `${char.name.replace(/[<>:"/\\|?*\.\,]/g, "")}_export.json`,
           Buffer.from(JSON.stringify(card, null, 4), "utf-8"),
         );
-        alertNormal(language.successExport);
+        alertNormal(m.successExport());
         return;
       }
 
@@ -719,7 +719,7 @@ export async function exportCharacterCard(
           `${char.name.replace(/[<>:"/\\|?*\.\,]/g, "")}_export.json`,
           Buffer.from(JSON.stringify(card, null, 4), "utf-8"),
         );
-        alertNormal(language.successExport);
+        alertNormal(m.successExport());
         return;
       }
 
@@ -763,7 +763,7 @@ export async function exportCharacterCard(
     await sleep(10);
 
     if (!arg.writer && arg.showSuccessAlert !== false) {
-      alertNormal(language.successExport);
+      alertNormal(m.successExport());
     }
   } catch (e) {
     alertError(e);

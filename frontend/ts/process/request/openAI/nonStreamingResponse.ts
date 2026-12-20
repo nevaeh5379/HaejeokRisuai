@@ -1,5 +1,5 @@
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-import { language } from "src/lang";
+import * as m from "src/paraglide/messages";
 import {
   collectOpenAIToolCalls,
   formatOpenAIReasoningText,
@@ -255,7 +255,7 @@ export async function interpretOpenAINonStreamingResponse(
     } catch (error) {
       return {
         type: "fail",
-        result: language.errors.httpError + `${JSON.stringify(dat)}`,
+        result: m.errors_httpError() + `${JSON.stringify(dat)}`,
       };
     }
   }
@@ -263,12 +263,12 @@ export async function interpretOpenAINonStreamingResponse(
   if (dat.error && dat.error.message) {
     return {
       type: "fail",
-      result: language.errors.httpError + `${dat.error.message}`,
+      result: m.errors_httpError() + `${dat.error.message}`,
     };
   }
 
   return {
     type: "fail",
-    result: language.errors.httpError + `${JSON.stringify(data)}`,
+    result: m.errors_httpError() + `${JSON.stringify(data)}`,
   };
 }

@@ -43,7 +43,7 @@
     getCharImage,
     preloadCharacterImage,
   } from "../../ts/character/image";
-  import { language } from "../../lang";
+  import * as m from "src/paraglide/messages";
   import isEqual from "lodash/isEqual";
   import SidebarAvatar from "./SidebarAvatar.svelte";
   import BaseRoundedButton from "../UI/BaseRoundedButton.svelte";
@@ -599,7 +599,7 @@
       }}
     >
       <HomeIcon />
-      <span class="text-xs">{language.home}</span>
+      <span class="text-xs">{m.home()}</span>
     </button>
     <button
       class="flex items-center justify-center py-2 flex-col gap-1 w-full"
@@ -615,7 +615,7 @@
       }}
     >
       <Settings />
-      <span class="text-xs">{language.settings}</span>
+      <span class="text-xs">{m.settings()}</span>
     </button>
     <button
       class="flex items-center justify-center py-2 flex-col gap-1 w-full"
@@ -626,7 +626,7 @@
       }}
     >
       <User2Icon />
-      <span class="text-xs">{language.character}</span>
+      <span class="text-xs">{m.character()}</span>
     </button>
     <button
       class="flex items-center justify-center py-2 flex-col gap-1 w-full"
@@ -638,7 +638,7 @@
       }}
     >
       <ShellIcon />
-      <span class="text-xs">{language.playground.playground}</span>
+      <span class="text-xs">{m.playground_playground()}</span>
     </button>
   </div>
 {:else}
@@ -857,15 +857,15 @@
                       const folderName = char.name;
                       const sel = parseInt(
                         await alertSelect([
-                          language.renameFolder,
-                          language.changeFolderColor,
-                          language.changeFolderImage,
-                          language.cancel,
+                          m.renameFolder(),
+                          m.changeFolderColor(),
+                          m.changeFolderImage(),
+                          m.cancel(),
                         ]),
                       );
                       if (sel === 0) {
                         const v = await alertInput(
-                          language.changeFolderName,
+                          m.changeFolderName(),
                           [],
                           folderName,
                         );
@@ -1307,17 +1307,17 @@
       <LazyComponent loader={loadSideChatList} />
     {:else if $ConnectionOpenStore}
       <div class="flex flex-col">
-        <h1 class="text-xl">{language.connectionOpen}</h1>
-        <span class="text-textcolor2 mb-4">{language.connectionOpenInfo}</span>
+        <h1 class="text-xl">{m.connectionOpen()}</h1>
+        <span class="text-textcolor2 mb-4">{m.connectionOpenInfo()}</span>
         <div class="flex">
           <span>ID: </span>
           <span class="text-blue-600">{$RoomIdStore}</span>
         </div>
         <div>
           {#if $ConnectionIsHost}
-            <span class="text-emerald-600">{language.connectionHost}</span>
+            <span class="text-emerald-600">{m.connectionHost()}</span>
           {:else}
-            <span class="text-gray-500">{language.connectionGuest}</span>
+            <span class="text-gray-500">{m.connectionGuest()}</span>
           {/if}
         </div>
       </div>
@@ -1336,7 +1336,7 @@
           class:text-textcolor2={$botMakerMode || devTool}
           aria-pressed={!$botMakerMode && !devTool}
         >
-          {language.Chat}
+          {m.Chat()}
         </button>
         <button
           data-testid="sidebar-character-menu-button"
@@ -1349,7 +1349,7 @@
           class:text-textcolor2={!$botMakerMode || devTool}
           aria-pressed={$botMakerMode && !devTool}
         >
-          {language.character}
+          {m.character()}
         </button>
         {#if settings.enableDevTools}
           <button

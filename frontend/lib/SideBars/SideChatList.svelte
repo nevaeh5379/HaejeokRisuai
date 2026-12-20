@@ -71,7 +71,7 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
     alertSelect,
     alertStore,
   } from "src/ts/gui/alert";
-  import { language } from "src/lang";
+  import * as m from "src/paraglide/messages";
   import Toggles from "./Toggles.svelte";
   import { releaseInactiveChatMessages } from "src/ts/storage/sql/chatMemoryControl";
   import { getProtectedChatIds } from "src/ts/memory/chatWorkingSet";
@@ -646,7 +646,7 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
     const chaId = activeSelection.chaId;
     if (!chaId) return;
     const sel = parseInt(
-      await alertSelect([language.changeFolderColor, language.cancel]),
+      await alertSelect([m.changeFolderColor(), m.cancel()]),
       10,
     );
     if (sel === 0) {
@@ -667,7 +667,7 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
     e.stopPropagation();
     const chaId = activeSelection.chaId;
     if (!chaId) return;
-    const d = await alertConfirm(`${language.removeConfirm}${folder.name ?? ""}`);
+    const d = await alertConfirm(`${m.removeConfirm()}${folder.name ?? ""}`);
     if (!d) return;
     const sql = await getSqlStorage();
     await sql.chat.folder.delete(chaId, folder.id);
@@ -712,7 +712,7 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
               .bindedPersona ?? "");
         if (currentBind) {
           const confirm = await alertConfirm(
-            language.doYouWantToUnbindCurrentPersona,
+            m.doYouWantToUnbindCurrentPersona(),
           );
           if (confirm) return;
           if (isCurrent) {
@@ -720,10 +720,10 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
           } else {
             await sql.chat.update(chat.id, { bindedPersona: "" });
           }
-          alertNormal(language.personaUnbindedSuccess);
+          alertNormal(m.personaUnbindedSuccess());
         } else {
           const confirm = await alertConfirm(
-            language.doYouWantToBindCurrentPersona,
+            m.doYouWantToBindCurrentPersona(),
           );
           if (!confirm) return;
           const currentPersona = activePersonaQuery.data;
@@ -739,7 +739,7 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
               bindedPersona: currentPersona.id,
             });
           }
-          alertNormal(language.personaBindedSuccess);
+          alertNormal(m.personaBindedSuccess());
         }
         break;
       }
@@ -783,10 +783,10 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
   const handleDeleteChat = async (e: MouseEvent, chat: SqlChatListItem) => {
     e.stopPropagation();
     if (chats.length === 1) {
-      alertError(language.errors.onlyOneChat);
+      alertError(m.errors_onlyOneChat());
       return;
     }
-    const d = await alertConfirm(`${language.removeConfirm}${chat.name}`);
+    const d = await alertConfirm(`${m.removeConfirm()}${chat.name}`);
     if (d && chat.id) {
       const sql = await getSqlStorage();
       const chaId = activeSelection.chaId;
@@ -902,7 +902,7 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
     }}
   >
     <PlusIcon size={16} />
-    <span>{language.newChat}</span>
+    <span>{m.newChat()}</span>
   </Button>
 
   {#key sorted}
@@ -1045,7 +1045,7 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
       </button>
       <button
         class="text-textcolor2 hover:text-green-500 mr-1 cursor-pointer"
-        title={language.branchGraphTitle}
+        title={m.branchGraphTitle()}
         onclick={async () => {
           const targetChatId = activeSelection.chatId;
           if (!targetChatId) return;
@@ -1087,7 +1087,7 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
             check={groupChar?.orderByOrder ?? false}
             onChange={(v: boolean) =>
               void updateActiveCharacter({ orderByOrder: v } as unknown as CharacterUpdate)}
-            name={language.orderByOrder}
+            name={m.orderByOrder()}
           />
         </div>
       {/if}

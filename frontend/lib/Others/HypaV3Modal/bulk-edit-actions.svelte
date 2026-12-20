@@ -1,7 +1,7 @@
 <script lang="ts">
   import { StarIcon } from "@lucide/svelte";
   import type { BulkEditState, Category } from "./types";
-  import { language } from "src/lang";
+  import * as m from "src/paraglide/messages";
 
   interface Props {
     bulkEditState: BulkEditState;
@@ -78,7 +78,7 @@
           onclick={onResummarize}
           disabled={bulkEditState.selectedSummaries.size < 2}
         >
-          {language.hypaV3Modal.reSummarize}
+          {m.hypaV3Modal_reSummarize()}
         </button>
       </div>
       
@@ -103,7 +103,7 @@
           onclick={applyCategoryToSelected}
           disabled={bulkEditState.selectedSummaries.size === 0}
         >
-          {language.apply}
+          {m.apply()}
         </button>
 
         <!-- Bulk Toggle Important Button -->
@@ -129,7 +129,7 @@
             class="px-3 py-2 rounded-sm border border-blue-600 hover:bg-blue-700 text-blue-300 text-sm transition-colors"
             onclick={parseAndSelectSummaries}
           >
-            {language.select}
+            {m.select()}
           </button>
         </div>
 
@@ -138,7 +138,7 @@
           class="px-3 py-2 rounded-sm border border-red-600 hover:bg-red-700 text-red-300 text-sm transition-colors"
           onclick={clearSelection}
         >
-          {language.cancel}
+          {m.cancel()}
         </button>
       </div>
     </div>

@@ -5,7 +5,7 @@
  */
 
 import type { SettingItem } from "./types";
-import { language } from "src/lang";
+import * as m from "src/paraglide/messages";
 
 export const accessibilitySettingsItems: SettingItem[] = [
   // Header
@@ -195,16 +195,16 @@ export const accessibilitySettingsItems: SettingItem[] = [
       selectOptions: [
         {
           value: "bottom-center",
-          label: language.newMessageButtonBottomCenter,
+          label: m.newMessageButtonBottomCenter(),
         },
-        { value: "bottom-right", label: language.newMessageButtonBottomRight },
-        { value: "bottom-left", label: language.newMessageButtonBottomLeft },
+        { value: "bottom-right", label: m.newMessageButtonBottomRight() },
+        { value: "bottom-left", label: m.newMessageButtonBottomLeft() },
         {
           value: "floating-circle",
-          label: language.newMessageButtonFloatingCircle,
+          label: m.newMessageButtonFloatingCircle(),
         },
-        { value: "right-center", label: language.newMessageButtonRightCenter },
-        { value: "top-bar", label: language.newMessageButtonTopBar },
+        { value: "right-center", label: m.newMessageButtonRightCenter() },
+        { value: "top-bar", label: m.newMessageButtonTopBar() },
       ],
     },
   },

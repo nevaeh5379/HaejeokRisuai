@@ -12,8 +12,7 @@
         TableIcon,
         XIcon
     } from '@lucide/svelte'
-    import { language } from 'src/lang'
-    import Button from 'src/lib/UI/GUI/Button.svelte'
+    import * as m from "src/paraglide/messages";import Button from 'src/lib/UI/GUI/Button.svelte'
     import TextInput from 'src/lib/UI/GUI/TextInput.svelte'
     import { forageStorage } from 'src/ts/core/globalApi.svelte'
     import { NodeStorage } from 'src/ts/storage/files/nodeStorage'
@@ -172,7 +171,7 @@
                     </div>
                     <div class="min-w-0">
                         <h3 class="text-sm sm:text-base font-bold text-textcolor truncate">
-                            {language.dbHistoryDiffModalTitle}
+                            {m.dbHistoryDiffModalTitle()}
                         </h3>
                         <p class="text-xs text-textcolor2 truncate mt-0.5">
                             Comparing Revision #{currentBaseId} ➔ Revision #{currentTargetId}
@@ -196,7 +195,7 @@
                 <div class="flex flex-wrap items-center gap-3 min-w-0">
                     <!-- Base Revision Selector -->
                     <div class="flex items-center gap-1.5">
-                        <span class="text-textcolor2 font-sans font-medium">{language.dbHistoryDiffBase}:</span>
+                        <span class="text-textcolor2 font-sans font-medium">{m.dbHistoryDiffBase()}:</span>
                         <select
                             class="rounded-lg border border-darkborderc bg-bgcolor px-2.5 py-1 text-xs text-textcolor font-mono focus:outline-hidden"
                             bind:value={currentBaseId}
@@ -220,7 +219,7 @@
 
                     <!-- Target Revision Selector -->
                     <div class="flex items-center gap-1.5">
-                        <span class="text-textcolor2 font-sans font-medium">{language.dbHistoryDiffTarget}:</span>
+                        <span class="text-textcolor2 font-sans font-medium">{m.dbHistoryDiffTarget()}:</span>
                         <select
                             class="rounded-lg border border-darkborderc bg-bgcolor px-2.5 py-1 text-xs text-textcolor font-mono focus:outline-hidden"
                             bind:value={currentTargetId}
@@ -262,7 +261,7 @@
                     {#if diffResult.tables && diffResult.tables.length > 0}
                         <div class="rounded-xl border border-darkborderc bg-darkbg/60 p-3.5 space-y-2">
                             <span class="text-xs font-semibold text-textcolor block">
-                                {language.dbHistoryAuditTableSummary}
+                                {m.dbHistoryAuditTableSummary()}
                             </span>
                             <div class="flex flex-wrap gap-1.5">
                                 <button
@@ -344,7 +343,7 @@
                     <!-- Diff Entries List -->
                     {#if filteredEntries.length === 0}
                         <div class="rounded-xl border border-darkborderc bg-bgcolor/30 p-12 text-center text-xs text-textcolor2">
-                            {language.dbHistoryDiffNoChanges}
+                            {m.dbHistoryDiffNoChanges()}
                         </div>
                     {:else}
                         <div class="space-y-3">

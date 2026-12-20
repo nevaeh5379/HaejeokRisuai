@@ -1,7 +1,7 @@
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { get, writable } from "svelte/store";
 import { sleep } from "../util/util";
-import { language } from "../../lang";
+import * as m from "src/paraglide/messages";
 import { isTauri, isNodeServer } from "src/ts/core/platform";
 import type { MessageGenerationInfo } from "@risuai/protocol/domain/database.ts";
 
@@ -173,13 +173,13 @@ export const alert = {
 
   /** Ask for a new character name and return it. */
   addCharacter() {
-    return ask({ type: "addchar", msg: language.addCharacter });
+    return ask({ type: "addchar", msg: m.addCharacter() });
   },
 
   /** Show the chat options dialog and return the selected option index. */
   async chatOptions() {
     return parseInt(
-      await ask({ type: "chatOptions", msg: language.chatOptions }),
+      await ask({ type: "chatOptions", msg: m.chatOptions() }),
     );
   },
 
@@ -227,10 +227,10 @@ export const alert = {
       }
       submsg =
         !isTauri && !isNodeServer
-          ? language.errors.networkFetchWeb
+          ? m.errors_networkFetchWeb()
           : usePlainFetch
-            ? language.errors.networkFetchPlain
-            : language.errors.networkFetch;
+            ? m.errors_networkFetchPlain()
+            : m.errors_networkFetch();
     }
 
     show({

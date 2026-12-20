@@ -1,7 +1,7 @@
 <script lang="ts">
   import AuthorNoteEditor from "./AuthorNoteEditor.svelte";
   import IllustrationSettings from "../Setting/Pages/IllustrationSettings.svelte";
-  import { language } from "../../lang";
+  import * as m from "src/paraglide/messages";
   import { saveImage as saveAsset } from "../../ts/storage/files/assetPersistence";
   import type { groupChat } from "@risuai/protocol/domain/database.ts";
   import type { character } from "@risuai/protocol/domain/legacy/character.ts";
@@ -867,7 +867,7 @@
             class="p-2 flex-1"
             class:bg-selected={charMainTab === 0}
           >
-            <span>{language.description}</span>
+            <span>{m.description()}</span>
           </button>
           <button
             onclick={() => {
@@ -876,7 +876,7 @@
             class="p-2 flex-1 border-r border-l border-selected"
             class:bg-selected={charMainTab === 1}
           >
-            <span>{language.firstMessage}</span>
+            <span>{m.firstMessage()}</span>
           </button>
           <button
             onclick={() => {
@@ -885,19 +885,19 @@
             class="p-2 flex-1"
             class:bg-selected={charMainTab === 2}
           >
-            <span>{language.authorNote}</span>
+            <span>{m.authorNote()}</span>
           </button>
         </div>
 
         {#if charMainTab === 0}
           <div class="flex items-center justify-between mb-1 shrink-0">
             <span class="text-textcolor flex items-center gap-1">
-              {language.description}
+              {m.description()}
               <Help key="charDesc" />
             </span>
             <span class="rs-charconfig-token-badge text-textcolor2 text-sm">
               {tokens.desc ?? "…"}
-              {language.tokens}
+              {m.tokens()}
             </span>
           </div>
           <div class="flex-1 min-h-0 flex flex-col mb-1">
@@ -912,12 +912,12 @@
         {:else if charMainTab === 1}
           <div class="flex items-center justify-between mb-1 shrink-0">
             <span class="text-textcolor flex items-center gap-1">
-              {language.firstMessage}
+              {m.firstMessage()}
               <Help key="charFirstMessage" />
             </span>
             <span class="rs-charconfig-token-badge text-textcolor2 text-sm">
               {tokens.firstMsg ?? "…"}
-              {language.tokens}
+              {m.tokens()}
             </span>
           </div>
           <div class="flex-1 min-h-0 flex flex-col mb-1">
@@ -932,13 +932,13 @@
         {:else if charMainTab === 2}
           <div class="flex items-center justify-between mb-1 shrink-0">
             <span class="text-textcolor flex items-center gap-1">
-              {language.authorNote}
+              {m.authorNote()}
               <Help key="chatNote" />
             </span>
             {#if !activeChat?.globalAuthorNoteId}
               <span class="rs-charconfig-token-badge text-textcolor2 text-sm">
                 {tokens.localNote ?? "…"}
-                {language.tokens}
+                {m.tokens()}
               </span>
             {/if}
           </div>
@@ -956,14 +956,14 @@
         placeholder="Group Name"
         bind:value={charConfig.name}
       />
-      <span class="text-textcolor">{language.character}</span>
+      <span class="text-textcolor">{m.character()}</span>
       <div class="rs-charconfig-card p-4 gap-2 bg-bgcolor rounded-lg char-grid">
         {#if (groupChar?.characters?.length ?? 0) === 0}
           <span class="text-textcolor2">No Character</span>
         {:else}
           <div></div>
-          <div class="text-center">{language.talkness}</div>
-          <div class="text-center">{language.active}</div>
+          <div class="text-center">{m.talkness()}</div>
+          <div class="text-center">{m.active()}</div>
           {#each groupChar?.characters ?? [] as char, i}
             {#await getGroupCharImage(char)}
               <BarIcon
@@ -1034,7 +1034,7 @@
       </div>
 
       <span class="text-textcolor">
-        {language.authorNote}
+        {m.authorNote()}
         <Help key="chatNote" />
       </span>
       {#key `${activeSelection.chaId}/${activeChat?.id}`}
@@ -1043,7 +1043,7 @@
       {#if !activeChat?.globalAuthorNoteId}
         <span class="text-textcolor2 mb-6 text-sm">
           {tokens.localNote ?? "…"}
-          {language.tokens}
+          {m.tokens()}
         </span>
       {/if}
 
@@ -1055,7 +1055,7 @@
               void updateActiveCharacter({
                 orderByOrder: v,
               } as unknown as CharacterUpdate)}
-            name={language.orderByOrder}
+            name={m.orderByOrder()}
           />
         </div>
       {/if}
@@ -1067,7 +1067,7 @@
     })()}
   {:else if $CharConfigSubMenu === 1}
     {#if !$MobileGUI}
-      <h2 class="mb-2 text-2xl font-bold mt-2">{language.characterDisplay}</h2>
+      <h2 class="mb-2 text-2xl font-bold mt-2">{m.characterDisplay()}</h2>
     {/if}
 
     <div
@@ -1081,7 +1081,7 @@
         class:bg-selected={viewSubMenu === 0}
       >
         <span>
-          {charConfig.type !== "group" ? language.charIcon : language.groupIcon}
+          {charConfig.type !== "group" ? m.charIcon() : m.groupIcon()}
         </span>
       </button>
       <button
@@ -1091,7 +1091,7 @@
         class="p2 flex-1 border-r border-l border-selected"
         class:bg-selected={viewSubMenu === 1}
       >
-        <span>{language.viewScreen}</span>
+        <span>{m.viewScreen()}</span>
       </button>
       <button
         onclick={() => {
@@ -1100,7 +1100,7 @@
         class="p-2 flex-1"
         class:bg-selected={viewSubMenu === 2}
       >
-        <span>{language.additionalAssets}</span>
+        <span>{m.additionalAssets()}</span>
       </button>
     </div>
 
@@ -1221,14 +1221,14 @@
         <div class="flex items-center mt-4">
           <Check
             bind:check={charConfig.largePortrait}
-            name={language.largePortrait}
+            name={m.largePortrait()}
           />
         </div>
       {/if}
 
       {#if charConfig.type === "group"}
         <Button onclick={makeGroupImage}>
-          {language.createGroupImg}
+          {m.createGroupImg()}
         </Button>
       {/if}
     {:else if viewSubMenu === 1}
@@ -1248,25 +1248,25 @@
             }
           }}
         >
-          <OptionInput value="none">{language.none}</OptionInput>
-          <OptionInput value="emotion">{language.emotionImage}</OptionInput>
-          <OptionInput value="imggen">{language.imageGeneration}</OptionInput>
+          <OptionInput value="none">{m.none()}</OptionInput>
+          <OptionInput value="emotion">{m.emotionImage()}</OptionInput>
+          <OptionInput value="imggen">{m.imageGeneration()}</OptionInput>
         </SelectInput>
       {:else}
         <SelectInput className="mb-2" bind:value={charConfig.viewScreen}>
-          <OptionInput value="none">{language.none}</OptionInput>
-          <OptionInput value="single">{language.singleView}</OptionInput>
-          <OptionInput value="multiple">{language.SpacedView}</OptionInput>
-          <OptionInput value="emp">{language.emphasizedView}</OptionInput>
+          <OptionInput value="none">{m.none()}</OptionInput>
+          <OptionInput value="single">{m.singleView()}</OptionInput>
+          <OptionInput value="multiple">{m.SpacedView()}</OptionInput>
+          <OptionInput value="emp">{m.emphasizedView()}</OptionInput>
         </SelectInput>
       {/if}
 
       {#if charConfig.viewScreen === "emotion"}
         <span class="text-textcolor mt-6">
-          {language.emotionImage}
+          {m.emotionImage()}
           <Help key="emotion" />
         </span>
-        <span class="text-textcolor2 text-xs">{language.emotionWarn}</span>
+        <span class="text-textcolor2 text-xs">{m.emotionWarn()}</span>
 
         <div
           class="rs-charconfig-card w-full max-w-full border border-selected p-2 rounded-md"
@@ -1274,13 +1274,13 @@
           <table class="w-full max-w-full tabler">
             <tbody>
               <tr>
-                <th class="font-medium w-1/3">{language.image}</th>
-                <th class="font-medium w-1/2">{language.emotion}</th>
+                <th class="font-medium w-1/3">{m.image()}</th>
+                <th class="font-medium w-1/2">{m.emotion()}</th>
                 <th class="font-medium"></th>
               </tr>
               {#if charConfig.emotionImages.length === 0}
                 <tr>
-                  <td colspan="3">{language.noImages}</td>
+                  <td colspan="3">{m.noImages()}</td>
                 </tr>
               {:else}
                 {#each emos as emo, i}
@@ -1332,7 +1332,7 @@
         </div>
 
         {#if charConfig.inlayViewScreen}
-          <span class="text-textcolor mt-2">{language.imgGenInstructions}</span>
+          <span class="text-textcolor mt-2">{m.imgGenInstructions()}</span>
           <TextAreaInput
             highlight
             bind:value={charConfig.newGenData.emotionInstructions}
@@ -1341,7 +1341,7 @@
 
         <CheckInput
           bind:check={charConfig.inlayViewScreen}
-          name={language.inlayViewScreen}
+          name={m.inlayViewScreen()}
           onChange={() => {
             const config = charConfig;
             if (!config) return;
@@ -1365,16 +1365,16 @@
       {/if}
       {#if charConfig.viewScreen === "imggen"}
         <span class="text-textcolor mt-6">
-          {language.imageGeneration}
+          {m.imageGeneration()}
           <Help key="imggen" />
         </span>
-        <span class="text-textcolor2 text-xs">{language.emotionWarn}</span>
+        <span class="text-textcolor2 text-xs">{m.emotionWarn()}</span>
 
-        <span class="text-textcolor mt-2">{language.imgGenPrompt}</span>
+        <span class="text-textcolor mt-2">{m.imgGenPrompt()}</span>
         <TextAreaInput highlight bind:value={charConfig.newGenData.prompt} />
-        <span class="text-textcolor mt-2">{language.imgGenNegatives}</span>
+        <span class="text-textcolor mt-2">{m.imgGenNegatives()}</span>
         <TextAreaInput highlight bind:value={charConfig.newGenData.negative} />
-        <span class="text-textcolor mt-2">{language.imgGenInstructions}</span>
+        <span class="text-textcolor mt-2">{m.imgGenInstructions()}</span>
         <TextAreaInput
           highlight
           bind:value={charConfig.newGenData.instructions}
@@ -1382,7 +1382,7 @@
 
         <CheckInput
           bind:check={charConfig.inlayViewScreen}
-          name={language.inlayViewScreen}
+          name={m.inlayViewScreen()}
           onChange={() => {
             const config = charConfig;
             if (!config) return;
@@ -1401,7 +1401,7 @@
   {:else if $CharConfigSubMenu === 3}
     {#if !$MobileGUI}
       <h2 class="mb-2 text-2xl font-bold mt-2">
-        {language.loreBook}
+        {m.loreBook()}
         <Help key="lorebook" />
       </h2>
     {/if}
@@ -1409,11 +1409,11 @@
   {:else if $CharConfigSubMenu === 4}
     {#if charConfig.type === "character"}
       {#if !$MobileGUI}
-        <h2 class="mb-2 text-2xl font-bold mt-2">{language.scripts}</h2>
+        <h2 class="mb-2 text-2xl font-bold mt-2">{m.scripts()}</h2>
       {/if}
 
       <span class="text-textcolor mt-2">
-        {language.backgroundHTML}
+        {m.backgroundHTML()}
         <Help key="backgroundHTML" />
       </span>
       <TextAreaInput
@@ -1424,7 +1424,7 @@
       ></TextAreaInput>
 
       <span class="text-textcolor mt-4">
-        {language.regexScript}
+        {m.regexScript()}
         <Help key="regexScript" />
       </span>
       <RegexList bind:value={charConfig.customscript} />
@@ -1471,7 +1471,7 @@
       </div>
 
       <span class="text-textcolor mt-4">
-        {language.triggerScript}
+        {m.triggerScript()}
         <Help key="triggerScript" />
       </span>
       <TriggerList
@@ -1483,7 +1483,7 @@
 
       {#if charConfig.virtualscript || settings.showUnrecommended}
         <span class="text-textcolor mt-4">
-          {language.charjs}
+          {m.charjs()}
           <Help key="charjs" unrecommended />
         </span>
         <TextAreaInput
@@ -1505,9 +1505,9 @@
         className="mt-2"
       >
         {#if charConfig.realmId}
-          {language.updateRealm}
+          {m.updateRealm()}
         {:else}
-          {language.shareCloud}
+          {m.shareCloud()}
         {/if}
       </Button>
     {/if}
@@ -1520,7 +1520,7 @@
         }}
         className="mt-2"
       >
-        {language.exportCharacter}
+        {m.exportCharacter()}
       </Button>
     {/if}
 
@@ -1534,15 +1534,15 @@
       size="sm"
     >
       {charConfig.type === "group"
-        ? language.removeGroup
-        : language.removeCharacter}
+        ? m.removeGroup()
+        : m.removeCharacter()}
     </Button>
   {:else if $CharConfigSubMenu === 5}
     {#if charConfig.type === "character"}
       {#if !$MobileGUI}
         <h2 class="mb-2 text-2xl font-bold mt-2">TTS</h2>
       {/if}
-      <span class="text-textcolor">{language.provider}</span>
+      <span class="text-textcolor">{m.provider()}</span>
       <SelectInput
         className="mb-4 mt-2"
         bind:value={charConfig.ttsMode}
@@ -1554,7 +1554,7 @@
           }
         }}
       >
-        <OptionInput value="">{language.disabled}</OptionInput>
+        <OptionInput value="">{m.disabled()}</OptionInput>
         <OptionInput value="elevenlab">ElevenLabs</OptionInput>
         <OptionInput value="webspeech">Web Speech</OptionInput>
         <OptionInput value="VOICEVOX">VOICEVOX</OptionInput>
@@ -1572,7 +1572,7 @@
             Web Speech isn't supported in your browser or OS
           </span>
         {:else}
-          <span class="text-textcolor">{language.Speech}</span>
+          <span class="text-textcolor">{m.Speech()}</span>
           <SelectInput className="mb-4 mt-2" bind:value={charConfig.ttsSpeech}>
             <OptionInput value="">Auto</OptionInput>
             {#each getWebSpeechTTSVoices() as voice}
@@ -1592,7 +1592,7 @@
           Others → ElevenLabs API key"
         </span>
         {#await getElevenTTSVoices() then voices}
-          <span class="text-textcolor">{language.Speech}</span>
+          <span class="text-textcolor">{m.Speech()}</span>
           <SelectInput className="mb-4 mt-2" bind:value={charConfig.ttsSpeech}>
             <OptionInput value="">Unset</OptionInput>
             {#each voices as voice}
@@ -1785,7 +1785,7 @@
             }
           }}
         >
-          {language.selectModel}
+          {m.selectModel()}
         </Button>
       {:else if charConfig.ttsMode === "gptsovits"}
         {#if charConfig.gptSoVitsConfig}
@@ -1841,7 +1841,7 @@
             className="h-10"
           >
             {#if gptSoVitsConfig.ref_audio_data.assetId === "" || gptSoVitsConfig.ref_audio_data.assetId === undefined}
-              {language.selectFile}
+              {m.selectFile()}
             {:else}
               {gptSoVitsConfig.ref_audio_data.fileName}
             {/if}
@@ -2002,14 +2002,14 @@
         <div class="flex items-center mt-2">
           <Check
             bind:check={charConfig.ttsReadOnlyQuoted}
-            name={language.ttsReadOnlyQuoted}
+            name={m.ttsReadOnlyQuoted()}
           />
         </div>
       {/if}
     {/if}
   {:else if $CharConfigSubMenu === 2}
     {#if !$MobileGUI}
-      <h2 class="mb-2 text-2xl font-bold mt-2">{language.advancedSettings}</h2>
+      <h2 class="mb-2 text-2xl font-bold mt-2">{m.advancedSettings()}</h2>
     {/if}
     {#if charConfig.type !== "group"}
       <span class="text-textcolor mt-2">Bias <Help key="bias" /></span>
@@ -2020,7 +2020,7 @@
           <tbody>
             <tr>
               <th class="font-medium w-1/2">Bias</th>
-              <th class="font-medium w-1/3">{language.value}</th>
+              <th class="font-medium w-1/3">{m.value()}</th>
               <th>
                 <button
                   class="font-medium cursor-pointer hover:text-green-500"
@@ -2038,7 +2038,7 @@
             </tr>
             {#if charConfig.bias.length === 0}
               <tr>
-                <td colspan="3">{language.noBias}</td>
+                <td colspan="3">{m.noBias()}</td>
               </tr>
             {/if}
             {#each charConfig.bias as bias, i}
@@ -2081,7 +2081,7 @@
       </div>
 
       <span class="text-textcolor">
-        {language.exampleMessage}
+        {m.exampleMessage()}
         <Help key="exampleMessage" />
       </span>
       <TextAreaInput
@@ -2092,7 +2092,7 @@
       ></TextAreaInput>
 
       <span class="text-textcolor">
-        {language.creatorNotes}
+        {m.creatorNotes()}
         <Help key="creatorQuotes" />
       </span>
       <MultiLangInput
@@ -2106,7 +2106,7 @@
       ></MultiLangInput>
 
       <span class="text-textcolor">
-        {language.systemPrompt}
+        {m.systemPrompt()}
         <Help key="systemPrompt" />
       </span>
       <TextAreaInput
@@ -2117,7 +2117,7 @@
       ></TextAreaInput>
 
       <span class="text-textcolor">
-        {language.replaceGlobalNote}
+        {m.replaceGlobalNote()}
         <Help key="replaceGlobalNote" />
       </span>
       <TextAreaInput
@@ -2128,7 +2128,7 @@
       ></TextAreaInput>
 
       <span class="text-textcolor mt-2">
-        {language.additionalText}
+        {m.additionalText()}
         <Help key="additionalText" />
       </span>
       <TextAreaInput
@@ -2140,7 +2140,7 @@
 
       {#if settings.showUnrecommended || charConfig.personality.length > 3}
         <span class="text-textcolor">
-          {language.personality}
+          {m.personality()}
           <Help key="personality" unrecommended />
         </span>
         <TextAreaInput
@@ -2152,7 +2152,7 @@
       {/if}
       {#if settings.showUnrecommended || charConfig.scenario.length > 3}
         <span class="text-textcolor">
-          {language.scenario}
+          {m.scenario()}
           <Help key="scenario" unrecommended />
         </span>
         <TextAreaInput
@@ -2164,7 +2164,7 @@
       {/if}
 
       <span class="text-textcolor mt-2">
-        {language.defaultVariables}
+        {m.defaultVariables()}
         <Help key="defaultVariables" />
       </span>
       <TextAreaInput
@@ -2174,7 +2174,7 @@
       ></TextAreaInput>
 
       <span class="text-textcolor mt-2">
-        {language.translatorNote}
+        {m.translatorNote()}
         <Help key="translatorNote" />
       </span>
       <TextAreaInput
@@ -2184,7 +2184,7 @@
       ></TextAreaInput>
 
       <span class="text-textcolor mt-2">
-        {language.customPromptTemplateToggle}
+        {m.customPromptTemplateToggle()}
         <Help key="customPromptTemplateToggle" />
       </span>
       <TextAreaInput
@@ -2193,26 +2193,26 @@
         bind:value={charConfig.customModuleToggle}
       ></TextAreaInput>
 
-      <span class="text-textcolor">{language.creator}</span>
+      <span class="text-textcolor">{m.creator()}</span>
       <TextInput
         size="sm"
         autocomplete="off"
         bind:value={charConfig.additionalData.creator}
       />
 
-      <span class="text-textcolor">{language.CharVersion}</span>
+      <span class="text-textcolor">{m.CharVersion()}</span>
       <TextInput
         size="sm"
         bind:value={charConfig.additionalData.character_version}
       />
 
       <span class="text-textcolor">
-        {language.nickname}
+        {m.nickname()}
         <Help key="nickname" />
       </span>
       <TextInput size="sm" bind:value={charConfig.nickname} />
 
-      <span class="text-textcolor">{language.depthPrompt}</span>
+      <span class="text-textcolor">{m.depthPrompt()}</span>
       <div class="flex justify-center items-center">
         <NumberInput
           size="sm"
@@ -2226,14 +2226,14 @@
         />
       </div>
 
-      <span class="text-textcolor mt-2">{language.altGreet}</span>
+      <span class="text-textcolor mt-2">{m.altGreet()}</span>
       <div
         class="rs-charconfig-card w-full max-w-full border border-selected rounded-md p-2"
       >
         <table class="contain w-full max-w-full tabler mt-2">
           <tbody>
             <tr>
-              <th class="font-medium">{language.value}</th>
+              <th class="font-medium">{m.value()}</th>
               <th class="font-medium cursor-pointer w-8">
                 <button
                   class="hover:text-green-500"
@@ -2253,7 +2253,7 @@
             </tr>
             {#if charConfig.alternateGreetings.length === 0}
               <tr>
-                <td colspan="3">{language.noData}</td>
+                <td colspan="3">{m.noData()}</td>
               </tr>
             {/if}
             {#each charConfig.alternateGreetings as bias, i}
@@ -2312,29 +2312,29 @@
       <div class="flex items-center mt-4">
         <Check
           bind:check={charConfig.lowLevelAccess}
-          name={language.lowLevelAccess}
+          name={m.lowLevelAccess()}
         />
         <span>
-          <Help key="lowLevelAccess" name={language.lowLevelAccess} />
+          <Help key="lowLevelAccess" name={m.lowLevelAccess()} />
         </span>
       </div>
 
       <div class="flex items-center mt-4">
         <Check
           bind:check={charConfig.hideChatIcon}
-          name={language.hideChatIcon}
+          name={m.hideChatIcon()}
         />
       </div>
 
       <div class="flex items-center mt-4">
-        <Check bind:check={charConfig.utilityBot} name={language.utilityBot} />
-        <span> <Help key="utilityBot" name={language.utilityBot} /></span>
+        <Check bind:check={charConfig.utilityBot} name={m.utilityBot()} />
+        <span> <Help key="utilityBot" name={m.utilityBot()} /></span>
       </div>
 
       <div class="flex items-center mt-4">
         <Check
           bind:check={charConfig.escapeOutput}
-          name={language.escapeOutput}
+          name={m.escapeOutput()}
         />
       </div>
 
@@ -2352,7 +2352,7 @@
           }}
           className="mt-4"
         >
-          {language.hypaMemoryV2Modal}
+          {m.hypaMemoryV2Modal()}
         </Button>
       {:else if settings.hypaV3}
         <Button
@@ -2361,10 +2361,10 @@
           }}
           className="mt-4"
         >
-          {language.hypaMemoryV3Modal}
+          {m.hypaMemoryV3Modal()}
         </Button>
       {:else if (activeChat?.supaMemoryData && activeChat.supaMemoryData.length > 4) || charConfig.supaMemory}
-        <span class="text-textcolor mt-4">{language.SuperMemory}</span>
+        <span class="text-textcolor mt-4">{m.SuperMemory()}</span>
         <TextAreaInput
           margin="both"
           autocomplete="off"
@@ -2374,7 +2374,7 @@
       {/if}
 
       <Button onclick={applyModule} className="mt-4">
-        {language.applyModule}
+        {m.applyModule()}
       </Button>
 
       <Button
@@ -2383,13 +2383,13 @@
           if (!char || char.type === "group") {
             return;
           }
-          const m = convertCharacterToModule(toLegacyCharacter(char));
+          const convertedModule = convertCharacterToModule(toLegacyCharacter(char));
           const sql = await getSqlStorage();
           await batchStorageNotifications(async () => {
             const created = await sql.module.create(
-              m.name || "Untitled Module",
+              convertedModule.name || "Untitled Module",
             );
-            const { id: _ignoredId, ...patch } = m;
+            const { id: _ignoredId, ...patch } = convertedModule;
             await created.update(patch);
             const currentOrder = (await sql.setting.get("moduleOrder")) ?? [];
             if (!currentOrder.includes(created.id)) {
@@ -2399,15 +2399,15 @@
               ]);
             }
           });
-          alertNormal(language.successfullyConverted);
+          alertNormal(m.successfullyConverted());
         }}
         className="mt-4"
       >
-        {language.convertToModule}
+        {m.convertToModule()}
       </Button>
     {:else}
       {#if (activeChat?.supaMemoryData && activeChat.supaMemoryData.length > 4) || charConfig.supaMemory}
-        <span class="text-textcolor mt-4">{language.SuperMemory}</span>
+        <span class="text-textcolor mt-4">{m.SuperMemory()}</span>
         <TextAreaInput
           margin="both"
           autocomplete="off"
@@ -2419,10 +2419,10 @@
       <div class="flex items-center mt-4">
         <Check
           bind:check={charConfig.lowLevelAccess}
-          name={language.lowLevelAccess}
+          name={m.lowLevelAccess()}
         />
         <span>
-          <Help key="lowLevelAccess" name={language.lowLevelAccess} />
+          <Help key="lowLevelAccess" name={m.lowLevelAccess()} />
         </span>
       </div>
     {/if}

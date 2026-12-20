@@ -4,7 +4,7 @@
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-    import { language } from 'src/lang';
+    import * as m from "src/paraglide/messages";
     import { 
         findAllOriginalRangesFromHtml,
         findAllOriginalRangesFromText,
@@ -147,7 +147,7 @@
         `;
 
         const editBtn = wrapper.querySelector('.partial-edit-btn-edit')!;
-        editBtn.setAttribute('title', language.partialEdit.editButtonTooltip);
+        editBtn.setAttribute('title', m.partialEdit_editButtonTooltip());
         editBtn.addEventListener('click', (e) => {
             e.stopPropagation();
             e.preventDefault();
@@ -155,7 +155,7 @@
         });
 
         const deleteBtn = wrapper.querySelector('.partial-edit-btn-delete')!;
-        deleteBtn.setAttribute('title', language.partialEdit.deleteButtonTooltip);
+        deleteBtn.setAttribute('title', m.partialEdit_deleteButtonTooltip());
         deleteBtn.addEventListener('click', (e) => {
             e.stopPropagation();
             e.preventDefault();
@@ -665,7 +665,7 @@
         <div class="partial-match-selection-modal">
             <div class="match-selection-header">
                 <span class="match-selection-title">{title}</span>
-                <span class="match-count">{matches.length} {language.partialEdit.matchesFound}</span>
+                <span class="match-count">{matches.length} {m.partialEdit_matchesFound()}</span>
             </div>
             <div class="match-list">
                 {#each matches as match, i}
@@ -673,7 +673,7 @@
                     <!-- svelte-ignore a11y_click_events_have_key_events -->
                     <div class="match-item" onclick={() => selectMatchAtIndex(i)}>
                         <div class="match-meta">
-                            <span class="match-line">{language.partialEdit.lineNumber(match.lineNumber)}</span>
+                            <span class="match-line">{m.partialEdit_lineNumber({ line: match.lineNumber })}</span>
                             <span class="match-confidence" class:high-confidence={match.confidence >= 0.95} class:medium-confidence={match.confidence >= 0.7 && match.confidence < 0.95} class:low-confidence={match.confidence < 0.7}>
                                 {(match.confidence * 100).toFixed(0)}%
                             </span>
@@ -698,7 +698,7 @@
                     onclick={cancelMatchSelection}
                 >
                     <XIcon size={14} />
-                    <span>{language.cancel}</span>
+                    <span>{m.cancel()}</span>
                 </button>
             </div>
         </div>
@@ -712,9 +712,9 @@
     <div class="partial-edit-overlay" onclick={(e) => { if (e.target === e.currentTarget) showMatchFailedModal = false; }}>
         <div class="partial-match-failed-modal">
             <div class="partial-match-failed-header">
-                <span class="partial-match-failed-title">{language.partialEdit.matchFailedTitle}</span>
+                <span class="partial-match-failed-title">{m.partialEdit_matchFailedTitle()}</span>
             </div>
-            <p class="partial-match-failed-message">{language.partialEdit.matchFailedMessage}</p>
+            <p class="partial-match-failed-message">{m.partialEdit_matchFailedMessage()}</p>
             <div class="partial-edit-buttons">
                 <button
                     type="button"
@@ -722,7 +722,7 @@
                     onclick={() => showMatchFailedModal = false}
                 >
                     <CheckIcon size={14} />
-                    <span>{language.confirm}</span>
+                    <span>{m.confirm()}</span>
                 </button>
             </div>
         </div>
@@ -736,11 +736,11 @@
     <div class="partial-edit-overlay" onclick={(e) => { if (e.target === e.currentTarget) handleCancelDelete(); }}>
         <div class="partial-delete-modal">
             <div class="partial-delete-header">
-                <span class="partial-delete-title">{language.partialEdit.deleteModalTitle}</span>
+                <span class="partial-delete-title">{m.partialEdit_deleteModalTitle()}</span>
                 {#if matchingState.selectedRange}
                     <div class="partial-match-meta">
                         <span class="partial-match-hint">
-                            {language.partialEdit.matchFound(matchingState.selectedRange.method)}
+                            {m.partialEdit_matchFound({ method: matchingState.selectedRange.method })}
                         </span>
                         <span class="partial-match-confidence" class:low-confidence={matchingState.selectedRange.confidence < 0.7}>
                             {(matchingState.selectedRange.confidence * 100).toFixed(0)}%
@@ -748,7 +748,7 @@
                     </div>
                 {/if}
             </div>
-            <p class="partial-delete-message">{language.partialEdit.deleteConfirmMessage}</p>
+            <p class="partial-delete-message">{m.partialEdit_deleteConfirmMessage()}</p>
             <div class="partial-delete-preview">
                 {matchingState.selectedRange ? matchingState.sourceData.slice(matchingState.selectedRange.start, matchingState.selectedRange.end).slice(0, 200) : ''}{matchingState.selectedRange && matchingState.sourceData.slice(matchingState.selectedRange.start, matchingState.selectedRange.end).length > 200 ? '...' : ''}
             </div>
@@ -759,7 +759,7 @@
                     onclick={handleConfirmDelete}
                 >
                     <CheckIcon size={14} />
-                    <span>{language.partialEdit.deleteYes}</span>
+                    <span>{m.partialEdit_deleteYes()}</span>
                 </button>
                 <button
                     type="button"
@@ -767,7 +767,7 @@
                     onclick={handleCancelDelete}
                 >
                     <XIcon size={14} />
-                    <span>{language.partialEdit.deleteNo}</span>
+                    <span>{m.partialEdit_deleteNo()}</span>
                 </button>
             </div>
         </div>
@@ -776,9 +776,9 @@
 
 <!-- Match selection modal (shared for edit/delete) -->
 {#if matchingState.mode === 'edit'}
-    {@render MatchSelectionModal('edit', matchingState.foundMatches, language.partialEdit.selectMatch)}
+    {@render MatchSelectionModal('edit', matchingState.foundMatches, m.partialEdit_selectMatch())}
 {:else if matchingState.mode === 'delete'}
-    {@render MatchSelectionModal('delete', matchingState.foundMatches, language.partialEdit.selectDeleteMatch)}
+    {@render MatchSelectionModal('delete', matchingState.foundMatches, m.partialEdit_selectDeleteMatch())}
 {/if}
 
 <!-- Edit modal (shown only during edit) -->
@@ -788,11 +788,11 @@
     <div class="partial-edit-overlay" onclick={(e) => { if (e.target === e.currentTarget) handleCancel(); }}>
         <div class="partial-edit-modal">
             <div class="partial-edit-header">
-                <span class="partial-edit-title">{language.partialEdit.editModalTitle}</span>
+                <span class="partial-edit-title">{m.partialEdit_editModalTitle()}</span>
                 {#if matchingState.selectedRange}
                     <div class="partial-match-meta">
                         <span class="partial-match-hint">
-                            {language.partialEdit.matchFound(matchingState.selectedRange.method)}
+                            {m.partialEdit_matchFound({ method: matchingState.selectedRange.method })}
                         </span>
                         <span class="partial-match-confidence" class:low-confidence={matchingState.selectedRange.confidence < 0.7}>
                             {(matchingState.selectedRange.confidence * 100).toFixed(0)}%
@@ -814,19 +814,19 @@
                     type="button"
                     class="partial-edit-save-btn"
                     onclick={handleSave}
-                    title="{language.partialEdit.saveShortcut}"
+                    title="{m.partialEdit_saveShortcut()}"
                 >
                     <CheckIcon size={14} />
-                    <span>{language.partialEdit.save}</span>
+                    <span>{m.partialEdit_save()}</span>
                 </button>
                 <button
                     type="button"
                     class="partial-edit-cancel-btn"
                     onclick={handleCancel}
-                    title="{language.partialEdit.cancelShortcut}"
+                    title="{m.partialEdit_cancelShortcut()}"
                 >
                     <XIcon size={14} />
-                    <span>{language.partialEdit.cancel}</span>
+                    <span>{m.partialEdit_cancel()}</span>
                 </button>
             </div>
         </div>

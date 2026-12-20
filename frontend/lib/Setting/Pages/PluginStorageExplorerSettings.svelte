@@ -12,8 +12,7 @@
         XIcon
     } from '@lucide/svelte'
     import Button from 'src/lib/UI/GUI/Button.svelte'
-    import { language } from 'src/lang'
-    import { alertNormal } from 'src/ts/gui/alert'
+    import * as m from "src/paraglide/messages";import { alertNormal } from 'src/ts/gui/alert'
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     interface Props {
         close?: () => void
@@ -108,7 +107,7 @@
         if (!key) return
         const sql = await getSqlStorage()
         if (keys.includes(key) || (await sql.pluginCustomStorage.get(key)) !== undefined) {
-            error = language.pluginStorageExplorerDuplicateKey
+            error = m.pluginStorageExplorerDuplicateKey()
             return
         }
         error = ''
@@ -131,7 +130,7 @@
             dirty = false
         } catch (err) {
             error = err instanceof SyntaxError
-                ? language.pluginStorageExplorerInvalidJson
+                ? m.pluginStorageExplorerInvalidJson()
                 : `${err}`
         } finally {
             saving = false
@@ -142,7 +141,7 @@
         const nextKey = keyDraft.trim()
         if (!selectedKey || !nextKey || nextKey === selectedKey) return
         if (keys.includes(nextKey)) {
-            error = language.pluginStorageExplorerDuplicateKey
+            error = m.pluginStorageExplorerDuplicateKey()
             return
         }
         saving = true
@@ -159,7 +158,7 @@
             await refreshKeys()
         } catch (err) {
             error = err instanceof SyntaxError
-                ? language.pluginStorageExplorerInvalidJson
+                ? m.pluginStorageExplorerInvalidJson()
                 : `${err}`
         } finally {
             saving = false
@@ -168,7 +167,7 @@
 
     async function deleteSelected() {
         if (!selectedKey) return
-        if (!window.confirm(language.pluginStorageExplorerDeleteConfirm.replace('{key}', selectedKey))) return
+        if (!window.confirm(m.pluginStorageExplorerDeleteConfirm().replace('{key}', selectedKey))) return
         const sql = await getSqlStorage()
         await sql.pluginCustomStorage.delete(selectedKey)
         await refreshKeys()
@@ -176,7 +175,7 @@
 
     async function clearAll() {
         if (keys.length === 0) return
-        if (!window.confirm(language.pluginStorageExplorerClearConfirm)) return
+        if (!window.confirm(m.pluginStorageExplorerClearConfirm())) return
         const sql = await getSqlStorage()
         await sql.pluginCustomStorage.clear()
         await refreshKeys()
@@ -193,7 +192,7 @@
             dirty = true
             error = ''
         } catch {
-            error = language.pluginStorageExplorerInvalidJson
+            error = m.pluginStorageExplorerInvalidJson()
         }
     }
     onMount(() => {
@@ -222,24 +221,24 @@
                     <DatabaseIcon class="h-5 w-5" />
                 </div>
                 <div class="min-w-0 flex items-center gap-1.5">
-                    <h2 class="text-sm sm:text-base font-bold truncate">{language.pluginStorageExplorer}</h2>
+                    <h2 class="text-sm sm:text-base font-bold truncate">{m.pluginStorageExplorer()}</h2>
                     <button
                         type="button"
                         class="shrink-0 text-textcolor2 hover:text-textcolor transition-colors cursor-pointer p-0.5"
-                        title={language.pluginStorageExplorerDescription}
-                        onclick={() => alertNormal(language.pluginStorageExplorerDescription)}
-                        aria-label={language.showHelp}
+                        title={m.pluginStorageExplorerDescription()}
+                        onclick={() => alertNormal(m.pluginStorageExplorerDescription())}
+                        aria-label={m.showHelp()}
                     >
                         <CircleQuestionMarkIcon size={14} />
                     </button>
                 </div>
             </div>            <div class="flex items-center gap-2 shrink-0">
                 <span class="hidden sm:inline rounded-full px-2.5 py-0.5 text-[11px] font-medium bg-violet-500/15 text-violet-300 border border-violet-500/25">
-                    {keys.length} {language.pluginStorageExplorerKeys}
+                    {keys.length} {m.pluginStorageExplorerKeys()}
                 </span>
                 <Button size="sm" disabled={busy || saving} onclick={() => void refreshKeys()}>
                     <RefreshCwIcon size={14} />
-                    <span class="hidden sm:inline">{language.postgresDbExplorerRefresh}</span>
+                    <span class="hidden sm:inline">{m.postgresDbExplorerRefresh()}</span>
                 </Button>
                 <button class="cursor-pointer p-1.5 text-textcolor2 hover:text-green-500 rounded-lg hover:bg-darkbutton transition-colors" onclick={close} aria-label="Close">
                     <XIcon size={18} />
@@ -258,9 +257,9 @@
                 <div class="p-3 border-b border-darkborderc flex flex-col gap-2">
                     <div class="relative">
                         <SearchIcon size={15} class="absolute left-3 top-1/2 -translate-y-1/2 text-textcolor2" />
-                        <input bind:value={search} class="w-full rounded-lg border border-darkborderc bg-bgcolor py-2 pl-9 pr-3 text-sm outline-none focus:border-violet-500" placeholder={language.pluginStorageExplorerSearch} />
+                        <input bind:value={search} class="w-full rounded-lg border border-darkborderc bg-bgcolor py-2 pl-9 pr-3 text-sm outline-none focus:border-violet-500" placeholder={m.pluginStorageExplorerSearch()} />
                     </div>                    <div class="flex gap-2">
-                        <input bind:value={newKey} onkeydown={(event) => event.key === 'Enter' && createKey()} class="min-w-0 flex-1 rounded-lg border border-darkborderc bg-bgcolor px-3 py-2 text-sm outline-none focus:border-violet-500" placeholder={language.pluginStorageExplorerNewKey} />
+                        <input bind:value={newKey} onkeydown={(event) => event.key === 'Enter' && createKey()} class="min-w-0 flex-1 rounded-lg border border-darkborderc bg-bgcolor px-3 py-2 text-sm outline-none focus:border-violet-500" placeholder={m.pluginStorageExplorerNewKey()} />
                         <Button size="sm" disabled={!newKey.trim() || saving} onclick={createKey}>
                             <PlusIcon size={14} />
                         </Button>
@@ -270,7 +269,7 @@
                 <div class="flex-1 overflow-y-auto min-h-0 p-2">
                     {#if filteredKeys.length === 0}
                         <div class="px-3 py-8 text-center text-xs text-textcolor2">
-                            {keys.length === 0 ? language.pluginStorageExplorerEmpty : language.pluginStorageExplorerNoMatches}
+                            {keys.length === 0 ? m.pluginStorageExplorerEmpty() : m.pluginStorageExplorerNoMatches()}
                         </div>
                     {:else}
                         {#each filteredKeys as key}
@@ -288,7 +287,7 @@
                 <div class="p-3 border-t border-darkborderc">
                     <button class="w-full flex items-center justify-center gap-2 rounded-lg border border-draculared/40 px-3 py-2 text-xs text-draculared hover:bg-draculared/10 disabled:opacity-40" disabled={keys.length === 0 || saving} onclick={clearAll}>
                         <Trash2Icon size={14} />
-                        {language.pluginStorageExplorerClearAll}
+                        {m.pluginStorageExplorerClearAll()}
                     </button>
                 </div>
             </aside>
@@ -296,7 +295,7 @@
                 {#if busy}
                     <div class="flex flex-1 items-center justify-center text-sm text-textcolor2">
                         <RefreshCwIcon size={20} class="animate-spin mr-2 text-violet-400" />
-                        {language.postgresDbExplorerLoading}
+                        {m.postgresDbExplorerLoading()}
                     </div>
                 {:else if selectedKey}
                     <div class="border-b border-darkborderc p-3 flex flex-col gap-3 bg-darkbg/30">
@@ -306,12 +305,12 @@
                                 class="min-w-0 flex-1 rounded-lg border border-darkborderc bg-bgcolor px-3 py-2 font-mono text-xs outline-none focus:border-violet-500"
                             />
                             <Button size="sm" disabled={saving || !keyDraft.trim() || keyDraft.trim() === selectedKey} onclick={renameKey}>
-                                {language.pluginStorageExplorerRename}
+                                {m.pluginStorageExplorerRename()}
                             </Button>
                         </div>
                         <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-textcolor2">
                             <span>{valueType} · {formatBytes(valueBytes)}</span>
-                            {#if dirty}<span class="text-amber-300">{language.pluginStorageExplorerUnsaved}</span>{/if}
+                            {#if dirty}<span class="text-amber-300">{m.pluginStorageExplorerUnsaved()}</span>{/if}
                         </div>
                     </div>
                     <div class="flex-1 min-h-0 p-3">
@@ -324,21 +323,21 @@
                     </div>
 
                     <div class="border-t border-darkborderc p-3 flex flex-wrap items-center justify-between gap-2 bg-darkbg/30">
-                        <span class="text-[11px] text-textcolor2">{language.pluginStorageExplorerJsonHint}</span>
+                        <span class="text-[11px] text-textcolor2">{m.pluginStorageExplorerJsonHint()}</span>
                         <div class="flex flex-wrap items-center justify-end gap-2">
                             <Button size="sm" onclick={copyValue} disabled={saving}>
                                 <CopyIcon size={14} />
-                                {language.pluginStorageExplorerCopy}
+                                {m.pluginStorageExplorerCopy()}
                             </Button>
                             <Button size="sm" onclick={prettyPrint} disabled={saving}>
-                                {language.pluginStorageExplorerFormat}
+                                {m.pluginStorageExplorerFormat()}
                             </Button>
                             <button class="flex items-center gap-1.5 rounded-lg border border-draculared/40 px-3 py-1.5 text-xs text-draculared hover:bg-draculared/10 disabled:opacity-40" disabled={saving} onclick={deleteSelected}>
                                 <Trash2Icon size={14} />
-                                {language.pluginStorageExplorerDelete}
+                                {m.pluginStorageExplorerDelete()}
                             </button>                            <Button size="sm" onclick={saveValue} disabled={saving || !dirty}>
                                 <SaveIcon size={14} />
-                                {saving ? language.pluginStorageExplorerSaving : language.pluginStorageExplorerSave}
+                                {saving ? m.pluginStorageExplorerSaving() : m.pluginStorageExplorerSave()}
                             </Button>
                         </div>
                     </div>
@@ -348,8 +347,8 @@
                             <DatabaseIcon size={26} />
                         </div>
                         <div>
-                            <p class="text-sm font-medium text-textcolor">{language.pluginStorageExplorerSelectKey}</p>
-                            <p class="mt-1 text-xs">{language.pluginStorageExplorerJsonHint}</p>
+                            <p class="text-sm font-medium text-textcolor">{m.pluginStorageExplorerSelectKey()}</p>
+                            <p class="mt-1 text-xs">{m.pluginStorageExplorerJsonHint()}</p>
                         </div>
                     </div>
                 {/if}

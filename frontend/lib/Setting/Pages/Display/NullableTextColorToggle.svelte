@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { language } from 'src/lang';
+    import * as m from "src/paraglide/messages";
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
@@ -12,6 +12,24 @@
     }
 
     let { field, labelKey, defaultColor }: Props = $props();
+
+    /**
+     * Explicit map of label keys to Paraglide message getters, keeping tree-shaking of unused messages intact.
+     * 사용되지 않는 메시지의 트리 셰이킹을 유지하기 위해 라벨 키를 Paraglide 메시지 getter에 명시적으로 매핑합니다。
+     */
+    const labelTextMap: Record<Props['labelKey'], () => string> = {
+        /**
+         * Returns the localized label for the "Text Backgrounds" setting.
+         * "Text Backgrounds" 설정의 현지화된 라벨을 반환합니다。
+         */
+        textBackgrounds: () => m.textBackgrounds(),
+        /**
+         * Returns the localized label for the "Text Screen Border" setting.
+         * "Text Screen Border" 설정의 현지화된 라벨을 반환합니다。
+         */
+        textScreenBorder: () => m.textScreenBorder(),
+    };
+
     const rootKeys = ["textScreenColor", "textScreenBorder"] as const;
     const settingsQuery = createSqlQuery({
         query: async () => {
@@ -54,7 +72,7 @@
             onChange={() => {
                 void saveColor(null);
             }}
-            name={language[labelKey]}
+            name={labelTextMap[labelKey]()}
             hiddenName
         />
         <input
@@ -65,7 +83,7 @@
                 void saveColor(e.currentTarget.value);
             }}
         />
-        <span>{language[labelKey]}</span>
+        <span>{labelTextMap[labelKey]()}</span>
     </div>
 {:else}
     <div class="flex items-center mt-2">
@@ -74,7 +92,7 @@
             onChange={() => {
                 void saveColor(defaultColor);
             }}
-            name={language[labelKey]}
+            name={labelTextMap[labelKey]()}
         />
     </div>
 {/if}

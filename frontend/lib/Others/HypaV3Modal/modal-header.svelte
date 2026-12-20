@@ -11,7 +11,7 @@
     SquarePenIcon,
     TagIcon,
   } from "@lucide/svelte";
-  import { language } from "src/lang";
+  import * as m from "src/paraglide/messages";
   import {
     hypaV3ModalOpen,
     settingsOpen,
@@ -131,7 +131,7 @@
 <div class="flex items-center justify-between mb-2 sm:mb-4">
   <!-- Modal Title -->
   <h1 class="text-lg font-semibold sm:text-2xl text-zinc-300">
-    {language.hypaV3Modal.titleLabel}
+    {m.hypaV3Modal_titleLabel()}
   </h1>
 
   <!-- Buttons Container -->

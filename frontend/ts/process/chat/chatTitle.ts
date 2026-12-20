@@ -1,4 +1,4 @@
-import { language } from "src/lang";
+import * as m from "src/paraglide/messages";
 import {
   CHARACTER_KEYS,
   type CharacterFields,
@@ -41,7 +41,7 @@ export async function renameChatWithAI(target: ChatTitleTarget): Promise<void> {
       .map((m) => `${m.role}: ${m.data.slice(0, 600)}`)
       .join("\n");
     if (!excerpt) {
-      throw new Error(language.aiChatTitleEmpty);
+      throw new Error(m.aiChatTitleEmpty());
     }
 
     const currentChar: character | undefined =
@@ -75,7 +75,7 @@ export async function renameChatWithAI(target: ChatTitleTarget): Promise<void> {
       "submodel",
     );
     if (response.type === "fail") {
-      throw new Error(response.result || language.aiChatTitleFailed);
+      throw new Error(response.result || m.aiChatTitleFailed());
     }
     const title =
       response.type === "success" &&
@@ -85,7 +85,7 @@ export async function renameChatWithAI(target: ChatTitleTarget): Promise<void> {
         .replace(/^["“]|["”]$/g, "")
         .trim();
     if (!title) {
-      throw new Error(language.aiChatTitleFailed);
+      throw new Error(m.aiChatTitleFailed());
     }
 
     const latest = await sql.chat.read(target.chatId, "name");

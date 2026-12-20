@@ -27,7 +27,7 @@
   import json from "highlight.js/lib/languages/json";
   import SelectInput from "../UI/GUI/SelectInput.svelte";
   import OptionInput from "../UI/GUI/OptionInput.svelte";
-  import { language } from "src/lang";
+  import * as m from "src/paraglide/messages";
   import { getFetchData } from "src/ts/core/globalApi.svelte";
   import { alertStore, selectedCharID } from "src/ts/core/stores.svelte";
   import { tokenize } from "src/ts/tokenizer/tokenizer";
@@ -171,9 +171,9 @@
     ];
 
     if (stackTraceTranslationFailed) {
-      lines.push(language.stackTraceTranslationFailed);
+      lines.push(m.stackTraceTranslationFailed());
     } else if (isTranslating) {
-      lines.push(language.translating);
+      lines.push(m.translating());
     }
 
     if (displayedStackTrace) {
@@ -434,7 +434,7 @@
                 class="flex items-center gap-1 text-[11px] font-bold text-textcolor2 uppercase tracking-wider"
               >
                 <SparkleIcon size={12} />
-                <span>{language.showHelp || "Help"}</span>
+                <span>{m.showHelp() || "Help"}</span>
               </div>
               <span
                 class="text-textcolor chattext prose chattext2 text-sm leading-relaxed"
@@ -560,8 +560,8 @@
               onclick={() => (showDetails = !showDetails)}
             >
               {showDetails
-                ? language.hideErrorDetails
-                : language.showErrorDetails}
+                ? m.hideErrorDetails()
+                : m.showErrorDetails()}
               {#if showDetails}
                 <XIcon class="inline ml-2" />
               {:else}
@@ -574,8 +574,8 @@
                   class="stack-trace-copy"
                   onclick={() =>
                     copyToClipboard(stackTraceCodeBlock, "stack-trace")}
-                  title={language.copy}
-                  aria-label={language.copy}
+                  title={m.copy()}
+                  aria-label={m.copy()}
                 >
                   {#if copiedKey === "stack-trace"}
                     <CheckIcon size={14} />
@@ -908,7 +908,7 @@
       {:else if $alertStore.type === "requestdata"}
         {#if aiLawApplies()}
           <div>
-            {language.generatedByAIDisclaimer}
+            {m.generatedByAIDisclaimer()}
           </div>
         {/if}
         <div class="flex flex-wrap gap-2">
@@ -919,7 +919,7 @@
               generationInfoMenuIndex = 0;
             }}
           >
-            {language.tokens}
+            {m.tokens()}
           </Button>
           <Button
             selected={generationInfoMenuIndex === 1}
@@ -928,7 +928,7 @@
               generationInfoMenuIndex = 1;
             }}
           >
-            {language.metaData}
+            {m.metaData()}
           </Button>
           <Button
             selected={generationInfoMenuIndex === 2}
@@ -937,7 +937,7 @@
               generationInfoMenuIndex = 2;
             }}
           >
-            {language.log}
+            {m.log()}
           </Button>
           <Button
             selected={generationInfoMenuIndex === 3}
@@ -946,7 +946,7 @@
               generationInfoMenuIndex = 3;
             }}
           >
-            {language.prompt}
+            {m.prompt()}
           </Button>
           <button
             class="ml-auto"
@@ -980,23 +980,23 @@
               ></div>
             </div>
             <div class="grid grid-cols-2 gap-y-2 gap-x-4 mt-4">
-              <span class="text-blue-500">{language.inputTokens}</span>
+              <span class="text-blue-500">{m.inputTokens()}</span>
               <span class="text-blue-500 justify-self-end">
                 {genStore.genInfo.inputTokens ?? "?"}
-                {language.tokens}
+                {m.tokens()}
               </span>
-              <span class="text-green-500">{language.outputTokens}</span>
+              <span class="text-green-500">{m.outputTokens()}</span>
               <span class="text-green-500 justify-self-end">
                 {genStore.genInfo.outputTokens ?? "?"}
-                {language.tokens}
+                {m.tokens()}
               </span>
-              <span class="text-gray-400">{language.maxContextSize}</span>
+              <span class="text-gray-400">{m.maxContextSize()}</span>
               <span class="text-gray-400 justify-self-end">
                 {genStore.genInfo.maxContext ?? "?"}
-                {language.tokens}
+                {m.tokens()}
               </span>
             </div>
-            <span class="text-textcolor2 text-sm">{language.tokenWarning}</span>
+            <span class="text-textcolor2 text-sm">{m.tokenWarning()}</span>
           {/if}
           {#if generationInfoMenuIndex === 1}
             <div class="grid grid-cols-2 gap-y-2 gap-x-4 mt-4">
@@ -1075,10 +1075,10 @@
             {#await getFetchData($alertStore.msg) then data}
               {#if !data}
                 <span class="text-gray-300 text-lg mt-2">
-                  {language.errors.requestLogRemoved}
+                  {m.errors_requestLogRemoved()}
                 </span>
                 <span class="text-gray-500">
-                  {language.errors.requestLogRemovedDesc}
+                  {m.errors_requestLogRemovedDesc()}
                 </span>
               {:else}
                 <h1 class="text-2xl font-bold my-4">URL</h1>
@@ -1106,7 +1106,7 @@
             {@const promptInfo = genMsg?.promptInfo}
             {#if !promptInfo || Object.keys(promptInfo).length === 0}
               <div class="text-gray-300 text-lg mt-2">
-                {language.promptInfoEmptyMessage}
+                {m.promptInfoEmptyMessage()}
               </div>
             {:else}
               <div class="grid grid-cols-2 gap-y-2 gap-x-4 mt-4">
@@ -1120,7 +1120,7 @@
                 >
                   {#if !promptInfo.promptToggles || promptInfo.promptToggles.length === 0}
                     <div class="text-gray-500 italic text-center py-4">
-                      {language.promptInfoEmptyToggle}
+                      {m.promptInfoEmptyToggle()}
                     </div>
                   {:else}
                     <div class="grid grid-cols-2 gap-y-2 gap-x-4">
@@ -1139,7 +1139,7 @@
                 >
                   {#if !promptInfo.promptText}
                     <div class="text-gray-500 italic text-center py-4">
-                      {language.promptInfoEmptyText}
+                      {m.promptInfoEmptyText()}
                     </div>
                   {:else}
                     {#each promptInfo.promptText as block}
@@ -1222,9 +1222,9 @@
             }}
           >
             <div class="flex flex-col justify-start items-start">
-              <span class="text-2xl font-bold">{language.importFromRealm}</span>
+              <span class="text-2xl font-bold">{m.importFromRealm()}</span>
               <span class="text-textcolor2">
-                {language.importFromRealmDesc}
+                {m.importFromRealmDesc()}
               </span>
             </div>
             <div class="ml-9 float-right flex-1 flex justify-end">
@@ -1243,7 +1243,7 @@
             }}
           >
             <div class="flex flex-col justify-start items-start">
-              <span>{language.importCharacter}</span>
+              <span>{m.importCharacter()}</span>
             </div>
             <div class="ml-9 float-right flex-1 flex justify-end">
               <ChevronRightIcon />
@@ -1261,7 +1261,7 @@
             }}
           >
             <div class="flex flex-col justify-start items-start">
-              <span>{language.createfromScratch}</span>
+              <span>{m.createfromScratch()}</span>
             </div>
             <div class="ml-9 float-right flex-1 flex justify-end">
               <ChevronRightIcon />
@@ -1279,7 +1279,7 @@
             }}
           >
             <div class="flex flex-col justify-start items-start">
-              <span>{language.createGroup}</span>
+              <span>{m.createGroup()}</span>
             </div>
             <div class="ml-9 float-right flex-1 flex justify-end">
               <ChevronRightIcon />
@@ -1297,20 +1297,20 @@
             }}
           >
             <div class="flex flex-col justify-start items-start">
-              <span>{language.cancel}</span>
+              <span>{m.cancel()}</span>
             </div>
           </button>
         </div>
       {:else if $alertStore.type === "chatOptions"}
         <div class="w-2xl flex flex-col max-w-full">
           <h1 class="text-xl mb-4 font-bold">
-            {language.chatOptions}
+            {m.chatOptions()}
           </h1>
           <button
             class="border-darkborderc border py-2 px-8 flex rounded-md hover:ring-2 items-center mt-2"
             onclick={() => alertStore.set({ type: "none", msg: "4" })}
           >
-            <span>{language.aiChatTitle}</span>
+            <span>{m.aiChatTitle()}</span>
             <ChevronRightIcon class="ml-auto" />
           </button>
           <button
@@ -1323,7 +1323,7 @@
             }}
           >
             <div class="flex flex-col justify-start items-start">
-              <span>{language.createCopy}</span>
+              <span>{m.createCopy()}</span>
             </div>
             <div class="ml-9 float-right flex-1 flex justify-end">
               <ChevronRightIcon />
@@ -1339,7 +1339,7 @@
             }}
           >
             <div class="flex flex-col justify-start items-start">
-              <span>{language.bindPersona}</span>
+              <span>{m.bindPersona()}</span>
             </div>
             <div class="ml-9 float-right flex-1 flex justify-end">
               <ChevronRightIcon />
@@ -1357,7 +1357,7 @@
             >
               <div class="flex flex-col justify-start items-start">
                 <span>
-                  {language.createMultiuserRoom}
+                  {m.createMultiuserRoom()}
                   <Help key="experimental" />
                 </span>
               </div>
@@ -1377,7 +1377,7 @@
               }}
             >
               <div class="flex flex-col justify-start items-start">
-                <span>{language.createDesktopShortcut}</span>
+                <span>{m.createDesktopShortcut()}</span>
               </div>
               <div class="ml-9 float-right flex-1 flex justify-end">
                 <ChevronRightIcon />
@@ -1394,7 +1394,7 @@
             }}
           >
             <div class="flex flex-col justify-start items-start">
-              <span>{language.cancel}</span>
+              <span>{m.cancel()}</span>
             </div>
           </button>
         </div>
@@ -1419,7 +1419,7 @@
     >
       <h1 class="font-bold text-2xl w-full">
         <span>
-          {language.shareExport}
+          {m.shareExport()}
         </span>
         <button
           class="float-right text-textcolor2 hover:text-green-500"
@@ -1436,12 +1436,12 @@
           <XIcon />
         </button>
       </h1>
-      <span class="text-textcolor mt-4">{language.type}</span>
+      <span class="text-textcolor mt-4">{m.type()}</span>
       {#if cardExportType === ""}
         {#if $alertStore.submsg === "module"}
-          <span class="text-textcolor2 text-sm">{language.risuMDesc}</span>
+          <span class="text-textcolor2 text-sm">{m.risuMDesc()}</span>
         {:else if $alertStore.submsg === "preset"}
-          <span class="text-textcolor2 text-sm">{language.risupresetDesc}</span>
+          <span class="text-textcolor2 text-sm">{m.risupresetDesc()}</span>
           {#if cardExportType2 === "preset" && (presetMetaData?.image || (presetMetaData?.regex?.length ?? 0) > 0)}
             <span class="text-red-500 text-sm">
               Use RisuRealm to share the preset. Preset with image or regexes
@@ -1449,18 +1449,18 @@
             </span>
           {/if}
         {:else}
-          <span class="text-textcolor2 text-sm">{language.ccv3Desc}</span>
+          <span class="text-textcolor2 text-sm">{m.ccv3Desc()}</span>
           {#if cardExportType2 !== "charx" && cardExportType2 !== "charxJpeg" && activeCharAssets && (activeCharAssets.additionalAssets.length > 0 || activeCharAssets.emotionImages.length > 0 || activeCharAssets.ccAssets.length > 0)}
-            <span class="text-red-500 text-sm">{language.notCharxWarn}</span>
+            <span class="text-red-500 text-sm">{m.notCharxWarn()}</span>
           {/if}
         {/if}
       {:else if cardExportType === "json"}
-        <span class="text-textcolor2 text-sm">{language.jsonDesc}</span>
+        <span class="text-textcolor2 text-sm">{m.jsonDesc()}</span>
       {:else if cardExportType === "ccv2"}
-        <span class="text-textcolor2 text-sm">{language.ccv2Desc}</span>
-        <span class="text-red-500 text-sm">{language.v2Warning}</span>
+        <span class="text-textcolor2 text-sm">{m.ccv2Desc()}</span>
+        <span class="text-red-500 text-sm">{m.v2Warning()}</span>
       {:else}
-        <span class="text-textcolor2 text-sm">{language.realmDesc}</span>
+        <span class="text-textcolor2 text-sm">{m.realmDesc()}</span>
       {/if}
       <div class="flex items-center flex-wrap mt-2">
         {#if $alertStore.submsg === "preset"}
@@ -1533,7 +1533,7 @@
         {/if}
       </div>
       {#if $alertStore.submsg === "" && cardExportType === ""}
-        <span class="text-textcolor mt-4">{language.format}</span>
+        <span class="text-textcolor mt-4">{m.format()}</span>
         <SelectInput bind:value={cardExportType2} className="mt-2">
           <OptionInput value="charx">CHARX</OptionInput>
           <OptionInput value="charxJpeg">CHARX-JPEG</OptionInput>
@@ -1553,7 +1553,7 @@
           });
         }}
       >
-        {cardExportType === "realm" ? language.shareCloud : language.export}
+        {cardExportType === "realm" ? m.shareCloud() : m.export()}
       </Button>
     </div>
   </div>
@@ -1590,7 +1590,7 @@
       class="bg-darkbg p-4 break-any rounded-md flex flex-col max-w-3xl max-h-full overflow-y-auto"
     >
       <h2 class="text-green-700 mt-0 mb-2 w-40 max-w-full">
-        {language.preview}
+        {m.preview()}
       </h2>
     </div>
   </div>
@@ -1621,7 +1621,7 @@
       <div
         class="flex items-center justify-between p-4 border-b border-darkborderc sticky top-0 bg-darkbg z-10"
       >
-        <h1 class="text-xl font-bold text-textcolor">{language.ShowLog}</h1>
+        <h1 class="text-xl font-bold text-textcolor">{m.ShowLog()}</h1>
         <div class="flex items-center gap-2">
           <Button
             size="sm"
@@ -1634,7 +1634,7 @@
               allExpanded = !allExpanded;
             }}
           >
-            {allExpanded ? language.collapseAll : language.expandAll}
+            {allExpanded ? m.collapseAll() : m.expandAll()}
           </Button>
           <button
             class="text-textcolor2 hover:text-textcolor p-1"
@@ -1649,7 +1649,7 @@
       <div class="flex-1 overflow-y-auto p-4">
         {#if logs.length === 0}
           <div class="text-textcolor2 text-center py-8">
-            {language.noRequestLogs}
+            {m.noRequestLogs()}
           </div>
         {:else}
           <div class="flex flex-col gap-2">

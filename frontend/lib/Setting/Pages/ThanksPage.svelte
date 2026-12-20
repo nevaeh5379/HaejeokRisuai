@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { language } from "src/lang";
+    import * as m from "src/paraglide/messages";
     import { openURL } from "src/ts/core/globalApi.svelte";
 
 
@@ -33,8 +33,8 @@
     }
 </script>
 
-<h2 class="text-2xl font-bold mt-2">{language.supporterThanks}</h2>
-<span class="mb-2 text-textcolor2">{language.supporterThanksDesc}</span>
+<h2 class="text-2xl font-bold mt-2">{m.supporterThanks()}</h2>
+<span class="mb-2 text-textcolor2">{m.supporterThanksDesc()}</span>
 
 <!-- Patreon Button -->
 <div class="flex items-center justify-center rounded-md flex-wrap gap-2">

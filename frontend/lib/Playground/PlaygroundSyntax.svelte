@@ -1,7 +1,7 @@
 <script lang="ts">
     import TextAreaInput from "../UI/GUI/TextAreaInput.svelte";
     import { risuChatParser } from 'src/ts/parser/parser.svelte';
-    import { language } from 'src/lang';
+    import * as m from "src/paraglide/messages";
     import { sleep } from 'src/ts/util/util';
     let input = $state("");
     let output = $state("");
@@ -17,7 +17,7 @@
     }
 </script>
 
-<h2 class="text-4xl text-textcolor my-6 font-black relative">{language.syntax}</h2>
+<h2 class="text-4xl text-textcolor my-6 font-black relative">{m.syntax()}</h2>
 
 <span class="text-textcolor text-lg">Input</span>
 

@@ -1,12 +1,12 @@
 <script lang="ts">
-    import type { language } from "src/lang";
+    import type { HelpKey } from "src/lang";
     import Help from "../Others/Help.svelte";
 
     let open = $state(false)
     interface Props {
         name?: string;
         styled?: boolean;
-        help?: (keyof (typeof language.help))|'';
+        help?: HelpKey | '';
         disabled?: boolean;
         children?: import('svelte').Snippet;
         className?: string;

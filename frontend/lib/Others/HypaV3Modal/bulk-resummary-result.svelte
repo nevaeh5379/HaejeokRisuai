@@ -5,7 +5,7 @@
     CheckIcon,
     XIcon,
   } from "@lucide/svelte";
-  import { language } from "src/lang";
+  import * as m from "src/paraglide/messages";
   import type { BulkResummaryState } from "./types";
   import { handleDualAction } from "./utils";
 
@@ -31,7 +31,7 @@
   <div class="sticky bottom-0 p-4 bg-zinc-900 border-t border-zinc-700 rounded-b-lg">
     <div class="flex flex-col gap-3">
       <div class="flex justify-between items-center">
-        <h3 class="text-sm font-medium text-zinc-300">{language.hypaV3Modal.reSummarizeResult}</h3>
+        <h3 class="text-sm font-medium text-zinc-300">{m.hypaV3Modal_reSummarizeResult()}</h3>
         <div class="flex items-center gap-2">
           <!-- Translate Button -->
           <button
@@ -39,7 +39,7 @@
               ? 'opacity-50 cursor-not-allowed' 
               : ''}"
             disabled={bulkResummaryState.isProcessing || !bulkResummaryState.result}
-            title={language.hypaV3Modal.translate}
+            title={m.hypaV3Modal_translate()}
             use:handleDualAction={{
               onMainAction: () => onToggleTranslation(false),
               onAlternativeAction: () => onToggleTranslation(true),
@@ -55,7 +55,7 @@
               : 'text-orange-400 hover:text-orange-300'}"
             onclick={onReroll}
             disabled={bulkResummaryState.isProcessing}
-            title={language.hypaV3Modal.retry}
+            title={m.hypaV3Modal_retry()}
           >
             <RefreshCw class="w-4 h-4" />
           </button>
@@ -67,7 +67,7 @@
               : 'text-green-400 hover:text-green-300'}"
             onclick={onApply}
             disabled={bulkResummaryState.isProcessing || !bulkResummaryState.result}
-            title={language.apply}
+            title={m.apply()}
           >
             <CheckIcon class="w-4 h-4" />
           </button>
@@ -76,7 +76,7 @@
           <button
             class="p-2 rounded-sm transition-colors text-zinc-400 hover:text-zinc-200"
             onclick={onCancel}
-            title={language.cancel}
+            title={m.cancel()}
           >
             <XIcon class="w-4 h-4" />
           </button>
@@ -87,7 +87,7 @@
       {#if bulkResummaryState.isProcessing}
         <div class="text-center py-4 text-zinc-400">
           <RefreshCw class="w-6 h-6 animate-spin inline mr-2" />
-          {language.hypaV3Modal.reSummarizing}
+          {m.hypaV3Modal_reSummarizing()}
         </div>
       {:else if bulkResummaryState.result}
         <textarea
@@ -100,7 +100,7 @@
         {#if bulkResummaryState.translation}
           <div class="mt-3">
             <div class="mb-2 text-sm text-zinc-400">
-              {language.hypaV3Modal.translationLabel}
+              {m.hypaV3Modal_translationLabel()}
             </div>
             <textarea
               class="p-3 w-full min-h-32 resize-vertical rounded-sm border border-zinc-700 focus:outline-hidden transition-colors text-zinc-200 bg-zinc-800"

@@ -1,5 +1,6 @@
 <script lang="ts">
-    import { language } from "src/lang";
+    import type { HelpKey } from "src/lang";
+    import * as m from "src/paraglide/messages";
     import { alertConfirm, alertError, alertNormal } from "src/ts/gui/alert";
     import { loadInternalBackup } from "src/ts/core/globalApi.svelte";
     import { isTauri, isNodeServer } from "src/ts/core/platform";
@@ -134,9 +135,9 @@
         try {
             const result = await migrateLocalInlaysToServer();
             if (result.failed > 0) {
-                alertError(language.inlayMigrationPartial(result.migrated, result.failed));
+                alertError(m.inlayMigrationPartial({ migrated: result.migrated, failed: result.failed }));
             } else {
-                alertNormal(language.inlayMigrationDone(result.migrated));
+                alertNormal(m.inlayMigrationDone({ count: result.migrated }));
             }
         } catch (error) {
             alertError(error);
@@ -147,25 +148,25 @@
 
     async function uploadInlayImages() {
         if (inlayMigrating) return;
-        if (await alertConfirm(language.inlayMigrationConfirm)) {
+        if (await alertConfirm(m.inlayMigrationConfirm())) {
             await runInlayMigration();
         }
     }
 
     async function saveNativeBackup() {
-        if (await alertConfirm(language.backupConfirm)) {
+        if (await alertConfirm(m.backupConfirm())) {
             SaveLocalBackup("native");
         }
     }
 
     async function saveCompatibleBackup() {
-        if (await alertConfirm(language.backupConfirm)) {
+        if (await alertConfirm(m.backupConfirm())) {
             SaveLocalBackup("compatible");
         }
     }
 
     async function saveDriveBackup() {
-        if (await alertConfirm(language.backupConfirm)) {
+        if (await alertConfirm(m.backupConfirm())) {
             localStorage.setItem("backup", "save");
             checkDriver(isTauri || isNodeServer ? "savetauri" : "save");
         }
@@ -173,8 +174,8 @@
 
     async function restoreLocalBackup() {
         if (
-            (await alertConfirm(language.backupLoadConfirm)) &&
-            (await alertConfirm(language.backupLoadConfirm2))
+            (await alertConfirm(m.backupLoadConfirm())) &&
+            (await alertConfirm(m.backupLoadConfirm2()))
         ) {
             LoadLocalBackup();
         }
@@ -182,8 +183,8 @@
 
     async function restoreInternalBackup() {
         if (
-            (await alertConfirm(language.backupLoadConfirm)) &&
-            (await alertConfirm(language.backupLoadConfirm2))
+            (await alertConfirm(m.backupLoadConfirm())) &&
+            (await alertConfirm(m.backupLoadConfirm2()))
         ) {
             loadInternalBackup();
         }
@@ -191,8 +192,8 @@
 
     async function loadDriveBackup() {
         if (
-            (await alertConfirm(language.backupLoadConfirm)) &&
-            (await alertConfirm(language.backupLoadConfirm2))
+            (await alertConfirm(m.backupLoadConfirm())) &&
+            (await alertConfirm(m.backupLoadConfirm2()))
         ) {
             localStorage.setItem("backup", "load");
             checkDriver(isTauri || isNodeServer ? "loadtauri" : "load");
@@ -200,42 +201,42 @@
     }
 
     async function cleanUnusedColdStorage() {
-        if (await alertConfirm(language.cleanColdStorageConfirm)) {
+        if (await alertConfirm(m.cleanColdStorageConfirm())) {
             cleanColdStorage();
         }
     }
 </script>
 
-{#snippet backupAction(anchorId: string, helpKey: keyof typeof language.help, action: () => void, label: string)}
+{#snippet backupAction(anchorId: string, helpKey: HelpKey, action: () => void, label: string)}
     <div class="flex items-center gap-2" data-setting-id={anchorId}>
         <Button className="grow" onclick={action}>{label}</Button>
         <Help key={helpKey} />
     </div>
 {/snippet}
 
-<h2 class="mb-2 text-2xl font-bold mt-2">{language.data} & {language.backup}</h2>
+<h2 class="mb-2 text-2xl font-bold mt-2">{m.data()} & {m.backup()}</h2>
 
 <div class="flex max-w-3xl flex-col gap-5">
     <CollapsibleSettingsSection
-        title={language.backupSaveSection}
+        title={m.backupSaveSection()}
         help="backupSaveSection"
         bind:open={backupSaveOpen}
     >
-        {@render backupAction("backup.saveNative", "saveBackupLocalNative", saveNativeBackup, language.saveBackupLocalNative)}
-        {@render backupAction("backup.saveCompatible", "saveBackupLocalCompatible", saveCompatibleBackup, language.saveBackupLocalCompatible)}
-        {@render backupAction("backup.savePartial", "savePartialLocalBackup", SavePartialLocalBackup, language.savePartialLocalBackup)}
-        {@render backupAction("backup.saveDrive", "savebackup", saveDriveBackup, language.savebackup)}
+        {@render backupAction("backup.saveNative", "saveBackupLocalNative", saveNativeBackup, m.saveBackupLocalNative())}
+        {@render backupAction("backup.saveCompatible", "saveBackupLocalCompatible", saveCompatibleBackup, m.saveBackupLocalCompatible())}
+        {@render backupAction("backup.savePartial", "savePartialLocalBackup", SavePartialLocalBackup, m.savePartialLocalBackup())}
+        {@render backupAction("backup.saveDrive", "savebackup", saveDriveBackup, m.savebackup())}
     </CollapsibleSettingsSection>
 
     <CollapsibleSettingsSection
         anchorId="backup.performance"
-        title={language.localBackupPerformanceTitle}
+        title={m.localBackupPerformanceTitle()}
         bind:open={localBackupPerformanceOpen}
     >
         <div class="grid gap-3 md:grid-cols-2">
             <div>
                 <div class="flex items-center gap-1">
-                    <label class="text-xs font-medium text-textcolor2" for="local-backup-page-records">{language.localBackupDatabasePageRecords}</label>
+                    <label class="text-xs font-medium text-textcolor2" for="local-backup-page-records">{m.localBackupDatabasePageRecords()}</label>
                     <Help key="localBackupDatabasePageRecords" />
                 </div>
                 <NumberInput
@@ -249,7 +250,7 @@
             </div>
             <div>
                 <div class="flex items-center gap-1">
-                    <label class="text-xs font-medium text-textcolor2" for="local-backup-fragment-records">{language.localBackupFragmentRecords}</label>
+                    <label class="text-xs font-medium text-textcolor2" for="local-backup-fragment-records">{m.localBackupFragmentRecords()}</label>
                     <Help key="localBackupFragmentRecords" />
                 </div>
                 <NumberInput
@@ -263,7 +264,7 @@
             </div>
             <div>
                 <div class="flex items-center gap-1">
-                    <label class="text-xs font-medium text-textcolor2" for="local-backup-writer-buffer">{language.localBackupWriterBufferKiB}</label>
+                    <label class="text-xs font-medium text-textcolor2" for="local-backup-writer-buffer">{m.localBackupWriterBufferKiB()}</label>
                     <Help key="localBackupWriterBufferKiB" />
                 </div>
                 <NumberInput
@@ -277,7 +278,7 @@
             </div>
             <div>
                 <div class="flex items-center gap-1">
-                    <label class="text-xs font-medium text-textcolor2" for="local-backup-progress-interval">{language.localBackupProgressUpdateMs}</label>
+                    <label class="text-xs font-medium text-textcolor2" for="local-backup-progress-interval">{m.localBackupProgressUpdateMs()}</label>
                     <Help key="localBackupProgressUpdateMs" />
                 </div>
                 <NumberInput
@@ -291,34 +292,34 @@
             </div>
         </div>
         <Button styled="outlined" size="sm" onclick={resetLocalBackupPerformance}>
-            {language.localBackupPerformanceReset}
+            {m.localBackupPerformanceReset()}
         </Button>
     </CollapsibleSettingsSection>
 
     <CollapsibleSettingsSection
-        title={language.backupRestoreSection}
+        title={m.backupRestoreSection()}
         help="backupRestoreSection"
         bind:open={backupRestoreOpen}
     >
-        {@render backupAction("backup.loadLocal", "loadBackupLocal", restoreLocalBackup, language.loadBackupLocal)}
-        {@render backupAction("backup.loadInternal", "loadInternalBackup", restoreInternalBackup, language.loadInternalBackup)}
-        {@render backupAction("backup.loadDrive", "loadbackup", loadDriveBackup, language.loadbackup)}
+        {@render backupAction("backup.loadLocal", "loadBackupLocal", restoreLocalBackup, m.loadBackupLocal())}
+        {@render backupAction("backup.loadInternal", "loadInternalBackup", restoreInternalBackup, m.loadInternalBackup())}
+        {@render backupAction("backup.loadDrive", "loadbackup", loadDriveBackup, m.loadbackup())}
     </CollapsibleSettingsSection>
 
     <CollapsibleSettingsSection
-        title={language.dataToolsSection}
+        title={m.dataToolsSection()}
         help="dataToolsSection"
         bind:open={dataToolsOpen}
     >
-        {@render backupAction("backup.cleanColdStorage", "cleanColdStorage", cleanUnusedColdStorage, language.cleanColdStorage)}
+        {@render backupAction("backup.cleanColdStorage", "cleanColdStorage", cleanUnusedColdStorage, m.cleanColdStorage())}
         {#if isRemoteStorage}
             <div class="flex items-center gap-2" data-setting-id="backup.inlayMigration">
                 <Button className="grow" disabled={inlayMigrating} onclick={uploadInlayImages}>
-                    {inlayMigrating ? language.inlayMigrationRunning : language.inlayMigrationButton}
+                    {inlayMigrating ? m.inlayMigrationRunning() : m.inlayMigrationButton()}
                 </Button>
                 <Help key="inlayMigration" />
             </div>
         {/if}
-        {@render backupAction("backup.exportDataset", "exportAsDataset", exportAsDataset, language.exportAsDataset)}
+        {@render backupAction("backup.exportDataset", "exportAsDataset", exportAsDataset, m.exportAsDataset())}
     </CollapsibleSettingsSection>
 </div>

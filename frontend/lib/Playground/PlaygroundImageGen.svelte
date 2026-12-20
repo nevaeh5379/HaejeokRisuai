@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { language } from "src/lang";
+    import * as m from "src/paraglide/messages";
     import TextAreaInput from "../UI/GUI/TextAreaInput.svelte";
     import Button from "../UI/GUI/Button.svelte";
     import { generateAIImage } from "src/ts/process/image/stableDiff";
@@ -22,7 +22,7 @@
     }
 </script>
 
-<h2 class="text-4xl text-textcolor my-6 font-black relative">{language.imageGeneration}</h2>
+<h2 class="text-4xl text-textcolor my-6 font-black relative">{m.imageGeneration()}</h2>
 
 <span class="text-textcolor text-lg">Prompt</span>
 <TextAreaInput bind:value={prompt} />

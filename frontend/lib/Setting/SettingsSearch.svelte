@@ -1,6 +1,6 @@
 <script lang="ts">
     import { SearchIcon, XIcon } from "@lucide/svelte";
-    import { language } from "src/lang";
+    import * as m from "src/paraglide/messages";
     import {
         searchSettings,
         type SettingSearchResult,
@@ -57,7 +57,7 @@
         <SearchIcon size={17} class="shrink-0 text-textcolor2" />
         <input
             class="min-w-0 grow bg-transparent text-sm text-textcolor outline-hidden"
-            placeholder={`${language.search} ${language.settings}`}
+            placeholder={`${m.search()} ${m.settings()}`}
             bind:value={query}
             onfocus={() => focused = true}
             onblur={() => setTimeout(() => focused = false, 120)}

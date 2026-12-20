@@ -1,5 +1,5 @@
 import { v4 } from "uuid";
-import { language } from "src/lang";
+import * as m from "src/paraglide/messages";
 import { alertError, alertNormal } from "../../gui/alert";
 import { changeChatTo, downloadFile } from "../../core/globalApi.svelte";
 import {
@@ -87,7 +87,7 @@ export async function importChat(): Promise<void> {
 
   const chaId = activeSelection.chaId;
   if (!chaId) {
-    alertError(language.errors.noData);
+    alertError(m.errors_noData());
     return;
   }
 
@@ -115,21 +115,21 @@ export async function importChat(): Promise<void> {
       }
 
       if (messages.length === 0) {
-        alertError(language.errors.noData);
+        alertError(m.errors_noData());
         return;
       }
 
       const created = await sql.chat.create(chaId, "Imported Chat");
       await persistNewChatMessages(chaId, created.id, messages);
       selectChat(created.id);
-      alertNormal(language.successImport);
+      alertNormal(m.successImport());
       return;
     }
 
     if (dat.name.endsWith("json")) {
       const parsed: unknown = JSON.parse(rawText);
       if (!isRecord(parsed)) {
-        alertError(language.errors.noData);
+        alertError(m.errors_noData());
         return;
       }
 
@@ -171,7 +171,7 @@ export async function importChat(): Promise<void> {
       }
 
       if (chatsToImport.length === 0) {
-        alertError(language.errors.noData);
+        alertError(m.errors_noData());
         return;
       }
 
@@ -199,11 +199,11 @@ export async function importChat(): Promise<void> {
       } else {
         changeChatTo(0);
       }
-      alertNormal(language.successImport);
+      alertNormal(m.successImport());
       return;
     }
 
-    alertError(language.errors.noData);
+    alertError(m.errors_noData());
   } catch (error) {
     alertError(error instanceof Error ? error : String(error));
   }
@@ -254,7 +254,7 @@ export async function exportAllChats(): Promise<void> {
     ) {
       throw new Error("Chat export could not be written to disk");
     }
-    alertNormal(language.successExport);
+    alertNormal(m.successExport());
   } catch (error) {
     alertError(error instanceof Error ? error : String(error));
   }

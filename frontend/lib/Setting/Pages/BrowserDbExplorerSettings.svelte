@@ -1,8 +1,7 @@
 <script lang="ts">
     import { onMount } from 'svelte'
     import { RefreshCwIcon, TableIcon, XIcon } from '@lucide/svelte'
-    import { language } from 'src/lang'
-    import Button from 'src/lib/UI/GUI/Button.svelte'
+    import * as m from "src/paraglide/messages";import Button from 'src/lib/UI/GUI/Button.svelte'
     import { getSqlStorage } from 'src/ts/storage/sql/sqlStorageFactory'
     import type {
         NodePostgresTableData,
@@ -82,7 +81,7 @@
                     <TableIcon class="h-5 w-5" />
                 </div>
                 <div class="min-w-0">
-                    <h2 class="text-sm sm:text-base font-bold truncate text-textcolor">{language.postgresDbExplorer}</h2>
+                    <h2 class="text-sm sm:text-base font-bold truncate text-textcolor">{m.postgresDbExplorer()}</h2>
                     <p class="hidden sm:block text-xs text-textcolor2 truncate">Local SQLite · active backend</p>
                 </div>
             </div>
@@ -92,7 +91,7 @@
                 </span>
                 <Button size="sm" disabled={busy} onclick={refreshTables}>
                     <RefreshCwIcon size={14} class={busy ? 'animate-spin' : ''} />
-                    <span class="hidden sm:inline">{language.postgresDbExplorerRefresh}</span>
+                    <span class="hidden sm:inline">{m.postgresDbExplorerRefresh()}</span>
                 </Button>
                 <button class="cursor-pointer p-1.5 text-textcolor2 hover:text-green-500 rounded-lg hover:bg-darkbutton transition-colors" onclick={close}>
                     <XIcon size={18} />
@@ -109,7 +108,7 @@
             {#if busy && tables.length === 0}
                 <div class="flex flex-1 items-center justify-center text-sm text-textcolor2">
                     <RefreshCwIcon size={20} class="animate-spin mr-2 text-blue-400" />
-                    <span>{language.postgresStatusLoading}</span>
+                    <span>{m.postgresStatusLoading()}</span>
                 </div>
             {:else}
                 <DbTableExplorerTab

@@ -3,7 +3,7 @@
   import IllustrationSettings from "./IllustrationSettings.svelte";
   import ComfyWorkflowSettings from "./ComfyWorkflowSettings.svelte";
 import Check from "src/lib/UI/GUI/CheckInput.svelte";
-    import { language } from "src/lang";
+    import * as m from "src/paraglide/messages";
     import Help from "src/lib/Others/Help.svelte";
     import { selectSingleFile } from "src/ts/util/util";
     import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
@@ -402,7 +402,7 @@ import Check from "src/lib/UI/GUI/CheckInput.svelte";
     });
     // End wavespeed
 </script>
-<h2 class="mb-2 text-2xl font-bold mt-2">{language.otherBots}</h2>
+<h2 class="mb-2 text-2xl font-bold mt-2">{m.otherBots()}</h2>
 
 
 {#if submenu !== -1}
@@ -410,7 +410,7 @@ import Check from "src/lib/UI/GUI/CheckInput.svelte";
         <button onclick={() => {
             submenu = 0
         }} class="p-2 flex-1 border-r border-darkborderc" class:bg-darkbutton={submenu === 0} aria-pressed={submenu === 0}>
-            <span>{language.longTermMemory}</span>
+            <span>{m.longTermMemory()}</span>
         </button>
         <button onclick={() => {
             submenu = 1
@@ -420,12 +420,12 @@ import Check from "src/lib/UI/GUI/CheckInput.svelte";
         <button onclick={() => {
             submenu = 2
         }} class="p-2 flex-1 border-r border-darkborderc" class:bg-darkbutton={submenu === 2} aria-pressed={submenu === 2}>
-            <span>{language.emotionImage}</span>
+            <span>{m.emotionImage()}</span>
         </button>
         <button onclick={() => {
             submenu = 3
         }} class="p-2 flex-1" class:bg-darkbutton={submenu === 3} aria-pressed={submenu === 3}>
-            <span>{language.imageGeneration}</span>
+            <span>{m.imageGeneration()}</span>
         </button>
     </div>
 {/if}
@@ -434,8 +434,8 @@ import Check from "src/lib/UI/GUI/CheckInput.svelte";
     {#if appSettings.useChatIllustrations}
         <IllustrationSettings />
     {/if}
-    <Accordion name={language.imageGeneration} styled disabled={submenu !== -1}>
-        <span class="text-textcolor mt-2">{language.imageGeneration} {language.provider} <Help key="sdProvider"/></span>
+    <Accordion name={m.imageGeneration()} styled disabled={submenu !== -1}>
+        <span class="text-textcolor mt-2">{m.imageGeneration()} {m.provider()} <Help key="sdProvider"/></span>
         <SelectInput className="mt-2 mb-4" bind:value={appSettings.sdProvider}>
             <OptionInput value="" >None</OptionInput>
             <OptionInput value="webui" >Stable Diffusion WebUI</OptionInput>
@@ -460,7 +460,7 @@ import Check from "src/lib/UI/GUI/CheckInput.svelte";
             {#if !isTauri}
                 <span class="text-draculared text-xs mb-2">You are using web version. you must use ngrok or other tunnels to use your local webui.</span>
             {/if}
-            <span class="text-textcolor mt-2">WebUI {language.providerURL}</span>
+            <span class="text-textcolor mt-2">WebUI {m.providerURL()}</span>
             <TextInput size="sm" marginBottom placeholder="https://..." bind:value={appSettings.webUiUrl}/>
             <span class="text-textcolor">Steps</span>
             <NumberInput size="sm" marginBottom min={0} max={100} bind:value={appSettings.sdSteps}/>
@@ -489,7 +489,7 @@ import Check from "src/lib/UI/GUI/CheckInput.svelte";
         {/if}
 
         {#if appSettings.sdProvider === 'novelai'}
-            <span class="text-textcolor mt-2">Novel AI {language.providerURL}</span>
+            <span class="text-textcolor mt-2">Novel AI {m.providerURL()}</span>
             <TextInput size="sm" marginBottom placeholder="https://image.novelai.net" bind:value={appSettings.NAIImgUrl}/>
             <span class="text-textcolor">API Key</span>
             <TextInput size="sm" marginBottom placeholder="pst-..." bind:value={appSettings.NAIApiKey}/>
@@ -874,7 +874,7 @@ import Check from "src/lib/UI/GUI/CheckInput.svelte";
         {/if}
 
         {#if appSettings.sdProvider === 'comfyui'}
-            <span class="text-textcolor mt-2">ComfyUI {language.providerURL}</span>
+            <span class="text-textcolor mt-2">ComfyUI {m.providerURL()}</span>
             <TextInput size="sm" marginBottom placeholder="http://127.0.0.1:8188" bind:value={appSettings.comfyUiUrl}/>
 
             <ComfyWorkflowSettings />
@@ -888,7 +888,7 @@ import Check from "src/lib/UI/GUI/CheckInput.svelte";
             {#if !isTauri}
                 <span class="text-draculared text-xs mb-2">"Please run comfyUI with --enable-cors-header."</span>
             {/if}
-            <span class="text-textcolor mt-2">ComfyUI {language.providerURL}</span>
+            <span class="text-textcolor mt-2">ComfyUI {m.providerURL()}</span>
             <TextInput size="sm" marginBottom placeholder="http://127.0.0.1:8188" bind:value={appSettings.comfyUiUrl}/>
             <ComfyWorkflowSettings />
 
@@ -1150,8 +1150,8 @@ import Check from "src/lib/UI/GUI/CheckInput.svelte";
 {/if}
 
 {#if submenu === 2 || submenu === -1}
-<Accordion name={language.emotionImage} styled disabled={submenu !== -1}>
-    <span class="text-textcolor mt-2">{language.emotionMethod}</span>
+<Accordion name={m.emotionImage()} styled disabled={submenu !== -1}>
+    <span class="text-textcolor mt-2">{m.emotionMethod()}</span>
 
     <SelectInput className="mt-2 mb-4" bind:value={appSettings.emotionProcesser}>
         <OptionInput value="submodel" >Ax. Model</OptionInput>
@@ -1161,8 +1161,8 @@ import Check from "src/lib/UI/GUI/CheckInput.svelte";
 {/if}
 
 {#if submenu === 0 || submenu === -1}
-    <Accordion name={language.longTermMemory} styled disabled={submenu !== -1}>
-        <span class="text-textcolor mt-4">{language.type}</span>
+    <Accordion name={m.longTermMemory()} styled disabled={submenu !== -1}>
+        <span class="text-textcolor mt-4">{m.type()}</span>
 
         <SelectInput className="mb-4" value={
             appSettings.hypaV3 ? 'hypaV3' :
@@ -1204,39 +1204,39 @@ import Check from "src/lib/UI/GUI/CheckInput.svelte";
             }
         }}>
             <OptionInput value="none" >None</OptionInput>
-            <OptionInput value="supaMemory" >{language.SuperMemory}</OptionInput>
-            <OptionInput value="hypaV2" >{language.HypaMemory} V2</OptionInput>
-            <OptionInput value="hanuraiMemory" >{language.hanuraiMemory}</OptionInput>
-            <OptionInput value="hypaV3" >{language.HypaMemory} V3</OptionInput>
+            <OptionInput value="supaMemory" >{m.SuperMemory()}</OptionInput>
+            <OptionInput value="hypaV2" >{m.HypaMemory()} V2</OptionInput>
+            <OptionInput value="hanuraiMemory" >{m.hanuraiMemory()}</OptionInput>
+            <OptionInput value="hypaV3" >{m.HypaMemory()} V3</OptionInput>
         </SelectInput>
 
         {#if appSettings.hanuraiEnable}
-            <span class="mb-2 text-textcolor2 text-sm text-wrap wrap-break-word max-w-full">{language.hanuraiDesc}</span>
+            <span class="mb-2 text-textcolor2 text-sm text-wrap wrap-break-word max-w-full">{m.hanuraiDesc()}</span>
             <span>Chunk Size</span>
             <NumberInput size="sm" marginBottom bind:value={appSettings.hanuraiTokens} min={100} />
             <div class="flex mb-4">
                 <Check bind:check={appSettings.hanuraiSplit} name="Text Spliting"/>
             </div>
         {:else if appSettings.hypav2}
-            <span class="mb-2 text-textcolor2 text-sm text-wrap wrap-break-word max-w-full">{language.hypaV2Desc}</span>
-            <span class="text-textcolor mt-4">{language.SuperMemory} {language.model}</span>
+            <span class="mb-2 text-textcolor2 text-sm text-wrap wrap-break-word max-w-full">{m.hypaV2Desc()}</span>
+            <span class="text-textcolor mt-4">{m.SuperMemory()} {m.model()}</span>
             <SelectInput className="mt-2 mb-2" bind:value={appSettings.supaModelType}>
                 <OptionInput value="distilbart">distilbart-cnn-6-6 (Free/Local)</OptionInput>
                 <OptionInput value="instruct35">OpenAI 3.5 Turbo Instruct</OptionInput>
-                <OptionInput value="subModel">{language.submodel}</OptionInput>
+                <OptionInput value="subModel">{m.submodel()}</OptionInput>
             </SelectInput>
             {#if appSettings.supaModelType === 'davinci' || appSettings.supaModelType === 'curie' || appSettings.supaModelType === 'instruct35'}
-            <span class="text-textcolor">{language.SuperMemory} OpenAI Key</span>
+            <span class="text-textcolor">{m.SuperMemory()} OpenAI Key</span>
             <TextInput size="sm" marginBottom bind:value={appSettings.supaMemoryKey}/>
             {/if}
-            <span class="text-textcolor">{language.summarizationPrompt} <Help key="summarizationPrompt" /></span>
+            <span class="text-textcolor">{m.summarizationPrompt()} <Help key="summarizationPrompt" /></span>
             <TextAreaInput size="sm" bind:value={appSettings.supaMemoryPrompt} placeholder="Leave it blank to use default"/>
-            <span class="text-textcolor">{language.hypaChunkSize}</span>
+            <span class="text-textcolor">{m.hypaChunkSize()}</span>
             <NumberInput size="sm" marginBottom bind:value={appSettings.hypaChunkSize} min={100} />
-            <span class="text-textcolor">{language.hypaAllocatedTokens}</span>
+            <span class="text-textcolor">{m.hypaAllocatedTokens()}</span>
             <NumberInput size="sm" marginBottom bind:value={appSettings.hypaAllocatedTokens} min={100} />
         {:else if appSettings.hypaV3}
-            <span class="max-w-full mb-6 text-sm text-wrap wrap-break-word text-textcolor2">{language.hypaV3Settings.descriptionLabel}</span>
+            <span class="max-w-full mb-6 text-sm text-wrap wrap-break-word text-textcolor2">{m.hypaV3Settings_descriptionLabel()}</span>
             <span class="text-textcolor">Preset</span>
             <select class={"risu-select border border-darkborderc focus:border-borderc rounded-md shadow-xs text-textcolor bg-transparent focus:ring-borderc focus:ring-2 focus:outline-hidden transition-colors duration-200 text-md px-4 py-2 mb-1"}
                 bind:value={appSettings.hypaV3PresetId}
@@ -1288,7 +1288,7 @@ import Check from "src/lib/UI/GUI/CheckInput.svelte";
 
                     const id = appSettings.hypaV3PresetId
                     const preset = presets[id]
-                    const confirmed = await alertConfirm(`${language.removeConfirm}${preset.name}`)
+                    const confirmed = await alertConfirm(`${m.removeConfirm()}${preset.name}`)
 
                     if (!confirmed) return
 
@@ -1319,7 +1319,7 @@ import Check from "src/lib/UI/GUI/CheckInput.svelte";
                         }), 'utf-8')
 
                         await downloadFile(`hypaV3_export_${preset.name}.json`, bytesExport)
-                        alertNormal(language.successExport)
+                        alertNormal(m.successExport())
                     } catch (error) {
                         alertError(`${error}`)
                     }
@@ -1349,7 +1349,7 @@ import Check from "src/lib/UI/GUI/CheckInput.svelte";
                         appSettings.hypaV3Presets = presets
                         appSettings.hypaV3PresetId = appSettings.hypaV3Presets.length - 1
 
-                        alertNormal(language.successImport)
+                        alertNormal(m.successImport())
                     } catch (error) {
                         alertError(`${error}`)
                     }
@@ -1361,46 +1361,46 @@ import Check from "src/lib/UI/GUI/CheckInput.svelte";
             {#if appSettings.hypaV3Presets?.[appSettings.hypaV3PresetId]?.settings}
                 {@const settings = appSettings.hypaV3Presets[appSettings.hypaV3PresetId].settings}
 
-                <span class="text-textcolor">{language.summarizationPrompt} <Help key="summarizationPrompt"/></span>
+                <span class="text-textcolor">{m.summarizationPrompt()} <Help key="summarizationPrompt"/></span>
                 <div class="mb-4">
-                    <TextAreaInput size="sm" placeholder={language.hypaV3Settings.supaMemoryPromptPlaceHolder} bind:value={settings.summarizationPrompt} />
+                    <TextAreaInput size="sm" placeholder={m.hypaV3Settings_supaMemoryPromptPlaceHolder()} bind:value={settings.summarizationPrompt} />
                 </div>
-                <span class="text-textcolor">{language.reSummarizationPrompt} <Help key="reSummarizationPrompt"/></span>
+                <span class="text-textcolor">{m.reSummarizationPrompt()} <Help key="reSummarizationPrompt"/></span>
                 <div class="mb-4">
-                    <TextAreaInput size="sm" placeholder={language.hypaV3Settings.supaMemoryPromptPlaceHolder} bind:value={settings.reSummarizationPrompt} />
+                    <TextAreaInput size="sm" placeholder={m.hypaV3Settings_supaMemoryPromptPlaceHolder()} bind:value={settings.reSummarizationPrompt} />
                 </div>
                 {#await getMaxMemoryRatio() then maxMemoryRatio}
-                <span class="text-textcolor">{language.hypaV3Settings.maxMemoryTokensRatioLabel}</span>
+                <span class="text-textcolor">{m.hypaV3Settings_maxMemoryTokensRatioLabel()}</span>
                 <NumberInput marginBottom disabled size="sm" value={maxMemoryRatio} />
                 {:catch error}
-                <span class="mb-4 text-red-400">{language.hypaV3Settings.maxMemoryTokensRatioError}</span>
+                <span class="mb-4 text-red-400">{m.hypaV3Settings_maxMemoryTokensRatioError()}</span>
                 {/await}
-                <span class="text-textcolor">{language.hypaV3Settings.memoryTokensRatioLabel} <Help key="hypaV3MemoryTokensRatio"/></span>
+                <span class="text-textcolor">{m.hypaV3Settings_memoryTokensRatioLabel()} <Help key="hypaV3MemoryTokensRatio"/></span>
                 <SliderInput marginBottom min={0} max={1} step={0.01} fixed={2} bind:value={settings.memoryTokensRatio} />
-                <span class="text-textcolor">{language.hypaV3Settings.extraSummarizationRatioLabel} <Help key="hypaV3ExtraSummarizationRatio"/></span>
+                <span class="text-textcolor">{m.hypaV3Settings_extraSummarizationRatioLabel()} <Help key="hypaV3ExtraSummarizationRatio"/></span>
                 <SliderInput marginBottom min={0} max={1 - settings.memoryTokensRatio} step={0.01} fixed={2} bind:value={settings.extraSummarizationRatio} />
-                <span class="text-textcolor">{language.hypaV3Settings.maxChatsPerSummaryLabel} <Help key="hypaV3MaxChatsPerSummary"/></span>
+                <span class="text-textcolor">{m.hypaV3Settings_maxChatsPerSummaryLabel()} <Help key="hypaV3MaxChatsPerSummary"/></span>
                 <NumberInput marginBottom size="sm" min={1} bind:value={settings.maxChatsPerSummary} />
-                <span class="text-textcolor">{language.hypaV3Settings.queryChatCountLabel} <Help key="hypaV3QueryChatCount"/></span>
+                <span class="text-textcolor">{m.hypaV3Settings_queryChatCountLabel()} <Help key="hypaV3QueryChatCount"/></span>
                 <NumberInput marginBottom size="sm" min={1} max={20} bind:value={settings.queryChatCount} />
-                <span class="text-textcolor">{language.hypaV3Settings.summaryChunkSeparatorLabel} <Help key="hypaV3SummaryChunkSeparator"/></span>
+                <span class="text-textcolor">{m.hypaV3Settings_summaryChunkSeparatorLabel()} <Help key="hypaV3SummaryChunkSeparator"/></span>
                 <TextInput marginBottom size="sm" bind:value={settings.summaryChunkSeparator} />
-                <span class="text-textcolor">{language.hypaV3Settings.recentMemoryRatioLabel} <Help key="hypaV3RecentMemoryRatio"/></span>
+                <span class="text-textcolor">{m.hypaV3Settings_recentMemoryRatioLabel()} <Help key="hypaV3RecentMemoryRatio"/></span>
                 <SliderInput marginBottom min={0} max={1} step={0.01} fixed={2} bind:value={settings.recentMemoryRatio} />
-                <span class="text-textcolor">{language.hypaV3Settings.similarMemoryRatioLabel} <Help key="hypaV3SimilarMemoryRatio"/></span>
+                <span class="text-textcolor">{m.hypaV3Settings_similarMemoryRatioLabel()} <Help key="hypaV3SimilarMemoryRatio"/></span>
                 <SliderInput marginBottom min={0} max={1} step={0.01} fixed={2} bind:value={settings.similarMemoryRatio} />
-                <span class="text-textcolor">{language.hypaV3Settings.randomMemoryRatioLabel} <Help key="hypaV3RandomMemoryRatio"/></span>
+                <span class="text-textcolor">{m.hypaV3Settings_randomMemoryRatioLabel()} <Help key="hypaV3RandomMemoryRatio"/></span>
                 <NumberInput marginBottom disabled size="sm" value={parseFloat((1 - settings.recentMemoryRatio - settings.similarMemoryRatio).toFixed(2))} />
                 <div class="mb-2 flex items-center">
-                    <Check name={language.hypaV3Settings.preserveOrphanedMemoryLabel} bind:check={settings.preserveOrphanedMemory} />
+                    <Check name={m.hypaV3Settings_preserveOrphanedMemoryLabel()} bind:check={settings.preserveOrphanedMemory} />
                     <Help key="hypaV3PreserveOrphanedMemory"/>
                 </div>
                 <div class="mb-2 flex items-center">
-                    <Check name={language.hypaV3Settings.applyRegexScriptWhenRerollingLabel} bind:check={settings.processRegexScript} />
+                    <Check name={m.hypaV3Settings_applyRegexScriptWhenRerollingLabel()} bind:check={settings.processRegexScript} />
                     <Help key="hypaV3ProcessRegexScript"/>
                 </div>
                 <div class="mb-2 flex items-center">
-                    <Check name={language.hypaV3Settings.doNotSummarizeUserMessageLabel} bind:check={settings.doNotSummarizeUserMessage} />
+                    <Check name={m.hypaV3Settings_doNotSummarizeUserMessageLabel()} bind:check={settings.doNotSummarizeUserMessage} />
                     <Help key="hypaV3DoNotSummarizeUserMessage"/>
                 </div>
                 <Accordion name="Advanced Settings" styled>
@@ -1423,7 +1423,7 @@ import Check from "src/lib/UI/GUI/CheckInput.svelte";
                         <NumberInput marginBottom size="sm" min={1} max={10} bind:value={settings.embeddingMaxConcurrent} />
                     {:else}
                         <div class="mb-2 flex items-center">
-                            <Check name={language.hypaV3Settings.enableSimilarityCorrectionLabel} bind:check={settings.enableSimilarityCorrection} />
+                            <Check name={m.hypaV3Settings_enableSimilarityCorrectionLabel()} bind:check={settings.enableSimilarityCorrection} />
                             <Help key="hypaV3EnableSimilarityCorrection"/>
                         </div>
                     {/if}
@@ -1432,29 +1432,29 @@ import Check from "src/lib/UI/GUI/CheckInput.svelte";
 
             <div class="mb-8"></div>
         {:else if (appSettings.supaModelType !== 'none' && appSettings.hypav2 === false && appSettings.hypaV3 === false)}
-            <span class="mb-2 text-textcolor2 text-sm text-wrap wrap-break-word max-w-full">{language.supaDesc}</span>
-            <span class="text-textcolor mt-4">{language.SuperMemory} {language.model}</span>
+            <span class="mb-2 text-textcolor2 text-sm text-wrap wrap-break-word max-w-full">{m.supaDesc()}</span>
+            <span class="text-textcolor mt-4">{m.SuperMemory()} {m.model()}</span>
             <SelectInput className="mt-2 mb-2" bind:value={appSettings.supaModelType}>
                 <OptionInput value="distilbart" >distilbart-cnn-6-6 (Free/Local)</OptionInput>
                 <OptionInput value="instruct35" >OpenAI 3.5 Turbo Instruct</OptionInput>
-                <OptionInput value="subModel" >{language.submodel}</OptionInput>
+                <OptionInput value="subModel" >{m.submodel()}</OptionInput>
             </SelectInput>
-            <span class="text-textcolor">{language.maxSupaChunkSize}</span>
+            <span class="text-textcolor">{m.maxSupaChunkSize()}</span>
             <NumberInput size="sm" marginBottom bind:value={appSettings.maxSupaChunkSize} min={100} />
             {#if appSettings.supaModelType === 'davinci' || appSettings.supaModelType === 'curie' || appSettings.supaModelType === 'instruct35'}
-                <span class="text-textcolor">{language.SuperMemory} OpenAI Key</span>
+                <span class="text-textcolor">{m.SuperMemory()} OpenAI Key</span>
                 <TextInput size="sm" marginBottom bind:value={appSettings.supaMemoryKey}/>
             {/if}
             {#if appSettings.supaModelType !== 'none'}
-                <span class="text-textcolor">{language.SuperMemory} Prompt</span>
+                <span class="text-textcolor">{m.SuperMemory()} Prompt</span>
                 <TextInput size="sm" marginBottom bind:value={appSettings.supaMemoryPrompt} placeholder="Leave it blank to use default"/>
             {/if}
             <div class="flex mb-4">
-                <Check bind:check={appSettings.hypaMemory} name={language.enable + ' ' + language.HypaMemory}/>
+                <Check bind:check={appSettings.hypaMemory} name={m.enable() + ' ' + m.HypaMemory()}/>
             </div>
         {/if}
 
-        <span class="text-textcolor">{language.embedding} <Help key="embedding"/></span>
+        <span class="text-textcolor">{m.embedding()} <Help key="embedding"/></span>
         <SelectInput className="mb-4" bind:value={appSettings.hypaModel}>
             <OptionInput value="openai3small">OpenAI text-embedding-3-small</OptionInput>
             <OptionInput value="openai3large">OpenAI text-embedding-3-large</OptionInput>

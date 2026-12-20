@@ -18,7 +18,7 @@ import type { ChatExecutionTarget } from "src/ts/process/request/requestContract
 
 import { downloadFile } from "../../core/globalApi.svelte";
 import { alertError, alertNormal } from "../../gui/alert";
-import { language } from "src/lang";
+import * as m from "src/paraglide/messages";
 import { selectSingleFile } from "../../util/util";
 import {
   loadChatVarTarget,
@@ -194,7 +194,7 @@ export async function exportRegex(s?: customscript[]) {
     "utf-8",
   );
   downloadFile(`regexscript_export.json`, data);
-  alertNormal(language.successExport);
+  alertNormal(m.successExport());
 }
 
 export async function importRegex(o?: customscript[]): Promise<customscript[]> {

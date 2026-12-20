@@ -8,7 +8,7 @@ import { summarize } from "src/ts/process/memory/hypav3";
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
   import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-  import { language } from "src/lang";
+  import * as m from "src/paraglide/messages";
   import { translateHTML } from "src/ts/translator/translator";
   import { alertConfirmTwice } from "./HypaV3Modal/utils";
   import ModalHeader from "./HypaV3Modal/modal-header.svelte";
@@ -68,7 +68,7 @@ import { summarize } from "src/ts/process/memory/hypav3";
 
   let hypaV3Data = $state<SerializableHypaV3Data>({
     summaries: [],
-    categories: [{ id: "", name: language.hypaV3Modal.unclassified }],
+    categories: [{ id: "", name: m.hypaV3Modal_unclassified() }],
     lastSelectedSummaries: [],
   });
   let loadedChatId: string | null = null;
@@ -83,7 +83,7 @@ import { summarize } from "src/ts/process/memory/hypav3";
       ? structuredClone($state.snapshot(data.hypaV3Data))
       : {
           summaries: [],
-          categories: [{ id: "", name: language.hypaV3Modal.unclassified }],
+          categories: [{ id: "", name: m.hypaV3Modal_unclassified() }],
           lastSelectedSummaries: [],
         };
     hypaV3Data = loaded;
@@ -108,7 +108,7 @@ import { summarize } from "src/ts/process/memory/hypav3";
 
   let categories = $derived((() => {
     const savedCategories = hypaV3Data.categories || [];
-    const uncategorized = { id: "", name: language.hypaV3Modal.unclassified };
+    const uncategorized = { id: "", name: m.hypaV3Modal_unclassified() };
 
     const hasUncategorized = savedCategories.some(c => c.id === "");
 
@@ -416,13 +416,13 @@ import { summarize } from "src/ts/process/memory/hypav3";
   async function handleResetData() {
     if (
       await alertConfirmTwice(
-        language.hypaV3Modal.resetConfirmMessage,
-        language.hypaV3Modal.resetConfirmSecondMessage
+        m.hypaV3Modal_resetConfirmMessage(),
+        m.hypaV3Modal_resetConfirmSecondMessage()
       )
     ) {
       const resetData: SerializableHypaV3Data = {
         summaries: [],
-        categories: [{ id: "", name: language.hypaV3Modal.unclassified }],
+        categories: [{ id: "", name: m.hypaV3Modal_unclassified() }],
         lastSelectedSummaries: [],
       };
       hypaV3Data = resetData;
@@ -773,7 +773,7 @@ import { summarize } from "src/ts/process/memory/hypav3";
             >
               <div class="flex flex-col items-center">
                 <div class="my-1 text-center sm:my-2 text-zinc-300">
-                  {language.hypaV3Modal.convertLabel}
+                  {m.hypaV3Modal_convertLabel()}
                 </div>
                 <button
                   class="px-4 py-2 my-1 font-semibold transition-colors rounded-md sm:my-2 text-zinc-300 bg-zinc-700 hover:bg-zinc-500"
@@ -783,11 +783,11 @@ import { summarize } from "src/ts/process/memory/hypav3";
 
                     if (conversionResult.success) {
                       await alertNormalWait(
-                        language.hypaV3Modal.convertSuccessMessage
+                        m.hypaV3Modal_convertSuccessMessage()
                       );
                     } else {
                       await alertNormalWait(
-                        language.hypaV3Modal.convertErrorMessage.replace(
+                        m.hypaV3Modal_convertErrorMessage().replace(
                           "{0}",
                           conversionResult.error ?? ""
                         )
@@ -795,13 +795,13 @@ import { summarize } from "src/ts/process/memory/hypav3";
                     }
                   }}
                 >
-                  {language.hypaV3Modal.convertButton}
+                  {m.hypaV3Modal_convertButton()}
                 </button>
               </div>
             </div>
           {:else}
             <div class="p-4 text-center sm:p-3 md:p-4 text-zinc-400">
-              {language.hypaV3Modal.noSummariesLabel}
+              {m.hypaV3Modal_noSummariesLabel()}
             </div>
           {/if}
 
@@ -819,7 +819,7 @@ import { summarize } from "src/ts/process/memory/hypav3";
                 >
                   <input
                     class="w-full px-2 py-2 border rounded-sm sm:px-4 sm:py-3 border-zinc-700 focus:outline-hidden focus:ring-2 focus:ring-zinc-500 text-zinc-200 bg-zinc-900"
-                    placeholder={language.hypaV3Modal.searchPlaceholder}
+                    placeholder={m.hypaV3Modal_searchPlaceholder()}
                     bind:this={searchState.ref}
                     bind:value={searchState.query}
                     oninput={() => {

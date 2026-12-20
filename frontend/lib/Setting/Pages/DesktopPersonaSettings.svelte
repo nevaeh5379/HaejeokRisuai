@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { language } from "src/lang";
+  import * as m from "src/paraglide/messages";
   import Button from "src/lib/UI/GUI/Button.svelte";
   import Check from "src/lib/UI/GUI/CheckInput.svelte";
   import TextAreaInput from "src/lib/UI/GUI/TextAreaInput.svelte";
@@ -169,7 +169,7 @@
 
   async function addNewPersona() {
     const sel = parseInt(
-      await alertSelect([language.createfromScratch, language.importCharacter]),
+      await alertSelect([m.createfromScratch(), m.importCharacter()]),
     );
     if (sel === 0) {
       const storage = await getSqlStorage();
@@ -206,7 +206,7 @@
   async function deleteCurrentPersona() {
     if (personas.length <= 1 || !selectedPersona.id) return;
     const currentName = selectedPersona.name ?? "";
-    const d = await alertConfirm(`${language.removeConfirm}${currentName}`);
+    const d = await alertConfirm(`${m.removeConfirm()}${currentName}`);
     if (d) {
       const deletingId = selectedPersona.id;
       const next = personas.find((p) => p.id !== deletingId);
@@ -222,7 +222,7 @@
 {#if personasReady}
   <div class="flex-1 flex flex-col min-h-0 w-full">
     <h2 class="mb-2 text-xl sm:text-2xl font-bold shrink-0">
-      {language.persona}
+      {m.persona()}
     </h2>
 
     <!-- 2-Pane Responsive Grid Layout -->
@@ -244,7 +244,7 @@
             <input
               type="text"
               bind:value={searchQuery}
-              placeholder={`${language.persona} (${personas.length})...`}
+              placeholder={`${m.persona()} (${personas.length})...`}
               class="w-full h-8 pl-8 pr-7 rounded-lg border border-darkborderc bg-darkbutton/70 text-textcolor placeholder-textcolor2/60 text-xs focus:outline-none focus:ring-1 focus:ring-textcolor/30 transition-all"
             />
             {#if searchQuery}
@@ -263,7 +263,7 @@
           <button
             onclick={addNewPersona}
             class="h-8 w-8 rounded-lg bg-darkbutton/70 hover:bg-darkbutton text-textcolor hover:text-green-500 border border-darkborderc transition-colors cursor-pointer shrink-0 flex items-center justify-center"
-            title={language.createfromScratch || "Add Persona"}
+            title={m.createfromScratch() || "Add Persona"}
           >
             <PlusIcon size={15} />
           </button>
@@ -411,7 +411,7 @@
             <div>
               <span
                 class="block text-[11px] font-semibold text-textcolor2 mb-0.5"
-                >{language.name}</span
+                >{m.name()}</span
               >
               <TextInput
                 marginBottom={false}
@@ -427,14 +427,14 @@
               <div>
                 <span
                   class="block text-[11px] font-semibold text-textcolor2 mb-0.5"
-                  >{language.note}</span
+                  >{m.note()}</span
                 >
                 <TextInput
                   marginBottom={false}
                   size="sm"
                   bind:value={selectedPersona.note}
                   oninput={() => persistSelectedPatch({ note: selectedPersona.note })}
-                  placeholder={language.personaNotePlaceholder}
+                  placeholder={m.personaNotePlaceholder()}
                   fullwidth
                 />
               </div>
@@ -448,7 +448,7 @@
         >
           <span
             class="block text-[11px] font-semibold text-textcolor2 mb-0.5 shrink-0"
-            >{language.description}</span
+            >{m.description()}</span
           >
           <div class="flex-1 w-full min-h-0">
             <TextAreaInput
@@ -468,17 +468,17 @@
         >
           <div class="flex items-center gap-1.5 flex-wrap">
             <Button onclick={exportUserPersona} size="sm"
-              >{language.export}</Button
+              >{m.export()}</Button
             >
             <Button onclick={importUserPersona} size="sm"
-              >{language.import}</Button
+              >{m.import()}</Button
             >
             <Button onclick={duplicateCurrentPersona} size="sm"
               >Duplicate</Button
             >
             {#if personas.length > 1}
               <Button styled="danger" size="sm" onclick={deleteCurrentPersona}
-                >{language.remove}</Button
+                >{m.remove()}</Button
               >
             {/if}
           </div>
@@ -488,7 +488,7 @@
               <Check
                 bind:check={selectedPersona.largePortrait}
                 onChange={(checked) => persistSelectedPatch({ largePortrait: checked })}
-                name={language.largePortrait}
+                name={m.largePortrait()}
               />
             </div>
           {/if}

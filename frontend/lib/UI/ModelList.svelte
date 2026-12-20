@@ -4,7 +4,7 @@
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
   import { getHordeModels } from "src/ts/horde/getModels";
   import Accordion from "./Accordion.svelte";
-  import { language } from "src/lang";
+  import * as m from "src/paraglide/messages";
   import CheckInput from "./GUI/CheckInput.svelte";
   import { getModelInfo, getModelList } from 'src/ts/model/modellist';
   import { ArrowLeft } from "@lucide/svelte";
@@ -83,7 +83,7 @@
         >
           <ArrowLeft size={20} />
         </button>
-        <h1 class="font-bold text-xl flex-1">{language.model}</h1>
+        <h1 class="font-bold text-xl flex-1">{m.model()}</h1>
       </div>
       <div class="border-t border-darkborderc mb-2"></div>
 
@@ -119,7 +119,7 @@
       </Accordion>
 
       {#if customModels.length > 0}
-        <Accordion name={language.customModels}>
+        <Accordion name={m.customModels()}>
           {#each customModels as model}
             <button class="hover:bg-selected px-4 py-2 text-base text-left rounded-lg transition-colors cursor-pointer" onclick={() => { changeModel(model.id); }}>{model.name || "Unnamed"}</button>
           {/each}
@@ -127,11 +127,11 @@
       {/if}
 
       {#if blankable}
-        <button class="hover:bg-selected px-6 py-2 text-lg transition-colors cursor-pointer" onclick={() => { changeModel(''); }}>{noneText || language.none}</button>
+        <button class="hover:bg-selected px-6 py-2 text-lg transition-colors cursor-pointer" onclick={() => { changeModel(''); }}>{noneText || m.none()}</button>
       {/if}
 
       <div class="text-textcolor2 text-xs mt-3 pt-2 border-t border-darkborderc">
-        <CheckInput name={language.showUnrecommended} grayText bind:check={showUnrec}/>
+        <CheckInput name={m.showUnrecommended()} grayText bind:check={showUnrec}/>
       </div>
     </div>
   </div>
@@ -142,5 +142,5 @@
   onclick={() => { openOptions = true; }}
   class="drop-shadow-lg p-2.5 flex justify-center items-center rounded-md bg-darkbutton border-darkborderc border text-textcolor hover:bg-selected transition-colors text-sm cursor-pointer {noMargin ? '' : 'my-2'}"
 >
-  {value ? getModelInfo(value)?.fullName || value : (noneText || language.none)}
+  {value ? getModelInfo(value)?.fullName || value : (noneText || m.none())}
 </button>

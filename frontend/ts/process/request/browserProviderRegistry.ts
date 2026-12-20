@@ -1,4 +1,4 @@
-import { language } from "../../../lang";
+import * as m from "src/paraglide/messages";
 import { requestClaude } from "./anthropic";
 import { BrowserProviderExecutor } from "./browserProviderExecutor";
 import { requestPlugin, requestWebLLM } from "./browserRuntimeProviders";
@@ -44,7 +44,7 @@ const browserProviderExecutor =
       webllm: requestWebLLM,
       echo: requestEcho,
     },
-    () => language.errors.unknownModel,
+    () => m.errors_unknownModel(),
   );
 
 export function executeBrowserProvider(

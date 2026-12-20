@@ -2,7 +2,7 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { alertError } from "src/ts/gui/alert";
 import type { OpenAIChat } from "@risuai/chat-core/types.ts";
 import { HypaProcesser } from "./hypamemory";
-import { language } from "src/lang";
+import * as m from "src/paraglide/messages";
 import type { ChatTokenizer } from "src/ts/tokenizer/tokenizer";
 
 const maxRecentChatQuery = 4;
@@ -81,7 +81,7 @@ export async function hanuraiMemory(
     }
     if (tokens > arg.maxContextTokens) {
       alertError(
-        language.errors.toomuchtoken + "\n\nRequired Tokens: " + tokens,
+        m.errors_toomuchtoken() + "\n\nRequired Tokens: " + tokens,
       );
       return false;
     }

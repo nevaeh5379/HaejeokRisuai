@@ -1,13 +1,26 @@
 <script lang="ts">
-    import { language } from "src/lang";
+    import * as m from "src/paraglide/messages";
     import { pluginAlertModalStore } from "src/ts/core/stores.svelte";
 
-    
+    const pluginRisksInuserFriendlyMap: Record<string, () => string> = {
+        eval: m.pluginRisksInuserFriendly_eval,
+        globalAccess: m.pluginRisksInuserFriendly_globalAccess,
+        thisOutsideClass: m.pluginRisksInuserFriendly_thisOutsideClass,
+        errorInVerification: m.pluginRisksInuserFriendly_errorInVerification,
+        storageAccess: m.pluginRisksInuserFriendly_storageAccess
+    }
+    const pluginRisksInuserFriendlyDescMap: Record<string, () => string> = {
+        eval: m.pluginRisksInuserFriendlyDesc_eval,
+        globalAccess: m.pluginRisksInuserFriendlyDesc_globalAccess,
+        thisOutsideClass: m.pluginRisksInuserFriendlyDesc_thisOutsideClass,
+        errorInVerification: m.pluginRisksInuserFriendlyDesc_errorInVerification,
+        storageAccess: m.pluginRisksInuserFriendlyDesc_storageAccess
+    }
 
     const reasons:[string,string][] = $derived.by(() => {
         let v = pluginAlertModalStore.errors.map(error => [
-            language.pluginRisksInuserFriendly[error.userAlertKey],
-            language.pluginRisksInuserFriendlyDesc[error.userAlertKey]
+            pluginRisksInuserFriendlyMap[error.userAlertKey]?.() ?? "",
+            pluginRisksInuserFriendlyDescMap[error.userAlertKey]?.() ?? ""
         ] as [string,string])
 
 
@@ -25,7 +38,7 @@
     <dialog open class="fixed inset-0 z-[980] flex items-center justify-center bg-black/50">
         <div class="bg-orange-800 rounded-lg shadow-xl max-w-md w-full p-6">
             <h2 class="text-xl font-bold mb-4 text-textcolor">
-                {language.pluginRiskDetectedAlert}
+                {m.pluginRiskDetectedAlert()}
             </h2>
             
             <ul class="list-disc list-inside mb-4 space-y-2 text-gray-300">
@@ -57,7 +70,7 @@
                         pluginAlertModalStore.errors = []
                     }}
                 >
-                    {language.continueAnyway}
+                    {m.continueAnyway()}
                 </button>
             </details>
             
@@ -65,7 +78,7 @@
                 class="w-full bg-gray-700 hover:bg-gray-600 text-gray-100 font-semibold py-2 px-4 rounded-sm transition-colors"
                 onclick={() => pluginAlertModalStore.open = false}
             >
-                {language.doNotInstall}
+                {m.doNotInstall()}
             </button>
         </div>
     </dialog>

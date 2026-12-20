@@ -10,8 +10,7 @@
         TableIcon,
         XIcon
     } from '@lucide/svelte'
-    import { language } from 'src/lang'
-    import Button from 'src/lib/UI/GUI/Button.svelte'
+    import * as m from "src/paraglide/messages";import Button from 'src/lib/UI/GUI/Button.svelte'
     import { alertError, alertNormal } from 'src/ts/gui/alert'
     import { forageStorage } from 'src/ts/core/globalApi.svelte'
     import { NodeStorage } from 'src/ts/storage/files/nodeStorage'
@@ -77,7 +76,7 @@
         restoring = true
         try {
             await getNodeStorage().sql.revision.restore(revision.id)
-            alertNormal(language.postgresRestoreSuccess)
+            alertNormal(m.postgresRestoreSuccess())
             onSuccess?.()
             setTimeout(() => location.reload(), 300)
         } catch (err) {
@@ -109,10 +108,10 @@
                     </div>
                     <div class="min-w-0">
                         <h3 class="text-base font-bold text-textcolor">
-                            {language.dbHistoryRestoreModalTitle} <span class="font-mono text-amber-400">#{revision.id}</span>
+                            {m.dbHistoryRestoreModalTitle()} <span class="font-mono text-amber-400">#{revision.id}</span>
                         </h3>
                         <p class="text-xs text-textcolor2 truncate mt-0.5">
-                            {language.dbHistoryRestoreModalDesc}
+                            {m.dbHistoryRestoreModalDesc()}
                         </p>
                     </div>
                 </div>
@@ -132,7 +131,7 @@
                 <div class="flex items-start gap-3 rounded-xl border border-blue-500/30 bg-blue-500/10 p-3.5 text-xs text-blue-300">
                     <ShieldCheckIcon class="h-5 w-5 shrink-0 text-blue-400 mt-0.5" />
                     <p class="leading-relaxed">
-                        {language.dbHistoryRestoreSafeNotice}
+                        {m.dbHistoryRestoreSafeNotice()}
                     </p>
                 </div>
 
@@ -140,7 +139,7 @@
                 {#if busy}
                     <div class="flex h-40 flex-col items-center justify-center gap-2 text-textcolor2 text-xs">
                         <RefreshCwIcon size={20} class="animate-spin text-blue-400" />
-                        <span>{language.dbHistoryRestoreSimulating}</span>
+                        <span>{m.dbHistoryRestoreSimulating()}</span>
                     </div>
                 {:else if error}
                     <div class="rounded-xl border border-draculared/40 bg-draculared/10 p-3 text-xs text-draculared">
@@ -150,25 +149,25 @@
                     <div class="space-y-3">
                         <h4 class="text-xs font-bold text-textcolor uppercase tracking-wider font-mono flex items-center gap-1.5">
                             <LayersIcon size={14} class="text-textcolor2" />
-                            {language.dbHistoryRestoreImpactTitle}
+                            {m.dbHistoryRestoreImpactTitle()}
                         </h4>
 
                         <!-- KPI Summary Grid -->
                         <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs font-mono">
                             <div class="rounded-lg border border-darkborderc bg-darkbg p-2.5">
-                                <span class="text-[11px] text-textcolor2 block">{language.dbHistoryRestoreRevertCount}</span>
+                                <span class="text-[11px] text-textcolor2 block">{m.dbHistoryRestoreRevertCount()}</span>
                                 <span class="font-bold text-textcolor block mt-0.5">{preview.revisionsToRevert} revs</span>
                             </div>
                             <div class="rounded-lg border border-darkborderc bg-darkbg p-2.5">
-                                <span class="text-[11px] text-emerald-400 block">{language.dbHistoryRestoreInserts}</span>
+                                <span class="text-[11px] text-emerald-400 block">{m.dbHistoryRestoreInserts()}</span>
                                 <span class="font-bold text-emerald-400 block mt-0.5">+{preview.restoreInsertCount}</span>
                             </div>
                             <div class="rounded-lg border border-darkborderc bg-darkbg p-2.5">
-                                <span class="text-[11px] text-amber-400 block">{language.dbHistoryRestoreUpdates}</span>
+                                <span class="text-[11px] text-amber-400 block">{m.dbHistoryRestoreUpdates()}</span>
                                 <span class="font-bold text-amber-400 block mt-0.5">~{preview.restoreUpdateCount}</span>
                             </div>
                             <div class="rounded-lg border border-darkborderc bg-darkbg p-2.5">
-                                <span class="text-[11px] text-rose-400 block">{language.dbHistoryRestoreDeletes}</span>
+                                <span class="text-[11px] text-rose-400 block">{m.dbHistoryRestoreDeletes()}</span>
                                 <span class="font-bold text-rose-400 block mt-0.5">-{preview.restoreDeleteCount}</span>
                             </div>
                         </div>
@@ -177,7 +176,7 @@
                         {#if preview.affectedTables && preview.affectedTables.length > 0}
                             <div class="rounded-xl border border-darkborderc bg-darkbg/50 p-3 space-y-2">
                                 <span class="text-xs font-semibold text-textcolor block">
-                                    {language.dbHistoryRestoreAffectedTables} ({preview.affectedTables.length})
+                                    {m.dbHistoryRestoreAffectedTables()} ({preview.affectedTables.length})
                                 </span>
                                 <div class="divide-y divide-darkborderc/40 text-xs font-mono max-h-48 overflow-y-auto scrollbar-thin">
                                     {#each preview.affectedTables as table}
@@ -220,7 +219,7 @@
                         Restoring...
                     {:else}
                         <RotateCcwIcon size={14} class="mr-1.5 inline" />
-                        {language.dbHistoryRestoreConfirmBtn}
+                        {m.dbHistoryRestoreConfirmBtn()}
                     {/if}
                 </Button>
             </div>

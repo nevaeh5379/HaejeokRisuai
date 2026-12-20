@@ -13,8 +13,7 @@
         UsersIcon,
         XIcon
     } from '@lucide/svelte'
-    import { language } from 'src/lang'
-    import SelectInput from 'src/lib/UI/GUI/SelectInput.svelte'
+    import * as m from "src/paraglide/messages";import SelectInput from 'src/lib/UI/GUI/SelectInput.svelte'
     import TextInput from 'src/lib/UI/GUI/TextInput.svelte'
     import type {
         BotChatStats,
@@ -138,7 +137,7 @@
                 <MessageSquareIcon class="h-5 w-5 sm:h-6 sm:w-6" />
             </div>
             <div class="min-w-0">
-                <p class="text-[11px] sm:text-xs text-textcolor2 truncate">{language.dbStatsTotalMessages}</p>
+                <p class="text-[11px] sm:text-xs text-textcolor2 truncate">{m.dbStatsTotalMessages()}</p>
                 <p class="text-base sm:text-xl font-bold font-mono text-textcolor truncate">
                     {overallStats.totalMessages.toLocaleString()}
                 </p>
@@ -151,7 +150,7 @@
                 <BotIcon class="h-5 w-5 sm:h-6 sm:w-6" />
             </div>
             <div class="min-w-0">
-                <p class="text-[11px] sm:text-xs text-textcolor2 truncate">{language.dbStatsTotalCharacters}</p>
+                <p class="text-[11px] sm:text-xs text-textcolor2 truncate">{m.dbStatsTotalCharacters()}</p>
                 <p class="text-base sm:text-xl font-bold font-mono text-textcolor truncate">
                     {overallStats.totalCharacters.toLocaleString()}
                 </p>
@@ -164,7 +163,7 @@
                 <MessagesSquareIcon class="h-5 w-5 sm:h-6 sm:w-6" />
             </div>
             <div class="min-w-0">
-                <p class="text-[11px] sm:text-xs text-textcolor2 truncate">{language.dbStatsTotalSessions}</p>
+                <p class="text-[11px] sm:text-xs text-textcolor2 truncate">{m.dbStatsTotalSessions()}</p>
                 <p class="text-base sm:text-xl font-bold font-mono text-textcolor truncate">
                     {overallStats.totalSessions.toLocaleString()}
                 </p>
@@ -177,7 +176,7 @@
                 <SparklesIcon class="h-5 w-5 sm:h-6 sm:w-6" />
             </div>
             <div class="min-w-0">
-                <p class="text-[11px] sm:text-xs text-textcolor2 truncate">{language.dbStatsTotalTokens}</p>
+                <p class="text-[11px] sm:text-xs text-textcolor2 truncate">{m.dbStatsTotalTokens()}</p>
                 <p class="text-base sm:text-xl font-bold font-mono text-textcolor truncate">
                     {overallStats.totalTokens.toLocaleString()}
                 </p>
@@ -193,7 +192,7 @@
             onclick={() => activeSubTab = 'bots'}
         >
             <BotIcon class="h-4 w-4 shrink-0" />
-            <span>{language.dbStatsBotAnalytics}</span>
+            <span>{m.dbStatsBotAnalytics()}</span>
             <span class="rounded-full bg-darkbutton/80 px-1.5 py-0.2 text-[10px] sm:text-[11px] font-mono">{botStats.length}</span>
         </button>
 
@@ -203,7 +202,7 @@
             onclick={() => activeSubTab = 'models'}
         >
             <CpuIcon class="h-4 w-4 shrink-0" />
-            <span>{language.dbStatsModelTokenUsage}</span>
+            <span>{m.dbStatsModelTokenUsage()}</span>
             <span class="rounded-full bg-darkbutton/80 px-1.5 py-0.2 text-[10px] sm:text-[11px] font-mono">{tokenUsage.length}</span>
         </button>
 
@@ -213,7 +212,7 @@
             onclick={() => activeSubTab = 'resources'}
         >
             <DatabaseIcon class="h-4 w-4 shrink-0" />
-            <span>{language.dbStatsDbOverview}</span>
+            <span>{m.dbStatsDbOverview()}</span>
         </button>
     </div>
 
@@ -231,7 +230,7 @@
                         bind:value={botSearch}
                         size="sm"
                         fullwidth={true}
-                        placeholder={language.dbStatsSearchBots}
+                        placeholder={m.dbStatsSearchBots()}
                         className="pl-8 pr-7 text-xs"
                     />
                     {#if botSearch}
@@ -246,16 +245,16 @@
 
                 <!-- Sort Selector -->
                 <div class="flex items-center gap-2">
-                    <span class="text-xs text-textcolor2">{language.storageSort}:</span>
+                    <span class="text-xs text-textcolor2">{m.storageSort()}:</span>
                     <SelectInput
                         bind:value={botSort}
                         size="sm"
                         className="text-xs py-1"
                     >
-                        <option value="messages_desc">{language.dbStatsSortMessagesDesc}</option>
-                        <option value="sessions_desc">{language.dbStatsSortSessionsDesc}</option>
-                        <option value="recent_desc">{language.dbStatsSortRecentDesc}</option>
-                        <option value="name_asc">{language.dbStatsSortNameAsc}</option>
+                        <option value="messages_desc">{m.dbStatsSortMessagesDesc()}</option>
+                        <option value="sessions_desc">{m.dbStatsSortSessionsDesc()}</option>
+                        <option value="recent_desc">{m.dbStatsSortRecentDesc()}</option>
+                        <option value="name_asc">{m.dbStatsSortNameAsc()}</option>
                     </SelectInput>
                 </div>
             </div>
@@ -263,7 +262,7 @@
             <!-- Bot Stats Grid -->
             {#if filteredBots.length === 0}
                 <div class="rounded-xl border border-darkborderc bg-darkbg/40 p-12 text-center text-xs text-textcolor2">
-                    {language.dbStatsNoData}
+                    {m.dbStatsNoData()}
                 </div>
             {:else}
                 <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -298,14 +297,14 @@
                                                 </h4>
                                                 {#if bot.isGroup}
                                                     <span class="rounded bg-indigo-500/20 px-1.5 py-0.2 text-[10px] font-medium text-indigo-300 border border-indigo-500/30 shrink-0">
-                                                        {language.group}
+                                                        {m.group()}
                                                     </span>
                                                 {/if}
                                             </div>
                                             {#if bot.lastActiveDate}
                                                 <span
                                                     class="flex items-center gap-1 text-[10px] sm:text-[11px] text-textcolor2 font-mono shrink-0"
-                                                    title="{language.dbStatsLastActive}: {formatFullDate(bot.lastActiveDate)}"
+                                                    title="{m.dbStatsLastActive()}: {formatFullDate(bot.lastActiveDate)}"
                                                 >
                                                     <ClockIcon size={11} class="text-textcolor2/70" />
                                                     {formatRelativeDate(bot.lastActiveDate)}
@@ -316,15 +315,15 @@
                                         <!-- Message and Session Counts & Depth -->
                                         <div class="mt-1 flex flex-wrap items-center gap-2 text-xs font-mono text-textcolor2">
                                             <span>
-                                                <strong class="text-textcolor">{bot.totalSessions.toLocaleString()}</strong> {language.dbStatsSessionsCount}
+                                                <strong class="text-textcolor">{bot.totalSessions.toLocaleString()}</strong> {m.dbStatsSessionsCount()}
                                             </span>
                                             <span>·</span>
                                             <span>
-                                                <strong class="text-textcolor">{bot.totalMessages.toLocaleString()}</strong> {language.dbStatsMessagesCount}
+                                                <strong class="text-textcolor">{bot.totalMessages.toLocaleString()}</strong> {m.dbStatsMessagesCount()}
                                             </span>
                                             {#if bot.totalSessions > 0}
                                                 <span class="rounded bg-darkbutton px-1.5 py-0.2 text-[10px] text-textcolor2">
-                                                    {avgPerSession} {language.dbStatsAvgMsgPerSession}
+                                                    {avgPerSession} {m.dbStatsAvgMsgPerSession()}
                                                 </span>
                                             {/if}
                                         </div>
@@ -335,11 +334,11 @@
                             <!-- Footer: Longest Session & Total Chat Share -->
                             <div class="mt-3 pt-2.5 border-t border-darkborderc/30 flex items-center justify-between text-[11px] text-textcolor2">
                                 <span class="truncate">
-                                    {language.dbStatsLongestSession}: <strong class="font-mono font-medium text-textcolor">{bot.longestSessionMessages.toLocaleString()}</strong>
+                                    {m.dbStatsLongestSession()}: <strong class="font-mono font-medium text-textcolor">{bot.longestSessionMessages.toLocaleString()}</strong>
                                 </span>
                                 {#if overallStats.totalMessages > 0}
                                     <span class="font-mono text-[10px] text-textcolor2 shrink-0 ml-2">
-                                        {language.dbStatsActivityShare} <strong class="text-textcolor">{volumeShare}%</strong>
+                                        {m.dbStatsActivityShare()} <strong class="text-textcolor">{volumeShare}%</strong>
                                     </span>
                                 {/if}
                             </div>
@@ -364,7 +363,7 @@
                         bind:value={modelSearch}
                         size="sm"
                         fullwidth={true}
-                        placeholder={language.dbStatsSearchModels}
+                        placeholder={m.dbStatsSearchModels()}
                         className="pl-8 pr-7 text-xs"
                     />
                     {#if modelSearch}
@@ -379,15 +378,15 @@
 
                 <!-- Sort Selector -->
                 <div class="flex items-center gap-2">
-                    <span class="text-xs text-textcolor2">{language.storageSort}:</span>
+                    <span class="text-xs text-textcolor2">{m.storageSort()}:</span>
                     <SelectInput
                         bind:value={modelSort}
                         size="sm"
                         className="text-xs py-1"
                     >
-                        <option value="tokens_desc">{language.dbStatsSortTokensDesc}</option>
-                        <option value="requests_desc">{language.dbStatsSortRequestsDesc}</option>
-                        <option value="name_asc">{language.dbStatsSortNameAsc}</option>
+                        <option value="tokens_desc">{m.dbStatsSortTokensDesc()}</option>
+                        <option value="requests_desc">{m.dbStatsSortRequestsDesc()}</option>
+                        <option value="name_asc">{m.dbStatsSortNameAsc()}</option>
                     </SelectInput>
                 </div>
             </div>
@@ -395,7 +394,7 @@
             <!-- Model Usage List -->
             {#if filteredModels.length === 0}
                 <div class="rounded-xl border border-darkborderc bg-darkbg/40 p-12 text-center text-xs text-textcolor2">
-                    {language.dbStatsNoData}
+                    {m.dbStatsNoData()}
                 </div>
             {:else}
                 <div class="space-y-3">
@@ -414,14 +413,14 @@
                                             {usage.model}
                                         </h4>
                                         <p class="text-xs text-textcolor2 font-mono">
-                                            {usage.messageCount.toLocaleString()} {language.dbStatsRequests}
+                                            {usage.messageCount.toLocaleString()} {m.dbStatsRequests()}
                                         </p>
                                     </div>
                                 </div>
 
                                 <div class="text-right font-mono text-xs">
                                     <div class="font-bold text-textcolor text-sm sm:text-base">
-                                        {totalTokens.toLocaleString()} <span class="text-xs font-normal text-textcolor2">{language.dbStatsTotalTokensCount}</span>
+                                        {totalTokens.toLocaleString()} <span class="text-xs font-normal text-textcolor2">{m.dbStatsTotalTokensCount()}</span>
                                     </div>
                                     <div class="text-[11px] text-textcolor2 flex items-center gap-2 justify-end">
                                         <span>IN: <strong class="text-textcolor">{usage.totalInputTokens.toLocaleString()}</strong></span>
@@ -455,7 +454,7 @@
                         <BotIcon size={20} />
                     </div>
                     <div>
-                        <p class="text-xs text-textcolor2">{language.dbStatsTotalCharacters}</p>
+                        <p class="text-xs text-textcolor2">{m.dbStatsTotalCharacters()}</p>
                         <p class="text-lg font-bold font-mono text-textcolor">{overallStats.totalCharacters.toLocaleString()}</p>
                     </div>
                 </div>
@@ -468,7 +467,7 @@
                         <LayersIcon size={20} />
                     </div>
                     <div>
-                        <p class="text-xs text-textcolor2">{language.dbStatsTotalModules}</p>
+                        <p class="text-xs text-textcolor2">{m.dbStatsTotalModules()}</p>
                         <p class="text-lg font-bold font-mono text-textcolor">{overallStats.totalModules.toLocaleString()}</p>
                     </div>
                 </div>
@@ -481,7 +480,7 @@
                         <DatabaseIcon size={20} />
                     </div>
                     <div>
-                        <p class="text-xs text-textcolor2">{language.dbStatsTotalLorebooks}</p>
+                        <p class="text-xs text-textcolor2">{m.dbStatsTotalLorebooks()}</p>
                         <p class="text-lg font-bold font-mono text-textcolor">{overallStats.totalLorebooks.toLocaleString()}</p>
                     </div>
                 </div>
@@ -494,7 +493,7 @@
                         <DatabaseIcon size={20} />
                     </div>
                     <div>
-                        <p class="text-xs text-textcolor2">{language.dbStatsTotalTables}</p>
+                        <p class="text-xs text-textcolor2">{m.dbStatsTotalTables()}</p>
                         <p class="text-lg font-bold font-mono text-textcolor">{overallStats.totalTables.toLocaleString()}</p>
                     </div>
                 </div>
@@ -507,7 +506,7 @@
                         <MessageSquareIcon size={20} />
                     </div>
                     <div>
-                        <p class="text-xs text-textcolor2">{language.dbStatsTotalRows}</p>
+                        <p class="text-xs text-textcolor2">{m.dbStatsTotalRows()}</p>
                         <p class="text-lg font-bold font-mono text-textcolor">{overallStats.totalRows.toLocaleString()}</p>
                     </div>
                 </div>

@@ -19,8 +19,7 @@
         Trash2Icon,
         XIcon
     } from '@lucide/svelte'
-    import { language } from 'src/lang'
-    import StorageTargetSelector from '../components/StorageTargetSelector.svelte'
+    import * as m from "src/paraglide/messages";import StorageTargetSelector from '../components/StorageTargetSelector.svelte'
     import { extractOriginalKeyFromThumbnail, formatBytes, generateKeyCandidates, isAudioFile, isImageFile, isThumbnailKey, sortAssetFiles } from '../utils'
     import type { AssetUsageMap, FileFilterType, FileSortType, NodeS3ServerConfig, NodeStorageAssetDetails, NodeStorageAssetItem, NodeStorageSummary, ViewTarget } from '../types'
 
@@ -268,7 +267,7 @@
                 type="text"
                 bind:value={fileSearch}
                 oninput={() => page = 1}
-                placeholder={language.storageSearchFiles}
+                placeholder={m.storageSearchFiles()}
                 class="w-full rounded-lg border border-darkborderc bg-darkbg py-2 pl-9 pr-8 text-xs sm:text-sm text-textcolor placeholder-textcolor2 focus:border-darkborderc/90 focus:outline-hidden"
             />
             {#if fileSearch}
@@ -290,28 +289,28 @@
                 class="rounded-md px-2.5 py-1 transition-colors whitespace-nowrap cursor-pointer {fileFilter === 'all' ? 'bg-selected text-textcolor font-medium' : 'text-textcolor2 hover:text-textcolor'}"
                 onclick={() => setFilter('all')}
             >
-                {language.storageFilterAll}
+                {m.storageFilterAll()}
             </button>
             <button
                 type="button"
                 class="rounded-md px-2.5 py-1 transition-colors whitespace-nowrap cursor-pointer {fileFilter === 'image' ? 'bg-selected text-textcolor font-medium' : 'text-textcolor2 hover:text-textcolor'}"
                 onclick={() => setFilter('image')}
             >
-                {language.storageFilterImages}
+                {m.storageFilterImages()}
             </button>
             <button
                 type="button"
                 class="rounded-md px-2.5 py-1 transition-colors whitespace-nowrap cursor-pointer {fileFilter === 'audio' ? 'bg-selected text-textcolor font-medium' : 'text-textcolor2 hover:text-textcolor'}"
                 onclick={() => setFilter('audio')}
             >
-                {language.storageFilterAudio}
+                {m.storageFilterAudio()}
             </button>
             <button
                 type="button"
                 class="rounded-md px-2.5 py-1 transition-colors whitespace-nowrap cursor-pointer {fileFilter === 'orphan' ? 'bg-selected text-textcolor font-medium' : 'text-textcolor2 hover:text-textcolor'}"
                 onclick={() => setFilter('orphan')}
             >
-                {language.storageFilterOrphan} ({orphanAssets.length})
+                {m.storageFilterOrphan()} ({orphanAssets.length})
             </button>
         </div>
 
@@ -328,16 +327,16 @@
 
             <!-- Sort dropdown -->
             <div class="flex items-center gap-1.5 shrink-0">
-                <span class="text-xs text-textcolor2 hidden md:inline">{language.storageSort}:</span>
+                <span class="text-xs text-textcolor2 hidden md:inline">{m.storageSort()}:</span>
                 <select
                     value={fileSort}
                     onchange={(e) => setSort((e.target as HTMLSelectElement).value as FileSortType)}
                     class="rounded-lg border border-darkborderc bg-darkbg px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs font-medium text-textcolor focus:border-darkborderc/90 focus:outline-hidden cursor-pointer"
                 >
-                    <option value="size_desc">{language.storageSortSizeDesc}</option>
-                    <option value="size_asc">{language.storageSortSizeAsc}</option>
-                    <option value="name_asc">{language.storageSortFileNameAsc}</option>
-                    <option value="name_desc">{language.storageSortFileNameDesc}</option>
+                    <option value="size_desc">{m.storageSortSizeDesc()}</option>
+                    <option value="size_asc">{m.storageSortSizeAsc()}</option>
+                    <option value="name_asc">{m.storageSortFileNameAsc()}</option>
+                    <option value="name_desc">{m.storageSortFileNameDesc()}</option>
                 </select>
             </div>
 
@@ -364,20 +363,20 @@
             {#if viewTarget === 's3' && assetDetails?.listSource === 'catalog'}
                 <div class="flex items-center gap-2 rounded-lg border border-darkborderc bg-darkbutton px-2.5 py-1 text-xs text-textcolor">
                     <DatabaseIcon class="h-3.5 w-3.5 shrink-0 text-textcolor2 hidden sm:inline" />
-                    <span class="whitespace-nowrap text-[11px] sm:text-xs text-textcolor2">{language.storageListFromCatalog}</span>
+                    <span class="whitespace-nowrap text-[11px] sm:text-xs text-textcolor2">{m.storageListFromCatalog()}</span>
                     <button
                         type="button"
                         class="flex items-center gap-1 rounded-md bg-bgcolor/60 border border-darkborderc/60 px-2 py-0.5 font-semibold whitespace-nowrap hover:bg-selected transition-colors disabled:opacity-50 cursor-pointer text-textcolor"
                         disabled={resyncingCatalog || busy}
                         onclick={onResyncCatalog}
-                        title={language.storageResyncCatalogDescription}
+                        title={m.storageResyncCatalogDescription()}
                     >
                         {#if resyncingCatalog}
                             <RefreshCwIcon class="h-3 w-3 animate-spin" />
-                            <span>{language.storageResyncingCatalog}</span>
+                            <span>{m.storageResyncingCatalog()}</span>
                         {:else}
                             <RefreshCwIcon class="h-3 w-3" />
-                            <span>{language.storageResyncCatalog}</span>
+                            <span>{m.storageResyncCatalog()}</span>
                         {/if}
                     </button>
                 </div>
@@ -391,7 +390,7 @@
                     onclick={onDeleteSelectedFiles}
                 >
                     <Trash2Icon class="h-4 w-4" />
-                    <span>{language.storageDeleteSelected} ({selectedFileKeys.size})</span>
+                    <span>{m.storageDeleteSelected()} ({selectedFileKeys.size})</span>
                 </button>
             {/if}
         </div>
@@ -402,7 +401,7 @@
         <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-darkborderc bg-selected px-3.5 py-2 text-xs text-textcolor animate-in fade-in duration-150">
             <div class="flex items-center gap-2">
                 <span>
-                    <strong>{selectedFileKeys.size}</strong> {language.storageFiles ?? 'files'} selected.
+                    <strong>{selectedFileKeys.size}</strong> {m.storageFiles() ?? 'files'} selected.
                 </span>
                 {#if isCurrentPageAllSelected && totalItems > pagedFiles.length && !isAllFilteredSelected}
                     <span class="text-textcolor2">({pagedFiles.length} on this page)</span>
@@ -415,7 +414,7 @@
                         class="font-semibold underline hover:text-textcolor cursor-pointer transition-colors"
                         onclick={selectAllFiltered}
                     >
-                        {language.storageSelectAllMatching(totalItems)}
+                        {m.storageSelectAllMatching({ total: totalItems })}
                     </button>
                     <span>·</span>
                 {/if}
@@ -424,7 +423,7 @@
                     class="hover:text-textcolor cursor-pointer transition-colors text-textcolor2"
                     onclick={deselectAllFiltered}
                 >
-                    {language.storageDeselectAll}
+                    {m.storageDeselectAll()}
                 </button>
             </div>
         </div>
@@ -444,17 +443,17 @@
                                     checked={isCurrentPageAllSelected}
                                     onchange={toggleSelectCurrentPage}
                                     class="rounded-sm border-darkborderc cursor-pointer"
-                                    title={language.storageSelectCurrentPage}
+                                    title={m.storageSelectCurrentPage()}
                                 />
                             </th>
-                            <th class="w-12 px-2 py-2.5 text-center">{language.storagePreview}</th>
+                            <th class="w-12 px-2 py-2.5 text-center">{m.storagePreview()}</th>
                             <th class="px-3 py-2.5">
                                 <button
                                     type="button"
                                     class="group inline-flex items-center gap-1.5 font-semibold text-textcolor2 hover:text-textcolor transition-colors cursor-pointer"
                                     onclick={() => toggleHeaderSort('key')}
                                 >
-                                    <span>{language.storageColumnOriginalName ?? '에셋 이름 / 파일명'}</span>
+                                    <span>{m.storageColumnOriginalName() ?? '에셋 이름 / 파일명'}</span>
                                     {#if fileSort === 'name_asc'}
                                         <ArrowUpIcon class="h-3.5 w-3.5 text-textcolor" />
                                     {:else if fileSort === 'name_desc'}
@@ -464,15 +463,15 @@
                                     {/if}
                                 </button>
                             </th>
-                            <th class="w-44 sm:w-52 px-3 py-2.5">{language.storageColumnUsage ?? '사용처 (소속)'}</th>
-                            <th class="w-28 px-3 py-2.5 text-center">{language.storageColumnType ?? '유형'}</th>
+                            <th class="w-44 sm:w-52 px-3 py-2.5">{m.storageColumnUsage() ?? '사용처 (소속)'}</th>
+                            <th class="w-28 px-3 py-2.5 text-center">{m.storageColumnType() ?? '유형'}</th>
                             <th class="w-24 sm:w-28 px-3 py-2.5 text-right">
                                 <button
                                     type="button"
                                     class="group inline-flex items-center gap-1.5 font-semibold text-textcolor2 hover:text-textcolor transition-colors cursor-pointer ml-auto"
                                     onclick={() => toggleHeaderSort('size')}
                                 >
-                                    <span>{language.storageSize}</span>
+                                    <span>{m.storageSize()}</span>
                                     {#if fileSort === 'size_desc'}
                                         <ArrowDownIcon class="h-3.5 w-3.5 text-textcolor" />
                                     {:else if fileSort === 'size_asc'}
@@ -482,14 +481,14 @@
                                     {/if}
                                 </button>
                             </th>
-                            <th class="w-12 px-3 py-2.5 text-center">{language.storageAction}</th>
+                            <th class="w-12 px-3 py-2.5 text-center">{m.storageAction()}</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-darkborderc/40">
                         {#if pagedFiles.length === 0}
                             <tr>
                                 <td colspan="7" class="py-12 text-center text-textcolor2">
-                                    {language.storageNoAssetsFound}
+                                    {m.storageNoAssetsFound()}
                                 </td>
                             </tr>
                         {:else}
@@ -546,7 +545,7 @@
                                                 type="button"
                                                 class="shrink-0 p-1 rounded-sm hover:bg-darkbutton text-textcolor2 hover:text-textcolor transition-colors cursor-pointer"
                                                 onclick={() => copyKey(file.key)}
-                                                title={copiedKey === file.key ? 'Copied key!' : (language.storageCopyKey ?? 'Copy Asset Key')}
+                                                title={copiedKey === file.key ? 'Copied key!' : (m.storageCopyKey() ?? 'Copy Asset Key')}
                                             >
                                                 {#if copiedKey === file.key}
                                                     <CheckIcon class="h-3 w-3 text-emerald-400" />
@@ -569,9 +568,9 @@
                                                     'bg-darkbutton border border-darkborderc text-textcolor2'
                                                 }" title={usages[0].ownerName}>
                                                     <span class="text-[9px] opacity-75 font-bold">
-                                                        {usages[0].ownerType === 'bot' ? (language.storageTypeBot ?? '캐릭터') :
-                                                         usages[0].ownerType === 'module' ? (language.storageTypeModule ?? '모듈') :
-                                                         usages[0].ownerType === 'persona' ? (language.storageTypePersona ?? '페르소나') : ''}
+                                                        {usages[0].ownerType === 'bot' ? (m.storageTypeBot() ?? '캐릭터') :
+                                                         usages[0].ownerType === 'module' ? (m.storageTypeModule() ?? '모듈') :
+                                                         usages[0].ownerType === 'persona' ? (m.storageTypePersona() ?? '페르소나') : ''}
                                                     </span>
                                                     <span class="truncate">{usages[0].ownerName}</span>
                                                 </span>
@@ -584,7 +583,7 @@
                                         {:else if isThumb}
                                             <span class="rounded bg-darkbutton border border-darkborderc/40 px-1.5 py-0.5 text-[10px] font-medium text-textcolor2">Thumb</span>
                                         {:else}
-                                            <span class="rounded-md bg-amber-500/15 border border-amber-500/30 px-2 py-0.5 text-[11px] font-semibold text-amber-300">{language.storageUnusedOrphan ?? '미사용'}</span>
+                                            <span class="rounded-md bg-amber-500/15 border border-amber-500/30 px-2 py-0.5 text-[11px] font-semibold text-amber-300">{m.storageUnusedOrphan() ?? '미사용'}</span>
                                         {/if}
                                     </td>
 
@@ -637,7 +636,7 @@
                             onchange={toggleSelectCurrentPage}
                             class="rounded-sm border-darkborderc"
                         />
-                        <span>{isCurrentPageAllSelected ? language.storageDeselectAll : language.storageSelectCurrentPage} ({pagedFiles.length})</span>
+                        <span>{isCurrentPageAllSelected ? m.storageDeselectAll() : m.storageSelectCurrentPage()} ({pagedFiles.length})</span>
                     </label>
                     <span class="font-medium text-textcolor">{selectedFileKeys.size} selected</span>
                 </div>
@@ -645,7 +644,7 @@
 
             {#if pagedFiles.length === 0}
                 <div class="py-12 text-center text-sm text-textcolor2 rounded-xl border border-dashed border-darkborderc bg-darkbg/40">
-                    {language.storageNoAssetsFound}
+                    {m.storageNoAssetsFound()}
                 </div>
             {:else}
                 <div class="flex flex-col gap-2">
@@ -700,7 +699,7 @@
                                         {:else if isThumb}
                                             <span class="rounded bg-darkbutton border border-darkborderc/40 px-1.5 py-0.5 text-[10px] font-medium text-textcolor2">Thumb</span>
                                         {:else}
-                                            <span class="rounded bg-amber-500/20 border border-amber-500/30 px-1.5 py-0.2 text-[9px] font-bold text-amber-300">{language.storageUnusedOrphan ?? '미사용'}</span>
+                                            <span class="rounded bg-amber-500/20 border border-amber-500/30 px-1.5 py-0.2 text-[9px] font-bold text-amber-300">{m.storageUnusedOrphan() ?? '미사용'}</span>
                                         {/if}
                                     </div>
                                     <span class="rounded-md bg-darkbutton border border-darkborderc/40 px-1.5 py-0.5 text-[10px] font-semibold text-textcolor">
@@ -721,7 +720,7 @@
                                         type="button"
                                         class="shrink-0 p-0.5 text-textcolor2/60 hover:text-textcolor transition-colors cursor-pointer"
                                         onclick={() => copyKey(file.key)}
-                                        title={copiedKey === file.key ? 'Copied key!' : (language.storageCopyKey ?? 'Copy Asset Key')}
+                                        title={copiedKey === file.key ? 'Copied key!' : (m.storageCopyKey() ?? 'Copy Asset Key')}
                                     >
                                         {#if copiedKey === file.key}
                                             <CheckIcon class="h-3 w-3 text-emerald-400" />
@@ -754,11 +753,11 @@
             <!-- Showing info & Page size -->
             <div class="flex flex-wrap items-center gap-3">
                 <span class="text-textcolor2 font-medium">
-                    {language.storageShowingRange(startItemIndex, endItemIndex, totalItems)}
+                    {m.storageShowingRange({ start: startItemIndex, end: endItemIndex, total: totalItems })}
                 </span>
 
                 <div class="flex items-center gap-1.5 text-textcolor2">
-                    <span>{language.storageItemsPerPage}:</span>
+                    <span>{m.storageItemsPerPage()}:</span>
                     <select
                         value={pageSize}
                         onchange={handlePageSizeChange}
@@ -826,7 +825,7 @@
     {#if selectedFileKeys.size > 0}
         <div class="fixed bottom-3 left-4 right-4 z-50 flex items-center justify-between rounded-xl border border-darkborderc bg-darkbg/95 p-3 shadow-2xl backdrop-blur-md sm:hidden animate-in slide-in-from-bottom duration-200">
             <span class="text-xs font-semibold text-textcolor">
-                {selectedFileKeys.size} {language.storageFiles ?? 'files'} selected
+                {selectedFileKeys.size} {m.storageFiles() ?? 'files'} selected
             </span>
             <button
                 type="button"
@@ -835,7 +834,7 @@
                 onclick={onDeleteSelectedFiles}
             >
                 <Trash2Icon class="h-4 w-4" />
-                <span>{language.storageDeleteSelected}</span>
+                <span>{m.storageDeleteSelected()}</span>
             </button>
         </div>
     {/if}

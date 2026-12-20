@@ -1,7 +1,7 @@
 <script lang="ts">
 
 import { ArrowLeft, PlusIcon, TrashIcon, ChevronsUpDown, ChevronDown } from "@lucide/svelte";
-    import { language } from "src/lang";
+    import * as m from "src/paraglide/messages";
     import PromptDataItem from "src/lib/UI/PromptDataItem.svelte";
 import { tokenizePreset } from "src/ts/process/chat/prompt";
     import type { PromptItem } from "@risuai/protocol/domain/promptTypes.ts";
@@ -275,17 +275,17 @@ import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts
   let addNewPromptOpen = $state(false)
 
   const promptTypeOptions: { type: string; label: string; defaults: Partial<PromptItem> }[] = [
-    { type: 'plain', label: language.formating.plain, defaults: { type: 'plain', text: '', role: 'system', type2: 'normal' } as any },
-    { type: 'jailbreak', label: language.formating.jailbreak, defaults: { type: 'jailbreak', text: '', role: 'system', type2: 'normal' } as any },
-    { type: 'chat', label: language.Chat, defaults: { type: 'chat', rangeStart: -1000, rangeEnd: 'end' } as any },
-    { type: 'persona', label: language.formating.personaPrompt, defaults: { type: 'persona' } as any },
-    { type: 'description', label: language.formating.description, defaults: { type: 'description' } as any },
-    { type: 'authornote', label: language.formating.authorNote, defaults: { type: 'authornote' } as any },
-    { type: 'lorebook', label: language.formating.lorebook, defaults: { type: 'lorebook' } as any },
-    { type: 'memory', label: language.formating.memory, defaults: { type: 'memory' } as any },
-    { type: 'postEverything', label: language.formating.postEverything, defaults: { type: 'postEverything' } as any },
+    { type: 'plain', label: m.formating_plain(), defaults: { type: 'plain', text: '', role: 'system', type2: 'normal' } as any },
+    { type: 'jailbreak', label: m.formating_jailbreak(), defaults: { type: 'jailbreak', text: '', role: 'system', type2: 'normal' } as any },
+    { type: 'chat', label: m.Chat(), defaults: { type: 'chat', rangeStart: -1000, rangeEnd: 'end' } as any },
+    { type: 'persona', label: m.formating_personaPrompt(), defaults: { type: 'persona' } as any },
+    { type: 'description', label: m.formating_description(), defaults: { type: 'description' } as any },
+    { type: 'authornote', label: m.formating_authorNote(), defaults: { type: 'authornote' } as any },
+    { type: 'lorebook', label: m.formating_lorebook(), defaults: { type: 'lorebook' } as any },
+    { type: 'memory', label: m.formating_memory(), defaults: { type: 'memory' } as any },
+    { type: 'postEverything', label: m.formating_postEverything(), defaults: { type: 'postEverything' } as any },
     { type: 'chatML', label: 'ChatML', defaults: { type: 'chatML', text: '' } as any },
-    { type: 'cache', label: language.cachePoint ?? 'Cache', defaults: { type: 'cache', name: '', depth: 1, role: 'all' } as any },
+    { type: 'cache', label: m.cachePoint() ?? 'Cache', defaults: { type: 'cache', name: '', depth: 1, role: 'all' } as any },
   ]
 
   function addPromptWithType(defaults: Partial<PromptItem>) {
@@ -301,19 +301,19 @@ import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts
         <button class="mr-2 text-textcolor2 hover:text-textcolor" onclick={onGoBack}>
             <ArrowLeft />
         </button>
-        {language.promptTemplate}
+        {m.promptTemplate()}
     </h2>
 
     <div class="flex w-full rounded-md border border-selected">
         <button onclick={() => {
             subMenu = 0
         }} class="p-2 flex-1" class:bg-selected={subMenu === 0}>
-            <span>{language.template}</span>
+            <span>{m.template()}</span>
         </button>
         <button onclick={() => {
             subMenu = 1
         }} class="p-2 flex-1" class:bg-selected={subMenu === 1}>
-            <span>{language.settings}</span>
+            <span>{m.settings()}</span>
         </button>
     </div>
 {/if}
@@ -454,55 +454,55 @@ import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts
         {/if}
     </div>
 
-    <span class="text-textcolor2 text-sm mt-2">{tokens} {language.fixedTokens}</span>
-    <span class="text-textcolor2 mb-6 text-sm mt-2">{extokens} {language.exactTokens}</span>
+    <span class="text-textcolor2 text-sm mt-2">{tokens} {m.fixedTokens()}</span>
+    <span class="text-textcolor2 mb-6 text-sm mt-2">{extokens} {m.exactTokens()}</span>
 {:else}
-    <span class="text-textcolor mt-4">{language.postEndInnerFormat}</span>
+    <span class="text-textcolor mt-4">{m.postEndInnerFormat()}</span>
     <TextInput bind:value={activePreset.promptSettings.postEndInnerFormat}/>
 
-    <Check bind:check={activePreset.promptSettings.sendChatAsSystem} name={language.sendChatAsSystem} className="mt-4"/>
-    <Check bind:check={activePreset.promptSettings.sendName} name={language.formatGroupInSingle} className="mt-4"/>
-    <Check bind:check={activePreset.promptSettings.trimStartNewChat} name={language.trimStartNewChat} className="mt-4"/>
-    <Check bind:check={activePreset.promptSettings.utilOverride} name={language.utilOverride} className="mt-4"/>
-    <Check bind:check={activePreset.jsonSchemaEnabled} name={language.enableJsonSchema} className="mt-4"/>
-    <Check bind:check={activePreset.outputImageModal} name={language.outputImageModal} className="mt-4"/>
+    <Check bind:check={activePreset.promptSettings.sendChatAsSystem} name={m.sendChatAsSystem()} className="mt-4"/>
+    <Check bind:check={activePreset.promptSettings.sendName} name={m.formatGroupInSingle()} className="mt-4"/>
+    <Check bind:check={activePreset.promptSettings.trimStartNewChat} name={m.trimStartNewChat()} className="mt-4"/>
+    <Check bind:check={activePreset.promptSettings.utilOverride} name={m.utilOverride()} className="mt-4"/>
+    <Check bind:check={activePreset.jsonSchemaEnabled} name={m.enableJsonSchema()} className="mt-4"/>
+    <Check bind:check={activePreset.outputImageModal} name={m.outputImageModal()} className="mt-4"/>
 
-    <Check bind:check={activePreset.strictJsonSchema} name={language.strictJsonSchema} className="mt-4"/>
+    <Check bind:check={activePreset.strictJsonSchema} name={m.strictJsonSchema()} className="mt-4"/>
 
     {#if appSettings.showUnrecommended}
-        <Check bind:check={activePreset.promptSettings.customChainOfThought} name={language.customChainOfThought} className="mt-4">
+        <Check bind:check={activePreset.promptSettings.customChainOfThought} name={m.customChainOfThought()} className="mt-4">
             <Help unrecommended key='customChainOfThought' />
         </Check>
     {/if}
-    <span class="text-textcolor mt-4">{language.maxThoughtTagDepth}</span>
+    <span class="text-textcolor mt-4">{m.maxThoughtTagDepth()}</span>
     <NumberInput bind:value={activePreset.promptSettings.maxThoughtTagDepth}/>
-    <span class="text-textcolor mt-4">{language.groupOtherBotRole} <Help key="groupOtherBotRole"/></span>
+    <span class="text-textcolor mt-4">{m.groupOtherBotRole()} <Help key="groupOtherBotRole"/></span>
     <SelectInput bind:value={activePreset.groupOtherBotRole}>
         <OptionInput value="user">User</OptionInput>
         <OptionInput value="system">System</OptionInput>
         <OptionInput value="assistant">assistant</OptionInput>
     </SelectInput>
-    <span class="text-textcolor mt-4">{language.customPromptTemplateToggle} <Help key='customPromptTemplateToggle' /></span>
+    <span class="text-textcolor mt-4">{m.customPromptTemplateToggle()} <Help key='customPromptTemplateToggle' /></span>
     <TextAreaInput bind:value={activePreset.customPromptTemplateToggle}/>
-    <span class="text-textcolor mt-4">{language.defaultVariables} <Help key='defaultVariables' /></span>
+    <span class="text-textcolor mt-4">{m.defaultVariables()} <Help key='defaultVariables' /></span>
     <TextAreaInput bind:value={activePreset.templateDefaultVariables}/>
-    <span class="text-textcolor mt-4">{language.predictedOutput}</span>
+    <span class="text-textcolor mt-4">{m.predictedOutput()}</span>
     <TextAreaInput bind:value={appSettings.OAIPrediction}/>
-    <span class="text-textcolor mt-4">{language.autoSuggest} <Help key='autoSuggest' /></span>
+    <span class="text-textcolor mt-4">{m.autoSuggest()} <Help key='autoSuggest' /></span>
     <TextAreaInput bind:value={activePreset.autoSuggestPrompt} placeholder={defaultAutoSuggestPrompt}/>
-    <span class="text-textcolor mt-4">{language.groupInnerFormat} <Help key='groupInnerFormat' /></span>
+    <span class="text-textcolor mt-4">{m.groupInnerFormat()} <Help key='groupInnerFormat' /></span>
     <TextAreaInput placeholder={`<{{char}}\'s Message>\n{{slot}}\n</{{char}}\'s Message>`} bind:value={activePreset.groupTemplate}/>
-    <span class="text-textcolor mt-4">{language.systemContentReplacement} <Help key="systemContentReplacement"/></span>
+    <span class="text-textcolor mt-4">{m.systemContentReplacement()} <Help key="systemContentReplacement"/></span>
     <TextAreaInput bind:value={activePreset.systemContentReplacement}/>
-    <span class="text-textcolor mt-4">{language.systemRoleReplacement} <Help key="systemRoleReplacement"/></span>
+    <span class="text-textcolor mt-4">{m.systemRoleReplacement()} <Help key="systemRoleReplacement"/></span>
     <SelectInput bind:value={activePreset.systemRoleReplacement}>
         <OptionInput value="user">User</OptionInput>
         <OptionInput value="assistant">assistant</OptionInput>
     </SelectInput>
     {#if activePreset.jsonSchemaEnabled}
-        <span class="text-textcolor mt-4">{language.jsonSchema} <Help key='jsonSchema' /></span>
+        <span class="text-textcolor mt-4">{m.jsonSchema()} <Help key='jsonSchema' /></span>
         <TextAreaInput bind:value={activePreset.jsonSchema}/>
-        <span class="text-textcolor mt-4">{language.extractJson} <Help key='extractJson' /></span>
+        <span class="text-textcolor mt-4">{m.extractJson()} <Help key='extractJson' /></span>
         <TextInput bind:value={activePreset.extractJson}/>
     {/if}
 
@@ -513,7 +513,7 @@ import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts
     {#snippet fallbackModelList(arg:'model'|'memory'|'translate'|'emotion'|'otherAx')}
         {#each activePreset.fallbackModels[arg] as model, i}
             <span class="text-textcolor mt-4">
-                {language.model} {i + 1}
+                {m.model()} {i + 1}
             </span>
             <ModelList bind:value={activePreset.fallbackModels[arg][i]} blankable />
         {/each}
@@ -531,11 +531,11 @@ import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts
         </div>
     {/snippet}
 
-    <Accordion name={language.fallbackModel} styled>
-        <Check bind:check={activePreset.fallbackWhenBlankResponse} name={language.fallbackWhenBlankResponse} className="mt-4"/>
-        <Check bind:check={appSettings.doNotChangeFallbackModels} name={language.doNotChangeFallbackModels} className="mt-4"/>
+    <Accordion name={m.fallbackModel()} styled>
+        <Check bind:check={activePreset.fallbackWhenBlankResponse} name={m.fallbackWhenBlankResponse()} className="mt-4"/>
+        <Check bind:check={appSettings.doNotChangeFallbackModels} name={m.doNotChangeFallbackModels()} className="mt-4"/>
 
-        <Accordion name={language.model} styled>
+        <Accordion name={m.model()} styled>
             {@render fallbackModelList('model')}
         </Accordion>
         <Accordion name={"Memory"} styled>

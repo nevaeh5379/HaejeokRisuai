@@ -1,4 +1,4 @@
-import { language } from "src/lang";
+import * as m from "src/paraglide/messages";
 import { alertConfirm } from "src/ts/gui/alert";
 import type { groupChat, loreBook } from "@risuai/protocol/domain/database.ts";
 import type {
@@ -17,7 +17,7 @@ import { getCharacter } from "./utils";
 export class CharacterHandler extends MCPToolHandler {
   private promptAccess(tool: string, action: string) {
     return alertConfirm(
-      language.mcpAccessPrompt
+      m.mcpAccessPrompt()
         .replace("{{tool}}", tool)
         .replace("{{action}}", action),
     );

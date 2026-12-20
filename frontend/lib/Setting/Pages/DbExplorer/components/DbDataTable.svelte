@@ -7,8 +7,7 @@
         FileCode2Icon,
         HashIcon
     } from '@lucide/svelte'
-    import { language } from 'src/lang'
-    import type {
+    import * as m from "src/paraglide/messages";import type {
         NodePostgresColumnInfo,
         NodePostgresTableData
     } from 'src/ts/storage/sql/nodeStorageTypes'
@@ -162,7 +161,7 @@
                         class="px-4 py-16 text-center text-xs text-textcolor2"
                         colspan={tableData.columns.length + 1}
                     >
-                        {language.postgresDbExplorerEmptyTable}
+                        {m.postgresDbExplorerEmptyTable()}
                     </td>
                 </tr>
             {/each}

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { JsonView, collapseAllNested } from "@humanspeak/svelte-json-view-lite";
-  import { language } from "src/lang";
+  import * as m from "src/paraglide/messages";
   import TextAreaInput from "src/lib/UI/GUI/TextAreaInput.svelte";
 
   let { workflow = $bindable() }: { workflow: string } = $props();
@@ -11,7 +11,7 @@
   function parseWorkflow(): object {
     const value: unknown = JSON.parse(workflow);
     if (value === null || typeof value !== "object") {
-      throw new Error(language.comfyWorkflows.invalidJson);
+      throw new Error(m.comfyWorkflows_invalidJson());
     }
     return value;
   }
@@ -22,7 +22,7 @@
     try {
       return { data: parseWorkflow(), error: "" };
     } catch {
-      return { data: null, error: language.comfyWorkflows.invalidJson };
+      return { data: null, error: m.comfyWorkflows_invalidJson() };
     }
   });
 
@@ -32,7 +32,7 @@
       try {
         parseWorkflow();
       } catch {
-        validationError = language.comfyWorkflows.invalidJson;
+        validationError = m.comfyWorkflows_invalidJson();
         return;
       }
     }
@@ -46,13 +46,13 @@
     aria-pressed={editing}
     onclick={toggleEditing}
   >
-    {editing ? language.comfyWorkflows.viewJson : language.comfyWorkflows.editJson}
+    {editing ? m.comfyWorkflows_viewJson() : m.comfyWorkflows_editJson()}
   </button>
   {#if editing}
     <TextAreaInput size="sm" height="32" bind:value={workflow} />
   {:else if parsed.data}
     <div class="workflow-json max-h-96 overflow-auto rounded-md border border-darkborderc text-sm">
-      <JsonView data={parsed.data} shouldExpandNode={collapseAllNested} clickToExpandNode aria-label={language.comfyWorkflows.viewJson} />
+      <JsonView data={parsed.data} shouldExpandNode={collapseAllNested} clickToExpandNode aria-label={m.comfyWorkflows_viewJson()} />
     </div>
   {/if}
   {#if parsed.error || validationError}

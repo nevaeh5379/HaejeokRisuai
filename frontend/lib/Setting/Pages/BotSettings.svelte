@@ -2,7 +2,7 @@
 
     import { onDestroy } from "svelte";
     import Check from "src/lib/UI/GUI/CheckInput.svelte";
-    import { language } from "src/lang";
+    import * as m from "src/paraglide/messages";
     import Help from "src/lib/Others/Help.svelte";
 
     import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
@@ -734,13 +734,13 @@
         }
     }
     let currentSectionTitle = $derived.by(() => {
-        if (submenu === 1) return language.parameters;
-        if (submenu === 2) return language.prompt;
-        if (submenu === 3) return language.others;
+        if (submenu === 1) return m.parameters();
+        if (submenu === 2) return m.prompt();
+        if (submenu === 3) return m.others();
         if (submenu === 0 || submenu === -1) {
-            if (modelTab === 'main') return language.mainModelCardTitle || language.model;
-            if (modelTab === 'sub') return language.subModelCardTitle || language.submodel;
-            if (modelTab === 'provider') return language.providerSettings || "API & Providers";
+            if (modelTab === 'main') return m.mainModelCardTitle() || m.model();
+            if (modelTab === 'sub') return m.subModelCardTitle() || m.submodel();
+            if (modelTab === 'provider') return m.providerSettings() || "API & Providers";
         }
         return '';
     });
@@ -754,13 +754,13 @@
 </script>
 
 {#snippet providerRoleSelector(providerName: string)}
-    <span class="text-xs text-textcolor2">{providerName} {language.model}</span>
+    <span class="text-xs text-textcolor2">{providerName} {m.model()}</span>
     {#if activePreset.seperateModelsForAxModels}
         <div class="flex flex-wrap gap-1">
             <SegmentedControl
                 bind:value={providerModelRole}
                 options={[
-                    { value: 'main', label: language.mainModelCardTitle || language.model },
+                    { value: 'main', label: m.mainModelCardTitle() || m.model() },
                     { value: 'memory', label: 'Memory' },
                     { value: 'translate', label: 'Translate' },
                     { value: 'emotion', label: 'Emotion' },
@@ -773,8 +773,8 @@
         <SegmentedControl
             bind:value={providerModelRole}
             options={[
-                { value: 'main', label: language.mainModelCardTitle || language.model },
-                { value: 'sub', label: language.subModelCardTitle || language.submodel }
+                { value: 'main', label: m.mainModelCardTitle() || m.model() },
+                { value: 'sub', label: m.subModelCardTitle() || m.submodel() }
             ]}
             size="md"
         />
@@ -783,7 +783,7 @@
 
 <div class="mb-3 flex items-center justify-between">
     <div class="flex items-baseline gap-2.5">
-        <h2 class="text-2xl font-bold">{language.chatBot}</h2>
+        <h2 class="text-2xl font-bold">{m.chatBot()}</h2>
         {#if hideTabs && currentSectionTitle}
             <span class="text-base font-medium text-textcolor2">/ {currentSectionTitle}</span>
         {/if}
@@ -795,22 +795,22 @@
         <button onclick={() => {
             submenu = 0
         }} class="py-2 px-3 flex-1 rounded-lg text-xs sm:text-sm font-bold transition-colors flex items-center justify-center {submenu === 0 ? 'bg-darkbutton text-textcolor shadow-sm' : 'text-textcolor2 hover:text-textcolor'}">
-            <span>{language.model}</span>
+            <span>{m.model()}</span>
         </button>
         <button onclick={() => {
             submenu = 1
         }} class="py-2 px-3 flex-1 rounded-lg text-xs sm:text-sm font-bold transition-colors flex items-center justify-center {submenu === 1 ? 'bg-darkbutton text-textcolor shadow-sm' : 'text-textcolor2 hover:text-textcolor'}">
-            <span>{language.parameters}</span>
+            <span>{m.parameters()}</span>
         </button>
         <button onclick={() => {
             submenu = 2
         }} class="py-2 px-3 flex-1 rounded-lg text-xs sm:text-sm font-bold transition-colors flex items-center justify-center {submenu === 2 ? 'bg-darkbutton text-textcolor shadow-sm' : 'text-textcolor2 hover:text-textcolor'}">
-            <span>{language.prompt}</span>
+            <span>{m.prompt()}</span>
         </button>
         <button onclick={() => {
             submenu = 3
         }} class="py-2 px-3 flex-1 rounded-lg text-xs sm:text-sm font-bold transition-colors flex items-center justify-center {submenu === 3 ? 'bg-darkbutton text-textcolor shadow-sm' : 'text-textcolor2 hover:text-textcolor'}">
-            <span>{language.others}</span>
+            <span>{m.others()}</span>
         </button>
     </div>
 {/if}
@@ -824,14 +824,14 @@
                     onclick={() => { modelTab = 'main'; providerModelRole = 'main'; }}
                     class="py-1.5 px-3 flex-1 rounded-lg text-xs sm:text-sm font-bold transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap {modelTab === 'main' ? 'bg-darkbutton text-textcolor shadow-sm' : 'text-textcolor2 hover:text-textcolor'}"
                 >
-                    <span>{language.mainModelCardTitle || language.model}</span>
+                    <span>{m.mainModelCardTitle() || m.model()}</span>
                     <Help key="model" />
                 </button>
                 <button
                     onclick={() => { modelTab = 'sub'; providerModelRole = 'sub'; }}
                     class="py-1.5 px-3 flex-1 rounded-lg text-xs sm:text-sm font-bold transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap {modelTab === 'sub' ? 'bg-darkbutton text-textcolor shadow-sm' : 'text-textcolor2 hover:text-textcolor'}"
                 >
-                    <span>{language.subModelCardTitle || language.submodel}</span>
+                    <span>{m.subModelCardTitle() || m.submodel()}</span>
                     <Help key="submodel" />
                 </button>
                 <button
@@ -839,7 +839,7 @@
                     class="py-1.5 px-3 flex-1 rounded-lg text-xs sm:text-sm font-bold transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap {modelTab === 'provider' ? 'bg-darkbutton text-textcolor shadow-sm' : 'text-textcolor2 hover:text-textcolor'}"
                 >
                     <KeyIcon size={14} />
-                    <span>{language.providerSettings || "API & Providers"}</span>
+                    <span>{m.providerSettings() || "API & Providers"}</span>
                 </button>
             </div>
         {/if}
@@ -852,7 +852,7 @@
                 <!-- Main Model Options (Bottom) -->
                 <div class="flex flex-col gap-2.5 pt-3 border-t border-darkborderc/60">
                     {#if !usesOllamaCloud && (modelInfo.flags.includes(LLMFlags.hasStreaming) || subModelInfo.flags.includes(LLMFlags.hasStreaming))}
-                        <Check bind:check={appSettings.useStreaming} name={`Response ${language.streaming}`} />
+                        <Check bind:check={appSettings.useStreaming} name={`Response ${m.streaming()}`} />
 
                         {#if appSettings.useStreaming && (modelInfo.flags.includes(LLMFlags.geminiThinking) || subModelInfo.flags.includes(LLMFlags.geminiThinking))}
                             <Check bind:check={appSettings.streamGeminiThoughts} name={`Stream Gemini Thoughts`} />
@@ -860,12 +860,12 @@
                     {/if}
 
                     {#if activePreset.aiModel === 'reverse_proxy' || activePreset.subModel === 'reverse_proxy'}
-                        <Check bind:check={appSettings.reverseProxyOobaMode} name={`${language.reverseProxyOobaMode}`} />
+                        <Check bind:check={appSettings.reverseProxyOobaMode} name={`${m.reverseProxyOobaMode()}`} />
                     {/if}
 
                     {#if modelInfo.provider === LLMProvider.NovelAI || subModelInfo.provider === LLMProvider.NovelAI}
-                        <Check bind:check={activePreset.NAIadventure} name={language.textAdventureNAI} />
-                        <Check bind:check={activePreset.NAIappendName} name={language.appendNameNAI} />
+                        <Check bind:check={activePreset.NAIadventure} name={m.textAdventureNAI()} />
+                        <Check bind:check={activePreset.NAIappendName} name={m.appendNameNAI()} />
                     {/if}
                 </div>
             </div>
@@ -874,14 +874,14 @@
             <!-- Auxiliary Model Section -->
             <div class="flex flex-col gap-3">
                 <div class="flex items-center justify-between pb-1">
-                    <Check bind:check={activePreset.seperateModelsForAxModels} name={language.seperateModelsForAxModels} />
+                    <Check bind:check={activePreset.seperateModelsForAxModels} name={m.seperateModelsForAxModels()} />
                 </div>
 
                 {#if !activePreset.seperateModelsForAxModels}
                     <ModelBrowser bind:value={activePreset.subModel} blankable />
                 {:else}
                     <div class="flex items-center mb-1">
-                        <Check bind:check={appSettings.doNotChangeSeperateModels} name={language.doNotChangeSeperateModels} />
+                        <Check bind:check={appSettings.doNotChangeSeperateModels} name={m.doNotChangeSeperateModels()} />
                     </div>
 
                     <!-- Aux feature sub-tabs -->
@@ -1026,7 +1026,7 @@
                         </button>
                         {#if isProviderOpen('openai', usesOpenAI)}
                             <div class="px-3.5 pb-3.5 pt-1 border-t border-darkborderc/40 flex flex-col gap-2">
-                                <span class="text-xs text-textcolor2">OpenAI {language.apiKey} <Help key="oaiapikey"/></span>
+                                <span class="text-xs text-textcolor2">OpenAI {m.apiKey()} <Help key="oaiapikey"/></span>
                                 <TextInput hideText={appSettings.hideApiKey} marginBottom={false} size={"sm"} bind:value={appSettings.openAIKey} placeholder="sk-..." />
                             </div>
                         {/if}
@@ -1050,7 +1050,7 @@
                         </button>
                         {#if isProviderOpen('anthropic', usesAnthropicOrAWS)}
                             <div class="px-3.5 pb-3.5 pt-1 border-t border-darkborderc/40 flex flex-col gap-2">
-                                <span class="text-xs text-textcolor2">Claude {language.apiKey}</span>
+                                <span class="text-xs text-textcolor2">Claude {m.apiKey()}</span>
                                 <TextInput hideText={appSettings.hideApiKey} marginBottom={false} size={"sm"} placeholder="sk-ant-..." bind:value={appSettings.claudeAPIKey} />
                             </div>
                         {/if}
@@ -1076,17 +1076,17 @@
                             <div class="px-3.5 pb-3.5 pt-1 border-t border-darkborderc/40 flex flex-col gap-2">
                                 {@render providerRoleSelector('OpenRouter')}
 
-                                <span class="text-xs text-textcolor2">OpenRouter {language.apiKey}</span>
+                                <span class="text-xs text-textcolor2">OpenRouter {m.apiKey()}</span>
                                 <TextInput hideText={appSettings.hideApiKey} marginBottom={false} size={"sm"} bind:value={appSettings.openrouterKey} />
 
-                                <span class="text-xs text-textcolor2 mt-1">{language.tokenizer}</span>
+                                <span class="text-xs text-textcolor2 mt-1">{m.tokenizer()}</span>
                                 <SelectInput bind:value={appSettings.customTokenizer}>
                                     {#each tokenizerList as entry}
                                         <OptionInput value={entry[0]}>{entry[1]}</OptionInput>
                                     {/each}
                                 </SelectInput>
 
-                                <span class="text-xs text-textcolor2 mt-1">OpenRouter {language.model}</span>
+                                <span class="text-xs text-textcolor2 mt-1">OpenRouter {m.model()}</span>
                                 {#await getOpenRouterModels()}
                                     {#if providerModelRole === 'main'}
                                         <ModelGrid bind:value={activePreset.openrouterRequestModel} pinnedItems={openrouterPinnedItems} loading={true} />
@@ -1128,7 +1128,7 @@
                             <div class="px-3.5 pb-3.5 pt-1 border-t border-darkborderc/40 flex flex-col gap-2">
                                 {@render providerRoleSelector('NanoGPT')}
 
-                                <span class="text-xs text-textcolor2">NanoGPT {language.apiKey}</span>
+                                <span class="text-xs text-textcolor2">NanoGPT {m.apiKey()}</span>
                                 <TextInput hideText={appSettings.hideApiKey} marginBottom={false} size={"sm"} bind:value={appSettings.nanogptKey} />
 
                                 <NanoGPTDashboard apiKey={appSettings.nanogptKey} />
@@ -1136,37 +1136,37 @@
                                 {#if appSettings.nanogptSubscriptionState === 'active' || appSettings.nanogptSubscriptionState === 'grace'}
                                     <div class="flex items-center">
                                         {#if providerModelRole === 'main'}
-                                            <CheckInput bind:check={appSettings.nanogptUseSubscriptionEndpoint} name={language.nanoGPTUseSubscriptionEndpoint} />
+                                            <CheckInput bind:check={appSettings.nanogptUseSubscriptionEndpoint} name={m.nanoGPTUseSubscriptionEndpoint()} />
                                         {:else if isFeatureRole && currentOverride}
                                             <CheckInput
                                                 check={getEffectiveNanoGPTSubscription(providerModelRole)}
                                                 onChange={(check) => setFeatureNanoGPTSubscription(providerModelRole as FeatureRole, check)}
-                                                name={language.nanoGPTUseSubscriptionEndpoint}
+                                                name={m.nanoGPTUseSubscriptionEndpoint()}
                                             />
                                         {:else}
-                                            <CheckInput bind:check={appSettings.nanogptSubUseSubscriptionEndpoint} name={language.nanoGPTUseSubscriptionEndpoint} />
+                                            <CheckInput bind:check={appSettings.nanogptSubUseSubscriptionEndpoint} name={m.nanoGPTUseSubscriptionEndpoint()} />
                                         {/if}
                                     </div>
                                 {/if}
 
-                                <span class="text-xs text-textcolor2 mt-1">NanoGPT {language.model}</span>
+                                <span class="text-xs text-textcolor2 mt-1">NanoGPT {m.model()}</span>
                                 <SegmentedControl
                                     value={getNanoGPTInputMode()}
                                     onchange={changeNanoGPTInputMode}
                                     options={[
-                                        { value: 'list', label: language.nanoGPTSelectFromList || 'Select from List' },
-                                        { value: 'manual', label: language.nanoGPTManualInput || 'Manual Input' }
+                                        { value: 'list', label: m.nanoGPTSelectFromList() || 'Select from List' },
+                                        { value: 'manual', label: m.nanoGPTManualInput() || 'Manual Input' }
                                     ]}
                                     size="md"
                                 />
 
                                 {#if getNanoGPTInputMode() === 'manual'}
                                     {#if providerModelRole === 'main'}
-                                        <TextInput marginBottom={false} size={"sm"} bind:value={appSettings.nanogptRequestModel} placeholder={language.nanoGPTManualModelSelect || "Manual Model Select"} oninput={() => { appSettings.nanogptRequestModelName = ''; appSettings.nanogptProvider = ''; }}/>
+                                        <TextInput marginBottom={false} size={"sm"} bind:value={appSettings.nanogptRequestModel} placeholder={m.nanoGPTManualModelSelect() || "Manual Model Select"} oninput={() => { appSettings.nanogptRequestModelName = ''; appSettings.nanogptProvider = ''; }}/>
                                     {:else if isFeatureRole && currentOverride}
-                                        <TextInput marginBottom={false} size={"sm"} bind:value={currentOverride.nanogptRequestModel} placeholder={language.nanoGPTManualModelSelect || "Manual Model Select"} oninput={() => { currentOverride.nanogptRequestModelName = ''; currentOverride.nanogptProvider = ''; }}/>
+                                        <TextInput marginBottom={false} size={"sm"} bind:value={currentOverride.nanogptRequestModel} placeholder={m.nanoGPTManualModelSelect() || "Manual Model Select"} oninput={() => { currentOverride.nanogptRequestModelName = ''; currentOverride.nanogptProvider = ''; }}/>
                                     {:else}
-                                        <TextInput marginBottom={false} size={"sm"} bind:value={appSettings.nanogptSubRequestModel} placeholder={language.nanoGPTManualModelSelect || "Manual Model Select"} oninput={() => { appSettings.nanogptSubRequestModelName = ''; appSettings.nanogptSubProvider = ''; }}/>
+                                        <TextInput marginBottom={false} size={"sm"} bind:value={appSettings.nanogptSubRequestModel} placeholder={m.nanoGPTManualModelSelect() || "Manual Model Select"} oninput={() => { appSettings.nanogptSubRequestModelName = ''; appSettings.nanogptSubProvider = ''; }}/>
                                     {/if}
                                 {:else}
                                     {#await Promise.all([getNanoGPTModels(), getNanoGPTSubscriptionModels(appSettings.nanogptKey)])}
@@ -1266,8 +1266,8 @@
                                 <SegmentedControl
                                     bind:value={appSettings.ollamaInputMode}
                                     options={[
-                                        { value: 'list', label: language.nanoGPTSelectFromList || 'Select from List' },
-                                        { value: 'manual', label: language.nanoGPTManualInput || 'Manual Input' }
+                                        { value: 'list', label: m.nanoGPTSelectFromList() || 'Select from List' },
+                                        { value: 'manual', label: m.nanoGPTManualInput() || 'Manual Input' }
                                     ]}
                                     size="md"
                                 />
@@ -1323,10 +1323,10 @@
                                     {/await}
                                 {/if}
 
-                                <span class="text-xs text-textcolor2 mt-1">Ollama {language.apiKey}</span>
+                                <span class="text-xs text-textcolor2 mt-1">Ollama {m.apiKey()}</span>
                                 <TextInput hideText={appSettings.hideApiKey} marginBottom={false} size={"sm"} bind:value={appSettings.ollamaApiKey} />
 
-                                <span class="text-xs text-textcolor2 mt-1">Ollama {language.format}</span>
+                                <span class="text-xs text-textcolor2 mt-1">Ollama {m.format()}</span>
                                 <SelectInput value={appSettings.ollamaRequestFormat.toString()} onchange={(e) => {
                                     appSettings.ollamaRequestFormat = parseInt(e.currentTarget.value) as LLMFormat
                                 }}>
@@ -1372,10 +1372,10 @@
                                 <span class="text-xs text-textcolor2">URL <Help key="forceUrl"/></span>
                                 <TextInput marginBottom={false} size={"sm"} bind:value={activePreset.forceReplaceUrl} placeholder="https://..." />
 
-                                <span class="text-xs text-textcolor2 mt-1">{language.proxyAPIKey}</span>
+                                <span class="text-xs text-textcolor2 mt-1">{m.proxyAPIKey()}</span>
                                 <TextInput hideText={appSettings.hideApiKey} marginBottom={false} size={"sm"} placeholder="leave blank if none" bind:value={activePreset.proxyKey} />
 
-                                <span class="text-xs text-textcolor2 mt-1">{language.proxyRequestModel}</span>
+                                <span class="text-xs text-textcolor2 mt-1">{m.proxyRequestModel()}</span>
                                 {#if providerModelRole === 'main'}
                                     <TextInput marginBottom={false} size={"sm"} bind:value={activePreset.customProxyRequestModel} placeholder="Model Name" />
                                 {:else if isFeatureRole && currentOverride}
@@ -1384,7 +1384,7 @@
                                     <TextInput marginBottom={false} size={"sm"} bind:value={activePreset.customProxySubRequestModel} placeholder="Model Name" />
                                 {/if}
 
-                                <span class="text-xs text-textcolor2 mt-1">{language.format}</span>
+                                <span class="text-xs text-textcolor2 mt-1">{m.format()}</span>
                                 <SelectInput value={activePreset.customAPIFormat.toString()} onchange={(e) => {
                                     activePreset.customAPIFormat = parseInt(e.currentTarget.value) as LLMFormat
                                 }}>
@@ -1396,7 +1396,7 @@
                                     <OptionInput value={LLMFormat.Cohere.toString()}>Cohere</OptionInput>
                                 </SelectInput>
 
-                                <span class="text-xs text-textcolor2 mt-1">{language.tokenizer}</span>
+                                <span class="text-xs text-textcolor2 mt-1">{m.tokenizer()}</span>
                                 <SelectInput bind:value={appSettings.customTokenizer}>
                                     {#each tokenizerList as entry}
                                         <OptionInput value={entry[0]}>{entry[1]}</OptionInput>
@@ -1424,7 +1424,7 @@
                         </button>
                         {#if isProviderOpen('mistral', usesMistral)}
                             <div class="px-3.5 pb-3.5 pt-1 border-t border-darkborderc/40 flex flex-col gap-2">
-                                <span class="text-xs text-textcolor2">Mistral {language.apiKey}</span>
+                                <span class="text-xs text-textcolor2">Mistral {m.apiKey()}</span>
                                 <TextInput hideText={appSettings.hideApiKey} marginBottom={false} size={"sm"} placeholder="..." bind:value={appSettings.mistralKey} />
                             </div>
                         {/if}
@@ -1448,7 +1448,7 @@
                         </button>
                         {#if isProviderOpen('cohere', usesCohere)}
                             <div class="px-3.5 pb-3.5 pt-1 border-t border-darkborderc/40 flex flex-col gap-2">
-                                <span class="text-xs text-textcolor2">Cohere {language.apiKey}</span>
+                                <span class="text-xs text-textcolor2">Cohere {m.apiKey()}</span>
                                 <TextInput hideText={appSettings.hideApiKey} marginBottom={false} size={"sm"} bind:value={appSettings.cohereAPIKey} />
                             </div>
                         {/if}
@@ -1496,7 +1496,7 @@
                         </button>
                         {#if isProviderOpen('novellist', usesNovelList)}
                             <div class="px-3.5 pb-3.5 pt-1 border-t border-darkborderc/40 flex flex-col gap-2">
-                                <span class="text-xs text-textcolor2">NovelList {language.apiKey}</span>
+                                <span class="text-xs text-textcolor2">NovelList {m.apiKey()}</span>
                                 <TextInput hideText={appSettings.hideApiKey} marginBottom={false} size={"sm"} placeholder="..." bind:value={appSettings.novellistAPI} />
                             </div>
                         {/if}
@@ -1520,7 +1520,7 @@
                         </button>
                         {#if isProviderOpen('mancer', usesMancer)}
                             <div class="px-3.5 pb-3.5 pt-1 border-t border-darkborderc/40 flex flex-col gap-2">
-                                <span class="text-xs text-textcolor2">Mancer {language.apiKey}</span>
+                                <span class="text-xs text-textcolor2">Mancer {m.apiKey()}</span>
                                 <TextInput hideText={appSettings.hideApiKey} marginBottom={false} size={"sm"} placeholder="..." bind:value={appSettings.mancerHeader} />
                             </div>
                         {/if}
@@ -1544,7 +1544,7 @@
                         </button>
                         {#if isProviderOpen('horde', usesHorde)}
                             <div class="px-3.5 pb-3.5 pt-1 border-t border-darkborderc/40 flex flex-col gap-2">
-                                <span class="text-xs text-textcolor2">Horde {language.apiKey}</span>
+                                <span class="text-xs text-textcolor2">Horde {m.apiKey()}</span>
                                 <TextInput hideText={appSettings.hideApiKey} marginBottom={false} size={"sm"} bind:value={appSettings.hordeConfig.apiKey} />
                                 <ChatFormatSettings />
                             </div>
@@ -1594,11 +1594,11 @@
                         </button>
                         {#if isProviderOpen('textgen', usesTextGen)}
                             <div class="px-3.5 pb-3.5 pt-1 border-t border-darkborderc/40 flex flex-col gap-2">
-                                <span class="text-xs text-textcolor2">Blocking {language.providerURL}</span>
+                                <span class="text-xs text-textcolor2">Blocking {m.providerURL()}</span>
                                 <TextInput marginBottom={false} size={"sm"} bind:value={activePreset.textgenWebUIBlockingURL} placeholder="https://..." />
                                 <span class="text-draculared text-xs">You must use textgen webui with --public-api</span>
 
-                                <span class="text-xs text-textcolor2 mt-1">Stream {language.providerURL}</span>
+                                <span class="text-xs text-textcolor2 mt-1">Stream {m.providerURL()}</span>
                                 <TextInput marginBottom={false} size={"sm"} bind:value={activePreset.textgenWebUIStreamURL} placeholder="wss://..." />
                                 {#if !isTauri}
                                     <span class="text-draculared text-xs">You are using web version. You must use ngrok or tunnels for local WebUI.</span>
@@ -1626,7 +1626,7 @@
                         </button>
                         {#if isProviderOpen('ooba', usesOoba)}
                             <div class="px-3.5 pb-3.5 pt-1 border-t border-darkborderc/40 flex flex-col gap-2">
-                                <span class="text-xs text-textcolor2">Ooba {language.providerURL}</span>
+                                <span class="text-xs text-textcolor2">Ooba {m.providerURL()}</span>
                                 <TextInput marginBottom={false} size={"sm"} bind:value={activePreset.textgenWebUIBlockingURL} placeholder="https://..." />
                             </div>
                         {/if}
@@ -1639,7 +1639,7 @@
                             onclick={() => toggleProvider('plugin', usesCustomPlugin)}
                         >
                             <div class="flex items-center gap-2">
-                                <span class="font-bold text-sm text-textcolor">{language.plugin}</span>
+                                <span class="font-bold text-sm text-textcolor">{m.plugin()}</span>
                                 {#if usesCustomPlugin}
                                     <span class="px-1.5 py-0.2 rounded text-[10px] font-bold bg-selected text-textcolor">In Use</span>
                                 {/if}
@@ -1722,7 +1722,7 @@
             <Check bind:check={activePreset.ooba.skip_special_tokens} name={'Skip Special Tokens'}/>
         </div>
         <div class="flex items-center mt-4">
-            <Check check={!!activePreset.localStopStrings} name={language.customStopWords} onChange={() => {
+            <Check check={!!activePreset.localStopStrings} name={m.customStopWords()} onChange={() => {
                 if(!activePreset.localStopStrings){
                     activePreset.localStopStrings = []
                 }
@@ -1761,7 +1761,7 @@
         <div class="flex flex-col p-3 rounded-md border-selected border mt-4">
             <ChatFormatSettings />
         </div>
-        <Check bind:check={activePreset.ooba.formating.useName} name={language.useNamePrefix}/>
+        <Check bind:check={activePreset.ooba.formating.useName} name={m.useNamePrefix()}/>
 
     {:else if modelInfo.format === LLMFormat.NovelAI}
         <div class="flex flex-col p-3 bg-darkbg mt-4">
@@ -1834,7 +1834,7 @@
             <tbody>
             <tr>
                 <th class="font-medium">Bias</th>
-                <th class="font-medium">{language.value}</th>
+                <th class="font-medium">{m.value()}</th>
                 <th>
                     <button class="font-medium cursor-pointer hover:text-green-500 w-full flex justify-center items-center" onclick={() => {
                         let bia = activePreset.bias
@@ -1845,7 +1845,7 @@
             </tr>
             {#if activePreset.bias.length === 0}
                 <tr>
-                    <td colspan="3" class="text-textcolor2">{language.noBias}</td>
+                    <td colspan="3" class="text-textcolor2">{m.noBias()}</td>
                 </tr>
             {/if}
             {#each activePreset.bias as bias, i}
@@ -1883,12 +1883,12 @@
         </div>
     </Accordion>
 
-    <Accordion styled name="{language.additionalParams} " help="additionalParams">
+    <Accordion styled name="{m.additionalParams()} " help="additionalParams">
         <table class="contain w-full max-w-full tabler">
             <tbody>
             <tr>
-                <th class="font-medium">{language.key}</th>
-                <th class="font-medium">{language.value}</th>
+                <th class="font-medium">{m.key()}</th>
+                <th class="font-medium">{m.value()}</th>
                 <th>
                     <button class="font-medium cursor-pointer hover:text-green-500 w-full flex justify-center items-center" onclick={() => {
                         appSettings.additionalParams.push(['', ''])
@@ -1897,7 +1897,7 @@
             </tr>
             {#if appSettings.additionalParams.length === 0}
                 <tr class="text-textcolor2">
-                    <td colspan="3">{language.noData}</td>
+                    <td colspan="3">{m.noData()}</td>
                 </tr>
             {/if}
             {#each appSettings.additionalParams as additionalParams, i}
@@ -1922,13 +1922,13 @@
     </Accordion>
 
 
-    <Accordion styled name={language.promptTemplate}>
+    <Accordion styled name={m.promptTemplate()}>
         {#if activePreset.promptTemplate}
             {#if submenu !== -1}
                 <PromptSettings mode='inline' subMenu={1} />
             {/if}
         {:else}
-            <Check check={false} name={language.usePromptTemplate} onChange={() => {
+            <Check check={false} name={m.usePromptTemplate()} onChange={() => {
                 activePreset.promptTemplate = []
             }}/>
         {/if}
@@ -1947,8 +1947,8 @@
         </Button>
     {/snippet}
 
-    <Accordion styled name={language.customFlags}>
-        <Check bind:check={activePreset.enableCustomFlags} name={language.enableCustomFlags}/>
+    <Accordion styled name={m.customFlags()}>
+        <Check bind:check={activePreset.enableCustomFlags} name={m.enableCustomFlags()}/>
 
 
         {#if activePreset.enableCustomFlags}
@@ -1981,12 +1981,12 @@
         {/if}
     </Accordion>
 
-    <Accordion styled name={language.moduleIntergration} help="moduleIntergration">
+    <Accordion styled name={m.moduleIntergration()} help="moduleIntergration">
         <TextAreaInput bind:value={activePreset.moduleIntergration} fullwidth height={"32"} autocomplete="off"/>
     </Accordion>
 
-    <Accordion styled name={language.tools}>
-        <Check name={language.search} check={activePreset.modelTools.includes('search')} onChange={() => {
+    <Accordion styled name={m.tools()}>
+        <Check name={m.search()} check={activePreset.modelTools.includes('search')} onChange={() => {
             if(activePreset.modelTools.includes('search')){
                 activePreset.modelTools = activePreset.modelTools.filter((tool: string) => tool !== 'search')
             }
@@ -1996,21 +1996,21 @@
         }} />
     </Accordion>
 
-    <Accordion styled name={language.regexScript}>
+    <Accordion styled name={m.regexScript()}>
         <RegexList bind:value={activePreset.regex} buttons />
     </Accordion>
 
-    <Accordion styled name={language.icon}>
+    <Accordion styled name={m.icon()}>
         <div class="p-2 rounded-md border border-darkborderc flex flex-col items-center gap-2">
             <span>
-                {language.preview}
+                {m.preview()}
             </span>
             <div class="flex items-center justify-center gap-2">
                 {#if presetMeta.activeImage}
                     <img src={presetMeta.activeImage} alt="icon" class="w-6 h-6 rounded-md" decoding="async"/>
                     <span class="text-textcolor2">{presetMeta.activeName}</span>
                 {:else}
-                    <span class="text-textcolor2">{language.noImages}</span>
+                    <span class="text-textcolor2">{m.noImages()}</span>
                 {/if}
             </div>
         </div>
@@ -2047,25 +2047,25 @@
         </button>
     </Accordion>
     {#if submenu !== -1}
-        <Button onclick={() => {$openPresetList = true}} className="mt-4">{language.presets}</Button>
+        <Button onclick={() => {$openPresetList = true}} className="mt-4">{m.presets()}</Button>
     {/if}
 {/if}
 
 {#if submenu === 2 || submenu === -1}
     {#if !activePreset.promptTemplate}
-        <span class="text-textcolor">{language.mainPrompt} <Help key="mainprompt"/></span>
+        <span class="text-textcolor">{m.mainPrompt()} <Help key="mainprompt"/></span>
         <TextAreaInput fullwidth autocomplete="off" height={"32"} bind:value={activePreset.mainPrompt}></TextAreaInput>
-        <span class="text-textcolor2 mb-6 text-sm mt-2">{tokens.mainPrompt} {language.tokens}</span>
-        <span class="text-textcolor">{language.jailbreakPrompt} <Help key="jailbreak"/></span>
+        <span class="text-textcolor2 mb-6 text-sm mt-2">{tokens.mainPrompt} {m.tokens()}</span>
+        <span class="text-textcolor">{m.jailbreakPrompt()} <Help key="jailbreak"/></span>
         <TextAreaInput fullwidth autocomplete="off" height={"32"} bind:value={activePreset.jailbreak}></TextAreaInput>
-        <span class="text-textcolor2 mb-6 text-sm mt-2">{tokens.jailbreak} {language.tokens}</span>
-        <span class="text-textcolor">{language.globalNote} <Help key="globalNote"/></span>
+        <span class="text-textcolor2 mb-6 text-sm mt-2">{tokens.jailbreak} {m.tokens()}</span>
+        <span class="text-textcolor">{m.globalNote()} <Help key="globalNote"/></span>
         <TextAreaInput fullwidth autocomplete="off" height={"32"} bind:value={activePreset.globalNote}></TextAreaInput>
-        <span class="text-textcolor2 mb-6 text-sm mt-2">{tokens.globalNote} {language.tokens}</span>
-        <span class="text-textcolor mb-2 mt-4">{language.formatingOrder} <Help key="formatOrder"/></span>
+        <span class="text-textcolor2 mb-6 text-sm mt-2">{tokens.globalNote} {m.tokens()}</span>
+        <span class="text-textcolor mb-2 mt-4">{m.formatingOrder()} <Help key="formatOrder"/></span>
         <DropList bind:list={activePreset.formatingOrder} />
         <div class="flex items-center mt-4">
-            <Check bind:check={activePreset.promptPreprocess} name={language.promptPreprocess}/>
+            <Check bind:check={activePreset.promptPreprocess} name={m.promptPreprocess()}/>
         </div>
     {:else if submenu === 2}
         <PromptSettings mode='inline' />
@@ -2075,9 +2075,9 @@
 
 {#if activePreset.promptTemplate && submenu === -1}
     <div class="mt-2">
-        <Button onclick={goPromptTemplate} size="sm">{language.promptTemplate}</Button>
+        <Button onclick={goPromptTemplate} size="sm">{m.promptTemplate()}</Button>
     </div>
 {/if}
 {#if submenu === -1}
-    <Button onclick={() => {$openPresetList = true}} className="mt-4">{language.presets}</Button>
+    <Button onclick={() => {$openPresetList = true}} className="mt-4">{m.presets()}</Button>
 {/if}

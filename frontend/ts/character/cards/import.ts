@@ -1,5 +1,5 @@
 import { v4 as uuidv4, v4 } from "uuid";
-import { language } from "src/lang";
+import * as m from "src/paraglide/messages";
 import {
   alertConfirm,
   alertError,
@@ -112,10 +112,10 @@ export async function importCharacterProcess<T extends boolean = false>(f: {
       (da.char_greeting || da.first_mes)
     ) {
       await createCharacterFromLegacy(convertOffSpecCards(da));
-      alertNormal(language.importedCharacter);
+      alertNormal(m.importedCharacter());
       return null;
     } else {
-      alertError(language.errors.noData);
+      alertError(m.errors_noData());
       return null;
     }
   }
@@ -145,12 +145,12 @@ export async function importCharacterProcess<T extends boolean = false>(f: {
     await importer.parse(f.data);
     const cardData = importer.cardData;
     if (!cardData) {
-      alertError(language.errors.noData);
+      alertError(m.errors_noData());
       return null;
     }
     const card: CharacterCardV3 = JSON.parse(cardData);
     if (card.spec !== "chara_card_v3") {
-      alertError(language.errors.noData);
+      alertError(m.errors_noData());
       return null;
     }
     let lorebook: loreBook[] | null = null;
@@ -179,7 +179,7 @@ export async function importCharacterProcess<T extends boolean = false>(f: {
   }
 
   if (!f.name.endsWith("png")) {
-    alertError(language.errors.noData);
+    alertError(m.errors_noData());
     return null;
   }
 
@@ -277,14 +277,14 @@ export async function importCharacterProcess<T extends boolean = false>(f: {
   }
 
   if (!readedChara && !readedCCv3) {
-    alertError(language.errors.noData);
+    alertError(m.errors_noData());
     return null;
   }
 
   if (readedCCv3) readedChara = readedCCv3;
 
   if (!img) {
-    alertError(language.errors.noData);
+    alertError(m.errors_noData());
     return null;
   }
 
@@ -293,20 +293,20 @@ export async function importCharacterProcess<T extends boolean = false>(f: {
     const type = parts[1];
     if (type === "rccv1") {
       if (parts.length !== 5) {
-        alertError(language.errors.noData);
+        alertError(m.errors_noData());
         return null;
       }
       const encrypted = Buffer.from(parts[2], "base64");
       const hashed = await hasher(encrypted);
       if (hashed !== parts[3]) {
-        alertError(language.errors.noData);
+        alertError(m.errors_noData());
         return null;
       }
       const metaData: RccCardMetaData = JSON.parse(
         Buffer.from(parts[4], "base64").toString("utf-8"),
       );
       if (metaData.usePassword) {
-        const password = await alertInput(language.inputCardPassword);
+        const password = await alertInput(m.inputCardPassword());
         if (!password) return null;
         else {
           try {
@@ -320,7 +320,7 @@ export async function importCharacterProcess<T extends boolean = false>(f: {
               return await getLastCharacterIndex();
             } else throw new Error("Error while importing");
           } catch (error) {
-            alertError(language.errors.wrongPassword);
+            alertError(m.errors_wrongPassword());
             return null;
           }
         }
@@ -334,7 +334,7 @@ export async function importCharacterProcess<T extends boolean = false>(f: {
             return await getLastCharacterIndex();
           }
         } catch (error) {
-          alertError(language.errors.noData);
+          alertError(m.errors_noData());
           return null;
         }
       }
@@ -358,7 +358,7 @@ export async function importCharacterProcess<T extends boolean = false>(f: {
     );
     const imgp = await saveAsset(img);
     await createCharacterFromLegacy(convertOffSpecCards(charaData, imgp));
-    alertNormal(language.importedCharacter);
+    alertNormal(m.importedCharacter());
     return await getLastCharacterIndex();
   }
   await importCharacterCardSpec(parsed, img, "normal", assets);
@@ -436,7 +436,7 @@ export async function characterURLImport() {
       });
     }
   } catch (error) {
-    alertError(language.errors.noData);
+    alertError(m.errors_noData());
     return null;
   }
 
@@ -452,7 +452,7 @@ export async function characterURLImport() {
       await importFile(getFileName(res), data);
       await checkCharOrder();
     } catch (error) {
-      alertError(language.errors.noData);
+      alertError(m.errors_noData());
       return null;
     }
   }
@@ -464,11 +464,11 @@ export async function characterURLImport() {
     importData.id = v4();
 
     if (importData.lowLevelAccess) {
-      const conf = await alertConfirm(language.lowLevelAccessConfirm);
+      const conf = await alertConfirm(m.lowLevelAccessConfirm());
       if (!conf) return false;
     }
     await installModuleToStorage(importData);
-    alertNormal(language.successImport);
+    alertNormal(m.successImport());
     SettingsMenuIndex.set(14);
     settingsOpen.set(true);
     return;
@@ -501,12 +501,12 @@ export async function characterURLImport() {
     const module = new Uint8Array(await data.arrayBuffer());
     const md = await readModule(Buffer.from(module));
     if (!md) {
-      alertError(language.errors.noData);
+      alertError(m.errors_noData());
       return;
     }
     md.id = v4();
     await installModuleToStorage(md);
-    alertNormal(language.successImport);
+    alertNormal(m.successImport());
     SettingsMenuIndex.set(14);
     settingsOpen.set(true);
   }
@@ -587,7 +587,7 @@ export async function characterURLImport() {
       });
       SettingsMenuIndex.set(1);
       settingsOpen.set(true);
-      alertNormal(language.successImport);
+      alertNormal(m.successImport());
       return;
     }
     if (name.endsWith("risum")) {
@@ -595,7 +595,7 @@ export async function characterURLImport() {
       if (!md) return;
       md.id = v4();
       await installModuleToStorage(md);
-      alertNormal(language.successImport);
+      alertNormal(m.successImport());
       SettingsMenuIndex.set(14);
       settingsOpen.set(true);
       return;
@@ -854,7 +854,7 @@ export async function importCharacterCardSpec<T extends boolean = false>(
   }
 
   if (risuext && risuext?.lowLevelAccess) {
-    const conf = await alertConfirm(language.lowLevelAccessConfirm);
+    const conf = await alertConfirm(m.lowLevelAccessConfirm());
     if (!conf) return false;
   }
   const charbook = data.character_book;
@@ -969,6 +969,6 @@ export async function importCharacterCardSpec<T extends boolean = false>(
 
   await characterFormatUpdate(char);
   await createCharacterFromLegacy(char);
-  alertNormal(language.importedCharacter);
+  alertNormal(m.importedCharacter());
   return true as any;
 }

@@ -1,6 +1,6 @@
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { alertNormal } from "../../gui/alert";
-import { language } from "src/lang";
+import * as m from "src/paraglide/messages";
 import { isTauri, isNodeServer, isFirefox } from "src/ts/core/platform";
 
 async function requestPersistantStorageMain(): Promise<boolean> {
@@ -53,8 +53,8 @@ export async function persistantStorageRecommended(): Promise<boolean> {
  */
 export async function requestPersistantStorage(): Promise<boolean> {
   const status = await requestPersistantStorageMain();
-  if (status) alertNormal(language.persistentStorageSuccess);
-  else alertNormal(language.persistentStorageFail);
+  if (status) alertNormal(m.persistentStorageSuccess());
+  else alertNormal(m.persistentStorageFail());
 
   return status;
 }

@@ -5,7 +5,7 @@
     Trash2Icon,
     CheckIcon,
   } from "@lucide/svelte";
-  import { language } from "src/lang";
+  import * as m from "src/paraglide/messages";
   import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
@@ -128,7 +128,7 @@
     <div class="bg-zinc-900 rounded-lg p-6 w-full max-w-md">
       <div class="flex justify-between items-center mb-6">
         <h2 class="text-lg font-semibold text-zinc-300">
-          {language.hypaV3Modal.tagManagerTitle.replace("{0}", (tagManagerState.currentSummaryIndex + 1).toString())}
+          {m.hypaV3Modal_tagManagerTitle().replace("{0}", (tagManagerState.currentSummaryIndex + 1).toString())}
         </h2>
         <button
           class="p-2 text-zinc-400 hover:text-zinc-200 transition-colors"
@@ -144,7 +144,7 @@
           <input
             type="text"
             class="flex-1 px-3 py-2 text-sm rounded-sm border border-zinc-600 bg-zinc-900 text-zinc-200 focus:outline-hidden focus:ring-2 focus:ring-blue-500"
-            placeholder={language.hypaV3Modal.newTagName}
+            placeholder={m.hypaV3Modal_newTagName()}
             bind:value={tagManagerState.editingTag}
             onkeydown={handleAddTagKeydown}
           />
@@ -152,7 +152,7 @@
             class="px-4 py-2 rounded-sm bg-blue-600 hover:bg-blue-700 text-white text-sm transition-colors"
             onclick={handleAddTagEnter}
           >
-            {language.add}
+            {m.add()}
           </button>
         </div>
       </div>
@@ -200,8 +200,8 @@
           {/each}
         {:else}
           <div class="text-center py-8 text-zinc-500 text-sm">
-            {language.hypaV3Modal.noTagsYet}<br>
-            <span class="text-xs">{language.hypaV3Modal.addNewTagHint}</span>
+            {m.hypaV3Modal_noTagsYet()}<br>
+            <span class="text-xs">{m.hypaV3Modal_addNewTagHint()}</span>
           </div>
         {/if}
       </div>

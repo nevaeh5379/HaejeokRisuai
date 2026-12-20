@@ -11,8 +11,7 @@
         TableIcon,
         XIcon
     } from '@lucide/svelte'
-    import { language } from 'src/lang'
-    import Button from 'src/lib/UI/GUI/Button.svelte'
+    import * as m from "src/paraglide/messages";import Button from 'src/lib/UI/GUI/Button.svelte'
     import SelectInput from 'src/lib/UI/GUI/SelectInput.svelte'
     import type {
         NodePostgresColumnInfo,
@@ -350,7 +349,7 @@
 
     async function copyToClipboard(
         text: string,
-        notice = language.postgresDbExplorerCopied
+        notice = m.postgresDbExplorerCopied()
     ) {
         try {
             await navigator.clipboard.writeText(text)
@@ -368,7 +367,7 @@
                 JSON.stringify(detailRow, null, 2)
             )
             copiedJson = true
-            showToast(language.postgresDbExplorerCopied)
+            showToast(m.postgresDbExplorerCopied())
             setTimeout(() => {
                 copiedJson = false
             }, 1500)
@@ -535,7 +534,7 @@
                         {#if busy && !tableData}
                             <div class="flex flex-1 items-center justify-center text-xs text-textcolor2">
                                 <RefreshCwIcon size={18} class="animate-spin mr-2 text-blue-400" />
-                                <span>{language.postgresDbExplorerLoading}</span>
+                                <span>{m.postgresDbExplorerLoading()}</span>
                             </div>
                         {:else if tableData}
                             {#if displayMode === 'card'}
@@ -560,7 +559,7 @@
                             {/if}
                         {:else}
                             <div class="flex flex-1 items-center justify-center text-xs text-textcolor2">
-                                {language.postgresDbExplorerSelectTable}
+                                {m.postgresDbExplorerSelectTable()}
                             </div>
                         {/if}
 
@@ -588,7 +587,7 @@
                                         onclick={() => changePage(page - 1)}
                                     >
                                         <ChevronLeftIcon size={14} />
-                                        <span class="hidden sm:inline">{language.postgresDbExplorerPrevious}</span>
+                                        <span class="hidden sm:inline">{m.postgresDbExplorerPrevious()}</span>
                                     </button>
                                     <button
                                         type="button"
@@ -596,7 +595,7 @@
                                         disabled={busy || page >= maxPage}
                                         onclick={() => changePage(page + 1)}
                                     >
-                                        <span class="hidden sm:inline">{language.postgresDbExplorerNext}</span>
+                                        <span class="hidden sm:inline">{m.postgresDbExplorerNext()}</span>
                                         <ChevronRightIcon size={14} />
                                     </button>
                                 </div>
@@ -619,7 +618,7 @@
                 </div>
             {:else}
                 <div class="flex flex-1 items-center justify-center p-6 text-xs sm:text-sm text-textcolor2">
-                    {language.postgresDbExplorerSelectTable}
+                    {m.postgresDbExplorerSelectTable()}
                 </div>
             {/if}
         </div>

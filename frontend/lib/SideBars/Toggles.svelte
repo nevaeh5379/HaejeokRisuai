@@ -6,7 +6,7 @@ import { getModuleToggles } from "src/ts/process/modules/modules";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { parseToggleSyntax, type sidebarToggle, type sidebarToggleGroup } from "src/ts/util/util";
-    import { language } from "src/lang";
+    import * as m from "src/paraglide/messages";
 import type { PromptItem } from "@risuai/protocol/domain/promptTypes.ts";
 
     import Accordion from '../UI/Accordion.svelte'
@@ -151,7 +151,7 @@ import type { PromptItem } from "@risuai/protocol/domain/promptTypes.ts";
     {#if isLocallyHandledGlobalChatVar(`toggle_${toggle.key}`)}
         <button
             type="button"
-            aria-label={language.localToggles}
+            aria-label={m.localToggles()}
             onclick={() => {
                 removeLocallyHandledGlobalChatVar(`toggle_${toggle.key}`)
             }}
@@ -232,7 +232,7 @@ import type { PromptItem } from "@risuai/protocol/domain/promptTypes.ts";
 
         {#if hasJailbreakPrompt}
             <div class="flex mt-2 items-center w-full">
-                <CheckInput check={settings.jailbreakToggle} name={language.jailbreakToggle} reverse onChange={async (value: boolean) => {
+                <CheckInput check={settings.jailbreakToggle} name={m.jailbreakToggle()} reverse onChange={async (value: boolean) => {
                     const sql = await getSqlStorage();
                     await sql.setting.set("jailbreakToggle", value);
                 }} />
@@ -247,7 +247,7 @@ import type { PromptItem } from "@risuai/protocol/domain/promptTypes.ts";
                     if (!chaId) return;
                     const sql = await getSqlStorage();
                     await sql.character.update(chaId, { supaMemory: !(charData?.supaMemory ?? false) });
-                })()} reverse name={settings.hypaV3 ? language.ToggleHypaMemory : settings.hanuraiEnable ? language.hanuraiMemory : settings.hypaMemory ? language.ToggleHypaMemory : language.ToggleSuperMemory}/>
+                })()} reverse name={settings.hypaV3 ? m.ToggleHypaMemory() : settings.hanuraiEnable ? m.hanuraiMemory() : settings.hypaMemory ? m.ToggleHypaMemory() : m.ToggleSuperMemory()}/>
             </div>
         {/if}
     </div>
@@ -256,7 +256,7 @@ import type { PromptItem } from "@risuai/protocol/domain/promptTypes.ts";
 
     {#if hasJailbreakPrompt}
         <div class="flex mt-2 items-center">
-            <CheckInput check={settings.jailbreakToggle} name={language.jailbreakToggle} onChange={async (value: boolean) => {
+            <CheckInput check={settings.jailbreakToggle} name={m.jailbreakToggle()} onChange={async (value: boolean) => {
                 const sql = await getSqlStorage();
                 await sql.setting.set("jailbreakToggle", value);
             }} />
@@ -270,12 +270,12 @@ import type { PromptItem } from "@risuai/protocol/domain/promptTypes.ts";
                     if (!chaId) return;
                     const sql = await getSqlStorage();
                     await sql.character.update(chaId, { supaMemory: !(charData?.supaMemory ?? false) });
-                })()} name={settings.hypaV3 ? language.ToggleHypaMemory : settings.hanuraiEnable ? language.hanuraiMemory : settings.hypaMemory ? language.ToggleHypaMemory : language.ToggleSuperMemory}/>
+                })()} name={settings.hypaV3 ? m.ToggleHypaMemory() : settings.hanuraiEnable ? m.hanuraiMemory() : settings.hypaMemory ? m.ToggleHypaMemory() : m.ToggleSuperMemory()}/>
         </div>
     {/if}
     {#if charData}
         <div class="flex mt-2 items-center w-full">
-            <CheckInput check={activeChatQuery.data?.useLocallySetGlobalVariables ?? false} name={language.localToggles} onChange={() => {
+            <CheckInput check={activeChatQuery.data?.useLocallySetGlobalVariables ?? false} name={m.localToggles()} onChange={() => {
                 void (async () => {
                     const chatId = activeSelection.chatId;
                     if (!chatId) return;

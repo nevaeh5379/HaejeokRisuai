@@ -29,7 +29,7 @@ import {
   hasSqlStorage,
 } from "src/ts/storage/sql/sqlStorageFactory";
 import { alertToast } from "../../gui/alert";
-import { language } from "../../../lang";
+import * as m from "src/paraglide/messages";
 import { ChatTokenizer } from "../../tokenizer/tokenizer";
 import { parseToggleSyntax } from "../../util/util";
 import {
@@ -263,7 +263,7 @@ async function synchronizePeer(
   const safe = await peerSafeCheck();
   if (!safe) {
     peerRevertChat();
-    throwError(language.otherUserRequesting);
+    throwError(m.otherUserRequesting());
     return false;
   }
   await peerSync();

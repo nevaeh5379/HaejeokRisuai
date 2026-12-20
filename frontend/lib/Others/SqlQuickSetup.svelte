@@ -1,7 +1,6 @@
 <script lang="ts">
     import { onMount } from 'svelte'
-    import { language } from 'src/lang'
-    import Button from 'src/lib/UI/GUI/Button.svelte'
+    import * as m from "src/paraglide/messages";import Button from 'src/lib/UI/GUI/Button.svelte'
     import CheckInput from 'src/lib/UI/GUI/CheckInput.svelte'
     import NumberInput from 'src/lib/UI/GUI/NumberInput.svelte'
     import TextInput from 'src/lib/UI/GUI/TextInput.svelte'
@@ -84,11 +83,11 @@
 
     async function testConnection() {
         if (!selectedVendor) {
-            alertError(language.sqlSelectVendorFirst)
+            alertError(m.sqlSelectVendorFirst())
             return
         }
         if (!isParamsComplete(selectedVendor)) {
-            alertError(language.sqlConfigIncomplete)
+            alertError(m.sqlConfigIncomplete())
             return
         }
         testing = true
@@ -97,9 +96,9 @@
             const result = await getNodeStorage().sql.testConnection(selectedVendor, buildParams(selectedVendor))
             testResult = result
             if (result.success) {
-                alertNormal(language.sqlConnectionSuccess)
+                alertNormal(m.sqlConnectionSuccess())
             } else {
-                alertError(result.error || language.sqlConnectionFailed)
+                alertError(result.error || m.sqlConnectionFailed())
             }
         } catch (error) {
             alertError(error)
@@ -110,18 +109,18 @@
 
     async function applyAndConnect() {
         if (!selectedVendor) {
-            alertError(language.sqlSelectVendorFirst)
+            alertError(m.sqlSelectVendorFirst())
             return
         }
         if (!isParamsComplete(selectedVendor)) {
-            alertError(language.sqlConfigIncomplete)
+            alertError(m.sqlConfigIncomplete())
             return
         }
         busy = true
         try {
             const params = buildParams(selectedVendor)
             await getNodeStorage().sql.applyDatabaseConfig(selectedVendor, params, recoveryMode ? false : migrate)
-            alertNormal(language.postgresApplySuccess)
+            alertNormal(m.postgresApplySuccess())
             sqlConfiguredStore.set(true)
             setTimeout(() => location.reload(), 500)
         } catch (error) {
@@ -134,7 +133,7 @@
         retrying = true
         try {
             await getNodeStorage().sql.retryDatabaseConnection()
-            alertNormal(language.sqlConnectionSuccess)
+            alertNormal(m.sqlConnectionSuccess())
             sqlConfiguredStore.set(true)
             setTimeout(() => location.reload(), 300)
         } catch (error) {
@@ -198,17 +197,17 @@
 <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
     <div class="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-lg border border-darkborderc bg-bgcolor p-6 text-textcolor shadow-xl">
         <!-- 헤더 -->
-        <h2 class="text-xl font-bold">{recoveryMode ? language.sqlRecoveryTitle : language.sqlQuickSetupTitle}</h2>
+        <h2 class="text-xl font-bold">{recoveryMode ? m.sqlRecoveryTitle() : m.sqlQuickSetupTitle()}</h2>
         <p class="mt-2 text-sm text-textcolor2">
-            {recoveryMode ? language.sqlRecoveryDescription : language.sqlQuickSetupDescription}
+            {recoveryMode ? m.sqlRecoveryDescription() : m.sqlQuickSetupDescription()}
         </p>
 
         {#if runtime?.error}
             <div class="mt-4 rounded-lg border border-draculared/50 bg-draculared/10 p-4" role="alert">
-                <div class="font-semibold text-draculared">{language.sqlRecoveryConnectionFailed}</div>
+                <div class="font-semibold text-draculared">{m.sqlRecoveryConnectionFailed()}</div>
                 <div class="mt-2 text-sm text-textcolor">{runtime.error.message}</div>
                 <div class="mt-1 text-xs text-textcolor2">
-                    {language.sqlRecoveryFailedOperation}: {runtime.error.operation}
+                    {m.sqlRecoveryFailedOperation()}: {runtime.error.operation}
                 </div>
                 {#if runtime.error.hint}
                     <div class="mt-2 text-sm text-textcolor2">{runtime.error.hint}</div>
@@ -218,41 +217,41 @@
 
         {#if managedByEnvironment}
             <div class="mt-4 rounded-lg border border-borderc bg-darkbg/50 p-4 text-sm text-textcolor2">
-                {language.sqlRecoveryEnvironmentManaged}
+                {m.sqlRecoveryEnvironmentManaged()}
             </div>
         {/if}
 
         {#if loadingConfig}
-            <div class="mt-6 text-sm text-textcolor2">{language.sqlRecoveryLoading}</div>
+            <div class="mt-6 text-sm text-textcolor2">{m.sqlRecoveryLoading()}</div>
         {/if}
 
         <!-- 단계 1: 환영 -->
         {#if !loadingConfig && step === 'welcome'}
             <div class="mt-6 space-y-4">
                 <p class="text-sm text-textcolor2">
-                    {language.sqlQuickSetupChooseVendor}
+                    {m.sqlQuickSetupChooseVendor()}
                 </p>
                 <div class="grid gap-3 sm:grid-cols-3">
                     <button
                         class="rounded-lg border border-darkborderc bg-darkbg p-4 text-left transition hover:border-selected hover:bg-selected/10"
                         onclick={() => { selectedVendor = 'postgres'; step = 'connection' }}
                     >
-                        <div class="font-semibold">{language.sqlVendorPostgres}</div>
-                        <div class="mt-1 text-xs text-textcolor2">{language.sqlVendorPostgresDesc}</div>
+                        <div class="font-semibold">{m.sqlVendorPostgres()}</div>
+                        <div class="mt-1 text-xs text-textcolor2">{m.sqlVendorPostgresDesc()}</div>
                     </button>
                     <button
                         class="rounded-lg border border-darkborderc bg-darkbg p-4 text-left transition hover:border-selected hover:bg-selected/10"
                         onclick={() => { selectedVendor = 'oracle'; step = 'connection' }}
                     >
-                        <div class="font-semibold">{language.sqlVendorOracle}</div>
-                        <div class="mt-1 text-xs text-textcolor2">{language.sqlVendorOracleDesc}</div>
+                        <div class="font-semibold">{m.sqlVendorOracle()}</div>
+                        <div class="mt-1 text-xs text-textcolor2">{m.sqlVendorOracleDesc()}</div>
                     </button>
                     <button
                         class="rounded-lg border border-darkborderc bg-darkbg p-4 text-left transition hover:border-selected hover:bg-selected/10"
                         onclick={() => { selectedVendor = 'azure'; step = 'connection' }}
                     >
-                        <div class="font-semibold">{language.sqlVendorAzure}</div>
-                        <div class="mt-1 text-xs text-textcolor2">{language.sqlVendorAzureDesc}</div>
+                        <div class="font-semibold">{m.sqlVendorAzure()}</div>
+                        <div class="mt-1 text-xs text-textcolor2">{m.sqlVendorAzureDesc()}</div>
                     </button>
                 </div>
             </div>
@@ -263,21 +262,21 @@
             <div class="mt-6 space-y-4">
                 {#if !configured && !managedByEnvironment}
                     <button class="text-sm text-textcolor2 hover:text-textcolor" onclick={() => step = 'welcome'}>
-                        ← {language.sqlQuickSetupChooseVendor}
+                        ← {m.sqlQuickSetupChooseVendor()}
                     </button>
                 {/if}
 
                 <div class="rounded-md border border-borderc bg-darkbg/40 p-2 text-sm font-medium">
-                    {selectedVendor === 'postgres' ? language.sqlVendorPostgres :
-                     selectedVendor === 'oracle' ? language.sqlVendorOracle :
-                     language.sqlVendorAzure}
+                    {selectedVendor === 'postgres' ? m.sqlVendorPostgres() :
+                     selectedVendor === 'oracle' ? m.sqlVendorOracle() :
+                     m.sqlVendorAzure()}
                 </div>
 
                 <fieldset disabled={managedByEnvironment} class="space-y-4 disabled:opacity-60">
                 <!-- PostgreSQL 폼 -->
                 {#if selectedVendor === 'postgres'}
                     <label class="block text-sm text-textcolor2" for="quick-pg-conn">
-                        {language.postgresConnectionString}
+                        {m.postgresConnectionString()}
                     </label>
                     <TextInput
                         id="quick-pg-conn"
@@ -286,7 +285,7 @@
                         placeholder="postgresql://user:password@host:5432/database"
                     />
                     <label class="block text-sm text-textcolor2" for="quick-pg-pool">
-                        {language.postgresPoolSize}
+                        {m.postgresPoolSize()}
                     </label>
                     <NumberInput
                         id="quick-pg-pool"
@@ -300,27 +299,27 @@
                 <!-- Oracle 폼 -->
                 {#if selectedVendor === 'oracle'}
                     <label class="block text-sm text-textcolor2" for="quick-oracle-user">
-                        {language.oracleUser}
+                        {m.oracleUser()}
                     </label>
                     <TextInput id="quick-oracle-user" bind:value={oracleUser} fullwidth={true} />
 
                     <label class="block text-sm text-textcolor2" for="quick-oracle-pw">
-                        {language.oraclePassword}
+                        {m.oraclePassword()}
                     </label>
                     <TextInput id="quick-oracle-pw" bind:value={oraclePassword} hideText={true} fullwidth={true} />
 
                     <label class="block text-sm text-textcolor2" for="quick-oracle-tns">
-                        {language.oracleTnsAlias}
+                        {m.oracleTnsAlias()}
                     </label>
                     <TextInput id="quick-oracle-tns" bind:value={oracleTnsAlias} fullwidth={true} />
 
                     <label class="block text-sm text-textcolor2" for="quick-oracle-wallet">
-                        {language.oracleWalletPath}
+                        {m.oracleWalletPath()}
                     </label>
                     <TextInput id="quick-oracle-wallet" bind:value={oracleWalletPath} fullwidth={true} />
 
                     <label class="block text-sm text-textcolor2" for="quick-oracle-walletpw">
-                        {language.oracleWalletPassword}
+                        {m.oracleWalletPassword()}
                     </label>
                     <TextInput id="quick-oracle-walletpw" bind:value={oracleWalletPassword} hideText={true} fullwidth={true} />
                 {/if}
@@ -328,27 +327,27 @@
                 <!-- Azure 폼 -->
                 {#if selectedVendor === 'azure'}
                     <label class="block text-sm text-textcolor2" for="quick-azure-host">
-                        {language.azureHost}
+                        {m.azureHost()}
                     </label>
                     <TextInput id="quick-azure-host" bind:value={azureHost} fullwidth={true} placeholder="server.database.windows.net" />
 
                     <label class="block text-sm text-textcolor2" for="quick-azure-db">
-                        {language.azureDatabase}
+                        {m.azureDatabase()}
                     </label>
                     <TextInput id="quick-azure-db" bind:value={azureDatabase} fullwidth={true} />
 
                     <label class="block text-sm text-textcolor2" for="quick-azure-user">
-                        {language.azureUsername}
+                        {m.azureUsername()}
                     </label>
                     <TextInput id="quick-azure-user" bind:value={azureUsername} fullwidth={true} />
 
                     <label class="block text-sm text-textcolor2" for="quick-azure-pw">
-                        {language.azurePassword}
+                        {m.azurePassword()}
                     </label>
                     <TextInput id="quick-azure-pw" bind:value={azurePassword} hideText={true} fullwidth={true} />
 
                     <label class="block text-sm text-textcolor2" for="quick-azure-port">
-                        {language.azurePort}
+                        {m.azurePort()}
                     </label>
                     <NumberInput id="quick-azure-port" bind:value={azurePort} min={1} max={65535} fullwidth={true} />
                 {/if}
@@ -356,18 +355,18 @@
                 <!-- 마이그레이션 옵션 -->
                 {#if !recoveryMode}
                     <div class="mt-4 rounded-md border border-borderc bg-bgcolor/30 p-3">
-                        <CheckInput bind:check={migrate} name={language.sqlQuickSetupMigration} />
-                        <p class="mt-1 pl-7 text-xs text-textcolor2">{language.sqlQuickSetupMigrationDescription}</p>
+                        <CheckInput bind:check={migrate} name={m.sqlQuickSetupMigration()} />
+                        <p class="mt-1 pl-7 text-xs text-textcolor2">{m.sqlQuickSetupMigrationDescription()}</p>
                     </div>
                 {/if}
 
                 <!-- 버튼 -->
                 <div class="flex flex-wrap gap-2 pt-1">
                     <Button disabled={testing} onclick={testConnection}>
-                        {testing ? language.sqlTesting : language.sqlTestConnection}
+                        {testing ? m.sqlTesting() : m.sqlTestConnection()}
                     </Button>
                     <Button disabled={busy} onclick={applyAndConnect}>
-                        {busy ? language.postgresApplying : language.sqlApplyAndConnect}
+                        {busy ? m.postgresApplying() : m.sqlApplyAndConnect()}
                     </Button>
                 </div>
                 </fieldset>
@@ -375,7 +374,7 @@
                 {#if configured || recoveryMode}
                     <div class="flex flex-wrap gap-2 border-t border-borderc pt-4">
                         <Button disabled={retrying} onclick={retryConnection}>
-                            {retrying ? language.sqlRecoveryRetrying : language.sqlRecoveryRetry}
+                            {retrying ? m.sqlRecoveryRetrying() : m.sqlRecoveryRetry()}
                         </Button>
                     </div>
                 {/if}

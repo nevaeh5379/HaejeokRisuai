@@ -6,7 +6,7 @@ import type { PromptItem, PromptItemChat, PromptRole } from "@risuai/protocol/do
     import OptionInput from "./GUI/OptionInput.svelte";
     import TextAreaInput from "./GUI/TextAreaInput.svelte";
     import SelectInput from "./GUI/SelectInput.svelte";
-    import { language } from "src/lang";
+    import * as m from "src/paraglide/messages";
     import NumberInput from "./GUI/NumberInput.svelte";
     import CheckInput from "./GUI/CheckInput.svelte";
     import { ArrowDown, ArrowUp, XIcon, GripVertical } from "@lucide/svelte";
@@ -87,34 +87,34 @@ import type { PromptItem, PromptItemChat, PromptRole } from "@risuai/protocol/do
         }
 
         if(promptItem.type === 'plain'){
-            return language.formating.plain
+            return m.formating_plain()
         }
         if(promptItem.type === 'jailbreak'){
-            return language.formating.jailbreak
+            return m.formating_jailbreak()
         }
         if(promptItem.type === 'chat'){
-            return language.Chat
+            return m.Chat()
         }
         if(promptItem.type === 'persona'){
-            return language.formating.personaPrompt
+            return m.formating_personaPrompt()
         }
         if(promptItem.type === 'description'){
-            return language.formating.description
+            return m.formating_description()
         }
         if(promptItem.type === 'authornote'){
-            return language.formating.authorNote
+            return m.formating_authorNote()
         }
         if(promptItem.type === 'lorebook'){
-            return language.formating.lorebook
+            return m.formating_lorebook()
         }
         if(promptItem.type === 'memory'){
-            return language.formating.memory
+            return m.formating_memory()
         }
         if(promptItem.type === 'postEverything'){
-            return language.formating.postEverything
+            return m.formating_postEverything()
         }
         if(promptItem.type === 'cot'){
-            return language.cot
+            return m.cot()
         }
         if(promptItem.type === 'chatML'){
             return 'ChatML'
@@ -176,13 +176,13 @@ import type { PromptItem, PromptItemChat, PromptRole } from "@risuai/protocol/do
     function getTypeBadge(item: PromptItem): string {
         if (item.type === 'plain' || item.type === 'jailbreak' || item.type === 'cot') {
             const role = (item as any).role
-            if (role === 'user') return language.user
-            if (role === 'bot') return language.character
-            return language.systemPrompt
+            if (role === 'user') return m.user()
+            if (role === 'bot') return m.character()
+            return m.systemPrompt()
         }
         if (item.type === 'chatML') return 'ChatML'
-        if (item.type === 'cache') return language.cachePoint ?? 'Cache'
-        if (item.type === 'chat') return language.Chat
+        if (item.type === 'cache') return m.cachePoint() ?? 'Cache'
+        if (item.type === 'chat') return m.Chat()
         return ''
     }
 
@@ -346,17 +346,17 @@ import type { PromptItem, PromptItemChat, PromptRole } from "@risuai/protocol/do
             <!-- LEFT: Main content area (textarea / detail settings) - takes priority space -->
             <div class="flex flex-col flex-1 min-w-0 order-2 md:order-1 self-stretch">
                 {#if promptItem.type === 'plain' || promptItem.type === 'jailbreak' || promptItem.type === 'cot'}
-                    <span class="text-xs text-textcolor2 mb-1">{language.prompt}</span>
+                    <span class="text-xs text-textcolor2 mb-1">{m.prompt()}</span>
                     <TextAreaInput highlight bind:value={promptItem.text} fullwidth height="full" className="flex-1 min-h-52" />
                 {/if}
                 {#if promptItem.type === 'chatML'}
-                    <span class="text-xs text-textcolor2 mb-1">{language.prompt}</span>
+                    <span class="text-xs text-textcolor2 mb-1">{m.prompt()}</span>
                     <TextAreaInput highlight bind:value={promptItem.text} fullwidth height="full" className="flex-1 min-h-52" />
                 {/if}
                 {#if promptItem.type === 'authornote'}
                     <div class="flex flex-col gap-3 flex-1 self-stretch">
                         <div class="flex flex-col flex-1">
-                            <span class="text-xs text-textcolor2 mb-1">{language.defaultPrompt}</span>
+                            <span class="text-xs text-textcolor2 mb-1">{m.defaultPrompt()}</span>
                             <TextAreaInput
                                 highlight
                                 bind:value={() => promptItem.type === 'authornote' ? (promptItem.defaultText ?? "") : "", (value: string) => {
@@ -371,7 +371,7 @@ import type { PromptItem, PromptItemChat, PromptRole } from "@risuai/protocol/do
                         </div>
                         {#if promptItem.innerFormat}
                             <div class="flex flex-col flex-1">
-                                <span class="text-xs text-textcolor2 mb-1">{language.innerFormat}</span>
+                                <span class="text-xs text-textcolor2 mb-1">{m.innerFormat()}</span>
                                 <TextAreaInput highlight bind:value={promptItem.innerFormat} fullwidth height="full" className="flex-1 min-h-28" />
                             </div>
                         {/if}
@@ -390,11 +390,11 @@ import type { PromptItem, PromptItemChat, PromptRole } from "@risuai/protocol/do
                                     }
                                 }}
                             >
-                                + {language.customInnerFormat}
+                                + {m.customInnerFormat()}
                             </button>
                         </div>
                     {:else}
-                        <span class="text-xs text-textcolor2 mb-1">{language.innerFormat}</span>
+                        <span class="text-xs text-textcolor2 mb-1">{m.innerFormat()}</span>
                         <TextAreaInput highlight bind:value={promptItem.innerFormat} fullwidth height="full" className="flex-1 min-h-52" />
                     {/if}
                 {/if}
@@ -403,9 +403,9 @@ import type { PromptItem, PromptItemChat, PromptRole } from "@risuai/protocol/do
                         <span class="text-sm text-textcolor font-medium">{getName(promptItem)}</span>
                         <span class="text-xs text-textcolor2">
                             {#if promptItem.type === 'lorebook'}
-                                {language.formating.lorebook}
+                                {m.formating_lorebook()}
                             {:else}
-                                {language.formating.postEverything}
+                                {m.formating_postEverything()}
                             {/if}
                         </span>
                     </div>
@@ -415,11 +415,11 @@ import type { PromptItem, PromptItemChat, PromptRole } from "@risuai/protocol/do
                         {#if promptItem.rangeStart !== -1000}
                             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                 <div class="flex flex-col gap-1">
-                                    <span class="text-xs text-textcolor2">{language.rangeStart}</span>
+                                    <span class="text-xs text-textcolor2">{m.rangeStart()}</span>
                                     <NumberInput bind:value={promptItem.rangeStart} />
                                 </div>
                                 <div class="flex flex-col gap-1">
-                                    <span class="text-xs text-textcolor2">{language.rangeEnd}</span>
+                                    <span class="text-xs text-textcolor2">{m.rangeEnd()}</span>
                                     {#if promptItem.rangeEnd === 'end'}
                                         <NumberInput value={0} marginBottom disabled/>
                                     {:else}
@@ -428,26 +428,26 @@ import type { PromptItem, PromptItemChat, PromptRole } from "@risuai/protocol/do
                                 </div>
                             </div>
                             <div class="flex flex-col gap-2 mt-1">
-                                <CheckInput name={language.untilChatEnd} check={promptItem.rangeEnd === 'end'} onChange={() => {
+                                <CheckInput name={m.untilChatEnd()} check={promptItem.rangeEnd === 'end'} onChange={() => {
                                     if(promptItem.type === 'chat'){
                                         promptItem.rangeEnd = promptItem.rangeEnd === 'end' ? 0 : 'end'
                                     }
                                 }} />
                                 {#if promptSettings?.sendChatAsSystem}
-                                    <CheckInput name={language.chatAsOriginalOnSystem} bind:check={promptItem.chatAsOriginalOnSystem}/>
+                                    <CheckInput name={m.chatAsOriginalOnSystem()} bind:check={promptItem.chatAsOriginalOnSystem}/>
                                 {/if}
                             </div>
                         {:else}
                             <span class="text-xs text-textcolor2">전체 채팅 내역이 삽입됩니다. (-1000 ~ 끝)</span>
                         {/if}
                         <div class="pt-1 border-t border-darkborderc/40 mt-1">
-                            <CheckInput name={language.advanced} check={promptItem.rangeStart !== -1000} onChange={chatPromptChange} />
+                            <CheckInput name={m.advanced()} check={promptItem.rangeStart !== -1000} onChange={chatPromptChange} />
                         </div>
                     </div>
                 {/if}
                 {#if promptItem.type === 'cache'}
                     <div class="flex flex-col gap-2 p-3.5 border border-darkborderc rounded-md bg-darkbg/30">
-                        <span class="text-xs text-textcolor2">{language.depth}</span>
+                        <span class="text-xs text-textcolor2">{m.depth()}</span>
                         <NumberInput bind:value={promptItem.depth} />
                     </div>
                 {/if}
@@ -458,14 +458,14 @@ import type { PromptItem, PromptItemChat, PromptRole } from "@risuai/protocol/do
             <div class="grid grid-cols-2 gap-x-3 gap-y-1.5 order-1 md:order-2 md:flex md:flex-col md:gap-2.5 md:w-60 md:shrink-0 mb-3 md:mb-0">
                 <!-- Name -->
                 <div class="flex flex-col gap-0.5">
-                    <span class="text-xs text-textcolor2">{language.name}</span>
+                    <span class="text-xs text-textcolor2">{m.name()}</span>
                     <TextInput bind:value={() => promptItem.name ?? "", (value: string) => {
                         promptItem.name = value
                     }} />
                 </div>
                 <!-- Type -->
                 <div class="flex flex-col gap-0.5">
-                    <span class="text-xs text-textcolor2">{language.type}</span>
+                    <span class="text-xs text-textcolor2">{m.type()}</span>
                     <SelectInput bind:value={promptItem.type} onchange={() => {
                         if(promptItem.type === 'plain' || promptItem.type === 'jailbreak' || promptItem.type === 'cot'){
                             promptItem.text = ""
@@ -483,53 +483,53 @@ import type { PromptItem, PromptItemChat, PromptRole } from "@risuai/protocol/do
                             promptItem.role2 = 'system'
                         }
                     }} >
-                        <OptionInput value="plain">{language.formating.plain}</OptionInput>
-                        <OptionInput value="jailbreak">{language.formating.jailbreak}</OptionInput>
-                        <OptionInput value="chat">{language.Chat}</OptionInput>
-                        <OptionInput value="persona">{language.formating.personaPrompt}</OptionInput>
-                        <OptionInput value="description">{language.formating.description}</OptionInput>
-                        <OptionInput value="authornote">{language.formating.authorNote}</OptionInput>
-                        <OptionInput value="lorebook">{language.formating.lorebook}</OptionInput>
-                        <OptionInput value="memory">{language.formating.memory}</OptionInput>
-                        <OptionInput value="postEverything">{language.formating.postEverything}</OptionInput>
+                        <OptionInput value="plain">{m.formating_plain()}</OptionInput>
+                        <OptionInput value="jailbreak">{m.formating_jailbreak()}</OptionInput>
+                        <OptionInput value="chat">{m.Chat()}</OptionInput>
+                        <OptionInput value="persona">{m.formating_personaPrompt()}</OptionInput>
+                        <OptionInput value="description">{m.formating_description()}</OptionInput>
+                        <OptionInput value="authornote">{m.formating_authorNote()}</OptionInput>
+                        <OptionInput value="lorebook">{m.formating_lorebook()}</OptionInput>
+                        <OptionInput value="memory">{m.formating_memory()}</OptionInput>
+                        <OptionInput value="postEverything">{m.formating_postEverything()}</OptionInput>
                         <OptionInput value="chatML">{"chatML"}</OptionInput>
-                        <OptionInput value="cache">{language.cachePoint}</OptionInput>
+                        <OptionInput value="cache">{m.cachePoint()}</OptionInput>
                         {#if promptSettings?.customChainOfThought}
-                            <OptionInput value="cot">{language.cot}</OptionInput>
+                            <OptionInput value="cot">{m.cot()}</OptionInput>
                         {/if}
                     </SelectInput>
                 </div>
                 <!-- Special Type (plain/jailbreak/cot only) -->
                 {#if promptItem.type === 'plain' || promptItem.type === 'jailbreak' || promptItem.type === 'cot'}
                     <div class="flex flex-col gap-0.5">
-                        <span class="text-xs text-textcolor2">{language.specialType}</span>
+                        <span class="text-xs text-textcolor2">{m.specialType()}</span>
                         <SelectInput bind:value={promptItem.type2}>
-                            <OptionInput value="normal">{language.noSpecialType}</OptionInput>
-                            <OptionInput value="main">{language.mainPrompt}</OptionInput>
-                            <OptionInput value="globalNote">{language.globalNote}</OptionInput>
+                            <OptionInput value="normal">{m.noSpecialType()}</OptionInput>
+                            <OptionInput value="main">{m.mainPrompt()}</OptionInput>
+                            <OptionInput value="globalNote">{m.globalNote()}</OptionInput>
                         </SelectInput>
                     </div>
                     <div class="flex flex-col gap-0.5">
-                        <span class="text-xs text-textcolor2">{language.role}</span>
+                        <span class="text-xs text-textcolor2">{m.role()}</span>
                         <SelectInput bind:value={promptItem.role}>
-                            <OptionInput value="user">{language.user}</OptionInput>
-                            <OptionInput value="bot">{language.character}</OptionInput>
-                            <OptionInput value="system">{language.systemPrompt}</OptionInput>
+                            <OptionInput value="user">{m.user()}</OptionInput>
+                            <OptionInput value="bot">{m.character()}</OptionInput>
+                            <OptionInput value="system">{m.systemPrompt()}</OptionInput>
                         </SelectInput>
                     </div>
                 {/if}
                 <!-- Role for block types (persona/description/authornote/memory) -->
                 {#if hasPromptBlockRole(promptItem)}
                     <div class="flex flex-col gap-0.5">
-                        <span class="text-xs text-textcolor2">{language.role}</span>
+                        <span class="text-xs text-textcolor2">{m.role()}</span>
                         <SelectInput value={promptItem.role2 ?? 'system'} onchange={(event) => {
                             if(hasPromptBlockRole(promptItem)){
                                 promptItem.role2 = event.currentTarget.value as PromptRole
                             }
                         }}>
-                            <OptionInput value="user">{language.user}</OptionInput>
-                            <OptionInput value="bot">{language.character}</OptionInput>
-                            <OptionInput value="system">{language.systemPrompt}</OptionInput>
+                            <OptionInput value="user">{m.user()}</OptionInput>
+                            <OptionInput value="bot">{m.character()}</OptionInput>
+                            <OptionInput value="system">{m.systemPrompt()}</OptionInput>
                         </SelectInput>
                     </div>
                 {/if}
@@ -537,7 +537,7 @@ import type { PromptItem, PromptItemChat, PromptRole } from "@risuai/protocol/do
                 {#if promptItem.type === 'persona' || promptItem.type === 'description' || promptItem.type === 'authornote' || promptItem.type === 'memory'}
                     <div class="col-span-2 md:col-span-1 pt-1">
                         <CheckInput
-                            name={language.customInnerFormat}
+                            name={m.customInnerFormat()}
                             check={!!promptItem.innerFormat}
                             onChange={() => {
                                 if(promptItem.type === 'persona' || promptItem.type === 'description' || promptItem.type === 'authornote' || promptItem.type === 'memory'){
@@ -550,12 +550,12 @@ import type { PromptItem, PromptItemChat, PromptRole } from "@risuai/protocol/do
                 <!-- Cache role -->
                 {#if promptItem.type === 'cache'}
                     <div class="flex flex-col gap-0.5">
-                        <span class="text-xs text-textcolor2">{language.role}</span>
+                        <span class="text-xs text-textcolor2">{m.role()}</span>
                         <SelectInput bind:value={promptItem.role}>
-                            <OptionInput value="all">{language.all}</OptionInput>
-                            <OptionInput value="user">{language.user}</OptionInput>
-                            <OptionInput value="assistant">{language.character}</OptionInput>
-                            <OptionInput value="system">{language.systemPrompt}</OptionInput>
+                            <OptionInput value="all">{m.all()}</OptionInput>
+                            <OptionInput value="user">{m.user()}</OptionInput>
+                            <OptionInput value="assistant">{m.character()}</OptionInput>
+                            <OptionInput value="system">{m.systemPrompt()}</OptionInput>
                         </SelectInput>
                     </div>
                 {/if}

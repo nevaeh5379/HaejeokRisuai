@@ -1,7 +1,6 @@
 <script lang="ts">
     import { AlertTriangleIcon, PackageIcon, SearchIcon, XIcon } from '@lucide/svelte'
-    import { language } from 'src/lang'
-    import StorageTargetSelector from '../components/StorageTargetSelector.svelte'
+    import * as m from "src/paraglide/messages";import StorageTargetSelector from '../components/StorageTargetSelector.svelte'
     import { formatBytes } from '../utils'
     import type { ModuleSortType, ModuleStorageInfo, NodeS3ServerConfig, NodeStorageSummary, ViewTarget } from '../types'
 
@@ -62,7 +61,7 @@
         <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-200">
             <div class="flex items-center gap-2 min-w-0">
                 <AlertTriangleIcon class="h-4 w-4 shrink-0 text-amber-400" />
-                <span class="truncate">{language.storageMissingModulesDetected(modulesWithMissingCount)} ({language.storageMissingAssets}: {totalMissing}개)</span>
+                <span class="truncate">{m.storageMissingModulesDetected({ count: modulesWithMissingCount })} ({m.storageMissingAssets()}: {totalMissing}개)</span>
             </div>
             {#if moduleSort !== 'missing_desc'}
                 <button
@@ -70,7 +69,7 @@
                     class="rounded-md bg-amber-500/20 px-2.5 py-1 text-xs font-semibold text-amber-300 hover:bg-amber-500/30 transition-colors cursor-pointer shrink-0"
                     onclick={() => moduleSort = 'missing_desc'}
                 >
-                    {language.storageSortMissingDesc}
+                    {m.storageSortMissingDesc()}
                 </button>
             {/if}
         </div>
@@ -83,7 +82,7 @@
             <input
                 type="text"
                 bind:value={moduleSearch}
-                placeholder={language.storageSearchModules}
+                placeholder={m.storageSearchModules()}
                 class="w-full rounded-lg border border-darkborderc bg-darkbg py-2 pl-9 pr-8 text-xs sm:text-sm text-textcolor placeholder-textcolor2 focus:border-darkborderc/90 focus:outline-hidden"
             />
             {#if moduleSearch}
@@ -110,16 +109,16 @@
 
             <!-- Sort Dropdown -->
             <div class="flex items-center gap-2 shrink-0">
-                <span class="text-xs text-textcolor2 hidden sm:inline">{language.storageSort}:</span>
+                <span class="text-xs text-textcolor2 hidden sm:inline">{m.storageSort()}:</span>
                 <select
                     bind:value={moduleSort}
                     class="rounded-lg border border-darkborderc bg-darkbg px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs font-medium text-textcolor focus:border-darkborderc/90 focus:outline-hidden cursor-pointer"
                 >
-                    <option value="size_desc">{language.storageSortSizeDesc}</option>
-                    <option value="size_asc">{language.storageSortSizeAsc}</option>
-                    <option value="count_desc">{language.storageSortCountDesc}</option>
-                    <option value="name_asc">{language.storageSortModuleNameAsc}</option>
-                    <option value="missing_desc">{language.storageSortMissingDesc}</option>
+                    <option value="size_desc">{m.storageSortSizeDesc()}</option>
+                    <option value="size_asc">{m.storageSortSizeAsc()}</option>
+                    <option value="count_desc">{m.storageSortCountDesc()}</option>
+                    <option value="name_asc">{m.storageSortModuleNameAsc()}</option>
+                    <option value="missing_desc">{m.storageSortMissingDesc()}</option>
                 </select>
             </div>
         </div>
@@ -129,7 +128,7 @@
     {#if filteredModules.length === 0}
         <div class="flex flex-col items-center justify-center rounded-2xl border border-dashed border-darkborderc py-16 text-textcolor2">
             <PackageIcon class="h-12 w-12 opacity-30" />
-            <p class="mt-2 text-sm">{language.storageNoModulesFound}</p>
+            <p class="mt-2 text-sm">{m.storageNoModulesFound()}</p>
         </div>
     {:else}
         <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
@@ -156,16 +155,16 @@
                                 {formatBytes(module.totalSizeBytes)}
                             </span>
                             <span class="text-xs text-textcolor2">
-                                {module.totalAssets} {language.storageAssets}
+                                {module.totalAssets} {m.storageAssets()}
                             </span>
                         </div>
                     </div>
                     <div class="mt-3 flex flex-wrap items-center justify-between gap-1.5 border-t border-darkborderc/50 pt-2.5 text-[11px] text-textcolor2">
-                        <span>{language.storageModuleAssets}: {module.assets.filter((a) => a.type === 'moduleAsset').length}</span>
+                        <span>{m.storageModuleAssets()}: {module.assets.filter((a) => a.type === 'moduleAsset').length}</span>
                         {#if module.missingAssetsCount > 0}
                             <span class="rounded-md bg-amber-500/20 border border-amber-500/30 px-2 py-0.5 text-amber-300 font-semibold flex items-center gap-1">
                                 <AlertTriangleIcon class="h-3 w-3 text-amber-400" />
-                                {language.storageMissing}: {module.missingAssetsCount}
+                                {m.storageMissing()}: {module.missingAssetsCount}
                             </span>
                         {/if}
                     </div>

@@ -1,7 +1,5 @@
 <script lang="ts">
-    import { language } from '../../lang'
-
-    interface Props {
+    import * as m from "src/paraglide/messages";interface Props {
         title: string
         complete: boolean
         failed?: boolean
@@ -15,7 +13,7 @@
     let { title, complete, failed = false, tokens, totalSeconds, generationSeconds, tokensPerSecond, testId }: Props = $props()
 
     function formatSeconds(seconds: number) {
-        return `${seconds.toFixed(1)}${language.generationStatsSeconds}`
+        return `${seconds.toFixed(1)}${m.generationStatsSeconds()}`
     }
 
     function formatSpeed(value: number | null) {
@@ -32,8 +30,8 @@
 >
     <div class="truncate font-medium" {title}>{title}</div>
     <div class="mt-1 text-textcolor2" class:text-draculared={failed}>
-        {failed ? language.error : complete ? language.generationStatsComplete : language.generationStatsGenerating}
-        · {tokens === null ? '…' : tokens.toLocaleString()} {language.tokens}
+        {failed ? m.error() : complete ? m.generationStatsComplete() : m.generationStatsGenerating()}
+        · {tokens === null ? '…' : tokens.toLocaleString()} {m.tokens()}
     </div>
     <div class="mt-0.5 whitespace-nowrap text-textcolor/90">
         {formatSeconds(totalSeconds)}{#if generationSeconds !== null} ({formatSeconds(generationSeconds)}){/if} · {formatSpeed(tokensPerSecond)}

@@ -11,7 +11,7 @@
 
     
     import CheckInput from "src/lib/UI/GUI/CheckInput.svelte";
-    import { language } from "src/lang";
+    import * as m from "src/paraglide/messages";
     import { PlusIcon, TrashIcon } from "@lucide/svelte";
     import TextInput from "src/lib/UI/GUI/TextInput.svelte";
     import Accordion from "src/lib/UI/Accordion.svelte";
@@ -225,7 +225,7 @@
 
     {#if instructionMode}
         <div class="flex items-center mt-4">
-            <CheckInput check={!!localStopStrings} name={language.customStopWords} onChange={(checked) => {
+            <CheckInput check={!!localStopStrings} name={m.customStopWords()} onChange={(checked) => {
                 localStopStrings = checked ? (localStopStrings ?? []) : undefined;
             }} />
         </div>

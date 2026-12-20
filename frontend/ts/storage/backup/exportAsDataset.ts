@@ -1,6 +1,6 @@
 import { downloadFile } from "../../core/globalApi.svelte";
 import { alertNormal } from "../../gui/alert";
-import { language } from "src/lang";
+import * as m from "src/paraglide/messages";
 import { createBackupDatabaseSnapshot } from "../../drive/backuplocal";
 
 export async function exportAsDataset() {
@@ -25,5 +25,5 @@ export async function exportAsDataset() {
     Buffer.from(JSON.stringify(dataset, null, 4), "utf-8"),
   );
 
-  alertNormal(language.successExport);
+  alertNormal(m.successExport());
 }

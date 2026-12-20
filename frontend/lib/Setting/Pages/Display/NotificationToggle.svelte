@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { language } from 'src/lang';
+    import * as m from "src/paraglide/messages";
     import { alertError } from 'src/ts/gui/alert';
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
@@ -51,7 +51,7 @@
 <div class="flex items-center mt-2">
     <Check
         check={notification}
-        name={language.notification}
+        name={m.notification()}
         onChange={async (checked) => {
             if (!checked) {
                 await saveNotification(false);
@@ -62,20 +62,20 @@
             if (usesNativeChatLifecycle()) {
                 const granted = await requestNativeChatNotificationPermission();
                 if (!granted) {
-                    alertError(language.permissionDenied);
+                    alertError(m.permissionDenied());
                     await saveNotification(false);
                 }
                 return;
             }
             if (typeof Notification === 'undefined') {
-                alertError(language.permissionDenied);
+                alertError(m.permissionDenied());
                 await saveNotification(false);
                 return;
             }
             if (Notification.permission !== 'granted') {
                 const permission = await Notification.requestPermission();
                 if (permission !== 'granted') {
-                    alertError(language.permissionDenied);
+                    alertError(m.permissionDenied());
                     await saveNotification(false);
                     return;
                 }

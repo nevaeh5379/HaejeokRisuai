@@ -1,6 +1,6 @@
 <script lang="ts">
     import { ArrowDown, ArrowUp, EyeIcon, PlusIcon, TrashIcon, XIcon } from "@lucide/svelte";
-    import { language } from "src/lang";
+    import * as m from "src/paraglide/messages";
 import type { CharacterOnboarding, OnboardingQuestion } from "@risuai/protocol/domain/database.ts";
     import { createOnboarding, createOnboardingQuestion } from "src/ts/character/onboarding";
     import Help from "../Others/Help.svelte";
@@ -153,8 +153,8 @@ import type { CharacterOnboarding, OnboardingQuestion } from "@risuai/protocol/d
     });
 
     const modeOptions = [
-        { value: 'form', label: language.onboardingModeForm },
-        { value: 'html', label: language.onboardingModeHTML },
+        { value: 'form', label: m.onboardingModeForm() },
+        { value: 'html', label: m.onboardingModeHTML() },
     ]
 
     function moveQuestion(index: number, direction: -1 | 1){
@@ -170,10 +170,10 @@ import type { CharacterOnboarding, OnboardingQuestion } from "@risuai/protocol/d
     }
 </script>
 
-<span class="text-textcolor mt-4">{language.onboarding} <Help key="onboarding" /></span>
+<span class="text-textcolor mt-4">{m.onboarding()} <Help key="onboarding" /></span>
 <CheckInput
     check={!!char.onboarding?.enabled}
-    name={language.onboardingEnable}
+    name={m.onboardingEnable()}
     onChange={(check) => {
         if(check && !char.onboarding){
             char.onboarding = createEditableOnboarding()
@@ -191,27 +191,27 @@ import type { CharacterOnboarding, OnboardingQuestion } from "@risuai/protocol/d
             <SegmentedControl bind:value={char.onboarding.mode} options={modeOptions} size="sm" />
             <div class="flex-1"></div>
             <Button size="sm" styled="outlined" onclick={() => { showPreview = true }}>
-                <span class="flex items-center gap-1.5"><EyeIcon size={14} />{language.preview}</span>
+                <span class="flex items-center gap-1.5"><EyeIcon size={14} />{m.preview()}</span>
             </Button>
         </div>
 
-        <CheckInput bind:check={char.onboarding.floatingButton} name={language.onboardingFloatingButton} margin={false} />
+        <CheckInput bind:check={char.onboarding.floatingButton} name={m.onboardingFloatingButton()} margin={false} />
 
-        <span class="text-textcolor2 text-sm">{language.onboardingTitle}</span>
+        <span class="text-textcolor2 text-sm">{m.onboardingTitle()}</span>
         <TextInput size="sm" fullwidth bind:value={char.onboarding.title} placeholder={char.name} />
 
         {#if char.onboarding.mode === 'html'}
             <span class="text-textcolor2 text-sm">HTML</span>
             <TextAreaInput highlight margin="none" autocomplete="off" bind:value={char.onboarding.html} placeholder={'<button risu-change-var-name="route" risu-change-var-value="a">A</button>'} />
-            <span class="text-xs text-textcolor2">{language.onboardingHTMLHint}</span>
+            <span class="text-xs text-textcolor2">{m.onboardingHTMLHint()}</span>
         {:else}
-            <span class="text-textcolor2 text-sm">{language.description}</span>
+            <span class="text-textcolor2 text-sm">{m.description()}</span>
             <TextAreaInput margin="none" autocomplete="off" bind:value={char.onboarding.description} />
 
             {#each char.onboarding.questions as question, i (question.id)}
                 <div class="flex flex-col gap-2 mt-2 p-3 rounded-md bg-darkbg border border-darkborderc">
                     <div class="flex items-center gap-2">
-                        <span class="text-xs font-medium uppercase tracking-wider text-textcolor2">{language.onboardingQuestion} {i + 1}</span>
+                        <span class="text-xs font-medium uppercase tracking-wider text-textcolor2">{m.onboardingQuestion()} {i + 1}</span>
                         <div class="flex-1"></div>
                         <button class="text-textcolor2 hover:text-textcolor transition-colors disabled:opacity-30" disabled={i === 0} onclick={() => moveQuestion(i, -1)}>
                             <ArrowUp size={16} />
@@ -224,52 +224,52 @@ import type { CharacterOnboarding, OnboardingQuestion } from "@risuai/protocol/d
                         </button>
                     </div>
 
-                    <TextInput size="sm" fullwidth bind:value={question.title} placeholder={language.onboardingQuestion} />
-                    <TextInput size="sm" fullwidth bind:value={question.description} placeholder={language.description} />
+                    <TextInput size="sm" fullwidth bind:value={question.title} placeholder={m.onboardingQuestion()} />
+                    <TextInput size="sm" fullwidth bind:value={question.description} placeholder={m.description()} />
 
                     <div class="flex gap-2 flex-wrap">
                         <div class="flex flex-col flex-1 min-w-32">
-                            <span class="text-xs text-textcolor2 mb-1">{language.onboardingVarName}</span>
+                            <span class="text-xs text-textcolor2 mb-1">{m.onboardingVarName()}</span>
                             <TextInput size="sm" fullwidth bind:value={question.varName} placeholder="varname" />
                         </div>
                         <div class="flex flex-col flex-1 min-w-32">
-                            <span class="text-xs text-textcolor2 mb-1">{language.type}</span>
+                            <span class="text-xs text-textcolor2 mb-1">{m.type()}</span>
                             <SelectInput size="sm" bind:value={question.type}>
-                                <OptionInput value="single">{language.onboardingTypeSingle}</OptionInput>
-                                <OptionInput value="multiple">{language.onboardingTypeMultiple}</OptionInput>
-                                <OptionInput value="text">{language.onboardingTypeText}</OptionInput>
+                                <OptionInput value="single">{m.onboardingTypeSingle()}</OptionInput>
+                                <OptionInput value="multiple">{m.onboardingTypeMultiple()}</OptionInput>
+                                <OptionInput value="text">{m.onboardingTypeText()}</OptionInput>
                             </SelectInput>
                         </div>
                     </div>
                     {#if !question.varName}
-                        <span class="text-xs text-draculared">{language.onboardingVarNameMissing}</span>
+                        <span class="text-xs text-draculared">{m.onboardingVarNameMissing()}</span>
                     {/if}
 
                     {#if question.type === 'text'}
-                        <TextInput size="sm" fullwidth bind:value={question.placeholder} placeholder={language.onboardingPlaceholder} />
+                        <TextInput size="sm" fullwidth bind:value={question.placeholder} placeholder={m.onboardingPlaceholder()} />
                     {:else}
                         <div class="flex flex-col gap-1.5">
                             {#each question.options as option, j}
                                 <div class="flex items-center gap-2">
-                                    <TextInput size="sm" className="flex-1 min-w-0" bind:value={option.label} placeholder={language.onboardingOptionLabel} />
-                                    <TextInput size="sm" className="flex-1 min-w-0" bind:value={option.value} placeholder={option.label || language.onboardingOptionValue} />
+                                    <TextInput size="sm" className="flex-1 min-w-0" bind:value={option.label} placeholder={m.onboardingOptionLabel()} />
+                                    <TextInput size="sm" className="flex-1 min-w-0" bind:value={option.value} placeholder={option.label || m.onboardingOptionValue()} />
                                     <button class="shrink-0 text-textcolor2 hover:text-draculared transition-colors" onclick={() => { question.options.splice(j, 1) }}>
                                         <XIcon size={16} />
                                     </button>
                                 </div>
                             {/each}
                             <button class="self-start flex items-center gap-1 text-sm text-textcolor2 hover:text-green-500 transition-colors" onclick={() => { question.options.push({ label: '', value: '' }) }}>
-                                <PlusIcon size={14} />{language.onboardingAddOption}
+                                <PlusIcon size={14} />{m.onboardingAddOption()}
                             </button>
                         </div>
                     {/if}
 
-                    <CheckInput bind:check={question.required} name={language.onboardingRequired} margin={false} />
+                    <CheckInput bind:check={question.required} name={m.onboardingRequired()} margin={false} />
                 </div>
             {/each}
 
             <button class="mt-2 flex items-center justify-center gap-1 w-full py-2 rounded-md border border-dashed border-darkborderc text-sm text-textcolor2 hover:text-green-500 hover:border-green-500 transition-colors" onclick={() => { char.onboarding?.questions.push(createEditableOnboardingQuestion()) }}>
-                <PlusIcon size={16} />{language.onboardingAddQuestion}
+                <PlusIcon size={16} />{m.onboardingAddQuestion()}
             </button>
         {/if}
     </div>

@@ -1,6 +1,6 @@
 <script lang="ts">
     import { XIcon } from "@lucide/svelte";
-    import { language } from "src/lang";
+    import * as m from "src/paraglide/messages";
     import { displayController } from "src/ts/chatRender";
     import { alertConfirm } from "src/ts/gui/alert";
 import type { customscript } from "@risuai/protocol/domain/database.ts";
@@ -97,7 +97,7 @@ interface Props {
             <span>{value.comment.length === 0 ? 'Unnamed Script' : value.comment}</span>
         </button>
         <button class="valuer" onclick={async () => {
-            const d = await alertConfirm(language.removeConfirm + value.comment)
+            const d = await alertConfirm(m.removeConfirm() + value.comment)
             if(d){
                 if(!open){
                     onClose()
@@ -110,7 +110,7 @@ interface Props {
     </div>
     {#if open}
         <div class="seperator p-2">
-            <span class="text-textcolor mt-6">{language.name}</span>
+            <span class="text-textcolor mt-6">{m.name()}</span>
             <TextInput size="sm" bind:value={value.comment} onchange={(e) => {
                 displayController.reload()
             }} />
@@ -118,12 +118,12 @@ interface Props {
             <SelectInput bind:value={value.type} onchange={(e) => {
                 displayController.reload()
             }}>
-                <OptionInput value="editinput">{language.editInput}</OptionInput>
-                <OptionInput value="editoutput">{language.editOutput}</OptionInput>
-                <OptionInput value="editprocess">{language.editProcess}</OptionInput>
-                <OptionInput value="editdisplay">{language.editDisplay}</OptionInput>
-                <OptionInput value="edittrans">{language.editTranslationDisplay}</OptionInput>
-                <OptionInput value="disabled">{language.disabled}</OptionInput>
+                <OptionInput value="editinput">{m.editInput()}</OptionInput>
+                <OptionInput value="editoutput">{m.editOutput()}</OptionInput>
+                <OptionInput value="editprocess">{m.editProcess()}</OptionInput>
+                <OptionInput value="editdisplay">{m.editDisplay()}</OptionInput>
+                <OptionInput value="edittrans">{m.editTranslationDisplay()}</OptionInput>
+                <OptionInput value="disabled">{m.disabled()}</OptionInput>
             </SelectInput>
             <span class="text-textcolor mt-6">IN:</span>
             <TextInput size="sm" bind:value={value.in} />

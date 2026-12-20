@@ -9,7 +9,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 
 import { runTranslator, translateVox } from "../../translator/translator";
 import { globalFetch, loadAsset } from "../../core/globalApi.svelte";
-import { language } from "src/lang";
+import * as m from "src/paraglide/messages";
 import { sleep } from "../../util/util";
 import { runVITS } from "../models/transformers";
 import {
@@ -276,13 +276,13 @@ export async function sayTTS(
               characterId: character.chaId,
             });
           } catch (error) {
-            alertError(language.errors.httpError + `${error}`);
+            alertError(m.errors_httpError() + `${error}`);
           }
         } else if (dat.error && dat.error.message) {
-          alertError(language.errors.httpError + `${dat.error.message}`);
+          alertError(m.errors_httpError() + `${dat.error.message}`);
         } else {
           alertError(
-            language.errors.httpError + `${Buffer.from(res.data).toString()}`,
+            m.errors_httpError() + `${Buffer.from(res.data).toString()}`,
           );
         }
 
@@ -345,7 +345,7 @@ export async function sayTTS(
               continue;
             }
           } else if (response.status >= 400) {
-            alertError(language.errors.httpError + `${await response.text()}`);
+            alertError(m.errors_httpError() + `${await response.text()}`);
             return;
           } else if (response.status === 200) {
             const buffer = await response.arrayBuffer();

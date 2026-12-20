@@ -1,6 +1,6 @@
 import { defaultNAI } from "@risuai/protocol/domain/providerDefaults.ts";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-import { language } from "../../../lang";
+import * as m from "src/paraglide/messages";
 import { globalFetch } from "../../core/globalApi.svelte";
 import { LLMFormat } from "../../model/modellist";
 
@@ -141,7 +141,7 @@ export async function requestNovelAI(
   if (!da.ok || !da.data.output) {
     return {
       type: "fail",
-      result: language.errors.httpError + `${JSON.stringify(da.data)}`,
+      result: m.errors_httpError() + `${JSON.stringify(da.data)}`,
     };
   }
 

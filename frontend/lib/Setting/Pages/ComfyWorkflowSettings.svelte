@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { language } from "src/lang";
+  import * as m from "src/paraglide/messages";
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
   import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
@@ -98,7 +98,7 @@
     if (busy) return;
     busy = true;
     error = "";
-    phase = language.comfyWorkflows.working;
+    phase = m.comfyWorkflows_working();
     try {
       await action();
     } catch (cause) {
@@ -112,32 +112,32 @@
     return fetchComfyWorkflowJson(
       createComfyUrlBuilder(url)(path),
       globalFetch,
-      language.comfyWorkflows.requestTimeout,
+      m.comfyWorkflows_requestTimeout(),
     );
   }
   async function prepare(value: unknown, url: string) {
-    phase = language.comfyWorkflows.converting;
+    phase = m.comfyWorkflows_converting();
     const { readApiWorkflow, convertComfyWorkflow } =
       await withComfyWorkflowTimeout(
         () => import("src/ts/process/image/comfyWorkflow"),
-        language.comfyWorkflows.requestTimeout,
+        m.comfyWorkflows_requestTimeout(),
       );
     const api = readApiWorkflow(value);
     if (api) return JSON.stringify(api, null, 2);
-    phase = language.comfyWorkflows.loadingNodes;
+    phase = m.comfyWorkflows_loadingNodes();
     const info = await fetchComfyWorkflowObjectInfo(
       value,
       (path) => getJson(path, url),
       createComfyUrlBuilder(url),
       (completed, total) => {
-        phase = `${language.comfyWorkflows.loadingNodes} (${completed}/${total})`;
+        phase = `${m.comfyWorkflows_loadingNodes()} (${completed}/${total})`;
       },
     );
-    phase = language.comfyWorkflows.converting;
+    phase = m.comfyWorkflows_converting();
     return JSON.stringify(
       await withComfyWorkflowTimeout(
         () => convertComfyWorkflow(value, info),
-        language.comfyWorkflows.requestTimeout,
+        m.comfyWorkflows_requestTimeout(),
       ),
       null,
       2,
@@ -151,7 +151,7 @@
   async function importFile() {
     const file = await selectSingleFile(["json"]);
     if (!file) return;
-    phase = language.comfyWorkflows.loadingWorkflow;
+    phase = m.comfyWorkflows_loadingWorkflow();
     const workflow = await prepare(
       JSON.parse(new TextDecoder().decode(file.data)),
       comfyUiUrl,
@@ -159,7 +159,7 @@
     add(file.name.replace(/\.json$/i, ""), workflow);
   }
   async function listServer() {
-    phase = language.comfyWorkflows.loadingList;
+    phase = m.comfyWorkflows_loadingList();
     const url = comfyUiUrl;
     const files = await getJson(COMFY_WORKFLOW_LIST_PATH, url);
     if (url !== comfyUiUrl) return;
@@ -171,7 +171,7 @@
     listed = true;
   }
   async function importServer() {
-    phase = language.comfyWorkflows.loadingWorkflow;
+    phase = m.comfyWorkflows_loadingWorkflow();
     const file = serverFile;
     const url = comfyUiUrl;
     const value = await getJson(
@@ -195,11 +195,11 @@
     )
       return;
     item.workflow = workflow;
-    alertNormal(language.comfyWorkflows.converted);
+    alertNormal(m.comfyWorkflows_converted());
   }
   async function removeSelected() {
     const id = selected?.id;
-    if (!id || !(await alertConfirm(language.comfyWorkflows.removeConfirm)))
+    if (!id || !(await alertConfirm(m.comfyWorkflows_removeConfirm())))
       return;
     config.workflows = workflows.filter((item) => item.id !== id);
     config.selectedWorkflowId = config.workflows[0]?.id ?? "";
@@ -208,18 +208,18 @@
 </script>
 
 <div class="flex flex-col gap-2 mb-4">
-  <span class="text-textcolor">{language.comfyWorkflows.saved}</span>
+  <span class="text-textcolor">{m.comfyWorkflows_saved()}</span>
   {#if selected}
     <SelectInput size="sm" value={selected.id} disabled={busy} onchange={(event) => config.selectedWorkflowId = event.currentTarget.value}>
       {#each workflows as item (item.id)}
         <OptionInput value={item.id}>{item.name}</OptionInput>
       {/each}
     </SelectInput>
-    <span class="text-textcolor">{language.comfyWorkflows.name}</span>
+    <span class="text-textcolor">{m.comfyWorkflows_name()}</span>
     <TextInput size="sm" bind:value={selected.name} />
     {#key selected.id}
-      {#await withComfyWorkflowTimeout(() => import("./ComfyWorkflowJson.svelte"), language.comfyWorkflows.requestTimeout)}
-        <p class="text-sm text-textcolor2" role="status">{language.comfyWorkflows.loadingViewer}</p>
+      {#await withComfyWorkflowTimeout(() => import("./ComfyWorkflowJson.svelte"), m.comfyWorkflows_requestTimeout())}
+        <p class="text-sm text-textcolor2" role="status">{m.comfyWorkflows_loadingViewer()}</p>
       {:then viewer}
         <viewer.default bind:workflow={selected.workflow} />
       {:catch cause}
@@ -228,22 +228,22 @@
     {/key}
   {/if}
   <div class="flex flex-wrap gap-2">
-    <button class={buttonClass} disabled={busy} onclick={() => add()}>{language.comfyWorkflows.add}</button>
-    <button class={buttonClass} disabled={busy} onclick={() => run(importFile)}>{language.comfyWorkflows.importFile}</button>
+    <button class={buttonClass} disabled={busy} onclick={() => add()}>{m.comfyWorkflows_add()}</button>
+    <button class={buttonClass} disabled={busy} onclick={() => run(importFile)}>{m.comfyWorkflows_importFile()}</button>
     {#if selected}
-      <button class={buttonClass} disabled={busy} onclick={() => run(convertSelected)}>{language.comfyWorkflows.convert}</button>
-      <button class={buttonClass} disabled={busy} onclick={() => run(removeSelected)}>{language.comfyWorkflows.remove}</button>
+      <button class={buttonClass} disabled={busy} onclick={() => run(convertSelected)}>{m.comfyWorkflows_convert()}</button>
+      <button class={buttonClass} disabled={busy} onclick={() => run(removeSelected)}>{m.comfyWorkflows_remove()}</button>
     {/if}
   </div>
-  <p class="text-xs text-textcolor2">{language.comfyWorkflows.help}</p>
-  <button class={buttonClass} disabled={busy} onclick={() => run(listServer)}>{language.comfyWorkflows.load}</button>
+  <p class="text-xs text-textcolor2">{m.comfyWorkflows_help()}</p>
+  <button class={buttonClass} disabled={busy} onclick={() => run(listServer)}>{m.comfyWorkflows_load()}</button>
   {#if serverFiles.length}
     <SelectInput size="sm" bind:value={serverFile} disabled={busy}>
       {#each serverFiles as file}<OptionInput value={file}>{file}</OptionInput>{/each}
     </SelectInput>
-    <button class={buttonClass} disabled={busy || !serverFile} onclick={() => run(importServer)}>{language.comfyWorkflows.importServer}</button>
+    <button class={buttonClass} disabled={busy || !serverFile} onclick={() => run(importServer)}>{m.comfyWorkflows_importServer()}</button>
   {:else if listed}
-    <p class="text-xs text-textcolor2" role="status">{language.comfyWorkflows.empty}</p>
+    <p class="text-xs text-textcolor2" role="status">{m.comfyWorkflows_empty()}</p>
   {/if}
   {#if busy}<p class="text-sm text-textcolor2" role="status">{phase}</p>{/if}
   {#if error}<p class="text-sm text-draculared break-words whitespace-pre-wrap" role="alert">{error}</p>{/if}

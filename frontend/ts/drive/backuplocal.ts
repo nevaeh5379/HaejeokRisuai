@@ -30,7 +30,7 @@ import { relaunch } from "@tauri-apps/plugin-process";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { decryptBuffer, encryptBuffer, sleep } from "../util/util";
 import { hubURL } from "../realm/hub";
-import { language } from "src/lang";
+import * as m from "src/paraglide/messages";
 import {
   collectColdStorageBackupPayloads,
   confirmIncompleteColdStorageOperation,
@@ -1073,11 +1073,11 @@ export async function SavePartialLocalBackup() {
   const startedAt = Date.now();
   logger.info("partial-save.start");
   try {
-    if (!(await alertConfirm(language.partialBackupFirstConfirm))) {
+    if (!(await alertConfirm(m.partialBackupFirstConfirm()))) {
       logger.info("partial-save.cancelled {at}", { at: "confirm-1" });
       return;
     }
-    if (!(await alertConfirm(language.partialBackupSecondConfirm))) {
+    if (!(await alertConfirm(m.partialBackupSecondConfirm()))) {
       logger.info("partial-save.cancelled {at}", { at: "confirm-2" });
       return;
     }
@@ -1642,8 +1642,8 @@ async function loadCapacitorLocalBackupUnlocked(): Promise<void> {
         percent = total > 0 ? 45 + Math.floor((processed / total) * 4) : 47;
         detail =
           total > 0
-            ? `${processed} / ${total} · ${language.localBackupRestoreReadingAssets}`
-            : language.localBackupRestoreReadingAssets;
+            ? `${processed} / ${total} · ${m.localBackupRestoreReadingAssets()}`
+            : m.localBackupRestoreReadingAssets();
       } else if (event.stage === "complete") percent = remote ? 20 : 50;
 
       reportLocalBackupRestoreProgress("reading", { percent, detail });

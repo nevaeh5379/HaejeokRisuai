@@ -1,6 +1,6 @@
 <script lang="ts">
     import { createDatabaseSnapshot } from "src/ts/storage/database/databaseSnapshot";
-    import { language } from "src/lang";
+    import * as m from "src/paraglide/messages";
     import Button from "src/lib/UI/GUI/Button.svelte";
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
@@ -42,11 +42,11 @@
             try {
                 await shareAndroidDiagnostics();
             } catch {
-                alertError(language.androidDiagnosticsShareFailed);
+                alertError(m.androidDiagnosticsShareFailed());
             }
         }}
     >
-        {language.androidDiagnosticsShare}
+        {m.androidDiagnosticsShare()}
     </Button>
 {/if}
 
@@ -56,7 +56,7 @@
         alertMd(getRequestLog())
     }}
 >
-    {language.ShowLog}
+    {m.ShowLog()}
 </Button>
 
 <Button
@@ -68,7 +68,7 @@
             const value = s[key as keyof typeof s]
             mdTable += `| ${key} | ${value} |\n`
         }
-        mdTable += `\n\n<small>${language.staticsDisclaimer}</small>`
+        mdTable += `\n\n<small>${m.staticsDisclaimer()}</small>`
         alertMd(mdTable)
     }}
 >
@@ -100,7 +100,7 @@ Show Statistics
         const json = JSON.stringify(db, null, 2)
         await downloadFile('risuai-settings-report.json', SHARED_TEXT_ENCODER.encode(json))
         await navigator.clipboard.writeText(json)
-        alertNormal(language.settingsExported)
+        alertNormal(m.settingsExported())
     }}
 >
 Export Settings for Bug Report

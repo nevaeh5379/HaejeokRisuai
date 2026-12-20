@@ -1,15 +1,49 @@
 <script lang="ts">
   import { onDestroy, onMount, tick } from "svelte";
-  import { language } from "src/lang";
+  import * as m from "src/paraglide/messages";
   import { illustrationViewer } from "src/ts/gui/illustrationViewer";
   import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
   import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-  import { describeIllustrationError, illustrationImageTags, isIllustrationBusy, type IllustrationAction, type IllustrationTarget, type IllustrationErrorDetails } from "@risuai/protocol/src/illustration.ts";
+  import { describeIllustrationError, illustrationImageTags, isIllustrationBusy, type IllustrationAction, type IllustrationTarget, type IllustrationErrorDetails, type IllustrationErrorCode, type IllustrationErrorStage, type IllustrationStatus } from "@risuai/protocol/src/illustration.ts";
   let { target, width = 100, hideImages = false }: { target: IllustrationTarget; width?: number; hideImages?: boolean } = $props();
   const settingsKeys = ["useChatIllustrations"] as const;
   const settingsDefaults = { useChatIllustrations: true };
+  /**
+   * Explicit lookup maps from Paraglide message functions, keyed by illustration stage, error code and status.
+   *
+   * 한국어: 삽화 단계, 오류 코드, 상태별 Paraglide 메시지 함수의 명시적 조회 맵.
+   */
+  const errorStageMessages: Record<IllustrationErrorStage, () => string> = {
+    prepare: m.illustration_errorStages_prepare,
+    tags: m.illustration_errorStages_tags,
+    image: m.illustration_errorStages_image,
+    save: m.illustration_errorStages_save,
+    status: m.illustration_errorStages_status,
+  };
+  const errorReasonMessages: Record<IllustrationErrorCode, () => string> = {
+    connection: m.illustration_errorReasons_connection,
+    timeout: m.illustration_errorReasons_timeout,
+    auth: m.illustration_errorReasons_auth,
+    rateLimit: m.illustration_errorReasons_rateLimit,
+    server: m.illustration_errorReasons_server,
+    http: m.illustration_errorReasons_http,
+    configuration: m.illustration_errorReasons_configuration,
+    contextLimit: m.illustration_errorReasons_contextLimit,
+    emptyTags: m.illustration_errorReasons_emptyTags,
+    noImage: m.illustration_errorReasons_noImage,
+    invalidResponse: m.illustration_errorReasons_invalidResponse,
+    unknown: m.illustration_errorReasons_unknown,
+  };
+  const statusMessages: Record<IllustrationStatus, () => string> = {
+    queued: m.illustration_queued,
+    tagging: m.illustration_tagging,
+    generating: m.illustration_generating,
+    complete: m.illustration_complete,
+    failed: m.illustration_failed,
+    interrupted: m.illustration_interrupted,
+  };
   const settingsQuery = createSqlQuery({
     query: async () => {
       trackSettingKeys(settingsKeys);
@@ -108,8 +142,8 @@
   });
   function formatError(details: IllustrationErrorDetails) {
     const reason = details.stage === "save" && details.code === "unknown"
-      ? language.illustration.saveError : language.illustration.errorReasons[details.code];
-    return `${language.illustration.errorStages[details.stage]}: ${reason}${details.status ? ` (HTTP ${details.status})` : ""}${details.providerDiagnostic ? `\n${details.providerDiagnostic}` : ""}`;
+      ? m.illustration_saveError() : errorReasonMessages[details.code]();
+    return `${errorStageMessages[details.stage]()}: ${reason}${details.status ? ` (HTTP ${details.status})` : ""}${details.providerDiagnostic ? `\n${details.providerDiagnostic}` : ""}`;
   }
   let itemError = $derived(item?.errorDetails ? formatError(item.errorDetails) : item?.error);
   /**
@@ -170,12 +204,12 @@
   {#if displayedImageId && !hideImages}
     <span data-risu-illustration-image={item.id} class="not-prose my-2 flex max-w-full items-center justify-center gap-1" style:width={`${width}%`}>
       {#if images.length > 1}
-        <button type="button" aria-label={language.illustration.previousImage} title={language.illustration.previousImage} class="shrink-0 rounded bg-darkbutton p-2 text-textcolor disabled:opacity-30" disabled={imageIndex === 0} onclick={(e) => { e.stopPropagation(); selectedImageId = images[imageIndex - 1]; }} onpointerdown={(e) => e.stopPropagation()}>❮</button>
+        <button type="button" aria-label={m.illustration_previousImage()} title={m.illustration_previousImage()} class="shrink-0 rounded bg-darkbutton p-2 text-textcolor disabled:opacity-30" disabled={imageIndex === 0} onclick={(e) => { e.stopPropagation(); selectedImageId = images[imageIndex - 1]; }} onpointerdown={(e) => e.stopPropagation()}>❮</button>
       {/if}
       <span class="flex min-w-0 flex-1 flex-col items-center gap-1">
         {#if imageUrl}
-          <button type="button" use:illustrationViewer={imageUrl} aria-label={`${language.illustration.title}: ${language.fullscreen}`} title={language.fullscreen} class="flex max-w-full cursor-zoom-in justify-center rounded focus-visible:outline-2 focus-visible:outline-textcolor">
-            <img src={imageUrl} width={imageWidth} height={imageHeight} alt={language.illustration.title} class="h-auto max-w-full" loading="eager" decoding="async" onerror={() => {
+          <button type="button" use:illustrationViewer={imageUrl} aria-label={`${m.illustration_title()}: ${m.fullscreen()}`} title={m.fullscreen()} class="flex max-w-full cursor-zoom-in justify-center rounded focus-visible:outline-2 focus-visible:outline-textcolor">
+            <img src={imageUrl} width={imageWidth} height={imageHeight} alt={m.illustration_title()} class="h-auto max-w-full" loading="eager" decoding="async" onerror={() => {
               imageError = formatError(describeIllustrationError(new Error("Illustration image could not be decoded"), "save"));
             }} onload={(event) => {
               const image = event.currentTarget as HTMLImageElement;
@@ -187,25 +221,25 @@
         {#if images.length > 1}<span class="text-xs text-textcolor2" aria-live="polite">{imageIndex + 1} / {images.length}</span>{/if}
       </span>
       {#if images.length > 1}
-        <button type="button" aria-label={language.illustration.nextImage} title={language.illustration.nextImage} class="shrink-0 rounded bg-darkbutton p-2 text-textcolor disabled:opacity-30" disabled={imageIndex === images.length - 1} onclick={(e) => { e.stopPropagation(); selectedImageId = images[imageIndex + 1]; }} onpointerdown={(e) => e.stopPropagation()}>❯</button>
+        <button type="button" aria-label={m.illustration_nextImage()} title={m.illustration_nextImage()} class="shrink-0 rounded bg-darkbutton p-2 text-textcolor disabled:opacity-30" disabled={imageIndex === images.length - 1} onclick={(e) => { e.stopPropagation(); selectedImageId = images[imageIndex + 1]; }} onpointerdown={(e) => e.stopPropagation()}>❯</button>
       {/if}
     </span>
   {/if}
   <!-- Stop message click-to-edit from consuming illustration controls. -->
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-  <span role="group" aria-label={language.illustration.title} class="not-prose my-2 flex flex-wrap items-center gap-2 rounded border border-darkborderc bg-darkbg p-2 text-sm text-textcolor"
+  <span role="group" aria-label={m.illustration_title()} class="not-prose my-2 flex flex-wrap items-center gap-2 rounded border border-darkborderc bg-darkbg p-2 text-sm text-textcolor"
     onclick={(e) => e.stopPropagation()} onpointerdown={(e) => e.stopPropagation()}>
-    {#if item.status !== "complete"}<span aria-live="polite">{language.illustration[item.status]}</span>{/if}
-    {#if item.batch && item.batch.count > 1}<span aria-live="polite">{language.illustration.batchProgress}: {item.batch.entries.filter((entry) => entry.imageId).length} / {item.batch.count}</span>{/if}
+    {#if item.status !== "complete"}<span aria-live="polite">{statusMessages[item.status]()}</span>{/if}
+    {#if item.batch && item.batch.count > 1}<span aria-live="polite">{m.illustration_batchProgress()}: {item.batch.entries.filter((entry) => entry.imageId).length} / {item.batch.count}</span>{/if}
     {#if itemError || error || imageError}<span role="alert" class="text-draculared whitespace-pre-wrap break-words">{error || imageError || itemError}</span>{/if}
     {#if item.status === "failed" || item.status === "interrupted"}
-      <button class="rounded bg-darkbutton px-2 py-1 disabled:opacity-50" disabled={busy} onclick={() => action("retry")}>{language.illustration.retry}</button>
+      <button class="rounded bg-darkbutton px-2 py-1 disabled:opacity-50" disabled={busy} onclick={() => action("retry")}>{m.illustration_retry()}</button>
     {/if}
     {#if item.imageId}
-      <button class="rounded bg-darkbutton px-2 py-1 disabled:opacity-50" disabled={busy || !displayedTags} onclick={() => action("regenerate")}>{language.illustration.regenerate}</button>
+      <button class="rounded bg-darkbutton px-2 py-1 disabled:opacity-50" disabled={busy || !displayedTags} onclick={() => action("regenerate")}>{m.illustration_regenerate()}</button>
     {/if}
-    <button class="rounded bg-darkbutton px-2 py-1 disabled:opacity-50" disabled={busy} onclick={() => action("rewrite")}>{language.illustration.rewrite}</button>
+    <button class="rounded bg-darkbutton px-2 py-1 disabled:opacity-50" disabled={busy} onclick={() => action("rewrite")}>{m.illustration_rewrite()}</button>
     <!-- Preserve the disclosure state when selection changes temporarily lack saved tags. -->
-    <details hidden={!displayedTags}><summary>{language.illustration.tags}</summary><span class="whitespace-pre-wrap">{displayedTags ?? ""}</span></details>
+    <details hidden={!displayedTags}><summary>{m.illustration_tags()}</summary><span class="whitespace-pre-wrap">{displayedTags ?? ""}</span></details>
   </span>
 {/if}

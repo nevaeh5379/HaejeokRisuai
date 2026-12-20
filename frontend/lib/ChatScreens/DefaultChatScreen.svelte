@@ -74,7 +74,7 @@
     getChatProcessStage,
   } from "../../ts/process/chat/runtimeState";
   import { sleep } from "../../ts/util/util";
-  import { language } from "../../lang";
+  import * as m from "src/paraglide/messages";
   import {
     alertError,
     alertNormal,
@@ -1293,7 +1293,7 @@
         }
         mergedCanvas.remove();
       }
-      alertNormal(language.screenshotSaved);
+      alertNormal(m.screenshotSaved());
       loadPages = getInitialChatLoadPages(appSettings);
     } catch (error) {
       console.error(error);
@@ -1318,7 +1318,7 @@
         onclick={scrollToBottom}
       >
         <ArrowDown size={16} />
-        <span>{language.newMessage}</span>
+        <span>{m.newMessage()}</span>
       </button>
     {/if}
 
@@ -1328,7 +1328,7 @@
         onclick={scrollToBottom}
       >
         <ArrowDown size={16} />
-        <span>{language.newMessage}</span>
+        <span>{m.newMessage()}</span>
       </button>
     {/if}
 
@@ -1338,7 +1338,7 @@
         onclick={scrollToBottom}
       >
         <ArrowDown size={16} />
-        <span>{language.newMessage}</span>
+        <span>{m.newMessage()}</span>
       </button>
     {/if}
 
@@ -1358,7 +1358,7 @@
         onclick={scrollToBottom}
       >
         <ArrowDown size={14} />
-        <span class="text-xs writing-mode-vertical">{language.newMessage}</span>
+        <span class="text-xs writing-mode-vertical">{m.newMessage()}</span>
       </button>
     {/if}
 
@@ -1368,7 +1368,7 @@
         onclick={scrollToBottom}
       >
         <ArrowDown size={14} />
-        <span>{language.newMessage}</span>
+        <span>{m.newMessage()}</span>
       </button>
     {/if}
   {/if}
@@ -1391,7 +1391,7 @@
     <div
       class="h-full w-full flex items-center justify-center text-textcolor2 bg-bgcolor"
     >
-      {language.loadingChatData}
+      {m.loadingChatData()}
     </div>
   {:else}
     <div
@@ -1707,7 +1707,7 @@
                 updateInputSizeAll();
                 updateInputTransateMessage(true);
               }}
-              placeholder={language.enterMessageForTranslateToEnglish}
+              placeholder={m.enterMessageForTranslateToEnglish()}
               style:height={inputTranslateHeight}></textarea>
           </div>
         {/if}
@@ -1830,10 +1830,10 @@
               <CompassIcon size={20} class="shrink-0 text-textcolor2" />
               <span class="flex flex-col min-w-0 flex-1">
                 <span class="text-sm font-semibold">
-                  {language.onboardingAvailable}
+                  {m.onboardingAvailable()}
                 </span>
                 <span class="text-xs text-textcolor2">
-                  {language.onboardingAvailableDesc}
+                  {m.onboardingAvailableDesc()}
                 </span>
               </span>
               <ChevronRightIcon size={18} class="shrink-0 text-textcolor2" />
@@ -1846,7 +1846,7 @@
             <div
               class="w-full flex justify-center text-textcolor2 italic mb-12"
             >
-              {language.loadingChatData}
+              {m.loadingChatData()}
             </div>
           {:then a}
             <div></div>
@@ -1861,7 +1861,7 @@
                   chatFoldedState.data = null;
                 }}
               >
-                {language.loadMore}
+                {m.loadMore()}
               </Button>
             </button>
           {/if}
@@ -1946,7 +1946,7 @@
                 <div
                   class="ml-auto mr-auto mt-4 text-textcolor2 italic max-w-2/3 wrap-break-word text-center"
                 >
-                  {language.aiGenerationWarning}
+                  {m.aiGenerationWarning()}
                 </div>
               {/if}
               {#if !currentCharacter?.removedQuotes && (currentCharacter?.creatorNotes?.length ?? 0) >= 2}
@@ -1983,7 +1983,7 @@
               }}
             >
               <ArrowUp />
-              <span class="ml-2">{language.goToBeginning}</span>
+              <span class="ml-2">{m.goToBeginning()}</span>
             </div>
 
             <div
@@ -1994,7 +1994,7 @@
               }}
             >
               <ArrowDown />
-              <span class="ml-2">{language.goToLatest}</span>
+              <span class="ml-2">{m.goToLatest()}</span>
             </div>
 
             {#if (currentCharacter as { type?: string } | undefined)?.type === "group"}
@@ -2003,7 +2003,7 @@
                 onclick={runAutoMode}
               >
                 <DicesIcon />
-                <span class="ml-2">{language.autoMode}</span>
+                <span class="ml-2">{m.autoMode()}</span>
               </div>
             {/if}
 
@@ -2018,7 +2018,7 @@
                 }}
               >
                 <MicOffIcon />
-                <span class="ml-2">{language.ttsStop}</span>
+                <span class="ml-2">{m.ttsStop()}</span>
               </div>
             {/if}
 
@@ -2037,7 +2037,7 @@
               }}
             >
               <StepForwardIcon />
-              <span class="ml-2">{language.continueResponse}</span>
+              <span class="ml-2">{m.continueResponse()}</span>
             </div>
 
             {#if appSettings.showMenuChatList}
@@ -2049,7 +2049,7 @@
                 }}
               >
                 <DatabaseIcon />
-                <span class="ml-2">{language.chatList}</span>
+                <span class="ml-2">{m.chatList()}</span>
               </div>
             {/if}
 
@@ -2061,7 +2061,7 @@
                 }}
               >
                 <SparkleIcon />
-                <span class="ml-2">{language.easyPanel}</span>
+                <span class="ml-2">{m.easyPanel()}</span>
               </div>
             {/if}
 
@@ -2104,8 +2104,8 @@
                   <BrainIcon />
                   <span class="ml-2">
                     {appSettings.hypav2
-                      ? language.hypaMemoryV2Modal
-                      : language.hypaMemoryV3Modal}
+                      ? m.hypaMemoryV2Modal()
+                      : m.hypaMemoryV3Modal()}
                   </span>
                 </div>
               {/if}
@@ -2125,7 +2125,7 @@
                 }}
               >
                 <GlobeIcon />
-                <span class="ml-2">{language.autoTranslateInput}</span>
+                <span class="ml-2">{m.autoTranslateInput()}</span>
               </div>
             {/if}
 
@@ -2136,7 +2136,7 @@
               }}
             >
               <CameraIcon />
-              <span class="ml-2">{language.screenshot}</span>
+              <span class="ml-2">{m.screenshot()}</span>
             </div>
 
             <div
@@ -2163,7 +2163,7 @@
                 }}
               >
                 <ExternalLinkIcon />
-                <span class="ml-2">{language.createDesktopShortcut}</span>
+                <span class="ml-2">{m.createDesktopShortcut()}</span>
               </div>
             {/if}
 
@@ -2186,7 +2186,7 @@
               }}
             >
               <ImagePlusIcon />
-              <span class="ml-2">{language.postFile}</span>
+              <span class="ml-2">{m.postFile()}</span>
             </div>
 
             <div
@@ -2202,7 +2202,7 @@
               }}
             >
               <ReplyIcon />
-              <span class="ml-2">{language.autoSuggest}</span>
+              <span class="ml-2">{m.autoSuggest()}</span>
             </div>
 
             <div
@@ -2216,7 +2216,7 @@
               }}
             >
               <PackageIcon />
-              <span class="ml-2">{language.modules}</span>
+              <span class="ml-2">{m.modules()}</span>
             </div>
 
             {#if getActiveOnboarding(currentCharacter)}
@@ -2228,7 +2228,7 @@
                 }}
               >
                 <CompassIcon />
-                <span class="ml-2">{language.onboarding}</span>
+                <span class="ml-2">{m.onboarding()}</span>
               </div>
             {/if}
 
@@ -2238,7 +2238,7 @@
                 onclick={() => reroll()}
               >
                 <RefreshCcwIcon />
-                <span class="ml-2">{language.reroll}</span>
+                <span class="ml-2">{m.reroll()}</span>
               </div>
             {/if}
           </div>
@@ -2260,8 +2260,8 @@
       {#if getActiveOnboarding(currentCharacter)?.floatingButton}
         <button
           class="bg-darkbutton text-textcolor px-4 py-2 rounded-full shadow-lg flex items-center gap-2 hover:bg-selected transition-colors"
-          title={language.onboarding}
-          aria-label={language.onboarding}
+          title={m.onboarding()}
+          aria-label={m.onboarding()}
           onclick={() => {
             openOnboarding();
           }}

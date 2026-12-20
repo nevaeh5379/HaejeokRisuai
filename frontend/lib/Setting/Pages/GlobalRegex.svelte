@@ -1,6 +1,6 @@
 <script lang="ts">
     import { DownloadIcon, HardDriveUploadIcon, PlusIcon } from "@lucide/svelte";
-    import { language } from "src/lang";
+    import * as m from "src/paraglide/messages";
     import Help from "src/lib/Others/Help.svelte";
     
     import { exportRegex, importRegex } from "src/ts/process/scripts/scripts";
@@ -56,7 +56,7 @@
             });
     });
 </script>
-<h2 class="mb-2 text-2xl font-bold mt-2">{language.globalRegexScript} <Help key="regexScript" /></h2>
+<h2 class="mb-2 text-2xl font-bold mt-2">{m.globalRegexScript()} <Help key="regexScript" /></h2>
 <RegexList bind:value={globalscript} />
 <div class="text-textcolor2 mt-2 flex gap-2">
     <button class="font-medium cursor-pointer hover:text-green-500" onclick={() => {

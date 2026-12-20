@@ -7,21 +7,21 @@
         
         <h1 class="font-bold text-2xl w-full">
             <span>
-                Share {char.name} to {language.hub}
+                Share {char.name} to {m.hub()}
             </span>
             <button class="float-right text-textcolor2 hover:text-green-500" onclick={close}>
                 <XIcon />
             </button>
         </h1>
         {#if char.realmId}
-        <span class="text-textcolor2 text-sm">{language.updateRealmDesc}</span>
+        <span class="text-textcolor2 text-sm">{m.updateRealmDesc()}</span>
         {/if}
         <div class="mb-2 mt-2 w-full border-t-2 border-t-bgcolor"></div>
-        <span class="text-textcolor">{language.creatorNotes}</span>
+        <span class="text-textcolor">{m.creatorNotes()}</span>
         <span class="text-textcolor2 text-sm">A description that displays when you search and when you first open a bot.</span>
         <span class="text-textcolor2 text-sm">More than 20 characters.</span>
         <MultiLangInput bind:value={char.creatorNotes} />
-        <span class="text-textcolor">{language.tags}</span>
+        <span class="text-textcolor">{m.tags()}</span>
         <span class="text-textcolor2 text-sm">Tags to search your character easily. latin alphabets only. seperate by comma.</span>
         <TextInput placeholder="" bind:value={tags} oninput={() => {
             tags = tags.replace(/[^a-zA-Z,\-]/g, '').toLocaleLowerCase().replace(/ /g, '')
@@ -87,9 +87,9 @@
             close()
         }} className="mt-2" size="lg">
             {#if char.realmId}
-                {language.updateRealm}
+                {m.updateRealm()}
             {:else}
-                {language.shareCloud}
+                {m.shareCloud()}
             {/if}
         </Button>
 
@@ -99,7 +99,7 @@
 
 <script lang="ts">
     import { XIcon } from "@lucide/svelte";
-    import { language } from "src/lang";
+    import * as m from "src/paraglide/messages";
     import { alertError } from "src/ts/gui/alert";
     import { shareRisuHub2 } from "src/ts/character/cards/hub";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";

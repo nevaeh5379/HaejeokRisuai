@@ -6,7 +6,7 @@
     import { getCharacterListItemByIndex } from "src/ts/character/lookup";
     import { ArrowLeft, StarIcon, SortAscIcon, SearchIcon } from "@lucide/svelte";
     import { getVersionString } from "src/ts/core/globalApi.svelte";
-    import { language } from "src/lang";
+    import * as m from "src/paraglide/messages";
     import {
         getCharImagesBatch,
         getCharImageBatchCacheKey,
@@ -396,7 +396,7 @@
       {#if !$OpenRealmStore}
       <div class="mt-4 mb-4 w-full border-t border-t-selected"></div>
       <div class="flex items-center justify-between mb-4">
-        <h1 class="text-2xl font-bold">{language.character}</h1>
+        <h1 class="text-2xl font-bold">{m.character()}</h1>
         <button class="rs-main-chip text-sm font-medium px-3 py-1.5 bg-darkbg rounded-md hover:bg-selected transition-colors" onclick={() => {
           $OpenRealmStore = true
         }}>Get More</button>
@@ -527,7 +527,7 @@
           {:else if showFavoritesOnly}
             No favorite characters yet. Long-press or right-click a character to add it.
           {:else}
-            No characters yet. Click "Get More" to browse the {language.hub}.
+            No characters yet. Click "Get More" to browse the {m.hub()}.
           {/if}
         </div>
       {/if}

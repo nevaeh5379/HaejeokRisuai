@@ -4,7 +4,7 @@ import type { PresetUpdate } from "@risuai/protocol/domain/preset.ts";
 import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
 import { isPresetStoreSettingKey } from "../storage/sql/sqlDeferredSettings";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
-import { language } from "src/lang";
+import { getMessageByKey } from "src/lang/dynamic";
 import { accessibilitySettingsItems } from "./accessibilitySettingsData";
 import { advancedSettingsItems } from "./advancedSettingsData";
 import {
@@ -69,8 +69,9 @@ async function setSetting(
 }
 
 export function getLabel(item: SettingItem): string {
-  if (item.labelKey && (language as any)[item.labelKey]) {
-    return (language as any)[item.labelKey];
+  if (item.labelKey) {
+    const localized = getMessageByKey(item.labelKey);
+    if (localized) return localized;
   }
 
   return item.fallbackLabel ?? "";

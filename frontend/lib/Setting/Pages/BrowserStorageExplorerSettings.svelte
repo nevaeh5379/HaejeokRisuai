@@ -10,8 +10,7 @@
         Trash2Icon,
         XIcon
     } from '@lucide/svelte'
-    import { language } from 'src/lang'
-    import { alertConfirm } from 'src/ts/gui/alert'
+    import * as m from "src/paraglide/messages";import { alertConfirm } from 'src/ts/gui/alert'
     import { forageStorage, getFileSrc } from 'src/ts/core/globalApi.svelte'
 
     interface Props {
@@ -125,7 +124,7 @@
                     <HardDriveIcon size={19} />
                 </div>
                 <div class="min-w-0">
-                    <h2 class="font-bold truncate">{language.storageExplorer}</h2>
+                    <h2 class="font-bold truncate">{m.storageExplorer()}</h2>
                     <p class="text-xs text-textcolor2 truncate">Local asset storage</p>
                 </div>
             </div>

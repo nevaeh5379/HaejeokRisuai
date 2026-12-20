@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { language } from 'src/lang';
+    import * as m from "src/paraglide/messages";
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
@@ -74,7 +74,7 @@
     };
 </script>
 
-<span class="text-textcolor mt-4">{language.colorScheme}</span>
+<span class="text-textcolor mt-4">{m.colorScheme()}</span>
 
 <div class="mt-2 grid grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] gap-2">
     {#each colorSchemeList as scheme}

@@ -5,8 +5,7 @@
         SearchIcon,
         XIcon
     } from '@lucide/svelte'
-    import { language } from 'src/lang'
-    import Button from 'src/lib/UI/GUI/Button.svelte'
+    import * as m from "src/paraglide/messages";import Button from 'src/lib/UI/GUI/Button.svelte'
     import TextInput from 'src/lib/UI/GUI/TextInput.svelte'
     import type { NodePostgresColumnInfo } from 'src/ts/storage/sql/nodeStorageTypes'
 
@@ -47,7 +46,7 @@
 
     function formatDetailValue(value: unknown): string {
         if (value === null || value === undefined) {
-            return language.postgresDbExplorerNull ?? 'NULL'
+            return m.postgresDbExplorerNull() ?? 'NULL'
         }
         if (typeof value === 'object') {
             try {
@@ -82,7 +81,7 @@
                 <div class="flex items-center justify-between border-b border-darkborderc px-4 py-2.5 shrink-0 bg-darkbg">
                     <div class="min-w-0">
                         <h3 class="font-bold text-sm text-textcolor truncate">
-                            {language.postgresDbExplorerRowDetail}
+                            {m.postgresDbExplorerRowDetail()}
                         </h3>
                         <p class="font-mono text-[11px] text-textcolor2 truncate">{tableName}</p>
                     </div>
@@ -90,10 +89,10 @@
                         <Button size="sm" className="flex items-center gap-1 text-xs py-1 px-2.5" onclick={onCopyJson}>
                             {#if copiedJson}
                                 <CheckIcon size={13} class="text-emerald-400" />
-                                <span>{language.postgresDbExplorerCopied}</span>
+                                <span>{m.postgresDbExplorerCopied()}</span>
                             {:else}
                                 <CopyIcon size={13} />
-                                <span>{language.postgresDbExplorerCopyJson}</span>
+                                <span>{m.postgresDbExplorerCopyJson()}</span>
                             {/if}
                         </Button>
                         <button
@@ -116,7 +115,7 @@
                             bind:value={fieldFilter}
                             size="sm"
                             fullwidth={true}
-                            placeholder={language.postgresDbExplorerFilterColumns}
+                            placeholder={m.postgresDbExplorerFilterColumns()}
                             className="pl-7 pr-6 py-1 text-xs bg-darkbg/90 border-darkborderc/80"
                         />
                         {#if fieldFilter}
@@ -147,7 +146,7 @@
                                     <button
                                         type="button"
                                         class="p-1 text-textcolor2 hover:text-textcolor rounded hover:bg-darkbutton transition-colors"
-                                        title={language.postgresDbExplorerCopyValue}
+                                        title={m.postgresDbExplorerCopyValue()}
                                         onclick={() => onCopyValue(rawVal)}
                                     >
                                         <CopyIcon size={12} />
@@ -168,7 +167,7 @@
             <div class="flex items-center justify-between border-b border-darkborderc px-3.5 py-2.5 shrink-0 bg-darkbg">
                 <div class="min-w-0">
                     <h3 class="font-bold text-xs lg:text-sm text-textcolor truncate">
-                        {language.postgresDbExplorerRowDetail}
+                        {m.postgresDbExplorerRowDetail()}
                     </h3>
                     <p class="font-mono text-[10px] text-textcolor2 truncate">{tableName}</p>
                 </div>
@@ -176,10 +175,10 @@
                     <Button size="sm" className="flex items-center gap-1 text-xs py-1 px-2.5" onclick={onCopyJson}>
                         {#if copiedJson}
                             <CheckIcon size={13} class="text-emerald-400" />
-                            <span>{language.postgresDbExplorerCopied}</span>
+                            <span>{m.postgresDbExplorerCopied()}</span>
                         {:else}
                             <CopyIcon size={13} />
-                            <span>{language.postgresDbExplorerCopyJson}</span>
+                            <span>{m.postgresDbExplorerCopyJson()}</span>
                         {/if}
                     </Button>
                     <button
@@ -203,7 +202,7 @@
                         bind:value={fieldFilter}
                         size="sm"
                         fullwidth={true}
-                        placeholder={language.postgresDbExplorerFilterColumns}
+                        placeholder={m.postgresDbExplorerFilterColumns()}
                         className="pl-7 pr-6 py-1 text-xs bg-darkbg/90 border-darkborderc/80 rounded-lg focus:border-selected"
                     />
                     {#if fieldFilter}
@@ -235,7 +234,7 @@
                                     <button
                                         type="button"
                                         class="p-1 text-textcolor2 hover:text-textcolor rounded hover:bg-darkbutton transition-colors"
-                                        title={language.postgresDbExplorerSearchThisValue}
+                                        title={m.postgresDbExplorerSearchThisValue()}
                                         onclick={() => onSearchThisValue(rawVal)}
                                     >
                                         <SearchIcon size={12} />
@@ -244,7 +243,7 @@
                                 <button
                                     type="button"
                                     class="p-1 text-textcolor2 hover:text-textcolor rounded hover:bg-darkbutton transition-colors"
-                                    title={language.postgresDbExplorerCopyValue}
+                                    title={m.postgresDbExplorerCopyValue()}
                                     onclick={() => onCopyValue(rawVal)}
                                 >
                                     <CopyIcon size={12} />
@@ -256,7 +255,7 @@
                     </div>
                 {:else}
                     <div class="py-12 text-center text-xs text-textcolor2">
-                        {language.postgresDbExplorerNoTables}
+                        {m.postgresDbExplorerNoTables()}
                     </div>
                 {/each}
             </div>

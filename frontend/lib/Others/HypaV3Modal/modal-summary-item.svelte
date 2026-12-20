@@ -12,7 +12,7 @@
     ChevronUpIcon,
     ChevronDownIcon,
   } from "@lucide/svelte";
-  import { language } from "src/lang";
+  import * as m from "src/paraglide/messages";
 import { summarize, getCurrentHypaV3Preset } from "src/ts/process/memory/hypav3";
   import type { SerializableHypaV3Data, SerializableSummary } from "@risuai/protocol/domain/hypaV3Data.ts";
   import { type OpenAIChat } from "@risuai/chat-core/types.ts";
@@ -240,7 +240,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
   }
 
   async function deleteThis(): Promise<void> {
-    if (await alertConfirm(language.hypaV3Modal.deleteThisConfirmMessage)) {
+    if (await alertConfirm(m.hypaV3Modal_deleteThisConfirmMessage())) {
       hypaV3Data.summaries = hypaV3Data.summaries.filter(
         (_, i) => i !== summaryIndex
       );
@@ -250,8 +250,8 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
   async function deleteAfter(): Promise<void> {
     if (
       await alertConfirmTwice(
-        language.hypaV3Modal.deleteAfterConfirmMessage,
-        language.hypaV3Modal.deleteAfterConfirmSecondMessage
+        m.hypaV3Modal_deleteAfterConfirmMessage(),
+        m.hypaV3Modal_deleteAfterConfirmSecondMessage()
       )
     ) {
       hypaV3Data.summaries.splice(summaryIndex + 1);
@@ -393,7 +393,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
       {/if}
 
       <span class="text-sm text-zinc-400"
-        >{language.hypaV3Modal.summaryNumberLabel.replace(
+        >{m.hypaV3Modal_summaryNumberLabel().replace(
           "{0}",
           (summaryIndex + 1).toString()
         )}</span
@@ -421,9 +421,9 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
       <button
         class="px-2 py-1 text-xs rounded-full bg-zinc-600 hover:bg-zinc-500 text-zinc-300 transition-colors"
         onclick={() => onOpenTagManager?.(summaryIndex)}
-        title={language.hypaV3Modal.tagManager}
+        title={m.hypaV3Modal_tagManager()}
       >
-        + {language.hypaV3Modal.tag}
+        + {m.hypaV3Modal_tag()}
       </button>
 
       {#if filterSelected && hypaV3Data.metrics}
@@ -534,7 +534,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
   {#if translation}
     <div class="mt-2 sm:mt-4">
       <div class="mb-2 text-sm sm:mb-4 text-zinc-400">
-        {language.hypaV3Modal.translationLabel}
+        {m.hypaV3Modal_translationLabel()}
       </div>
 
       <textarea
@@ -552,7 +552,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
     <div class="mt-2 sm:mt-4">
       <div class="flex items-center justify-between">
         <span class="text-sm text-zinc-400"
-          >{language.hypaV3Modal.rerolledSummaryLabel}</span
+          >{m.hypaV3Modal_rerolledSummaryLabel()}</span
         >
         <div class="flex items-center gap-2">
           <!-- Translate Rerolled Button -->
@@ -602,7 +602,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
     {#if rerolledTranslation}
       <div class="mt-2 sm:mt-4">
         <div class="mb-2 text-sm sm:mb-4 text-zinc-400">
-          {language.hypaV3Modal.rerolledTranslationLabel}
+          {m.hypaV3Modal_rerolledTranslationLabel()}
         </div>
 
         <textarea
@@ -629,7 +629,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
         {:else}
           <ChevronUpIcon class="w-4 h-4" />
         {/if}
-        <span>{language.hypaV3Modal.connectedMessageCountLabel.replace(
+        <span>{m.hypaV3Modal_connectedMessageCountLabel().replace(
           "{0}",
           summary.chatMemos.length.toString()
         )}</span>
@@ -667,7 +667,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
             onclick={() => toggleExpandMessage(chatMemo)}
           >
             {chatMemo == null
-              ? language.hypaV3Modal.connectedFirstMessageLabel
+              ? m.hypaV3Modal_connectedFirstMessageLabel()
               : chatMemo}
           </button>
         {/each}
@@ -681,7 +681,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
           {#if expandedMessage}
             <!-- Role -->
             <div class="mb-2 text-sm sm:mb-4 text-zinc-400">
-              {language.hypaV3Modal.connectedMessageRoleLabel.replace(
+              {m.hypaV3Modal_connectedMessageRoleLabel().replace(
                 "{0}",
                 expandedMessage.role
               )}
@@ -696,12 +696,12 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
             ></textarea>
           {:else}
             <span class="text-sm text-red-400"
-              >{language.hypaV3Modal.connectedMessageNotFoundLabel}</span
+              >{m.hypaV3Modal_connectedMessageNotFoundLabel()}</span
             >
           {/if}
         {:catch error}
           <span class="text-sm text-red-400"
-            >{language.hypaV3Modal.connectedMessageLoadingError.replace(
+            >{m.hypaV3Modal_connectedMessageLoadingError().replace(
               "{0}",
               error.message
             )}</span
@@ -713,7 +713,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
       {#if expandedMessageState.translation}
         <div class="mt-2 sm:mt-4">
           <div class="mb-2 text-sm sm:mb-4 text-zinc-400">
-            {language.hypaV3Modal.connectedMessageTranslationLabel}
+            {m.hypaV3Modal_connectedMessageTranslationLabel()}
           </div>
 
           <textarea

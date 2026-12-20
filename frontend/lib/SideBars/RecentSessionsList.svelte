@@ -4,7 +4,7 @@
     import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-    import { language } from 'src/lang';
+    import * as m from "src/paraglide/messages";
     import { getCharImage } from 'src/ts/character/image';
     import { getPreparedNativeThumbnailSrc, preloadThumbnails, preloadThumbnailsDecoded } from 'src/ts/core/globalApi.svelte';
     import { isCapacitor } from 'src/ts/core/platform';
@@ -235,7 +235,7 @@
                     characterImage: row.characterImage ?? listItem?.image ?? undefined,
                     characterId: row.characterId,
                     isGroup: row.characterType === 'group',
-                    chatName: row.chatName || `${language.Chat} ${row.chatPosition + 1}`,
+                    chatName: row.chatName || `${m.Chat()} ${row.chatPosition + 1}`,
                     folderName,
                     lastMessageSnippet,
                     timestamp,
@@ -344,7 +344,7 @@
         <div class="flex items-center gap-2">
             <ClockIcon size={18} class="text-textcolor2" />
             <h2 class="text-base font-bold text-textcolor m-0">
-                {language.recentSessions ?? 'Recent Sessions'}
+                {m.recentSessions() ?? 'Recent Sessions'}
             </h2>
         </div>
         {#if allSessions.length > 0}
@@ -366,7 +366,7 @@
             <input
                 type="text"
                 bind:value={searchInput}
-                placeholder={language.searchSessions ?? 'Search sessions...'}
+                placeholder={m.searchSessions() ?? 'Search sessions...'}
                 class="rs-recent-session-search w-full bg-bgcolor border border-darkborderc rounded-lg pl-8 pr-8 py-1.5 text-xs text-textcolor placeholder-textcolor2/60 focus:outline-none focus:border-selected transition-colors"
             />
             {#if searchInput}
@@ -398,7 +398,7 @@
                     Welcome to RisuAI!
                 </h3>
                 <p class="text-xs text-textcolor2 max-w-xs">
-                    {language.noRecentSessions ?? 'Select a bot to start chatting'}
+                    {m.noRecentSessions() ?? 'Select a bot to start chatting'}
                 </p>
             </div>
         {:else if filteredSessions.length === 0}
@@ -408,7 +408,7 @@
             >
                 <SearchIcon size={24} class="text-textcolor2/60 mb-2" />
                 <p class="text-xs text-textcolor2">
-                    {language.noMatchingSessions ?? 'No sessions found matching your search'}
+                    {m.noMatchingSessions() ?? 'No sessions found matching your search'}
                 </p>
             </div>
         {:else}

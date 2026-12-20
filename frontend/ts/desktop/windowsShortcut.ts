@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { language } from "src/lang";
+import * as m from "src/paraglide/messages";
 import { alertError, alertNormal } from "../gui/alert";
 import { getCharImage } from "../character/image";
 import { openChatTargetInTab } from "../chat/chatTabs.svelte";
@@ -179,7 +179,7 @@ export async function createWindowsChatShortcut(
       chatName,
       iconIcoBytes: icoBytes ? Array.from(icoBytes) : null,
     });
-    alertNormal(language.desktopShortcutCreated);
+    alertNormal(m.desktopShortcutCreated());
     return true;
   } catch (error) {
     alertError(String(error));

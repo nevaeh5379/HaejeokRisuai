@@ -1,6 +1,6 @@
 <script lang="ts">
 
-import { language } from "src/lang";
+import * as m from "src/paraglide/messages";
     import Accordion from "src/lib/UI/Accordion.svelte";
     import Check from "src/lib/UI/GUI/CheckInput.svelte";
 
@@ -144,31 +144,31 @@ import { language } from "src/lang";
     }
 </script>
 
-<Accordion name={`OpenRouter ${language.settings}`} styled>
+<Accordion name={`OpenRouter ${m.settings()}`} styled>
     <div class="flex items-center mb-4">
-        <Check check={settings.openrouterFallback} onChange={(value) => { void persistSetting("openrouterFallback", value) }} name={language.openRouterFallback}/>
+        <Check check={settings.openrouterFallback} onChange={(value) => { void persistSetting("openrouterFallback", value) }} name={m.openRouterFallback()}/>
     </div>
     <div class="flex items-center mb-4">
-        <Check check={settings.openrouterMiddleOut} onChange={(value) => { void persistSetting("openrouterMiddleOut", value) }} name={language.openRouterMiddleOut}/>
+        <Check check={settings.openrouterMiddleOut} onChange={(value) => { void persistSetting("openrouterMiddleOut", value) }} name={m.openRouterMiddleOut()}/>
     </div>
     <div class="flex items-center mb-4">
-        <Check check={activePreset.useInstructPrompt} onChange={(value) => { void updateActivePreset({ useInstructPrompt: value }) }} name={language.useInstructPrompt}/>
+        <Check check={activePreset.useInstructPrompt} onChange={(value) => { void updateActivePreset({ useInstructPrompt: value }) }} name={m.useInstructPrompt()}/>
     </div>
     {#await getOpenRouterProviders()}
-        <Accordion name={language.openRouterProviderOrder} help="openRouterProviderOrder" styled>
-            <p>{language.loading}...</p>
+        <Accordion name={m.openRouterProviderOrder()} help="openRouterProviderOrder" styled>
+            <p>{m.loading()}...</p>
         </Accordion>
-        <Accordion name={language.openRouterProviderOnly} help="openRouterProviderOnly" styled>
-            <p>{language.loading}...</p>
+        <Accordion name={m.openRouterProviderOnly()} help="openRouterProviderOnly" styled>
+            <p>{m.loading()}...</p>
         </Accordion>
-        <Accordion name={language.openRouterProviderIgnore} help="openRouterProviderIgnore" styled>
-            <p>{language.loading}...</p>
+        <Accordion name={m.openRouterProviderIgnore()} help="openRouterProviderIgnore" styled>
+            <p>{m.loading()}...</p>
         </Accordion>
     {:then openRouterProviders}
-        <Accordion name={language.openRouterProviderOrder} help="openRouterProviderOrder" styled>
+        <Accordion name={m.openRouterProviderOrder()} help="openRouterProviderOrder" styled>
             {#each provider.order as _, i}
                 <span class="text-textcolor mt-4">
-                    {language.provider} {i + 1}
+                    {m.provider()} {i + 1}
                 </span>
                 <OpenrouterProviderList value={provider.order[i]} onChange={(value) => { void setProviderItem("order", i, value) }} options={openRouterProviders} />
             {/each}
@@ -186,10 +186,10 @@ import { language } from "src/lang";
             </div>
         </Accordion>
 
-        <Accordion name={language.openRouterProviderOnly} help="openRouterProviderOnly" styled>
+        <Accordion name={m.openRouterProviderOnly()} help="openRouterProviderOnly" styled>
             {#each provider.only as model, i}
                 <span class="text-textcolor mt-4">
-                    {language.provider} {i + 1}
+                    {m.provider()} {i + 1}
                 </span>
                 <OpenrouterProviderList value={provider.only[i]} onChange={(value) => { void setProviderItem("only", i, value) }} options={openRouterProviders} />
             {/each}
@@ -207,10 +207,10 @@ import { language } from "src/lang";
             </div>
         </Accordion>
 
-        <Accordion name={language.openRouterProviderIgnore} help="openRouterProviderIgnore" styled>
+        <Accordion name={m.openRouterProviderIgnore()} help="openRouterProviderIgnore" styled>
             {#each provider.ignore as model, i}
                 <span class="text-textcolor mt-4">
-                    {language.provider} {i + 1}
+                    {m.provider()} {i + 1}
                 </span>
                 <OpenrouterProviderList value={provider.ignore[i]} onChange={(value) => { void setProviderItem("ignore", i, value) }} options={openRouterProviders} />
             {/each}

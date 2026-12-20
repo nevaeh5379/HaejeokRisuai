@@ -1,8 +1,7 @@
 <script lang="ts">
     import { onDestroy, onMount } from 'svelte'
     import { CircleAlertIcon } from '@lucide/svelte'
-    import { language } from 'src/lang'
-    import { alertConfirm, alertError, alertNormal } from 'src/ts/gui/alert'
+    import * as m from "src/paraglide/messages";import { alertConfirm, alertError, alertNormal } from 'src/ts/gui/alert'
     import { getMimeType } from 'src/ts/media'
     import StorageExplorerHeader from './StorageExplorer/StorageExplorerHeader.svelte'
     import StorageExplorerSidebar from './StorageExplorer/StorageExplorerSidebar.svelte'
@@ -222,12 +221,12 @@
             assetDetails = await storage.s3.getAssetDetails(viewTarget)
 
             if (viewTarget === 's3' && assetDetails.catalogEmpty && promptForEmptyCatalog) {
-                const shouldPopulate = await alertConfirm(language.storageEmptyCatalogConfirm)
+                const shouldPopulate = await alertConfirm(m.storageEmptyCatalogConfirm())
                 if (shouldPopulate) {
                     resyncingCatalog = true
                     try {
                         const result = await storage.s3.resyncAssetCatalog()
-                        alertNormal(language.storageResyncCatalogSuccess(result.count))
+                        alertNormal(m.storageResyncCatalogSuccess({ count: result.count }))
                         await loadTargetAssets(false)
                         return
                     } catch (error) {
@@ -321,9 +320,9 @@
                     azurePort: parseInt(azurePort, 10) || 1433
                 })
                 if (result.success) {
-                    alertNormal(result.message || language.azureSqlConnectionSuccess)
+                    alertNormal(result.message || m.azureSqlConnectionSuccess())
                 } else {
-                    alertError(result.message || language.azureSqlConnectionFailed)
+                    alertError(result.message || m.azureSqlConnectionFailed())
                 }
             } else {
                 const result = await storage.s3.testConnection({
@@ -338,9 +337,9 @@
                     autoCreateBucket
                 })
                 if (result.success) {
-                    alertNormal(result.message || language.s3ConnectionSuccess)
+                    alertNormal(result.message || m.s3ConnectionSuccess())
                 } else {
-                    alertError(result.message || language.s3ConnectionFailed)
+                    alertError(result.message || m.s3ConnectionFailed())
                 }
             }
         } catch (error) {
@@ -352,7 +351,7 @@
 
     async function applyConfiguration() {
         if (!config || config.managedByEnvironment || busy) return
-        if (!await alertConfirm(language.s3ApplyConfirm)) return
+        if (!await alertConfirm(m.s3ApplyConfirm())) return
 
         busy = true
         try {
@@ -385,7 +384,7 @@
                     storageType: 'fs'
                 })
             }
-            alertNormal(language.s3ApplySuccess)
+            alertNormal(m.s3ApplySuccess())
             setTimeout(() => location.reload(), 300)
         } catch (error) {
             alertError(error)
@@ -395,10 +394,10 @@
 
     async function migrateToS3() {
         if (!config?.enabled) {
-            alertError(language.s3MustBeEnabledToMigrate)
+            alertError(m.s3MustBeEnabledToMigrate())
             return
         }
-        if (!await alertConfirm(language.s3MigrateConfirm)) return
+        if (!await alertConfirm(m.s3MigrateConfirm())) return
 
         migrating = true
         activeTask = 'migrate'
@@ -416,7 +415,7 @@
             const result = await storage.s3.migrateLocalToS3((event) => {
                 progressData = event
             })
-            alertNormal(language.s3MigrateSuccess(result.migrated, result.skipped, result.total))
+            alertNormal(m.s3MigrateSuccess({ migrated: result.migrated, skipped: result.skipped, total: result.total }))
             await loadData()
         } catch (error) {
             alertError(error)
@@ -428,7 +427,7 @@
     }
 
     async function rollbackToLocal() {
-        if (!await alertConfirm(language.s3RollbackConfirm)) return
+        if (!await alertConfirm(m.s3RollbackConfirm())) return
 
         rollingBack = true
         activeTask = 'rollback'
@@ -445,7 +444,7 @@
             const result = await storage.s3.rollbackS3ToLocal((event) => {
                 progressData = event
             })
-            alertNormal(language.s3RollbackSuccess(result.downloaded, result.total))
+            alertNormal(m.s3RollbackSuccess({ downloaded: result.downloaded, total: result.total }))
             await loadData()
         } catch (error) {
             alertError(error)
@@ -459,7 +458,7 @@
     async function cleanOrphanAssets() {
         if (orphanAssets.length === 0) return
         const formattedSize = formatBytes(orphanSizeBytes)
-        if (!await alertConfirm(language.storageCleanOrphanConfirm(orphanAssets.length, formattedSize))) {
+        if (!await alertConfirm(m.storageCleanOrphanConfirm({ count: orphanAssets.length, size: formattedSize }))) {
             return
         }
 
@@ -468,7 +467,7 @@
             const storage = getNodeStorage()
             const keysToDelete = orphanAssets.map((a) => a.key)
             const result = await storage.s3.deleteAssetKeys(keysToDelete, viewTarget)
-            alertNormal(language.storageCleanOrphanSuccess(result.deleted, formattedSize))
+            alertNormal(m.storageCleanOrphanSuccess({ count: result.deleted, size: formattedSize }))
             await loadData()
         } catch (error) {
             alertError(error)
@@ -479,13 +478,13 @@
 
     async function resyncAssetCatalog() {
         if (resyncingCatalog || viewTarget !== 's3') return
-        if (!await alertConfirm(language.storageResyncCatalogConfirm)) return
+        if (!await alertConfirm(m.storageResyncCatalogConfirm())) return
 
         resyncingCatalog = true
         try {
             const storage = getNodeStorage()
             const result = await storage.s3.resyncAssetCatalog()
-            alertNormal(language.storageResyncCatalogSuccess(result.count))
+            alertNormal(m.storageResyncCatalogSuccess({ count: result.count }))
             await loadTargetAssets()
         } catch (error) {
             alertError(error)
@@ -497,7 +496,7 @@
     async function purgeLocalFsAssets() {
         const localSize = storageSummary?.localFs?.totalSizeBytes ?? 0
         const formattedSize = formatBytes(localSize)
-        if (!await alertConfirm(language.storagePurgeLocalFsConfirm(formattedSize))) {
+        if (!await alertConfirm(m.storagePurgeLocalFsConfirm({ size: formattedSize }))) {
             return
         }
 
@@ -505,7 +504,7 @@
         try {
             const storage = getNodeStorage()
             const result = await storage.s3.cleanLocalFs()
-            alertNormal(language.storagePurgeLocalFsSuccess(result.deleted, formatBytes(result.freedBytes)))
+            alertNormal(m.storagePurgeLocalFsSuccess({ count: result.deleted, size: formatBytes(result.freedBytes) }))
             await loadData()
         } catch (error) {
             alertError(error)
@@ -515,7 +514,7 @@
     }
 
     async function deleteSingleFile(key: string) {
-        if (await alertConfirm(language.storageDeleteConfirm(1))) {
+        if (await alertConfirm(m.storageDeleteConfirm({ count: 1 }))) {
             busy = true
             try {
                 const storage = getNodeStorage()
@@ -533,14 +532,14 @@
 
     async function deleteSelectedFiles() {
         if (selectedFileKeys.size === 0) return
-        if (!await alertConfirm(language.storageDeleteConfirm(selectedFileKeys.size))) return
+        if (!await alertConfirm(m.storageDeleteConfirm({ count: selectedFileKeys.size }))) return
 
         busy = true
         try {
             const storage = getNodeStorage()
             const keysToDelete = Array.from(selectedFileKeys)
             const result = await storage.s3.deleteAssetKeys(keysToDelete, viewTarget)
-            alertNormal(language.storageDeleteSuccess(result.deleted))
+            alertNormal(m.storageDeleteSuccess({ count: result.deleted }))
             selectedFileKeys.clear()
             selectedFileKeys = new Set(selectedFileKeys)
             await loadData()

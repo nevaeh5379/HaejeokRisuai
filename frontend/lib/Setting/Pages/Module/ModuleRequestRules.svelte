@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { language } from "src/lang";
+  import * as m from "src/paraglide/messages";
 import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
@@ -65,16 +65,15 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
   }
 
   function moduleName(id?: string) {
-    return catalog.find((module) => module.id === id)?.name ?? id ?? language.moduleRequestRules.anySource;
+    return catalog.find((module) => module.id === id)?.name ?? id ?? m.moduleRequestRules_anySource();
   }
 
   function decisionText(decision: ModuleRuleDecision) {
-    const text = language.moduleRequestRules;
     return decision.status === "matched"
-      ? `${text.matched}: ${decision.modules.map((module) => module.name).join(", ")}`
+      ? `${m.moduleRequestRules_matched()}: ${decision.modules.map((module) => module.name).join(", ")}`
       : decision.status === "conflict"
-        ? `${text.conflict}: ${decision.modules.map((module) => module.name).join(", ")}`
-        : text.unmatched;
+        ? `${m.moduleRequestRules_conflict()}: ${decision.modules.map((module) => module.name).join(", ")}`
+        : m.moduleRequestRules_unmatched();
   }
 
   function preview(request: CapturedModuleRequest) {
@@ -94,50 +93,50 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
 
 <section class="mt-4 flex flex-col gap-3 rounded border border-darkborderc p-3">
   <div class="flex items-center gap-1.5">
-    <h3 class="font-bold">{language.moduleRequestRules.title}</h3>
-    <Help text={`${language.moduleRequestRules.description}\n\n${language.moduleRequestRules.fallbackHelp}`} name={language.moduleRequestRules.title} />
+    <h3 class="font-bold">{m.moduleRequestRules_title()}</h3>
+    <Help text={`${m.moduleRequestRules_description()}\n\n${m.moduleRequestRules_fallbackHelp()}`} name={m.moduleRequestRules_title()} />
   </div>
-  {#if !currentModule.subModel}<p class="text-sm text-draculared">{language.moduleRequestRules.noModel}</p>{/if}
+  {#if !currentModule.subModel}<p class="text-sm text-draculared">{m.moduleRequestRules_noModel()}</p>{/if}
   {#each currentModule.subModelRequestRules ?? [] as rule, index}
     <div class="flex flex-col gap-3 rounded border border-darkborderc p-3">
       <div class="flex items-center justify-between gap-2">
-        <label class="flex items-center gap-2"><input type="checkbox" checked={rule.enabled} onchange={(event) => updateRule(index, { enabled: event.currentTarget.checked })} />{language.moduleRequestRules.enabled} #{index + 1}</label>
-        <button type="button" class={buttonClass} onclick={() => { currentModule.subModelRequestRules = currentModule.subModelRequestRules?.filter((_, i) => i !== index); }}>{language.moduleRequestRules.remove}</button>
+        <label class="flex items-center gap-2"><input type="checkbox" checked={rule.enabled} onchange={(event) => updateRule(index, { enabled: event.currentTarget.checked })} />{m.moduleRequestRules_enabled()} #{index + 1}</label>
+        <button type="button" class={buttonClass} onclick={() => { currentModule.subModelRequestRules = currentModule.subModelRequestRules?.filter((_, i) => i !== index); }}>{m.moduleRequestRules_remove()}</button>
       </div>
       <div class="flex flex-col gap-1">
         <div class="flex items-center gap-1.5">
-          <label for={`rule-phrases-${index}`}>{language.moduleRequestRules.phrases}</label>
-          <Help text={language.moduleRequestRules.phrasesHelp} name={language.moduleRequestRules.phrases} />
+          <label for={`rule-phrases-${index}`}>{m.moduleRequestRules_phrases()}</label>
+          <Help text={m.moduleRequestRules_phrasesHelp()} name={m.moduleRequestRules_phrases()} />
         </div>
         <textarea id={`rule-phrases-${index}`} class={fieldClass} rows="3" value={(rule.phrases ?? []).join("\n")} oninput={(event) => updateRule(index, { phrases: event.currentTarget.value.split(/\r?\n/) })}></textarea>
       </div>
-      <label>{language.moduleRequestRules.source}
+      <label>{m.moduleRequestRules_source()}
         <select class={fieldClass} value={rule.sourceModuleId ?? ""} onchange={(event) => updateRule(index, { sourceModuleId: event.currentTarget.value || undefined })}>
-          <option value="">{language.moduleRequestRules.anySource}</option>
-          {#if rule.sourceModuleId && rule.sourceModuleId !== currentModule.id && !catalog.some((module) => module.id === rule.sourceModuleId)}<option value={rule.sourceModuleId}>{language.moduleRequestRules.missingSource}: {rule.sourceModuleId}</option>{/if}
+          <option value="">{m.moduleRequestRules_anySource()}</option>
+          {#if rule.sourceModuleId && rule.sourceModuleId !== currentModule.id && !catalog.some((module) => module.id === rule.sourceModuleId)}<option value={rule.sourceModuleId}>{m.moduleRequestRules_missingSource()}: {rule.sourceModuleId}</option>{/if}
           {#each catalog.filter((module) => module.id !== currentModule.id) as module (module.id)}<option value={module.id}>{module.name}</option>{/each}
         </select>
       </label>
       <details>
-        <summary class="cursor-pointer">{language.moduleRequestRules.advanced}</summary>
+        <summary class="cursor-pointer">{m.moduleRequestRules_advanced()}</summary>
         <div class="mt-2 flex flex-col gap-2">
-          <label>{language.moduleRequestRules.matchMode}
+          <label>{m.moduleRequestRules_matchMode()}
             <select class={fieldClass} value={rule.matchMode ?? "any"} onchange={(event) => updateRule(index, { matchMode: event.currentTarget.value as ModuleRequestRule["matchMode"] })}>
-              <option value="any">{language.moduleRequestRules.matchModeAny}</option>
-              <option value="all">{language.moduleRequestRules.matchModeAll}</option>
-              <option value="all_request">{language.moduleRequestRules.matchModeAllRequest}</option>
+              <option value="any">{m.moduleRequestRules_matchModeAny()}</option>
+              <option value="all">{m.moduleRequestRules_matchModeAll()}</option>
+              <option value="all_request">{m.moduleRequestRules_matchModeAllRequest()}</option>
             </select>
           </label>
-          <label>{language.moduleRequestRules.role}
+          <label>{m.moduleRequestRules_role()}
             <select class={fieldClass} value={rule.role ?? ""} onchange={(event) => updateRule(index, { role: (event.currentTarget.value || undefined) as ModuleRequestRule["role"] })}>
-              <option value="">{language.moduleRequestRules.anyRole}</option>
+              <option value="">{m.moduleRequestRules_anyRole()}</option>
               <option value="user">user</option><option value="assistant">assistant</option><option value="system">system</option>
             </select>
           </label>
           <div class="flex flex-col gap-1">
             <div class="flex items-center gap-1.5">
-              <label for={`rule-tail-${index}`}>{language.moduleRequestRules.tail}</label>
-              <Help text={language.moduleRequestRules.tailHelp} name={language.moduleRequestRules.tail} />
+              <label for={`rule-tail-${index}`}>{m.moduleRequestRules_tail()}</label>
+              <Help text={m.moduleRequestRules_tailHelp()} name={m.moduleRequestRules_tail()} />
             </div>
             <input id={`rule-tail-${index}`} class={fieldClass} type="number" min="1" step="1" value={rule.lastMessages ?? ""} oninput={(event) => updateRule(index, { lastMessages: event.currentTarget.value === "" ? undefined : Number(event.currentTarget.value) })} />
           </div>
@@ -145,28 +144,28 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
       </details>
     </div>
   {/each}
-  <button type="button" class={buttonClass} onclick={() => addRule()}>{language.moduleRequestRules.add}</button>
+  <button type="button" class={buttonClass} onclick={() => addRule()}>{m.moduleRequestRules_add()}</button>
 
   <details>
-    <summary class="cursor-pointer">{language.moduleRequestRules.recent}</summary>
+    <summary class="cursor-pointer">{m.moduleRequestRules_recent()}</summary>
     {#each $recentModuleRuleDecisions as entry}
       <div class="mt-2 rounded border border-darkborderc p-2 text-sm">
-        <div>{language.moduleRequestRules.source}: {moduleName(entry.sourceModuleId)}</div>
+        <div>{m.moduleRequestRules_source()}: {moduleName(entry.sourceModuleId)}</div>
         <div>{decisionText(entry.decision)}</div>
-        <div>→ {entry.selectedModel || language.moduleRequestRules.existing}</div>
+        <div>→ {entry.selectedModel || m.moduleRequestRules_existing()}</div>
       </div>
-    {:else}<p class="mt-2 text-sm text-textcolor2">{language.moduleRequestRules.noRecent}</p>{/each}
+    {:else}<p class="mt-2 text-sm text-textcolor2">{m.moduleRequestRules_noRecent()}</p>{/each}
   </details>
 
   <div class="flex flex-wrap items-center gap-2">
-    <button type="button" class={buttonClass} onclick={() => setModuleRequestCapture(!$moduleRequestCaptureEnabled)}>{$moduleRequestCaptureEnabled ? language.moduleRequestRules.stop : language.moduleRequestRules.capture}</button>
-    <button type="button" class={buttonClass} onclick={() => { clearModuleRequestCapture(); selectedText = ""; }}>{language.moduleRequestRules.clear}</button>
-    <Help text={language.moduleRequestRules.captureHelp} name={language.moduleRequestRules.capture} />
+    <button type="button" class={buttonClass} onclick={() => setModuleRequestCapture(!$moduleRequestCaptureEnabled)}>{$moduleRequestCaptureEnabled ? m.moduleRequestRules_stop() : m.moduleRequestRules_capture()}</button>
+    <button type="button" class={buttonClass} onclick={() => { clearModuleRequestCapture(); selectedText = ""; }}>{m.moduleRequestRules_clear()}</button>
+    <Help text={m.moduleRequestRules_captureHelp()} name={m.moduleRequestRules_capture()} />
   </div>
   {#if $capturedModuleRequests.length}
     <div class="flex items-center gap-1.5">
-      <h4 class="font-bold">{language.moduleRequestRules.prompts}</h4>
-      <Help text={language.moduleRequestRules.selectionHelp} name={language.moduleRequestRules.prompts} />
+      <h4 class="font-bold">{m.moduleRequestRules_prompts()}</h4>
+      <Help text={m.moduleRequestRules_selectionHelp()} name={m.moduleRequestRules_prompts()} />
     </div>
   {/if}
   {#each $capturedModuleRequests as request (request.id)}
@@ -174,12 +173,12 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
       <summary class="cursor-pointer">#{request.id} · {moduleName(request.sourceModuleId)} · {decisionText(request.decision)}</summary>
       <div class="mt-2 flex flex-col gap-2">
         {#if request.truncated}
-          <p class="text-sm text-textcolor2">{language.moduleRequestRules.truncated}</p>
+          <p class="text-sm text-textcolor2">{m.moduleRequestRules_truncated()}</p>
         {:else}
           {@const result = preview(request)}
-          <p class="text-sm" aria-live="polite">{language.moduleRequestRules.preview}: {decisionText(result)} {result.model ? `→ ${result.model}` : ""}</p>
+          <p class="text-sm" aria-live="polite">{m.moduleRequestRules_preview()}: {decisionText(result)} {result.model ? `→ ${result.model}` : ""}</p>
         {/if}
-        {#if !request.activeModuleIds.includes(currentModule.id)}<p class="text-sm text-textcolor2">{language.moduleRequestRules.inactive}</p>{/if}
+        {#if !request.activeModuleIds.includes(currentModule.id)}<p class="text-sm text-textcolor2">{m.moduleRequestRules_inactive()}</p>{/if}
         {#each request.messages as message, index}
           <label class="text-sm">#{index + 1} · {message.role}
             <textarea class={fieldClass} readonly rows="4" value={message.content} onselect={(event) => rememberSelection(event, request.id, message.role)}></textarea>
@@ -189,7 +188,7 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
           const lines = selectedText.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
           addRule(lines, request.sourceModuleId === currentModule.id ? undefined : request.sourceModuleId, selectedRole);
           selectedText = "";
-        }}>{language.moduleRequestRules.fromSelection}</button>
+        }}>{m.moduleRequestRules_fromSelection()}</button>
       </div>
     </details>
   {/each}

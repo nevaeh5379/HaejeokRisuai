@@ -2,7 +2,7 @@
 
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-  import { language } from 'src/lang';
+  import * as m from "src/paraglide/messages";
     
     import { getModelInfo } from 'src/ts/model/modellist';
     import { LLMFlags } from 'src/ts/model/types';
@@ -120,18 +120,18 @@ import type { SeparateParameters } from "@risuai/protocol/domain/database.ts";
     })
 </script>
 
-<span class="text-textcolor">{language.thinkingType ?? 'Thinking Mode'}</span>
+<span class="text-textcolor">{m.thinkingType() ?? 'Thinking Mode'}</span>
 <SelectInput bind:value={thinkingTypeBinding.value}>
     <OptionInput value="off">Off</OptionInput>
     <OptionInput value="budget">Budget (Manual Tokens)</OptionInput>
     <OptionInput value="adaptive">Adaptive</OptionInput>
 </SelectInput>
 {#if value.thinking_type === 'budget'}
-    <span class="text-textcolor">{language.thinkingTokens}</span>
+    <span class="text-textcolor">{m.thinkingTokens()}</span>
     <SliderInput min={0} max={64000} marginBottom step={200} fixed={0} bind:value={thinkingTokensBinding.value} disableable/>
 {/if}
 {#if value.thinking_type === 'adaptive'}
-    <span class="text-textcolor">{language.adaptiveThinkingEffort ?? 'Adaptive Thinking Effort'}</span>
+    <span class="text-textcolor">{m.adaptiveThinkingEffort() ?? 'Adaptive Thinking Effort'}</span>
     <SelectInput bind:value={adaptiveThinkingEffortBinding.value}>
         {#each adaptiveThinkingEffortOptions as option}
             <OptionInput value={option.value}>{option.label}</OptionInput>

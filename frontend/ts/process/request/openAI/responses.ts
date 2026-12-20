@@ -1,7 +1,7 @@
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
-import { language } from "src/lang";
+import * as m from "src/paraglide/messages";
 import { alertError } from "src/ts/gui/alert";
 
 import { LLMFlags, LLMFormat } from "src/ts/model/modellist";
@@ -830,7 +830,7 @@ async function requestHTTPResponsesAPI(
   if (!response.ok) {
     return {
       type: "fail",
-      result: language.errors.httpError + `${JSON.stringify(response.data)}`,
+      result: m.errors_httpError() + `${JSON.stringify(response.data)}`,
     };
   }
 

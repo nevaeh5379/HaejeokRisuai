@@ -1,8 +1,8 @@
 import { createPresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
 import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
-import { language } from "src/lang";
-import { languageEnglish } from "src/lang/en";
+import { getHelpMessage } from "src/lang";
+import * as m from "src/paraglide/messages";
 import { get, writable } from "svelte/store";
 import { getModelInfo } from "../model/modellist";
 import { isLite } from "../core/lite";
@@ -51,44 +51,44 @@ const sources: SearchSource[] = [
     items: displayThemeSettingsItems,
     menuIndex: 3,
     subTab: 0,
-    pageLabel: () => language.display,
-    tabLabel: () => language.theme,
+    pageLabel: () => m.display(),
+    tabLabel: () => m.theme(),
   },
   {
     items: displaySizeSettingsItems,
     menuIndex: 3,
     subTab: 1,
-    pageLabel: () => language.display,
-    tabLabel: () => language.sizeAndSpeed,
+    pageLabel: () => m.display(),
+    tabLabel: () => m.sizeAndSpeed(),
   },
   {
     items: displayOtherSettingsItems,
     menuIndex: 3,
     subTab: 2,
-    pageLabel: () => language.display,
-    tabLabel: () => language.others,
+    pageLabel: () => m.display(),
+    tabLabel: () => m.others(),
   },
   {
     items: accessibilitySettingsItems,
     menuIndex: 11,
-    pageLabel: () => language.accessibility,
+    pageLabel: () => m.accessibility(),
   },
   {
     items: advancedSettingsItems,
     menuIndex: 6,
-    pageLabel: () => language.advancedSettings,
+    pageLabel: () => m.advancedSettings(),
   },
   {
     items: languageSettingsItems,
     menuIndex: 10,
-    pageLabel: () => language.language,
+    pageLabel: () => m.language(),
   },
   {
     items: allBasicParameterItems,
     menuIndex: 1,
     subTab: 1,
-    pageLabel: () => language.chatBot,
-    tabLabel: () => language.parameters,
+    pageLabel: () => m.chatBot(),
+    tabLabel: () => m.parameters(),
   },
 ];
 
@@ -102,19 +102,19 @@ interface ManualEntry {
 const manualEntries: ManualEntry[] = [
   {
     id: "page.dataBackup",
-    label: () => `${language.data} & ${language.backup}`,
+    label: () => `${m.data()} & ${m.backup()}`,
     keywords: ["data", "backup", "restore", "데이터", "백업", "복원"],
     target: { kind: "menu", menuIndex: 0 },
   },
   {
     id: "page.chatbot",
-    label: () => language.chatBot,
+    label: () => m.chatBot(),
     keywords: ["chatbot", "model", "ai", "챗봇", "모델"],
     target: { kind: "menu", menuIndex: 1 },
   },
   {
     id: "chatbot.model",
-    label: () => language.mainModelCardTitle || language.model,
+    label: () => m.mainModelCardTitle() || m.model(),
     keywords: [
       "model",
       "main model",
@@ -132,11 +132,11 @@ const manualEntries: ManualEntry[] = [
       "메인모델",
     ],
     target: { kind: "menu", menuIndex: 1, subTab: 0, modelTab: "main" },
-    location: () => language.chatBot,
+    location: () => m.chatBot(),
   },
   {
     id: "chatbot.submodel",
-    label: () => language.subModelCardTitle || language.submodel,
+    label: () => m.subModelCardTitle() || m.submodel(),
     keywords: [
       "submodel",
       "auxiliary",
@@ -149,11 +149,11 @@ const manualEntries: ManualEntry[] = [
       "서브모델",
     ],
     target: { kind: "menu", menuIndex: 1, subTab: 0, modelTab: "sub" },
-    location: () => language.chatBot,
+    location: () => m.chatBot(),
   },
   {
     id: "chatbot.providers",
-    label: () => language.providerSettings || "API & Providers",
+    label: () => m.providerSettings() || "API & Providers",
     keywords: [
       "provider",
       "api key",
@@ -164,11 +164,11 @@ const manualEntries: ManualEntry[] = [
       "제공자",
     ],
     target: { kind: "menu", menuIndex: 1, subTab: 0, modelTab: "provider" },
-    location: () => language.chatBot,
+    location: () => m.chatBot(),
   },
   {
     id: "chatbot.parameters",
-    label: () => language.parameters,
+    label: () => m.parameters(),
     keywords: [
       "parameters",
       "sampling",
@@ -178,25 +178,25 @@ const manualEntries: ManualEntry[] = [
       "샘플링",
     ],
     target: { kind: "menu", menuIndex: 1, subTab: 1 },
-    location: () => language.chatBot,
+    location: () => m.chatBot(),
   },
   {
     id: "chatbot.prompt",
-    label: () => language.prompt,
+    label: () => m.prompt(),
     keywords: ["prompt", "main prompt", "jailbreak", "global note", "프롬프트"],
     target: { kind: "menu", menuIndex: 1, subTab: 2 },
-    location: () => language.chatBot,
+    location: () => m.chatBot(),
   },
   {
     id: "chatbot.others",
-    label: () => language.others,
+    label: () => m.others(),
     keywords: ["bias", "additional params", "custom flags", "tools", "기타"],
     target: { kind: "menu", menuIndex: 1, subTab: 3 },
-    location: () => language.chatBot,
+    location: () => m.chatBot(),
   },
   {
     id: "page.otherBots",
-    label: () => language.otherBots,
+    label: () => m.otherBots(),
     keywords: [
       "other bots",
       "auxiliary",
@@ -210,28 +210,28 @@ const manualEntries: ManualEntry[] = [
   },
   {
     id: "other.memory",
-    label: () => language.longTermMemory,
+    label: () => m.longTermMemory(),
     keywords: ["memory", "hypa", "supa", "embedding", "메모리", "장기기억"],
     target: { kind: "menu", menuIndex: 2, subTab: 0 },
-    location: () => language.otherBots,
+    location: () => m.otherBots(),
   },
   {
     id: "other.tts",
     label: () => "TTS",
     keywords: ["tts", "voice", "speech", "elevenlabs", "음성", "보이스"],
     target: { kind: "menu", menuIndex: 2, subTab: 1 },
-    location: () => language.otherBots,
+    location: () => m.otherBots(),
   },
   {
     id: "other.emotion",
-    label: () => language.emotionImage,
+    label: () => m.emotionImage(),
     keywords: ["emotion", "image", "감정", "표정"],
     target: { kind: "menu", menuIndex: 2, subTab: 2 },
-    location: () => language.otherBots,
+    location: () => m.otherBots(),
   },
   {
     id: "other.image",
-    label: () => language.imageGeneration,
+    label: () => m.imageGeneration(),
     keywords: [
       "image generation",
       "stable diffusion",
@@ -243,23 +243,23 @@ const manualEntries: ManualEntry[] = [
       "그림",
     ],
     target: { kind: "menu", menuIndex: 2, subTab: 3 },
-    location: () => language.otherBots,
+    location: () => m.otherBots(),
   },
   {
     id: "page.display",
-    label: () => language.display,
+    label: () => m.display(),
     keywords: ["display", "theme", "appearance", "화면", "테마"],
     target: { kind: "menu", menuIndex: 3 },
   },
   {
     id: "page.plugin",
-    label: () => language.plugin,
+    label: () => m.plugin(),
     keywords: ["plugin", "플러그인"],
     target: { kind: "menu", menuIndex: 4 },
   },
   {
     id: "page.advanced",
-    label: () => language.advancedSettings,
+    label: () => m.advancedSettings(),
     keywords: ["advanced", "developer", "고급", "개발자"],
     target: { kind: "menu", menuIndex: 6 },
   },
@@ -267,138 +267,138 @@ const manualEntries: ManualEntry[] = [
 manualEntries.push(
   {
     id: "page.lorebook",
-    label: () => language.loreBook,
+    label: () => m.loreBook(),
     keywords: ["lorebook", "world info", "로어북", "월드인포"],
     target: { kind: "menu", menuIndex: 8 },
   },
   {
     id: "page.regex",
-    label: () => language.regexScript,
+    label: () => m.regexScript(),
     keywords: ["regex", "regexp", "정규식", "정규표현식"],
     target: { kind: "menu", menuIndex: 9 },
   },
   {
     id: "page.language",
-    label: () => language.language,
+    label: () => m.language(),
     keywords: ["language", "translator", "translation", "언어", "번역"],
     target: { kind: "menu", menuIndex: 10 },
   },
   {
     id: "page.accessibility",
-    label: () => language.accessibility,
+    label: () => m.accessibility(),
     keywords: ["accessibility", "convenience", "접근성", "편의"],
     target: { kind: "menu", menuIndex: 11 },
   },
   {
     id: "page.persona",
-    label: () => language.persona,
+    label: () => m.persona(),
     keywords: ["persona", "user", "profile", "페르소나", "사용자"],
     target: { kind: "menu", menuIndex: 12 },
   },
   {
     id: "page.promptTemplate",
-    label: () => language.promptTemplate,
+    label: () => m.promptTemplate(),
     keywords: ["prompt template", "프롬프트 템플릿"],
     target: { kind: "menu", menuIndex: 13 },
   },
   {
     id: "page.module",
-    label: () => language.modules,
+    label: () => m.modules(),
     keywords: ["module", "lua", "script", "모듈", "스크립트"],
     target: { kind: "menu", menuIndex: 14 },
   },
   {
     id: "page.hotkey",
-    label: () => language.hotkey,
+    label: () => m.hotkey(),
     keywords: ["hotkey", "shortcut", "keyboard", "핫키", "단축키"],
     target: { kind: "menu", menuIndex: 15 },
   },
   {
     id: "backup.saveNative",
-    label: () => language.saveBackupLocalNative,
+    label: () => m.saveBackupLocalNative(),
     keywords: ["backup", "native", "haejeok", "백업", "해적리스"],
     target: { kind: "menu", menuIndex: 0, itemId: "backup.saveNative" },
-    location: () => `${language.data} & ${language.backup}`,
+    location: () => `${m.data()} & ${m.backup()}`,
   },
   {
     id: "backup.saveCompatible",
-    label: () => language.saveBackupLocalCompatible,
+    label: () => m.saveBackupLocalCompatible(),
     keywords: ["compatible backup", "legacy", "백업", "호환"],
     target: { kind: "menu", menuIndex: 0, itemId: "backup.saveCompatible" },
-    location: () => `${language.data} & ${language.backup}`,
+    location: () => `${m.data()} & ${m.backup()}`,
   },
   {
     id: "backup.savePartial",
-    label: () => language.savePartialLocalBackup,
+    label: () => m.savePartialLocalBackup(),
     keywords: ["partial backup", "essential", "부분 백업", "백업"],
     target: { kind: "menu", menuIndex: 0, itemId: "backup.savePartial" },
-    location: () => `${language.data} & ${language.backup}`,
+    location: () => `${m.data()} & ${m.backup()}`,
   },
   {
     id: "backup.saveDrive",
-    label: () => language.savebackup,
+    label: () => m.savebackup(),
     keywords: ["google drive", "cloud", "구글", "백업"],
     target: { kind: "menu", menuIndex: 0, itemId: "backup.saveDrive" },
-    location: () => `${language.data} & ${language.backup}`,
+    location: () => `${m.data()} & ${m.backup()}`,
   },
   {
     id: "backup.performance",
-    label: () => language.localBackupPerformanceTitle,
+    label: () => m.localBackupPerformanceTitle(),
     keywords: ["performance", "tuning", "성능", "백업 성능"],
     target: { kind: "menu", menuIndex: 0, itemId: "backup.performance" },
-    location: () => `${language.data} & ${language.backup}`,
+    location: () => `${m.data()} & ${m.backup()}`,
   },
   {
     id: "backup.loadLocal",
-    label: () => language.loadBackupLocal,
+    label: () => m.loadBackupLocal(),
     keywords: ["restore", "load backup", "복원", "백업 불러오기"],
     target: { kind: "menu", menuIndex: 0, itemId: "backup.loadLocal" },
-    location: () => `${language.data} & ${language.backup}`,
+    location: () => `${m.data()} & ${m.backup()}`,
   },
   {
     id: "backup.loadInternal",
-    label: () => language.loadInternalBackup,
+    label: () => m.loadInternalBackup(),
     keywords: ["internal backup", "snapshot", "내부 백업", "복원"],
     target: { kind: "menu", menuIndex: 0, itemId: "backup.loadInternal" },
-    location: () => `${language.data} & ${language.backup}`,
+    location: () => `${m.data()} & ${m.backup()}`,
   },
   {
     id: "backup.loadDrive",
-    label: () => language.loadbackup,
+    label: () => m.loadbackup(),
     keywords: ["google drive", "restore", "구글", "복원"],
     target: { kind: "menu", menuIndex: 0, itemId: "backup.loadDrive" },
-    location: () => `${language.data} & ${language.backup}`,
+    location: () => `${m.data()} & ${m.backup()}`,
   },
   {
     id: "backup.cleanColdStorage",
-    label: () => language.cleanColdStorage,
+    label: () => m.cleanColdStorage(),
     keywords: ["cold storage", "clean", "콜드 스토리지", "정리"],
     target: { kind: "menu", menuIndex: 0, itemId: "backup.cleanColdStorage" },
-    location: () => `${language.data} & ${language.backup}`,
+    location: () => `${m.data()} & ${m.backup()}`,
   },
   {
     id: "backup.inlayMigration",
-    label: () => language.inlayMigrationButton,
+    label: () => m.inlayMigrationButton(),
     keywords: ["inlay", "upload", "인레이", "업로드"],
     target: { kind: "menu", menuIndex: 0, itemId: "backup.inlayMigration" },
-    location: () => `${language.data} & ${language.backup}`,
+    location: () => `${m.data()} & ${m.backup()}`,
   },
   {
     id: "backup.exportDataset",
-    label: () => language.exportAsDataset,
+    label: () => m.exportAsDataset(),
     keywords: ["dataset", "export", "fine-tuning", "데이터셋", "내보내기"],
     target: { kind: "menu", menuIndex: 0, itemId: "backup.exportDataset" },
-    location: () => `${language.data} & ${language.backup}`,
+    location: () => `${m.data()} & ${m.backup()}`,
   },
   {
     id: "page.dbExplorer",
-    label: () => language.postgresDbExplorer,
+    label: () => m.postgresDbExplorer(),
     keywords: ["postgres", "database", "db explorer", "sql", "데이터베이스"],
     target: { kind: "dbExplorer" },
   },
   {
     id: "page.storageExplorer",
-    label: () => language.storageExplorer,
+    label: () => m.storageExplorer(),
     keywords: ["storage", "assets", "orphan", "missing", "저장소", "에셋"],
     target: { kind: "storageExplorer" },
   },
@@ -501,19 +501,47 @@ function collectVisible(
   }
 }
 
-function englishLabel(item: SettingItem): string {
+type LocaleMessages = Record<string, unknown>;
+
+let englishMessagesPromise: Promise<LocaleMessages> | null = null;
+
+/**
+ * Loads the base-locale (English) message JSON once and caches the module
+ * promise for the English fallback label/help lookups used while ranking
+ * settings search results.
+ * 설정 검색 결과 순위 산정에 사용되는 영어 폴백 라벨/도움말 조회를 위해
+ * 기본 로케일(영어) 메시지 JSON을 한 번만 로드하고 모듈 프롬스를 캐시합니다.
+ *
+ * @returns The cached English message map. / 캐시된 영어 메시지 맵.
+ */
+function getEnglishMessages(): Promise<LocaleMessages> {
+  englishMessagesPromise ??= import("../../../messages/en.json").then(
+    (mod) => mod.default as LocaleMessages,
+  );
+  return englishMessagesPromise;
+}
+
+function englishLabel(
+  item: SettingItem,
+  english: LocaleMessages,
+): string {
   if (!item.labelKey) return item.fallbackLabel ?? "";
-  return (languageEnglish as any)[item.labelKey] ?? item.fallbackLabel ?? "";
+  const value = english[item.labelKey];
+  return typeof value === "string" ? value : item.fallbackLabel ?? "";
 }
 
 function itemHelp(item: SettingItem): string {
   if (!item.helpKey) return "";
-  return (language.help as any)?.[item.helpKey] ?? "";
+  return getHelpMessage(item.helpKey);
 }
 
-function englishHelp(item: SettingItem): string {
+function englishHelp(
+  item: SettingItem,
+  english: LocaleMessages,
+): string {
   if (!item.helpKey) return "";
-  return (languageEnglish.help as any)?.[item.helpKey] ?? "";
+  const value = english[`help_${item.helpKey}`];
+  return typeof value === "string" ? value : "";
 }
 function rankMatch(
   query: string,
@@ -583,6 +611,7 @@ export async function searchSettings(
   const terms = query.split(/\s+/).filter(Boolean);
   if (terms.length === 0) return [];
   const ctx = await currentContext();
+  const englishMessages = await getEnglishMessages();
   const results: SettingSearchResult[] = [];
   const visibleItems: SettingItem[] = [];
 
@@ -599,10 +628,10 @@ export async function searchSettings(
         query,
         terms,
         label,
-        englishLabel(item),
+        englishLabel(item, englishMessages),
         item.keywords,
         help,
-        englishHelp(item),
+        englishHelp(item, englishMessages),
       );
       if (rank < 0) continue;
       results.push({

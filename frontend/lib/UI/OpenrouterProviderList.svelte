@@ -1,6 +1,6 @@
 <script lang="ts">
     import { ArrowLeft } from "@lucide/svelte";
-    import { language } from "src/lang";
+    import * as m from "src/paraglide/messages";
     import TextInput from "./GUI/TextInput.svelte";
 
     interface Props {
@@ -43,7 +43,7 @@
                 >
                     <ArrowLeft size={20} />
                 </button>
-                <h1 class="font-bold text-xl flex-1">{language.provider}</h1>
+                <h1 class="font-bold text-xl flex-1">{m.provider()}</h1>
             </div>
             <div class="border-t-1 border-y-selected mb-2"></div>
 

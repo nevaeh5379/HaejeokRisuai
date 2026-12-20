@@ -2,7 +2,7 @@
     import { onMount } from "svelte";
     import DOMPurify from 'dompurify';
     import { XIcon, SearchIcon } from "@lucide/svelte";
-    import { language } from "src/lang";
+    import * as m from "src/paraglide/messages";
     import { messageSearchOpen, ScrollToMessageStore } from "src/ts/core/stores.svelte";
     import { forageStorage } from "src/ts/core/globalApi.svelte";
     import { NodeStorage } from "src/ts/storage/files/nodeStorage";
@@ -38,7 +38,7 @@
         }
         const storage = getNodeStorage();
         if (!storage || !storage.sql.isEnabled()) {
-            error = language.messageSearchUnavailable;
+            error = m.messageSearchUnavailable();
             searched = true;
             return;
         }
@@ -120,7 +120,7 @@
 >
     <div class="bg-darkbg p-3 rounded-md flex flex-col max-w-2xl w-full max-h-[90%] overflow-y-auto">
         <div class="flex items-center text-textcolor mb-3">
-            <h2 class="text-xl font-bold">{language.messageSearch}</h2>
+            <h2 class="text-xl font-bold">{m.messageSearch()}</h2>
             <div class="ml-auto flex items-center gap-2">
                 <button class="text-textcolor2 hover:text-textcolor" onclick={close}>
                     <XIcon size={24} />
@@ -134,7 +134,7 @@
                 <input
                     bind:this={inputEl}
                     bind:value={query}
-                    placeholder={language.messageSearchPlaceholder}
+                    placeholder={m.messageSearchPlaceholder()}
                     class="peer focus:border-textcolor transition-colors outline-hidden text-textcolor p-2 min-w-0 bg-transparent input-text grow resize-none overflow-hidden"
                 />
             </div>
@@ -143,7 +143,7 @@
                 onclick={runSearch}
                 disabled={searching}
             >
-                {searching ? '...' : language.search}
+                {searching ? '...' : m.search()}
             </button>
         </div>
 
@@ -154,7 +154,7 @@
                 class:border-darkborderc={scope !== 'all'}
                 onclick={() => scope = 'all'}
             >
-                {language.messageSearchScopeAll}
+                {m.messageSearchScopeAll()}
             </button>
             <button
                 class="px-2 py-1 rounded-md border"
@@ -162,7 +162,7 @@
                 class:border-darkborderc={scope !== 'active'}
                 onclick={() => scope = 'active'}
             >
-                {language.messageSearchScopeActive}
+                {m.messageSearchScopeActive()}
             </button>
             <button
                 class="px-2 py-1 rounded-md border"
@@ -170,14 +170,14 @@
                 class:border-darkborderc={scope !== 'cold'}
                 onclick={() => scope = 'cold'}
             >
-                {language.messageSearchScopeCold}
+                {m.messageSearchScopeCold()}
             </button>
         </div>
 
         {#if error}
             <p class="text-red-500 text-sm">{error}</p>
         {:else if searched && results.length === 0}
-            <p class="text-textcolor2">{language.messageSearchNoResults}</p>
+            <p class="text-textcolor2">{m.messageSearchNoResults()}</p>
         {:else}
             <div class="flex flex-col gap-2">
                 {#each results as result, index (index)}
@@ -190,7 +190,7 @@
                             {#if result.chatName}
                                 <span>· {result.chatName}</span>
                             {/if}
-                            <span class="ml-auto">{result.storageState === 'cold' ? language.messageSearchScopeCold : language.messageSearchScopeActive}</span>
+                            <span class="ml-auto">{result.storageState === 'cold' ? m.messageSearchScopeCold() : m.messageSearchScopeActive()}</span>
                         </div>
                         <!-- svelte-ignore a11y_no_static_element_interactions -->
                         <div class="text-textcolor text-sm">

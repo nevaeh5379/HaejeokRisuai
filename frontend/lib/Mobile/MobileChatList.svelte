@@ -29,7 +29,7 @@
         UserIcon,
     } from "@lucide/svelte";
     import { alertConfirm, alertInput, alertNormal, alertSelect } from "src/ts/gui/alert";
-    import { language } from "src/lang";
+    import * as m from "src/paraglide/messages";
     import { changeChatTo } from "src/ts/core/globalApi.svelte";
     import { pruneChatTargets } from "src/ts/chat/chatTabs.svelte";
     import { importChat, exportAllChats, duplicateChat } from "src/ts/process/chat/io";
@@ -243,7 +243,7 @@
 
     async function handleRenameChat(chatIndex: number, currentName: string) {
         activeActionChat = null;
-        const newName = await alertInput(language.name || "Rename Chat", undefined, currentName);
+        const newName = await alertInput(m.name() || "Rename Chat", undefined, currentName);
         if (!newName || !newName.trim()) return;
         const chat = chats[chatIndex];
         if (!chat?.id) return;
@@ -398,7 +398,7 @@
                 class="flex-1 py-2.5 px-4 rounded-2xl bg-selected hover:bg-selected/90 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-sm transition-all active:scale-[0.98]"
             >
                 <PlusIcon size={16} />
-                <span>{language.newChat || "New Chat"}</span>
+                <span>{m.newChat() || "New Chat"}</span>
             </button>
 
             <button

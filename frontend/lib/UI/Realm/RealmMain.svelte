@@ -3,7 +3,7 @@
     import { getRisuHub, hubAdditionalHTML, type hubType } from 'src/ts/realm/hubCatalog';
     import { ArrowLeft, ArrowRight, MenuIcon, SearchIcon, XIcon } from "@lucide/svelte";
     import { alertInput } from "src/ts/gui/alert";
-    import { language } from "src/lang";
+    import * as m from "src/paraglide/messages";
     import RisuHubIcon from "./RealmHubIcon.svelte";
     import { RealmInitialOpenChar } from "src/ts/character/stores.svelte";
     import { MobileGUI } from "src/ts/core/stores.svelte";
@@ -105,11 +105,11 @@
             getHub()
         }}>
             {
-                sort === 'recommended' ? language.recommended :
-                sort === '' ? language.recent : 
-                sort === 'trending' ? language.trending :
-                sort === 'downloads' ? language.downloads :
-                language.random
+                sort === 'recommended' ? m.recommended() :
+                sort === '' ? m.recent() : 
+                sort === 'trending' ? m.trending() :
+                sort === 'downloads' ? m.downloads() :
+                m.random()
             }
         </button>
     </div>
@@ -126,22 +126,22 @@
         <button class="bg-darkbg p-2 rounded-lg ml-2 flex justify-center items-center hover:bg-selected transition-shadow" class:ring-3={sort === ''} onclick={() => {
             changeSort('')
         }}>
-            {language.recent}
+            {m.recent()}
         </button>
         <button class="bg-darkbg p-2 rounded-lg ml-2 flex justify-center items-center hover:bg-selected transition-shadow" class:ring-3={sort === 'trending'} onclick={() => {
             changeSort('trending')
         }}>
-            {language.trending}
+            {m.trending()}
         </button>
         <button class="bg-darkbg p-2 rounded-lg ml-2 flex justify-center items-center hover:bg-selected transition-shadow" class:ring-3={sort === 'downloads'} onclick={() => {
             changeSort('downloads')
         }}>
-            {language.downloads}
+            {m.downloads()}
         </button>
         <button class="bg-darkbg p-2 rounded-lg ml-2 flex justify-center items-center hover:bg-selected transition-shadow min-w-0 max-w-full" class:ring-3={sort === 'random'} onclick={() => {
             changeSort('random')
         }}>
-            {language.random}
+            {m.random()}
         </button>
     </div>
 {/if}
@@ -209,7 +209,7 @@
                 e.stopPropagation()
                 menuOpen = false
                 blockedCreatorsOpen = true
-            }}>{language.manageBlockedRealmCreators}</button>
+            }}>{m.manageBlockedRealmCreators()}</button>
             <button class="w-full hover:bg-selected p-4" onclick={(async (e) => {
                 e.stopPropagation()
                 menuOpen = false

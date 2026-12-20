@@ -18,7 +18,7 @@
         translatorPresetImportExtensions,
     } from "src/ts/translator/presets";
     import { selectSingleFile } from "src/ts/util/util";
-    import { language } from "src/lang";
+    import * as m from "src/paraglide/messages";
     import type { TranslatorPreset } from "@risuai/protocol/domain/translatorPresets.ts";
     import { untrack } from "svelte";
 
@@ -227,7 +227,7 @@
             const id = translatorPresetId;
             const preset = presets[id];
             if (!preset) return;
-            const confirmed = await alertConfirm(`${language.removeConfirm}${preset.name}`);
+            const confirmed = await alertConfirm(`${m.removeConfirm()}${preset.name}`);
 
             if (!confirmed) return;
 
@@ -257,7 +257,7 @@
                     getTranslatorPresetDownloadName(preset.name),
                     await encodeTranslatorPresetFile(preset)
                 );
-                alertNormal(language.successExport);
+                alertNormal(m.successExport());
             } catch (error) {
                 alertError(`${error}`);
             }
@@ -280,7 +280,7 @@
                 presets.push(newPreset);
                 await persistTranslatorState(presets, presets.length - 1);
 
-                alertNormal(language.successImport);
+                alertNormal(m.successImport());
             } catch (error) {
                 alertError(`${error}`);
             }
@@ -292,7 +292,7 @@
 
 {#if translatorPresets[translatorPresetId]}
     {@const preset = translatorPresets[translatorPresetId]}
-    <span class="text-textcolor mt-4">{language.translationResponseSize}</span>
+    <span class="text-textcolor mt-4">{m.translationResponseSize()}</span>
     <NumberInput
         min={0}
         max={2048}
@@ -301,7 +301,7 @@
             void updateMaxResponse(value);
         }}
     />
-    <span class="text-textcolor mt-4">{language.translatorPrompt} <Help key="translatorPrompt" /></span>
+    <span class="text-textcolor mt-4">{m.translatorPrompt()} <Help key="translatorPrompt" /></span>
     <TextAreaInput
         bind:value={() => translatorPresets[translatorPresetId]?.prompt ?? "", (value: string) => {
             void updatePresetPrompt(translatorPresetId, value);

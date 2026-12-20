@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { language } from 'src/lang';
+    import * as m from "src/paraglide/messages";
     import { saveImage } from '../../../../ts/storage/files/assetPersistence';
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
@@ -51,6 +51,6 @@
                 await saveCustomBackground('');
             }
         }}
-        name={language.useCustomBackground}
+        name={m.useCustomBackground()}
     />
 </div>

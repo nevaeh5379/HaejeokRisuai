@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { language } from "src/lang";
+    import * as m from "src/paraglide/messages";
     import TextInput from "src/lib/UI/GUI/TextInput.svelte";
     import ModelList from "src/lib/UI/ModelList.svelte";
     import ModuleRequestRules from "./ModuleRequestRules.svelte";
@@ -110,7 +110,7 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
 
             await downloadFile(`lorebook_export.json`, stringl)
 
-            alertNormal(language.successExport)
+            alertNormal(m.successExport())
         } catch (error) {
             alertError(`${error}`)
         }
@@ -173,19 +173,19 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
     <button onclick={() => {
         submenu = 0
     }} class="p-2 flex-1 border-r border-darkborderc" class:bg-darkbutton={submenu === 0}>
-        <span>{language.basicInfo}</span>
+        <span>{m.basicInfo()}</span>
     </button>
     <button onclick={() => {
         currentModule.lorebook ??= []
         submenu = 1
     }} class="p2 flex-1 border-r border-darkborderc" class:bg-darkbutton={submenu === 1}>
-        <span>{language.loreBook}</span>
+        <span>{m.loreBook()}</span>
     </button>
     <button onclick={() => {
         currentModule.regex ??= []
         submenu = 2
     }} class="p-2 flex-1 border-r border-darkborderc" class:bg-darkbutton={submenu === 2}>
-        <span>{language.regexScript}</span>
+        <span>{m.regexScript()}</span>
     </button>
     <button onclick={() => {
         currentModule.trigger ??= [{
@@ -205,36 +205,36 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
         }]
         submenu = 3
     }} class="p-2 flex-1 border-r border-darkborderc" class:bg-darkbutton={submenu === 3}>
-        <span>{language.triggerScript}</span>
+        <span>{m.triggerScript()}</span>
     </button>
     <button onclick={() => {
         currentModule.assets ??= []
         submenu = 5
     }} class="p-2 flex-1" class:bg-darkbutton={submenu === 5}>
-        <span>{language.additionalAssets}</span>
+        <span>{m.additionalAssets()}</span>
     </button>
 </div>
 
 {#if submenu === 0}
-    <span>{language.name}</span>
+    <span>{m.name()}</span>
     <TextInput bind:value={currentModule.name} className="mt-1"/>
-    <span class="mt-4">{language.description}</span>
+    <span class="mt-4">{m.description()}</span>
     <TextInput bind:value={currentModule.description} className="mt-1" size="sm"/>
-    <span class="mt-4">{language.namespace} <Help key="namespace" /></span>
+    <span class="mt-4">{m.namespace()} <Help key="namespace" /></span>
     <TextInput bind:value={() => currentModule.namespace ?? "", (value: string) => {
         currentModule.namespace = value;
     }} className="mt-1" size="sm"/>
     {#if appSettings.enableModuleSubModel}
-        <span class="mt-4">{language.moduleSubModel || language.submodel} <Help key="moduleSubModel" /></span>
+        <span class="mt-4">{m.moduleSubModel() || m.submodel()} <Help key="moduleSubModel" /></span>
         <div class="mt-1 flex items-center">
-            <ModelList bind:value={currentModule.subModel} blankable noneText={language.defaultSubModel || language.none} noMargin />
+            <ModelList bind:value={currentModule.subModel} blankable noneText={m.defaultSubModel() || m.none()} noMargin />
         </div>
         <ModuleRequestRules bind:currentModule />
     {/if}
     <div class="flex items-center mt-4">
-        <Check bind:check={currentModule.hideIcon} name={language.hideChatIcon}/>
+        <Check bind:check={currentModule.hideIcon} name={m.hideChatIcon()}/>
     </div>
-    <span class="mt-4">{language.customPromptTemplateToggle} <Help key='customPromptTemplateToggle' /></span>
+    <span class="mt-4">{m.customPromptTemplateToggle()} <Help key='customPromptTemplateToggle' /></span>
     <TextAreaInput bind:value={() => currentModule.customModuleToggle ?? "", (value: string) => {
         currentModule.customModuleToggle = value;
     }}/>
@@ -262,7 +262,7 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
 {#if submenu === 2 && (Array.isArray(currentModule.regex))}
     <TextAreaInput bind:value={() => currentModule.backgroundEmbedding ?? "", (value: string) => {
         currentModule.backgroundEmbedding = value;
-    }} className="mt-2" placeholder={language.backgroundHTML} size="sm"/>
+    }} className="mt-2" placeholder={m.backgroundHTML()} size="sm"/>
     <RegexList bind:value={currentModule.regex}/>
     <div class="text-textcolor2 mt-2 flex gap-2">
         <button class="font-medium cursor-pointer hover:text-green-500" onclick={() => {
@@ -282,7 +282,7 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
         <table class="contain w-full max-w-full tabler mt-2">
             <tbody>
             <tr>
-                <th class="font-medium">{language.value}</th>
+                <th class="font-medium">{m.value()}</th>
                 <th class="font-medium cursor-pointer w-10">
                     <button class="hover:text-green-500" onclick={async () => {
                         const da = await selectMultipleFile(['png', 'webp', 'mp4', 'mp3', 'gif', 'jpeg', 'jpg', 'ttf', 'otf', 'css', 'webm', 'woff', 'woff2', 'svg', 'avif'])
@@ -305,7 +305,7 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
             </tr>
             {#if (!currentModule.assets) || currentModule.assets.length === 0}
                 <tr>
-                    <td colspan="3">{language.noData}</td>
+                    <td colspan="3">{m.noData()}</td>
                 </tr>
             {:else}
                 {#each currentModule.assets as assets, i}
@@ -346,7 +346,7 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
     <TriggerList bind:value={currentModule.trigger} lowLevelAble={currentModule.lowLevelAccess} />
 
     <div class="flex items-center mt-4">
-        <Check bind:check={currentModule.lowLevelAccess} name={language.lowLevelAccess}/>
-        <span> <Help key="lowLevelAccess" name={language.lowLevelAccess}/></span>
+        <Check bind:check={currentModule.lowLevelAccess} name={m.lowLevelAccess()}/>
+        <span> <Help key="lowLevelAccess" name={m.lowLevelAccess()}/></span>
     </div>
 {/if}

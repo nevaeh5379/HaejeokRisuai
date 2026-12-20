@@ -1,6 +1,6 @@
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { DEFAULT_OPENAI_COMPLETIONS_URL } from "@risuai/chat-core/openAIProvider.ts";
-import { language } from "src/lang";
+import * as m from "src/paraglide/messages";
 import { globalFetch } from "src/ts/core/globalApi.svelte";
 import { LLMFormat } from "src/ts/model/modellist";
 
@@ -129,7 +129,7 @@ export async function requestOpenAILegacyInstruct(
   if (!response.ok) {
     return {
       type: "fail",
-      result: language.errors.httpError + `${JSON.stringify(response.data)}`,
+      result: m.errors_httpError() + `${JSON.stringify(response.data)}`,
     };
   }
 

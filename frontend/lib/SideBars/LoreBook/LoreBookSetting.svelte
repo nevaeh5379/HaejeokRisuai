@@ -4,7 +4,7 @@
     import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import type { loreSettings } from "@risuai/protocol/domain/database.ts";
-    import { language } from "../../../lang";
+    import * as m from "src/paraglide/messages";
     import { DownloadIcon, HardDriveUploadIcon, PlusIcon, SunIcon, LinkIcon, FolderPlusIcon } from "@lucide/svelte";
     import { addLorebook, addLorebookFolder, exportLoreBook, importLoreBook } from "../../../ts/process/lorebook/lorebook.svelte";
     import Check from "../../UI/GUI/CheckInput.svelte";
@@ -151,23 +151,23 @@
         <button onclick={() => {
             submenu = 0
         }} class="p-2 flex-1" class:bg-selected={submenu === 0}>
-            <span>{isGroupCharacter(character) ? language.group : language.character}</span>
+            <span>{isGroupCharacter(character) ? m.group() : m.character()}</span>
         </button>
         <button onclick={() => {
             submenu = 1
         }} class="p2 flex-1 border-r border-l border-selected" class:bg-selected={submenu === 1}>
-            <span>{language.Chat}</span>
+            <span>{m.Chat()}</span>
         </button>
         <button onclick={() => {
             submenu = 2
         }} class="p-2 flex-1" class:bg-selected={submenu === 2}>
-            <span>{language.settings}</span>
+            <span>{m.settings()}</span>
         </button>
     </div>
 {/if}
 {#if submenu !== 2}
     {#if !globalMode}
-        <span class="text-textcolor2 mt-2 mb-6 text-sm">{submenu === 0 ? isGroupCharacter(character) ? language.groupLoreInfo : language.globalLoreInfo : language.localLoreInfo}</span>
+        <span class="text-textcolor2 mt-2 mb-6 text-sm">{submenu === 0 ? isGroupCharacter(character) ? m.groupLoreInfo() : m.globalLoreInfo() : m.localLoreInfo()}</span>
     {/if}
     <LoreBookList globalMode={globalMode} submenu={submenu} lorePlus={(!globalMode) && character?.lorePlus} />
 {:else}
@@ -180,18 +180,18 @@
                 const sql = await getSqlStorage()
                 await sql.character.update(chaId, { loreSettings: undefined })
             }}
-            name={language.useGlobalSettings}
+            name={m.useGlobalSettings()}
             />
         </div>
         <div class="flex items-center mt-4">
-            <Check bind:check={loreSettingsValue.recursiveScanning} name={language.recursiveScanning}/>
+            <Check bind:check={loreSettingsValue.recursiveScanning} name={m.recursiveScanning()}/>
         </div>
         <div class="flex items-center mt-4">
-            <Check bind:check={loreSettingsValue.fullWordMatching} name={language.fullWordMatching}/>
+            <Check bind:check={loreSettingsValue.fullWordMatching} name={m.fullWordMatching()}/>
         </div>
-        <span class="text-textcolor mt-4 mb-2">{language.loreBookDepth}</span>
+        <span class="text-textcolor mt-4 mb-2">{m.loreBookDepth()}</span>
         <NumberInput size="sm" min={0} max={20} bind:value={loreSettingsValue.scanDepth} />
-        <span class="text-textcolor">{language.loreBookToken}</span>
+        <span class="text-textcolor">{m.loreBookToken()}</span>
         <NumberInput size="sm" min={0} max={4096} bind:value={loreSettingsValue.tokenBudget} />
     {:else}
         <div class="flex items-center mt-4">
@@ -207,14 +207,14 @@
                     }
                 })
             }}
-            name={language.useGlobalSettings}
+            name={m.useGlobalSettings()}
             />
         </div>
     {/if}
     <div class="flex items-center mt-4">
         {#if settings.useExperimental}
             <Check check={character?.lorePlus ?? false}
-                name={language.lorePlus}
+                name={m.lorePlus()}
                 onChange={async (value: boolean) => {
                     const chaId = activeSelection.chaId
                     if (!chaId) return

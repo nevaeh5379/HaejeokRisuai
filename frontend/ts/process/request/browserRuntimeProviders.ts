@@ -1,6 +1,6 @@
 import { defaultOoba } from "@risuai/protocol/domain/providerDefaults.ts";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-import { language } from "../../../lang";
+import * as m from "src/paraglide/messages";
 import { pluginProcess, pluginV2 } from "../../plugins/plugins.svelte";
 
 import { unstringlizeChat } from "../chat/stringlize";
@@ -100,7 +100,7 @@ export async function requestPlugin(
     if (!d) {
       return {
         type: "fail",
-        result: language.errors.unknownModel,
+        result: m.errors_unknownModel(),
         model: responseModel,
       };
     } else if (!d.success) {

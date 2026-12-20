@@ -37,7 +37,7 @@ import {
 import { SafeLocalPluginStorage } from "../pluginSafeClass";
 import { sleep } from "src/ts/util/util";
 import { alertConfirm, alertError, alertNormal } from "src/ts/gui/alert";
-import { language } from "src/lang";
+import * as m from "src/paraglide/messages";
 import {
   forageStorage,
   getFetchLogs,
@@ -177,19 +177,19 @@ const getPluginPermission = async (
 
   const alertTitle =
     permissionDesc === "fetchLogs"
-      ? language.fetchLogConsent.replace("{}", pluginName)
+      ? m.fetchLogConsent().replace("{}", pluginName)
       : permissionDesc === "db"
-        ? language.getFullDatabaseConsent.replace("{}", pluginName)
+        ? m.getFullDatabaseConsent().replace("{}", pluginName)
         : permissionDesc === "mainDom"
-          ? language.mainDomAccessConsent.replace("{}", pluginName)
+          ? m.mainDomAccessConsent().replace("{}", pluginName)
           : permissionDesc === "replacer"
-            ? language.replacerPermissionConsent.replace("{}", pluginName)
+            ? m.replacerPermissionConsent().replace("{}", pluginName)
             : permissionDesc === "provider"
-              ? language.providerPermissionConsent.replace("{}", pluginName)
+              ? m.providerPermissionConsent().replace("{}", pluginName)
               : permissionDesc === "sendChat"
-                ? language.sendChatConsent.replace("{}", pluginName)
+                ? m.sendChatConsent().replace("{}", pluginName)
                 : permissionDesc === "inlay"
-                  ? language.inlayPermissionConsent.replace("{}", pluginName)
+                  ? m.inlayPermissionConsent().replace("{}", pluginName)
                   : `Error`;
   if (alertTitle === "Error") return false;
 

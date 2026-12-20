@@ -1,7 +1,7 @@
 import { materializeChatNote } from "src/ts/chat/authorNote";
 import { alert } from "src/ts/gui/alert";
 import { downloadFile } from "src/ts/core/globalApi.svelte";
-import { language } from "src/lang";
+import * as m from "src/paraglide/messages";
 import { parseMarkdownSafe } from "src/ts/parser/parser.svelte";
 import { getUserName } from "src/ts/util/util";
 import { findCharacterbyId } from "src/ts/character/lookup";
@@ -497,8 +497,8 @@ async function selectExportFormat(): Promise<ChatExportFormat> {
   ]);
   if (mode === "0") {
     const jsonMode = await alert.select([
-      language.exportChatJsonCompatible,
-      language.exportChatJsonHaejeok,
+      m.exportChatJsonCompatible(),
+      m.exportChatJsonHaejeok(),
     ]);
     if (jsonMode === "0") return "json-compatible";
     if (jsonMode === "1") return "json-haejeok";
@@ -526,14 +526,14 @@ export async function exportChatInteractive(chatId: string): Promise<void> {
     const isHtml = format === "html" || format === "html-embed";
     const translate: boolean = isHtml
       ? (await alert.select([
-        language.translateContent,
-        language.doNotTranslate,
+        m.translateContent(),
+        m.doNotTranslate(),
       ])) === "0"
       : false;
     const anonymous: boolean = isHtml
       ? (await alert.select([
-        language.includePersonaName,
-        language.hidePersonaName,
+        m.includePersonaName(),
+        m.hidePersonaName(),
       ])) === "1"
       : false;
 
@@ -545,7 +545,7 @@ export async function exportChatInteractive(chatId: string): Promise<void> {
       },
     });
     alert.normal(
-      format === "html-embed" ? language.clipboardSuccess : language.successExport,
+      format === "html-embed" ? m.clipboardSuccess() : m.successExport(),
     );
   } catch (error) {
     alert.error(error instanceof Error ? error : String(error));

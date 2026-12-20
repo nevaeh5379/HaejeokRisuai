@@ -306,11 +306,11 @@
 
       exitConfirmationOpen = true;
       try {
-        const [{ alertConfirm }, { language }] = await Promise.all([
+        const [{ alertConfirm }, m] = await Promise.all([
           import("./ts/gui/alert"),
-          import("./lang"),
+          import("./paraglide/messages"),
         ]);
-        if (await alertConfirm(language.exitAppConfirm)) {
+        if (await alertConfirm(m.exitAppConfirm())) {
           await nativeAppControl.exitApp();
         }
       } finally {
@@ -438,25 +438,25 @@
     const name = file.name.toLowerCase();
 
     if (name.endsWith(".risup")) {
-      const [{ language }, { alertNormal }] = await Promise.all([
-        import("./lang"),
+      const [m, { alertNormal }] = await Promise.all([
+        import("./paraglide/messages"),
         import("./ts/gui/alert"),
       ]);
       const data = new Uint8Array(await file.arrayBuffer());
       const { importPreset } =
         await import("./ts/storage/presets/presetService");
       await importPreset({ name: file.name, data });
-      alertNormal(language.successImport);
+      alertNormal(m.successImport());
     } else if (name.endsWith(".risum")) {
-      const [{ language }, { alertError, alertNormal }] = await Promise.all([
-        import("./lang"),
+      const [m, { alertError, alertNormal }] = await Promise.all([
+        import("./paraglide/messages"),
         import("./ts/gui/alert"),
       ]);
       const data = new Uint8Array(await file.arrayBuffer());
       const { readModule } = await import("./ts/process/modules/modules");
       const module = await readModule(Buffer.from(data));
       if (!module) {
-        alertError(language.errors.noData);
+        alertError(m.errors_noData());
         return;
       }
       const sql = await getSqlStorage();
@@ -467,7 +467,7 @@
       if (!currentOrder.includes(created.id)) {
         await sql.setting.set("moduleOrder", [...currentOrder, created.id]);
       }
-      alertNormal(language.successImport);
+      alertNormal(m.successImport());
     } else {
       const { importCharacterProcess } =
         await import("./ts/character/cards/import");

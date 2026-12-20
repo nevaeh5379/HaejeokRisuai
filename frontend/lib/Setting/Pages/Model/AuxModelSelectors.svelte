@@ -6,7 +6,7 @@
   import type { PresetUpdate } from "@risuai/protocol/domain/preset.ts";
   import type { PresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
   import Check from "src/lib/UI/GUI/CheckInput.svelte";
-  import { language } from 'src/lang';
+  import * as m from "src/paraglide/messages";
   import ModelList from 'src/lib/UI/ModelList.svelte';
   import { BrainIcon, GlobeIcon, SmileIcon, CpuIcon } from "@lucide/svelte";
 
@@ -131,10 +131,10 @@
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
       <div>
         <h4 class="font-bold text-sm text-textcolor flex items-center gap-2">
-          {language.seperateModelsForAxModels || "Separate Auxiliary Models"}
+          {m.seperateModelsForAxModels() || "Separate Auxiliary Models"}
         </h4>
         <p class="text-xs text-textcolor2 mt-0.5">
-          {language.auxModelsSplitCardDesc || "Assign dedicated AI models for specific features (Memory, Translation, Emotion, Other)."}
+          {m.auxModelsSplitCardDesc() || "Assign dedicated AI models for specific features (Memory, Translation, Emotion, Other)."}
         </p>
       </div>
       <div class="shrink-0">
@@ -155,7 +155,7 @@
           onChange={(checked) => {
             void updateDoNotChangeSeperateModels(checked);
           }}
-          name={language.doNotChangeSeperateModels}
+          name={m.doNotChangeSeperateModels()}
         />
       </div>
 

@@ -1,7 +1,7 @@
 import { findCharacterbyId } from "../../character/lookup";
 import { checkCharOrder } from "../../character/order";
 import { alertConfirm, alertError, alertSelectChar } from "../../gui/alert";
-import { language } from "src/lang";
+import * as m from "src/paraglide/messages";
 
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
@@ -47,9 +47,9 @@ export async function addGroupChar() {
     const res = await alertSelectChar();
     if (res) {
       if (group.characters.includes(res)) {
-        alertError(language.errors.alreadyCharInGroup);
+        alertError(m.errors_alreadyCharInGroup());
       } else {
-        if (await alertConfirm(language.askLoadFirstMsg)) {
+        if (await alertConfirm(m.askLoadFirstMsg())) {
           const found = await findCharacterbyId(res);
           const message = {
             role: "char" as const,

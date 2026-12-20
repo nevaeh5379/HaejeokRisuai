@@ -2,7 +2,7 @@ import { defaultOoba } from "@risuai/protocol/domain/providerDefaults.ts";
 import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-import { language } from "../../../lang";
+import * as m from "src/paraglide/messages";
 import { globalFetch } from "../../core/globalApi.svelte";
 import { risuChatParser } from "../../parser/parser.svelte";
 
@@ -215,13 +215,13 @@ export async function requestOobaLegacy(
     } catch (error) {
       return {
         type: "fail",
-        result: language.errors.httpError + `${error}`,
+        result: m.errors_httpError() + `${error}`,
       };
     }
   } else {
     return {
       type: "fail",
-      result: language.errors.httpError + `${JSON.stringify(res.data)}`,
+      result: m.errors_httpError() + `${JSON.stringify(res.data)}`,
     };
   }
 }
@@ -322,7 +322,7 @@ export async function requestOoba(
   if (!response.ok) {
     return {
       type: "fail",
-      result: language.errors.httpError + `${JSON.stringify(response.data)}`,
+      result: m.errors_httpError() + `${JSON.stringify(response.data)}`,
     };
   }
 

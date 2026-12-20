@@ -1,6 +1,6 @@
 <script lang="ts">
 import type { triggerscript } from "@risuai/protocol/domain/database.ts";
-    import { language } from "src/lang";
+    import * as m from "src/paraglide/messages";
     import { alertConfirm } from "src/ts/gui/alert";
     import TextAreaInput from "src/lib/UI/GUI/TextAreaInput.svelte";
     import Button from "src/lib/UI/GUI/Button.svelte";
@@ -42,7 +42,7 @@ import type { triggerscript } from "@risuai/protocol/domain/database.ts";
             e.stopPropagation()
             const codeType = value?.[0]?.effect?.[0]?.type
             if(codeType === 'triggercode' || codeType === 'triggerlua' || codeType === 'v2Header'){
-                const t = await alertConfirm(language.triggerSwitchWarn)
+                const t = await alertConfirm(m.triggerSwitchWarn())
                 if(!t){
                     return
                 }
@@ -56,7 +56,7 @@ import type { triggerscript } from "@risuai/protocol/domain/database.ts";
         e.stopPropagation()
         const codeType = value?.[0]?.effect?.[0]?.type
         if(codeType !== 'v2Header'){
-            const t = await alertConfirm(language.triggerSwitchWarn)
+            const t = await alertConfirm(m.triggerSwitchWarn())
             if(!t){
                 return
             }
@@ -81,7 +81,7 @@ import type { triggerscript } from "@risuai/protocol/domain/database.ts";
         e.stopPropagation()
         if(value?.[0]?.effect?.[0]?.type !== 'triggerlua'){
             if(value && value.length > 0){
-                const t = await alertConfirm(language.triggerSwitchWarn)
+                const t = await alertConfirm(m.triggerSwitchWarn())
                 if(!t){
                     return
                 }
@@ -99,13 +99,13 @@ import type { triggerscript } from "@risuai/protocol/domain/database.ts";
     })}>Lua</button>
 </div>
 {#if v1Enabled}
-    <span class="text-draculared">{language.triggerV1Warning}</span>
+    <span class="text-draculared">{m.triggerV1Warning()}</span>
 {/if}
 {#if value?.[0]?.effect?.[0]?.type === 'triggerlua'}
     <TextAreaInput margin="both" autocomplete="off" bind:value={value[0].effect[0].code} popupLanguage="lua"></TextAreaInput>
     <Button onclick={() => {
         openURL(hubURL + '/redirect/docs/lua')
-    }}>{language.helpBlock}</Button>
+    }}>{m.helpBlock()}</Button>
 {:else if value?.[0]?.effect?.[0]?.type === 'v2Header'}
     <TriggerV2List bind:value={value} lowLevelAble={lowLevelAble}/>
 {:else}

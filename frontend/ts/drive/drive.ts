@@ -18,7 +18,7 @@ import {
   readDir,
   writeFile,
 } from "@tauri-apps/plugin-fs";
-import { language } from "../../lang";
+import * as m from "src/paraglide/messages";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { sleep } from "../util/util";
 import { hubURL } from "../realm/hub";
@@ -64,7 +64,7 @@ export async function checkDriver(
       if (isTauri) openURL(authorizationUrl);
       else window.open(authorizationUrl);
 
-      let code = await alertInput(language.pasteAuthCode);
+      let code = await alertInput(m.pasteAuthCode());
       if (code.includes(" ")) {
         code = code.substring(code.lastIndexOf(" ")).trim();
       }
@@ -339,7 +339,7 @@ async function loadDrive(
         if (selectables.length > 7) break;
       }
       const selectedIndex =
-        (await alertSelect([language.loadLatest, language.loadOthers])) === "0"
+        (await alertSelect([m.loadLatest(), m.loadOthers()])) === "0"
           ? 0
           : parseInt(await alertSelect(selectables));
       const selectedDb = dbs[selectedIndex][0];

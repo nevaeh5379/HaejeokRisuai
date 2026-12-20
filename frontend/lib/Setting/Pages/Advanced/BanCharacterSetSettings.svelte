@@ -2,7 +2,7 @@
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-    import { language } from "src/lang";
+    import * as m from "src/paraglide/messages";
     import { getSafeNavigatorLanguage } from "src/ts/util/locale";
     import Button from "src/lib/UI/GUI/Button.svelte";
     import Accordion from "src/lib/UI/Accordion.svelte";
@@ -59,7 +59,7 @@
     }
 </script>
 
-<Accordion styled name={language.banCharacterset}>
+<Accordion styled name={m.banCharacterset()}>
     {#each characterSets as set}
         <Button styled={bannedCharacterSets.includes(set) ? 'primary' : "outlined"} onclick={() => {
             toggleCharacterSet(set)

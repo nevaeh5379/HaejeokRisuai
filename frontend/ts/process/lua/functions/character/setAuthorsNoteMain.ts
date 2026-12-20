@@ -4,7 +4,7 @@ import { activeSelection } from "../../../../storage/sql/activeSelection.svelte"
 import { alertToast } from "../../../../gui/alert";
 import { NoteSource } from "../../../../chat/authorNote";
 import { getSqlStorage } from "../../../../storage/sql/sqlStorageFactory";
-import { language } from "../../../../../lang";
+import * as m from "src/paraglide/messages";
 import type { ScriptingApiDefinition } from "../../types";
 
 const logger = getLogger(["haejeok", "lua", "character"]);
@@ -53,7 +53,7 @@ export const setAuthorsNoteMainApi: ScriptingApiDefinition = {
       const storage = await getSqlStorage();
       if (!(await storage.authorNote.scriptWrite.get())) {
         logger.debug("setAuthorsNoteMain: script write permission denied");
-        alertToast(language.globalAuthorNote.scriptBlocked);
+        alertToast(m.globalAuthorNote_scriptBlocked());
         return false;
       }
       let note = ctx.state.authorNote;
@@ -74,7 +74,7 @@ export const setAuthorsNoteMainApi: ScriptingApiDefinition = {
         return true;
       } catch (error) {
         if (!(error instanceof AuthorNoteError)) throw error;
-        alertToast(language.globalAuthorNote.scriptConflict);
+        alertToast(m.globalAuthorNote_scriptConflict());
         return false;
       }
     };

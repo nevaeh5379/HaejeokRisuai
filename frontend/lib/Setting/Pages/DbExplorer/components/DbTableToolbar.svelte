@@ -9,8 +9,7 @@
         TableIcon,
         XIcon
     } from '@lucide/svelte'
-    import { language } from 'src/lang'
-    import Button from 'src/lib/UI/GUI/Button.svelte'
+    import * as m from "src/paraglide/messages";import Button from 'src/lib/UI/GUI/Button.svelte'
     import TextInput from 'src/lib/UI/GUI/TextInput.svelte'
     import type { NodePostgresColumnInfo } from 'src/ts/storage/sql/nodeStorageTypes'
     import type { TableDisplayMode } from '../types'
@@ -84,7 +83,7 @@
                 type="button"
                 class="flex h-7 w-7 items-center justify-center rounded-lg text-textcolor2 hover:bg-darkbutton hover:text-textcolor transition-colors shrink-0"
                 onclick={onBackToTables}
-                title={language.postgresDbExplorerBackToTables}
+                title={m.postgresDbExplorerBackToTables()}
             >
                 <ChevronLeftIcon size={18} />
             </button>
@@ -109,9 +108,9 @@
                 {shortName}
             </span>
             <span class="rounded-full bg-bgcolor/80 px-2 py-0.5 font-mono text-[10px] sm:text-[11px] text-textcolor2 shrink-0">
-                {totalRows.toLocaleString()} {language.postgresDbExplorerRows}
+                {totalRows.toLocaleString()} {m.postgresDbExplorerRows()}
                 {#if activeSearch}
-                    <span class="text-blue-400 font-sans ml-0.5">({language.postgresDbExplorerSearchRowsResult})</span>
+                    <span class="text-blue-400 font-sans ml-0.5">({m.postgresDbExplorerSearchRowsResult()})</span>
                 {/if}
             </span>
         </div>
@@ -129,14 +128,14 @@
                 size="sm"
                 fullwidth={true}
                 oninput={onSearchInput}
-                placeholder={language.postgresDbExplorerSearchRows}
+                placeholder={m.postgresDbExplorerSearchRows()}
                 className="pl-7 pr-6 py-1 text-xs bg-darkbg/90 border-darkborderc/80 rounded-lg focus:border-selected"
             />
             {#if searchInput}
                 <button
                     type="button"
                     class="absolute right-1.5 cursor-pointer text-textcolor2 hover:text-textcolor p-0.5 rounded"
-                    title={language.postgresDbExplorerClearSearch}
+                    title={m.postgresDbExplorerClearSearch()}
                     onclick={onClearSearch}
                 >
                     <XIcon size={13} />
@@ -161,7 +160,7 @@
                     type="button"
                     class="flex h-6 w-6 items-center justify-center rounded transition-colors {displayMode === 'card' ? 'bg-selected text-textcolor shadow-xs' : 'text-textcolor2 hover:text-textcolor'}"
                     onclick={() => onToggleDisplayMode('card')}
-                    title={language.postgresDbExplorerCardView}
+                    title={m.postgresDbExplorerCardView()}
                 >
                     <LayoutGridIcon size={13} />
                 </button>
@@ -169,7 +168,7 @@
                     type="button"
                     class="flex h-6 w-6 items-center justify-center rounded transition-colors {displayMode === 'table' ? 'bg-selected text-textcolor shadow-xs' : 'text-textcolor2 hover:text-textcolor'}"
                     onclick={() => onToggleDisplayMode('table')}
-                    title={language.postgresDbExplorerTableView}
+                    title={m.postgresDbExplorerTableView()}
                 >
                     <TableIcon size={13} />
                 </button>
@@ -184,7 +183,7 @@
                 onclick={onToggleColumnsOpen}
             >
                 <Columns3Icon size={13} />
-                <span class="hidden sm:inline">{language.postgresDbExplorerColumns}</span>
+                <span class="hidden sm:inline">{m.postgresDbExplorerColumns()}</span>
                 {#if allColumns.length > 0}
                     <span class="rounded bg-darkbutton/90 px-1 py-0.2 text-[10px] font-mono leading-none">
                         {visibleNames.length}/{allColumns.length}
@@ -206,7 +205,7 @@
                             size="sm"
                             fullwidth={true}
                             oninput={(e) => onColumnFilterChange((e.currentTarget as HTMLInputElement).value)}
-                            placeholder={language.postgresDbExplorerFilterColumns}
+                            placeholder={m.postgresDbExplorerFilterColumns()}
                             className="pr-6 text-xs bg-bgcolor/80"
                         />
                         {#if columnFilter}
@@ -226,7 +225,7 @@
                             class="flex-1 cursor-pointer rounded-lg bg-darkbutton/60 px-2 py-1 text-center text-xs text-textcolor2 transition-colors hover:bg-darkbutton hover:text-textcolor"
                             onclick={onShowAllColumns}
                         >
-                            {language.postgresDbExplorerSelectAll}
+                            {m.postgresDbExplorerSelectAll()}
                         </button>
                         <button
                             type="button"
@@ -234,7 +233,7 @@
                             disabled={visibleNames.length <= 1}
                             onclick={onDeselectAllColumns}
                         >
-                            {language.postgresDbExplorerDeselectAll}
+                            {m.postgresDbExplorerDeselectAll()}
                         </button>
                     </div>
 
@@ -253,7 +252,7 @@
                                 <span class="shrink-0 font-mono text-[10px] opacity-50" title={column.dataType}>{column.dataType}</span>
                             </label>
                         {:else}
-                            <p class="p-2 text-center text-xs text-textcolor2">{language.postgresDbExplorerNoTables}</p>
+                            <p class="p-2 text-center text-xs text-textcolor2">{m.postgresDbExplorerNoTables()}</p>
                         {/each}
                     </div>
                 </div>
@@ -266,7 +265,7 @@
             class="flex h-7 w-7 items-center justify-center rounded-lg text-textcolor2 hover:bg-darkbutton hover:text-textcolor transition-colors"
             onclick={onRefresh}
             disabled={busy}
-            title={language.postgresDbExplorerRefresh}
+            title={m.postgresDbExplorerRefresh()}
         >
             <RefreshCwIcon size={13} class={busy ? 'animate-spin' : ''} />
         </button>

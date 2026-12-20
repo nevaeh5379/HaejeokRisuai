@@ -2,8 +2,7 @@
   import { onDestroy } from 'svelte'
   import { SvelteSet } from 'svelte/reactivity'
 
-  import { language } from 'src/lang'
-  import { alertConfirm } from 'src/ts/gui/alert'
+  import * as m from "src/paraglide/messages";import { alertConfirm } from 'src/ts/gui/alert'
   import { getInlayAssetBlob, listInlayAssets, removeInlayAsset, type InlayAsset } from 'src/ts/process/files/inlays'
   import Button from '../UI/GUI/Button.svelte'
   import CheckInput from '../UI/GUI/CheckInput.svelte'
@@ -50,7 +49,7 @@
   }
 
   const deleteAsset = async (id: string, name: string) => {
-    if (!(await alertConfirm(language.playground.inlayDeleteConfirm.replace('{name}', name)))) {
+    if (!(await alertConfirm(m.playground_inlayDeleteConfirm().replace('{name}', name)))) {
       return
     }
     await removeInlayAsset(id)
@@ -64,7 +63,7 @@
 
   const deleteSelected = async () => {
     if (selection.size === 0) return
-    if (!(await alertConfirm(language.playground.inlayDeleteMultipleConfirm.replace('{count}', selection.size.toString())))) {
+    if (!(await alertConfirm(m.playground_inlayDeleteMultipleConfirm().replace('{count}', selection.size.toString())))) {
       return
     }
     for (const id of selection) {
@@ -144,19 +143,19 @@
   loadAssets()
 </script>
 
-<h2 class="text-4xl text-textcolor mt-6 font-black relative">{language.playground.inlayExplorer}</h2>
+<h2 class="text-4xl text-textcolor mt-6 font-black relative">{m.playground_inlayExplorer()}</h2>
 
 <header class="flex flex-wrap gap-4 py-6 items-center sticky top-0 bg-bgcolor">
-  <span class="text-textcolor2">{language.playground.inlayTotalAssets.replace('{count}', allAssets.length.toString())}</span>
+  <span class="text-textcolor2">{m.playground_inlayTotalAssets().replace('{count}', allAssets.length.toString())}</span>
   {#if allAssets.length > 0}
     <div class="flex gap-2 ml-auto">
       {#if hasSelection}
-        <Button onclick={deleteSelected} styled="danger" size="sm">{language.playground.inlayDeleteSelected}</Button>
+        <Button onclick={deleteSelected} styled="danger" size="sm">{m.playground_inlayDeleteSelected()}</Button>
         <Button onclick={deselectAll} styled="primary" size="sm"
-          >{language.playground.inlayDeselectAll} ({selection.size})</Button
+          >{m.playground_inlayDeselectAll()} ({selection.size})</Button
         >
       {:else}
-        <Button onclick={selectAll} styled="primary" size="sm">{language.playground.inlaySelectAll}</Button>
+        <Button onclick={selectAll} styled="primary" size="sm">{m.playground_inlaySelectAll()}</Button>
       {/if}
     </div>
   {/if}
@@ -164,8 +163,8 @@
 
 {#if allAssets.length === 0 && !loading}
   <div class="text-center py-12 text-textcolor2">
-    <p class="text-lg">{language.playground.inlayEmpty}</p>
-    <p class="text-sm mt-2">{language.playground.inlayEmptyDesc}</p>
+    <p class="text-lg">{m.playground_inlayEmpty()}</p>
+    <p class="text-sm mt-2">{m.playground_inlayEmptyDesc()}</p>
   </div>
 {:else}
   <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">

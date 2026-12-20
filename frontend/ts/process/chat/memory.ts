@@ -7,7 +7,7 @@ import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-import { language } from "../../../lang";
+import * as m from "src/paraglide/messages";
 import { ChatTokenizer } from "../../tokenizer/tokenizer";
 import { setChatProcessStage } from "./runtimeState";
 import { hanuraiMemory } from "../memory/hanuraiMemory";
@@ -100,7 +100,7 @@ async function applyWithoutMemory(
   );
   if (!trimmed.ok) {
     options.throwError(
-      `${language.errors.toomuchtoken}\n\nRequired Tokens: ${trimmed.currentTokens}`,
+      `${m.errors_toomuchtoken()}\n\nRequired Tokens: ${trimmed.currentTokens}`,
     );
     return { ok: false as const };
   }

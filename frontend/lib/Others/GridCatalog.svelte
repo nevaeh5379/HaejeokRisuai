@@ -10,7 +10,7 @@
     import { selectedCharID } from "../../ts/core/stores.svelte";
     import TextInput from "../UI/GUI/TextInput.svelte";
     import Button from "../UI/GUI/Button.svelte";
-    import { language } from "src/lang";
+    import * as m from "src/paraglide/messages";
     import { parseMultilangString } from "src/ts/util/util";
     import { checkCharOrder } from "src/ts/character/order";
     import type { NodePostgresCharacterSearchResult } from "src/ts/storage/sql/nodeStorageTypes";
@@ -132,10 +132,10 @@
             </div>
             <div class="flex items-center gap-2 mt-2">
                 <div class="flex-1">
-                    <TextInput placeholder={language.searchByTag} bind:value={tagSearch} size="sm" autocomplete="off" fullwidth={true}/>
+                    <TextInput placeholder={m.searchByTag()} bind:value={tagSearch} size="sm" autocomplete="off" fullwidth={true}/>
                 </div>
                 <Button size="sm" disabled={tagSearching} onclick={runTagSearch}>
-                    {tagSearching ? '...' : language.search}
+                    {tagSearching ? '...' : m.search()}
                 </Button>
             </div>
             {#if tagResults.length > 0}
@@ -158,20 +158,20 @@
             {/if}
             <div class="flex flex-wrap gap-2 mt-2">
                 <Button styled={selected === 3 ? 'primary' : 'outlined'} size="sm" onclick={() => {selected = 3}}>
-                    {language.simple}
+                    {m.simple()}
                 </Button>
                 <Button styled={selected === 0 ? 'primary' : 'outlined'} size="sm" onclick={() => {selected = 0}}>
-                    {language.grid}
+                    {m.grid()}
                 </Button>
                 <Button styled={selected === 1  ? 'primary' : 'outlined'} size="sm" onclick={() => {selected = 1}}>
-                    {language.list}
+                    {m.list()}
                 </Button>
                 <Button styled={selected === 2  ? 'primary' : 'outlined'} size="sm" onclick={() => {selected = 2}}>
-                    {language.trash}
+                    {m.trash()}
                 </Button>
                 <div class="grow"></div>
                 <span class="text-textcolor2 text-sm">
-                    {formatChars(search, characterItems).length} {language.character}
+                    {formatChars(search, characterItems).length} {m.character()}
                 </span>
             </div>
         </div>
@@ -218,7 +218,7 @@
                 </div>
             {/each}
         {:else if selected === 2}
-            <span class="text-textcolor2 text-sm mb-2">{language.trashDesc}</span>
+            <span class="text-textcolor2 text-sm mb-2">{m.trashDesc()}</span>
             {#each formatChars(search, characterItems, true) as char}
                 <div class="flex p-2 border border-darkborderc rounded-md mb-2">
                     <BarIcon onClick={() => {changeChar(char.index)}} additionalStyle={getCharImage(char.image, 'css', { thumbnail: true }).then((image) => image ?? '')}></BarIcon>

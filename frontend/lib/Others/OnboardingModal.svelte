@@ -4,7 +4,7 @@
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { CheckIcon, CompassIcon, XIcon } from "@lucide/svelte";
     import { tick, untrack } from "svelte";
-    import { language } from "src/lang";
+    import * as m from "src/paraglide/messages";
     import { onboardingModalStore } from "src/ts/core/stores.svelte";
     import { ColorSchemeTypeStore } from "src/ts/gui/colorscheme";
 import { CHARACTER_KEYS } from "@risuai/protocol/domain/character.ts";
@@ -276,9 +276,9 @@ import type { OnboardingQuestion } from "@risuai/protocol/domain/database.ts";
         <div class="flex items-center justify-between gap-2 px-5 py-3 border-b border-textcolor/10 shrink-0">
             <span class="flex items-center gap-2 min-w-0 text-base font-semibold text-textcolor/90">
                 <CompassIcon size={18} class="shrink-0" />
-                <span class="truncate">{onboarding?.title || char?.name || language.onboarding}</span>
+                <span class="truncate">{onboarding?.title || char?.name || m.onboarding()}</span>
                 {#if preview}
-                    <span class="shrink-0 px-2 py-0.5 rounded text-xs font-medium bg-textcolor/10 text-textcolor/60">{language.preview}</span>
+                    <span class="shrink-0 px-2 py-0.5 rounded text-xs font-medium bg-textcolor/10 text-textcolor/60">{m.preview()}</span>
                 {/if}
             </span>
             <button
@@ -292,7 +292,7 @@ import type { OnboardingQuestion } from "@risuai/protocol/domain/database.ts";
 
         <div class="overflow-y-auto flex-1 px-5 py-4 flex flex-col gap-5 break-any">
             {#if !onboarding}
-                <p class="text-textcolor/40 text-sm">{language.noData}</p>
+                <p class="text-textcolor/40 text-sm">{m.noData()}</p>
             {:else if onboarding.mode === 'html'}
                 <!-- svelte-ignore a11y_click_events_have_key_events -->
                 <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -346,7 +346,7 @@ import type { OnboardingQuestion } from "@risuai/protocol/domain/database.ts";
                             </div>
                         {/if}
                         {#if invalid}
-                            <span class="text-xs text-draculared">{language.onboardingRequiredMissing}</span>
+                            <span class="text-xs text-draculared">{m.onboardingRequiredMissing()}</span>
                         {/if}
                     </section>
                 {/each}
@@ -354,8 +354,8 @@ import type { OnboardingQuestion } from "@risuai/protocol/domain/database.ts";
         </div>
 
         <div class="flex items-center justify-end gap-2 px-5 py-3 border-t border-textcolor/10 shrink-0">
-            <Button styled="outlined" size="sm" onclick={skip}>{language.onboardingSkip}</Button>
-            <Button size="sm" onclick={finish} className={missingRequired ? 'opacity-60' : ''}>{language.onboardingDone}</Button>
+            <Button styled="outlined" size="sm" onclick={skip}>{m.onboardingSkip()}</Button>
+            <Button size="sm" onclick={finish} className={missingRequired ? 'opacity-60' : ''}>{m.onboardingDone()}</Button>
         </div>
     </div>
 </div>

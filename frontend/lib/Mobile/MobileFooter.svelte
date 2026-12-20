@@ -12,7 +12,7 @@
     UsersIcon,
     SlidersHorizontal
   } from "@lucide/svelte";
-  import { language } from "src/lang";
+  import * as m from "src/paraglide/messages";
   import { CharConfigSubMenu } from "src/ts/character/stores.svelte";
   import {
     MobileGUIStack,
@@ -59,7 +59,7 @@
       aria-label="Characters tab"
     >
       <HouseIcon size={22} />
-      <span class="text-[11px] leading-tight">{language.character || "Characters"}</span>
+      <span class="text-[11px] leading-tight">{m.character() || "Characters"}</span>
     </button>
 
     <!-- Tab 2: Settings -->
@@ -69,7 +69,7 @@
       aria-label="Settings tab"
     >
       <SettingsIcon size={22} />
-      <span class="text-[11px] leading-tight">{language.settings || "Settings"}</span>
+      <span class="text-[11px] leading-tight">{m.settings() || "Settings"}</span>
     </button>
   </nav>
 {/if}
@@ -81,8 +81,8 @@
     <button
       class="flex justify-center items-center p-2.5 rounded-2xl transition-all cursor-pointer {$CharConfigSubMenu === 0 ? 'text-selected bg-selected/20 font-bold scale-105' : 'text-textcolor2 hover:text-textcolor hover:bg-darkbutton'}"
       onclick={() => { CharConfigSubMenu.set(0); }}
-      title={language.basicInfo || "Basic"}
-      aria-label={language.basicInfo || "Basic"}
+      title={m.basicInfo() || "Basic"}
+      aria-label={m.basicInfo() || "Basic"}
     >
       <UserIcon size={22} />
     </button>
@@ -91,8 +91,8 @@
     <button
       class="flex justify-center items-center p-2.5 rounded-2xl transition-all cursor-pointer {$CharConfigSubMenu === 1 ? 'text-selected bg-selected/20 font-bold scale-105' : 'text-textcolor2 hover:text-textcolor hover:bg-darkbutton'}"
       onclick={() => { CharConfigSubMenu.set(1); }}
-      title={language.characterDisplay || "Display"}
-      aria-label={language.characterDisplay || "Display"}
+      title={m.characterDisplay() || "Display"}
+      aria-label={m.characterDisplay() || "Display"}
     >
       {#if isGroup}
         <UsersIcon size={22} />
@@ -105,8 +105,8 @@
     <button
       class="flex justify-center items-center p-2.5 rounded-2xl transition-all cursor-pointer {$CharConfigSubMenu === 3 ? 'text-selected bg-selected/20 font-bold scale-105' : 'text-textcolor2 hover:text-textcolor hover:bg-darkbutton'}"
       onclick={() => { CharConfigSubMenu.set(3); }}
-      title={language.loreBook || "LoreBook"}
-      aria-label={language.loreBook || "LoreBook"}
+      title={m.loreBook() || "LoreBook"}
+      aria-label={m.loreBook() || "LoreBook"}
     >
       <BookIcon size={22} />
     </button>
@@ -126,8 +126,8 @@
       <button
         class="flex justify-center items-center p-2.5 rounded-2xl transition-all cursor-pointer {$CharConfigSubMenu === 4 ? 'text-selected bg-selected/20 font-bold scale-105' : 'text-textcolor2 hover:text-textcolor hover:bg-darkbutton'}"
         onclick={() => { CharConfigSubMenu.set(4); }}
-        title={language.scripts || "Scripts"}
-        aria-label={language.scripts || "Scripts"}
+        title={m.scripts() || "Scripts"}
+        aria-label={m.scripts() || "Scripts"}
       >
         <Braces size={22} />
       </button>
@@ -137,8 +137,8 @@
     <button
       class="flex justify-center items-center p-2.5 rounded-2xl transition-all cursor-pointer {$CharConfigSubMenu === 2 ? 'text-selected bg-selected/20 font-bold scale-105' : 'text-textcolor2 hover:text-textcolor hover:bg-darkbutton'}"
       onclick={() => { CharConfigSubMenu.set(2); }}
-      title={language.advanced || "Advanced"}
-      aria-label={language.advanced || "Advanced"}
+      title={m.advanced() || "Advanced"}
+      aria-label={m.advanced() || "Advanced"}
     >
       <ActivityIcon size={22} />
     </button>
@@ -147,8 +147,8 @@
     <button
       class="flex justify-center items-center p-2.5 rounded-2xl transition-all cursor-pointer {$CharConfigSubMenu === 6 ? 'text-selected bg-selected/20 font-bold scale-105' : 'text-textcolor2 hover:text-textcolor hover:bg-darkbutton'}"
       onclick={() => { CharConfigSubMenu.set(6); }}
-      title={language.shareExport || "Manage"}
-      aria-label={language.shareExport || "Manage"}
+      title={m.shareExport() || "Manage"}
+      aria-label={m.shareExport() || "Manage"}
     >
       <SlidersHorizontal size={22} />
     </button>

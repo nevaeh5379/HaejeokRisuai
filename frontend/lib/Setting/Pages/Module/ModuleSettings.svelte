@@ -1,6 +1,6 @@
 <script lang="ts">
 
-  import { language } from "src/lang";
+  import * as m from "src/paraglide/messages";
 
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { batchStorageNotifications, trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
@@ -494,19 +494,19 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
     }
 
     async function createFolder() {
-        const name = await alertInput(language.folderName)
+        const name = await alertInput(m.folderName())
         if (!name || name.trim() === '') return
         await addModuleFolder(name.trim())
     }
 
     async function renameFolder(folder: ModuleFolder) {
-        const name = await alertInput(language.changeFolderName, undefined, folder.name)
+        const name = await alertInput(m.changeFolderName(), undefined, folder.name)
         if (!name || name.trim() === '') return
         await renameModuleFolder(folder.id, name.trim())
     }
 
     async function removeFolder(folder: ModuleFolder) {
-        const d = await alertConfirm(language.removeFolderConfirm)
+        const d = await alertConfirm(m.removeFolderConfirm())
         if (!d) return
         await removeModuleFolder(folder.id)
     }
@@ -514,12 +514,12 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
     async function moveModuleToFolder(module: ModuleCatalogEntry) {
         const folders = moduleFolders
         if (folders.length === 0) {
-            alertNormal(language.noFolder)
+            alertNormal(m.noFolder())
             return
         }
         const isInsideFolder = module.folderId !== undefined
         const options = isInsideFolder
-            ? [language.removeFromFolder || language.noFolder, ...folders.map((f) => f.name)]
+            ? [m.removeFromFolder() || m.noFolder(), ...folders.map((f) => f.name)]
             : folders.map((f) => f.name)
         const sel = parseInt(await alertSelect(options))
         if (Number.isNaN(sel)) return
@@ -884,28 +884,28 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
     })
 </script>
 {#if mode === 0}
-    <h2 class="sr-only">{language.modules}</h2>
+    <h2 class="sr-only">{m.modules()}</h2>
     <div class="mt-2 mb-4 flex border-b border-darkborderc">
         <button
             type="button"
             class="px-4 py-2 border-b-2 cursor-pointer {moduleTab === 'modules' ? 'border-blue-500 text-textcolor' : 'border-transparent text-textcolor2 hover:text-textcolor'}"
             onclick={() => moduleTab = 'modules'}
-        >{language.modules}</button>
+        >{m.modules()}</button>
         <button
             type="button"
             class="px-4 py-2 border-b-2 cursor-pointer {moduleTab === 'bundles' ? 'border-blue-500 text-textcolor' : 'border-transparent text-textcolor2 hover:text-textcolor'}"
             onclick={() => moduleTab = 'bundles'}
-        >{language.moduleSandboxGroups.tab}</button>
+        >{m.moduleSandboxGroups_tab()}</button>
     </div>
 
     {#if moduleTab === 'modules'}
-    <TextInput placeholder={language.search} bind:value={moduleSearch} />
+    <TextInput placeholder={m.search()} bind:value={moduleSearch} />
 
     <div bind:this={rootEle} class="contain w-full max-w-full mt-4 flex flex-col border-selected border-1 rounded-md flex-1 overflow-y-auto">
         {#if modules.length === 0 && moduleFolders.length === 0}
-            <div class="text-textcolor2 p-3">{language.noModules}</div>
+            <div class="text-textcolor2 p-3">{m.noModules()}</div>
         {:else if displayItems.length === 0}
-            <div class="text-textcolor2 p-3">{language.noModules}</div>
+            <div class="text-textcolor2 p-3">{m.noModules()}</div>
         {:else}
             {#each displayItems as item, i (item.type === 'folder' ? 'folder:' + item.folder.id : item.module.id)}
                 {#if item.type === 'folder'}
@@ -938,7 +938,7 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
                             </button>
                             <button
                                 class="text-textcolor2 hover:text-green-500 mr-2 cursor-pointer"
-                                use:tooltip={language.renameFolder}
+                                use:tooltip={m.renameFolder()}
                                 onclick={async (e) => {
                                     e.stopPropagation()
                                     await renameFolder(item.folder)
@@ -948,7 +948,7 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
                             </button>
                             <button
                                 class="text-textcolor2 hover:text-red-500 ml-1 cursor-pointer"
-                                use:tooltip={language.removeFolder}
+                                use:tooltip={m.removeFolder()}
                                 onclick={async (e) => {
                                     e.stopPropagation()
                                     await removeFolder(item.folder)
@@ -965,7 +965,7 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
                             >
                                 {#if item.modules.length === 0}
                                     <div class="empty-placeholder text-textcolor2/60 text-xs py-3 text-center italic pointer-events-none">
-                                        {language.noModules}
+                                        {m.noModules()}
                                     </div>
                                 {/if}
                                 {#each item.modules as fmodule, mIdx (fmodule.id)}
@@ -994,7 +994,7 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
     </div>
 
     <div class="flex mr-2 mt-4">
-        <button class="text-textcolor2 hover:text-blue-500 mr-2 cursor-pointer" use:tooltip={language.createModule} onclick={async () => {
+        <button class="text-textcolor2 hover:text-blue-500 mr-2 cursor-pointer" use:tooltip={m.createModule()} onclick={async () => {
             tempModule = {
                 name: '',
                 description: '',
@@ -1004,7 +1004,7 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
         }}>
             <PlusIcon />
         </button>
-        <button class="text-textcolor2 hover:text-blue-500 mr-2 cursor-pointer" use:tooltip={language.createFolder} onclick={createFolder}>
+        <button class="text-textcolor2 hover:text-blue-500 mr-2 cursor-pointer" use:tooltip={m.createFolder()} onclick={createFolder}>
             <FolderPlus />
         </button>
         <button class="text-textcolor2 hover:text-blue-500 mr-2 cursor-pointer" onclick={async () => {
@@ -1012,12 +1012,12 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
         }}>
             <UserIcon />
         </button>
-        <button class="text-textcolor2 hover:text-blue-500 mr-2 cursor-pointer" use:tooltip={language.importModule} onclick={async () => {
+        <button class="text-textcolor2 hover:text-blue-500 mr-2 cursor-pointer" use:tooltip={m.importModule()} onclick={async () => {
             importMCPModule()
         }}>
             <Waypoints />
         </button>
-        <button class="text-textcolor2 hover:text-blue-500 mr-2 cursor-pointer" use:tooltip={language.importModule} onclick={async () => {
+        <button class="text-textcolor2 hover:text-blue-500 mr-2 cursor-pointer" use:tooltip={m.importModule()} onclick={async () => {
             importModule()
         }}>
             <HardDriveUpload  />
@@ -1027,20 +1027,20 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
         <ModuleSandboxGroups />
     {/if}
 {:else if mode === 1}
-    <h2 class="mb-2 text-2xl font-bold mt-2">{language.createModule}</h2>
+    <h2 class="mb-2 text-2xl font-bold mt-2">{m.createModule()}</h2>
     <ModuleMenu bind:currentModule={tempModule}/>
     <Button className="mt-6" onclick={async () => {
         await installModule(tempModule)
         mode = 0
-    }}>{language.createModule}</Button>
+    }}>{m.createModule()}</Button>
 {:else if mode === 2}
-    <h2 class="mb-2 text-2xl font-bold mt-2">{language.editModule}</h2>
+    <h2 class="mb-2 text-2xl font-bold mt-2">{m.editModule()}</h2>
     <ModuleMenu bind:currentModule={tempModule}/>
     {#if tempModule.name !== ''}
         <Button className="mt-6" onclick={async () => {
             await updateModule(tempModule.id, tempModule)
             mode = 0
-        }}>{language.editModule}</Button>
+        }}>{m.editModule()}</Button>
     {/if}
 {/if}
 
@@ -1070,7 +1070,7 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
                     if (!module) return
                     const char = convertModuleToCharacter(module)
                     await createCharacterFromLegacy(char)
-                    alertNormal(language.successfullyConverted)
+                    alertNormal(m.successfullyConverted())
                     checkCharOrder()
                 }}>
                     <UserIcon size={18}/>
@@ -1082,7 +1082,7 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
                         moduleIntergration.split(',').map((s: string) => s.trim()).includes(rmodule.namespace) ?
                         "text-amber-500 hover:text-green-500 mr-2 cursor-pointer" :
                         "text-textcolor2 hover:text-green-500 mr-2 cursor-pointer"
-                    } use:tooltip={language.enableGlobal} onclick={async (e) => {
+                    } use:tooltip={m.enableGlobal()} onclick={async (e) => {
                     e.stopPropagation()
                     await toggleModule(rmodule.id)
                     charConversionMode = false
@@ -1090,9 +1090,9 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
                     <Globe size={18}/>
                 </button>
                 {#if !rmodule.mcp}
-                    <button class="text-textcolor2 hover:text-green-500 mr-2 cursor-pointer" use:tooltip={language.download} onclick={async (e) => {
+                    <button class="text-textcolor2 hover:text-green-500 mr-2 cursor-pointer" use:tooltip={m.download()} onclick={async (e) => {
                         e.stopPropagation()
-                        const sel = parseInt(await alertSelect([`CharX (${language.recommended})`, `RisuM (Legacy)`]))
+                        const sel = parseInt(await alertSelect([`CharX (${m.recommended()})`, `RisuM (Legacy)`]))
                         const loaded = await loadModuleById(rmodule.id)
                         if (!loaded) return
                         if(sel === 0){
@@ -1105,7 +1105,7 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
                     }}>
                         <Share2Icon size={18}/>
                     </button>
-                    <button data-testid="edit-module" aria-label={`${language.edit}: ${rmodule.name}`} class="text-textcolor2 hover:text-green-500 mr-2 cursor-pointer" use:tooltip={language.edit} onclick={async (e) => {
+                    <button data-testid="edit-module" aria-label={`${m.edit()}: ${rmodule.name}`} class="text-textcolor2 hover:text-green-500 mr-2 cursor-pointer" use:tooltip={m.edit()} onclick={async (e) => {
                         e.stopPropagation()
                         const loaded = await loadModuleById(rmodule.id)
                         if (!loaded) return
@@ -1122,15 +1122,15 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
                         <SquarePen size={18}/>
                     </button>
                 {/if}
-                <button class="text-textcolor2 hover:text-green-500 mr-2 cursor-pointer" use:tooltip={language.moveToFolder} onclick={async (e) => {
+                <button class="text-textcolor2 hover:text-green-500 mr-2 cursor-pointer" use:tooltip={m.moveToFolder()} onclick={async (e) => {
                     e.stopPropagation()
                     await moveModuleToFolder(rmodule)
                 }}>
                     <FolderInput size={18}/>
                 </button>
-                <button class="text-textcolor2 hover:text-green-500 mr-2 cursor-pointer" use:tooltip={language.remove} onclick={async (e) => {
+                <button class="text-textcolor2 hover:text-green-500 mr-2 cursor-pointer" use:tooltip={m.remove()} onclick={async (e) => {
                     e.stopPropagation()
-                    const d = await alertConfirm(`${language.removeConfirm}` + rmodule.name)
+                    const d = await alertConfirm(`${m.removeConfirm()}` + rmodule.name)
                     if(d){
                         await removeModule(rmodule.id)
                     }
@@ -1145,7 +1145,7 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
         <span class="text-sm text-textcolor2">{rmodule.description || 'No description provided'}</span>
         {#if appSettings.enableModuleSubModel && rmodule.subModel}
             <span class="text-xs px-2 py-0.5 rounded-md bg-selected/50 text-textcolor border border-darkborderc flex items-center gap-1">
-                <span class="text-textcolor2">{language.submodel}:</span>
+                <span class="text-textcolor2">{m.submodel()}:</span>
                 {getModelInfo(rmodule.subModel)?.fullName || rmodule.subModel}
             </span>
         {/if}

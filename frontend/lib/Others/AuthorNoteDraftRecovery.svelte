@@ -1,6 +1,6 @@
 <script lang="ts">
   import { failedAuthorNoteDrafts, hasUnsavedAuthorNoteDrafts, flushAuthorNoteEditors } from "src/ts/chat/authorNoteEditor";
-  import { language } from "src/lang";
+  import * as m from "src/paraglide/messages";
   import { alertConfirm, alertError } from "src/ts/gui/alert";
   import { onMount } from "svelte";
   import { isTauri } from "src/ts/core/platform";
@@ -32,21 +32,21 @@
 {#if $failedAuthorNoteDrafts.length}
   <div class="fixed bottom-4 right-4 z-[10000] max-w-md rounded border border-draculared bg-bgcolor p-4 text-textcolor shadow-lg" role="alert">
     {#if hidden}
-      <button onclick={() => hidden = false}>{language.globalAuthorNote.unsaved}</button>
+      <button onclick={() => hidden = false}>{m.globalAuthorNote_unsaved()}</button>
     {:else}
-      <p>{language.globalAuthorNote.saveFailed}</p>
+      <p>{m.globalAuthorNote_saveFailed()}</p>
       {#each $failedAuthorNoteDrafts as editor}
         {#await editor.note.get() then fields}
           <p class="mt-2">{fields.name}</p>
         {:catch}
           <p class="mt-2">{editor.note.id}</p>
         {/await}
-        <textarea class="mt-1 w-full bg-darkbg" readonly value={editor.draft} aria-label={language.globalAuthorNote.unsaved}></textarea>
+        <textarea class="mt-1 w-full bg-darkbg" readonly value={editor.draft} aria-label={m.globalAuthorNote_unsaved()}></textarea>
         <div class="flex flex-wrap gap-2">
-          <button onclick={async () => { try { if (await alertConfirm(language.globalAuthorNote.discardConfirm)) await editor.reload(); } catch (e) { alertError(String(e)); } }}>{language.globalAuthorNote.reload}</button>
-          <button onclick={async () => { try { if (await alertConfirm(language.globalAuthorNote.overwriteConfirm)) await editor.overwrite(); } catch (e) { alertError(String(e)); } }}>{language.globalAuthorNote.overwrite}</button>
-          <button onclick={async () => { if (await alertConfirm(language.globalAuthorNote.discardDraftConfirm)) editor.discard(); }}>{language.globalAuthorNote.discard}</button>
-          <button onclick={() => hidden = true}>{language.cancel}</button>
+          <button onclick={async () => { try { if (await alertConfirm(m.globalAuthorNote_discardConfirm())) await editor.reload(); } catch (e) { alertError(String(e)); } }}>{m.globalAuthorNote_reload()}</button>
+          <button onclick={async () => { try { if (await alertConfirm(m.globalAuthorNote_overwriteConfirm())) await editor.overwrite(); } catch (e) { alertError(String(e)); } }}>{m.globalAuthorNote_overwrite()}</button>
+          <button onclick={async () => { if (await alertConfirm(m.globalAuthorNote_discardDraftConfirm())) editor.discard(); }}>{m.globalAuthorNote_discard()}</button>
+          <button onclick={() => hidden = true}>{m.cancel()}</button>
         </div>
       {/each}
     {/if}

@@ -1,6 +1,21 @@
 <script>
     import { ChevronDown, ChevronUp } from "@lucide/svelte";
-    import { language } from "../../lang";
+    import * as m from "../../paraglide/messages";
+
+    const formatingMap = {
+        main: m.formating_main,
+        jailbreak: m.formating_jailbreak,
+        chats: m.formating_chats,
+        lorebook: m.formating_lorebook,
+        globalNote: m.formating_globalNote,
+        authorNote: m.formating_authorNote,
+        lastChat: m.formating_lastChat,
+        description: m.formating_description,
+        personaPrompt: m.formating_personaPrompt,
+        plain: m.formating_plain,
+        memory: m.formating_memory,
+        postEverything: m.formating_postEverything
+    };
 
     /** @type {{list?: any}} */
     let { list = $bindable([]) } = $props();
@@ -9,7 +24,7 @@
 <div class="list flex flex-col rounded-md  border border-selected">
     {#each list as n, i}
         <div class="w-full h-10 flex items-center">
-            <span class="ml-2 grow">{language.formating[n]}</span>
+            <span class="ml-2 grow">{formatingMap[n]?.() ?? ""}</span>
             <button class="mr-1" onclick={() => {
                 if(i !== 0){
                     let tempList = list

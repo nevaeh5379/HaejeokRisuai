@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { language } from "src/lang";
+    import * as m from "src/paraglide/messages";
     import TextInput from "../UI/GUI/TextInput.svelte";
     import OptionInput from "../UI/GUI/OptionInput.svelte";
     import SelectInput from "../UI/GUI/SelectInput.svelte";
@@ -83,7 +83,7 @@
     }
 </script>
   
-<h2 class="text-4xl text-textcolor my-6 font-black relative">{language.embedding}</h2>
+<h2 class="text-4xl text-textcolor my-6 font-black relative">{m.embedding()}</h2>
 
 <span class="text-textcolor text-lg">Model</span>
 <SelectInput bind:value={model} className="mb-4">
@@ -144,6 +144,6 @@
     {#if running}
         <div class="loadmove"></div>
     {:else}
-        {language.run?.toLocaleUpperCase()}
+        {m.run()?.toLocaleUpperCase()}
     {/if}
 </Button>

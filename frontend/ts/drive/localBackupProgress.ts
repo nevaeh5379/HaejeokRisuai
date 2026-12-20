@@ -1,4 +1,4 @@
-import { language } from "src/lang";
+import * as m from "src/paraglide/messages";
 import {
   LOCAL_BACKUP_PROGRESS_STAGES,
   type LocalBackupImportJobStatus,
@@ -89,24 +89,24 @@ const RESTORE_RANGES: Record<
 
 function exportLabel(stage: LocalBackupProgressStage): string {
   const labels: Record<LocalBackupProgressStage, string> = {
-    selectingDestination: language.localBackupProgressSelectingDestination,
-    preparing: language.localBackupProgressPreparing,
-    database: language.localBackupProgressDatabase,
-    coldStorage: language.localBackupProgressColdStorage,
-    assets: language.localBackupProgressAssets,
-    inlays: language.localBackupProgressInlays,
-    finalizing: language.localBackupProgressFinalizing,
+    selectingDestination: m.localBackupProgressSelectingDestination(),
+    preparing: m.localBackupProgressPreparing(),
+    database: m.localBackupProgressDatabase(),
+    coldStorage: m.localBackupProgressColdStorage(),
+    assets: m.localBackupProgressAssets(),
+    inlays: m.localBackupProgressInlays(),
+    finalizing: m.localBackupProgressFinalizing(),
   };
   return labels[stage];
 }
 
 function restoreLabel(stage: LocalBackupRestoreStage): string {
   const labels: Record<LocalBackupRestoreStage, string> = {
-    selectingSource: language.localBackupRestoreSelectingSource,
-    reading: language.localBackupRestoreReading,
-    database: language.localBackupRestoreDatabase,
-    branches: language.localBackupRestoreBranches,
-    finalizing: language.localBackupRestoreFinalizing,
+    selectingSource: m.localBackupRestoreSelectingSource(),
+    reading: m.localBackupRestoreReading(),
+    database: m.localBackupRestoreDatabase(),
+    branches: m.localBackupRestoreBranches(),
+    finalizing: m.localBackupRestoreFinalizing(),
   };
   return labels[stage];
 }
@@ -172,7 +172,7 @@ export function createNodeLocalBackupRestoreProgressReporter(
   let restoreTotalBytes: number = 0;
   let restoreDetail: string | undefined;
   let completed: boolean = false;
-  let message: string = language.localBackupRestoreReading;
+  let message: string = m.localBackupRestoreReading();
 
   const byteDetail = (current: number, total: number): string | undefined =>
     total > 0
@@ -190,12 +190,12 @@ export function createNodeLocalBackupRestoreProgressReporter(
       currentStepRatio: completed ? 1 : aggregateRatio,
       bars: [
         {
-          label: language.localBackupRestoreUploading,
+          label: m.localBackupRestoreUploading(),
           progress: uploadRatio * 100,
           detail: byteDetail(uploadBytes, uploadTotalBytes),
         },
         {
-          label: language.localBackupRestoreProcessing,
+          label: m.localBackupRestoreProcessing(),
           progress: Number((restoreRatio * 100).toFixed(3)),
           detail: restoreDetail,
         },
@@ -232,7 +232,7 @@ export function createNodeLocalBackupRestoreProgressReporter(
         uploadBytes = uploadTotalBytes;
         restoreBytes = restoreTotalBytes;
         completed = true;
-        message = language.localBackupRestoreFinalizing;
+        message = m.localBackupRestoreFinalizing();
         emit();
         return;
       }
@@ -258,7 +258,7 @@ export function createNodeLocalBackupRestoreProgressReporter(
           }
         }
       } else if (progress.stage === "database") {
-        message = language.localBackupRestoreDatabase;
+        message = m.localBackupRestoreDatabase();
         const ratio: number | null = boundedProgressRatio(
           progress.current ?? 0,
           progress.total ?? 0,
@@ -271,12 +271,12 @@ export function createNodeLocalBackupRestoreProgressReporter(
             : count;
         }
       } else if (progress.stage === "finalizing") {
-        message = language.localBackupRestoreFinalizing;
+        message = m.localBackupRestoreFinalizing();
         const ratio: number =
           boundedProgressRatio(progress.current ?? 0, progress.total ?? 0) ?? 0;
         restoreRatio = Math.max(restoreRatio, 0.95 + ratio * 0.05);
         restoreDetail = undefined;
-      } else message = language.localBackupRestoreReading;
+      } else message = m.localBackupRestoreReading();
 
       emit();
     },
@@ -287,7 +287,7 @@ export function createNodeLocalBackupRestoreProgressReporter(
       restoreBytes = restoreTotalBytes;
       restoreDetail = byteDetail(restoreBytes, restoreTotalBytes);
       completed = true;
-      message = language.localBackupRestoreFinalizing;
+      message = m.localBackupRestoreFinalizing();
       emit();
     },
   };
@@ -310,11 +310,11 @@ function restoreEntryLabel(name: string): string {
   const labels: Partial<
     Record<ReturnType<typeof classifyBackupEntry>["kind"], string>
   > = {
-    database: language.localBackupRestoreReadingDatabase,
-    databaseStream: language.localBackupRestoreReadingDatabase,
-    asset: language.localBackupRestoreReadingAssets,
-    inlay: language.localBackupRestoreReadingInlays,
-    coldStorage: language.localBackupRestoreReadingColdStorage,
+    database: m.localBackupRestoreReadingDatabase(),
+    databaseStream: m.localBackupRestoreReadingDatabase(),
+    asset: m.localBackupRestoreReadingAssets(),
+    inlay: m.localBackupRestoreReadingInlays(),
+    coldStorage: m.localBackupRestoreReadingColdStorage(),
   };
   return labels[classifyBackupEntry(name).kind] ?? "";
 }

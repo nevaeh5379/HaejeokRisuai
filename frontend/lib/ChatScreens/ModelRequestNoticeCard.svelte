@@ -1,6 +1,5 @@
 <script lang="ts">
-    import { language } from '../../lang'
-    import type { ModelRequestNotice } from '../../ts/process/request/modelRequestNotices'
+    import * as m from "src/paraglide/messages";import type { ModelRequestNotice } from '../../ts/process/request/modelRequestNotices'
     import GenerationToastCard from './GenerationToastCard.svelte'
 
     interface Props {
@@ -33,7 +32,7 @@
 </script>
 
 <GenerationToastCard
-    title={`${notice.mode === 'model' ? language.mainModel : language.submodel}: ${notice.model}`}
+    title={`${notice.mode === 'model' ? m.mainModel() : m.submodel()}: ${notice.model}`}
     complete={notice.endedAt !== undefined}
     failed={notice.failed}
     {tokens}

@@ -5,8 +5,7 @@
         FileTextIcon,
         MoreVerticalIcon
     } from '@lucide/svelte'
-    import { language } from 'src/lang'
-    import type {
+    import * as m from "src/paraglide/messages";import type {
         NodePostgresColumnInfo,
         NodePostgresTableData
     } from 'src/ts/storage/sql/nodeStorageTypes'
@@ -68,7 +67,7 @@
                             onCellContextMenu(e, firstCol, row, firstColVal)
                         }
                     }}
-                    title={language.postgresDbExplorerActions}
+                    title={m.postgresDbExplorerActions()}
                 >
                     <MoreVerticalIcon size={14} />
                 </button>
@@ -114,14 +113,14 @@
                     <span>+{tableData.columns.length - 7} more columns</span>
                     <span class="text-blue-400 hover:underline flex items-center gap-0.5">
                         <FileTextIcon size={10} />
-                        {language.postgresDbExplorerViewDetail}
+                        {m.postgresDbExplorerViewDetail()}
                     </span>
                 </div>
             {/if}
         </div>
     {:else}
         <div class="py-16 text-center text-xs text-textcolor2">
-            {language.postgresDbExplorerEmptyTable}
+            {m.postgresDbExplorerEmptyTable()}
         </div>
     {/each}
 </div>

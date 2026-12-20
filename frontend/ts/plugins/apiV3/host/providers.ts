@@ -8,7 +8,7 @@ import {
   runWithPluginPermission,
   type PluginPermission,
 } from "../pluginPermissionCache";
-import { language } from "src/lang";
+import * as m from "src/paraglide/messages";
 import { get } from "svelte/store";
 import {
   LLMFlags,
@@ -58,7 +58,7 @@ export function createProviderApi(
           },
           {
             success: false,
-            content: language.providerPermissionDenied,
+            content: m.providerPermissionDenied(),
           },
         );
       });

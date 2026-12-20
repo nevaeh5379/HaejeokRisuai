@@ -1,6 +1,6 @@
 
 <script lang="ts">
-    import { language } from "src/lang";
+    import * as m from "src/paraglide/messages";
     import TextAreaInput from "../UI/GUI/TextAreaInput.svelte";
     import { LLMCacheStorage, runTranslator } from "src/ts/translator/translator";
     import Button from "../UI/GUI/Button.svelte";
@@ -26,7 +26,7 @@
 
 
 
-<span>{language.sourceLanguage}</span>
+<span>{m.sourceLanguage()}</span>
 <SelectInput bind:value={sourceLang}>
     {#each getLanguageCodes() as lang}
         <OptionInput value={lang.code}>{lang.name}</OptionInput>
@@ -34,7 +34,7 @@
 </SelectInput>
 <TextAreaInput bind:value={r} />
 
-<span>{language.translatorLanguage}</span>
+<span>{m.translatorLanguage()}</span>
 <SelectInput bind:value={outputLang}>
     {#each getLanguageCodes() as lang}
         <OptionInput value={lang.code}>{lang.name}</OptionInput>

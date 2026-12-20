@@ -3,7 +3,7 @@
     import { UNINITIALIZED, getLabel, getSettingValue, setSettingValue } from 'src/ts/setting/utils';
     import SegmentedControl from 'src/lib/UI/GUI/SegmentedControl.svelte';
     import Help from 'src/lib/Others/Help.svelte';
-    import { language } from 'src/lang';
+    import { getMessageByKey } from 'src/lang/dynamic';
     import { untrack } from 'svelte';
 
     interface Props {
@@ -36,7 +36,7 @@
         .filter(opt => !opt.condition || opt.condition(ctx))
         .map(opt => ({
             value: opt.value,
-            label: opt.labelKey ? ((language as any)[opt.labelKey] ?? opt.label ?? '') : (opt.label ?? '')
+            label: opt.labelKey ? (getMessageByKey(opt.labelKey) ?? opt.label ?? '') : (opt.label ?? '')
         })));
 
     // Reset value if current selection becomes hidden due to condition changes

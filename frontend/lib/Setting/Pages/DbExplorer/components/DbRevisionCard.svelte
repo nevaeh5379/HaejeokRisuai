@@ -11,8 +11,7 @@
         SplitIcon,
         TableIcon
     } from '@lucide/svelte'
-    import { language } from 'src/lang'
-    import Button from 'src/lib/UI/GUI/Button.svelte'
+    import * as m from "src/paraglide/messages";import Button from 'src/lib/UI/GUI/Button.svelte'
     import type { NodePostgresRevision } from '../types'
 
     interface Props {
@@ -144,7 +143,7 @@
 
                     {#if isLatest}
                         <span class="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-medium text-emerald-300 border border-emerald-500/30">
-                            {language.dbHistoryCurrentBadge}
+                            {m.dbHistoryCurrentBadge()}
                         </span>
                     {/if}
 
@@ -153,10 +152,10 @@
                         <button
                             type="button"
                             class="flex items-center gap-1 rounded-full bg-amber-500/20 px-2 py-0.5 text-[10px] font-medium text-amber-300 border border-amber-500/40 hover:bg-amber-500/30 transition-colors cursor-pointer"
-                            title={language.dbHistoryJumpToOrigin}
+                            title={m.dbHistoryJumpToOrigin()}
                             onclick={() => onJumpToRevision?.(revision.restored_from_revision!)}
                         >
-                            <span>{language.dbHistoryRestoredFrom}{revision.restored_from_revision}</span>
+                            <span>{m.dbHistoryRestoredFrom()}{revision.restored_from_revision}</span>
                             <ExternalLinkIcon size={10} />
                         </button>
                     {/if}
@@ -179,7 +178,7 @@
         <div class="flex items-center gap-2 sm:gap-2.5 shrink-0">
             <!-- Changes count -->
             <div class="text-right font-mono text-xs text-textcolor2 pr-1">
-                <span class="font-semibold text-textcolor">{revision.change_count}</span> {language.dbHistoryChangesCount}
+                <span class="font-semibold text-textcolor">{revision.change_count}</span> {m.dbHistoryChangesCount()}
             </div>
 
             <!-- Inspect Audit Log Button -->
@@ -189,7 +188,7 @@
                 onclick={onInspectAudit}
             >
                 <TableIcon size={13} class="mr-1 inline text-blue-400" />
-                <span class="hidden sm:inline">{language.dbHistoryInspect}</span>
+                <span class="hidden sm:inline">{m.dbHistoryInspect()}</span>
             </Button>
 
             <!-- Compare with Prev Button -->
@@ -199,7 +198,7 @@
                 onclick={onCompareWithPrev}
             >
                 <SplitIcon size={13} class="mr-1 inline text-violet-400" />
-                <span>{language.dbHistoryDiff}</span>
+                <span>{m.dbHistoryDiff()}</span>
             </Button>
 
             <!-- Restore Button -->
@@ -210,14 +209,14 @@
                 onclick={onRestore}
             >
                 <RotateCcwIcon size={12} class="mr-1 inline" />
-                <span>{language.postgresRestore}</span>
+                <span>{m.postgresRestore()}</span>
             </Button>
 
             <!-- Metadata Expand Toggle Button -->
             <button
                 type="button"
                 class="p-1.5 rounded-lg text-textcolor2 hover:bg-darkbutton hover:text-textcolor transition-colors cursor-pointer"
-                title={language.dbHistoryDetails}
+                title={m.dbHistoryDetails()}
                 onclick={onToggleExpand}
             >
                 {#if isExpanded}
@@ -234,11 +233,11 @@
         <div class="mt-3.5 pt-3 border-t border-darkborderc/40 text-xs font-mono text-textcolor2 space-y-2 animate-in fade-in duration-150">
             <div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
                 <div>
-                    <span class="text-textcolor font-medium">{language.dbHistoryStorageRevision}:</span>
+                    <span class="text-textcolor font-medium">{m.dbHistoryStorageRevision()}:</span>
                     <span class="ml-1">#{revision.storage_revision ?? '—'}</span>
                 </div>
                 <div>
-                    <span class="text-textcolor font-medium">{language.dbHistoryDbInitialized}:</span>
+                    <span class="text-textcolor font-medium">{m.dbHistoryDbInitialized()}:</span>
                     <span class="ml-1">{revision.database_initialized ? 'Yes' : 'No'}</span>
                 </div>
                 <div>

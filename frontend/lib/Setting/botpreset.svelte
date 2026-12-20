@@ -1,6 +1,6 @@
 <script lang="ts">
     import { alertCardExport, alertConfirm, alertError } from "../../ts/gui/alert";
-    import { language } from "../../lang";
+    import * as m from "src/paraglide/messages";
     import { changeToPreset, copyPreset, downloadPreset, importPreset } from "../../ts/storage/presets/presetService";
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
@@ -204,7 +204,7 @@
 <div class="absolute w-full h-full z-[920] bg-black/50 flex justify-center items-center">
     <div class="bg-darkbg p-4 break-any rounded-md flex flex-col max-w-3xl w-124 max-h-full overflow-y-auto">
         <div class="flex items-center text-textcolor mb-4">
-            <h2 class="mt-0 mb-0">{language.presets}</h2>
+            <h2 class="mt-0 mb-0">{m.presets()}</h2>
             <div class="grow flex justify-end">
                 <button class="text-textcolor2 hover:text-green-500 mr-2 cursor-pointer items-center" onclick={close}>
                     <XIcon size={24}/>
@@ -348,10 +348,10 @@
                     <div class="text-textcolor2 hover:text-green-500 cursor-pointer" role="button" tabindex="0" onclick={async (e) => {
                         e.stopPropagation()
                         if(presetMeta.summaries.length === 1){
-                            alertError(language.errors.onlyOneChat)
+                            alertError(m.errors_onlyOneChat())
                             return
                         }
-                        const d = await alertConfirm(`${language.removeConfirm}${preset.name}`)
+                        const d = await alertConfirm(`${m.removeConfirm()}${preset.name}`)
                         if(d){
                             const sql = await getSqlStorage();
                             await sql.preset.delete(preset.id)
@@ -411,7 +411,7 @@
                 <PencilIcon size={18}/>
             </button>
         </div>
-        <span class="text-textcolor2 text-sm">{language.quickPreset}</span>
+        <span class="text-textcolor2 text-sm">{m.quickPreset()}</span>
     </div>
 </div>
 

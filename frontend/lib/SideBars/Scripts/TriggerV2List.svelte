@@ -1,6 +1,6 @@
 <script lang="ts">
     import { PlusIcon, ArrowLeftIcon, DownloadIcon, UploadIcon } from "@lucide/svelte";
-    import { language } from "src/lang";
+    import * as m from "src/paraglide/messages";
     import Button from "src/lib/UI/GUI/Button.svelte";
     import CheckInput from "src/lib/UI/GUI/CheckInput.svelte";
     import OptionInput from "src/lib/UI/GUI/OptionInput.svelte";
@@ -161,10 +161,142 @@
         ]
     }
 
-    const getTriggerCategoryLabel = (key: string) =>
-        (language.triggerCategories as Record<string, string>)[key] ?? key
-    const getTriggerDescription = (key: string) =>
-        (language.triggerDesc as Record<string, string>)[key] ?? key
+    const triggerCategoryLabels: Record<string, () => string> = {
+        Special: m.triggerCategories_Special,
+        Control: m.triggerCategories_Control,
+        Chat: m.triggerCategories_Chat,
+        "Low Level": m["triggerCategories_Low Level"],
+        Alert: m.triggerCategories_Alert,
+        "Lorebook V2": m["triggerCategories_Lorebook V2"],
+        String: m.triggerCategories_String,
+        Data: m.triggerCategories_Data,
+        Array: m.triggerCategories_Array,
+        Others: m.triggerCategories_Others,
+        Deprecated: m.triggerCategories_Deprecated
+    }
+
+    const triggerDescriptions: Record<string, () => string> = {
+        v2Header: m.triggerDesc_v2Header, v2HeaderDesc: m.triggerDesc_v2HeaderDesc,
+        v2If: m.triggerDesc_v2If, v2IfDesc: m.triggerDesc_v2IfDesc,
+        v2Else: m.triggerDesc_v2Else, v2ElseDesc: m.triggerDesc_v2ElseDesc,
+        v2EndIndent: m.triggerDesc_v2EndIndent, v2EndIndentDesc: m.triggerDesc_v2EndIndentDesc,
+        v2SetVar: m.triggerDesc_v2SetVar, v2SetVarDesc: m.triggerDesc_v2SetVarDesc,
+        v2Loop: m.triggerDesc_v2Loop, v2LoopDesc: m.triggerDesc_v2LoopDesc,
+        v2BreakLoop: m.triggerDesc_v2BreakLoop, v2BreakLoopDesc: m.triggerDesc_v2BreakLoopDesc,
+        v2RunTrigger: m.triggerDesc_v2RunTrigger, v2RunTriggerDesc: m.triggerDesc_v2RunTriggerDesc,
+        v2ConsoleLog: m.triggerDesc_v2ConsoleLog, v2ConsoleLogDesc: m.triggerDesc_v2ConsoleLogDesc,
+        v2StopTrigger: m.triggerDesc_v2StopTrigger, v2StopTriggerDesc: m.triggerDesc_v2StopTriggerDesc,
+        v2CutChat: m.triggerDesc_v2CutChat, v2CutChatDesc: m.triggerDesc_v2CutChatDesc,
+        v2ModifyChat: m.triggerDesc_v2ModifyChat, v2ModifyChatDesc: m.triggerDesc_v2ModifyChatDesc,
+        v2SystemPrompt: m.triggerDesc_v2SystemPrompt, v2SystemPromptDesc: m.triggerDesc_v2SystemPromptDesc,
+        v2Impersonate: m.triggerDesc_v2Impersonate, v2ImpersonateDesc: m.triggerDesc_v2ImpersonateDesc,
+        v2Command: m.triggerDesc_v2Command, v2CommandDesc: m.triggerDesc_v2CommandDesc,
+        v2SendAIprompt: m.triggerDesc_v2SendAIprompt, v2SendAIpromptDesc: m.triggerDesc_v2SendAIpromptDesc,
+        v2ImgGen: m.triggerDesc_v2ImgGen, v2ImgGenDesc: m.triggerDesc_v2ImgGenDesc,
+        v2CheckSimilarity: m.triggerDesc_v2CheckSimilarity, v2CheckSimilarityDesc: m.triggerDesc_v2CheckSimilarityDesc,
+        v2RunLLM: m.triggerDesc_v2RunLLM, v2RunLLMDesc: m.triggerDesc_v2RunLLMDesc,
+        v2ShowAlert: m.triggerDesc_v2ShowAlert, v2ShowAlertDesc: m.triggerDesc_v2ShowAlertDesc,
+        v2ExtractRegex: m.triggerDesc_v2ExtractRegex, v2ExtractRegexDesc: m.triggerDesc_v2ExtractRegexDesc,
+        v2RegexTest: m.triggerDesc_v2RegexTest, v2RegexTestDesc: m.triggerDesc_v2RegexTestDesc,
+        v2GetLastMessage: m.triggerDesc_v2GetLastMessage, v2GetLastMessageDesc: m.triggerDesc_v2GetLastMessageDesc,
+        v2GetMessageAtIndex: m.triggerDesc_v2GetMessageAtIndex, v2GetMessageAtIndexDesc: m.triggerDesc_v2GetMessageAtIndexDesc,
+        v2GetMessageCount: m.triggerDesc_v2GetMessageCount, v2GetMessageCountDesc: m.triggerDesc_v2GetMessageCountDesc,
+        v2GetLorebook: m.triggerDesc_v2GetLorebook, v2GetLorebookDesc: m.triggerDesc_v2GetLorebookDesc,
+        v2GetLorebookCount: m.triggerDesc_v2GetLorebookCount, v2GetLorebookCountDesc: m.triggerDesc_v2GetLorebookCountDesc,
+        v2GetLorebookEntry: m.triggerDesc_v2GetLorebookEntry, v2GetLorebookEntryDesc: m.triggerDesc_v2GetLorebookEntryDesc,
+        v2SetLorebookActivation: m.triggerDesc_v2SetLorebookActivation, v2SetLorebookActivationDesc: m.triggerDesc_v2SetLorebookActivationDesc,
+        v2GetLorebookIndexViaName: m.triggerDesc_v2GetLorebookIndexViaName, v2GetLorebookIndexViaNameDesc: m.triggerDesc_v2GetLorebookIndexViaNameDesc,
+        v2ModifyLorebook: m.triggerDesc_v2ModifyLorebook, v2ModifyLorebookDesc: m.triggerDesc_v2ModifyLorebookDesc,
+        v2LoopNTimes: m.triggerDesc_v2LoopNTimes, v2LoopNTimesDesc: m.triggerDesc_v2LoopNTimesDesc,
+        v2Random: m.triggerDesc_v2Random, v2RandomDesc: m.triggerDesc_v2RandomDesc,
+        v2GetCharAt: m.triggerDesc_v2GetCharAt, v2GetCharAtDesc: m.triggerDesc_v2GetCharAtDesc,
+        v2GetCharCount: m.triggerDesc_v2GetCharCount, v2GetCharCountDesc: m.triggerDesc_v2GetCharCountDesc,
+        v2ToLowerCase: m.triggerDesc_v2ToLowerCase, v2ToLowerCaseDesc: m.triggerDesc_v2ToLowerCaseDesc,
+        v2ToUpperCase: m.triggerDesc_v2ToUpperCase, v2ToUpperCaseDesc: m.triggerDesc_v2ToUpperCaseDesc,
+        v2SetCharAt: m.triggerDesc_v2SetCharAt, v2SetCharAtDesc: m.triggerDesc_v2SetCharAtDesc,
+        v2SplitString: m.triggerDesc_v2SplitString, v2SplitStringDesc: m.triggerDesc_v2SplitStringDesc,
+        v2GetCharacterDesc: m.triggerDesc_v2GetCharacterDesc, v2GetCharacterDescDesc: m.triggerDesc_v2GetCharacterDescDesc,
+        v2SetCharacterDesc: m.triggerDesc_v2SetCharacterDesc, v2SetCharacterDescDesc: m.triggerDesc_v2SetCharacterDescDesc,
+        v2GetPersonaDesc: m.triggerDesc_v2GetPersonaDesc, v2GetPersonaDescDesc: m.triggerDesc_v2GetPersonaDescDesc,
+        v2SetPersonaDesc: m.triggerDesc_v2SetPersonaDesc, v2SetPersonaDescDesc: m.triggerDesc_v2SetPersonaDescDesc,
+        v2GetReplaceGlobalNote: m.triggerDesc_v2GetReplaceGlobalNote, v2GetReplaceGlobalNoteDesc: m.triggerDesc_v2GetReplaceGlobalNoteDesc,
+        v2SetReplaceGlobalNote: m.triggerDesc_v2SetReplaceGlobalNote, v2SetReplaceGlobalNoteDesc: m.triggerDesc_v2SetReplaceGlobalNoteDesc,
+        v2GetAuthorNote: m.triggerDesc_v2GetAuthorNote, v2GetAuthorNoteDesc: m.triggerDesc_v2GetAuthorNoteDesc,
+        v2SetAuthorNote: m.triggerDesc_v2SetAuthorNote, v2SetAuthorNoteDesc: m.triggerDesc_v2SetAuthorNoteDesc,
+        v2Comment: m.triggerDesc_v2Comment, v2CommentDesc: m.triggerDesc_v2CommentDesc,
+        v2DeclareLocalVar: m.triggerDesc_v2DeclareLocalVar, v2DeclareLocalVarDesc: m.triggerDesc_v2DeclareLocalVarDesc,
+        v2MakeArrayVar: m.triggerDesc_v2MakeArrayVar, v2MakeArrayVarDesc: m.triggerDesc_v2MakeArrayVarDesc,
+        v2GetArrayVarLength: m.triggerDesc_v2GetArrayVarLength, v2GetArrayVarLengthDesc: m.triggerDesc_v2GetArrayVarLengthDesc,
+        v2GetArrayVar: m.triggerDesc_v2GetArrayVar, v2GetArrayVarDesc: m.triggerDesc_v2GetArrayVarDesc,
+        v2SetArrayVar: m.triggerDesc_v2SetArrayVar, v2SetArrayVarDesc: m.triggerDesc_v2SetArrayVarDesc,
+        v2PushArrayVar: m.triggerDesc_v2PushArrayVar, v2PushArrayVarDesc: m.triggerDesc_v2PushArrayVarDesc,
+        v2PopArrayVar: m.triggerDesc_v2PopArrayVar, v2PopArrayVarDesc: m.triggerDesc_v2PopArrayVarDesc,
+        v2ShiftArrayVar: m.triggerDesc_v2ShiftArrayVar, v2ShiftArrayVarDesc: m.triggerDesc_v2ShiftArrayVarDesc,
+        v2UnshiftArrayVar: m.triggerDesc_v2UnshiftArrayVar, v2UnshiftArrayVarDesc: m.triggerDesc_v2UnshiftArrayVarDesc,
+        v2SpliceArrayVar: m.triggerDesc_v2SpliceArrayVar, v2SpliceArrayVarDesc: m.triggerDesc_v2SpliceArrayVarDesc,
+        v2SliceArrayVar: m.triggerDesc_v2SliceArrayVar, v2SliceArrayVarDesc: m.triggerDesc_v2SliceArrayVarDesc,
+        v2GetIndexOfValueInArrayVar: m.triggerDesc_v2GetIndexOfValueInArrayVar, v2GetIndexOfValueInArrayVarDesc: m.triggerDesc_v2GetIndexOfValueInArrayVarDesc,
+        v2RemoveIndexFromArrayVar: m.triggerDesc_v2RemoveIndexFromArrayVar, v2RemoveIndexFromArrayVarDesc: m.triggerDesc_v2RemoveIndexFromArrayVarDesc,
+        v2JoinArrayVar: m.triggerDesc_v2JoinArrayVar, v2JoinArrayVarDesc: m.triggerDesc_v2JoinArrayVarDesc,
+        v2MakeDictVar: m.triggerDesc_v2MakeDictVar, v2MakeDictVarDesc: m.triggerDesc_v2MakeDictVarDesc,
+        v2GetDictVar: m.triggerDesc_v2GetDictVar, v2GetDictVarDesc: m.triggerDesc_v2GetDictVarDesc,
+        v2SetDictVar: m.triggerDesc_v2SetDictVar, v2SetDictVarDesc: m.triggerDesc_v2SetDictVarDesc,
+        v2DeleteDictKey: m.triggerDesc_v2DeleteDictKey, v2DeleteDictKeyDesc: m.triggerDesc_v2DeleteDictKeyDesc,
+        v2HasDictKey: m.triggerDesc_v2HasDictKey, v2HasDictKeyDesc: m.triggerDesc_v2HasDictKeyDesc,
+        v2ClearDict: m.triggerDesc_v2ClearDict, v2ClearDictDesc: m.triggerDesc_v2ClearDictDesc,
+        v2GetDictSize: m.triggerDesc_v2GetDictSize, v2GetDictSizeDesc: m.triggerDesc_v2GetDictSizeDesc,
+        v2GetDictKeys: m.triggerDesc_v2GetDictKeys, v2GetDictKeysDesc: m.triggerDesc_v2GetDictKeysDesc,
+        v2GetDictValues: m.triggerDesc_v2GetDictValues, v2GetDictValuesDesc: m.triggerDesc_v2GetDictValuesDesc,
+        v2ConcatString: m.triggerDesc_v2ConcatString, v2ConcatStringDesc: m.triggerDesc_v2ConcatStringDesc,
+        v2GetLastUserMessage: m.triggerDesc_v2GetLastUserMessage, v2GetLastUserMessageDesc: m.triggerDesc_v2GetLastUserMessageDesc,
+        v2GetLastCharMessage: m.triggerDesc_v2GetLastCharMessage, v2GetLastCharMessageDesc: m.triggerDesc_v2GetLastCharMessageDesc,
+        v2GetFirstMessage: m.triggerDesc_v2GetFirstMessage, v2GetFirstMessageDesc: m.triggerDesc_v2GetFirstMessageDesc,
+        v2GetAlertInput: m.triggerDesc_v2GetAlertInput, v2GetAlertInputDesc: m.triggerDesc_v2GetAlertInputDesc,
+        v2GetAlertSelect: m.triggerDesc_v2GetAlertSelect, v2GetAlertSelectDesc: m.triggerDesc_v2GetAlertSelectDesc,
+        v2UnsupportedTrigger: m.triggerDesc_v2UnsupportedTrigger, v2UnsupportedTriggerDesc: m.triggerDesc_v2UnsupportedTriggerDesc,
+        v2GetDisplayState: m.triggerDesc_v2GetDisplayState, v2GetDisplayStateDesc: m.triggerDesc_v2GetDisplayStateDesc,
+        v2SetDisplayState: m.triggerDesc_v2SetDisplayState, v2SetDisplayStateDesc: m.triggerDesc_v2SetDisplayStateDesc,
+        v2UpdateGUI: m.triggerDesc_v2UpdateGUI, v2UpdateGUIDesc: m.triggerDesc_v2UpdateGUIDesc,
+        v2UpdateChatAt: m.triggerDesc_v2UpdateChatAt, v2UpdateChatAtDesc: m.triggerDesc_v2UpdateChatAtDesc,
+        v2Wait: m.triggerDesc_v2Wait, v2WaitDesc: m.triggerDesc_v2WaitDesc,
+        v2GetRequestState: m.triggerDesc_v2GetRequestState, v2GetRequestStateDesc: m.triggerDesc_v2GetRequestStateDesc,
+        v2SetRequestState: m.triggerDesc_v2SetRequestState, v2SetRequestStateDesc: m.triggerDesc_v2SetRequestStateDesc,
+        v2GetRequestStateRole: m.triggerDesc_v2GetRequestStateRole, v2GetRequestStateRoleDesc: m.triggerDesc_v2GetRequestStateRoleDesc,
+        v2SetRequestStateRole: m.triggerDesc_v2SetRequestStateRole, v2SetRequestStateRoleDesc: m.triggerDesc_v2SetRequestStateRoleDesc,
+        v2GetRequestStateLength: m.triggerDesc_v2GetRequestStateLength, v2GetRequestStateLengthDesc: m.triggerDesc_v2GetRequestStateLengthDesc,
+        v2IfAdvanced: m.triggerDesc_v2IfAdvanced, v2IfAdvancedDesc: m.triggerDesc_v2IfAdvancedDesc,
+        v2QuickSearchChat: m.triggerDesc_v2QuickSearchChat, v2QuickSearchChatDesc: m.triggerDesc_v2QuickSearchChatDesc,
+        v2StopPromptSending: m.triggerDesc_v2StopPromptSending, v2StopPromptSendingDesc: m.triggerDesc_v2StopPromptSendingDesc,
+        v2Tokenize: m.triggerDesc_v2Tokenize, v2TokenizeDesc: m.triggerDesc_v2TokenizeDesc,
+        v2GetAllLorebooks: m.triggerDesc_v2GetAllLorebooks, v2GetAllLorebooksDesc: m.triggerDesc_v2GetAllLorebooksDesc,
+        v2GetLorebookByName: m.triggerDesc_v2GetLorebookByName, v2GetLorebookByNameDesc: m.triggerDesc_v2GetLorebookByNameDesc,
+        v2GetLorebookByIndex: m.triggerDesc_v2GetLorebookByIndex, v2GetLorebookByIndexDesc: m.triggerDesc_v2GetLorebookByIndexDesc,
+        v2CreateLorebook: m.triggerDesc_v2CreateLorebook, v2CreateLorebookDesc: m.triggerDesc_v2CreateLorebookDesc,
+        v2ModifyLorebookByIndex: m.triggerDesc_v2ModifyLorebookByIndex, v2ModifyLorebookByIndexDesc: m.triggerDesc_v2ModifyLorebookByIndexDesc,
+        v2DeleteLorebookByIndex: m.triggerDesc_v2DeleteLorebookByIndex, v2DeleteLorebookByIndexDesc: m.triggerDesc_v2DeleteLorebookByIndexDesc,
+        v2GetLorebookCountNew: m.triggerDesc_v2GetLorebookCountNew, v2GetLorebookCountNewDesc: m.triggerDesc_v2GetLorebookCountNewDesc,
+        v2SetLorebookAlwaysActive: m.triggerDesc_v2SetLorebookAlwaysActive, v2SetLorebookAlwaysActiveDesc: m.triggerDesc_v2SetLorebookAlwaysActiveDesc,
+        v2Calculate: m.triggerDesc_v2Calculate, v2CalculateDesc: m.triggerDesc_v2CalculateDesc,
+        v2ReplaceString: m.triggerDesc_v2ReplaceString, v2ReplaceStringDesc: m.triggerDesc_v2ReplaceStringDesc
+    }
+
+    /**
+     * Resolves a trigger category key to its localized label via an explicit message map, preserving tree-shaking.
+     * 명시적인 메시지 맵을 통해 트리거 카테고리 키를 현지화된 레이블로 변환하여 트리 쉐이킹을 보존합니다.
+     *
+     * @param key - Trigger category key (e.g. "Special", "Low Level"). / 트리거 카테고리 키 (예: "Special", "Low Level").
+     * @returns The localized category label, falling back to the raw key when not found. / 현지화된 카테고리 레이블을 반환하며, 찾을 수 없는 경우 원본 키로 대체합니다.
+     */
+    const getTriggerCategoryLabel = (key: string) => triggerCategoryLabels[key]?.() ?? key
+
+    /**
+     * Resolves a trigger description key to its localized text via an explicit message map, preserving tree-shaking.
+     * 명시적인 메시지 맵을 통해 트리거 설명 키를 현지화된 텍스트로 변환하여 트리 쉐이킹을 보존합니다.
+     *
+     * @param key - Trigger description key (e.g. "v2SetVar", "v2SetVarDesc"). / 트리거 설명 키 (예: "v2SetVar", "v2SetVarDesc").
+     * @returns The localized description text, falling back to the raw key when not found. / 현지화된 설명 텍스트를 반환하며, 찾을 수 없는 경우 원본 키로 대체합니다.
+     */
+    const getTriggerDescription = (key: string) => triggerDescriptions[key]?.() ?? key
     const getEffectField = (effect: triggerEffect, key: string): unknown =>
         Reflect.get(effect, key)
 
@@ -2227,7 +2359,7 @@
         const type = effect.type
 
         if(!checkSupported(type)){
-            return `<span class="text-red-500">${language.triggerDesc.v2UnsupportedTriggerDesc}</span>`
+            return `<span class="text-red-500">${m.triggerDesc_v2UnsupportedTriggerDesc()}</span>`
         }
 
         const txt = (getTriggerDescription(type + 'Desc') || type).replace(/{{(.+?)}}/g, (match, p1) => {
@@ -2330,7 +2462,7 @@
         lastSelectedTriggerIndex = 1
         selectedTriggerIndex = 1
     }}>
-        {language.edit}
+        {m.edit()}
     </Button>
 </div>
 
@@ -2407,7 +2539,7 @@
                             menuMode = 3
                             contextMenu = false
                         }}>
-                            {language.edit}
+                            {m.edit()}
                         </button>
                         
                         <button class="text-textcolor2 hover:text-textcolor" onclick={(e) => {
@@ -2415,7 +2547,7 @@
                             copyEffect()
                             contextMenu = false
                         }}>
-                            {language.copy}
+                            {m.copy()}
                         </button>
                         
                         <button class="text-textcolor2 hover:text-textcolor" onclick={(e) => {
@@ -2423,7 +2555,7 @@
                             deleteEffect()
                             contextMenu = false
                         }}>
-                            {language.remove}
+                            {m.remove()}
                         </button>
                     {/if}
                     
@@ -2432,7 +2564,7 @@
                         pasteEffect()
                         contextMenu = false
                     }}>
-                        {language.paste}
+                        {m.paste()}
                     </button>
                     
                 {:else if selectMode === 0}
@@ -2441,7 +2573,7 @@
                         copyTrigger()
                         contextMenu = false
                     }}>
-                        {language.copy}
+                        {m.copy()}
                     </button>
                     
                     <button class="text-textcolor2 hover:text-textcolor" onclick={(e) => {
@@ -2449,7 +2581,7 @@
                         pasteTrigger()
                         contextMenu = false
                     }}>
-                        {language.paste}
+                        {m.paste()}
                     </button>
                     
                     <button class="text-textcolor2 hover:text-textcolor" onclick={(e) => {
@@ -2457,7 +2589,7 @@
                         deleteTrigger()
                         contextMenu = false
                     }}>
-                        {language.remove}
+                        {m.remove()}
                     </button>
                 {/if}
             </div>
@@ -2655,7 +2787,7 @@
                         selectedEffectIndex = -1
                     }}>
                         <div class="p-2 flex flex-col h-full min-h-18">
-                            <span class="block text-textcolor2">{language.name}</span>
+                            <span class="block text-textcolor2">{m.name()}</span>
                             <div class="flex-1 min-h-10 flex">
                                 <TextInput className="flex-1" value={value && value[selectedIndex] ? (value[selectedIndex].comment || '') : ''} onchange={(e) => {
                                 if (!value || !value[selectedIndex] || selectedIndex < 0 || selectedIndex >= value.length) return;
@@ -2675,16 +2807,16 @@
                             </div>
                         </div>
                         <div class="p-2 flex flex-col h-full min-h-18">
-                            <span class="block text-textcolor2">{language.triggerOn}</span>
+                            <span class="block text-textcolor2">{m.triggerOn()}</span>
                             {#if value && value[selectedIndex] && selectedIndex >= 0 && selectedIndex < value.length}
                                 <div class="flex-1 min-h-10 flex">
                                     <SelectInput className="flex-1" bind:value={value[selectedIndex].type}>
-                                    <OptionInput value="start">{language.triggerStart}</OptionInput>
-                                    <OptionInput value="output">{language.triggerOutput}</OptionInput>
-                                    <OptionInput value="input">{language.triggerInput}</OptionInput>
-                                    <OptionInput value="manual">{language.triggerManual}</OptionInput>
-                                    <OptionInput value="display">{language.editDisplay}</OptionInput>
-                                    <OptionInput value="request">{language.editProcess}</OptionInput>
+                                    <OptionInput value="start">{m.triggerStart()}</OptionInput>
+                                    <OptionInput value="output">{m.triggerOutput()}</OptionInput>
+                                    <OptionInput value="input">{m.triggerInput()}</OptionInput>
+                                    <OptionInput value="manual">{m.triggerManual()}</OptionInput>
+                                    <OptionInput value="display">{m.editDisplay()}</OptionInput>
+                                    <OptionInput value="request">{m.editProcess()}</OptionInput>
                                 </SelectInput>
                                 </div>
                             {/if}
@@ -2940,7 +3072,7 @@
                         </div>
                         <div class="hidden md:block p-4 border-t border-darkborderc">
                             <div class="text-textcolor2 text-xs">
-                                <CheckInput check={settings.showDeprecatedTriggerV2} name={language.showDeprecatedTriggerV2} grayText onChange={async (value: boolean) => {
+                                <CheckInput check={settings.showDeprecatedTriggerV2} name={m.showDeprecatedTriggerV2()} grayText onChange={async (value: boolean) => {
                                     const sql = await getSqlStorage();
                                     await sql.setting.set("showDeprecatedTriggerV2", value);
                                 }} />
@@ -2978,7 +3110,7 @@
                         </div>
                         <div class="md:hidden p-4 border-t border-darkborderc">
                             <div class="text-textcolor2 text-xs">
-                                <CheckInput check={settings.showDeprecatedTriggerV2} name={language.showDeprecatedTriggerV2} grayText onChange={async (value: boolean) => {
+                                <CheckInput check={settings.showDeprecatedTriggerV2} name={m.showDeprecatedTriggerV2()} grayText onChange={async (value: boolean) => {
                                     const sql = await getSqlStorage();
                                     await sql.setting.set("showDeprecatedTriggerV2", value);
                                 }} />
@@ -2999,39 +3131,39 @@
                             <ArrowLeftIcon />
                         </button>
                         <h2 class="text-xl">
-                            {language.triggerDesc[editTrigger.type]}
+                            {triggerDescriptions[editTrigger.type]?.() ?? editTrigger.type}
                         </h2>
                     </div>
                     {#if editTrigger.type === 'v2SetVar'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.varName}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_varName()}</span>
                         <TextInput bind:value={editTrigger.var} />
-                        <span class="block text-textcolor">{language.triggerInputLabels.operator}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_operator()}</span>
                         <SelectInput bind:value={editTrigger.operator}>
-                            <OptionInput value="=">{language.triggerInputLabels.operatorSet}</OptionInput>
-                            <OptionInput value="+=">{language.triggerInputLabels.operatorAdd}</OptionInput>
-                            <OptionInput value="-=">{language.triggerInputLabels.operatorSubtract}</OptionInput>
-                            <OptionInput value="*=">{language.triggerInputLabels.operatorMultiply}</OptionInput>
-                            <OptionInput value="/=">{language.triggerInputLabels.operatorDivide}</OptionInput>
-                            <OptionInput value="%=">{language.triggerInputLabels.operatorModulo}</OptionInput>
+                            <OptionInput value="=">{m.triggerInputLabels_operatorSet()}</OptionInput>
+                            <OptionInput value="+=">{m.triggerInputLabels_operatorAdd()}</OptionInput>
+                            <OptionInput value="-=">{m.triggerInputLabels_operatorSubtract()}</OptionInput>
+                            <OptionInput value="*=">{m.triggerInputLabels_operatorMultiply()}</OptionInput>
+                            <OptionInput value="/=">{m.triggerInputLabels_operatorDivide()}</OptionInput>
+                            <OptionInput value="%=">{m.triggerInputLabels_operatorModulo()}</OptionInput>
                         </SelectInput>
-                        <span class="block text-textcolor">{language.triggerInputLabels.value}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_value()}</span>
                         <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextAreaInput highlight bind:value={editTrigger.value} />
                     {:else if editTrigger.type === 'v2If' || editTrigger.type === 'v2IfAdvanced'}
                         
-                        <span class="block text-textcolor">{editTrigger.type === 'v2If' ? language.triggerInputLabels.varName : 'A'}</span>
+                        <span class="block text-textcolor">{editTrigger.type === 'v2If' ? m.triggerInputLabels_varName() : 'A'}</span>
                         {#if editTrigger.type === 'v2IfAdvanced'}
                             <SelectInput bind:value={editTrigger.sourceType}>
-                                <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                                <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                                <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                                <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                             </SelectInput>
                         {/if}
                         <TextInput bind:value={editTrigger.source} />
 
-                        <span class="block text text-textcolor">{language.triggerInputLabels.condition}</span>
+                        <span class="block text text-textcolor">{m.triggerInputLabels_condition()}</span>
                         <SelectInput bind:value={editTrigger.condition} onchange={(e) => {
                             if(e.currentTarget.value === '≡'){
                                 const trg = editTrigger as triggerV2IfAdvanced
@@ -3040,40 +3172,40 @@
                                 trg.targetType = 'value'
                             }
                         }}>
-                            <OptionInput value="=">{language.triggerInputLabels.conditionEqual}</OptionInput>
-                            <OptionInput value="!=">{language.triggerInputLabels.conditionNotEqual}</OptionInput>
-                            <OptionInput value=">">{language.triggerInputLabels.conditionGreater}</OptionInput>
-                            <OptionInput value="<">{language.triggerInputLabels.conditionLess}</OptionInput>
-                            <OptionInput value=">=">{language.triggerInputLabels.conditionGreaterEqual}</OptionInput>
-                            <OptionInput value="<=">{language.triggerInputLabels.conditionLessEqual}</OptionInput>
+                            <OptionInput value="=">{m.triggerInputLabels_conditionEqual()}</OptionInput>
+                            <OptionInput value="!=">{m.triggerInputLabels_conditionNotEqual()}</OptionInput>
+                            <OptionInput value=">">{m.triggerInputLabels_conditionGreater()}</OptionInput>
+                            <OptionInput value="<">{m.triggerInputLabels_conditionLess()}</OptionInput>
+                            <OptionInput value=">=">{m.triggerInputLabels_conditionGreaterEqual()}</OptionInput>
+                            <OptionInput value="<=">{m.triggerInputLabels_conditionLessEqual()}</OptionInput>
                             {#if editTrigger.type === 'v2IfAdvanced'}
-                                <OptionInput value="≒">{language.triggerInputLabels.conditionSimilar}</OptionInput>
-                                <OptionInput value="∋">{language.triggerInputLabels.conditionContains}</OptionInput>
-                                <OptionInput value="∈">{language.triggerInputLabels.conditionIn}</OptionInput>
-                                <OptionInput value="∌">{language.triggerInputLabels.conditionNotContains}</OptionInput>
-                                <OptionInput value="∉">{language.triggerInputLabels.conditionNotIn}</OptionInput>
-                                <OptionInput value="≡">{language.triggerInputLabels.conditionTruthy}</OptionInput>
+                                <OptionInput value="≒">{m.triggerInputLabels_conditionSimilar()}</OptionInput>
+                                <OptionInput value="∋">{m.triggerInputLabels_conditionContains()}</OptionInput>
+                                <OptionInput value="∈">{m.triggerInputLabels_conditionIn()}</OptionInput>
+                                <OptionInput value="∌">{m.triggerInputLabels_conditionNotContains()}</OptionInput>
+                                <OptionInput value="∉">{m.triggerInputLabels_conditionNotIn()}</OptionInput>
+                                <OptionInput value="≡">{m.triggerInputLabels_conditionTruthy()}</OptionInput>
                             {/if}
                         </SelectInput>
 
-                        <span class="block text-textcolor">{editTrigger.type === 'v2If' ? language.triggerInputLabels.value : 'B'}</span>
+                        <span class="block text-textcolor">{editTrigger.type === 'v2If' ? m.triggerInputLabels_value() : 'B'}</span>
                         {#if editTrigger.condition === '≡'}
                             <SelectInput bind:value={editTrigger.target}>
-                                <OptionInput value="true">{language.triggerInputLabels.boolTrue}</OptionInput>
-                                <OptionInput value="false">{language.triggerInputLabels.boolFalse}</OptionInput>
-                                <OptionInput value="null">{language.triggerInputLabels.boolNull}</OptionInput>
+                                <OptionInput value="true">{m.triggerInputLabels_boolTrue()}</OptionInput>
+                                <OptionInput value="false">{m.triggerInputLabels_boolFalse()}</OptionInput>
+                                <OptionInput value="null">{m.triggerInputLabels_boolNull()}</OptionInput>
                             </SelectInput>
                         {:else}
                             <SelectInput bind:value={editTrigger.targetType}>
-                                <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                                <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                                <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                                <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                             </SelectInput>
                             <TextInput bind:value={editTrigger.target} />
                         {/if}
 
-                        <CheckInput bind:check={addElse} name={language.triggerInputLabels.addElse} className="mt-4"/>
+                        <CheckInput bind:check={addElse} name={m.triggerInputLabels_addElse()} className="mt-4"/>
                     {:else if editTrigger.type === 'v2RunTrigger'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.trigger}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_trigger()}</span>
                         <SelectInput bind:value={editTrigger.target}>
                             {#each value as trigger, i}
                                 {#if i === 0}
@@ -3084,954 +3216,954 @@
                             {/each}
                         </SelectInput>
                     {:else if editTrigger.type === 'v2ConsoleLog'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.value}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_value()}</span>
                         <SelectInput bind:value={editTrigger.sourceType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.source} />
 
                     {:else if editTrigger.type === 'v2ShowAlert'}
-                        <span>{language.triggerInputLabels.alertContent}</span>
+                        <span>{m.triggerInputLabels_alertContent()}</span>
                         <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.value} />
 
                     {:else if editTrigger.type === 'v2RunLLM'}
-                        <span>{language.triggerInputLabels.prompt}</span>
+                        <span>{m.triggerInputLabels_prompt()}</span>
                         <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextAreaInput highlight bind:value={editTrigger.value} />
 
-                        <span>{language.triggerInputLabels.model}</span>
+                        <span>{m.triggerInputLabels_model()}</span>
                         <SelectInput bind:value={editTrigger.model}>
-                            <OptionInput value="model">{language.triggerInputLabels.modelMain}</OptionInput>
-                            <OptionInput value="submodel">{language.triggerInputLabels.modelSub}</OptionInput>
+                            <OptionInput value="model">{m.triggerInputLabels_modelMain()}</OptionInput>
+                            <OptionInput value="submodel">{m.triggerInputLabels_modelSub()}</OptionInput>
                         </SelectInput>
 
-                        <CheckInput bind:check={editTrigger.streaming} name={language.streaming}/>
+                        <CheckInput bind:check={editTrigger.streaming} name={m.streaming()}/>
 
-                        <span class="block text-textcolor">{language.triggerInputLabels.outputVar}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
                         <TextInput bind:value={editTrigger.outputVar} />
 
                     {:else if editTrigger.type === 'v2CheckSimilarity'}
-                        <span>{language.triggerInputLabels.source}</span>
+                        <span>{m.triggerInputLabels_source()}</span>
                         <SelectInput bind:value={editTrigger.sourceType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.source} />
-                        <span>{language.triggerInputLabels.value}</span>
+                        <span>{m.triggerInputLabels_value()}</span>
                         <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.value} />
-                        <span class="block text-textcolor">{language.triggerInputLabels.outputVar}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
                         <TextInput bind:value={editTrigger.outputVar} />
                     {:else if editTrigger.type === 'v2CutChat'}
-                        <span>{language.triggerInputLabels.start}</span>
+                        <span>{m.triggerInputLabels_start()}</span>
                         <SelectInput bind:value={editTrigger.startType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.start} />
-                        <span>{language.triggerInputLabels.end}</span>
+                        <span>{m.triggerInputLabels_end()}</span>
                         <SelectInput bind:value={editTrigger.endType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.end} />
                         
                     {:else if editTrigger.type === 'v2Command'}
-                        <span>{language.triggerInputLabels.cmd}</span>
+                        <span>{m.triggerInputLabels_cmd()}</span>
                         <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.value} />
 
                     {:else if editTrigger.type === 'v2SystemPrompt'}
-                        <span>{language.triggerInputLabels.location}</span>
+                        <span>{m.triggerInputLabels_location()}</span>
                         <SelectInput bind:value={editTrigger.location}>
-                            <OptionInput value="start">{language.triggerInputLabels.sysStart}</OptionInput>
-                            <OptionInput value="historyend">{language.triggerInputLabels.sysHistoryEnd}</OptionInput>
-                            <OptionInput value="promptend">{language.triggerInputLabels.sysPromptEnd}</OptionInput>
+                            <OptionInput value="start">{m.triggerInputLabels_sysStart()}</OptionInput>
+                            <OptionInput value="historyend">{m.triggerInputLabels_sysHistoryEnd()}</OptionInput>
+                            <OptionInput value="promptend">{m.triggerInputLabels_sysPromptEnd()}</OptionInput>
                         </SelectInput>
-                        <span>{language.triggerInputLabels.value}</span>
+                        <span>{m.triggerInputLabels_value()}</span>
                         <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextAreaInput highlight bind:value={editTrigger.value} />
 
                     {:else if editTrigger.type === 'v2Impersonate'}
-                        <span>{language.triggerInputLabels.role}</span>
+                        <span>{m.triggerInputLabels_role()}</span>
                         <SelectInput bind:value={editTrigger.role}>
-                            <OptionInput value="user">{language.triggerInputLabels.roleUser}</OptionInput>
-                            <OptionInput value="char">{language.triggerInputLabels.roleChar}</OptionInput>
+                            <OptionInput value="user">{m.triggerInputLabels_roleUser()}</OptionInput>
+                            <OptionInput value="char">{m.triggerInputLabels_roleChar()}</OptionInput>
                         </SelectInput>
-                        <span>{language.triggerInputLabels.value}</span>
+                        <span>{m.triggerInputLabels_value()}</span>
                         <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextAreaInput highlight bind:value={editTrigger.value} />
 
                     {:else if editTrigger.type === 'v2ModifyChat'}
-                        <span>{language.triggerInputLabels.index}</span>
+                        <span>{m.triggerInputLabels_index()}</span>
                         <SelectInput bind:value={editTrigger.indexType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.index} />
-                        <span>{language.triggerInputLabels.value}</span>
+                        <span>{m.triggerInputLabels_value()}</span>
                         <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextAreaInput highlight bind:value={editTrigger.value} />
                     {:else if editTrigger.type === 'v2LoopNTimes'}
-                        <span>{language.triggerInputLabels.value}</span>
+                        <span>{m.triggerInputLabels_value()}</span>
                         <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.value} />
                     {:else if editTrigger.type === 'v2GetLastMessage'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.outputVar}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
                         <TextInput bind:value={editTrigger.outputVar} />
 
                     {:else if editTrigger.type === 'v2GetMessageAtIndex'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.index}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_index()}</span>
                         <SelectInput bind:value={editTrigger.indexType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.index} />
-                        <span class="block text-textcolor">{language.triggerInputLabels.outputVar}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
                         <TextInput bind:value={editTrigger.outputVar} />
 
                     {:else if editTrigger.type === 'v2GetMessageCount'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.outputVar}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
                         <TextInput bind:value={editTrigger.outputVar} />
 
                     {:else if editTrigger.type === 'v2ModifyLorebook'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.target}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_target()}</span>
                         <SelectInput bind:value={editTrigger.targetType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.target} />
-                        <span class="block text-textcolor">{language.triggerInputLabels.value}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_value()}</span>
                         <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.value} />
 
                     {:else if editTrigger.type === 'v2GetLorebook'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.target}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_target()}</span>
                         <SelectInput bind:value={editTrigger.targetType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.target} />
-                        <span class="block text-textcolor">{language.triggerInputLabels.outputVar}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
                         <TextInput bind:value={editTrigger.outputVar} />
 
                     {:else if editTrigger.type === 'v2GetLorebookCountNew'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.outputVar}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
                         <TextInput bind:value={editTrigger.outputVar} />
 
                     {:else if editTrigger.type === 'v2GetLorebookEntry'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.index}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_index()}</span>
                         <SelectInput bind:value={editTrigger.indexType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.index} />
-                        <span class="block text-textcolor">{language.triggerInputLabels.outputVar}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
                         <TextInput bind:value={editTrigger.outputVar} />
 
                     {:else if editTrigger.type === 'v2SetLorebookActivation'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.index}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_index()}</span>
                         <SelectInput bind:value={editTrigger.indexType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.index} />
-                        <CheckInput bind:check={editTrigger.value} name={language.triggerInputLabels.alwaysActive} className="mt-4" />
+                        <CheckInput bind:check={editTrigger.value} name={m.triggerInputLabels_alwaysActive()} className="mt-4" />
                     {:else if editTrigger.type === 'v2GetLorebookIndexViaName'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.name}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_name()}</span>
                         <SelectInput bind:value={editTrigger.nameType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.name} />
-                        <span class="block text-textcolor">{language.triggerInputLabels.outputVar}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
                         <TextInput bind:value={editTrigger.outputVar} />
                     {:else if editTrigger.type === 'v2Random'}
-                        <span class="block text text-textcolor">{language.triggerInputLabels.min}</span>
+                        <span class="block text text-textcolor">{m.triggerInputLabels_min()}</span>
                         <SelectInput bind:value={editTrigger.minType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.min} />
-                        <span class="block text text-textcolor">{language.triggerInputLabels.max}</span>
+                        <span class="block text text-textcolor">{m.triggerInputLabels_max()}</span>
                         <SelectInput bind:value={editTrigger.maxType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.max} />
 
-                        <span class="block text text-textcolor">{language.triggerInputLabels.outputVar}</span>
+                        <span class="block text text-textcolor">{m.triggerInputLabels_outputVar()}</span>
                         <TextInput bind:value={editTrigger.outputVar} />
                     {:else if editTrigger.type === 'v2GetCharAt'}
-                        <span>{language.triggerInputLabels.source}</span>
+                        <span>{m.triggerInputLabels_source()}</span>
                         <SelectInput bind:value={editTrigger.sourceType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.source} />
-                        <span>{language.triggerInputLabels.index}</span>
+                        <span>{m.triggerInputLabels_index()}</span>
                         <SelectInput bind:value={editTrigger.indexType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.index} />
-                        <span class="block text-textcolor">{language.triggerInputLabels.outputVar}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
                         <TextInput bind:value={editTrigger.outputVar} />
                     
 
                     {:else if editTrigger.type === 'v2GetCharCount'}
-                        <span>{language.triggerInputLabels.source}</span>
+                        <span>{m.triggerInputLabels_source()}</span>
                         <SelectInput bind:value={editTrigger.sourceType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.source} />
-                        <span class="block text-textcolor">{language.triggerInputLabels.outputVar}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
                         <TextInput bind:value={editTrigger.outputVar} />
                     
                     {:else if editTrigger.type === 'v2ImgGen'}
-                        <span>{language.triggerInputLabels.prompt}</span>
+                        <span>{m.triggerInputLabels_prompt()}</span>
                         <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextAreaInput highlight bind:value={editTrigger.value} />
 
-                        <span>{language.triggerInputLabels.negPrompt}</span>
+                        <span>{m.triggerInputLabels_negPrompt()}</span>
                         <SelectInput bind:value={editTrigger.negValueType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextAreaInput highlight bind:value={editTrigger.negValue} />
 
-                        <span>{language.triggerInputLabels.outputVar}</span>
+                        <span>{m.triggerInputLabels_outputVar()}</span>
                         <TextInput bind:value={editTrigger.outputVar} />
 
                     {:else if editTrigger.type === 'v2ToLowerCase'}
-                        <span>{language.triggerInputLabels.source}</span>
+                        <span>{m.triggerInputLabels_source()}</span>
                         <SelectInput bind:value={editTrigger.sourceType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.source} />
-                        <span class="block text-textcolor">{language.triggerInputLabels.outputVar}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
                         <TextInput bind:value={editTrigger.outputVar} />
 
                     {:else if editTrigger.type === 'v2ToUpperCase'}
-                        <span>{language.triggerInputLabels.source}</span>
+                        <span>{m.triggerInputLabels_source()}</span>
                         <SelectInput bind:value={editTrigger.sourceType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.source} />
-                        <span class="block text-textcolor">{language.triggerInputLabels.outputVar}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
                         <TextInput bind:value={editTrigger.outputVar} />
 
                     {:else if editTrigger.type === 'v2SetCharAt'}
-                        <span>{language.triggerInputLabels.source}</span>
+                        <span>{m.triggerInputLabels_source()}</span>
                         <SelectInput bind:value={editTrigger.sourceType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.source} />
-                        <span>{language.triggerInputLabels.index}</span>
+                        <span>{m.triggerInputLabels_index()}</span>
                         <SelectInput bind:value={editTrigger.indexType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.index} />
-                        <span>{language.triggerInputLabels.value}</span>
+                        <span>{m.triggerInputLabels_value()}</span>
                         <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.value} />
-                        <span class="block text-textcolor">{language.triggerInputLabels.outputVar}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
                         <TextInput bind:value={editTrigger.outputVar} />
 
                     {:else if editTrigger.type === 'v2SplitString'}
-                        <span>{language.triggerInputLabels.source}</span>
+                        <span>{m.triggerInputLabels_source()}</span>
                         <SelectInput bind:value={editTrigger.sourceType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.source} />
-                        <span>{language.triggerInputLabels.delimiter}</span>
+                        <span>{m.triggerInputLabels_delimiter()}</span>
                         <SelectInput bind:value={editTrigger.delimiterType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
-                            <OptionInput value="regex">{language.triggerInputLabels.regex}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
+                            <OptionInput value="regex">{m.triggerInputLabels_regex()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.delimiter} />
-                        <span class="block text-textcolor">{language.triggerInputLabels.outputVar}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
                         <TextInput bind:value={editTrigger.outputVar} />
 
                     {:else if editTrigger.type === 'v2JoinArrayVar'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.var}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_var()}</span>
                         <SelectInput bind:value={editTrigger.varType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.var} />
-                        <span>{language.triggerInputLabels.delimiter}</span>
+                        <span>{m.triggerInputLabels_delimiter()}</span>
                         <SelectInput bind:value={editTrigger.delimiterType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.delimiter} />
-                        <span class="block text-textcolor">{language.triggerInputLabels.outputVar}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
                         <TextInput bind:value={editTrigger.outputVar} />
 
                     {:else if editTrigger.type === 'v2GetCharacterDesc'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.outputVar}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
                         <TextInput bind:value={editTrigger.outputVar} />
 
                     {:else if editTrigger.type === 'v2SetCharacterDesc'}
-                        <span>{language.triggerInputLabels.value}</span>
+                        <span>{m.triggerInputLabels_value()}</span>
                         <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextAreaInput highlight  bind:value={editTrigger.value} />
                     {:else if editTrigger.type === 'v2GetPersonaDesc'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.outputVar}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
                         <TextInput bind:value={editTrigger.outputVar} />
                     {:else if editTrigger.type === 'v2SetPersonaDesc'}
-                        <span>{language.triggerInputLabels.value}</span>
+                        <span>{m.triggerInputLabels_value()}</span>
                         <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextAreaInput highlight  bind:value={editTrigger.value} />
                     {:else if editTrigger.type === 'v2ExtractRegex'}
-                        <span>{language.triggerInputLabels.source}</span>
+                        <span>{m.triggerInputLabels_source()}</span>
                         <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.value} />
-                        <span>{language.triggerInputLabels.regex}</span>
+                        <span>{m.triggerInputLabels_regex()}</span>
                         <SelectInput bind:value={editTrigger.regexType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.regex} />
 
-                        <span>{language.triggerInputLabels.resultFormat}</span>
+                        <span>{m.triggerInputLabels_resultFormat()}</span>
                         <SelectInput bind:value={editTrigger.resultType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.result} />
 
-                        <span>{language.triggerInputLabels.flags}</span>
+                        <span>{m.triggerInputLabels_flags()}</span>
                         <SelectInput bind:value={editTrigger.flagsType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.flags} />
 
-                        <span class="block text-textcolor">{language.triggerInputLabels.outputVar}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
                         <TextInput bind:value={editTrigger.outputVar} />
                     {:else if editTrigger.type === 'v2MakeArrayVar'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.var}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_var()}</span>
                         <TextInput bind:value={editTrigger.var} />
 
                     {:else if editTrigger.type === 'v2GetArrayVarLength'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.var}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_var()}</span>
                         <TextInput bind:value={editTrigger.var} />
-                        <span class="block text-textcolor">{language.triggerInputLabels.outputVar}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
                         <TextInput bind:value={editTrigger.outputVar} />
 
                     {:else if editTrigger.type === 'v2GetArrayVar'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.var}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_var()}</span>
                         <TextInput bind:value={editTrigger.var} />
-                        <span class="block text-textcolor">{language.triggerInputLabels.index}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_index()}</span>
                         <SelectInput bind:value={editTrigger.indexType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.index} />
-                        <span class="block text-textcolor">{language.triggerInputLabels.outputVar}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
                         <TextInput bind:value={editTrigger.outputVar} />
 
                     {:else if editTrigger.type === 'v2SetArrayVar'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.var}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_var()}</span>
                         <TextInput bind:value={editTrigger.var} />
-                        <span class="block text-textcolor">{language.triggerInputLabels.index}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_index()}</span>
                         <SelectInput bind:value={editTrigger.indexType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.index} />
-                        <span class="block text-textcolor">{language.triggerInputLabels.value}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_value()}</span>
                         <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.value} />
 
                     {:else if editTrigger.type === 'v2PushArrayVar'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.var}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_var()}</span>
                         <TextInput bind:value={editTrigger.var} />
-                        <span class="block text-textcolor">{language.triggerInputLabels.value}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_value()}</span>
                         <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.value} />
 
                     {:else if editTrigger.type === 'v2PopArrayVar'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.var}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_var()}</span>
                         <TextInput bind:value={editTrigger.var} />
-                        <span class="block text-textcolor">{language.triggerInputLabels.outputVar}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
                         <TextInput bind:value={editTrigger.outputVar} />
 
                     {:else if editTrigger.type === 'v2ShiftArrayVar'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.var}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_var()}</span>
                         <TextInput bind:value={editTrigger.var} />
-                        <span class="block text-textcolor">{language.triggerInputLabels.outputVar}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
                         <TextInput bind:value={editTrigger.outputVar} />
 
                     {:else if editTrigger.type === 'v2UnshiftArrayVar'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.var}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_var()}</span>
                         <TextInput bind:value={editTrigger.var} />
-                        <span class="block text-textcolor">{language.triggerInputLabels.value}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_value()}</span>
                         <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.value} />
 
                     {:else if editTrigger.type === 'v2SpliceArrayVar'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.var}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_var()}</span>
                         <TextInput bind:value={editTrigger.var} />
-                        <span class="block text-textcolor">{language.triggerInputLabels.start}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_start()}</span>
                         <SelectInput bind:value={editTrigger.startType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.start} />
-                        <span class="block text-textcolor">{language.triggerInputLabels.value}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_value()}</span>
                         <SelectInput bind:value={editTrigger.itemType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.item} />
                     {:else if editTrigger.type === 'v2SliceArrayVar'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.var}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_var()}</span>
                         <TextInput bind:value={editTrigger.var} />
-                        <span class="block text-textcolor">{language.triggerInputLabels.start}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_start()}</span>
                         <SelectInput bind:value={editTrigger.startType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.start} />
-                        <span class="block text-textcolor">{language.triggerInputLabels.end}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_end()}</span>
                         <SelectInput bind:value={editTrigger.endType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.end} />
-                        <span class="block text-textcolor">{language.triggerInputLabels.outputVar}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
                         <TextInput bind:value={editTrigger.outputVar} />
                     {:else if editTrigger.type === 'v2GetIndexOfValueInArrayVar'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.var}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_var()}</span>
                         <TextInput bind:value={editTrigger.var} />
 
-                        <span class="block text-textcolor">{language.triggerInputLabels.value}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_value()}</span>
                         <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
 
                         <TextInput bind:value={editTrigger.value} />
 
-                        <span class="block text-textcolor">{language.triggerInputLabels.outputVar}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
                         <TextInput bind:value={editTrigger.outputVar} />
                     {:else if editTrigger.type === 'v2RemoveIndexFromArrayVar'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.var}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_var()}</span>
                         <TextInput bind:value={editTrigger.var} />
 
-                        <span class="block text-textcolor">{language.triggerInputLabels.index}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_index()}</span>
                         <SelectInput bind:value={editTrigger.indexType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.index} />
                     {:else if editTrigger.type === 'v2ConcatString'}
                         <span class="block text-textcolor">A</span>
                         <SelectInput bind:value={editTrigger.source1Type}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.source1} />
 
                         <span class="block text-textcolor">B</span>
                         <SelectInput bind:value={editTrigger.source2Type}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.source2} />
 
-                        <span class="block text-textcolor">{language.triggerInputLabels.outputVar}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
                         <TextInput bind:value={editTrigger.outputVar} />
                     {:else if editTrigger.type === 'v2GetLastUserMessage'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.outputVar}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
                         <TextInput bind:value={editTrigger.outputVar} />
                     {:else if editTrigger.type === 'v2GetLastCharMessage'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.outputVar}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
                         <TextInput bind:value={editTrigger.outputVar} />
                     {:else if editTrigger.type === 'v2GetFirstMessage'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.outputVar}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
                         <TextInput bind:value={editTrigger.outputVar} />
                     {:else if editTrigger.type === 'v2GetAlertInput'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.alertContent}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_alertContent()}</span>
                         <SelectInput bind:value={editTrigger.displayType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.display} />
 
-                        <span class="block text-textcolor">{language.triggerInputLabels.outputVar}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
                         <TextInput bind:value={editTrigger.outputVar} />
                     {:else if editTrigger.type === 'v2GetAlertSelect'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.alertContent}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_alertContent()}</span>
                         <SelectInput bind:value={editTrigger.displayType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.display} />
 
-                        <span class="block text-textcolor">{language.triggerInputLabels.options} <Help key="v2GetAlertSelect" /></span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_options()} <Help key="v2GetAlertSelect" /></span>
                         <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.value} />
 
-                        <span class="block text-textcolor">{language.triggerInputLabels.outputVar}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
                         <TextInput bind:value={editTrigger.outputVar} />
                     {:else if editTrigger.type === 'v2GetDisplayState'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.outputVar}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
                         <TextInput bind:value={editTrigger.outputVar} />
                     {:else if editTrigger.type === 'v2SetDisplayState'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.value}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_value()}</span>
                         <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.value} />
                     {:else if editTrigger.type === 'v2Wait'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.value}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_value()}</span>
                         <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.value} />
                     {:else if editTrigger.type === 'v2GetRequestState'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.index}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_index()}</span>
                         <SelectInput bind:value={editTrigger.indexType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.index} />
 
-                        <span class="block text-textcolor">{language.triggerInputLabels.outputVar}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
                         <TextInput bind:value={editTrigger.outputVar} />
                     {:else if editTrigger.type === 'v2GetRequestStateRole'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.index}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_index()}</span>
                         <SelectInput bind:value={editTrigger.indexType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.index} />
 
-                        <span class="block text-textcolor">{language.triggerInputLabels.outputVar}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
                         <TextInput bind:value={editTrigger.outputVar} />
                     {:else if editTrigger.type === 'v2SetRequestState'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.index}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_index()}</span>
                         <SelectInput bind:value={editTrigger.indexType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.index} />
 
-                        <span class="block text-textcolor">{language.triggerInputLabels.value}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_value()}</span>
                         <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.value} />
                     {:else if editTrigger.type === 'v2SetRequestStateRole'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.index}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_index()}</span>
                         <SelectInput bind:value={editTrigger.indexType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.index} />
 
-                        <span class="block text-textcolor">{language.triggerInputLabels.value}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_value()}</span>
                         <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.value} />
                     {:else if editTrigger.type === 'v2GetRequestStateLength'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.outputVar}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
                         <TextInput bind:value={editTrigger.outputVar} />
                     {:else if editTrigger.type === 'v2QuickSearchChat'}
-                        <span class="block text-textcolor">{language.value}</span>
+                        <span class="block text-textcolor">{m.value()}</span>
                         <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{language.value}</OptionInput>
-                            <OptionInput value="var">{language.var}</OptionInput>
+                            <OptionInput value="value">{m.value()}</OptionInput>
+                            <OptionInput value="var">{m.var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.value} />
 
-                        <span class="block text-textcolor">{language.condition}</span>
+                        <span class="block text-textcolor">{m.condition()}</span>
                         <SelectInput bind:value={editTrigger.condition}>
                             <OptionInput value="loose">loose</OptionInput>
                             <OptionInput value="strict">strict</OptionInput>
                             <OptionInput value="regex">regex</OptionInput>
                         </SelectInput>
 
-                        <span class="block text-textcolor">{language.depth}</span>
+                        <span class="block text-textcolor">{m.depth()}</span>
                         <SelectInput bind:value={editTrigger.depthType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.depth} />
 
-                        <span class="block text-textcolor">{language.triggerInputLabels.outputVar}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
                         <TextInput bind:value={editTrigger.outputVar} />
                     {:else if editTrigger.type === 'v2Tokenize'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.value}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_value()}</span>
                         <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.value} />
 
-                        <span class="block text-textcolor">{language.triggerInputLabels.outputVar}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
                         <TextInput bind:value={editTrigger.outputVar} />
                     {:else if editTrigger.type === 'v2GetAllLorebooks'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.outputVar}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
                         <TextInput bind:value={editTrigger.outputVar} />
                     {:else if editTrigger.type === 'v2GetLorebookByName'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.name}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_name()}</span>
                         <SelectInput bind:value={editTrigger.nameType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.name} />
-                        <span class="block text-textcolor">{language.triggerInputLabels.outputVar}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
                         <TextInput bind:value={editTrigger.outputVar} />
                     {:else if editTrigger.type === 'v2GetLorebookByIndex'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.index}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_index()}</span>
                         <SelectInput bind:value={editTrigger.indexType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.index} />
-                        <span class="block text-textcolor">{language.triggerInputLabels.outputVar}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
                         <TextInput bind:value={editTrigger.outputVar} />
                     {:else if editTrigger.type === 'v2CreateLorebook'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.name}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_name()}</span>
                         <SelectInput bind:value={editTrigger.nameType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.name} />
-                        <span class="block text-textcolor">{language.triggerInputLabels.activationKeys}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_activationKeys()}</span>
                         <SelectInput bind:value={editTrigger.keyType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.key} />
-                        <span class="block text-textcolor">{language.triggerInputLabels.prompt}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_prompt()}</span>
                         <SelectInput bind:value={editTrigger.contentType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextAreaInput bind:value={editTrigger.content} />
-                        <span class="block text-textcolor">{language.triggerInputLabels.insertOrder}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_insertOrder()}</span>
                         <SelectInput bind:value={editTrigger.insertOrderType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.insertOrder} />
                     {:else if editTrigger.type === 'v2ModifyLorebookByIndex'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.index}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_index()}</span>
                         <SelectInput bind:value={editTrigger.indexType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.index} />
-                        <span class="block text-textcolor">{language.triggerInputLabels.name}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_name()}</span>
                         <SelectInput bind:value={editTrigger.nameType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.name} />
-                        <span class="block text-textcolor">{language.triggerInputLabels.activationKeys}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_activationKeys()}</span>
                         <SelectInput bind:value={editTrigger.keyType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.key} />
-                        <span class="block text-textcolor">{language.triggerInputLabels.prompt}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_prompt()}</span>
                         <SelectInput bind:value={editTrigger.contentType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextAreaInput bind:value={editTrigger.content} />
-                        <span class="block text-textcolor">{language.triggerInputLabels.insertOrder}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_insertOrder()}</span>
                         <SelectInput bind:value={editTrigger.insertOrderType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.insertOrder} />
                     {:else if editTrigger.type === 'v2DeleteLorebookByIndex'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.index}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_index()}</span>
                         <SelectInput bind:value={editTrigger.indexType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.index} />
                     {:else if editTrigger.type === 'v2SetLorebookAlwaysActive'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.index}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_index()}</span>
                         <SelectInput bind:value={editTrigger.indexType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.index} />
-                        <CheckInput bind:check={editTrigger.value} name={language.triggerInputLabels.alwaysActive} className="mt-4" />
+                        <CheckInput bind:check={editTrigger.value} name={m.triggerInputLabels_alwaysActive()} className="mt-4" />
                     {:else if editTrigger.type === 'v2UpdateChatAt'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.index}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_index()}</span>
                         <TextInput bind:value={editTrigger.index} />
                     {:else if editTrigger.type === 'v2RegexTest'}
-                        <span>{language.triggerInputLabels.source}</span>
+                        <span>{m.triggerInputLabels_source()}</span>
                         <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.value} />
-                        <span>{language.triggerInputLabels.regex}</span>
+                        <span>{m.triggerInputLabels_regex()}</span>
                         <SelectInput bind:value={editTrigger.regexType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.regex} />
 
-                        <span>{language.triggerInputLabels.flags}</span>
+                        <span>{m.triggerInputLabels_flags()}</span>
                         <SelectInput bind:value={editTrigger.flagsType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.flags} />
 
-                        <span class="block text-textcolor">{language.triggerInputLabels.outputVar} <Help key="v2RegexTest" /></span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()} <Help key="v2RegexTest" /></span>
                         <TextInput bind:value={editTrigger.outputVar} />
                     {:else if editTrigger.type === 'v2GetReplaceGlobalNote'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.outputVar}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
                         <TextInput bind:value={editTrigger.outputVar} />
                     {:else if editTrigger.type === 'v2SetReplaceGlobalNote'}
-                        <span>{language.triggerInputLabels.value}</span>
+                        <span>{m.triggerInputLabels_value()}</span>
                         <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextAreaInput highlight bind:value={editTrigger.value} />
                     {:else if editTrigger.type === 'v2GetAuthorNote'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.outputVar}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
                         <TextInput bind:value={editTrigger.outputVar} />
                     {:else if editTrigger.type === 'v2SetAuthorNote'}
-                        <span>{language.triggerInputLabels.value}</span>
+                        <span>{m.triggerInputLabels_value()}</span>
                         <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextAreaInput highlight bind:value={editTrigger.value} />
                     {:else if editTrigger.type === 'v2MakeDictVar'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.var}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_var()}</span>
                         <TextInput bind:value={editTrigger.var} />
                     {:else if editTrigger.type === 'v2GetDictVar'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.var}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_var()}</span>
                         <SelectInput bind:value={editTrigger.varType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.var} />
-                        <span class="block text-textcolor">{language.triggerInputLabels.key}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_key()}</span>
                         <SelectInput bind:value={editTrigger.keyType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.key} />
-                        <span class="block text-textcolor">{language.triggerInputLabels.outputVar}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
                         <TextInput bind:value={editTrigger.outputVar} />
                     {:else if editTrigger.type === 'v2SetDictVar'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.var}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_var()}</span>
                         <SelectInput bind:value={editTrigger.varType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.var} />
-                        <span class="block text-textcolor">{language.triggerInputLabels.key}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_key()}</span>
                         <SelectInput bind:value={editTrigger.keyType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.key} />
-                        <span class="block text-textcolor">{language.triggerInputLabels.value}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_value()}</span>
                         <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.value} />
                     {:else if editTrigger.type === 'v2DeleteDictKey'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.var}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_var()}</span>
                         <SelectInput bind:value={editTrigger.varType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.var} />
-                        <span class="block text-textcolor">{language.triggerInputLabels.key}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_key()}</span>
                         <SelectInput bind:value={editTrigger.keyType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.key} />
                     {:else if editTrigger.type === 'v2HasDictKey'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.var}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_var()}</span>
                         <SelectInput bind:value={editTrigger.varType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.var} />
-                        <span class="block text-textcolor">{language.triggerInputLabels.key}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_key()}</span>
                         <SelectInput bind:value={editTrigger.keyType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.key} />
-                        <span class="block text-textcolor">{language.triggerInputLabels.outputVar}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
                         <TextInput bind:value={editTrigger.outputVar} />
                     {:else if editTrigger.type === 'v2ClearDict'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.var}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_var()}</span>
                         <TextInput bind:value={editTrigger.var} />
                     {:else if editTrigger.type === 'v2GetDictSize'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.var}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_var()}</span>
                         <SelectInput bind:value={editTrigger.varType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.var} />
-                        <span class="block text-textcolor">{language.triggerInputLabels.outputVar}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
                         <TextInput bind:value={editTrigger.outputVar} />
                     {:else if editTrigger.type === 'v2GetDictKeys'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.var}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_var()}</span>
                         <SelectInput bind:value={editTrigger.varType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.var} />
-                        <span class="block text-textcolor">{language.triggerInputLabels.outputVar}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
                         <TextInput bind:value={editTrigger.outputVar} />
                     {:else if editTrigger.type === 'v2GetDictValues'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.var}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_var()}</span>
                         <SelectInput bind:value={editTrigger.varType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.var} />
-                        <span class="block text-textcolor">{language.triggerInputLabels.outputVar}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
                         <TextInput bind:value={editTrigger.outputVar} />
                     {:else if editTrigger.type === 'v2Calculate'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.expression} <Help key="v2Calculate" /></span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_expression()} <Help key="v2Calculate" /></span>
                         <SelectInput bind:value={editTrigger.expressionType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextAreaInput highlight bind:value={editTrigger.expression} />
-                        <span class="block text-textcolor">{language.triggerInputLabels.outputVar}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
                         <TextInput bind:value={editTrigger.outputVar} />
                     {:else if editTrigger.type === 'v2ReplaceString'}
-                        <span>{language.triggerInputLabels.source}</span>
+                        <span>{m.triggerInputLabels_source()}</span>
                         <SelectInput bind:value={editTrigger.sourceType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.source} />
-                        <span>{language.triggerInputLabels.regex}</span>
+                        <span>{m.triggerInputLabels_regex()}</span>
                         <SelectInput bind:value={editTrigger.regexType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.regex} />
-                        <span>{language.triggerInputLabels.resultFormat}</span>
+                        <span>{m.triggerInputLabels_resultFormat()}</span>
                         <SelectInput bind:value={editTrigger.resultType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.result} />
-                        <span>{language.triggerInputLabels.replacement}</span>
+                        <span>{m.triggerInputLabels_replacement()}</span>
                         <SelectInput bind:value={editTrigger.replacementType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.replacement} />
-                        <span>{language.triggerInputLabels.flags}</span>
+                        <span>{m.triggerInputLabels_flags()}</span>
                         <SelectInput bind:value={editTrigger.flagsType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.flags} />
-                        <span class="block text-textcolor">{language.triggerInputLabels.outputVar}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
                         <TextInput bind:value={editTrigger.outputVar} />
                     {:else if editTrigger.type === 'v2Comment'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.value}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_value()}</span>
                         <TextInput bind:value={editTrigger.value} />
                     {:else if editTrigger.type === 'v2DeclareLocalVar'}
-                        <span class="block text-textcolor">{language.triggerInputLabels.varName}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_varName()}</span>
                         <TextInput bind:value={editTrigger.var} />
-                        <span class="block text-textcolor">{language.triggerInputLabels.value}</span>
+                        <span class="block text-textcolor">{m.triggerInputLabels_value()}</span>
                         <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{language.triggerInputLabels.value}</OptionInput>
-                            <OptionInput value="var">{language.triggerInputLabels.var}</OptionInput>
+                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
+                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
                         </SelectInput>
                         <TextInput bind:value={editTrigger.value} />
                     {:else}
-                        <span>{language.noConfig}</span>
+                        <span>{m.noConfig()}</span>
                     {/if}
 
                     <Button className="mt-4" onclick={() => {

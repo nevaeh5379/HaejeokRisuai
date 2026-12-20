@@ -1,5 +1,5 @@
 import { alertConfirm, alertError, alertNormal } from "../gui/alert";
-import { language } from "../../lang";
+import * as m from "src/paraglide/messages";
 import { LoadingStatusState } from "../core/stores.svelte";
 import {
   checkAndMigrateLegacyDatabase,
@@ -26,14 +26,14 @@ export async function migrateLegacyDataIfNeeded(
   const legacyDb = await checkAndMigrateLegacyDatabase(storage);
   if (!legacyDb) return false;
 
-  const shouldMigrate = await alertConfirm(language.migrateLocalToSqlPrompt);
+  const shouldMigrate = await alertConfirm(m.migrateLocalToSqlPrompt());
   if (!shouldMigrate) return false;
 
   LoadingStatusState.text = "Migrating Local Data to SQL...";
   const success = await migrateLegacyDatabase(storage, legacyDb, (status) => {
     LoadingStatusState.text = status;
   });
-  if (success) alertNormal(language.migrateLocalToSqlSuccess);
+  if (success) alertNormal(m.migrateLocalToSqlSuccess());
   else alertError("Migration failed. Your legacy data is preserved.");
   return success;
 }

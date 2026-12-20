@@ -27,7 +27,7 @@ import {
   decompress as fflateDecompress,
 } from "fflate";
 import { alertClear, alertConfirm, alertError, alertWait } from "../../gui/alert";
-import { language } from "src/lang";
+import * as m from "src/paraglide/messages";
 import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
 
 const SHARED_TEXT_ENCODER = new TextEncoder();
@@ -431,16 +431,16 @@ export async function confirmIncompleteColdStorageOperation(
   const characterNames = affected.characterNames.join(", ");
   const message =
     operation === "backup"
-      ? language.errors.coldStorageIncompleteBackupConfirm(
-          characterNames,
-          uniqueUnavailableKeys.length,
-          affected.unresolvedKeys.length,
-        )
-      : language.errors.coldStorageIncompleteRestoreConfirm(
-          characterNames,
-          uniqueUnavailableKeys.length,
-          affected.unresolvedKeys.length,
-        );
+      ? m.errors_coldStorageIncompleteBackupConfirm({
+          characterNames: (characterNames) || m.errors_coldStorageUnknownCharacters(),
+          unavailableCount: uniqueUnavailableKeys.length,
+          unresolvedCount: affected.unresolvedKeys.length,
+        })
+      : m.errors_coldStorageIncompleteRestoreConfirm({
+          characterNames: (characterNames) || m.errors_coldStorageUnknownCharacters(),
+          unavailableCount: uniqueUnavailableKeys.length,
+          unresolvedCount: affected.unresolvedKeys.length,
+        });
 
   return await alertConfirm(message);
 }

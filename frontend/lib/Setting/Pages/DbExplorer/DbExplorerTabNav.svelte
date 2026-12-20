@@ -5,8 +5,7 @@
         SettingsIcon,
         TableIcon
     } from '@lucide/svelte'
-    import { language } from 'src/lang'
-    import type { DbExplorerTabType } from './types'
+    import * as m from "src/paraglide/messages";import type { DbExplorerTabType } from './types'
 
     interface Props {
         currentTab: DbExplorerTabType
@@ -33,7 +32,7 @@
         onclick={() => onSelectTab('tables')}
     >
         <TableIcon class="h-4 w-4 shrink-0" />
-        <span>{language.dbExplorerTabTables}</span>
+        <span>{m.dbExplorerTabTables()}</span>
         <span class="rounded-full bg-darkbutton px-1.5 py-0.2 text-[10px] sm:text-[11px] font-mono">{tableCount}</span>
     </button>
 
@@ -44,7 +43,7 @@
         onclick={() => onSelectTab('config')}
     >
         <SettingsIcon class="h-4 w-4 shrink-0" />
-        <span>{language.dbExplorerTabConfig}</span>
+        <span>{m.dbExplorerTabConfig()}</span>
     </button>
 
     <!-- Stats Tab -->
@@ -54,7 +53,7 @@
         onclick={() => onSelectTab('stats')}
     >
         <BarChart3Icon class="h-4 w-4 shrink-0" />
-        <span>{language.dbExplorerTabStats}</span>
+        <span>{m.dbExplorerTabStats()}</span>
         <span class="rounded-full bg-darkbutton px-1.5 py-0.2 text-[10px] sm:text-[11px] font-mono">{botCount}</span>
     </button>
 
@@ -65,7 +64,7 @@
         onclick={() => onSelectTab('history')}
     >
         <HistoryIcon class="h-4 w-4 shrink-0" />
-        <span>{language.dbExplorerTabHistory}</span>
+        <span>{m.dbExplorerTabHistory()}</span>
         <span class="rounded-full bg-darkbutton px-1.5 py-0.2 text-[10px] sm:text-[11px] font-mono">{revisionCount}</span>
     </button>
 </nav>

@@ -6,8 +6,7 @@
         TableIcon,
         XIcon,
     } from '@lucide/svelte'
-    import { language } from 'src/lang'
-    import Button from 'src/lib/UI/GUI/Button.svelte'
+    import * as m from "src/paraglide/messages";import Button from 'src/lib/UI/GUI/Button.svelte'
     import { forageStorage } from 'src/ts/core/globalApi.svelte'
     import { NodeStorage } from 'src/ts/storage/files/nodeStorage'
     import { createSqlQuery } from 'src/ts/storage/sql/sqlQuery.svelte'
@@ -235,19 +234,19 @@
                     <TableIcon class="h-4 w-4 sm:h-5 sm:w-5" />
                 </div>
                 <div class="min-w-0">
-                    <h2 class="text-sm sm:text-base font-bold truncate text-textcolor">{language.postgresDbExplorer}</h2>
-                    <p class="hidden sm:block text-xs text-textcolor2 truncate">{language.postgresDbExplorerDescription}</p>
+                    <h2 class="text-sm sm:text-base font-bold truncate text-textcolor">{m.postgresDbExplorer()}</h2>
+                    <p class="hidden sm:block text-xs text-textcolor2 truncate">{m.postgresDbExplorerDescription()}</p>
                 </div>
             </div>
 
             <div class="flex items-center gap-2 shrink-0">
                 {#if configEnabled !== null}
                     <span class="rounded-full px-2.5 py-0.5 text-[11px] font-medium {configEnabled ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' : 'bg-darkbutton text-textcolor2'}">
-                        {configEnabled ? language.postgresStatusEnabled : language.postgresStatusDisabled}
+                        {configEnabled ? m.postgresStatusEnabled() : m.postgresStatusDisabled()}
                     </span>
                 {/if}
                 <Button size="sm" disabled={busy} onclick={refreshTables}>
-                    <span class="hidden sm:inline">{language.postgresDbExplorerRefresh}</span>
+                    <span class="hidden sm:inline">{m.postgresDbExplorerRefresh()}</span>
                     <RefreshCwIcon size={14} class="sm:hidden {busy ? 'animate-spin' : ''}" />
                 </Button>
                 <button class="cursor-pointer p-1.5 text-textcolor2 hover:text-green-500 rounded-lg hover:bg-darkbutton transition-colors" onclick={close}>
@@ -279,7 +278,7 @@
                 {#if configEnabled === null}
                     <div class="flex flex-1 items-center justify-center text-sm text-textcolor2">
                         <RefreshCwIcon size={20} class="animate-spin mr-2 text-blue-400" />
-                        <span>{language.postgresStatusLoading}</span>
+                        <span>{m.postgresStatusLoading()}</span>
                     </div>
                 {:else if !configEnabled}
                     <!-- 데이터베이스 비활성화 시 설정 탭 유도 배너 -->
@@ -287,11 +286,11 @@
                         <div class="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-500/20 text-amber-300 mb-4">
                             <SettingsIcon size={28} />
                         </div>
-                        <h3 class="text-base sm:text-lg font-bold text-textcolor">{language.dbExplorerDisabledBanner}</h3>
-                        <p class="mt-1.5 text-xs sm:text-sm text-textcolor2">{language.dbExplorerDisabledDesc}</p>
+                        <h3 class="text-base sm:text-lg font-bold text-textcolor">{m.dbExplorerDisabledBanner()}</h3>
+                        <p class="mt-1.5 text-xs sm:text-sm text-textcolor2">{m.dbExplorerDisabledDesc()}</p>
                         <div class="mt-6 flex justify-center">
                             <Button className="bg-selected hover:opacity-90 font-medium px-5 py-2" onclick={() => currentTab = 'config'}>
-                                {language.dbExplorerGoToConfig}
+                                {m.dbExplorerGoToConfig()}
                             </Button>
                         </div>
                     </div>

@@ -1,6 +1,6 @@
 <script lang="ts">
     import { CircleCheckIcon, Waypoints, XIcon, FolderIcon, ChevronDown, ChevronRight } from "@lucide/svelte";
-    import { language } from "src/lang";
+    import * as m from "src/paraglide/messages";
     import Button from "src/lib/UI/GUI/Button.svelte";
     import TextInput from "src/lib/UI/GUI/TextInput.svelte";
     
@@ -250,7 +250,7 @@
 <div class="fixed top-0 left-0 w-full h-full z-[1000] bg-black/50 flex justify-center items-center">
     <div class="bg-darkbg p-4 break-any rounded-md flex flex-col max-w-3xl w-full max-h-full overflow-y-auto">
         <div class="flex items-center text-textcolor">
-            <h2 class="mt-0 mb-0 text-lg">{language.modules}</h2>
+            <h2 class="mt-0 mb-0 text-lg">{m.modules()}</h2>
             <div class="grow flex justify-end">
                 <button class="text-textcolor2 hover:text-green-500 mr-2 cursor-pointer items-center" onclick={() => {
                     close('')
@@ -260,15 +260,15 @@
             </div>
         </div>
 
-        <span class="text-sm text-textcolor2">{language.chatModulesInfo}</span>
+        <span class="text-sm text-textcolor2">{m.chatModulesInfo()}</span>
 
-        <TextInput className="mt-4" placeholder={language.search} bind:value={moduleSearch} />
+        <TextInput className="mt-4" placeholder={m.search()} bind:value={moduleSearch} />
 
         <div class="contain w-full max-w-full mt-4 flex flex-col border-selected border-1 rounded-md max-h-[60vh] overflow-y-auto">
             {#if modules.length === 0 && folders.length === 0}
-                <div class="text-textcolor2 p-3">{language.noModules}</div>
+                <div class="text-textcolor2 p-3">{m.noModules()}</div>
             {:else if displayItems.length === 0}
-                <div class="text-textcolor2 p-3">{language.noModules}</div>
+                <div class="text-textcolor2 p-3">{m.noModules()}</div>
             {:else}
                 {#each displayItems as item, i (item.type === 'folder' ? 'folder:' + item.folder.id : item.module.id)}
                     {#if i !== 0}
@@ -313,7 +313,7 @@
                     $settingsOpen = true
                     close('')
                 }
-            }}>{language.edit}</Button>
+            }}>{m.edit()}</Button>
         </div>
     </div>
 </div>

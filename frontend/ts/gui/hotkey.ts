@@ -24,7 +24,7 @@ import {
   selectedCharID,
   settingsOpen,
 } from "../core/stores.svelte";
-import { language } from "src/lang";
+import * as m from "src/paraglide/messages";
 import { updateTextThemeAndCSS } from "./colorscheme";
 import { defaultHotkeys } from "./defaulthotkeys";
 import type { Hotkey } from "@risuai/protocol/domain/hotkeys.ts";
@@ -361,10 +361,10 @@ export function initHotkey() {
 
 async function quickMenu() {
   const selStr = await alertSelect([
-    language.presets,
-    language.persona,
-    language.hotkeyDesc.loadout,
-    language.cancel,
+    m.presets(),
+    m.persona(),
+    m.hotkeyDesc_loadout(),
+    m.cancel(),
   ]);
   const sel = parseInt(selStr);
   if (sel === 0) openPresetList.set(!get(openPresetList));

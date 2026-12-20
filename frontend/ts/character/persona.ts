@@ -3,7 +3,7 @@ import { saveImage } from "../storage/files/assetPersistence";
 import { selectSingleFile, sleep } from "../util/util";
 import { alertError, alertNormal, alertStore } from "../gui/alert";
 import { AppendableBuffer, downloadFile, readImage } from "../core/globalApi.svelte";
-import { language } from "src/lang";
+import * as m from "src/paraglide/messages";
 import { reencodeImage } from "../process/files/inlays";
 import { PngChunk } from "../media/pngChunk";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
@@ -96,7 +96,7 @@ export async function exportUserPersona() {
     img,
   );
 
-  alertNormal(language.successExport);
+  alertNormal(m.successExport());
 }
 
 export async function importUserPersona() {
@@ -119,7 +119,7 @@ export async function importUserPersona() {
     }
 
     if (!decoded) {
-      alertError(language.errors.noData);
+      alertError(m.errors_noData());
       return;
     }
     const data: PersonaCard = JSON.parse(
@@ -133,8 +133,8 @@ export async function importUserPersona() {
         personaPrompt: data.personaPrompt,
         note: data.note,
       });
-      alertNormal(language.successImport);
-    } else alertError(language.errors.noData);
+      alertNormal(m.successImport());
+    } else alertError(m.errors_noData());
   } catch (error) {
     alertError(error);
     return;

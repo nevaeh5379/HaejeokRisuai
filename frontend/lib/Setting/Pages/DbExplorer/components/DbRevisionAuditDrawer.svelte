@@ -15,8 +15,7 @@
         TableIcon,
         XIcon
     } from '@lucide/svelte'
-    import { language } from 'src/lang'
-    import Button from 'src/lib/UI/GUI/Button.svelte'
+    import * as m from "src/paraglide/messages";import Button from 'src/lib/UI/GUI/Button.svelte'
     import TextInput from 'src/lib/UI/GUI/TextInput.svelte'
     import { forageStorage } from 'src/ts/core/globalApi.svelte'
     import { NodeStorage } from 'src/ts/storage/files/nodeStorage'
@@ -183,16 +182,16 @@
                 <div class="min-w-0">
                     <div class="flex items-center gap-2">
                         <h3 class="text-base font-bold text-textcolor">
-                            {language.dbHistoryAuditTitle} <span class="font-mono text-blue-400">#{revision?.id}</span>
+                            {m.dbHistoryAuditTitle()} <span class="font-mono text-blue-400">#{revision?.id}</span>
                         </h3>
                         {#if isLatest}
                             <span class="rounded-full bg-emerald-500/20 px-2 py-0.2 text-[10px] font-medium text-emerald-300 border border-emerald-500/30">
-                                {language.dbHistoryCurrentBadge}
+                                {m.dbHistoryCurrentBadge()}
                             </span>
                         {/if}
                     </div>
                     <p class="text-xs text-textcolor2 truncate mt-0.5">
-                        {language.dbHistoryAuditSubtitle} #{revision?.id} · {revision?.scope} / {revision?.action}
+                        {m.dbHistoryAuditSubtitle()} #{revision?.id} · {revision?.scope} / {revision?.action}
                     </p>
                 </div>
             </div>
@@ -247,7 +246,7 @@
                 {#if details.tableSummaries && details.tableSummaries.length > 0}
                     <div class="rounded-xl border border-darkborderc bg-darkbg/60 p-3.5 space-y-2">
                         <span class="text-xs font-semibold text-textcolor block">
-                            {language.dbHistoryAuditTableSummary}
+                            {m.dbHistoryAuditTableSummary()}
                         </span>
                         <div class="flex flex-wrap gap-1.5">
                             <button
@@ -342,7 +341,7 @@
                 <!-- 4. Audit Log Items List -->
                 {#if filteredAuditLogs.length === 0}
                     <div class="rounded-xl border border-darkborderc bg-bgcolor/30 p-10 text-center text-xs text-textcolor2">
-                        {language.dbHistoryAuditNoChanges}
+                        {m.dbHistoryAuditNoChanges()}
                     </div>
                 {:else if viewRawJson}
                     <div class="rounded-xl bg-darkbg p-4 border border-darkborderc overflow-x-auto text-xs font-mono">
@@ -424,7 +423,7 @@
                             onClose()
                         }}
                     >
-                        {language.dbHistoryDiffWithPrev}
+                        {m.dbHistoryDiffWithPrev()}
                     </Button>
                 {/if}
 
@@ -439,7 +438,7 @@
                         }}
                     >
                         <RotateCcwIcon size={13} class="mr-1.5 inline" />
-                        {language.dbHistoryRestoreButton}
+                        {m.dbHistoryRestoreButton()}
                     </Button>
                 {/if}
             </div>

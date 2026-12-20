@@ -1,6 +1,6 @@
 <script lang="ts">
     import { ArrowLeft } from "@lucide/svelte";
-    import { language } from "src/lang";
+    import * as m from "src/paraglide/messages";
     import { PlaygroundStore, SizeStore } from "src/ts/core/stores.svelte";
     import PlaygroundEmbedding from "./PlaygroundEmbedding.svelte";
     import PlaygroundTokenizer from "./PlaygroundTokenizer.svelte";
@@ -57,12 +57,12 @@
 
 <div class="h-full w-full flex flex-col overflow-y-auto items-center">
     {#if $PlaygroundStore === 1}
-        <h2 class="text-4xl text-textcolor my-6 font-black relative">{language.playground.playground}</h2>
+        <h2 class="text-4xl text-textcolor my-6 font-black relative">{m.playground_playground()}</h2>
         <div class="grid grid-cols-1 gap-4 md:grid-cols-2 w-full max-w-4xl p-2">
             <button class="bg-darkbg rounded-md p-6 flex flex-col transition-shadow hover:ring-1 md:col-span-2" onclick={() => {
                 playgroundChat()
             }}>
-                <h1 class="text-2xl font-bold text-start">{language.Chat}</h1>
+                <h1 class="text-2xl font-bold text-start">{m.Chat()}</h1>
             </button>
             <button class="bg-darkbg rounded-md p-6 flex flex-col transition-shadow hover:ring-1" onclick={() => {
                 PlaygroundStore.set(13)
@@ -72,17 +72,17 @@
             <button class="bg-darkbg rounded-md p-6 flex flex-col transition-shadow hover:ring-1" onclick={() => {
                 PlaygroundStore.set(3)
             }}>
-                <h1 class="text-2xl font-bold text-start">{language.embedding}</h1>
+                <h1 class="text-2xl font-bold text-start">{m.embedding()}</h1>
             </button>
             <button class="bg-darkbg rounded-md p-6 flex flex-col transition-shadow hover:ring-1" onclick={() => {
                 PlaygroundStore.set(4)
             }}>
-                <h1 class="text-2xl font-bold text-start">{language.tokenizer}</h1>
+                <h1 class="text-2xl font-bold text-start">{m.tokenizer()}</h1>
             </button>
             <button class="bg-darkbg rounded-md p-6 flex flex-col transition-shadow hover:ring-1" onclick={() => {
                 PlaygroundStore.set(5)
             }}>
-                <h1 class="text-2xl font-bold text-start">{language.syntax}</h1>
+                <h1 class="text-2xl font-bold text-start">{m.syntax()}</h1>
             </button>
             <button class="bg-darkbg rounded-md p-6 flex flex-col transition-shadow hover:ring-1" onclick={() => {
                 PlaygroundStore.set(6)
@@ -92,7 +92,7 @@
             <button class="bg-darkbg rounded-md p-6 flex flex-col transition-shadow hover:ring-1" onclick={() => {
                 PlaygroundStore.set(7)
             }}>
-                <h1 class="text-2xl font-bold text-start">{language.imageGeneration}</h1>
+                <h1 class="text-2xl font-bold text-start">{m.imageGeneration()}</h1>
             </button>
             <button class="bg-darkbg rounded-md p-6 flex flex-col transition-shadow hover:ring-1" onclick={() => {
                 PlaygroundStore.set(8)
@@ -102,17 +102,17 @@
             <button class="bg-darkbg rounded-md p-6 flex flex-col transition-shadow hover:ring-1" onclick={() => {
                 PlaygroundStore.set(9)
             }}>
-                <h1 class="text-2xl font-bold text-start">{language.subtitles}</h1>
+                <h1 class="text-2xl font-bold text-start">{m.subtitles()}</h1>
             </button>
             <button class="bg-darkbg rounded-md p-6 flex flex-col transition-shadow hover:ring-1" onclick={() => {
                 PlaygroundStore.set(10)
             }}>
-                <h1 class="text-2xl font-bold text-start">{language.imageTranslation}</h1>
+                <h1 class="text-2xl font-bold text-start">{m.imageTranslation()}</h1>
             </button>
             <button class="bg-darkbg rounded-md p-6 flex flex-col transition-shadow hover:ring-1" onclick={() => {
                 PlaygroundStore.set(11)
             }}>
-                <h1 class="text-2xl font-bold text-start">{language.translator}</h1>
+                <h1 class="text-2xl font-bold text-start">{m.translator()}</h1>
             </button>
             <button class="bg-darkbg rounded-md p-6 flex flex-col transition-shadow hover:ring-1" onclick={() => {
                 PlaygroundStore.set(12)
@@ -122,17 +122,17 @@
             <button class="bg-darkbg rounded-md p-6 flex flex-col transition-shadow hover:ring-1" onclick={() => {
                 PlaygroundStore.set(14)
             }}>
-                <h1 class="text-2xl font-bold text-start">{language.playground.inlayExplorer}</h1>
+                <h1 class="text-2xl font-bold text-start">{m.playground_inlayExplorer()}</h1>
             </button>
             <button class="bg-darkbg rounded-md p-6 flex flex-col transition-shadow hover:ring-1" onclick={() => {
                 PlaygroundStore.set(101)
             }}>
-                <h1 class="text-2xl font-bold text-start">{language.promptConvertion}</h1>
+                <h1 class="text-2xl font-bold text-start">{m.promptConvertion()}</h1>
             </button>
             <button class="bg-darkbg rounded-md p-6 flex flex-col transition-shadow hover:ring-1" onclick={() => {
                 joinMultiuserRoom()
             }}>
-                <h1 class="text-2xl font-bold text-start">{language.joinMultiUserRoom}</h1>
+                <h1 class="text-2xl font-bold text-start">{m.joinMultiUserRoom()}</h1>
             </button>
             <button class="bg-darkbg rounded-md p-6 flex flex-col transition-shadow hover:ring-1" onclick={() => {
                 easterEggTouch += 1

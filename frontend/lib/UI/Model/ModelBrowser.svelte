@@ -3,7 +3,7 @@
   import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
   import { getHordeModels } from "src/ts/horde/getModels";
-  import { language } from "src/lang";
+  import * as m from "src/paraglide/messages";
   import CheckInput from "../GUI/CheckInput.svelte";
   import { getModelInfo, getModelList, LLMFlags, LLMProvider, ProviderNames, type LLMModel } from 'src/ts/model/modellist';
   import { modelFavoritesStore } from 'src/ts/model/modelFavorites.svelte';
@@ -193,7 +193,7 @@
   function getProviderDisplayName(model: LLMModel): string {
     if (model.id.startsWith('plugin')) return 'Plugin';
     if (model.id.startsWith('horde:::')) return 'Horde';
-    if (model.id.startsWith('xcustom:::')) return language.customModels || "Custom Models";
+    if (model.id.startsWith('xcustom:::')) return m.customModels() || "Custom Models";
     return ProviderNames.get(model.provider) || 'AI';
   }
 
@@ -220,14 +220,14 @@
       <input 
         type="text"
         bind:value={searchQuery}
-        placeholder={language.searchModelPlaceholder || "Search models (name, ID, provider)..."}
+        placeholder={m.searchModelPlaceholder() || "Search models (name, ID, provider)..."}
         class="w-full pl-9 pr-8 py-2 rounded-xl border border-darkborderc bg-darkbutton/80 text-textcolor placeholder-textcolor2/60 text-sm focus:outline-none focus:ring-1 focus:ring-textcolor/30 transition-all"
       />
       {#if searchQuery}
         <button 
           class="absolute inset-y-0 right-3 flex items-center text-textcolor2 hover:text-textcolor"
           onclick={() => { searchQuery = ''; }}
-          title={language.clearSearch || "Clear"}
+          title={m.clearSearch() || "Clear"}
         >
           <XIcon size={14} />
         </button>
@@ -243,7 +243,7 @@
           class="px-2.5 py-1.5 rounded-lg transition-colors flex items-center gap-1 font-medium shrink-0 whitespace-nowrap {activeCategory === 'all' && selectedProvider === 'all' ? 'bg-darkbutton text-textcolor font-bold border border-darkborderc shadow-xs' : 'text-textcolor2 hover:bg-darkbutton/50 hover:text-textcolor'}"
           onclick={() => { activeCategory = 'all'; selectedProvider = 'all'; }}
         >
-          <BotIcon size={13} /> {language.filterAll || "All"}
+          <BotIcon size={13} /> {m.filterAll() || "All"}
         </button>
 
         <button 
@@ -251,7 +251,7 @@
           class="px-2.5 py-1.5 rounded-lg transition-colors flex items-center gap-1 font-medium shrink-0 whitespace-nowrap {activeCategory === 'recommended' ? 'bg-darkbutton text-textcolor font-bold border border-darkborderc shadow-xs' : 'text-textcolor2 hover:bg-darkbutton/50 hover:text-textcolor'}"
           onclick={() => { activeCategory = activeCategory === 'recommended' ? 'all' : 'recommended'; }}
         >
-          <SparkleIcon size={13} /> {language.filterRecommended || "Recommended"}
+          <SparkleIcon size={13} /> {m.filterRecommended() || "Recommended"}
         </button>
 
         <button 
@@ -260,7 +260,7 @@
           onclick={() => { activeCategory = activeCategory === 'favorites' ? 'all' : 'favorites'; }}
         >
           <StarIcon size={13} class={modelFavoritesStore.favorites.length > 0 ? "fill-current" : ""} />
-          <span>{language.filterFavorites || "Favorites"}</span>
+          <span>{m.filterFavorites() || "Favorites"}</span>
           {#if modelFavoritesStore.favorites.length > 0}
             <span class="px-1 py-0.2 rounded-full text-[9px] bg-textcolor/10 text-textcolor font-bold">{modelFavoritesStore.favorites.length}</span>
           {/if}
@@ -271,7 +271,7 @@
           class="px-2.5 py-1.5 rounded-lg transition-colors flex items-center gap-1 font-medium shrink-0 whitespace-nowrap {activeCategory === 'recent' ? 'bg-darkbutton text-textcolor font-bold border border-darkborderc shadow-xs' : 'text-textcolor2 hover:bg-darkbutton/50 hover:text-textcolor'}"
           onclick={() => { activeCategory = activeCategory === 'recent' ? 'all' : 'recent'; }}
         >
-          <RotateCcwIcon size={13} /> {language.filterRecent || "Recent"}
+          <RotateCcwIcon size={13} /> {m.filterRecent() || "Recent"}
         </button>
 
         <!-- Provider Select Dropdown -->
@@ -281,13 +281,13 @@
             data-selected={selectedProvider !== 'all'}
             class="appearance-none pl-2.5 pr-6 py-1.5 rounded-lg border border-darkborderc bg-darkbutton/70 text-textcolor text-xs font-medium focus:outline-none cursor-pointer"
           >
-            <option value="all">{language.providerNames || "All Providers"}</option>
+            <option value="all">{m.providerNames() || "All Providers"}</option>
             {#each providerGroups as group}
               {#if group.providerName !== '@as-is'}
                 <option value={group.providerName}>{group.providerName} ({group.models.length})</option>
               {/if}
             {/each}
-            <option value="custom">{language.customModels || "Custom Models"}{customModels.length ? ` (${customModels.length})` : ''}</option>
+            <option value="custom">{m.customModels() || "Custom Models"}{customModels.length ? ` (${customModels.length})` : ''}</option>
             <option value="Horde">Horde</option>
           </select>
           <div class="pointer-events-none absolute right-2 text-textcolor2">
@@ -316,7 +316,7 @@
 
       <!-- Unrecommended toggle -->
       <div class="text-xs text-textcolor2 flex items-center shrink-0">
-        <CheckInput name={language.showUnrecommended} grayText bind:check={showUnrecommended} />
+        <CheckInput name={m.showUnrecommended()} grayText bind:check={showUnrecommended} />
       </div>
     </div>
   </div>
@@ -391,8 +391,8 @@
             onclick={() => { selectModel(''); }}
           >
             <div class="flex items-center gap-2">
-              <span class="font-semibold text-sm text-textcolor">{language.none || "None"}</span>
-              <span class="text-xs text-textcolor2">({language.unselect || "Clear selection"})</span>
+              <span class="font-semibold text-sm text-textcolor">{m.none() || "None"}</span>
+              <span class="text-xs text-textcolor2">({m.unselect() || "Clear selection"})</span>
             </div>
             {#if value === ''}
               <CheckIcon size={15} class="text-textcolor" />
@@ -407,12 +407,12 @@
             <SearchIcon size={28} />
           </div>
           <div>
-            <h4 class="font-bold text-base text-textcolor">{language.noModelsFound || "No models found"}</h4>
+            <h4 class="font-bold text-base text-textcolor">{m.noModelsFound() || "No models found"}</h4>
             <p class="text-xs text-textcolor2 mt-1">
               {#if activeCategory === 'favorites'}
-                {language.noFavoriteModelsDesc || "No favorites yet. Star a model to access it quickly!"}
+                {m.noFavoriteModelsDesc() || "No favorites yet. Star a model to access it quickly!"}
               {:else if activeCategory === 'recent'}
-                {language.noRecentModelsDesc || "No recently used models yet."}
+                {m.noRecentModelsDesc() || "No recently used models yet."}
               {:else}
                 Try adjusting your search query or provider filter.
               {/if}
@@ -425,7 +425,7 @@
           {#each displayedModelGroups as group}
             <section class="min-w-0">
               <div class="mb-1.5 flex items-center gap-2 px-0.5">
-                {#if group.provider === (language.customModels || "Custom Models")}
+                {#if group.provider === (m.customModels() || "Custom Models")}
                   <span class="text-xs font-bold text-textcolor flex items-center gap-1">
                     <LayersIcon size={12} /> {group.provider}
                   </span>

@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { language } from "src/lang";
+    import * as m from "src/paraglide/messages";
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import {
@@ -10,6 +10,28 @@
     } from "@risuai/chat-core/googleProvider.ts";
     import SelectInput from "src/lib/UI/GUI/SelectInput.svelte";
     import OptionInput from "src/lib/UI/GUI/OptionInput.svelte";
+
+    /**
+     * Explicit lookup maps from Paraglide message functions, keyed by safety category and threshold.
+     *
+     * 한국어: 안전 카테고리 및 임계값별 Paraglide 메시지 함수의 명시적 조회 맵.
+     */
+    const categoryLabels: Record<GoogleSafetyCategory, () => string> = {
+        HARM_CATEGORY_SEXUALLY_EXPLICIT: m.googleSafetySettings_categories_HARM_CATEGORY_SEXUALLY_EXPLICIT,
+        HARM_CATEGORY_HATE_SPEECH: m.googleSafetySettings_categories_HARM_CATEGORY_HATE_SPEECH,
+        HARM_CATEGORY_HARASSMENT: m.googleSafetySettings_categories_HARM_CATEGORY_HARASSMENT,
+        HARM_CATEGORY_DANGEROUS_CONTENT: m.googleSafetySettings_categories_HARM_CATEGORY_DANGEROUS_CONTENT,
+        HARM_CATEGORY_CIVIC_INTEGRITY: m.googleSafetySettings_categories_HARM_CATEGORY_CIVIC_INTEGRITY,
+        HARM_CATEGORY_JAILBREAK: m.googleSafetySettings_categories_HARM_CATEGORY_JAILBREAK,
+    };
+    const thresholdLabels: Record<GoogleSafetyThreshold, () => string> = {
+        OFF: m.googleSafetySettings_thresholds_OFF,
+        BLOCK_NONE: m.googleSafetySettings_thresholds_BLOCK_NONE,
+        BLOCK_ONLY_HIGH: m.googleSafetySettings_thresholds_BLOCK_ONLY_HIGH,
+        BLOCK_MEDIUM_AND_ABOVE: m.googleSafetySettings_thresholds_BLOCK_MEDIUM_AND_ABOVE,
+        BLOCK_LOW_AND_ABOVE: m.googleSafetySettings_thresholds_BLOCK_LOW_AND_ABOVE,
+        HARM_BLOCK_THRESHOLD_UNSPECIFIED: m.googleSafetySettings_thresholds_HARM_BLOCK_THRESHOLD_UNSPECIFIED,
+    };
 
     const id = $props.id();
     const presetQuery = createSqlQuery({
@@ -55,12 +77,12 @@
 </script>
 
 <details class="mt-2 border-t border-darkborderc/40 pt-2 text-textcolor">
-    <summary class="cursor-pointer text-sm font-medium">{language.googleSafetySettings.title}</summary>
+    <summary class="cursor-pointer text-sm font-medium">{m.googleSafetySettings_title()}</summary>
     <div class="mt-3 flex flex-col gap-3">
         {#each GOOGLE_SAFETY_CATEGORIES as category}
             <div class="flex flex-col gap-1">
                 <label for={`${id}-${category}`} class="text-xs text-textcolor2 [overflow-wrap:anywhere]">
-                    {language.googleSafetySettings.categories[category]} ({category})
+                    {categoryLabels[category]()} ({category})
                 </label>
                 <SelectInput
                     id={`${id}-${category}`}
@@ -70,7 +92,7 @@
                     onchange={(event) => setThreshold(category, event.currentTarget.value as GoogleSafetyThreshold)}
                 >
                     {#each GOOGLE_SAFETY_THRESHOLDS as threshold}
-                        <OptionInput value={threshold}>{language.googleSafetySettings.thresholds[threshold]} ({threshold})</OptionInput>
+                        <OptionInput value={threshold}>{thresholdLabels[threshold]()} ({threshold})</OptionInput>
                     {/each}
                 </SelectInput>
             </div>

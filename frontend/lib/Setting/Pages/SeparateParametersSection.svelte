@@ -1,6 +1,6 @@
 <script lang="ts">
 
-import { language } from 'src/lang';
+import * as m from "src/paraglide/messages";
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { PRESET_SETTING_KEYS, createPresetSettings, type PresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
@@ -11,10 +11,10 @@ import { language } from 'src/lang';
     import AllSeperateParameters from 'src/lib/Others/AllSeperateParameters.svelte';
 
     const paramLabels: Record<ParamKey, string> = {
-        memory: language.longTermMemory,
-        emotion: language.emotionImage,
-        translate: language.translator,
-        otherAx: language.others,
+        memory: m.longTermMemory(),
+        emotion: m.emotionImage(),
+        translate: m.translator(),
+        otherAx: m.others(),
     };
     const paramKeys = ["memory", "emotion", "translate", "otherAx"] as const;
     type ParamKey = (typeof paramKeys)[number];
@@ -107,8 +107,8 @@ import { language } from 'src/lang';
     });
 </script>
 
-<Accordion name={language.seperateParameters} styled>
-    <CheckInput bind:check={seperateParametersEnabled} name={language.seperateParametersEnabled} />
+<Accordion name={m.seperateParameters()} styled>
+    <CheckInput bind:check={seperateParametersEnabled} name={m.seperateParametersEnabled()} />
     {#if seperateParametersEnabled}
         {#each paramKeys as param}
             <Accordion name={paramLabels[param]} styled>

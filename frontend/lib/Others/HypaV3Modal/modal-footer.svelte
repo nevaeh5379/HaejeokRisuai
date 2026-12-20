@@ -5,7 +5,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
   import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-  import { language } from "src/lang";
+  import * as m from "src/paraglide/messages";
   import { getFirstMessage, processRegexScript } from "./utils";
 
   interface Props {
@@ -69,12 +69,12 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
     {#if nextMessage}
       {@const chatId =
         nextMessage.chatId === "first"
-          ? language.hypaV3Modal.nextSummarizationFirstMessageLabel
+          ? m.hypaV3Modal_nextSummarizationFirstMessageLabel()
           : nextMessage.chatId == null
-            ? language.hypaV3Modal.nextSummarizationNoMessageIdLabel
+            ? m.hypaV3Modal_nextSummarizationNoMessageIdLabel()
             : nextMessage.chatId}
       <div class="mb-2 text-sm sm:mb-4 text-zinc-400">
-        {language.hypaV3Modal.nextSummarizationLabel.replace("{0}", chatId)}
+        {m.hypaV3Modal_nextSummarizationLabel().replace("{0}", chatId)}
       </div>
 
       <textarea
@@ -84,12 +84,12 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
       ></textarea>
     {:else}
       <span class="text-sm text-red-400"
-        >{language.hypaV3Modal.nextSummarizationNoMessagesFoundLabel}</span
+        >{m.hypaV3Modal_nextSummarizationNoMessagesFoundLabel()}</span
       >
     {/if}
   {:catch error}
     <span class="text-sm text-red-400"
-      >{language.hypaV3Modal.nextSummarizationLoadingError.replace(
+      >{m.hypaV3Modal_nextSummarizationLoadingError().replace(
         "{0}",
         error instanceof Error ? error.message : String(error),
       )}</span
@@ -99,7 +99,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
 
 <div class="mt-2 sm:mt-4">
   <div class="mb-2 text-sm sm:mb-4 text-zinc-400">
-    {language.hypaV3Modal.summarizationConditionLabel}
+    {m.hypaV3Modal_summarizationConditionLabel()}
   </div>
 
   <!-- No First Message -->
@@ -107,12 +107,12 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
     {:then firstMessage}
       {#if !firstMessage}
         <span class="text-sm text-red-400"
-          >{language.hypaV3Modal.emptySelectedFirstMessageLabel}</span
+          >{m.hypaV3Modal_emptySelectedFirstMessageLabel()}</span
         >
       {/if}
     {:catch}
       <span class="text-sm text-red-400"
-        >{language.hypaV3Modal.emptySelectedFirstMessageLabel}</span
+        >{m.hypaV3Modal_emptySelectedFirstMessageLabel()}</span
       >
     {/await}
 </div>

@@ -1,4 +1,4 @@
-import { language } from "src/lang";
+import * as m from "src/paraglide/messages";
 import {
   alertClear,
   alertConfirm,
@@ -173,7 +173,7 @@ export async function exportModule(
     filenameBase: `${module.name}.module`,
     showSuccessAlert: false,
   });
-  if (alertEnd) alertNormal(language.successExport);
+  if (alertEnd) alertNormal(m.successExport());
 }
 
 export async function exportModuleLegacy(
@@ -246,7 +246,7 @@ export async function exportModuleLegacy(
 
   if (saveData) await downloadFile(module.name + ".risum", apb.buffer);
 
-  if (alertEnd) alertNormal(language.successExport);
+  if (alertEnd) alertNormal(m.successExport());
 
   return apb.buffer;
 }
@@ -272,13 +272,13 @@ export async function readModule(buf: Buffer): Promise<RisuModule | undefined> {
 
   if (readByte() !== 111) {
     console.error("Invalid magic number");
-    alertError(language.errors.noData);
+    alertError(m.errors_noData());
     return;
   }
   if (readByte() !== 0) {
     //Version check
     console.error("Invalid version");
-    alertError(language.errors.noData);
+    alertError(m.errors_noData());
     return;
   }
 
@@ -291,7 +291,7 @@ export async function readModule(buf: Buffer): Promise<RisuModule | undefined> {
 
   if (main.type !== "risuModule") {
     console.error("Invalid module type");
-    alertError(language.errors.noData);
+    alertError(m.errors_noData());
     return;
   }
 
@@ -352,7 +352,7 @@ export async function readModule(buf: Buffer): Promise<RisuModule | undefined> {
     if (mark === 0) break;
 
     if (mark !== 1) {
-      alertError(language.errors.noData);
+      alertError(m.errors_noData());
       return;
     }
     const len = readLength();
@@ -397,16 +397,16 @@ export async function importModule() {
         returnCharacter: true,
       });
       if (!char || typeof char === "number") {
-        alertError(language.errors.noData);
+        alertError(m.errors_noData());
         return;
       }
       const module = convertCharacterToModule(char);
       await installModule(module);
     } catch (error) {
       console.error(error);
-      alertError(language.errors.noData);
+      alertError(m.errors_noData());
     }
-    alertNormal(language.successImport);
+    alertNormal(m.successImport());
     return;
   }
   if (f.name.endsWith(".risum")) {
@@ -414,13 +414,13 @@ export async function importModule() {
       const buf = Buffer.from(fileData);
       const module = await readModule(buf);
       if (!module) {
-        alertError(language.errors.noData);
+        alertError(m.errors_noData());
         return;
       }
       await installModule(module);
     } catch (error) {
       console.error(error);
-      alertError(language.errors.noData);
+      alertError(m.errors_noData());
     }
     return;
   }
@@ -428,13 +428,13 @@ export async function importModule() {
     const importData = JSON.parse(Buffer.from(fileData).toString());
     if (importData.type === "risuModule") {
       if (!importData.name || !importData.id) {
-        alertError(language.errors.noData);
+        alertError(m.errors_noData());
         return;
       }
       importData.id = v4();
 
       if (importData.lowLevelAccess) {
-        const conf = await alertConfirm(language.lowLevelAccessConfirm);
+        const conf = await alertConfirm(m.lowLevelAccessConfirm());
         if (!conf) return false;
       }
       await installModule(importData);
@@ -484,7 +484,7 @@ export async function importModule() {
     console.error(error);
   }
 
-  alertNormal(language.errors.noData);
+  alertNormal(m.errors_noData());
 }
 
 async function getModuleById(id: string) {
@@ -955,7 +955,7 @@ export async function applyModule() {
     triggerscript: currentChar.triggerscript,
   });
 
-  alertNormal(language.successApplyModule);
+  alertNormal(m.successApplyModule());
 }
 
 let lastModuleIds: string = "";

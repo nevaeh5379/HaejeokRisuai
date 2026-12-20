@@ -3,7 +3,7 @@
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-    import { language } from "src/lang";
+    import * as m from "src/paraglide/messages";
     import Button from "src/lib/UI/GUI/Button.svelte";
     import TextInput from "src/lib/UI/GUI/TextInput.svelte";
     import TextAreaInput from "src/lib/UI/GUI/TextAreaInput.svelte";
@@ -183,13 +183,13 @@
             </button>
             {#if openedModels.has(model.id)}
             <div class="flex flex-col border border-selected p-2 rounded-b-md overflow-x-auto">
-            <span class="text-textcolor mt-4">{language.name}</span>
+            <span class="text-textcolor mt-4">{m.name()}</span>
             <TextInput size={"sm"} bind:value={models[index].name} oninput={() => void saveModels()}/>
-            <span class="text-textcolor mt-4">{language.proxyRequestModel}</span>
+            <span class="text-textcolor mt-4">{m.proxyRequestModel()}</span>
             <TextInput size={"sm"} bind:value={models[index].internalId} oninput={() => void saveModels()}/>
             <span class="text-textcolor mt-4">URL</span>
             <TextInput size={"sm"} bind:value={models[index].url} oninput={() => void saveModels()}/>
-            <span class="text-textcolor mt-4">{language.tokenizer}</span>
+            <span class="text-textcolor mt-4">{m.tokenizer()}</span>
             <SelectInput size={"sm"} value={models[index].tokenizer.toString()} onchange={(e) => {
                 models[index].tokenizer = parseInt(e.currentTarget.value) as LLMTokenizer
                 void saveModels()
@@ -211,7 +211,7 @@
                 <OptionInput value="15">GLM4</OptionInput>
                 <OptionInput value="16">GLM5</OptionInput>
             </SelectInput>
-            <span class="text-textcolor">{language.format}</span>
+            <span class="text-textcolor">{m.format()}</span>
             <SelectInput size={"sm"} value={models[index].format.toString()} onchange={(e) => {
                 models[index].format = parseInt(e.currentTarget.value) as LLMFormat
                 void saveModels()
@@ -232,16 +232,16 @@
                 <OptionInput value="17">AWSBedrockClaude</OptionInput>
                 <OptionInput value="18">OpenAIResponseAPI</OptionInput>
             </SelectInput>
-            <span class="text-textcolor">{language.proxyAPIKey}</span>
+            <span class="text-textcolor">{m.proxyAPIKey()}</span>
             <TextInput size={"sm"} bind:value={models[index].key} oninput={() => void saveModels()}/>
-            <span class="text-textcolor">{language.additionalParams}</span>
+            <span class="text-textcolor">{m.additionalParams()}</span>
             <TextAreaInput bind:value={models[index].params} onInput={() => void saveModels()} placeholder={`temperature=0.7
     max_tokens=2000
     reasoning_effort="high"
     header::anthropic-dangerous-direct-browser-access=true
     stop=json::["</s>", "\\n\\n"]
     frequency_penalty={{none}}`}/>
-            <Accordion styled name={language.flags}>
+            <Accordion styled name={m.flags()}>
                 {@render CustomFlagButton(index,'hasImageInput', 0)}
                 {@render CustomFlagButton(index,'hasImageOutput', 1)}
                 {@render CustomFlagButton(index,'hasAudioInput', 2)}
@@ -286,7 +286,7 @@
 {#if noAccordion}
     {@render mainBody()}
 {:else}
-    <Accordion styled name={language.customModels} className="overflow-x-auto">
+    <Accordion styled name={m.customModels()} className="overflow-x-auto">
         {@render mainBody()}
     </Accordion>
 

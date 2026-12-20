@@ -1,6 +1,6 @@
 <script lang="ts">
     import { PlusIcon, XIcon } from "@lucide/svelte";
-    import { language } from "src/lang";
+    import * as m from "src/paraglide/messages";
     import { alertConfirm } from "src/ts/gui/alert";
 import type { triggerscript } from "@risuai/protocol/domain/database.ts";
     import TextInput from "../../UI/GUI/TextInput.svelte";
@@ -45,7 +45,7 @@ import type { triggerscript } from "@risuai/protocol/domain/database.ts";
             <span>{value.comment.length === 0 ? 'Unnamed Trigger' : value.comment}</span>
         </button>
         <button class="valuer" onclick={async () => {
-            const d = await alertConfirm(language.removeConfirm + value.comment)
+            const d = await alertConfirm(m.removeConfirm() + value.comment)
             if(d){
                 if(!open){
                     onClose()
@@ -58,14 +58,14 @@ import type { triggerscript } from "@risuai/protocol/domain/database.ts";
     </div>
     {#if open}
         <div class="seperator p-2">
-            <span class="text-textcolor mt-6">{language.name}</span>
+            <span class="text-textcolor mt-6">{m.name()}</span>
             <TextInput size="sm" bind:value={value.comment} />
-            <span class="text-textcolor mt-4">{language.type}</span>
+            <span class="text-textcolor mt-4">{m.type()}</span>
             <SelectInput bind:value={value.type}>
-                <OptionInput value="start">{language.triggerStart}</OptionInput>
-                <OptionInput value="output">{language.triggerOutput}</OptionInput>
-                <OptionInput value="input">{language.triggerInput}</OptionInput>
-                <OptionInput value="manual">{language.triggerManual}</OptionInput>
+                <OptionInput value="start">{m.triggerStart()}</OptionInput>
+                <OptionInput value="output">{m.triggerOutput()}</OptionInput>
+                <OptionInput value="input">{m.triggerInput()}</OptionInput>
+                <OptionInput value="manual">{m.triggerManual()}</OptionInput>
             </SelectInput>
             
             <span class="text-textcolor mt-4">Conditions
@@ -82,13 +82,13 @@ import type { triggerscript } from "@risuai/protocol/domain/database.ts";
             </span>
             <div class="flex flex-col px-2 py-4 border border-selected rounded-md">
                 {#if value.conditions.length === 0}
-                    <span class="text-textcolor2 text-sm">{language.always}</span>
+                    <span class="text-textcolor2 text-sm">{m.always()}</span>
                 {/if}
                 {#each value.conditions as cond,i}
                     {#if i > 0}
                         <hr class="border-selected my-4" />
                     {/if}
-                    <span class="text-textcolor2 text-sm">{language.type}
+                    <span class="text-textcolor2 text-sm">{m.type()}
                         <button aria-labelledby="Add Conditions" class="float-right text-textcolor2 hover:text-green-500" onclick={() => {
                             value.conditions.splice(i, 1)
                             value.conditions = value.conditions
@@ -121,42 +121,42 @@ import type { triggerscript } from "@risuai/protocol/domain/database.ts";
                             }
                         }
                     }}>
-                        <OptionInput value="value">{language.ifValue}</OptionInput>
-                        <OptionInput value="exists">{language.triggerCondExists}</OptionInput>
-                        <OptionInput value="var">{language.triggerCondVar}</OptionInput>
-                        <OptionInput value="chatindex">{language.ifChatIndex}</OptionInput>
+                        <OptionInput value="value">{m.ifValue()}</OptionInput>
+                        <OptionInput value="exists">{m.triggerCondExists()}</OptionInput>
+                        <OptionInput value="var">{m.triggerCondVar()}</OptionInput>
+                        <OptionInput value="chatindex">{m.ifChatIndex()}</OptionInput>
                     </SelectInput>
 
                     {#if cond.type === 'exists'}
                         <SelectInput bind:value={cond.type2} size="sm">
-                            <OptionInput value="loose">{language.triggerMatchLoose}</OptionInput>
-                            <OptionInput value="strict">{language.triggerMatchStrict}</OptionInput>
-                            <OptionInput value="regex">{language.triggerMatchRegex}</OptionInput>
+                            <OptionInput value="loose">{m.triggerMatchLoose()}</OptionInput>
+                            <OptionInput value="strict">{m.triggerMatchStrict()}</OptionInput>
+                            <OptionInput value="regex">{m.triggerMatchRegex()}</OptionInput>
                         </SelectInput>
-                        <span  class="text-textcolor2 text-sm">{language.value}</span>
+                        <span  class="text-textcolor2 text-sm">{m.value()}</span>
                         <TextAreaInput highlight bind:value={cond.value} />
 
-                        <span  class="text-textcolor2 text-sm">{language.searchDepth}</span>
+                        <span  class="text-textcolor2 text-sm">{m.searchDepth()}</span>
                         <NumberInput size="sm" bind:value={cond.depth} />
                     {/if}
                     {#if cond.type === 'var' || cond.type === 'chatindex' || cond.type === 'value'}
                         {#if cond.type === 'var'}
-                            <span class="text-textcolor2 text-sm">{language.varableName}</span>
+                            <span class="text-textcolor2 text-sm">{m.varableName()}</span>
                             <TextInput size="sm" bind:value={cond.var} />
                         {/if}
                         {#if cond.type === 'value'}
                             <TextAreaInput highlight size="sm" bind:value={cond.var} />
                         {/if}
-                        <span  class="text-textcolor2 text-sm">{language.value}</span>
+                        <span  class="text-textcolor2 text-sm">{m.value()}</span>
                         <SelectInput bind:value={cond.operator} size="sm">
-                            <OptionInput value="true">{language.truthy}</OptionInput>
-                            <OptionInput value="=">{language.equal}</OptionInput>
-                            <OptionInput value="!=">{language.notEqual}</OptionInput>
-                            <OptionInput value=">">{language.greater}</OptionInput>
-                            <OptionInput value="<">{language.less}</OptionInput>
-                            <OptionInput value=">=">{language.greaterEqual}</OptionInput>
-                            <OptionInput value="<=">{language.lessEqual}</OptionInput>
-                            <OptionInput value="null">{language.isNull}</OptionInput>
+                            <OptionInput value="true">{m.truthy()}</OptionInput>
+                            <OptionInput value="=">{m.equal()}</OptionInput>
+                            <OptionInput value="!=">{m.notEqual()}</OptionInput>
+                            <OptionInput value=">">{m.greater()}</OptionInput>
+                            <OptionInput value="<">{m.less()}</OptionInput>
+                            <OptionInput value=">=">{m.greaterEqual()}</OptionInput>
+                            <OptionInput value="<=">{m.lessEqual()}</OptionInput>
+                            <OptionInput value="null">{m.isNull()}</OptionInput>
 
                         </SelectInput>
                         {#if cond.operator !== 'null' && cond.operator !== 'true'}
@@ -190,13 +190,13 @@ import type { triggerscript } from "@risuai/protocol/domain/database.ts";
 
             <div class="flex flex-col px-2 py-4 border border-selected rounded-md">
                 {#if value.effect.length === 0}
-                    <span class="text-textcolor2 text-sm">{language.noEffect}</span>
+                    <span class="text-textcolor2 text-sm">{m.noEffect()}</span>
                 {/if}
                 {#each value.effect as effect,i}
                     {#if i > 0}
                         <hr class="border-selected my-4" />
                     {/if}
-                    <span class="text-textcolor2 text-sm">{language.type}
+                    <span class="text-textcolor2 text-sm">{m.type()}
                         <button aria-labelledby="Add Conditions" class="float-right text-textcolor2 hover:text-green-500" onclick={() => {
                             value.effect.splice(i, 1)
                             value.effect = value.effect
@@ -312,27 +312,27 @@ import type { triggerscript } from "@risuai/protocol/domain/database.ts";
                             }
                         }
                     }}>
-                        <OptionInput value="setvar">{language.triggerEffSetVar}</OptionInput>
-                        <OptionInput value="impersonate">{language.triggerEffImperson}</OptionInput>
-                        <OptionInput value="command">{language.triggerEffCommand}</OptionInput>
-                        <OptionInput value="systemprompt">{language.triggerEffSysPrompt}</OptionInput>
-                        <OptionInput value="stop">{language.triggerEffStop}</OptionInput>
-                        <OptionInput value="runtrigger">{language.triggerEffRunTrigger}</OptionInput>
-                        <OptionInput value="runLLM">{language.triggerEffRunLLM}</OptionInput>
-                        <OptionInput value="checkSimilarity">{language.triggerEffCheckSim}</OptionInput>
-                        <OptionInput value="showAlert">{language.triggerEffShowAlert}</OptionInput>
-                        <OptionInput value="sendAIprompt">{language.triggerEffectSendAI}</OptionInput>
-                        <OptionInput value="extractRegex">{language.extractRegex}</OptionInput>
-                        <OptionInput value="runImgGen">{language.runImgGen}</OptionInput>
-                        <OptionInput value="cutchat">{language.cutChat}</OptionInput>
-                        <OptionInput value="modifychat">{language.modifyChat}</OptionInput>
-                        <OptionInput value="runAxLLM">{language.triggerEffRunAxLLM}</OptionInput>
+                        <OptionInput value="setvar">{m.triggerEffSetVar()}</OptionInput>
+                        <OptionInput value="impersonate">{m.triggerEffImperson()}</OptionInput>
+                        <OptionInput value="command">{m.triggerEffCommand()}</OptionInput>
+                        <OptionInput value="systemprompt">{m.triggerEffSysPrompt()}</OptionInput>
+                        <OptionInput value="stop">{m.triggerEffStop()}</OptionInput>
+                        <OptionInput value="runtrigger">{m.triggerEffRunTrigger()}</OptionInput>
+                        <OptionInput value="runLLM">{m.triggerEffRunLLM()}</OptionInput>
+                        <OptionInput value="checkSimilarity">{m.triggerEffCheckSim()}</OptionInput>
+                        <OptionInput value="showAlert">{m.triggerEffShowAlert()}</OptionInput>
+                        <OptionInput value="sendAIprompt">{m.triggerEffectSendAI()}</OptionInput>
+                        <OptionInput value="extractRegex">{m.extractRegex()}</OptionInput>
+                        <OptionInput value="runImgGen">{m.runImgGen()}</OptionInput>
+                        <OptionInput value="cutchat">{m.cutChat()}</OptionInput>
+                        <OptionInput value="modifychat">{m.modifyChat()}</OptionInput>
+                        <OptionInput value="runAxLLM">{m.triggerEffRunAxLLM()}</OptionInput>
                     </SelectInput>
                     {#if
                         (value.type !== 'start' && (effect.type === 'systemprompt' || effect.type === 'stop')) ||
                         (value.type !== 'output' && effect.type === 'sendAIprompt')
                     }
-                        <span class="text-red-400 text-sm">{language.invaildTriggerEffect}</span>
+                        <span class="text-red-400 text-sm">{m.invaildTriggerEffect()}</span>
                     {/if}
                     {#if
                         !lowLevelAble && (
@@ -345,135 +345,135 @@ import type { triggerscript } from "@risuai/protocol/domain/database.ts";
                             effect.type === 'runAxLLM'
                         )
                     }
-                        <span class="text-red-400 text-sm">{language.triggerLowLevelOnly}</span>
+                        <span class="text-red-400 text-sm">{m.triggerLowLevelOnly()}</span>
 
                     {/if}
 
                     {#if effect.type === 'systemprompt'}
-                        <span class="text-textcolor2 text-sm">{language.location}</span>
+                        <span class="text-textcolor2 text-sm">{m.location()}</span>
                         <SelectInput bind:value={effect.location}>
-                            <OptionInput value="start">{language.promptstart}</OptionInput>
-                            <OptionInput value="historyend">{language.historyend}</OptionInput>
-                            <OptionInput value="promptend">{language.promptend}</OptionInput>
+                            <OptionInput value="start">{m.promptstart()}</OptionInput>
+                            <OptionInput value="historyend">{m.historyend()}</OptionInput>
+                            <OptionInput value="promptend">{m.promptend()}</OptionInput>
                         </SelectInput>
-                        <span class="text-textcolor2 text-sm">{language.value}</span>
+                        <span class="text-textcolor2 text-sm">{m.value()}</span>
                         <TextAreaInput highlight bind:value={effect.value} />
                     {/if}
                     {#if effect.type === 'setvar'}
-                        <span class="text-textcolor2 text-sm">{language.varableName}</span>
+                        <span class="text-textcolor2 text-sm">{m.varableName()}</span>
                         <TextInput bind:value={effect.var} />
-                        <span class="text-textcolor2 text-sm">{language.operator}</span>
+                        <span class="text-textcolor2 text-sm">{m.operator()}</span>
                         <SelectInput bind:value={effect.operator} >
-                            <OptionInput value="=">{language.TriggerSetToVar}</OptionInput>
-                            <OptionInput value="+=">{language.TriggerAddToVar}</OptionInput>
-                            <OptionInput value="-=">{language.TriggerSubToVar}</OptionInput>
-                            <OptionInput value="*=">{language.TriggerMulToVar}</OptionInput>
-                            <OptionInput value="/=">{language.TriggerDivToVar}</OptionInput>
+                            <OptionInput value="=">{m.TriggerSetToVar()}</OptionInput>
+                            <OptionInput value="+=">{m.TriggerAddToVar()}</OptionInput>
+                            <OptionInput value="-=">{m.TriggerSubToVar()}</OptionInput>
+                            <OptionInput value="*=">{m.TriggerMulToVar()}</OptionInput>
+                            <OptionInput value="/=">{m.TriggerDivToVar()}</OptionInput>
                         </SelectInput>
-                        <span class="text-textcolor2 text-sm">{language.value}</span>
+                        <span class="text-textcolor2 text-sm">{m.value()}</span>
                         <TextAreaInput highlight bind:value={effect.value} />
                     {/if}
 
                     {#if effect.type === 'runtrigger'}
-                        <span class="text-textcolor2 text-sm">{language.name}</span>
+                        <span class="text-textcolor2 text-sm">{m.name()}</span>
                         <TextInput size="sm" bind:value={effect.value} />
                     {/if}
                     {#if effect.type === 'command'}
-                        <span class="text-textcolor2 text-sm">{language.value}</span>
+                        <span class="text-textcolor2 text-sm">{m.value()}</span>
                         <TextAreaInput highlight bind:value={effect.value} />
                     {/if}
                     {#if effect.type === 'runLLM'}
-                        <span class="text-textcolor2 text-sm">{language.prompt} <Help key="triggerLLMPrompt" /></span>
+                        <span class="text-textcolor2 text-sm">{m.prompt()} <Help key="triggerLLMPrompt" /></span>
                         <TextAreaInput highlight bind:value={effect.value} />
 
-                        <span class="text-textcolor2 text-sm">{language.resultStoredVar}</span>
+                        <span class="text-textcolor2 text-sm">{m.resultStoredVar()}</span>
                         <TextInput bind:value={effect.inputVar} />
                     {/if}
                     {#if effect.type === 'checkSimilarity'}
-                        <span class="text-textcolor2 text-sm">{language.prompt}</span>
+                        <span class="text-textcolor2 text-sm">{m.prompt()}</span>
                         <TextAreaInput highlight bind:value={effect.source} />
 
-                        <span class="text-textcolor2 text-sm">{language.value}</span>
+                        <span class="text-textcolor2 text-sm">{m.value()}</span>
                         <TextAreaInput highlight bind:value={effect.value} />
 
-                        <span class="text-textcolor2 text-sm">{language.resultStoredVar}</span>
+                        <span class="text-textcolor2 text-sm">{m.resultStoredVar()}</span>
                         <TextInput bind:value={effect.inputVar} />
                     {/if}
                     {#if effect.type === 'showAlert'}
-                        <span class="text-textcolor2 text-sm">{language.type}</span>
+                        <span class="text-textcolor2 text-sm">{m.type()}</span>
                         <SelectInput bind:value={effect.alertType}>
-                            <OptionInput value="normal">{language.normal}</OptionInput>
-                            <OptionInput value="error">{language.error}</OptionInput>
-                            <OptionInput value="input">{language.input}</OptionInput>
-                            <OptionInput value="select">{language.select}</OptionInput>
+                            <OptionInput value="normal">{m.normal()}</OptionInput>
+                            <OptionInput value="error">{m.error()}</OptionInput>
+                            <OptionInput value="input">{m.input()}</OptionInput>
+                            <OptionInput value="select">{m.select()}</OptionInput>
                         </SelectInput>
 
-                        <span class="text-textcolor2 text-sm">{language.value}</span>
+                        <span class="text-textcolor2 text-sm">{m.value()}</span>
                         <TextAreaInput highlight bind:value={effect.value} />
 
-                        <span class="text-textcolor2 text-sm">{language.resultStoredVar}</span>
+                        <span class="text-textcolor2 text-sm">{m.resultStoredVar()}</span>
                         <TextInput bind:value={effect.inputVar} />
                     {/if}
                     {#if effect.type === 'impersonate'}
-                        <span class="text-textcolor2 text-sm">{language.role}</span>
+                        <span class="text-textcolor2 text-sm">{m.role()}</span>
                         <SelectInput bind:value={effect.role} size="sm">
-                            <OptionInput value="user">{language.user}</OptionInput>
-                            <OptionInput value="char">{language.character}</OptionInput>
+                            <OptionInput value="user">{m.user()}</OptionInput>
+                            <OptionInput value="char">{m.character()}</OptionInput>
                         </SelectInput>
-                        <span class="text-textcolor2 text-sm">{language.value}</span>
+                        <span class="text-textcolor2 text-sm">{m.value()}</span>
                         <TextAreaInput highlight bind:value={effect.value} />
                     {/if}
 
                     {#if effect.type === 'extractRegex'}
-                        <span class="text-textcolor2 text-sm">{language.value}</span>
+                        <span class="text-textcolor2 text-sm">{m.value()}</span>
                         <TextAreaInput highlight bind:value={effect.value} />
 
-                        <span class="text-textcolor2 text-sm">{language.regex}</span>
+                        <span class="text-textcolor2 text-sm">{m.regex()}</span>
                         <TextInput bind:value={effect.regex} />
 
-                        <span class="text-textcolor2 text-sm">{language.flags}</span>
+                        <span class="text-textcolor2 text-sm">{m.flags()}</span>
                         <TextInput bind:value={effect.flags} />
 
-                        <span class="text-textcolor2 text-sm">{language.resultFormat}</span>
+                        <span class="text-textcolor2 text-sm">{m.resultFormat()}</span>
                         <TextInput bind:value={effect.result} />
 
-                        <span class="text-textcolor2 text-sm">{language.resultStoredVar}</span>
+                        <span class="text-textcolor2 text-sm">{m.resultStoredVar()}</span>
                         <TextInput bind:value={effect.inputVar} />
                     {/if}
 
                     {#if effect.type === 'runImgGen'}
-                        <span class="text-textcolor2 text-sm">{language.prompt}</span>
+                        <span class="text-textcolor2 text-sm">{m.prompt()}</span>
                         <TextAreaInput highlight bind:value={effect.value} />
 
-                        <span class="text-textcolor2 text-sm">{language.negPrompt}</span>
+                        <span class="text-textcolor2 text-sm">{m.negPrompt()}</span>
                         <TextAreaInput highlight bind:value={effect.negValue} />
 
-                        <span class="text-textcolor2 text-sm">{language.resultStoredVar}</span>
+                        <span class="text-textcolor2 text-sm">{m.resultStoredVar()}</span>
                         <TextInput bind:value={effect.inputVar} />
                     {/if}
 
                     {#if effect.type === 'cutchat'}
-                        <span class="text-textcolor2 text-sm">{language.start}</span>
+                        <span class="text-textcolor2 text-sm">{m.start()}</span>
                         <TextInput bind:value={effect.start} />
 
-                        <span class="text-textcolor2 text-sm">{language.end}</span>
+                        <span class="text-textcolor2 text-sm">{m.end()}</span>
                         <TextInput bind:value={effect.end} />
                     {/if}
 
                     {#if effect.type === 'modifychat'}
-                        <span class="text-textcolor2 text-sm">{language.index}</span>
+                        <span class="text-textcolor2 text-sm">{m.index()}</span>
                         <TextInput bind:value={effect.index} />
 
-                        <span class="text-textcolor2 text-sm">{language.value}</span>
+                        <span class="text-textcolor2 text-sm">{m.value()}</span>
                         <TextAreaInput highlight bind:value={effect.value} />
                     
                     {/if}
 
                     {#if effect.type === 'runAxLLM'}
-                    <span class="text-textcolor2 text-sm">{language.prompt} <Help key="triggerLLMPrompt" /></span>
+                    <span class="text-textcolor2 text-sm">{m.prompt()} <Help key="triggerLLMPrompt" /></span>
                     <TextAreaInput highlight bind:value={effect.value} />
 
-                    <span class="text-textcolor2 text-sm">{language.resultStoredVar}</span>
+                    <span class="text-textcolor2 text-sm">{m.resultStoredVar()}</span>
                     <TextInput bind:value={effect.inputVar} />
                     {/if}
                 {/each}

@@ -72,7 +72,7 @@
 
 
 <script lang="ts">
-  import { language } from "src/lang";
+  import * as m from "src/paraglide/messages";
   import CheckInput from "./CheckInput.svelte";
 
     let slider: HTMLDivElement | undefined = $state()
@@ -106,7 +106,7 @@
   let isDisabledValue = $derived(value === -1000 || value === undefined);
   let sliderValue = $derived(isDisabledValue ? min : value);
   let sliderPercent = $derived((sliderValue - min) / (max - min) * 100);
-  let displayText = $derived(customText === undefined ? (isDisabledValue ? language.disabled : (value * multiple).toFixed(fixed)) : customText);
+  let displayText = $derived(customText === undefined ? (isDisabledValue ? m.disabled() : (value * multiple).toFixed(fixed)) : customText);
 
     function changeValue(event: PointerEvent) {
         if (!slider) return;

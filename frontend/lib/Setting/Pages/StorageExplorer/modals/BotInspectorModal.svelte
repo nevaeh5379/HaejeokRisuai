@@ -8,8 +8,7 @@
         UserIcon,
         XIcon
     } from '@lucide/svelte'
-    import { language } from 'src/lang'
-    import Button from 'src/lib/UI/GUI/Button.svelte'
+    import * as m from "src/paraglide/messages";import Button from 'src/lib/UI/GUI/Button.svelte'
     import { formatBytes, isImageFile } from '../utils'
     import type { BotAssetItem, BotStorageInfo } from '../types'
 
@@ -114,14 +113,14 @@
                 <div class="min-w-0">
                     <h3 class="truncate text-sm sm:text-base font-bold">{bot.name}</h3>
                     <div class="flex flex-wrap items-center gap-2 text-xs text-textcolor2">
-                        <span>{bot.totalAssets} {language.storageAssets}</span>
+                        <span>{bot.totalAssets} {m.storageAssets()}</span>
                         <span>·</span>
                         <span class="font-semibold text-textcolor">{formatBytes(bot.totalSizeBytes)}</span>
                         {#if bot.missingAssetsCount > 0}
                             <span>·</span>
                             <span class="rounded-md bg-amber-500/20 border border-amber-500/30 px-1.5 py-0.2 text-[10px] font-bold text-amber-300 flex items-center gap-1">
                                 <AlertTriangleIcon class="h-3 w-3 text-amber-400" />
-                                {language.storageMissingCount(bot.missingAssetsCount)}
+                                {m.storageMissingCount({ count: bot.missingAssetsCount })}
                             </span>
                         {/if}
                     </div>
@@ -145,7 +144,7 @@
                 <input
                     type="text"
                     bind:value={modalSearch}
-                    placeholder={language.storageSearchAssetsInModal ?? 'Search asset name or key...'}
+                    placeholder={m.storageSearchAssetsInModal() ?? 'Search asset name or key...'}
                     class="w-full rounded-lg border border-darkborderc bg-darkbg py-1.5 pl-8 pr-7 text-xs text-textcolor placeholder-textcolor2 focus:border-darkborderc/90 focus:outline-hidden"
                 />
                 {#if modalSearch}
@@ -168,7 +167,7 @@
                         class="rounded-md px-2.5 py-1 text-xs transition-colors cursor-pointer whitespace-nowrap {assetFilter === 'all' ? 'bg-selected text-textcolor font-medium' : 'text-textcolor2 hover:text-textcolor'}"
                         onclick={() => (assetFilter = 'all')}
                     >
-                        {language.storageFilterAll ?? 'All'} ({bot.assets.length})
+                        {m.storageFilterAll() ?? 'All'} ({bot.assets.length})
                     </button>
                     {#if bot.missingAssetsCount > 0}
                         <button
@@ -177,7 +176,7 @@
                             onclick={() => (assetFilter = 'missing')}
                         >
                             <AlertTriangleIcon class="h-3 w-3 text-amber-400" />
-                            {language.storageFilterMissing} ({bot.missingAssetsCount})
+                            {m.storageFilterMissing()} ({bot.missingAssetsCount})
                         </button>
                     {/if}
                     {#each categories as cat (cat)}
@@ -197,7 +196,7 @@
         <div class="flex-1 overflow-y-auto p-3 sm:p-5">
             {#if filteredAssets.length === 0}
                 <div class="py-12 text-center text-sm text-textcolor2">
-                    {language.storageNoAssetsFound}
+                    {m.storageNoAssetsFound()}
                 </div>
             {:else}
                 <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
@@ -207,7 +206,7 @@
                             {#if asset.missing}
                                 <div
                                     class="flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded-lg border border-amber-500/40 bg-amber-500/10 text-amber-400"
-                                    title={language.storageAssetNotFoundInStorage}
+                                    title={m.storageAssetNotFoundInStorage()}
                                 >
                                     <AlertTriangleIcon class="h-5 w-5" />
                                     <span class="text-[8px] font-bold uppercase">Missing</span>
@@ -217,7 +216,7 @@
                                     type="button"
                                     class="h-12 w-12 shrink-0 overflow-hidden rounded-lg border border-darkborderc bg-darkbutton hover:opacity-80 transition-opacity cursor-pointer"
                                     onclick={() => onOpenPreview(asset.key)}
-                                    title={language.storagePreview}
+                                    title={m.storagePreview()}
                                 >
                                     {#if isImageFile(asset.key)}
                                         {@const _ = onLoadThumbnail(asset.key)}
@@ -251,7 +250,7 @@
                                     </div>
                                     {#if asset.missing}
                                         <span class="rounded-md bg-amber-500/20 border border-amber-500/30 px-1.5 py-0.2 text-[10px] font-bold text-amber-300 shrink-0">
-                                            {language.storageMissing}
+                                            {m.storageMissing()}
                                         </span>
                                     {:else}
                                         <span class="text-xs font-semibold text-textcolor shrink-0">
@@ -271,7 +270,7 @@
                                             type="button"
                                             class="shrink-0 p-0.5 text-textcolor2 hover:text-textcolor transition-colors cursor-pointer"
                                             onclick={() => copyName(displayName)}
-                                            title={copiedName === displayName ? 'Copied name!' : (language.storageCopyOriginalName ?? 'Copy Original Name')}
+                                            title={copiedName === displayName ? 'Copied name!' : (m.storageCopyOriginalName() ?? 'Copy Original Name')}
                                         >
                                             {#if copiedName === displayName}
                                                 <CheckIcon class="h-3 w-3 text-green-400" />
@@ -291,7 +290,7 @@
                                         type="button"
                                         class="shrink-0 p-0.5 text-textcolor2 hover:text-textcolor transition-colors cursor-pointer"
                                         onclick={() => copyKey(asset.key)}
-                                        title={copiedKey === asset.key ? 'Copied key!' : (language.storageCopyKey ?? 'Copy Asset Key')}
+                                        title={copiedKey === asset.key ? 'Copied key!' : (m.storageCopyKey() ?? 'Copy Asset Key')}
                                     >
                                         {#if copiedKey === asset.key}
                                             <CheckIcon class="h-3 w-3 text-green-400" />
@@ -309,7 +308,7 @@
 
         <!-- Modal Footer -->
         <div class="flex justify-end border-t border-darkborderc px-4 sm:px-5 py-3 bg-darkbg/50">
-            <Button onclick={onClose}>{language.storageClose}</Button>
+            <Button onclick={onClose}>{m.storageClose()}</Button>
         </div>
     </div>
 </div>

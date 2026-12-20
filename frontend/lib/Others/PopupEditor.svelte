@@ -6,7 +6,7 @@ import { onMount } from 'svelte';
     import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import type MonacoEditorType from './MonacoEditor.svelte';
-    import { language } from 'src/lang';
+    import * as m from "src/paraglide/messages";
     import { ParseMarkdown, risuChatParser } from "src/ts/parser/parser.svelte";
     import { tokenize } from 'src/ts/tokenizer/tokenizer';
     import Toggles from '../SideBars/Toggles.svelte';
@@ -88,7 +88,7 @@ import { onMount } from 'svelte';
                         class="bg-blue-500 text-white px-3 py-1 rounded hover:bg-blue-600 transition"
                         onclick={() => (previewing = !previewing)}
                     >
-                        {previewing ? language.edit : language.preview}
+                        {previewing ? m.edit() : m.preview()}
                     </button>
                 {:else}
                     <span class="bg-bgcolor border-none rounded px-2 py-1 text-sm">{languageMode}</span>
@@ -116,9 +116,9 @@ import { onMount } from 'svelte';
                                 "px-3 py-1 rounded transition": true,
                             }} onclick={() => {
                                 showToggles = !showToggles
-                            }}>{language.customPromptTemplateToggle}</button>
+                            }}>{m.customPromptTemplateToggle()}</button>
 
-                            <span class="ml-4">{language.tokens}: {tokens}</span>
+                            <span class="ml-4">{m.tokens()}: {tokens}</span>
                         </div>
                     </div>
 
@@ -132,7 +132,7 @@ import { onMount } from 'svelte';
             {:else if MonacoComponent}
                 <MonacoComponent bind:value={popUpEditorStore.value} language={languageMode} theme="vs-dark" />
             {:else}
-                <div class="flex items-center justify-center h-full text-gray-500">{language.loading}</div>
+                <div class="flex items-center justify-center h-full text-gray-500">{m.loading()}</div>
             {/if}
         </div>
     </div>

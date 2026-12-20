@@ -4,7 +4,7 @@
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 
     import Help from "./Help.svelte";
-    import { language } from "src/lang";
+    import * as m from "src/paraglide/messages";
     import SliderInput from "../UI/GUI/SliderInput.svelte";
     import SegmentedControl from "../UI/GUI/SegmentedControl.svelte";
     import ClaudeThinkingSeparateParams from "../Setting/Pages/ClaudeThinkingSeparateParams.svelte";
@@ -91,7 +91,7 @@ import type { SeparateParameters } from "@risuai/protocol/domain/database.ts";
 </script>
 
 {#if hasTemperature}
-<span class="text-textcolor">{language.temperature} <Help key="tempature"/></span>
+<span class="text-textcolor">{m.temperature()} <Help key="tempature"/></span>
 <SliderInput min={0} max={200} marginBottom bind:value={() => value.temperature ?? -1000, (v: number) => value.temperature = v} multiple={0.01} fixed={2} disableable/>
 {/if}
 <span class="text-textcolor">Top K</span>
@@ -104,9 +104,9 @@ import type { SeparateParameters } from "@risuai/protocol/domain/database.ts";
 <SliderInput min={0} max={1} marginBottom step={0.01} fixed={2} bind:value={() => value.top_a ?? -1000, (v: number) => value.top_a = v} disableable/>
 <span class="text-textcolor">Top P</span>
 <SliderInput min={0} max={1} marginBottom step={0.01} fixed={2} bind:value={() => value.top_p ?? -1000, (v: number) => value.top_p = v} disableable/>
-<span class="text-textcolor">{language.frequencyPenalty}</span>
+<span class="text-textcolor">{m.frequencyPenalty()}</span>
 <SliderInput min={0} max={200} marginBottom step={0.01} fixed={2} bind:value={() => value.frequency_penalty ?? -1000, (v: number) => value.frequency_penalty = v} disableable/>
-<span class="text-textcolor">{language.presensePenalty}</span>
+<span class="text-textcolor">{m.presensePenalty()}</span>
 <SliderInput min={0} max={200} marginBottom step={0.01} fixed={2} bind:value={() => value.presence_penalty ?? -1000, (v: number) => value.presence_penalty = v} disableable/>
 <ClaudeThinkingSeparateParams bind:value={value} {paramKey} />
 {#if hasReasoningEffort}
@@ -135,7 +135,7 @@ import type { SeparateParameters } from "@risuai/protocol/domain/database.ts";
 
                 value = json
             } catch (e) {
-                alert(language.noData)
+                alert(m.noData())
             }
         }}>
             <FileUpIcon />

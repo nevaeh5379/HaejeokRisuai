@@ -1,5 +1,5 @@
 import { alertError, alertMd, waitAlert } from "../gui/alert";
-import { language } from "../../lang";
+import * as m from "src/paraglide/messages";
 
 /**
  * Updates the error handling by adding custom handlers for errors and
@@ -32,7 +32,7 @@ export async function warnNightlyIfNeeded(): Promise<void> {
     return;
   }
 
-  alertMd(language.nightlyWarning);
+  alertMd(m.nightlyWarning());
   await waitAlert();
   //for testing, leave empty
   localStorage.setItem("nightlyWarned", "");

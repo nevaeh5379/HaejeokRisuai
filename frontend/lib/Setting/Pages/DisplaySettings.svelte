@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { language } from "src/lang";
+    import * as m from "src/paraglide/messages";
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
@@ -41,7 +41,7 @@
     });
 </script>
 
-<h2 class="mb-2 text-2xl font-bold mt-2">{language.display}</h2>
+<h2 class="mb-2 text-2xl font-bold mt-2">{m.display()}</h2>
 
 {#if submenu !== -1}
     <div class="rs-segmented-control flex w-full rounded-md border border-darkborderc mb-4 overflow-x-auto h-16 min-h-16 overflow-y-clip">
@@ -53,7 +53,7 @@
             class:bg-darkbutton={submenu === 0}
             aria-pressed={submenu === 0}
         >
-            <span>{language.theme}</span>
+            <span>{m.theme()}</span>
         </button>
         <button
             onclick={() => {
@@ -63,7 +63,7 @@
             class:bg-darkbutton={submenu === 1}
             aria-pressed={submenu === 1}
         >
-            <span>{language.sizeAndSpeed}</span>
+            <span>{m.sizeAndSpeed()}</span>
         </button>
         <button
             onclick={() => {
@@ -73,7 +73,7 @@
             class:bg-darkbutton={submenu === 2}
             aria-pressed={submenu === 2}
         >
-            <span>{language.others}</span>
+            <span>{m.others()}</span>
         </button>
     </div>
 {/if}

@@ -1,6 +1,6 @@
 <script lang="ts">
     import { alertConfirm } from "../../ts/gui/alert";
-    import { language } from "../../lang";
+    import * as m from "src/paraglide/messages";
     
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
@@ -62,7 +62,7 @@
 <div class="absolute w-full h-full z-40 bg-black/50 flex justify-center items-center">
     <div class="bg-darkbg p-4 break-any rounded-md flex flex-col max-w-3xl w-96 max-h-full overflow-y-auto">
         <div class="flex items-center text-textcolor mb-4">
-            <h2 class="mt-0 mb-0">{language.loreBook}</h2>
+            <h2 class="mt-0 mb-0">{m.loreBook()}</h2>
             <div class="grow flex justify-end">
                 <button class="text-textcolor2 hover:text-green-500 mr-2 cursor-pointer items-center" onclick={close}>
                     <XIcon size={24}/>
@@ -86,7 +86,7 @@
                         if(appSettings.loreBook.length === 1){
                             return
                         }
-                        const d = await alertConfirm(`${language.removeConfirm}${lore.name}`)
+                        const d = await alertConfirm(`${m.removeConfirm()}${lore.name}`)
                         if(d){
                             appSettings.loreBookPage = 0
                             let loreBook = appSettings.loreBook

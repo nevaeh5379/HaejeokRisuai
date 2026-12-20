@@ -18,7 +18,7 @@ import { countTokenTexts } from "../../tokenizer/tokenizer";
 import { risuChatParser } from "../../parser/parser.svelte";
 import { getUserName, pickHashRand, selectSingleFile } from "../../util/util";
 import { alertError, alertNormal } from "../../gui/alert";
-import { language } from "../../../lang";
+import * as m from "src/paraglide/messages";
 import { downloadFile, forageStorage } from "../../core/globalApi.svelte";
 import { getModuleLorebooks } from "../modules/modules";
 import { CCardLib } from "@risuai/ccardlib";
@@ -1219,7 +1219,7 @@ export async function exportLoreBook(mode: "global" | "local" | "sglobal") {
 
     await downloadFile(`lorebook_export.json`, stringl);
 
-    alertNormal(language.successExport);
+    alertNormal(m.successExport());
   } catch (error) {
     alertError(error);
   }

@@ -1,5 +1,5 @@
 import type { MessageGenerationInfo } from "@risuai/protocol/domain/database.ts";
-import { language } from "../../../lang";
+import * as m from "src/paraglide/messages";
 import { setChatProcessStage } from "./runtimeState";
 import { getRequestModelLabel } from "../models/modelString";
 import {
@@ -163,7 +163,7 @@ export class LocalChatExecutor implements ChatExecutor {
       }));
     if (plan.ok === false) {
       throwError(
-        language.errors.toomuchtoken +
+        m.errors_toomuchtoken() +
           "\n\nAt token rechecking. Required Tokens: " +
           plan.requiredTokens,
       );

@@ -1,11 +1,11 @@
 <script lang="ts">
-    import { language } from "src/lang";
+    import type { HelpKey } from "src/lang";
     import Help from "src/lib/Others/Help.svelte";
     import { ChevronDownIcon, ChevronRightIcon } from "@lucide/svelte";
 
     interface Props {
         title: string;
-        help?: keyof typeof language.help;
+        help?: HelpKey;
         anchorId?: string;
         open?: boolean;
         children?: import("svelte").Snippet;

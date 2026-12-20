@@ -4,7 +4,7 @@
   import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
   import { PRESET_SETTING_KEYS, createPresetSettings, type PresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
-  import { language } from "src/lang";
+  import * as m from "src/paraglide/messages";
     import ClaudeThinkingSeparateParams from "src/lib/Setting/Pages/ClaudeThinkingSeparateParams.svelte";
     import SegmentedControl from "src/lib/UI/GUI/SegmentedControl.svelte";
     import SliderInput from "src/lib/UI/GUI/SliderInput.svelte";
@@ -219,7 +219,7 @@
 <div class="fixed z-[920] w-dvw h-dvh top-0 left-0 pointer-events-none flex justify-stretch items-stretch">
     <div class="m-4 p-4 bg-bgcolor/80 backdrop-blur-sm rounded-lg shadow-lg pointer-events-auto flex-1 flex flex-col overflow-y-auto">
         <h2 class="text-lg font-bold mb-2 flex items-center">
-            {language.easyPanel}
+            {m.easyPanel()}
             <div class="ml-2 bg-blue-800 p-1 rounded text-sm">Beta</div>
             <button class="ml-auto p-1 rounded hover:bg-selected" onclick={() => {
                 onClose()
@@ -229,10 +229,10 @@
         </h2>
         <SegmentedControl
             options={[
-                { label: language.model, value: 'models' },
-                { label: language.parameters, value: 'parameters' },
-                { label: language.customModels, value: 'customModels' },
-                { label: language.settings, value: 'settings' },
+                { label: m.model(), value: 'models' },
+                { label: m.parameters(), value: 'parameters' },
+                { label: m.customModels(), value: 'customModels' },
+                { label: m.settings(), value: 'settings' },
             ]}
             bind:value={selectedOption}
             size="md"
@@ -240,7 +240,7 @@
 
         {#if !hasEPRequirements}
             <div class="mt-4 p-4 bg-yellow-100 text-yellow-800 rounded">
-                {language.epRequirementsNotMet}
+                {m.epRequirementsNotMet()}
             </div>
 
             <Button className="mt-4" onclick={() => {
@@ -255,34 +255,34 @@
                 epEnabled = true
                 disableSeperateParameterChangeOnPresetChange = true
             }}>
-                {language.run}
+                {m.run()}
             </Button>
 
         {:else if selectedOption === 'models'}
              <div class="w-full grid grid-cols-1 md:grid-cols-2 gap-4 mt-4 justify-center items-center">
                 <div class="col-span-1">
-                    <span class="text-textcolor">{language.mainModel}</span>
+                    <span class="text-textcolor">{m.mainModel()}</span>
                     <ModelList bind:value={aiModel} blankable excludesPrefix="plugin" />
                 </div>
                 <div class="col-span-1">
-                    <span class="text-textcolor">{language.submodel}</span>
+                    <span class="text-textcolor">{m.submodel()}</span>
                     <ModelList bind:value={subModel} blankable excludesPrefix="plugin" />
                 </div>
                 <div class="col-span-1">
-                    <span class="text-textcolor">{language.longTermMemory}</span>
+                    <span class="text-textcolor">{m.longTermMemory()}</span>
                     <ModelList bind:value={seperateModels.memory} blankable excludesPrefix="plugin" />
                 </div>
                 <div class="col-span-1">
-                    <span class="text-textcolor">{language.translator}</span>
+                    <span class="text-textcolor">{m.translator()}</span>
                     <ModelList bind:value={seperateModels.translate} blankable excludesPrefix="plugin" />
                 </div>
                 <div class="col-span-1">
-                    <span class="text-textcolor">{language.emotionImage}</span>
+                    <span class="text-textcolor">{m.emotionImage()}</span>
                     <ModelList bind:value={seperateModels.emotion} blankable excludesPrefix="plugin" />
                 </div>
 
                 <div class="col-span-1">
-                    <span class="text-textcolor">{language.others}</span>
+                    <span class="text-textcolor">{m.others()}</span>
                     <ModelList bind:value={seperateModels.otherAx} blankable excludesPrefix="plugin" />
                 </div>
 
@@ -303,10 +303,10 @@
             {:else}
                 <SegmentedControl
                     options={[
-                        { label: language.longTermMemory, value: 'memory' },
-                        { label: language.translator, value: 'translate' },
-                        { label: language.emotionImage, value: 'emotion' },
-                        { label: language.others, value: 'otherAx' },
+                        { label: m.longTermMemory(), value: 'memory' },
+                        { label: m.translator(), value: 'translate' },
+                        { label: m.emotionImage(), value: 'emotion' },
+                        { label: m.others(), value: 'otherAx' },
                     ]}
                     bind:value={selectedParameterOption}
                     size="md"
@@ -327,7 +327,7 @@
         {:else if selectedOption === 'customModels'}
             <CustomModelsSettings noAccordion />
         {:else if selectedOption === 'settings'}
-             <CheckInput name={language.seperateParametersByModel} bind:check={seperateParametersByModel}/>
+             <CheckInput name={m.seperateParametersByModel()} bind:check={seperateParametersByModel}/>
         {/if}
     </div>
 </div>

@@ -1,7 +1,7 @@
 import { normalizePromptTemplate } from "./promptTemplateNormalization";
 export { normalizePromptTemplate } from "./promptTemplateNormalization";
 import { decryptBuffer, encryptBuffer, selectSingleFile } from "../../util/util";
-import { language } from "../../../lang";
+import * as m from "src/paraglide/messages";
 import { alertNormal } from "../../gui/alert";
 import { prebuiltPresets } from "../../process/templates/templates";
 import { safeStructuredClone } from "../../util/polyfill";
@@ -210,7 +210,7 @@ export async function downloadPreset(
     }
   }
 
-  alertNormal(language.successExport);
+  alertNormal(m.successExport());
 
   return {
     data: pres,

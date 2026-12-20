@@ -8,6 +8,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { resolveBuildVersion } from "./tooling/build-version.mjs";
 import { nodePolyfills } from "vite-plugin-node-polyfills";
 import { resolveLegalConfigured } from "./tooling/legal-config.js";
+import { paraglideVitePlugin } from "@inlang/paraglide-js";
 const localCommonJsPackages = [
   { alias: "chat-core", dir: "shared/chat" },
   { alias: "protocol", dir: "shared/protocol" },
@@ -52,6 +53,13 @@ export default defineConfig(({ command, mode }) => {
       ),
     },
     plugins: [
+      paraglideVitePlugin({
+        project: "./project.inlang",
+        outdir: "./frontend/paraglide",
+        strategy: ["globalVariable", "baseLocale"],
+        disableAsyncLocalStorage: true,
+        outputStructure: "locale-modules",
+      }),
       nodePolyfills({
         globals: {
           Buffer: true,

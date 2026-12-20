@@ -7,8 +7,8 @@
 
 import type { SettingItem } from "./types";
 import { isTauri } from "../core/platform";
-import { changeLanguage, language } from "src/lang";
-import { languageEnglish } from "src/lang/en";
+import { changeLanguage, resolveLocale } from "src/lang";
+import * as m from "src/paraglide/messages";
 import { sleep } from "../util/util";
 import {
   alertNormal,
@@ -26,6 +26,45 @@ import {
 } from "../translator/translator";
 
 export const langState = $state({ changed: false });
+
+type LocaleMessages = Record<string, unknown>;
+
+/**
+ * Lazy JSON loaders for the raw message file of every supported locale.
+ * 모든 지원 로케일의 원본 메시지 파일에 대한 지연 JSON 로더.
+ *
+ * Each entry is a thunk so Vite splits every locale JSON into its own
+ * lazy chunk that is only fetched when a translation download needs it.
+ * 각 항목은 thunk이므로 Vite가 모든 로케일 JSON을 별도의 지연 청크로
+ * 나누고 번역 다운로드에 필요할 때만 가져오게 합니다.
+ */
+const localeMessageLoaders = {
+  de: () => import("../../../messages/de.json"),
+  en: () => import("../../../messages/en.json"),
+  es: () => import("../../../messages/es.json"),
+  ko: () => import("../../../messages/ko.json"),
+  vi: () => import("../../../messages/vi.json"),
+  "zh-Hans": () => import("../../../messages/zh-Hans.json"),
+  "zh-Hant": () => import("../../../messages/zh-Hant.json"),
+} as const;
+
+/**
+ * Loads the raw translation JSON of a language code as a lazy chunk.
+ * 언어 코드에 해당하는 원본 번역 JSON을 지연 청크로 로드합니다.
+ *
+ * Legacy codes such as "cn" are first resolved to their Paraglide locale,
+ * so callers can pass any stored language identifier directly.
+ * "cn"과 같은 레거시 코드는 먼저 Paraglide 로케일로 변환되므로
+ * 호출자는 저장된 언어 식별자를 그대로 전달할 수 있습니다.
+ *
+ * @param lang - Language code whose messages should be downloaded. / 다운로드할 메시지의 언어 코드.
+ * @returns The message map of the resolved locale. / 변환된 로케일의 메시지 맵.
+ */
+async function loadLocaleMessages(lang: string): Promise<LocaleMessages> {
+  const loader = localeMessageLoaders[resolveLocale(lang)];
+  const module = await loader();
+  return module.default as LocaleMessages;
+}
 
 export const languageSettingsItems: SettingItem[] = [
   {
@@ -63,18 +102,21 @@ export const languageSettingsItems: SettingItem[] = [
         if (parseInt(j) === 0) {
           const langs = ["de", "ko", "cn", "vi", "zh-Hant"];
           const lang = parseInt(await alertSelect(langs));
-          await changeLanguage(langs[lang]);
+          const selected = langs[lang];
+          await changeLanguage(selected);
+          const messages = await loadLocaleMessages(selected);
           downloadFile(
             "lang.json",
-            new TextEncoder().encode(JSON.stringify(language, null, 4)),
+            new TextEncoder().encode(JSON.stringify(messages, null, 4)),
           );
           alertNormal(
             "Downloaded JSON, translate it, and send it to the dev by discord DM and email. I will add it to the next version.",
           );
         } else {
+          const messages = await loadLocaleMessages("en");
           downloadFile(
             "lang.json",
-            new TextEncoder().encode(JSON.stringify(languageEnglish, null, 4)),
+            new TextEncoder().encode(JSON.stringify(messages, null, 4)),
           );
           alertNormal(
             "Downloaded JSON, translate it, and send it to the dev by discord DM and email. I will add it to the next version.",
@@ -321,12 +363,12 @@ export const languageSettingsItems: SettingItem[] = [
     condition: (ctx) => !!ctx.db.translator && ctx.db.translatorType === "llm",
     options: {
       onClick: async () => {
-        alertWait(language.loading);
+        alertWait(m.loading());
         try {
           const cache = await exportLLMCacheAsJSON();
           const entries = Object.keys(cache).length;
           if (entries === 0) {
-            alertNormal(language.exportTranslationCacheEmpty);
+            alertNormal(m.exportTranslationCacheEmpty());
             return;
           }
           const json = JSON.stringify(cache, null, 2);
@@ -334,7 +376,7 @@ export const languageSettingsItems: SettingItem[] = [
             "translation_cache.json",
             new TextEncoder().encode(json),
           );
-          alertNormal(language.exportTranslationCacheSuccess);
+          alertNormal(m.exportTranslationCacheSuccess());
         } catch (e: any) {
           alertError(e.message);
         }
@@ -371,22 +413,22 @@ export const languageSettingsItems: SettingItem[] = [
           }
 
           const confirmed = await alertConfirm(
-            language.importTranslationCacheConfirm,
+            m.importTranslationCacheConfirm(),
           );
           if (!confirmed) return;
-          alertWait(language.loading);
+          alertWait(m.loading());
           const { count, failed } = await importLLMCacheFromJSON(
             data as Record<string, string>,
           );
           if (failed > 0) {
             alertError(
-              language.importTranslationCacheFailed
+              m.importTranslationCacheFailed()
                 .replace("{0}", String(count))
                 .replace("{1}", String(failed)),
             );
           } else {
             alertNormal(
-              language.importTranslationCacheSuccess.replace(
+              m.importTranslationCacheSuccess().replace(
                 "{0}",
                 String(count),
               ),
@@ -409,12 +451,12 @@ export const languageSettingsItems: SettingItem[] = [
       onClick: async () => {
         try {
           const confirmed = await alertConfirm(
-            language.clearTranslationCacheConfirm,
+            m.clearTranslationCacheConfirm(),
           );
           if (!confirmed) return;
-          alertWait(language.loading);
+          alertWait(m.loading());
           await clearLLMCache();
-          alertNormal(language.clearTranslationCacheSuccess);
+          alertNormal(m.clearTranslationCacheSuccess());
         } catch (e: any) {
           alertError(e.message);
         }

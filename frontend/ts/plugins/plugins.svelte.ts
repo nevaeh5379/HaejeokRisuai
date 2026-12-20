@@ -6,7 +6,7 @@ export type {
 } from "./apiV3/hooks";
 import { writable } from "svelte/store";
 import { v4 } from "uuid";
-import { language } from "../../lang";
+import * as m from "src/paraglide/messages";
 import { alertConfirm, alertError } from "../gui/alert";
 import { selectSingleFile } from "../util/util";
 import type { OpenAIChat } from "@risuai/chat-core/types.ts";
@@ -391,7 +391,7 @@ export async function importPlugin(
     }
 
     if (!isUpdate && oldPlugin) {
-      const c = await alertConfirm(language.duplicatePluginFoundUpdateIt);
+      const c = await alertConfirm(m.duplicatePluginFoundUpdateIt());
       if (!c) return;
     }
 
@@ -426,7 +426,7 @@ export async function importPlugin(
     await loadPlugins();
   } catch (error) {
     console.error(error);
-    alertError(language.errors.noData);
+    alertError(m.errors_noData());
   }
 }
 
@@ -506,7 +506,7 @@ async function applyBlockedPlugins(blockedPresent: PluginMetadata[]) {
   }
 
   const { alertToast } = await import("../gui/alert");
-  alertToast(language.pluginsAutoDisabled.replace("{0}", names.join(", ")));
+  alertToast(m.pluginsAutoDisabled().replace("{0}", names.join(", ")));
 }
 
 /**
@@ -538,7 +538,7 @@ export async function pluginProcess(
   void arg;
   return {
     success: false,
-    content: language.pluginProviderNotFound,
+    content: m.pluginProviderNotFound(),
   };
 }
 
@@ -565,7 +565,7 @@ export async function handlePluginInstallViaPlugin(
         continue;
       }
       const confirmation = await alertConfirm(
-        language.confirmInstallPluginViaPlugin.replace("{plugin}", plugin.name),
+        m.confirmInstallPluginViaPlugin().replace("{plugin}", plugin.name),
       );
       if (confirmation) trimmedPlugins.push(plugin);
     } else {

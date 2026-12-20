@@ -1,8 +1,6 @@
 <script lang="ts">
     import { CopyIcon, XIcon } from '@lucide/svelte'
-    import { language } from 'src/lang'
-
-    interface Props {
+    import * as m from "src/paraglide/messages";interface Props {
         assetKey: string | null
         imageUrl: string | null
         onClose: () => void
@@ -57,7 +55,7 @@
                     />
                 {:else}
                     <div class="p-12 text-center text-sm text-textcolor2">
-                        {language.storageLoadingPreview}
+                        {m.storageLoadingPreview()}
                     </div>
                 {/if}
             </div>

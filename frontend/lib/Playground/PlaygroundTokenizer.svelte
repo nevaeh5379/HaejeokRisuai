@@ -2,7 +2,7 @@
     import { encodeWithTokenizer, tokenizerList } from "src/ts/tokenizer/tokenizer";
     import TextAreaInput from "../UI/GUI/TextAreaInput.svelte";
     import SelectInput from "../UI/GUI/SelectInput.svelte";
-    import { language } from 'src/lang';
+    import * as m from "src/paraglide/messages";
 
     let input = $state("");
     let output = $state("");
@@ -30,7 +30,7 @@
     }
 </script>
 
-<h2 class="text-4xl text-textcolor my-6 font-black relative">{language.tokenizer}</h2>
+<h2 class="text-4xl text-textcolor my-6 font-black relative">{m.tokenizer()}</h2>
 
 <span class="text-textcolor text-lg">Tokenizer</span>
 
@@ -48,5 +48,5 @@
 
 <TextAreaInput value={output} />
 
-<span class="text-textcolor2 text-lg">{outputLength} {language.tokens}</span>
+<span class="text-textcolor2 text-lg">{outputLength} {m.tokens()}</span>
 <span class="text-textcolor2 text-lg">{time} ms</span>

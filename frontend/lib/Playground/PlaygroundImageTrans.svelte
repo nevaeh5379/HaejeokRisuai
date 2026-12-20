@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { language } from "src/lang";
+    import * as m from "src/paraglide/messages";
     import TextInput from "../UI/GUI/TextInput.svelte";
     import TextAreaInput from "../UI/GUI/TextAreaInput.svelte";
     import Button from "../UI/GUI/Button.svelte";
@@ -358,14 +358,14 @@
     <option value="manual">{"manual"}</option>
 </SelectInput>
 
-<span class="text-textcolor text-lg mt-4">{language.destinationLanguage}</span>
+<span class="text-textcolor text-lg mt-4">{m.destinationLanguage()}</span>
 <TextInput bind:value={selLang} />
 
-<span class="text-textcolor text-lg mt-4">{language.prompt}</span>
+<span class="text-textcolor text-lg mt-4">{m.prompt()}</span>
 <TextAreaInput bind:value={prompt} />
 
 
-<span class="text-textcolor text-lg mt-4">{language.font}</span>
+<span class="text-textcolor text-lg mt-4">{m.font()}</span>
 <TextInput bind:value={fontFamily} />
 
 <span class="text-textcolor text-lg mt-4">fontSize</span>
@@ -373,12 +373,12 @@
 
 {#if mode === 'manual'}
     <Button className="mt-4" onclick={selectFile}>
-        {language.image}
+        {m.image()}
     </Button>
 {/if}
 
 <Button className="mt-4" onclick={() => imageTranslate(0)}>
-    {loading ? 'loading' : language.imageTranslation}
+    {loading ? 'loading' : m.imageTranslation()}
 </Button>
 
 

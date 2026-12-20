@@ -23,7 +23,7 @@
     MessageSquareIcon,
     LayersIcon,
   } from "@lucide/svelte";
-  import { language } from "src/lang";
+  import * as m from "src/paraglide/messages";
   import DisplaySettings from "./Pages/DisplaySettings.svelte";
   import UserSettings from "./Pages/UserSettings.svelte";
   import BotSettings from "./Pages/BotSettings.svelte";
@@ -143,41 +143,41 @@
     }
     switch ($SettingsMenuIndex) {
       case 0:
-        return `${language.data} & ${language.backup}`;
+        return `${m.data()} & ${m.backup()}`;
       case 1:
-        return language.chatBot;
+        return m.chatBot();
       case 2:
-        return language.otherBots;
+        return m.otherBots();
       case 3:
-        return language.display;
+        return m.display();
       case 4:
-        return language.plugin;
+        return m.plugin();
       case 6:
-        return language.advancedSettings;
+        return m.advancedSettings();
       case 7:
-        return language.community;
+        return m.community();
       case 8:
-        return language.globalLoreBook;
+        return m.globalLoreBook();
       case 9:
-        return language.globalRegexScript;
+        return m.globalRegexScript();
       case 10:
-        return language.language;
+        return m.language();
       case 11:
-        return language.accessibility;
+        return m.accessibility();
       case 12:
-        return language.persona;
+        return m.persona();
       case 13:
-        return language.promptTemplate;
+        return m.promptTemplate();
       case 14:
-        return language.modules;
+        return m.modules();
       case 15:
-        return language.hotkey;
+        return m.hotkey();
       case 17:
         return "저장소";
       case 77:
-        return language.supporterThanks;
+        return m.supporterThanks();
       default:
-        return language.settings;
+        return m.settings();
     }
   });
 
@@ -240,14 +240,14 @@
       }}
     >
       <BotIcon />
-      <span>{language.chatBot}</span>
+      <span>{m.chatBot()}</span>
     </button>
 
     <div
       class="rs-settings-bot-submenu flex flex-col ml-3 pl-3 border-l border-darkborderc/60 gap-1 my-1"
     >
       <button
-        title={language.mainModelCardDesc}
+        title={m.mainModelCardDesc()}
         class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs transition-colors text-left {$SettingsMenuIndex ===
           1 &&
         desktopBotTarget.submenu === 0 &&
@@ -262,7 +262,7 @@
       >
         <BotIcon size={13} />
         <span class="truncate">
-          {language.mainModelCardTitle || language.model}
+          {m.mainModelCardTitle() || m.model()}
         </span>
       </button>
       <button
@@ -279,11 +279,11 @@
       >
         <SparkleIcon size={13} />
         <span class="truncate">
-          {language.subModelCardTitle || language.submodel}
+          {m.subModelCardTitle() || m.submodel()}
         </span>
       </button>
       <button
-        title={language.providerCredentialsDesc}
+        title={m.providerCredentialsDesc()}
         class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs transition-colors text-left {$SettingsMenuIndex ===
           1 &&
         desktopBotTarget.submenu === 0 &&
@@ -297,7 +297,7 @@
       >
         <KeyIcon size={13} />
         <span class="truncate">
-          {language.providerSettings || "API & Providers"}
+          {m.providerSettings() || "API & Providers"}
         </span>
       </button>
       <button
@@ -311,7 +311,7 @@
         }}
       >
         <SlidersHorizontal size={13} />
-        <span class="truncate">{language.parameters}</span>
+        <span class="truncate">{m.parameters()}</span>
       </button>
       <button
         class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs transition-colors text-left {$SettingsMenuIndex ===
@@ -324,7 +324,7 @@
         }}
       >
         <MessageSquareIcon size={13} />
-        <span class="truncate">{language.prompt}</span>
+        <span class="truncate">{m.prompt()}</span>
       </button>
       <button
         class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs transition-colors text-left {$SettingsMenuIndex ===
@@ -337,7 +337,7 @@
         }}
       >
         <LayersIcon size={13} />
-        <span class="truncate">{language.others}</span>
+        <span class="truncate">{m.others()}</span>
       </button>
     </div>
 
@@ -350,7 +350,7 @@
       }}
     >
       <ContactIcon />
-      <span>{language.persona}</span>
+      <span>{m.persona()}</span>
     </button>
     <button
       class="flex gap-2 items-center hover:text-textcolor"
@@ -361,7 +361,7 @@
       }}
     >
       <Sailboat />
-      <span>{language.otherBots}</span>
+      <span>{m.otherBots()}</span>
     </button>
     <button
       class="flex gap-2 items-center hover:text-textcolor"
@@ -372,7 +372,7 @@
       }}
     >
       <MonitorIcon />
-      <span>{language.display}</span>
+      <span>{m.display()}</span>
     </button>
   {/if}
   <button
@@ -384,7 +384,7 @@
     }}
   >
     <LanguagesIcon />
-    <span>{language.language}</span>
+    <span>{m.language()}</span>
   </button>
   {#if !$isLite}
     <button
@@ -396,7 +396,7 @@
       }}
     >
       <AccessibilityIcon />
-      <span>{language.accessibility}</span>
+      <span>{m.accessibility()}</span>
     </button>
     <button
       class="flex gap-2 items-center hover:text-textcolor"
@@ -407,7 +407,7 @@
       }}
     >
       <PackageIcon />
-      <span>{language.modules}</span>
+      <span>{m.modules()}</span>
     </button>
     <button
       class="flex gap-2 items-center hover:text-textcolor"
@@ -419,7 +419,7 @@
       data-testid="settings-plugin-button"
     >
       <CodeIcon />
-      <span>{language.plugin}</span>
+      <span>{m.plugin()}</span>
     </button>
   {/if}
   <button
@@ -431,7 +431,7 @@
     }}
   >
     <ArchiveRestoreIcon />
-    <span>{language.data} & {language.backup}</span>
+    <span>{m.data()} & {m.backup()}</span>
   </button>
   <button
     class="flex gap-2 items-center hover:text-textcolor"
@@ -453,7 +453,7 @@
     }}
   >
     <KeyboardIcon />
-    <span>{language.hotkey}</span>
+    <span>{m.hotkey()}</span>
   </button>
   {#if !$isLite}
     <button
@@ -465,7 +465,7 @@
       }}
     >
       <ActivityIcon />
-      <span>{language.advancedSettings}</span>
+      <span>{m.advancedSettings()}</span>
     </button>
     {#if isRemoteStorage || hasLocalExplorers}
       <button
@@ -479,7 +479,7 @@
         }}
       >
         <DatabaseIcon />
-        <span>{language.postgresDbExplorer}</span>
+        <span>{m.postgresDbExplorer()}</span>
       </button>
       <button
         class="flex gap-2 items-center hover:text-textcolor"
@@ -492,7 +492,7 @@
         }}
       >
         <HardDriveIcon />
-        <span>{language.storageExplorer}</span>
+        <span>{m.storageExplorer()}</span>
       </button>
     {/if}
     <button
@@ -506,7 +506,7 @@
       }}
     >
       <CodeIcon />
-      <span>{language.pluginStorageExplorer}</span>
+      <span>{m.pluginStorageExplorer()}</span>
     </button>
     <button
       class="flex gap-2 items-center hover:text-textcolor"
@@ -517,7 +517,7 @@
       }}
     >
       <BoxIcon />
-      <span>{language.supporterThanks}</span>
+      <span>{m.supporterThanks()}</span>
     </button>
     {#each additionalSettingsMenu as menu}
       <button
@@ -550,7 +550,7 @@
           </defs>
           <SparkleIcon color="url(#grad1)" />
         </svg>
-        <span>{language.easyPanel}</span>
+        <span>{m.easyPanel()}</span>
       </button>
     {/if}
   {/if}
@@ -580,7 +580,7 @@
               $mobileBotTargetStore = {
                 submenu: 0,
                 modelTab: "main",
-                title: language.mainModelCardTitle || language.model,
+                title: m.mainModelCardTitle() || m.model(),
               };
               $SettingsMenuIndex = 1;
             }}
@@ -592,7 +592,7 @@
                 <BotIcon size={18} />
               </div>
               <span class="text-base font-medium text-textcolor truncate">
-                {language.mainModelCardTitle || language.model}
+                {m.mainModelCardTitle() || m.model()}
               </span>
             </div>
             <ChevronRight size={18} class="text-textcolor2/60 shrink-0" />
@@ -605,7 +605,7 @@
               $mobileBotTargetStore = {
                 submenu: 0,
                 modelTab: "sub",
-                title: language.subModelCardTitle || language.submodel,
+                title: m.subModelCardTitle() || m.submodel(),
               };
               $SettingsMenuIndex = 1;
             }}
@@ -617,7 +617,7 @@
                 <SparkleIcon size={18} />
               </div>
               <span class="text-base font-medium text-textcolor truncate">
-                {language.subModelCardTitle || language.submodel}
+                {m.subModelCardTitle() || m.submodel()}
               </span>
             </div>
             <ChevronRight size={18} class="text-textcolor2/60 shrink-0" />
@@ -630,7 +630,7 @@
               $mobileBotTargetStore = {
                 submenu: 0,
                 modelTab: "provider",
-                title: language.providerSettings || "API & Providers",
+                title: m.providerSettings() || "API & Providers",
               };
               $SettingsMenuIndex = 1;
             }}
@@ -642,7 +642,7 @@
                 <KeyIcon size={18} />
               </div>
               <span class="text-base font-medium text-textcolor truncate">
-                {language.providerSettings || "API & Providers"}
+                {m.providerSettings() || "API & Providers"}
               </span>
             </div>
             <ChevronRight size={18} class="text-textcolor2/60 shrink-0" />
@@ -654,7 +654,7 @@
             onclick={() => {
               $mobileBotTargetStore = {
                 submenu: 1,
-                title: language.parameters,
+                title: m.parameters(),
               };
               $SettingsMenuIndex = 1;
             }}
@@ -666,7 +666,7 @@
                 <SlidersHorizontal size={18} />
               </div>
               <span class="text-base font-medium text-textcolor truncate">
-                {language.parameters}
+                {m.parameters()}
               </span>
             </div>
             <ChevronRight size={18} class="text-textcolor2/60 shrink-0" />
@@ -676,7 +676,7 @@
           <button
             class="w-full flex items-center justify-between py-3.5 px-4 text-left transition-colors active:bg-textcolor/10 cursor-pointer"
             onclick={() => {
-              $mobileBotTargetStore = { submenu: 2, title: language.prompt };
+              $mobileBotTargetStore = { submenu: 2, title: m.prompt() };
               $SettingsMenuIndex = 1;
             }}
           >
@@ -687,7 +687,7 @@
                 <MessageSquareIcon size={18} />
               </div>
               <span class="text-base font-medium text-textcolor truncate">
-                {language.prompt}
+                {m.prompt()}
               </span>
             </div>
             <ChevronRight size={18} class="text-textcolor2/60 shrink-0" />
@@ -697,7 +697,7 @@
           <button
             class="w-full flex items-center justify-between py-3.5 px-4 text-left transition-colors active:bg-textcolor/10 cursor-pointer"
             onclick={() => {
-              $mobileBotTargetStore = { submenu: 3, title: language.others };
+              $mobileBotTargetStore = { submenu: 3, title: m.others() };
               $SettingsMenuIndex = 1;
             }}
           >
@@ -708,7 +708,7 @@
                 <LayersIcon size={18} />
               </div>
               <span class="text-base font-medium text-textcolor truncate">
-                {language.others}
+                {m.others()}
               </span>
             </div>
             <ChevronRight size={18} class="text-textcolor2/60 shrink-0" />
@@ -728,7 +728,7 @@
                 <ContactIcon size={18} />
               </div>
               <span class="text-base font-medium text-textcolor truncate">
-                {language.persona}
+                {m.persona()}
               </span>
             </div>
             <ChevronRight size={18} class="text-textcolor2/60 shrink-0" />
@@ -748,7 +748,7 @@
                 <PackageIcon size={18} />
               </div>
               <span class="text-base font-medium text-textcolor truncate">
-                {language.modules}
+                {m.modules()}
               </span>
             </div>
             <ChevronRight size={18} class="text-textcolor2/60 shrink-0" />
@@ -768,7 +768,7 @@
                 <Sailboat size={18} />
               </div>
               <span class="text-base font-medium text-textcolor truncate">
-                {language.otherBots}
+                {m.otherBots()}
               </span>
             </div>
             <ChevronRight size={18} class="text-textcolor2/60 shrink-0" />
@@ -801,7 +801,7 @@
                 <MonitorIcon size={18} />
               </div>
               <span class="text-base font-medium text-textcolor truncate">
-                {language.display}
+                {m.display()}
               </span>
             </div>
             <ChevronRight size={18} class="text-textcolor2/60 shrink-0" />
@@ -820,7 +820,7 @@
               <LanguagesIcon size={18} />
             </div>
             <span class="text-base font-medium text-textcolor truncate">
-              {language.language}
+              {m.language()}
             </span>
           </div>
           <ChevronRight size={18} class="text-textcolor2/60 shrink-0" />
@@ -839,7 +839,7 @@
                 <AccessibilityIcon size={18} />
               </div>
               <span class="text-base font-medium text-textcolor truncate">
-                {language.accessibility}
+                {m.accessibility()}
               </span>
             </div>
             <ChevronRight size={18} class="text-textcolor2/60 shrink-0" />
@@ -857,7 +857,7 @@
                 <KeyboardIcon size={18} />
               </div>
               <span class="text-base font-medium text-textcolor truncate">
-                {language.hotkey}
+                {m.hotkey()}
               </span>
             </div>
             <ChevronRight size={18} class="text-textcolor2/60 shrink-0" />
@@ -889,7 +889,7 @@
               <ArchiveRestoreIcon size={18} />
             </div>
             <span class="text-base font-medium text-textcolor truncate">
-              {language.data} & {language.backup}
+              {m.data()} & {m.backup()}
             </span>
           </div>
           <ChevronRight size={18} class="text-textcolor2/60 shrink-0" />
@@ -926,7 +926,7 @@
                 <CodeIcon size={18} />
               </div>
               <span class="text-base font-medium text-textcolor truncate">
-                {language.plugin}
+                {m.plugin()}
               </span>
             </div>
             <ChevronRight size={18} class="text-textcolor2/60 shrink-0" />
@@ -944,7 +944,7 @@
                 <ActivityIcon size={18} />
               </div>
               <span class="text-base font-medium text-textcolor truncate">
-                {language.advancedSettings}
+                {m.advancedSettings()}
               </span>
             </div>
             <ChevronRight size={18} class="text-textcolor2/60 shrink-0" />
@@ -965,7 +965,7 @@
                   <DatabaseIcon size={18} />
                 </div>
                 <span class="text-base font-medium text-textcolor truncate">
-                  {language.postgresDbExplorer}
+                  {m.postgresDbExplorer()}
                 </span>
               </div>
               <ChevronRight size={18} class="text-textcolor2/60 shrink-0" />
@@ -985,7 +985,7 @@
                   <HardDriveIcon size={18} />
                 </div>
                 <span class="text-base font-medium text-textcolor truncate">
-                  {language.storageExplorer}
+                  {m.storageExplorer()}
                 </span>
               </div>
               <ChevronRight size={18} class="text-textcolor2/60 shrink-0" />
@@ -1006,7 +1006,7 @@
                 <CodeIcon size={18} />
               </div>
               <span class="text-base font-medium text-textcolor truncate">
-                {language.pluginStorageExplorer}
+                {m.pluginStorageExplorer()}
               </span>
             </div>
             <ChevronRight size={18} class="text-textcolor2/60 shrink-0" />
@@ -1024,7 +1024,7 @@
                 <BoxIcon size={18} />
               </div>
               <span class="text-base font-medium text-textcolor truncate">
-                {language.supporterThanks}
+                {m.supporterThanks()}
               </span>
             </div>
             <ChevronRight size={18} class="text-textcolor2/60 shrink-0" />
@@ -1063,7 +1063,7 @@
                   <SparkleIcon size={18} />
                 </div>
                 <span class="text-base font-medium text-textcolor truncate">
-                  {language.easyPanel}
+                  {m.easyPanel()}
                 </span>
               </div>
               <ChevronRight size={18} class="text-textcolor2/60 shrink-0" />
@@ -1192,7 +1192,7 @@
           <h1
             class="font-bold text-lg text-textcolor truncate m-0 rs-setting-mobile-title"
           >
-            {$SettingsMenuIndex === -1 ? language.settings : currentMenuTitle}
+            {$SettingsMenuIndex === -1 ? m.settings() : currentMenuTitle}
           </h1>
         </div>
         <button

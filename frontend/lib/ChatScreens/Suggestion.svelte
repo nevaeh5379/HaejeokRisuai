@@ -15,7 +15,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
     import { translate } from "src/ts/translator/translator";
     import { CopyIcon, LanguagesIcon, RefreshCcwIcon } from "@lucide/svelte";
     import { alertConfirm } from "src/ts/gui/alert";
-    import { language } from "src/lang";
+    import * as m from "src/paraglide/messages";
     import { getUserName, replacePlaceholders } from "../../ts/util/util";
     import { onDestroy } from 'svelte';
     import { ParseMarkdown } from "src/ts/parser/parser.svelte";
@@ -222,7 +222,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
     {#if progress}
         <div class="flex bg-textcolor2 p-2 rounded-lg items-center">
             <div class="loadmove mx-2"></div>
-            <div>{language.creatingSuggestions}</div>
+            <div>{m.creatingSuggestions()}</div>
         </div>
     {:else if !isCurrentChatGenerating()}
         {#if appSettings.translator !== ''}
@@ -241,7 +241,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
         <div class="flex mr-2 mb-2">
             <button class="bg-textcolor2 hover:bg-darkbutton font-bold py-2 px-4 rounded-sm text-textcolor"
                 onclick={() => {
-                    alertConfirm(language.askReRollAutoSuggestions).then((result) => {
+                    alertConfirm(m.askReRollAutoSuggestions()).then((result) => {
                         if(result) {
                             suggestMessages = []
                             cancelSuggestionRequest()

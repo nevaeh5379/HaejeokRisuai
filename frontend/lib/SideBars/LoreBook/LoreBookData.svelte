@@ -5,7 +5,7 @@
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { XIcon, LinkIcon, SunIcon, BookCopyIcon, FolderIcon, FolderOpen, PlusIcon } from "@lucide/svelte";
     import { v4 } from "uuid";
-    import { language } from "../../../lang";
+    import * as m from "src/paraglide/messages";
 import type { loreBook } from "@risuai/protocol/domain/database.ts";
 
     import { alertConfirm, alertMd } from "../../../ts/gui/alert";
@@ -203,14 +203,14 @@ import type { loreBook } from "@risuai/protocol/domain/database.ts";
         <button class="valuer" onclick={async () => {
             let shouldRemove = true;
             if (value.mode === 'folder' && externalLoreBooks.some(e => e.folder === value.key)) {
-                const firstConfirm = await alertConfirm(language.folderRemoveConfirm);
+                const firstConfirm = await alertConfirm(m.folderRemoveConfirm());
                 if (!firstConfirm) {
                     shouldRemove = false;
                 }
             }
 
             if (shouldRemove) {
-                const secondConfirm = await alertConfirm(language.removeConfirm + (value.comment || 'Unnamed Folder'));
+                const secondConfirm = await alertConfirm(m.removeConfirm() + (value.comment || 'Unnamed Folder'));
                 if (secondConfirm) {
                     if (!open) {
                         onClose();
@@ -223,12 +223,12 @@ import type { loreBook } from "@risuai/protocol/domain/database.ts";
             <XIcon size={20} />
         </button>
     {:else}
-        <button class="rs-lorebook-title endflex valuer border-darkborderc" onclick={() => alertMd(language.childLoreDesc)}>
+        <button class="rs-lorebook-title endflex valuer border-darkborderc" onclick={() => alertMd(m.childLoreDesc())}>
             <BookCopyIcon size={20} class="mr-1" />
             <span>{getParentLoreName(value)}</span>
         </button>
         <button class="valuer" onclick={async () => {
-            const d = await alertConfirm(language.removeConfirm + getParentLoreName(value))
+            const d = await alertConfirm(m.removeConfirm() + getParentLoreName(value))
             if(d){
                 if(!open){
                     onClose()
@@ -243,7 +243,7 @@ import type { loreBook } from "@risuai/protocol/domain/database.ts";
     {#if open}
         {#if value.mode === 'folder'}
         <div class="border-0 outline-hidden w-full mt-2 flex flex-col mb-2">
-            <span class="text-textcolor mt-6 mb-2">{language.folderName}</span>
+            <span class="text-textcolor mt-6 mb-2">{m.folderName()}</span>
             <TextInput size="sm" bind:value={value.comment}/>
 
             <div class="mt-4">
@@ -270,24 +270,24 @@ import type { loreBook } from "@risuai/protocol/domain/database.ts";
         </div>
         {:else}
         <div class="border-0 outline-hidden w-full mt-2 flex flex-col mb-2">
-            <span class="text-textcolor mt-6">{language.name} <Help key="loreName"/></span>
+            <span class="text-textcolor mt-6">{m.name()} <Help key="loreName"/></span>
             <TextInput size="sm" bind:value={value.comment}/>
             {#if !lorePlus}
                 {#if !value.alwaysActive}
-                    <span class="text-textcolor mt-6">{language.activationKeys} <Help key="loreActivationKey"/></span>
-                    <span class="text-xs text-textcolor2">{language.activationKeysInfo}</span>
+                    <span class="text-textcolor mt-6">{m.activationKeys()} <Help key="loreActivationKey"/></span>
+                    <span class="text-xs text-textcolor2">{m.activationKeysInfo()}</span>
                     <TextInput size="sm" bind:value={value.key}/>
 
                     {#if value.selective}
-                        <span class="text-textcolor mt-6">{language.SecondaryKeys}</span>
-                        <span class="text-xs text-textcolor2">{language.activationKeysInfo}</span>
+                        <span class="text-textcolor mt-6">{m.SecondaryKeys()}</span>
+                        <span class="text-xs text-textcolor2">{m.activationKeysInfo()}</span>
                         <TextInput size="sm" bind:value={value.secondkey}/>
                     {/if}
                 {/if}
             {/if}
             {#if !lorePlus}
                 {#if !(value.activationPercent === undefined || value.activationPercent === null)}
-                    <span class="text-textcolor mt-6">{language.activationProbability}</span>
+                    <span class="text-textcolor mt-6">{m.activationProbability()}</span>
                     <NumberInput size="sm" bind:value={value.activationPercent} onChange={() => {
                         const activationPercent = value.activationPercent
                         if(activationPercent === undefined || activationPercent === null) return
@@ -301,34 +301,34 @@ import type { loreBook } from "@risuai/protocol/domain/database.ts";
                 {/if}
             {/if}
             {#if !lorePlus}
-                <span class="text-textcolor mt-4">{language.insertOrder} <Help key="loreorder"/></span>
+                <span class="text-textcolor mt-4">{m.insertOrder()} <Help key="loreorder"/></span>
                 <NumberInput size="sm" bind:value={value.insertorder} min={0} max={1000}/>
             {/if}
-            <span class="text-textcolor mt-4 mb-2">{language.prompt}</span>
+            <span class="text-textcolor mt-4 mb-2">{m.prompt()}</span>
             <TextAreaInput highlight autocomplete="off" bind:value={value.content} />
             {#await getTokens(value.content)}
-                <span class="text-textcolor2 mt-2 mb-2 text-sm">{tokens} {language.tokens}</span>
+                <span class="text-textcolor2 mt-2 mb-2 text-sm">{tokens} {m.tokens()}</span>
             {:then e}
-                <span class="text-textcolor2 mt-2 mb-2 text-sm">{e} {language.tokens}</span>
+                <span class="text-textcolor2 mt-2 mb-2 text-sm">{e} {m.tokens()}</span>
             {/await}
             <div class="flex items-center mt-4">
-                <Check bind:check={value.alwaysActive} name={language.alwaysActive}/>
+                <Check bind:check={value.alwaysActive} name={m.alwaysActive()}/>
             </div>
             {#if !value.alwaysActive && globalLore.includes(value) && settings.localActivationInGlobalLorebook}
                 <div class="flex items-center mt-2">
-                    <Check check={isLocallyActivated(value)} onChange={(check: boolean) => toggleLocalActive(check, value)} name={language.alwaysActiveInChat}/>
+                    <Check check={isLocallyActivated(value)} onChange={(check: boolean) => toggleLocalActive(check, value)} name={m.alwaysActiveInChat()}/>
                 </div>
             {/if}
             {#if !lorePlus && !value.useRegex}
                 <div class="flex items-center mt-2">
-                    <Check bind:check={value.selective} name={language.selective}/>
-                    <Help key="loreSelective" name={language.selective}/>
+                    <Check bind:check={value.selective} name={m.selective()}/>
+                    <Help key="loreSelective" name={m.selective()}/>
                 </div>
             {/if}
             {#if !lorePlus && !value.alwaysActive}
                 <div class="flex items-center mt-2">
-                    <Check bind:check={value.useRegex} name={language.useRegexLorebook}/>
-                    <Help key="useRegexLorebook" name={language.useRegexLorebook}/>
+                    <Check bind:check={value.useRegex} name={m.useRegexLorebook()}/>
+                    <Help key="useRegexLorebook" name={m.useRegexLorebook()}/>
                 </div>
             {/if}
         </div>

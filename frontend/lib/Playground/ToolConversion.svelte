@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { language } from "src/lang";
+    import * as m from "src/paraglide/messages";
     import Button from "../UI/GUI/Button.svelte";
     import { selectMultipleFile } from "src/ts/util/util";
     import { detectPromptJSONType, promptConvertion } from "src/ts/process/chat/prompt";
@@ -25,8 +25,8 @@
     }
 </script>
 
-<h2 class="text-4xl text-textcolor my-6 font-black relative">{language.promptConvertion}</h2>
-<span class="text-textcolor2">{language.convertionStep1}</span>
+<h2 class="text-4xl text-textcolor my-6 font-black relative">{m.promptConvertion()}</h2>
+<span class="text-textcolor2">{m.convertionStep1()}</span>
 
 <div class="border border-darkborderc flex flex-col rounded-md p-4 gap-2">
     {#each files as file, i}

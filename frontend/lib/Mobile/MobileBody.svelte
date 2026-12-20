@@ -1,7 +1,7 @@
 <script lang="ts">
     import { MobileGUIStack, MobileSideBar, selectedCharID } from "src/ts/core/stores.svelte";
     import { WrenchIcon } from "@lucide/svelte";
-    import { language } from "src/lang";
+    import * as m from "src/paraglide/messages";
     import { isLite } from "src/ts/core/lite";
     import LazyComponent from '../Others/LazyComponent.svelte'
     import { loadCharConfig } from '../SideBars/sidebarPanelLoaders'
@@ -27,7 +27,7 @@
             $MobileSideBar = 1;
         }}
     >
-        {language.Chat || "챗"}
+        {m.Chat() || "챗"}
     </button>
 
     <!-- Tab 2: Character Config -->
@@ -38,7 +38,7 @@
             $MobileSideBar = 2;
         }}
     >
-        {language.character || "캐릭터"}
+        {m.character() || "캐릭터"}
     </button>
 
     <!-- Tab 6: Module & Prompt Toggles -->
@@ -48,7 +48,7 @@
             $MobileSideBar = 6;
         }}
     >
-        {language.promptTemplate || "토글"}
+        {m.promptTemplate() || "토글"}
     </button>
 
     <!-- Tab 3: Dev Tools -->
