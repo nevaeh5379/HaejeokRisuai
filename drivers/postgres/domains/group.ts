@@ -104,26 +104,20 @@ function isGroupAttributeKey(key: keyof GroupChatFields): boolean {
   );
 }
 
-function setPropertyValue(target: object, key: string, value: unknown): void {
-  Object.defineProperty(target, key, {
-    value,
-    enumerable: true,
-    configurable: true,
-    writable: true,
-  });
+function setPropertyValue<T extends object>(
+  target: T,
+  key: string,
+  value: unknown,
+): T {
+  return { ...target, [key]: value };
 }
 
 function setNullableColumn(
   target: Updateable<CharactersTable>,
   column: keyof CharactersTable,
   value: unknown,
-): void {
-  Object.defineProperty(target, column, {
-    value: value === undefined ? null : value,
-    enumerable: true,
-    configurable: true,
-    writable: true,
-  });
+): Updateable<CharactersTable> {
+  return { ...target, [column]: value === undefined ? null : value };
 }
 
 /** Row payload loaded for one group projection. */
@@ -206,7 +200,7 @@ function decodeGroupReadRow<K extends keyof GroupChatFields>(
   keys: readonly K[],
   loaded: GroupReadLoad,
 ): Pick<GroupChatFields, K> {
-  const values: JsonObject = {};
+  let values: JsonObject = {};
   for (const key of keys) {
     let value: unknown = projectGroupKey(key, row, loaded);
     if (
@@ -217,7 +211,7 @@ function decodeGroupReadRow<K extends keyof GroupChatFields>(
     }
     if (key === "chaId") value = row.id;
     if (key === "type") value = "group";
-    setPropertyValue(values, key, value);
+    values = setPropertyValue(values, key, value);
   }
   return projectFields<Pick<GroupChatFields, K>>(values, keys);
 }
@@ -667,7 +661,7 @@ export class GroupStorage implements ISqlStorageDomain<"group"> {
     attributesUpsert: Insertable<CharacterTables["character.attributes"]>[];
     attributesDelete: string[];
   } {
-    const columnPatch: Updateable<CharactersTable> = {};
+    let columnPatch: Updateable<CharactersTable> = {};
     const patchKeySet = new Set<string>(patchKeys);
     const relationKeys = GROUP_RELATION_KEYS.filter((key) =>
       patchKeySet.has(key),
@@ -680,7 +674,7 @@ export class GroupStorage implements ISqlStorageDomain<"group"> {
       const value = patch[key];
       const column = groupColumnOf(key);
       if (column !== undefined) {
-        setNullableColumn(columnPatch, column, value);
+        columnPatch = setNullableColumn(columnPatch, column, value);
       } else if (isGroupAttributeKey(key)) {
         if (value === undefined) {
           attributesDelete.push(key);
@@ -720,9 +714,9 @@ export class GroupStorage implements ISqlStorageDomain<"group"> {
       "characterTalks" in patch ||
       "characterActive" in patch;
 
-    const relationPatch: CharacterUpdate = {};
+    let relationPatch: CharacterUpdate = {};
     for (const key of relationKeys) {
-      setPropertyValue(relationPatch, key, patch[key]);
+      relationPatch = setPropertyValue(relationPatch, key, patch[key]);
     }
     const encodedRelations: CharacterRelationPatchRows = relationKeys.length
       ? Relation.fromPatch(id, relationPatch)

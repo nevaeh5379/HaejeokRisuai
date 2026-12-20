@@ -71,13 +71,12 @@ type CharacterFallbackGroups = {
   active?: boolean[];
 };
 
-function setProperty(target: object, key: string, value: unknown): void {
-  Object.defineProperty(target, key, {
-    value,
-    enumerable: true,
-    configurable: true,
-    writable: true,
-  });
+function setProperty<T extends object>(
+  target: T,
+  key: string,
+  value: unknown,
+): T {
+  return { ...target, [key]: value };
 }
 
 /**
@@ -250,7 +249,7 @@ function isProjectedChatKey(key: string): boolean {
 
 /** Build the `chatPatch` input from legacy chat fallback attribute rows. */
 function buildChatFallbackPatch(attrRows: readonly FallbackAttrRow[]): ChatUpdate {
-  const patch: ChatUpdate = {};
+  let patch: ChatUpdate = {};
   for (const attr of attrRows) {
     if (!isProjectedChatKey(attr.key)) continue;
 
@@ -261,7 +260,7 @@ function buildChatFallbackPatch(attrRows: readonly FallbackAttrRow[]): ChatUpdat
       const normalized = normalizeLegacyScriptState(decoded);
       if (normalized) patch.scriptstate = normalized;
     } else {
-      setProperty(patch, attr.key, decoded);
+      patch = setProperty(patch, attr.key, decoded);
     }
   }
   return patch;
@@ -288,7 +287,7 @@ function buildCharacterFallbackPatch(attrRows: readonly FallbackAttrRow[]): {
   patch: CharacterUpdate;
   groups: CharacterFallbackGroups;
 } {
-  const patch: CharacterUpdate = {};
+  let patch: CharacterUpdate = {};
   const groups: CharacterFallbackGroups = {};
   for (const attr of attrRows) {
     const decoded = decodeFallbackAttr(attr.value);
@@ -302,7 +301,7 @@ function buildCharacterFallbackPatch(attrRows: readonly FallbackAttrRow[]): {
       Object.hasOwn(CHARACTER_FIELD_COLUMNS, attr.key) ||
       Object.hasOwn(CHARACTER_RELATIONS, attr.key)
     ) {
-      setProperty(patch, attr.key, decoded);
+      patch = setProperty(patch, attr.key, decoded);
     }
   }
   return { patch, groups };
@@ -327,16 +326,16 @@ async function updateChatColumns(
   existingOf: (column: keyof ChatsTable) => unknown,
   columns: Updateable<ChatsTable>,
 ): Promise<void> {
-  const columnUpdate: Updateable<ChatsTable> = {};
+  let columnUpdate: Updateable<ChatsTable> = {};
   for (const column of typedKeys(columns)) {
     const incoming = columns[column];
     const existing = existingOf(column);
     if (NON_NULLABLE_CHAT_COLUMNS.has(column)) {
       if (acceptsStringFill(existing, incoming)) {
-        Object.assign(columnUpdate, { [column]: incoming });
+        columnUpdate = { ...columnUpdate, [column]: incoming };
       }
     } else if (existing == null && incoming != null) {
-      Object.assign(columnUpdate, { [column]: incoming });
+      columnUpdate = { ...columnUpdate, [column]: incoming };
     }
   }
 
@@ -356,16 +355,16 @@ async function updateCharacterColumns(
   existingOf: (column: keyof CharactersTable) => unknown,
   columns: Updateable<CharactersTable>,
 ): Promise<void> {
-  const columnUpdate: Updateable<CharactersTable> = {};
+  let columnUpdate: Updateable<CharactersTable> = {};
   for (const column of typedKeys(columns)) {
     const incoming = columns[column];
     const existing = existingOf(column);
     if (NON_NULLABLE_CHARACTER_COLUMNS.has(column)) {
       if (acceptsStringFill(existing, incoming)) {
-        Object.assign(columnUpdate, { [column]: incoming });
+        columnUpdate = { ...columnUpdate, [column]: incoming };
       }
     } else if (existing == null && incoming != null) {
-      Object.assign(columnUpdate, { [column]: incoming });
+      columnUpdate = { ...columnUpdate, [column]: incoming };
     }
   }
 

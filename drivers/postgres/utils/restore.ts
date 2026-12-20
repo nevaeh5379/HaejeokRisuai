@@ -10,6 +10,8 @@ import {
 } from "../../common/restoreApply.ts";
 import { RESTORE_APPLY_BATCH_RECORDS } from "../../common/restoreRecords.ts";
 import { StoragePayloadError } from "../../common/storageErrors.ts";
+import { parse } from "valibot";
+import { jsonObjectSchema } from "../../common/valueSchema.ts";
 import { decodeJsonValue, encodeJsonValue } from "../jsonCodec.ts";
 import type { PostgresDatabase } from "../type.ts";
 import type {
@@ -38,7 +40,7 @@ const RECORDS_TABLE = "system.restore_records" as const;
 function parseRestoreRecord(value: unknown): RestoreRecord | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   if (!("type" in value) || typeof value.type !== "string") return null;
-  return Object.assign([], [value])[0];
+  return parse(jsonObjectSchema<RestoreRecord>(), value);
 }
 
 /** Queue state read back with the remaining record count. 남은 레코드 수와 함께 읽은 큐 상태입니다. */

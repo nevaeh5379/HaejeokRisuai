@@ -109,10 +109,10 @@ function getRows<K extends Key>(
 
 export const Relation = {
   fromPatch(id: string, patch: ChatUpdate): Rows {
-    const relations: Rows = {};
+    let relations: Rows = {};
     for (const key of typedKeys(relationMappers)) {
       if (patch[key] === undefined) continue;
-      Object.assign(relations, { [key]: getRows(id, key, patch) });
+      relations = { ...relations, [key]: getRows(id, key, patch) };
     }
     return relations;
   },

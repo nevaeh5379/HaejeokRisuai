@@ -1,9 +1,17 @@
 import { createHash } from "node:crypto";
 import { sql, type Transaction } from "kysely";
+import { parse } from "valibot";
 import type {
   NormalizedSqlCommit,
   SqlPresetUpsert,
 } from "../../../shared/protocol/src/sqlCommit.ts";
+import type { PluginMetadata } from "../../../shared/protocol/domain/pluginTypes.ts";
+import type { SettingFields } from "../../../shared/protocol/domain/setting.ts";
+import {
+  decodedValueSchema,
+  jsonObjectSchema,
+  keySchema,
+} from "../../common/valueSchema.ts";
 import { encodeJsonValue } from "../jsonCodec.ts";
 import { parseJsonObject } from "../../../shared/protocol/jsonValue.ts";
 import type { JsonObject } from "../../../shared/protocol/json.ts";
@@ -86,13 +94,19 @@ async function applyRootSettings(
   commit: NormalizedSqlCommit,
 ): Promise<void> {
   for (const key of commit.rootDeletes) {
-    await deleteSettingInTrx(trx, Object.assign([], [key])[0]);
+    await deleteSettingInTrx(
+      trx,
+      parse(keySchema<keyof SettingFields>(), key),
+    );
   }
   for (const item of commit.rootUpserts) {
     await writeSettingInTrx(
       trx,
-      Object.assign([], [item.key])[0],
-      Object.assign([], [item.value])[0],
+      parse(keySchema<keyof SettingFields>(), item.key),
+      parse(
+        decodedValueSchema<SettingFields[keyof SettingFields] | undefined>(),
+        item.value,
+      ),
     );
   }
 }
@@ -292,7 +306,7 @@ async function applyPluginCommit(
         id: item.id,
         position: item.position ?? 0,
       };
-      return Object.assign([], [meta])[0];
+      return parse(jsonObjectSchema<PluginMetadata>(), meta);
     });
     await upsertPluginsInTrx(trx, pluginMetas);
   }

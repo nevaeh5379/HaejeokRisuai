@@ -3,10 +3,12 @@
 // the concrete JSON/SQL shapes the writers and readers need, throwing on
 // values the previous `any`-based codec would have handed to PostgreSQL.
 
+import { parse } from "valibot";
 import { decodeJsonValue, encodeJsonValue } from "./jsonCodec.ts";
-import { parseJsonValue } from "../../shared/protocol/jsonValue.ts";
+import { parseJsonObject, parseJsonValue } from "../../shared/protocol/jsonValue.ts";
 import { objectProperty } from "../../shared/protocol/objectProperty.ts";
 import { asUnknownArray } from "../common/relationalRows.ts";
+import { jsonObjectSchema } from "../common/valueSchema.ts";
 import type { JsonObject, JsonValue } from "../../shared/protocol/json.ts";
 
 /** Converts an arbitrary value into a stored JSON value (null when absent). */
@@ -32,7 +34,7 @@ export function projectFields<TValue>(
 ): TValue {
   const out: JsonObject = {};
   for (const key of keys) out[key] = full[key];
-  return Object.assign([], [out])[0];
+  return parse(jsonObjectSchema<TValue>(), out);
 }
 
 /** Deep-checks a value (including object keys) for NUL code points. */
@@ -79,7 +81,9 @@ export function positionOf(value: JsonValue): number {
 /** Applies decoded attribute rows onto a rebuilt JSON object. */
 export function applyAttributes(target: JsonObject, rows: unknown): void {
   if (!Array.isArray(rows)) return;
-  for (const row of rows) {
+  for (const raw of rows) {
+    const row = parseJsonObject(raw);
+    if (row === null) continue;
     const key = objectProperty(row, "key");
     if (typeof key !== "string") continue;
     target[key] = jsonValue(decodeJson(objectProperty(row, "value")));

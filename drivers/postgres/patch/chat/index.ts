@@ -7,12 +7,12 @@ import { Attributes } from "./attributes.ts";
 import { Relation } from "./relation.ts";
 
 export function getColumn(patch: ChatUpdate): Updateable<ChatsTable> {
-  const columns: Updateable<ChatsTable> = {};
+  let columns: Updateable<ChatsTable> = {};
   for (const key of typedKeys(patch)) {
     if (patch[key] === undefined) continue;
     const storage = CHAT_FIELD_STORAGE[key];
     if (storage.kind !== "column") continue;
-    Object.assign(columns, { [storage.column]: patch[key] });
+    columns = { ...columns, [storage.column]: patch[key] };
   }
   return columns;
 }

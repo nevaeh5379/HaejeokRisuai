@@ -1,4 +1,5 @@
 import type { JsonObject, JsonValue } from "../../shared/protocol/json.ts";
+import { parseJsonValue } from "../../shared/protocol/jsonValue.ts";
 import { objectProperty } from "../../shared/protocol/objectProperty.ts";
 import { asUnknownArray } from "../common/relationalRows.ts";
 
@@ -30,19 +31,6 @@ function decodeScript(script?: unknown): unknown {
   }
 
   return buffer.toString("utf16le");
-}
-
-function defineJsonProperty(
-  target: JsonObject,
-  key: string,
-  value: unknown,
-): void {
-  Object.defineProperty(target, key, {
-    value,
-    enumerable: true,
-    configurable: true,
-    writable: true,
-  });
 }
 
 function mapJsonArrayCopyOnWrite<T>(values: T[], mapper: (val: T) => T): T[] {
@@ -92,7 +80,7 @@ function encodeJsonObjectValue(value: object): unknown {
   const result: JsonObject = {};
   for (let index = 0; index < keys.length; index++) {
     const next = index < changed ? originals[index] : encoded[index];
-    defineJsonProperty(result, keys[index], next);
+    result[keys[index]] = parseJsonValue(next) ?? null;
   }
   return result;
 }
@@ -147,7 +135,7 @@ function decodeEntryList(entries: JsonValue[]): JsonObject | null {
     const key = decodeJsonValue(element[0]);
     if (typeof key !== "string") return null;
 
-    defineJsonProperty(decoded, key, decodeJsonValue(element[1]));
+    decoded[key] = parseJsonValue(decodeJsonValue(element[1])) ?? null;
   }
   return decoded;
 }
@@ -173,7 +161,7 @@ function decodeJsonObject(value: object): object {
   const result: JsonObject = {};
   for (let index = 0; index < keys.length; index++) {
     const next = index < changed ? originals[index] : decoded[index];
-    defineJsonProperty(result, keys[index], next);
+    result[keys[index]] = parseJsonValue(next) ?? null;
   }
   return result;
 }

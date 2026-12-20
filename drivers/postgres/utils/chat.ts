@@ -16,6 +16,11 @@ import {
 } from "../relationalCodec.ts";
 import { jsonValue } from "../relationalCodecCore.ts";
 import { decodeJsonValue } from "../jsonCodec.ts";
+import { parse } from "valibot";
+import {
+  decodedValueSchema,
+  jsonObjectSchema,
+} from "../../common/valueSchema.ts";
 import { asUnknownArray } from "../../common/relationalRows.ts";
 import type {
   AttributeRow,
@@ -65,7 +70,7 @@ function readAttribute<K extends keyof ChatFields>(
     if (row.key === key) match = row;
   }
   const decoded = match ? decodeJsonValue(match.value) : undefined;
-  return Object.assign([], [decoded])[0];
+  return parse(decodedValueSchema<ChatFields[K]>(), decoded);
 }
 
 /**
@@ -86,7 +91,7 @@ function readMemory<K extends "hypaV2Data" | "hypaV3Data">(
     if (resolvedKind === kind) match = item;
   }
   const decoded = match ? decodeJsonValue(match.payload) : undefined;
-  return Object.assign([], [decoded])[0];
+  return parse(decodedValueSchema<ChatFields[K]>(), decoded);
 }
 
 /** Reads one string field of a runtime row, undefined when absent. */
@@ -419,7 +424,7 @@ export function rebuild<K extends keyof ChatFields>(
     const reader = CHAT_FIELD_READERS[key];
     result[key] = structuredClone(reader(row, related));
   }
-  return Object.assign([], [result])[0];
+  return parse(jsonObjectSchema<Pick<ChatFields, K>>(), result);
 }
 
 /** Every chat field key, in reader order. */

@@ -1,20 +1,7 @@
-import type { JsonObject } from "../../../shared/protocol/json.ts";
+import type { JsonObject, JsonValue } from "../../../shared/protocol/json.ts";
 import { objectProperty } from "../../../shared/protocol/objectProperty.ts";
 
-function definePropertyValue(
-  target: JsonObject,
-  key: string,
-  value: unknown,
-): void {
-  Object.defineProperty(target, key, {
-    value,
-    enumerable: true,
-    configurable: true,
-    writable: true,
-  });
-}
-
-function canonicalizeJsonText(value: string): unknown {
+function canonicalizeJsonText(value: string): JsonValue {
   const trimmed = value.trim();
   if (
     (trimmed.startsWith("{") && trimmed.endsWith("}")) ||
@@ -29,22 +16,19 @@ function canonicalizeJsonText(value: string): unknown {
   return value;
 }
 
-function canonicalizeRelationValue(value: unknown): unknown {
+function canonicalizeRelationValue(value: unknown): JsonValue {
   if (value === undefined || value === null) return null;
   if (typeof value === "string") return canonicalizeJsonText(value);
   if (Array.isArray(value)) return value.map(canonicalizeRelationValue);
   if (typeof value === "object") {
     const sorted: JsonObject = {};
     for (const key of Object.keys(value).sort()) {
-      definePropertyValue(
-        sorted,
-        key,
-        canonicalizeRelationValue(objectProperty(value, key)),
-      );
+      sorted[key] = canonicalizeRelationValue(objectProperty(value, key));
     }
     return sorted;
   }
-  return value;
+  if (typeof value === "number" || typeof value === "boolean") return value;
+  return null;
 }
 
 /**

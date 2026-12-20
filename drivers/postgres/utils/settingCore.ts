@@ -14,8 +14,18 @@ import {
   projectSettings,
   SETTING_RELATION_DEFINITIONS,
 } from "../settingRelations.ts";
-import { rebuildSettings, splitSetting } from "../settingsCodec.ts";
-import type { JsonObject } from "../../../shared/protocol/json.ts";
+import { parse } from "valibot";
+import {
+  decodedValueSchema,
+  jsonObjectSchema,
+  keySchema,
+} from "../../common/valueSchema.ts";
+import {
+  parseSettingValueRows,
+  rebuildSettings,
+  splitSetting,
+} from "../settingsCodec.ts";
+import type { JsonObject, JsonValue } from "../../../shared/protocol/json.ts";
 import { objectProperty } from "../../../shared/protocol/objectProperty.ts";
 import type { PostgresDatabase } from "../type.ts";
 import { beginRevision, lockStorageRevision } from "./revision.ts";
@@ -111,7 +121,10 @@ function collectScalarSettings(
       row.num_val !== null ||
       row.bool_val !== null
     ) {
-      result[row.key] = Object.assign([], [scalarSettingValue(row)])[0];
+      result[row.key] = parse(
+        decodedValueSchema<JsonValue>(),
+        scalarSettingValue(row),
+      );
     } else {
       complexKeys.push(row.key);
     }
@@ -137,7 +150,7 @@ async function loadComplexSettings(
   if (keysWithValues.length > 0) {
     const rebuilt = rebuildSettings(
       keysWithValues.map((key) => ({ key })),
-      Object.assign([], valueRows),
+      parseSettingValueRows(valueRows),
     );
     for (const k of keysWithValues) {
       result[String(k)] = rebuilt[k];
@@ -163,7 +176,12 @@ export async function readSettingsManyInTrx<K extends keyof SettingFields>(
 ): Promise<Partial<Pick<SettingFields, K>>> {
   const result: JsonObject = {};
   const uniqueKeys = [...new Set(keys)];
-  if (uniqueKeys.length === 0) return Object.assign([], [result])[0];
+  if (uniqueKeys.length === 0) {
+    return parse(
+      jsonObjectSchema<Partial<Pick<SettingFields, K>>>(),
+      result,
+    );
+  }
 
   const settingsRows = await db
     .selectFrom("system.settings")
@@ -173,7 +191,10 @@ export async function readSettingsManyInTrx<K extends keyof SettingFields>(
     .execute();
 
   if (settingsRows.length === 0) {
-    return Object.assign([], [result])[0];
+    return parse(
+      jsonObjectSchema<Partial<Pick<SettingFields, K>>>(),
+      result,
+    );
   }
 
   const complexKeys: string[] = [];
@@ -183,7 +204,10 @@ export async function readSettingsManyInTrx<K extends keyof SettingFields>(
     await loadComplexSettings(db, complexKeys, result);
   }
 
-  return Object.assign([], [result])[0];
+  return parse(
+    jsonObjectSchema<Partial<Pick<SettingFields, K>>>(),
+    result,
+  );
 }
 
 /** Writes the non-scalar value tree of one setting key in batches. */
@@ -334,7 +358,7 @@ export async function listSettingKeys(
     .select("key")
     .orderBy("key", "asc")
     .execute();
-  return Object.assign([], rows.map((r) => r.key));
+  return rows.map((r) => parse(keySchema<keyof SettingFields>(), r.key));
 }
 
 /**
@@ -395,7 +419,7 @@ export async function readPromptSettings(
       result[key] = values[key];
     }
   }
-  return Object.assign([], [result])[0];
+  return parse(jsonObjectSchema<PromptFields>(), result);
 }
 
 /**

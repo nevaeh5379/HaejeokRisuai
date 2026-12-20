@@ -6,8 +6,9 @@ import type {
   ModuleUpdate,
 } from "../../../shared/protocol/domain/module.ts";
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
-import { rebuildSettings, splitSetting } from "../settingsCodec.ts";
-import { projectFields } from "../relationalCodecCore.ts";
+import { parse } from "valibot";
+import { rebuildSettings, parseSettingValueRows, splitSetting } from "../settingsCodec.ts";
+import { jsonObjectSchema } from "../../common/valueSchema.ts";
 import type { JsonObject, JsonValue } from "../../../shared/protocol/json.ts";
 import { parseJsonObject } from "../../../shared/protocol/jsonValue.ts";
 import type { PostgresDatabase } from "../type.ts";
@@ -35,15 +36,14 @@ function buildModuleFields(
   position: number,
   raw: JsonObject,
 ): ModuleFields {
-  return Object.assign([], [
-    {
-      ...raw,
-      id,
-      position,
-      name: typeof raw.name === "string" ? raw.name : "",
-      description: typeof raw.description === "string" ? raw.description : "",
-    },
-  ])[0];
+  return {
+    ...raw,
+    id,
+    position,
+    name: typeof raw.name === "string" ? raw.name : "",
+    description:
+      typeof raw.description === "string" ? raw.description : "",
+  };
 }
 
 /** Value-tree rows of several modules ordered by module and node. */
@@ -195,7 +195,7 @@ export async function readModule(
 
   const rebuilt = rebuildSettings(
     [{ key: id }],
-    Object.assign([], valueRows),
+    parseSettingValueRows(valueRows),
   );
   const raw = parseJsonObject(rebuilt[id]) ?? {};
   return buildModuleFields(record.module_id, Number(record.position), raw);
@@ -233,7 +233,7 @@ export async function readManyModules(
 
   const rebuilt = rebuildSettings(
     foundIds.map((key) => ({ key })),
-    Object.assign([], valueRows),
+    parseSettingValueRows(valueRows),
   );
 
   const result: ModuleFields[] = [];
@@ -440,12 +440,14 @@ export async function listModules<K extends keyof ModuleFields = never>(
 
   const extraKeys = keys.filter((k) => k !== "id" && k !== "position");
   if (extraKeys.length === 0) {
-    return Object.assign(
-      [],
-      records.map((r) => ({
-        id: r.module_id,
-        position: Number(r.position),
-      })),
+    return records.map((r) =>
+      parse(
+        jsonObjectSchema<Pick<ModuleFields, K> & {
+          id: string;
+          position: number;
+        }>(),
+        { id: r.module_id, position: Number(r.position) },
+      ),
     );
   }
 
@@ -454,7 +456,7 @@ export async function listModules<K extends keyof ModuleFields = never>(
 
   const rebuilt = rebuildSettings(
     ids.map((key) => ({ key })),
-    Object.assign([], valueRows),
+    parseSettingValueRows(valueRows),
   );
 
   return records.map((r) => {
@@ -463,16 +465,19 @@ export async function listModules<K extends keyof ModuleFields = never>(
       Number(r.position),
       parseJsonObject(rebuilt[r.module_id]) ?? {},
     );
-    const out: JsonObject = {
+    const out: { [P in keyof ModuleFields]?: unknown } = {
       id: full.id,
       position: full.position,
     };
     for (const k of keys) {
-      out[k] = Object.assign([], [full[k]])[0];
+      out[k] = full[k];
     }
-    return projectFields<Pick<ModuleFields, K> & { id: string; position: number }>(
+    return parse(
+      jsonObjectSchema<Pick<ModuleFields, K> & {
+        id: string;
+        position: number;
+      }>(),
       out,
-      [...keys, "id", "position"],
     );
   });
 }

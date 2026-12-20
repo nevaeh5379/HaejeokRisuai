@@ -1,6 +1,7 @@
 //TODO Files requiring code review
 
 import { sql, type Kysely, type Transaction } from "kysely";
+import { parse } from "valibot";
 import type { Message } from "../../../shared/protocol/domain/database.ts";
 import type {
   SqlChatBranchGraphData,
@@ -11,6 +12,7 @@ import type {
   SqlMessagePage,
 } from "../../../shared/storage/src/sqlStorage.ts";
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
+import { jsonObjectSchema } from "../../common/valueSchema.ts";
 import { rebuildMessage } from "../relationalCodec.ts";
 import type { JsonObject } from "../../../shared/protocol/json.ts";
 import type { PostgresDatabase } from "../type.ts";
@@ -412,7 +414,8 @@ function hydrateMessageRows(
 
   return messageRows.map((row) => {
     const key = `${row.chat_id}\0${row.id}`;
-    return Object.assign([], [
+    return parse(
+      jsonObjectSchema<Message>(),
       rebuildMessage(row, {
         attributes: attrMap.get(key),
         generation: genMap.get(key),
@@ -420,7 +423,7 @@ function hydrateMessageRows(
         promptToggles: promptTogglesMap.get(key),
         promptItems: promptItemsMap.get(key),
       }),
-    ])[0];
+    );
   });
 }
 

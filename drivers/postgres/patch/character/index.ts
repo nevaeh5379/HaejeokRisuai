@@ -7,14 +7,14 @@ import { Attributes } from "./attributes.ts";
 import { Relation } from "./relation.ts";
 
 export function getColumn(patch: CharacterUpdate): Updateable<CharactersTable> {
-  const columns: Updateable<CharactersTable> = {};
+  let columns: Updateable<CharactersTable> = {};
   for (const key of typedKeys(patch)) {
     if (patch[key] === undefined) continue;
     const column = characterColumn(key);
     if (column === undefined) continue;
 
     // The field map pairs domain values with their corresponding SQL columns.
-    Object.assign(columns, { [column]: patch[key] });
+    columns = { ...columns, [column]: patch[key] };
   }
   return columns;
 }

@@ -4,6 +4,8 @@ import type {
   LorebookFields,
   LorebookUpdate,
 } from "../../../shared/protocol/domain/lorebook.ts";
+import { array, custom, parse } from "valibot";
+import { isJsonObject } from "../../common/valueSchema.ts";
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
 import { asUnknownArray } from "../../common/relationalRows.ts";
 import { objectProperty } from "../../../shared/protocol/objectProperty.ts";
@@ -35,7 +37,7 @@ function normalizeGlobalLorebooks(raw: unknown): StoredGlobalLorebook[] {
     const data = asUnknownArray(objectProperty(entry, "data"));
     books.push({
       name: entryText(entry, "name") ?? "",
-      data: data === null ? [] : Object.assign([], data),
+      data: data === null ? [] : parse(array(custom<loreBook>(isJsonObject)), data),
     });
   }
   return books;

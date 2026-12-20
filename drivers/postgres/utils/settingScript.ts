@@ -1,5 +1,7 @@
 import type { Kysely } from "kysely";
 import type { customscript } from "../../../shared/protocol/domain/database.ts";
+import { parse } from "valibot";
+import { jsonObjectSchema } from "../../common/valueSchema.ts";
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
 import { asUnknownArray } from "../../common/relationalRows.ts";
 import type { JsonObject, JsonValue } from "../../../shared/protocol/json.ts";
@@ -21,7 +23,7 @@ function normalizeScripts(raw: unknown): customscript[] {
   const scripts: customscript[] = [];
   for (const entry of list) {
     if (entry === null || typeof entry !== "object") continue;
-    scripts.push(Object.assign([], [entry])[0]);
+    scripts.push(parse(jsonObjectSchema<customscript>(), entry));
   }
   return scripts;
 }
@@ -121,7 +123,7 @@ export async function updateScript(
         updated[key] = value;
       }
     }
-    scripts[position] = Object.assign([], [updated])[0];
+    scripts[position] = parse(jsonObjectSchema<customscript>(), updated);
 
     const rev = await beginRevision(trx, "script:update");
     onRevision?.(rev);

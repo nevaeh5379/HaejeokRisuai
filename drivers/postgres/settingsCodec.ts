@@ -3,6 +3,18 @@
 // ones in `../relationalRows.ts`, so every vendor driver reads and writes the
 // same columns through this codec.
 
+import {
+  array,
+  boolean,
+  literal,
+  nullable,
+  null as nullSchema,
+  number,
+  object,
+  parse,
+  string,
+  variant,
+} from "valibot";
 import type {
   SettingScalarRow,
   SettingValueKeyColumns,
@@ -39,6 +51,102 @@ type SettingDecodedValue = SettingDecodedValues[SettingValueType];
 
 /** Key-only `system.settings` row; the value itself lives in the value rows. */
 type SettingKeyRow = Pick<SettingScalarRow, "key">;
+
+/**
+ * Value row as it arrives from a Kysely `SELECT`: every payload column is
+ * nullable and `value_type` is the full kind union. `parseSettingValueRows`
+ * narrows these rows into the discriminated `SettingValueRow` union at runtime.
+ * Kysely `SELECT`로收到的值行：所有 payload 列可空、`value_type` 为完整 kind 联合；
+ * `parseSettingValueRows` 在运行时将其收窄为判别联合 `SettingValueRow`。
+ */
+export type SettingValueRowLike = SettingValueKeyColumns & {
+  value_type: SettingValueType;
+  text_value: string | null;
+  encoded_text_value: string | null;
+  number_value: number | null;
+  boolean_value: boolean | null;
+};
+
+/** Shared key columns of every `system.*_values` row. */
+const SETTING_VALUE_KEY_SHAPE = {
+  setting_key: string(),
+  node_id: number(),
+  parent_node_id: nullable(number()),
+  member_key: nullable(string()),
+  encoded_member_key: nullable(string()),
+  position: nullable(number()),
+};
+
+/** Variant schema discriminating one stored value kind, payload columns included. */
+const settingValueRowSchema = variant("value_type", [
+  object({
+    ...SETTING_VALUE_KEY_SHAPE,
+    value_type: literal("null"),
+    text_value: nullSchema(),
+    encoded_text_value: nullSchema(),
+    number_value: nullSchema(),
+    boolean_value: nullSchema(),
+  }),
+  object({
+    ...SETTING_VALUE_KEY_SHAPE,
+    value_type: literal("text"),
+    text_value: string(),
+    encoded_text_value: nullSchema(),
+    number_value: nullSchema(),
+    boolean_value: nullSchema(),
+  }),
+  object({
+    ...SETTING_VALUE_KEY_SHAPE,
+    value_type: literal("encoded-text"),
+    text_value: nullSchema(),
+    encoded_text_value: string(),
+    number_value: nullSchema(),
+    boolean_value: nullSchema(),
+  }),
+  object({
+    ...SETTING_VALUE_KEY_SHAPE,
+    value_type: literal("number"),
+    text_value: nullSchema(),
+    encoded_text_value: nullSchema(),
+    number_value: number(),
+    boolean_value: nullSchema(),
+  }),
+  object({
+    ...SETTING_VALUE_KEY_SHAPE,
+    value_type: literal("boolean"),
+    text_value: nullSchema(),
+    encoded_text_value: nullSchema(),
+    number_value: nullSchema(),
+    boolean_value: boolean(),
+  }),
+  object({
+    ...SETTING_VALUE_KEY_SHAPE,
+    value_type: literal("array"),
+    text_value: nullSchema(),
+    encoded_text_value: nullSchema(),
+    number_value: nullSchema(),
+    boolean_value: nullSchema(),
+  }),
+  object({
+    ...SETTING_VALUE_KEY_SHAPE,
+    value_type: literal("object"),
+    text_value: nullSchema(),
+    encoded_text_value: nullSchema(),
+    number_value: nullSchema(),
+    boolean_value: nullSchema(),
+  }),
+]);
+
+/**
+ * Runtime-narrows raw `SELECT` value rows into the discriminated union the
+ * codec consumes. Throws on rows whose `value_type` and payload columns disagree.
+ * 原始 `SELECT` 值行在运行时被收窄为 codec 消费的判别联合；kind 与 payload 列不一致的行会抛出。
+ */
+export function parseSettingValueRows(
+  rows: readonly SettingValueRowLike[],
+): SettingValueRow[] {
+  return parse(array(settingValueRowSchema), [...rows]);
+}
 
 /** Rows produced by `splitSetting`: the root row and every value node. */
 type SettingSplit = { setting: SettingKeyRow; values: SettingValueRow[] };
@@ -274,20 +382,15 @@ function decodeValueByKind(row: SettingValueRow): SettingDecodedValue {
 
 /** Attaches one child value to the parent value its row points at. */
 function attachToParent(
-  parent: object,
+  parent: JsonObject | JsonValue[],
   member: SettingMember,
   value: SettingDecodedValue,
 ): void {
-  if (typeof member === "number" && Array.isArray(parent)) {
-    parent[member] = value;
+  if (Array.isArray(parent)) {
+    if (typeof member === "number") parent[member] = value;
     return;
   }
-  Object.defineProperty(parent, member, {
-    value,
-    configurable: true,
-    enumerable: true,
-    writable: true,
-  });
+  parent[String(member)] = value;
 }
 
 function groupValueRows(

@@ -7,7 +7,8 @@ import type {
 } from "../../../shared/protocol/domain/persona.ts";
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
 import { asUnknownArray } from "../../common/relationalRows.ts";
-import { projectFields } from "../relationalCodecCore.ts";
+import { parse } from "valibot";
+import { jsonObjectSchema } from "../../common/valueSchema.ts";
 import type { JsonObject } from "../../../shared/protocol/json.ts";
 import type { PostgresDatabase } from "../type.ts";
 import { beginRevision, lockStorageRevision } from "./revision.ts";
@@ -49,7 +50,7 @@ function normalizePersonaList(raw: unknown): RisuPersona[] {
       personaPrompt: entryText(entry, "personaPrompt") ?? "",
       icon: entryText(entry, "icon") ?? "",
     };
-    personas.push(Object.assign([], [persona])[0]);
+    personas.push(parse(jsonObjectSchema<RisuPersona>(), persona));
   }
   return personas;
 }
@@ -138,7 +139,7 @@ export async function updatePersona(
       }
     }
     updated.id = id;
-    personas[idx] = Object.assign([], [updated])[0];
+    personas[idx] = parse(jsonObjectSchema<RisuPersona>(), updated);
 
     const rev = await beginRevision(trx, "persona:update");
     onRevision?.(rev);
@@ -254,16 +255,20 @@ export async function listPersonas<K extends keyof PersonaFields = never>(
 
   return slice.map((item, idx) => {
     const full = toPersonaFields(item, offset + idx);
-    const out: JsonObject = {
+    const out: { [P in keyof PersonaFields]?: unknown } = {
       id: full.id,
       position: full.position,
     };
     for (const k of keys) {
-      out[k] = Object.assign([], [full[k]])[0];
+      out[k] = full[k];
     }
-    return projectFields<
-      Pick<PersonaFields, K> & { id: string; position: number }
-    >(out, [...keys, "id", "position"]);
+    return parse(
+      jsonObjectSchema<Pick<PersonaFields, K> & {
+        id: string;
+        position: number;
+      }>(),
+      out,
+    );
   });
 }
 

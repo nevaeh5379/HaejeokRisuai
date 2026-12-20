@@ -1,11 +1,16 @@
 import { createHash } from "node:crypto";
 import { sql, type Kysely, type Transaction } from "kysely";
+import { parse } from "valibot";
 import type {
   PresetFields,
   PresetUpdate,
 } from "../../../shared/protocol/domain/preset.ts";
 import type { PresetSettings } from "../../../shared/protocol/domain/presetSchema.ts";
-import type { JsonObject } from "../../../shared/protocol/json.ts";
+import type { JsonObject, JsonValue } from "../../../shared/protocol/json.ts";
+import {
+  decodedValueSchema,
+  jsonObjectSchema,
+} from "../../common/valueSchema.ts";
 import {
   defaultAutoSuggestPrompt,
   defaultJailbreak,
@@ -422,7 +427,7 @@ export function buildInitialPresetRecord(name: string): {
   for (const key of PRESET_SETTING_KEY_LIST) {
     const value = PRESET_SETTING_DEFAULTS[key]();
     if (value !== undefined) {
-      data[key] = Object.assign([], [value])[0];
+      data[key] = parse(decodedValueSchema<JsonValue>(), value);
     }
   }
 
@@ -502,7 +507,10 @@ export function applyPresetPatch(
   }
 
   for (const [key, value] of patch.setEntries) {
-    nextData[key] = Object.assign([], [encodeJsonValue(value)])[0];
+    nextData[key] = parse(
+      decodedValueSchema<JsonValue>(),
+      encodeJsonValue(value),
+    );
     applyPresetColumnUpdate(columnUpdates, key, value);
   }
 
@@ -530,7 +538,7 @@ export function decodePresetRow<K extends keyof PresetFields>(
     result[key] = decodePresetField(row, projectedData, key);
   }
 
-  return Object.assign([], [result])[0];
+  return parse(jsonObjectSchema<Pick<PresetFields, K>>(), result);
 }
 
 /**
@@ -553,7 +561,10 @@ export function decodePresetListRow<K extends keyof PresetFields>(
     result[key] = decodePresetField(row, projectedData, key);
   }
 
-  return Object.assign([], [result])[0];
+  return parse(
+    jsonObjectSchema<Pick<PresetFields, K> & { id: string; position: number }>(),
+    result,
+  );
 }
 
 /**

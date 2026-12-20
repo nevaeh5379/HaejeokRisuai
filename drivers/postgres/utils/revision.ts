@@ -9,6 +9,7 @@ import type {
   NodePostgresTableSummary,
 } from "../../../shared/protocol/databaseApi.ts";
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
+import { parseJsonObject } from "../../../shared/protocol/jsonValue.ts";
 import type { JsonObject } from "../../../shared/protocol/json.ts";
 import type { PostgresDatabase } from "../type.ts";
 
@@ -86,10 +87,7 @@ function quoteQualifiedIdentifier(name: string): string {
 }
 
 function parsePlainRecord(value: unknown): JsonObject | null {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    return null;
-  }
-  return Object.assign([], [value])[0];
+  return parseJsonObject(value);
 }
 
 function toIsoString(value: Date | string): string {

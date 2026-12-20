@@ -1,5 +1,7 @@
 import type { Kysely, Transaction } from "kysely";
+import { array, parse } from "valibot";
 import type { SqlDatabaseSnapshotResult } from "../../../shared/storage/src/sqlStorage.ts";
+import type { Database } from "../../../shared/protocol/domain/legacy/database.ts";
 import {
   createCharacterRelations,
   createChatRelations,
@@ -8,9 +10,10 @@ import {
   rebuildPluginRecords,
 } from "../../common/sqlStorageCommon.ts";
 import { parseJsonObject } from "../../../shared/protocol/jsonValue.ts";
+import { decodedValueSchema, jsonObjectSchema } from "../../common/valueSchema.ts";
 import { decodeJsonValue, decodeScript } from "../jsonCodec.ts";
 import { rebuildCharacter, rebuildMessage } from "../relationalCodec.ts";
-import { rebuildSettings } from "../settingsCodec.ts";
+import { rebuildSettings, parseSettingValueRows } from "../settingsCodec.ts";
 import type { JsonObject, JsonValue } from "../../../shared/protocol/json.ts";
 import type { PostgresDatabase } from "../type.ts";
 import { rebuildChatSnapshot } from "./chat.ts";
@@ -318,17 +321,9 @@ async function loadSnapshotMessages(trx: Transaction<PostgresDatabase>) {
 }
 
 /** System rows of one snapshot load. */
-type SnapshotSystemRows = {
-  settingsRows: { key: string; text_val: string | null; num_val: number | null; bool_val: boolean | null }[];
-  settingValueRows: readonly { setting_key: string }[];
-  botPresetRows: readonly { preset_id: string; name: string; data: unknown }[];
-  pluginCustomStorageRows: readonly { key: string; value: unknown }[];
-  moduleRecords: readonly { module_id: string }[];
-  moduleValues: readonly object[];
-  pluginRecords: readonly object[];
-  pluginValues: readonly object[];
-  pluginScripts: readonly { plugin_id: string; script: string }[];
-};
+type SnapshotSystemRows = Awaited<ReturnType<typeof loadSnapshotCore>> &
+  Awaited<ReturnType<typeof loadSnapshotModules>> &
+  Awaited<ReturnType<typeof loadSnapshotPlugins>>;
 
 /** Merges scalar settings into the rebuilt settings document. */
 function mergeScalarSettings(
@@ -340,7 +335,7 @@ function mergeScalarSettings(
   const complexSettings = settingsRows.filter((r) => complexKeys.has(r.key));
   const rebuilt = rebuildSettings(
     complexSettings.map((r) => ({ key: r.key })),
-    Object.assign([], settingValueRows),
+    parseSettingValueRows(settingValueRows),
   );
   for (const [key, value] of Object.entries(rebuilt)) {
     database[key] = value;
@@ -362,30 +357,29 @@ function writeSnapshotPlugins(
   >,
 ): void {
   if (rows.pluginCustomStorageRows.length > 0) {
-    database.pluginCustomStorage = Object.fromEntries(
-      rows.pluginCustomStorageRows.map((r) => [
-        r.key,
-        Object.assign([], [decodeJsonValue(r.value)])[0],
-      ]),
-    );
+    const storage: JsonObject = {};
+    for (const r of rows.pluginCustomStorageRows) {
+      storage[r.key] = parse(
+        decodedValueSchema<JsonValue>(),
+        decodeJsonValue(r.value),
+      );
+    }
+    database.pluginCustomStorage = storage;
   }
 
   if (rows.botPresetRows.length > 0) {
-    database.botPresets = Object.assign(
-      [],
-      rows.botPresetRows.map((row) => {
-        const data = parseJsonObject(decodeJsonValue(row.data));
-        return data === null
-          ? { id: row.preset_id, name: row.name }
-          : { ...data, id: row.preset_id };
-      }),
-    );
+    database.botPresets = rows.botPresetRows.map((row): JsonObject => {
+      const data = parseJsonObject(decodeJsonValue(row.data));
+      return data === null
+        ? { id: row.preset_id, name: row.name }
+        : { ...data, id: row.preset_id };
+    });
   }
 
   if (rows.moduleRecords.length > 0) {
     const rebuiltModules = rebuildSettings(
       rows.moduleRecords.map((r) => ({ key: r.module_id })),
-      Object.assign([], rows.moduleValues),
+      parseSettingValueRows(rows.moduleValues),
     );
     database.modules = rows.moduleRecords.map((r) => {
       const stored = parseJsonObject(rebuiltModules[r.module_id]) ?? {};
@@ -398,8 +392,8 @@ function writeSnapshotPlugins(
       rows.pluginScripts.map((r) => [r.plugin_id, decodeScript(r.script)]),
     );
     const rebuiltPlugins = rebuildPluginRecords(
-      Object.assign([], rows.pluginRecords),
-      Object.assign([], rows.pluginValues),
+      [...rows.pluginRecords],
+      parseSettingValueRows(rows.pluginValues),
     );
     database.plugins = rebuiltPlugins.map((p) => ({
       ...p,
@@ -418,6 +412,11 @@ type SnapshotGraphRows = {
 };
 
 /** Rebuilds the relational graph sections of the snapshot database. */
+/** Bridges raw SQL rows into the JSON row shape the graph rebuild consumes. */
+function sqlRows<T>(rows: readonly T[]): JsonObject[] {
+  return parse(array(jsonObjectSchema<JsonObject>()), [...rows]);
+}
+
 function rebuildSnapshotGraph(
   database: JsonObject,
   rows: SnapshotGraphRows,
@@ -425,38 +424,38 @@ function rebuildSnapshotGraph(
   const { charCore, charRelations, chatCore, chatRelations, messageRows } = rows;
   rebuildDatabaseGraph({
     database,
-    characters: Object.assign([], charCore.characters),
-    chats: Object.assign([], chatCore.chats),
-    messages: Object.assign([], messageRows.messages),
+    characters: sqlRows(charCore.characters),
+    chats: sqlRows(chatCore.chats),
+    messages: sqlRows(messageRows.messages),
     characterRelations: createCharacterRelations({
-      attributes: Object.assign([], charCore.charAttributes),
-      tags: Object.assign([], charCore.charTags),
-      greetings: Object.assign([], charCore.charGreetings),
-      biases: Object.assign([], charCore.charBiases),
-      emotions: Object.assign([], charCore.charEmotions),
-      modules: Object.assign([], charRelations.charModules),
-      groupMembers: Object.assign([], charRelations.charGroupMembers),
-      chatFolders: Object.assign([], charRelations.charChatFolders),
-      scripts: Object.assign([], charRelations.charScripts),
-      sdData: Object.assign([], charRelations.charSdData),
-      assets: Object.assign([], charRelations.charAssets),
-      lore: Object.assign([], charRelations.charLore),
+      attributes: [...charCore.charAttributes],
+      tags: [...charCore.charTags],
+      greetings: [...charCore.charGreetings],
+      biases: [...charCore.charBiases],
+      emotions: [...charCore.charEmotions],
+      modules: [...charRelations.charModules],
+      groupMembers: [...charRelations.charGroupMembers],
+      chatFolders: [...charRelations.charChatFolders],
+      scripts: [...charRelations.charScripts],
+      sdData: [...charRelations.charSdData],
+      assets: [...charRelations.charAssets],
+      lore: [...charRelations.charLore],
     }),
     chatRelations: createChatRelations({
-      attributes: Object.assign([], chatCore.chatAttributes),
-      suggestions: Object.assign([], chatCore.chatSuggestions),
-      modules: Object.assign([], chatCore.chatModules),
-      scriptState: Object.assign([], chatCore.chatScriptState),
-      bookmarks: Object.assign([], chatCore.chatBookmarks),
-      memory: Object.assign([], chatRelations.chatMemory),
-      lore: Object.assign([], chatRelations.chatLore),
+      attributes: [...chatCore.chatAttributes],
+      suggestions: [...chatCore.chatSuggestions],
+      modules: [...chatCore.chatModules],
+      scriptState: [...chatCore.chatScriptState],
+      bookmarks: [...chatCore.chatBookmarks],
+      memory: [...chatRelations.chatMemory],
+      lore: [...chatRelations.chatLore],
     }),
     messageRelations: createMessageRelations({
-      attributes: Object.assign([], messageRows.msgAttributes),
-      generations: Object.assign([], messageRows.msgGeneration),
-      promptInfos: Object.assign([], messageRows.msgPromptInfo),
-      promptToggles: Object.assign([], messageRows.msgPromptToggles),
-      promptItems: Object.assign([], messageRows.msgPromptItems),
+      attributes: [...messageRows.msgAttributes],
+      generations: [...messageRows.msgGeneration],
+      promptInfos: [...messageRows.msgPromptInfo],
+      promptToggles: [...messageRows.msgPromptToggles],
+      promptItems: [...messageRows.msgPromptItems],
     }),
     rebuildCharacter,
     rebuildChat: rebuildChatSnapshot,
@@ -513,6 +512,9 @@ export async function exportDatabaseSnapshot(
       messageRows,
     });
 
-    return { revision, database: Object.assign([], [database])[0] };
+    return {
+      revision,
+      database: parse(jsonObjectSchema<Database>(), database),
+    };
   });
 }
