@@ -81,4 +81,3 @@ export interface PromptSections {
   postEverything: OpenAIChat[];
   personaPrompt: OpenAIChat[];
 }
-("use strict");

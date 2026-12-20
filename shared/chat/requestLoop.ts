@@ -1,4 +1,4 @@
-import type { ChatModelResponse } from "./types.ts";
+import type { ChatFailureResponse, ChatModelResponse } from "./types.ts";
 import {
   containsBannedCharacterSet,
   decideFailedRequestRetry,
@@ -31,6 +31,25 @@ export interface ChatRequestFallbackRuntime {
   sleep?(delayMs: number): Promise<void>;
 }
 
+interface FallbackLoopState {
+  retryCount: number;
+  lastResponse?: ChatModelResponse;
+}
+
+interface FallbackRunContext {
+  options: ChatRequestFallbackOptions;
+  runtime: ChatRequestFallbackRuntime;
+  fallbackModels: readonly string[];
+  fallbackIndex: number;
+  fallbackModel: string;
+  state: FallbackLoopState;
+}
+
+type FallbackLoopAction =
+  | { action: "retry" }
+  | { action: "next" }
+  | { action: "return"; response: ChatModelResponse };
+
 function hasUsableFallbackAfter(
   fallbackModels: readonly string[],
   fallbackIndex: number,
@@ -54,14 +73,122 @@ function rejectedBannedResponse(
   };
 }
 
+function abortedAction(): FallbackLoopAction {
+  return { action: "return", response: { type: "fail", result: "Aborted" } };
+}
+
+function bannedRetryAction(
+  context: FallbackRunContext,
+  response: ChatModelResponse,
+): FallbackLoopAction {
+  context.state.retryCount += 1;
+  if (context.state.retryCount <= context.options.requestRetries) {
+    return { action: "retry" };
+  }
+  if (hasUsableFallbackAfter(context.fallbackModels, context.fallbackIndex)) {
+    return { action: "next" };
+  }
+  return { action: "return", response: rejectedBannedResponse(response) };
+}
+
+function completedResponseAction(
+  response: ChatModelResponse,
+  fallbackModel: string,
+): FallbackLoopAction {
+  const usedModel = fallbackModel || response.model;
+  return {
+    action: "return",
+    response: usedModel ? { ...response, model: usedModel } : response,
+  };
+}
+
+async function failedRetryAction(
+  context: FallbackRunContext,
+  response: ChatFailureResponse,
+): Promise<FallbackLoopAction> {
+  const retryDecision = decideFailedRequestRetry({
+    response,
+    retryCount: context.state.retryCount,
+    requestRetries: context.options.requestRetries,
+    antiServerOverloads: context.options.antiServerOverloads,
+    fallbackIndex: context.fallbackIndex,
+    fallbackCount: context.fallbackModels.length,
+  });
+  context.state.retryCount = retryDecision.retryCount;
+  if (retryDecision.delayMs > 0) {
+    await (context.runtime.sleep ?? defaultSleep)(retryDecision.delayMs);
+  }
+
+  if (retryDecision.action === "return") {
+    return { action: "return", response };
+  }
+  if (retryDecision.action === "fallback") return { action: "next" };
+  return { action: "retry" };
+}
+
+function isRuntimeAborted(runtime: ChatRequestFallbackRuntime): boolean {
+  return Boolean(runtime.isAborted?.());
+}
+
+async function evaluateAttemptResponse(
+  context: FallbackRunContext,
+  response: ChatModelResponse,
+): Promise<FallbackLoopAction> {
+  if (
+    response.type === "success" &&
+    containsBannedCharacterSet(
+      response.result,
+      context.options.bannedCharacterSets,
+    )
+  ) {
+    return bannedRetryAction(context, response);
+  }
+
+  if (
+    shouldFallbackOnBlankResponse(
+      response,
+      context.fallbackIndex,
+      context.fallbackModels.length,
+      context.options.fallbackWhenBlankResponse,
+    )
+  ) {
+    return { action: "next" };
+  }
+
+  if (response.type !== "fail" || response.noRetry) {
+    return completedResponseAction(response, context.fallbackModel);
+  }
+
+  return failedRetryAction(context, response);
+}
+
+async function runFallbackRetries(
+  context: FallbackRunContext,
+): Promise<FallbackLoopAction> {
+  for (;;) {
+    if (isRuntimeAborted(context.runtime)) return abortedAction();
+
+    const response = await context.runtime.executeAttempt({
+      fallbackIndex: context.fallbackIndex,
+      fallbackCount: context.fallbackModels.length,
+      fallbackModel: context.fallbackModel,
+      retryCount: context.state.retryCount,
+    });
+    context.state.lastResponse = response;
+
+    if (isRuntimeAborted(context.runtime)) return abortedAction();
+
+    const action = await evaluateAttemptResponse(context, response);
+    if (action.action !== "retry") return action;
+  }
+}
+
 async function executeChatRequestFallbacks(
   options: ChatRequestFallbackOptions,
   runtime: ChatRequestFallbackRuntime,
 ): Promise<ChatModelResponse> {
-  const fallbackModels = Array.isArray(options.fallbackModels)
-    ? options.fallbackModels
-    : [];
-  let lastResponse: ChatModelResponse | undefined;
+  const fallbackModels = options.fallbackModels;
+  const state: FallbackLoopState = { retryCount: 0 };
 
   for (
     let fallbackIndex = 0;
@@ -71,72 +198,26 @@ async function executeChatRequestFallbacks(
     const fallbackModel = fallbackModels[fallbackIndex];
     if (fallbackIndex !== 0 && !fallbackModel) continue;
 
-    let retryCount = 0;
+    const context: FallbackRunContext = {
+      options,
+      runtime,
+      fallbackModels,
+      fallbackIndex,
+      fallbackModel,
+      state,
+    };
+    state.retryCount = 0;
     await runtime.beginFallback?.({
       fallbackIndex,
       fallbackCount: fallbackModels.length,
       fallbackModel,
     });
 
-    while (true) {
-      if (runtime.isAborted?.()) return { type: "fail", result: "Aborted" };
-
-      const context: ChatRequestAttemptContext = {
-        fallbackIndex,
-        fallbackCount: fallbackModels.length,
-        fallbackModel,
-        retryCount,
-      };
-      const response = await runtime.executeAttempt(context);
-      lastResponse = response;
-
-      if (runtime.isAborted?.()) return { type: "fail", result: "Aborted" };
-
-      if (
-        response.type === "success" &&
-        containsBannedCharacterSet(response.result, options.bannedCharacterSets)
-      ) {
-        retryCount += 1;
-        if (retryCount <= options.requestRetries) continue;
-        if (hasUsableFallbackAfter(fallbackModels, fallbackIndex)) break;
-        return rejectedBannedResponse(response);
-      }
-
-      if (
-        shouldFallbackOnBlankResponse(
-          response,
-          fallbackIndex,
-          fallbackModels.length,
-          options.fallbackWhenBlankResponse,
-        )
-      ) {
-        break;
-      }
-
-      if (response.type !== "fail" || response.noRetry) {
-        const usedModel = fallbackModel || response.model;
-        return usedModel ? { ...response, model: usedModel } : response;
-      }
-
-      const retryDecision = decideFailedRequestRetry({
-        response,
-        retryCount,
-        requestRetries: options.requestRetries,
-        antiServerOverloads: options.antiServerOverloads,
-        fallbackIndex,
-        fallbackCount: fallbackModels.length,
-      });
-      retryCount = retryDecision.retryCount;
-      if (retryDecision.delayMs > 0) {
-        await (runtime.sleep ?? defaultSleep)(retryDecision.delayMs);
-      }
-
-      if (retryDecision.action === "return") return response;
-      if (retryDecision.action === "fallback") break;
-    }
+    const action = await runFallbackRetries(context);
+    if (action.action === "return") return action.response;
   }
 
-  return lastResponse ?? { type: "fail", result: "All models failed" };
+  return state.lastResponse ?? { type: "fail", result: "All models failed" };
 }
 
 function defaultSleep(delayMs: number): Promise<void> {

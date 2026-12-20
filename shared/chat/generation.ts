@@ -77,43 +77,55 @@ export interface ExecuteChatModelRequestInput<TCharacter> {
   durableChatId?: string;
   speakerId?: string;
 }
-("use strict");
 
-function hasRenderableContent(chat?: any): any {
+function hasRenderableContent(chat: OpenAIChat): boolean {
   return chat.content !== "" || Boolean(chat.multimodals?.length);
 }
 
-function createChatGenerationPlan<
+function trimRemovableChats(
+  formated: OpenAIChat[],
+  tokenCounts: number[],
+  inputTokens: number,
+  maxContextTokens: number,
+): number {
+  let remaining = inputTokens;
+  let pointer = 0;
+  while (remaining > maxContextTokens && pointer < formated.length) {
+    const chat = formated[pointer];
+    if (chat.removable) {
+      remaining -= tokenCounts[pointer];
+      chat.content = "";
+    }
+    pointer++;
+  }
+  return remaining;
+}
+
+async function createChatGenerationPlan<
   TCharacter,
   TResponse extends { model?: string },
 >(
   runtime: ChatGenerationRuntime<TCharacter, TResponse>,
   input: ChatGenerationPlanInput,
-): Promise<ChatGenerationPlan>;
-async function createChatGenerationPlan(
-  runtime?: any,
-  input?: any,
-): Promise<any> {
-  const formated: any[] = input.formated.map((chat?: any) => ({ ...chat }));
+): Promise<ChatGenerationPlan> {
+  const formated: OpenAIChat[] = input.formated.map((chat) => ({ ...chat }));
   const tokenCounts: number[] = await runtime.tokenizeChatsDetailed(formated);
   let inputTokens = 0;
-  for (let i = 0; i < tokenCounts.length; i++) inputTokens += tokenCounts[i];
+  for (const count of tokenCounts) inputTokens += count;
 
   if (inputTokens > input.maxContextTokens) {
-    let pointer = 0;
-    while (inputTokens > input.maxContextTokens && pointer < formated.length) {
-      if (formated[pointer].removable) {
-        inputTokens -= tokenCounts[pointer];
-        formated[pointer].content = "";
-      }
-      pointer++;
-    }
+    inputTokens = trimRemovableChats(
+      formated,
+      tokenCounts,
+      inputTokens,
+      input.maxContextTokens,
+    );
     if (inputTokens > input.maxContextTokens) {
       return { ok: false, requiredTokens: inputTokens };
     }
   }
 
-  const compacted: any[] = [];
+  const compacted: OpenAIChat[] = [];
   const keptIndexes: number[] = [];
   for (let index = 0; index < formated.length; index++) {
     const chat = formated[index];
@@ -122,7 +134,7 @@ async function createChatGenerationPlan(
       keptIndexes.push(index);
     }
   }
-  const settings: any = runtime.getGenerationSettings();
+  const settings = runtime.getGenerationSettings();
   const outputTokens: number = Math.min(
     settings.maxResponseTokens,
     Math.max(0, input.maxContextTokens - inputTokens),
@@ -139,21 +151,16 @@ async function createChatGenerationPlan(
   };
 }
 
-function executeChatModelRequest<
+async function executeChatModelRequest<
   TCharacter,
   TResponse extends { model?: string },
 >(
   runtime: ChatGenerationRuntime<TCharacter, TResponse>,
   input: ExecuteChatModelRequestInput<TCharacter>,
   signal: AbortSignal,
-): Promise<TResponse>;
-async function executeChatModelRequest(
-  runtime?: any,
-  input?: any,
-  signal?: any,
-): Promise<any> {
+): Promise<TResponse> {
   const { plan } = input;
-  const settings: any = runtime.getGenerationSettings();
+  const settings = runtime.getGenerationSettings();
   if (input.durableChatId) {
     runtime.registerGenerationContext?.({
       realChatId: input.durableChatId,

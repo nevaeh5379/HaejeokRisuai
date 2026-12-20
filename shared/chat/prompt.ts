@@ -14,33 +14,27 @@ export interface TriggerPromptInput {
     start?: string;
   };
 }
-("use strict");
 
 function applyMemoryPromptPolicy(
   chats: OpenAIChat[],
   sections: PromptSections,
   hasPromptTemplate: boolean,
   memoryCardUsed: boolean,
-): OpenAIChat[];
-function applyMemoryPromptPolicy(
-  chats?: any,
-  sections?: any,
-  hasPromptTemplate?: any,
-  memoryCardUsed?: any,
-): any {
-  const memories: any = [];
+): OpenAIChat[] {
+  const memories: OpenAIChat[] = [];
   if (!hasPromptTemplate && chats.length > 0) {
     sections.lastChat.push(chats[chats.length - 1]);
     chats.splice(chats.length - 1, 1);
   }
 
   sections.chats = chats
-    .map((chat?: any) => {
+    .map((chat) => {
       if (chat.memo !== "supaMemory" && chat.memo !== "hypaMemory") {
         chat.removable = true;
       } else if (memoryCardUsed) {
         memories.push(chat);
-        return { role: "system", content: "" };
+        const placeholder: OpenAIChat = { role: "system", content: "" };
+        return placeholder;
       } else {
         chat.content = `<Previous Conversation>${chat.content}</Previous Conversation>`;
       }
@@ -48,7 +42,7 @@ function applyMemoryPromptPolicy(
       return chat;
     })
     .filter(
-      (chat?: any) =>
+      (chat) =>
         chat.content.trim() !== "" || Boolean(chat.multimodals?.length),
     );
 
@@ -59,18 +53,13 @@ function insertDepthPrompts(
   sections: PromptSections,
   depthPrompts: readonly DepthPromptInput[],
   renderPrompt: (prompt: string) => string,
-): void;
-function insertDepthPrompts(
-  sections?: any,
-  depthPrompts?: any,
-  renderPrompt?: any,
-): any {
+): void {
   for (const depthPrompt of depthPrompts) {
-    const chat: any = {
+    const chat: OpenAIChat = {
       role: depthPrompt.role,
       content: renderPrompt(depthPrompt.prompt),
     };
-    const depth: any =
+    const depth =
       depthPrompt.pos === "depth"
         ? depthPrompt.depth
         : sections.chats.length - depthPrompt.depth;
@@ -81,9 +70,8 @@ function insertDepthPrompts(
 function applyTriggerPromptPolicy(
   sections: PromptSections,
   triggerResult?: TriggerPromptInput | null,
-): void;
-function applyTriggerPromptPolicy(sections?: any, triggerResult?: any): any {
-  const prompts: any = triggerResult?.additonalSysPrompt;
+): void {
+  const prompts = triggerResult?.additonalSysPrompt;
   if (!prompts) return;
   if (prompts.promptend) {
     sections.postEverything.push({
@@ -104,17 +92,18 @@ function applyTriggerPromptPolicy(sections?: any, triggerResult?: any): any {
 function buildPromptBiases(
   biases: readonly (readonly [string, number])[],
   renderBias: (text: string) => string,
-): [string, number][];
-function buildPromptBiases(biases?: any, renderBias?: any): any {
-  return biases.map(([text, weight]: any) => [
-    renderBias(
-      text
-        .replaceAll("\\n", "\n")
-        .replaceAll("\\r", "\r")
-        .replaceAll("\\\\", "\\"),
-    ),
-    weight,
-  ]);
+): [string, number][] {
+  return biases.map(
+    ([text, weight]): [string, number] => [
+      renderBias(
+        text
+          .replaceAll("\\n", "\n")
+          .replaceAll("\\r", "\r")
+          .replaceAll("\\\\", "\\"),
+      ),
+      weight,
+    ],
+  );
 }
 
 export {

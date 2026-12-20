@@ -75,6 +75,50 @@ function resolveRequestModel(
   return aiModel;
 }
 
+function resolveReverseProxyOverrides(
+  modelInfo: ProviderModelDescriptor,
+  settings: ProviderExecutionSettings,
+): { customURL?: string; key?: string } {
+  modelInfo.internalID = settings.reverseProxy?.requestModel || "";
+  modelInfo.format = settings.reverseProxy?.format ?? modelInfo.format;
+  return {
+    customURL: settings.reverseProxy?.url,
+    key: settings.reverseProxy?.key,
+  };
+}
+
+function resolveCustomModelOverrides(
+  aiModel: string,
+  settings: ProviderExecutionSettings,
+): { customURL?: string; key?: string } {
+  const customModel = settings.customModels?.find(
+    (item) => item.id === aiModel,
+  );
+  return { customURL: customModel?.url, key: customModel?.key };
+}
+
+function allowsMultiGeneration(
+  request: ProviderRequestContextInput,
+  aiModel: string,
+  settings: ProviderExecutionSettings,
+): boolean {
+  return (
+    settings.genTime > 1 &&
+    aiModel.startsWith("gpt") &&
+    !request.continue &&
+    !request.noMultiGen
+  );
+}
+
+function resolveUseStreaming(
+  request: ProviderRequestContextInput,
+  settings: ProviderExecutionSettings,
+): boolean {
+  return request.forceStreaming
+    ? true
+    : Boolean(settings.useStreaming && request.useStreaming);
+}
+
 function prepareProviderExecutionContext<
   TModel extends ProviderModelDescriptor,
 >(
@@ -88,16 +132,13 @@ function prepareProviderExecutionContext<
   let key: string | undefined;
 
   if (aiModel === "reverse_proxy") {
-    modelInfo.internalID = settings.reverseProxy?.requestModel || "";
-    modelInfo.format = settings.reverseProxy?.format ?? modelInfo.format;
-    customURL = settings.reverseProxy?.url;
-    key = settings.reverseProxy?.key;
+    const overrides = resolveReverseProxyOverrides(modelInfo, settings);
+    customURL = overrides.customURL;
+    key = overrides.key;
   } else if (aiModel.startsWith("xcustom:::")) {
-    const customModel = settings.customModels?.find(
-      (item) => item.id === aiModel,
-    );
-    customURL = customModel?.url;
-    key = customModel?.key;
+    const overrides = resolveCustomModelOverrides(aiModel, settings);
+    customURL = overrides.customURL;
+    key = overrides.key;
   }
 
   return {
@@ -105,21 +146,15 @@ function prepareProviderExecutionContext<
     modelInfo,
     maxTokens: request.maxTokens ?? settings.maxResponseTokens,
     temperature: request.temperature ?? settings.temperaturePercent / 100,
-    useStreaming: request.forceStreaming
-      ? true
-      : Boolean(settings.useStreaming && request.useStreaming),
+    useStreaming: resolveUseStreaming(request, settings),
     continue: request.continue ?? false,
     biasString: request.biasString ?? [],
-    multiGen:
-      settings.genTime > 1 &&
-      aiModel.startsWith("gpt") &&
-      !request.continue &&
-      !request.noMultiGen,
+    multiGen: allowsMultiGeneration(request, aiModel, settings),
     extractJson: request.extractJson ?? settings.extractJson,
     customURL,
     key,
     pluginBlocked: Boolean(
-      request.blockPlugins && modelInfo.id?.startsWith("pluginmodel:::"),
+      request.blockPlugins && modelInfo.id.startsWith("pluginmodel:::"),
     ),
   };
 }

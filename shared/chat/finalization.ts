@@ -55,20 +55,24 @@ const COMPLETION_PUNCTUATION: ReadonlySet<string> = new Set([
   '"',
 ]);
 
+function hasCompletionCodePoint(code: number): boolean {
+  return (
+    (code >= 0x02b0 && code <= 0x02ff) ||
+    (code >= 0x0300 && code <= 0x036f) ||
+    (code >= 0x0590 && code <= 0x05cf) ||
+    (code >= 0x3000 && code <= 0x303f)
+  );
+}
+
 function endsWithCompletionPunctuation(text: string): boolean {
   if (!text) return true;
   let idx = text.length - 1;
   while (idx >= 0 && /\s/.test(text[idx])) idx--;
 
   if (idx < 0) return true;
-  const lastChar = text[idx];
-  const code = text.charCodeAt(idx);
   return (
-    COMPLETION_PUNCTUATION.has(lastChar) ||
-    (code >= 0x02b0 && code <= 0x02ff) ||
-    (code >= 0x0300 && code <= 0x036f) ||
-    (code >= 0x0590 && code <= 0x05cf) ||
-    (code >= 0x3000 && code <= 0x303f)
+    COMPLETION_PUNCTUATION.has(text[idx]) ||
+    hasCompletionCodePoint(text.charCodeAt(idx))
   );
 }
 

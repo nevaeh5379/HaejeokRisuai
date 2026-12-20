@@ -15,6 +15,5 @@ export interface ChatExecutor {
     options?: ChatSendOptions,
   ): Promise<boolean>;
 }
-("use strict");
 
 export {};

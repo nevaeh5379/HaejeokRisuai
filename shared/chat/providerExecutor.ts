@@ -26,7 +26,7 @@ function canExecuteProviderRoute<TRequest, TContext = unknown>(
   handlers: ProviderHandlers<TRequest, TContext>,
 ): boolean {
   const route = resolveProviderRoute(format);
-  return Boolean(route && typeof handlers?.[route] === "function");
+  return Boolean(route && typeof handlers[route] === "function");
 }
 
 async function executeProviderRoute<TRequest, TContext = unknown>(
@@ -44,7 +44,7 @@ async function executeProviderRoute<TRequest, TContext = unknown>(
     };
   }
 
-  const handler = handlers?.[route];
+  const handler = handlers[route];
   if (typeof handler !== "function") {
     return {
       type: "fail",

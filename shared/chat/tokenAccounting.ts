@@ -7,19 +7,17 @@ export interface ChatTokenAccountingOptions {
   supportsInlayImage: boolean;
   visionQuality?: string;
 }
-("use strict");
 
-function calculateMultimodalTokenCost(
-  data: MultiModal,
-  options: ChatTokenAccountingOptions,
-): number;
-function calculateMultimodalTokenCost(data?: any, options?: any): any {
-  if (!options.supportsInlayImage) return options.chatAdditionalTokens;
-  if (options.visionQuality === "low") return 87;
+interface ChatTokenCountState {
+  index: number;
+}
 
-  const encoded: any = options.chatAdditionalTokens;
-  let height: any = data.height ?? 0;
-  let width: any = data.width ?? 0;
+function clampImageDimensions(data: MultiModal): {
+  height: number;
+  width: number;
+} {
+  let height = data.height ?? 0;
+  let width = data.width ?? 0;
 
   if (height === width) {
     if (height > 768) {
@@ -36,21 +34,26 @@ function calculateMultimodalTokenCost(data?: any, options?: any): any {
     width *= 768 / height;
   }
 
-  const chunkSize: any = Math.ceil(width / 512) * Math.ceil(height / 512);
-  return encoded + chunkSize * 2 + 85;
+  return { height, width };
 }
 
-function countChatTokensDetailed(
-  chats: readonly OpenAIChat[],
-  countTexts: (texts: string[]) => Promise<number[]>,
+function calculateMultimodalTokenCost(
+  data: MultiModal,
   options: ChatTokenAccountingOptions,
-): Promise<number[]>;
-async function countChatTokensDetailed(
-  chats?: any,
-  countTexts?: any,
-  options?: any,
-): Promise<any> {
-  const texts: any = [];
+): number {
+  if (!options.supportsInlayImage) return options.chatAdditionalTokens;
+  if (options.visionQuality === "low") return 87;
+
+  const { height, width } = clampImageDimensions(data);
+  const chunkSize = Math.ceil(width / 512) * Math.ceil(height / 512);
+  return options.chatAdditionalTokens + chunkSize * 2 + 85;
+}
+
+function collectChatTexts(
+  chats: readonly OpenAIChat[],
+  options: ChatTokenAccountingOptions,
+): string[] {
+  const texts: string[] = [];
   for (const chat of chats) {
     texts.push(chat.content);
     if (chat.name && options.useName) texts.push(chat.name);
@@ -58,28 +61,44 @@ async function countChatTokensDetailed(
       texts.push(...chat.thoughts);
     }
   }
+  return texts;
+}
 
-  const counts: any = await countTexts(texts);
+function countChatTokenCost(
+  chat: OpenAIChat,
+  counts: number[],
+  state: ChatTokenCountState,
+  options: ChatTokenAccountingOptions,
+): number {
+  let encoded = counts[state.index++] + options.chatAdditionalTokens;
+  if (chat.name && options.useName) encoded += counts[state.index++] + 1;
+  if (options.countThoughts && chat.thoughts?.length) {
+    for (let i = 0; i < chat.thoughts.length; i++) {
+      encoded += counts[state.index++] + 1;
+    }
+  }
+
+  for (const multimodal of chat.multimodals ?? []) {
+    encoded += calculateMultimodalTokenCost(multimodal, options);
+  }
+  return encoded;
+}
+
+async function countChatTokensDetailed(
+  chats: readonly OpenAIChat[],
+  countTexts: (texts: string[]) => Promise<number[]>,
+  options: ChatTokenAccountingOptions,
+): Promise<number[]> {
+  const texts = collectChatTexts(chats, options);
+  const counts: unknown = await countTexts(texts);
   if (!Array.isArray(counts) || counts.length !== texts.length) {
     throw new TypeError("Text token counter returned an invalid count array");
   }
 
-  let countIndex: any = 0;
-  const detailed: any = [];
+  const state: ChatTokenCountState = { index: 0 };
+  const detailed: number[] = [];
   for (const chat of chats) {
-    let encoded: any = counts[countIndex++] + options.chatAdditionalTokens;
-    if (chat.name && options.useName) encoded += counts[countIndex++] + 1;
-    if (options.countThoughts && chat.thoughts?.length) {
-      for (let i: any = 0; i < chat.thoughts.length; i++) {
-        encoded += counts[countIndex++] + 1;
-      }
-    }
-
-    for (const multimodal of chat.multimodals ?? []) {
-      encoded += calculateMultimodalTokenCost(multimodal, options);
-    }
-
-    detailed.push(encoded);
+    detailed.push(countChatTokenCost(chat, counts, state, options));
   }
   return detailed;
 }

@@ -14,7 +14,6 @@ export interface FailedRequestRetryDecision {
   retryCount: number;
   delayMs: number;
 }
-("use strict");
 
 const bannedScriptRegexCache = new Map<string, RegExp>();
 
@@ -31,11 +30,7 @@ function getBannedScriptRegex(set: string): RegExp {
 function containsBannedCharacterSet(
   text: string,
   bannedCharacterSets: readonly string[] | undefined,
-): boolean;
-function containsBannedCharacterSet(
-  text?: any,
-  bannedCharacterSets?: any,
-): any {
+): boolean {
   if (!bannedCharacterSets?.length || !text) return false;
   for (const set of bannedCharacterSets) {
     const checkRegex = getBannedScriptRegex(set);
@@ -49,31 +44,24 @@ function shouldFallbackOnBlankResponse(
   fallbackIndex: number,
   fallbackCount: number,
   enabled: boolean,
-): boolean;
-function shouldFallbackOnBlankResponse(
-  response?: any,
-  fallbackIndex?: any,
-  fallbackCount?: any,
-  enabled?: any,
-): any {
+): boolean {
   return Boolean(
     enabled &&
-    response.type === "success" &&
-    fallbackIndex !== fallbackCount - 1 &&
-    response.result.trim() === "",
+      response.type === "success" &&
+      fallbackIndex !== fallbackCount - 1 &&
+      response.result.trim() === "",
   );
 }
 
-function isPluginModel(model?: any): any {
+function isPluginModel(model: string | undefined): boolean {
   return model === "custom" || Boolean(model?.startsWith("pluginmodel:::"));
 }
 
 function decideFailedRequestRetry(
   input: FailedRequestRetryInput,
-): FailedRequestRetryDecision;
-function decideFailedRequestRetry(input?: any): any {
-  let retryCount: any = input.retryCount;
-  const delayMs: any = input.response.failByServerError ? 1000 : 0;
+): FailedRequestRetryDecision {
+  let retryCount = input.retryCount;
+  const delayMs = input.response.failByServerError ? 1000 : 0;
   if (input.response.failByServerError && input.antiServerOverloads) {
     retryCount -= 0.5;
   }
@@ -84,7 +72,7 @@ function decideFailedRequestRetry(input?: any): any {
     return { action: "retry", retryCount, delayMs };
   }
 
-  const lastFallback: any = input.fallbackIndex === input.fallbackCount - 1;
+  const lastFallback = input.fallbackIndex === input.fallbackCount - 1;
   return {
     action:
       lastFallback || isPluginModel(input.response.model)
