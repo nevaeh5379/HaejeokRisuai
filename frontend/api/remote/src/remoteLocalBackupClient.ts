@@ -326,15 +326,12 @@ export class RemoteLocalBackupClient {
   }
 
   /**
-   * Builds the absolute URL and required headers for streaming a backup file directly
-   * to the server's single-request import endpoint (used by native platforms to bypass
-   * JS bridge Base64 overhead).
-   * 네이티브 플랫폼이 JS 브리지 Base64 오버헤드를 우회해 백업 파일을 서버의 단일 요청
-   * 가져오기 엔드포인트로 직접 스트리밍할 때 필요한 절대 URL과 헤더를 생성합니다.
+   * Returns the URL and headers for single-request backup upload.
+   * 단일 요청 백업 업로드에 필요한 URL과 헤더를 반환합니다.
    *
    * @param id - Import job identifier. 가져오기 작업 식별자입니다.
-   * @param uploadToken - One-time upload token issued by `createImportJob`. `createImportJob`에서 발급한 일회성 업로드 토큰입니다.
-   * @returns Resolved upload URL and HTTP headers. 해석된 업로드 URL과 HTTP 헤더입니다.
+   * @param uploadToken - Upload token issued by `createImportJob`. `createImportJob`에서 발급한 업로드 토큰입니다.
+   * @returns Upload URL and headers. 업로드 URL과 헤더입니다.
    */
   getDirectUploadTarget(
     id: string,
@@ -353,11 +350,11 @@ export class RemoteLocalBackupClient {
   }
 
   /**
-   * Validates the HTTP status and JSON body returned by a direct native upload request.
-   * 네이티브 직접 업로드 요청이 반환한 HTTP 상태 코드와 JSON 본문을 검증합니다.
+   * Parses and validates the response from a direct backup upload.
+   * 직접 백업 업로드 응답을 파싱하고 검증합니다.
    *
-   * @param status - HTTP response status code. HTTP 응답 상태 코드입니다.
-   * @param body - Raw UTF-8 response body text. 원시 UTF-8 응답 본문 텍스트입니다.
+   * @param status - HTTP status code. HTTP 상태 코드입니다.
+   * @param body - Response body text. 응답 본문 텍스트입니다.
    * @returns Validated import completion payload. 검증된 가져오기 완료 페이로드입니다.
    */
   parseImportCompletionResponse(

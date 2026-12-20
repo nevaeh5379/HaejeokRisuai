@@ -1526,9 +1526,8 @@ async function restoreNodeLocalBackupSourceUnlocked(
     applyRemoteProgress(state),
   );
 
-  // Android remote restores stream directly from the picked content URI in Java
-  // to the server without copying to cache or Base64-bouncing over the JS bridge.
-  // Browser Files stream in one request; Tauri retains resumable bounded chunks.
+  // Native uploads stream directly via the plugin; browser Files stream in one
+  // request; Tauri uses resumable bounded chunks.
   const upload = nativeDirectUpload
     ? nativeDirectUpload(nodeStorage, job, (receivedBytes, totalBytes) =>
         progressReporter.updateUpload(receivedBytes, totalBytes),
