@@ -1,5 +1,4 @@
 import { isColdStorageBackupData } from "./coldStorage.ts";
-import type { JsonObject } from "../../protocol/json.ts";
 import {
   getColdStorageBackupKey,
   getInlayBackupKey,
@@ -43,8 +42,17 @@ export interface BackupRestoreEntryHandlers {
   onAsset(assetPath: string, data: Uint8Array): Promise<void> | void;
 }
 
-function isRecord(value: unknown): value is JsonObject {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
+function parseEncryptionTime(value: unknown): number | null {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    return null;
+  }
+  if (!("type" in value) || !("time" in value)) return null;
+  if (value.type !== "account") return null;
+  const time = value.time;
+  if (typeof time !== "number" || !Number.isFinite(time) || time <= 0) {
+    return null;
+  }
+  return time;
 }
 
 async function dispatchEncryptionEntry(
@@ -62,13 +70,8 @@ async function dispatchEncryptionEntry(
       { cause: error },
     );
   }
-  if (
-    !isRecord(value) ||
-    value.type !== "account" ||
-    typeof value.time !== "number" ||
-    !Number.isFinite(value.time) ||
-    value.time <= 0
-  ) {
+  const time = parseEncryptionTime(value);
+  if (time === null) {
     throw new Error(
       "This backup is encrypted, but its encryption metadata is incomplete.",
     );
@@ -76,7 +79,7 @@ async function dispatchEncryptionEntry(
 
   const metadata: AccountBackupEncryptionMetadata = {
     type: "account",
-    time: value.time,
+    time,
   };
   await handlers.onEncryption(metadata);
 }
@@ -106,6 +109,34 @@ async function dispatchColdStorageEntry(
   }
 }
 
+async function dispatchDatabaseStreamEntry(
+  name: string,
+  data: Uint8Array,
+  normalized: string | null,
+  handlers: BackupRestoreEntryHandlers,
+): Promise<void> {
+  if (!normalized) {
+    throw new Error(`Invalid streaming database entry name: ${name}`);
+  }
+
+  await handlers.onDatabaseStream(normalized, data);
+}
+
+async function dispatchInlayEntry(
+  name: string,
+  data: Uint8Array,
+  handlers: BackupRestoreEntryHandlers,
+): Promise<void> {
+  const inlayKey: string | null = getInlayBackupKey(name);
+  if (!inlayKey) throw new Error(`Invalid inlay backup entry: ${name}`);
+  await handlers.onInlay(inlayKey, data);
+}
+
+export interface DispatchBackupRestoreEntryOptions {
+  handlers: BackupRestoreEntryHandlers;
+  textDecoder?: TextDecoder;
+}
+
 /**
  * Dispatches a classified backup entry to host-provided persistence hooks.
  * Format validation and logical target derivation stay in backup-core while
@@ -115,9 +146,10 @@ export async function dispatchBackupRestoreEntry(
   name: string,
   data: Uint8Array,
   classification: BackupEntryClassification,
-  handlers: BackupRestoreEntryHandlers,
-  textDecoder: TextDecoder = new TextDecoder(),
+  options: DispatchBackupRestoreEntryOptions,
 ): Promise<void> {
+  const { handlers } = options;
+  const textDecoder = options.textDecoder ?? new TextDecoder();
   switch (classification.kind) {
     case "encryption":
       await dispatchEncryptionEntry(data, handlers, textDecoder);
@@ -125,21 +157,17 @@ export async function dispatchBackupRestoreEntry(
     case "database":
       await handlers.onDatabase(data);
       return;
-    case "databaseStream": {
-      const normalizedName: string | null = classification.normalized;
-      if (!normalizedName) {
-        throw new Error(`Invalid streaming database entry name: ${name}`);
-      }
-
-      await handlers.onDatabaseStream(normalizedName, data);
+    case "databaseStream":
+      await dispatchDatabaseStreamEntry(
+        name,
+        data,
+        classification.normalized,
+        handlers,
+      );
       return;
-    }
-    case "inlay": {
-      const inlayKey: string | null = getInlayBackupKey(name);
-      if (!inlayKey) throw new Error(`Invalid inlay backup entry: ${name}`);
-      await handlers.onInlay(inlayKey, data);
+    case "inlay":
+      await dispatchInlayEntry(name, data, handlers);
       return;
-    }
     case "coldStorage":
       await dispatchColdStorageEntry(name, data, handlers, textDecoder);
       return;

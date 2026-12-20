@@ -18,17 +18,18 @@ export interface LocalBackupExportPlan {
   inlayKeys: string[];
 }
 
+function backupBasePrefix(mode: LocalBackupMode): string {
+  if (mode === "compatible") return "risu_compatible_backup";
+  if (mode === "partial") return "haejeokrisu_partial_backup";
+  return "haejeokrisu_backup";
+}
+
 export function createLocalBackupExportMetadata(
   mode: LocalBackupMode,
   date = new Date(),
 ): LocalBackupExportMetadata {
   const dateStr = date.toISOString().slice(0, 10);
-  const baseName =
-    mode === "compatible"
-      ? `risu_compatible_backup_${dateStr}`
-      : mode === "partial"
-        ? `haejeokrisu_partial_backup_${dateStr}`
-        : `haejeokrisu_backup_${dateStr}`;
+  const baseName = `${backupBasePrefix(mode)}_${dateStr}`;
 
   return {
     baseName,
@@ -39,10 +40,7 @@ export function createLocalBackupExportMetadata(
 export function createLocalBackupExportPlan(
   input: LocalBackupExportPlanInput,
 ): LocalBackupExportPlan {
-  let assetKeys = input.assetKeys.filter(
-    (key): key is string =>
-      typeof key === "string" && key.startsWith("assets/"),
-  );
+  let assetKeys = input.assetKeys.filter((key) => key.startsWith("assets/"));
 
   if (input.mode === "partial") {
     const essentialAssetKeys = input.essentialAssetKeys ?? new Set<string>();
@@ -52,8 +50,7 @@ export function createLocalBackupExportPlan(
   const inlayKeys =
     input.mode === "native"
       ? (input.inlayKeys ?? []).filter(
-          (key): key is string =>
-            typeof key === "string" && getInlayBackupKey(key) !== null,
+          (key) => getInlayBackupKey(key) !== null,
         )
       : [];
 

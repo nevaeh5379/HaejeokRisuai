@@ -1,4 +1,3 @@
-import { once } from "node:events";
 import {
   createReadStream,
   createWriteStream,
@@ -16,6 +15,13 @@ import {
   LEGACY_RAW_DATABASE_HEADER_BYTES,
   LEGACY_STREAM_COMPRESSED_DATABASE_HEADER_BYTES,
 } from "../legacyHeaders.ts";
+import { RecordTierWriter, writeToStream } from "./legacyStreamTiers.ts";
+import {
+  AsyncByteReader,
+  consumeValue,
+  uint16,
+  uint32,
+} from "./legacyStreamCodecs.ts";
 
 const RAW_HEADER = Buffer.from(LEGACY_RAW_DATABASE_HEADER_BYTES);
 const COMPRESSED_HEADER = Buffer.from(LEGACY_COMPRESSED_DATABASE_HEADER_BYTES);
@@ -38,8 +44,32 @@ type LegacyStreamValue =
   | LegacyStreamValue[]
   | LegacyStreamObject;
 
-/** Runtime shape guard for decoded MessagePack values. */
-function isLegacyStreamValue(value: unknown): value is LegacyStreamValue {
+function parseLegacyStreamArray(
+  value: readonly LegacyStreamValue[],
+): LegacyStreamValue[] | null {
+  const items: LegacyStreamValue[] = [];
+  for (const item of value) {
+    const parsed = parseLegacyStreamValue(item);
+    if (parsed === null) return null;
+    items.push(parsed);
+  }
+  return items;
+}
+
+function parseLegacyStreamRecordShape(
+  value: object,
+): LegacyStreamObject | null {
+  const record: LegacyStreamObject = {};
+  for (const [key, item] of Object.entries(value)) {
+    const parsed = parseLegacyStreamValue(item);
+    if (parsed === null) return null;
+    record[key] = parsed;
+  }
+  return record;
+}
+
+/** Deep runtime shape parser for decoded MessagePack values. */
+function parseLegacyStreamValue(value: unknown): LegacyStreamValue | null {
   if (
     value === null ||
     typeof value === "string" ||
@@ -47,27 +77,20 @@ function isLegacyStreamValue(value: unknown): value is LegacyStreamValue {
     typeof value === "number" ||
     value instanceof Uint8Array
   ) {
-    return true;
+    return value;
   }
-  if (Array.isArray(value)) {
-    return value.every(isLegacyStreamValue);
-  }
-  if (typeof value === "object") {
-    return Object.values(value).every(isLegacyStreamValue);
-  }
-  return false;
+  if (Array.isArray(value)) return parseLegacyStreamArray(value);
+  if (typeof value === "object") return parseLegacyStreamRecordShape(value);
+  return null;
 }
 
-/** True when `value` is a plain object-shaped decoded MessagePack value. */
-function isLegacyStreamRecord(
+/** Object-shaped view of a decoded MessagePack value, or null. */
+function parseLegacyStreamRecord(
   value: LegacyStreamValue,
-): value is LegacyStreamObject {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    !(value instanceof Uint8Array) &&
-    !Array.isArray(value)
-  );
+): LegacyStreamObject | null {
+  if (typeof value !== "object" || value === null) return null;
+  if (value instanceof Uint8Array || Array.isArray(value)) return null;
+  return value;
 }
 
 export class LegacyBackupStreamingUnsupportedError extends Error {
@@ -101,245 +124,6 @@ export interface StreamLegacyBackupResult {
   outputPath: string;
 }
 
-type ByteSink = (bytes: Uint8Array) => void | Promise<void>;
-
-class AsyncByteReader {
-  private readonly iterator: AsyncIterator<Uint8Array>;
-  private current: Uint8Array<ArrayBufferLike> = new Uint8Array();
-  private offset = 0;
-  private done = false;
-
-  constructor(source: AsyncIterable<Uint8Array>) {
-    this.iterator = source[Symbol.asyncIterator]();
-  }
-
-  private async ensureChunk(): Promise<boolean> {
-    while (this.offset >= this.current.length && !this.done) {
-      const next = await this.iterator.next();
-      if (next.done) {
-        this.done = true;
-        this.current = new Uint8Array();
-        this.offset = 0;
-        return false;
-      }
-      const value = next.value;
-      this.current =
-        value instanceof Uint8Array ? value : new Uint8Array(value);
-      this.offset = 0;
-      if (this.current.length > 0) return true;
-    }
-    return this.offset < this.current.length;
-  }
-
-  async readByte(): Promise<number> {
-    if (!(await this.ensureChunk())) {
-      throw new Error("Unexpected end of MessagePack stream");
-    }
-
-    return this.current[this.offset++];
-  }
-
-  async readExact(length: number): Promise<Uint8Array> {
-    if (!Number.isSafeInteger(length) || length < 0) {
-      throw new TypeError("Invalid MessagePack read length");
-    }
-
-    const result = new Uint8Array(length);
-    let written = 0;
-    while (written < length) {
-      if (!(await this.ensureChunk())) {
-        throw new Error("Unexpected end of MessagePack stream");
-      }
-
-      const available = Math.min(
-        length - written,
-        this.current.length - this.offset,
-      );
-      result.set(
-        this.current.subarray(this.offset, this.offset + available),
-        written,
-      );
-      this.offset += available;
-      written += available;
-    }
-    return result;
-  }
-
-  async copyExact(length: number, sink: ByteSink): Promise<void> {
-    let remaining = length;
-    while (remaining > 0) {
-      if (!(await this.ensureChunk())) {
-        throw new Error("Unexpected end of MessagePack stream");
-      }
-
-      const available = Math.min(remaining, this.current.length - this.offset);
-      await sink(this.current.subarray(this.offset, this.offset + available));
-      this.offset += available;
-      remaining -= available;
-    }
-  }
-
-  async hasMore(): Promise<boolean> {
-    return await this.ensureChunk();
-  }
-}
-
-function uint16(bytes: Uint8Array): number {
-  return (bytes[0] << 8) | bytes[1];
-}
-
-function uint32(bytes: Uint8Array): number {
-  return bytes[0] * 0x1000000 + (bytes[1] << 16) + (bytes[2] << 8) + bytes[3];
-}
-
-async function writeToStream(
-  stream: WriteStream,
-  bytes: Uint8Array | string,
-): Promise<void> {
-  if (!stream.write(bytes)) await once(stream, "drain");
-}
-
-async function consumeValue(
-  reader: AsyncByteReader,
-  sink: ByteSink,
-): Promise<void> {
-  const prefix = await reader.readByte();
-  await sink(Uint8Array.of(prefix));
-
-  if (
-    prefix <= 0x7f ||
-    prefix >= 0xe0 ||
-    prefix === 0xc0 ||
-    prefix === 0xc2 ||
-    prefix === 0xc3
-  ) {
-    return;
-  }
-
-  if (prefix >= 0xa0 && prefix <= 0xbf) {
-    await reader.copyExact(prefix & 0x1f, sink);
-    return;
-  }
-
-  if (prefix >= 0x90 && prefix <= 0x9f) {
-    const count = prefix & 0x0f;
-    for (let i = 0; i < count; i++) await consumeValue(reader, sink);
-    return;
-  }
-  if (prefix >= 0x80 && prefix <= 0x8f) {
-    const count = prefix & 0x0f;
-    for (let i = 0; i < count * 2; i++) await consumeValue(reader, sink);
-    return;
-  }
-
-  switch (prefix) {
-    case 0xc1:
-      throw new Error("Invalid reserved MessagePack prefix 0xc1");
-    case 0xc4:
-    case 0xd9: {
-      const header = await reader.readExact(1);
-      await sink(header);
-      await reader.copyExact(header[0], sink);
-      return;
-    }
-    case 0xc5:
-    case 0xda: {
-      const header = await reader.readExact(2);
-      await sink(header);
-      await reader.copyExact(uint16(header), sink);
-      return;
-    }
-    case 0xc6:
-    case 0xdb: {
-      const header = await reader.readExact(4);
-      await sink(header);
-      await reader.copyExact(uint32(header), sink);
-      return;
-    }
-    case 0xc7: {
-      const header = await reader.readExact(2);
-      await sink(header);
-      await reader.copyExact(header[0], sink);
-      return;
-    }
-    case 0xc8: {
-      const header = await reader.readExact(3);
-      await sink(header);
-      await reader.copyExact(uint16(header.subarray(0, 2)), sink);
-      return;
-    }
-    case 0xc9: {
-      const header = await reader.readExact(5);
-      await sink(header);
-      await reader.copyExact(uint32(header.subarray(0, 4)), sink);
-      return;
-    }
-    case 0xca:
-    case 0xce:
-    case 0xd2:
-      await reader.copyExact(4, sink);
-      return;
-    case 0xcb:
-    case 0xcf:
-    case 0xd3:
-      await reader.copyExact(8, sink);
-      return;
-    case 0xcc:
-    case 0xd0:
-      await reader.copyExact(1, sink);
-      return;
-    case 0xcd:
-    case 0xd1:
-    case 0xd4:
-      await reader.copyExact(2, sink);
-      return;
-    case 0xd5:
-      await reader.copyExact(3, sink);
-      return;
-    case 0xd6:
-      await reader.copyExact(5, sink);
-      return;
-    case 0xd7:
-      await reader.copyExact(9, sink);
-      return;
-    case 0xd8:
-      await reader.copyExact(17, sink);
-      return;
-    case 0xdc: {
-      const header = await reader.readExact(2);
-      await sink(header);
-      const count = uint16(header);
-      for (let i = 0; i < count; i++) await consumeValue(reader, sink);
-      return;
-    }
-    case 0xdd: {
-      const header = await reader.readExact(4);
-      await sink(header);
-      const count = uint32(header);
-      for (let i = 0; i < count; i++) await consumeValue(reader, sink);
-      return;
-    }
-    case 0xde: {
-      const header = await reader.readExact(2);
-      await sink(header);
-      const count = uint16(header);
-      for (let i = 0; i < count * 2; i++) await consumeValue(reader, sink);
-      return;
-    }
-    case 0xdf: {
-      const header = await reader.readExact(4);
-      await sink(header);
-      const count = uint32(header);
-      for (let i = 0; i < count * 2; i++) await consumeValue(reader, sink);
-      return;
-    }
-    default:
-      throw new Error(
-        `Unsupported MessagePack prefix 0x${prefix.toString(16)}`,
-      );
-  }
-}
-
 async function readValueBytes(reader: AsyncByteReader): Promise<Uint8Array> {
   const chunks: Uint8Array[] = [];
   let total = 0;
@@ -362,30 +146,67 @@ async function decodeValue(
   reader: AsyncByteReader,
 ): Promise<LegacyStreamValue> {
   const decoded: unknown = unpackr.decode(await readValueBytes(reader));
-  if (!isLegacyStreamValue(decoded)) {
+  const value = parseLegacyStreamValue(decoded);
+  if (value === null) {
     throw new Error(
       "Legacy backup database contains an unsupported MessagePack value",
     );
   }
 
-  return decoded;
+  return value;
+}
+
+interface ContainerCountRead {
+  prefix: number;
+  count: number | null;
+}
+
+async function readArrayCount(
+  reader: AsyncByteReader,
+): Promise<ContainerCountRead> {
+  const prefix = await reader.readByte();
+  if (prefix >= 0x90 && prefix <= 0x9f) {
+    return { prefix, count: prefix & 0x0f };
+  }
+  if (prefix === 0xdc) {
+    return { prefix, count: uint16(await reader.readExact(2)) };
+  }
+  if (prefix === 0xdd) {
+    return { prefix, count: uint32(await reader.readExact(4)) };
+  }
+  return { prefix, count: null };
+}
+
+async function readMapCount(
+  reader: AsyncByteReader,
+): Promise<ContainerCountRead> {
+  const prefix = await reader.readByte();
+  if (prefix >= 0x80 && prefix <= 0x8f) {
+    return { prefix, count: prefix & 0x0f };
+  }
+  if (prefix === 0xde) {
+    return { prefix, count: uint16(await reader.readExact(2)) };
+  }
+  if (prefix === 0xdf) {
+    return { prefix, count: uint32(await reader.readExact(4)) };
+  }
+  return { prefix, count: null };
 }
 
 async function readContainerCount(
   reader: AsyncByteReader,
   kind: "array" | "map",
 ): Promise<number> {
-  const prefix = await reader.readByte();
-  if (kind === "array") {
-    if (prefix >= 0x90 && prefix <= 0x9f) return prefix & 0x0f;
-    if (prefix === 0xdc) return uint16(await reader.readExact(2));
-    if (prefix === 0xdd) return uint32(await reader.readExact(4));
-  } else {
-    if (prefix >= 0x80 && prefix <= 0x8f) return prefix & 0x0f;
-    if (prefix === 0xde) return uint16(await reader.readExact(2));
-    if (prefix === 0xdf) return uint32(await reader.readExact(4));
+  const read =
+    kind === "array"
+      ? await readArrayCount(reader)
+      : await readMapCount(reader);
+  if (read.count === null) {
+    throw new Error(
+      `Expected MessagePack ${kind}, got 0x${read.prefix.toString(16)}`,
+    );
   }
-  throw new Error(`Expected MessagePack ${kind}, got 0x${prefix.toString(16)}`);
+  return read.count;
 }
 
 async function readString(reader: AsyncByteReader): Promise<string> {
@@ -420,148 +241,14 @@ async function copyValueToFile(
 }
 
 function messageData(message: LegacyStreamObject): LegacyStreamObject {
-  const { chatId: _messageId, ...data } = message;
+  const data = { ...message };
+  delete data.chatId;
   return data;
 }
 
-function validId(value: unknown): value is string {
-  return typeof value === "string" && value.length > 0;
-}
-
-class RecordTierWriter {
-  private readonly rootPath: string;
-  private readonly characterPath: string;
-  private readonly chatPath: string;
-  private readonly messagePath: string;
-  private readonly root: WriteStream;
-  private readonly characters: WriteStream;
-  private readonly chats: WriteStream;
-  private readonly messages: WriteStream;
-  private readonly done: Promise<void>[];
-  recordCount = 0;
-
-  private readonly directory: string;
-  private readonly outputPath: string;
-  private readonly encodeRecord: (record: LegacyBackupSqlRecord) => unknown;
-  constructor(
-    directory: string,
-    outputPath: string,
-    encodeRecord: (record: LegacyBackupSqlRecord) => unknown,
-  ) {
-    this.directory = directory;
-    this.outputPath = outputPath;
-    this.encodeRecord = encodeRecord;
-    this.rootPath = join(directory, "legacy-root.ndjson");
-    this.characterPath = join(directory, "legacy-characters.ndjson");
-    this.chatPath = join(directory, "legacy-chats.ndjson");
-    this.messagePath = join(directory, "legacy-messages.ndjson");
-    this.root = createWriteStream(this.rootPath, { flags: "wx", mode: 0o600 });
-    this.characters = createWriteStream(this.characterPath, {
-      flags: "wx",
-      mode: 0o600,
-    });
-    this.chats = createWriteStream(this.chatPath, { flags: "wx", mode: 0o600 });
-    this.messages = createWriteStream(this.messagePath, {
-      flags: "wx",
-      mode: 0o600,
-    });
-    this.done = [this.root, this.characters, this.chats, this.messages].map(
-      (stream) =>
-        new Promise<void>((resolveDone, rejectDone) => {
-          stream.once("finish", resolveDone);
-          stream.once("close", resolveDone);
-          stream.once("error", rejectDone);
-        }),
-    );
-  }
-
-  private streamFor(
-    tier: "root" | "character" | "chat" | "message",
-  ): WriteStream {
-    switch (tier) {
-      case "root":
-        return this.root;
-      case "character":
-        return this.characters;
-      case "chat":
-        return this.chats;
-      case "message":
-        return this.messages;
-    }
-  }
-
-  encode(record: LegacyBackupSqlRecord): unknown {
-    return this.encodeRecord(record);
-  }
-
-  async write(
-    tier: "root" | "character" | "chat" | "message",
-    record: LegacyBackupSqlRecord,
-  ): Promise<void> {
-    const line = `${JSON.stringify(this.encode(record))}\n`;
-    await writeToStream(this.streamFor(tier), line);
-    this.recordCount++;
-  }
-
-  async appendRawMessageFile(path: string): Promise<void> {
-    for await (const chunk of createReadStream(path)) {
-      await writeToStream(this.messages, chunk);
-    }
-  }
-
-  async closeAndMerge(): Promise<void> {
-    this.root.end();
-    this.characters.end();
-    this.chats.end();
-    this.messages.end();
-    await Promise.all(this.done);
-
-    const output = createWriteStream(this.outputPath, {
-      flags: "wx",
-      mode: 0o600,
-    });
-    const outputDone = new Promise<void>((resolveDone, rejectDone) => {
-      output.once("finish", resolveDone);
-      output.once("error", rejectDone);
-    });
-    try {
-      for (const path of [
-        this.rootPath,
-        this.characterPath,
-        this.chatPath,
-        this.messagePath,
-      ]) {
-        for await (const chunk of createReadStream(path)) {
-          await writeToStream(output, chunk);
-        }
-      }
-
-      output.end();
-      await outputDone;
-    } catch (error) {
-      output.destroy();
-      await fs.rm(this.outputPath, { force: true }).catch(() => {});
-      throw error;
-    }
-  }
-
-  async cleanup(): Promise<void> {
-    for (const stream of [
-      this.root,
-      this.characters,
-      this.chats,
-      this.messages,
-    ]) {
-      if (!stream.destroyed) stream.destroy();
-    }
-
-    await Promise.allSettled(this.done);
-    await Promise.all(
-      [this.rootPath, this.characterPath, this.chatPath, this.messagePath].map(
-        (path) => fs.rm(path, { force: true }).catch(() => {}),
-      ),
-    );
-  }
+function parseValidId(value: unknown): string | null {
+  if (typeof value !== "string" || value.length === 0) return null;
+  return value;
 }
 
 async function createMessagePackSource(
@@ -612,6 +299,80 @@ interface ParseContext {
   messageCount: number;
 }
 
+interface MessagesRecordsOptions {
+  temp: WriteStream;
+  chatId: string;
+  context: ParseContext;
+  count: number;
+}
+
+async function parseMessageRecords(
+  reader: AsyncByteReader,
+  options: MessagesRecordsOptions,
+): Promise<string[]> {
+  const { temp, chatId, context, count } = options;
+  const seen = new Set<string>();
+  const ids: string[] = [];
+
+  for (let position = 0; position < count; position++) {
+    const message = await decodeValue(reader);
+    const record = parseLegacyStreamRecord(message);
+    if (!record) {
+      throw new Error("Legacy chat message must be an object");
+    }
+
+    let id = parseValidId(record.chatId) ?? context.idFactory();
+    while (seen.has(id)) id = context.idFactory();
+    seen.add(id);
+    ids.push(id);
+
+    const sqlRecord: LegacyBackupSqlRecord = {
+      type: "message",
+      chatId,
+      id,
+      position,
+      ...(position > 0 ? { parentMessageId: ids[position - 1] } : {}),
+      originBranchId: "root",
+      data: messageData(record),
+    };
+    await writeToStream(
+      temp,
+      `${JSON.stringify(context.tiers.encode(sqlRecord))}\n`,
+    );
+    context.messageCount++;
+    if (context.messageCount % 128 === 0) {
+      context.onProgress?.({
+        records: context.tiers.recordCount + context.messageCount,
+        phase: "messages",
+      });
+    }
+  }
+  return ids;
+}
+
+async function writeMessageBranchRecords(
+  tiers: RecordTierWriter,
+  chatId: string,
+  ids: string[],
+): Promise<void> {
+  await tiers.write("message", {
+    type: "branch",
+    chatId,
+    data: {
+      id: "root",
+      chatId,
+      reason: "root",
+      createdAt: 0,
+      ...(ids.length > 0 ? { headMessageId: ids[ids.length - 1] } : {}),
+    },
+  });
+  await tiers.write("message", {
+    type: "active-branch",
+    chatId,
+    branchId: "root",
+  });
+}
+
 async function parseMessagesFile(
   filePath: string,
   chatId: string,
@@ -628,42 +389,14 @@ async function parseMessagesFile(
     temp.once("finish", resolveDone);
     temp.once("error", rejectDone);
   });
-  const seen = new Set<string>();
-  const ids: string[] = [];
 
   try {
-    for (let position = 0; position < count; position++) {
-      const message = await decodeValue(reader);
-      if (!isLegacyStreamRecord(message)) {
-        throw new Error("Legacy chat message must be an object");
-      }
-
-      let id = validId(message.chatId) ? message.chatId : context.idFactory();
-      while (seen.has(id)) id = context.idFactory();
-      seen.add(id);
-      ids.push(id);
-
-      const record: LegacyBackupSqlRecord = {
-        type: "message",
-        chatId,
-        id,
-        position,
-        ...(position > 0 ? { parentMessageId: ids[position - 1] } : {}),
-        originBranchId: "root",
-        data: messageData(message),
-      };
-      await writeToStream(
-        temp,
-        `${JSON.stringify(context.tiers.encode(record))}\n`,
-      );
-      context.messageCount++;
-      if (context.messageCount % 128 === 0) {
-        context.onProgress?.({
-          records: context.tiers.recordCount + context.messageCount,
-          phase: "messages",
-        });
-      }
-    }
+    const ids = await parseMessageRecords(reader, {
+      temp,
+      chatId,
+      context,
+      count,
+    });
     if (await reader.hasMore()) {
       throw new Error("Legacy message array contains trailing data");
     }
@@ -671,22 +404,7 @@ async function parseMessagesFile(
     temp.end();
     await tempDone;
 
-    await context.tiers.write("message", {
-      type: "branch",
-      chatId,
-      data: {
-        id: "root",
-        chatId,
-        reason: "root",
-        createdAt: 0,
-        ...(ids.length > 0 ? { headMessageId: ids[ids.length - 1] } : {}),
-      },
-    });
-    await context.tiers.write("message", {
-      type: "active-branch",
-      chatId,
-      branchId: "root",
-    });
+    await writeMessageBranchRecords(context.tiers, chatId, ids);
     await context.tiers.appendRawMessageFile(tempPath);
     context.tiers.recordCount += count;
   } finally {
@@ -695,12 +413,24 @@ async function parseMessagesFile(
   }
 }
 
-async function parseChat(
+interface ChatFieldsResult {
+  data: LegacyStreamObject;
+  chatId: string | null;
+  messagesPath: string | null;
+}
+
+function isSkippedChatField(key: string): boolean {
+  return (
+    key === "messagesLoaded" ||
+    key === "messagesFullyLoaded" ||
+    key === "detailsLoaded"
+  );
+}
+
+async function readChatFields(
   reader: AsyncByteReader,
-  characterId: string,
-  position: number,
   context: ParseContext,
-): Promise<void> {
+): Promise<ChatFieldsResult> {
   const fields = await readContainerCount(reader, "map");
   const data: LegacyStreamObject = {};
   let chatId: string | null = null;
@@ -718,21 +448,48 @@ async function parseChat(
     }
     const value = await decodeValue(reader);
     if (key === "id") {
-      if (validId(value)) chatId = value;
+      const id = parseValidId(value);
+      if (id !== null) chatId = id;
       continue;
     }
-    if (
-      key === "messagesLoaded" ||
-      key === "messagesFullyLoaded" ||
-      key === "detailsLoaded"
-    ) {
-      continue;
-    }
+    if (isSkippedChatField(key)) continue;
 
     data[key] = value;
   }
 
-  chatId ??= context.idFactory();
+  return { data, chatId, messagesPath };
+}
+
+async function writeInlineChatBranch(
+  tiers: RecordTierWriter,
+  chatId: string,
+): Promise<void> {
+  await tiers.write("message", {
+    type: "branch",
+    chatId,
+    data: {
+      id: "root",
+      chatId,
+      reason: "root",
+      createdAt: 0,
+    },
+  });
+  await tiers.write("message", {
+    type: "active-branch",
+    chatId,
+    branchId: "root",
+  });
+}
+
+async function parseChat(
+  reader: AsyncByteReader,
+  characterId: string,
+  position: number,
+  context: ParseContext,
+): Promise<void> {
+  const { data, chatId: parsedChatId, messagesPath } =
+    await readChatFields(reader, context);
+  const chatId = parsedChatId ?? context.idFactory();
   await context.tiers.write("chat", {
     type: "chat",
     characterId,
@@ -749,21 +506,7 @@ async function parseChat(
       await fs.rm(messagesPath, { force: true }).catch(() => {});
     }
   } else {
-    await context.tiers.write("message", {
-      type: "branch",
-      chatId,
-      data: {
-        id: "root",
-        chatId,
-        reason: "root",
-        createdAt: 0,
-      },
-    });
-    await context.tiers.write("message", {
-      type: "active-branch",
-      chatId,
-      branchId: "root",
-    });
+    await writeInlineChatBranch(context.tiers, chatId);
   }
 
   context.onProgress?.({
@@ -812,7 +555,8 @@ async function parseCharacter(
 
     const value = await decodeValue(reader);
     if (key === "chaId") {
-      if (validId(value)) characterId = value;
+      const id = parseValidId(value);
+      if (id !== null) characterId = id;
       continue;
     }
     if (key === "detailsLoaded") continue;
@@ -858,11 +602,9 @@ async function parseModules(
   const count = await readContainerCount(reader, "array");
   for (let position = 0; position < count; position++) {
     const data = await decodeValue(reader);
-    const dataRecord = isLegacyStreamRecord(data) ? data : null;
-    const id =
-      dataRecord && validId(dataRecord.id)
-        ? dataRecord.id
-        : context.idFactory();
+    const dataRecord = parseLegacyStreamRecord(data);
+    const existingId = dataRecord ? parseValidId(dataRecord.id) : null;
+    const id = existingId ?? context.idFactory();
     if (dataRecord) dataRecord.id = id;
     await context.tiers.write("root", {
       type: "module",
@@ -895,17 +637,154 @@ function activePresetIndex(value: unknown, count: number): number {
   return Math.max(0, Math.min(numeric, count - 1));
 }
 
+interface RootParseState {
+  presets: LegacyStreamValue[];
+  botPresetsId: unknown;
+  existingActivePresetId: unknown;
+  moduleIntegration: unknown;
+  portableBranchGraphsPresent: boolean;
+}
+
+const EXCLUDED_ROOT_SETTINGS = new Set([
+  "characters",
+  "modules",
+  "botPresets",
+  "botPresetsId",
+  "pluginCustomStorage",
+  "isSql",
+]);
+
+async function collectPresets(
+  reader: AsyncByteReader,
+  state: RootParseState,
+): Promise<void> {
+  const count = await readContainerCount(reader, "array");
+  for (let position = 0; position < count; position++) {
+    state.presets.push(await decodeValue(reader));
+  }
+}
+
+async function parseRootSpecialField(
+  reader: AsyncByteReader,
+  context: ParseContext,
+  state: RootParseState,
+  key: string,
+): Promise<boolean> {
+  if (key === "characters") {
+    await parseCharacters(reader, context);
+    return true;
+  }
+  if (key === "modules") {
+    await parseModules(reader, context);
+    return true;
+  }
+  if (key === "pluginCustomStorage") {
+    await parsePluginStorage(reader, context);
+    return true;
+  }
+  if (key === "botPresets") {
+    await collectPresets(reader, state);
+    return true;
+  }
+  if (key === "botPresetsId") {
+    state.botPresetsId = await decodeValue(reader);
+    return true;
+  }
+  if (key === "activeBotPresetId") {
+    state.existingActivePresetId = await decodeValue(reader);
+    return true;
+  }
+  if (key === "haejeokBranchGraphs") {
+    state.portableBranchGraphsPresent = true;
+    await consumeValue(reader, async () => {});
+    return true;
+  }
+  return false;
+}
+
+async function parseRootSettingField(
+  reader: AsyncByteReader,
+  context: ParseContext,
+  state: RootParseState,
+  key: string,
+): Promise<void> {
+  const value = await decodeValue(reader);
+  if (key === "moduleIntergration") state.moduleIntegration = value;
+  if (
+    EXCLUDED_ROOT_SETTINGS.has(key) ||
+    LEGACY_PERSONA_MIRROR_KEYS.has(key)
+  ) {
+    return;
+  }
+
+  await context.tiers.write("root", {
+    type: "setting",
+    key,
+    value,
+  });
+}
+
+function presetRecordData(
+  original: LegacyStreamValue,
+  moduleIntegration: unknown,
+  isActive: boolean,
+): LegacyStreamValue {
+  if (isActive && typeof moduleIntegration === "string") {
+    const record = parseLegacyStreamRecord(original);
+    if (record) return { ...record, moduleIntergration: moduleIntegration };
+  }
+  return original;
+}
+
+async function writePresetTail(
+  context: ParseContext,
+  state: RootParseState,
+): Promise<void> {
+  if (state.presets.length === 0) {
+    if (state.existingActivePresetId !== undefined) {
+      await context.tiers.write("root", {
+        type: "setting",
+        key: "activeBotPresetId",
+        value: state.existingActivePresetId,
+      });
+    }
+    return;
+  }
+
+  const ids = state.presets.map(() => context.idFactory());
+  const active = activePresetIndex(state.botPresetsId, state.presets.length);
+  await context.tiers.write("root", {
+    type: "setting",
+    key: "activeBotPresetId",
+    value: ids[active],
+  });
+  for (let position = 0; position < state.presets.length; position++) {
+    await context.tiers.write("root", {
+      type: "preset",
+      position,
+      id: ids[position],
+      data: presetRecordData(
+        state.presets[position],
+        state.moduleIntegration,
+        position === active,
+      ),
+    });
+  }
+}
+
 async function parseLegacyRoot(
   reader: AsyncByteReader,
   context: ParseContext,
   sourceRevision: number,
 ): Promise<void> {
   const fields = await readContainerCount(reader, "map");
-  const presets: LegacyStreamValue[] = [];
-  let botPresetsId: unknown = 0;
-  let existingActivePresetId: unknown = undefined;
-  let moduleIntegration: unknown = undefined;
-  let portableBranchGraphsPresent = false;
+  const state: RootParseState = {
+    presets: [],
+    botPresetsId: 0,
+    existingActivePresetId: undefined,
+    moduleIntegration: undefined,
+    portableBranchGraphsPresent: false,
+  };
 
   await context.tiers.write("root", {
     type: "meta",
@@ -913,106 +792,42 @@ async function parseLegacyRoot(
     revision: sourceRevision,
   });
 
-  const excluded = new Set([
-    "characters",
-    "modules",
-    "botPresets",
-    "botPresetsId",
-    "pluginCustomStorage",
-    "isSql",
-  ]);
-
   for (let i = 0; i < fields; i++) {
     const key = await readString(reader);
-
-    if (key === "characters") {
-      await parseCharacters(reader, context);
-      continue;
-    }
-    if (key === "modules") {
-      await parseModules(reader, context);
-      continue;
-    }
-    if (key === "pluginCustomStorage") {
-      await parsePluginStorage(reader, context);
-      continue;
-    }
-    if (key === "botPresets") {
-      const count = await readContainerCount(reader, "array");
-      for (let position = 0; position < count; position++) {
-        presets.push(await decodeValue(reader));
-      }
-
-      continue;
-    }
-    if (key === "botPresetsId") {
-      botPresetsId = await decodeValue(reader);
-      continue;
-    }
-    if (key === "activeBotPresetId") {
-      existingActivePresetId = await decodeValue(reader);
-      continue;
-    }
-    if (key === "haejeokBranchGraphs") {
-      portableBranchGraphsPresent = true;
-      await consumeValue(reader, async () => {});
-      continue;
-    }
-
-    const value = await decodeValue(reader);
-    if (key === "moduleIntergration") moduleIntegration = value;
-    if (
-      excluded.has(key) ||
-      LEGACY_PERSONA_MIRROR_KEYS.has(key) ||
-      value === undefined
-    ) {
-      continue;
-    }
-
-    await context.tiers.write("root", {
-      type: "setting",
-      key,
-      value,
-    });
+    if (await parseRootSpecialField(reader, context, state, key)) continue;
+    await parseRootSettingField(reader, context, state, key);
   }
 
-  if (portableBranchGraphsPresent) {
+  if (state.portableBranchGraphsPresent) {
     throw new LegacyBackupStreamingUnsupportedError(
       "Portable branch graphs require the compatibility decoder",
       "portable_branch_graphs_present",
     );
   }
 
-  if (presets.length > 0) {
-    const ids = presets.map(() => context.idFactory());
-    const active = activePresetIndex(botPresetsId, presets.length);
-    await context.tiers.write("root", {
-      type: "setting",
-      key: "activeBotPresetId",
-      value: ids[active],
-    });
-    for (let position = 0; position < presets.length; position++) {
-      const original = presets[position];
-      const data =
-        position === active &&
-        typeof moduleIntegration === "string" &&
-        isLegacyStreamRecord(original)
-          ? { ...original, moduleIntergration: moduleIntegration }
-          : original;
-      await context.tiers.write("root", {
-        type: "preset",
-        position,
-        id: ids[position],
-        data,
-      });
-    }
-  } else if (existingActivePresetId !== undefined) {
-    await context.tiers.write("root", {
-      type: "setting",
-      key: "activeBotPresetId",
-      value: existingActivePresetId,
-    });
-  }
+  await writePresetTail(context, state);
+}
+
+function legacyDirectoryPrefix(filePath: string): string {
+  return filePath.includes("/")
+    ? filePath.slice(0, filePath.lastIndexOf("/") + 1)
+    : "";
+}
+
+function createParseContext(
+  directory: string,
+  tiers: RecordTierWriter,
+  options: StreamLegacyBackupOptions,
+): ParseContext {
+  return {
+    directory,
+    tiers,
+    idFactory: options.idFactory,
+    onProgress: options.onProgress,
+    characterCount: 0,
+    chatCount: 0,
+    messageCount: 0,
+  };
 }
 
 export async function streamLegacyBackupDatabaseToSqlNdjson(
@@ -1026,27 +841,14 @@ export async function streamLegacyBackupDatabaseToSqlNdjson(
       : 0,
   );
   const directory = await fs.mkdtemp(
-    join(
-      filePath.includes("/")
-        ? filePath.slice(0, filePath.lastIndexOf("/") + 1)
-        : "",
-      ".legacy-risu-stream-",
-    ),
+    join(legacyDirectoryPrefix(filePath), ".legacy-risu-stream-"),
   );
   const tiers = new RecordTierWriter(
     directory,
     options.outputPath,
     options.encodeRecord,
   );
-  const context: ParseContext = {
-    directory,
-    tiers,
-    idFactory: options.idFactory,
-    onProgress: options.onProgress,
-    characterCount: 0,
-    chatCount: 0,
-    messageCount: 0,
-  };
+  const context = createParseContext(directory, tiers, options);
 
   try {
     const source = await createMessagePackSource(filePath);

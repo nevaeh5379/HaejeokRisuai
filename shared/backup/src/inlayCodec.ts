@@ -1,4 +1,3 @@
-import type { JsonRecord } from "../../protocol/json.ts";
 
 export type InlayAsset = {
   data: string | Blob;
@@ -39,15 +38,78 @@ export async function encodeInlayAssetBackup(
 
 const INLAY_ASSET_TYPES = ["image", "video", "audio", "signature"] as const;
 
-function isInlayAssetType(value: unknown): value is InlayAsset["type"] {
-  return INLAY_ASSET_TYPES.some((type) => type === value);
+function parseInlayAssetType(value: unknown): InlayAsset["type"] | null {
+  const match = INLAY_ASSET_TYPES.find((type) => type === value);
+  return match ?? null;
 }
 
-function isJsonObject(value: unknown): value is JsonRecord {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+interface InlayMetadataFields {
+  name: unknown;
+  ext: unknown;
+  type: unknown;
+  dataType: unknown;
+  mime: unknown;
+  width: unknown;
+  height: unknown;
 }
 
-export function decodeInlayAssetBackup(data: Uint8Array): InlayAsset {
+function parseInlayOptionalFields(
+  value: object,
+): Pick<InlayMetadataFields, "mime" | "width" | "height"> {
+  return {
+    mime: "mime" in value ? value.mime : undefined,
+    width: "width" in value ? value.width : undefined,
+    height: "height" in value ? value.height : undefined,
+  };
+}
+
+function parseInlayMetadataFields(
+  value: unknown,
+): InlayMetadataFields | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return null;
+  }
+  return {
+    name: "name" in value ? value.name : undefined,
+    ext: "ext" in value ? value.ext : undefined,
+    type: "type" in value ? value.type : undefined,
+    dataType: "dataType" in value ? value.dataType : undefined,
+    ...parseInlayOptionalFields(value),
+  };
+}
+
+function buildInlayAsset(
+  fields: InlayMetadataFields,
+  payload: Uint8Array,
+): InlayAsset {
+  const { name, ext, type, dataType, mime, width, height } = fields;
+  if (typeof name !== "string" || typeof ext !== "string") {
+    throw new Error("Invalid inlay backup metadata");
+  }
+  const parsedType = parseInlayAssetType(type);
+  if (parsedType === null) {
+    throw new Error("Invalid inlay backup metadata");
+  }
+  if (dataType !== "blob" && dataType !== "text") {
+    throw new Error("Invalid inlay backup metadata");
+  }
+  const restoredData =
+    dataType === "blob"
+      ? new Blob([new Uint8Array(payload)], {
+          type: typeof mime === "string" ? mime : "",
+        })
+      : new TextDecoder().decode(payload);
+  return {
+    name,
+    ext,
+    type: parsedType,
+    ...(typeof width === "number" ? { width } : {}),
+    ...(typeof height === "number" ? { height } : {}),
+    data: restoredData,
+  };
+}
+
+function readInlayMetadataLength(data: Uint8Array): number {
   if (data.byteLength < 4) throw new Error("Invalid inlay backup payload");
   const metadataLength = new DataView(
     data.buffer,
@@ -61,37 +123,17 @@ export function decodeInlayAssetBackup(data: Uint8Array): InlayAsset {
   ) {
     throw new Error("Invalid inlay backup metadata length");
   }
+  return metadataLength;
+}
 
+export function decodeInlayAssetBackup(data: Uint8Array): InlayAsset {
+  const metadataLength = readInlayMetadataLength(data);
   const metadata: unknown = JSON.parse(
     new TextDecoder().decode(data.subarray(4, 4 + metadataLength)),
   );
-  if (!isJsonObject(metadata)) {
+  const fields = parseInlayMetadataFields(metadata);
+  if (fields === null) {
     throw new Error("Invalid inlay backup metadata");
   }
-
-  const { name, ext, type, dataType, mime, width, height } = metadata;
-  if (
-    typeof name !== "string" ||
-    typeof ext !== "string" ||
-    !isInlayAssetType(type) ||
-    (dataType !== "blob" && dataType !== "text")
-  ) {
-    throw new Error("Invalid inlay backup metadata");
-  }
-
-  const payload = data.subarray(4 + metadataLength);
-  const restoredData =
-    dataType === "blob"
-      ? new Blob([new Uint8Array(payload)], {
-          type: typeof mime === "string" ? mime : "",
-        })
-      : new TextDecoder().decode(payload);
-  return {
-    name,
-    ext,
-    type,
-    ...(typeof width === "number" ? { width } : {}),
-    ...(typeof height === "number" ? { height } : {}),
-    data: restoredData,
-  };
+  return buildInlayAsset(fields, data.subarray(4 + metadataLength));
 }

@@ -52,6 +52,14 @@ export type BackupImportUploadConsumer = (
   chunks: AsyncIterable<Uint8Array>,
 ) => Promise<void>;
 
+export interface BackupImportUploadAppendInput {
+  id: string;
+  offset: number;
+  chunks: AsyncIterable<Uint8Array>;
+  totalBytes: number;
+  consume: BackupImportUploadConsumer;
+}
+
 /**
  * Resumable request spool for streaming imports.
  *
@@ -144,6 +152,52 @@ export class BackupImportUploadStore {
     }
   }
 
+  private requireSpoolLimits(
+    offset: number,
+    size: number,
+    chunkLength: number,
+    totalBytes: number,
+  ): void {
+    if (offset + size + chunkLength > totalBytes) {
+      throw new BackupImportUploadError(
+        "Backup upload exceeded the declared total size",
+        "invalid_total_bytes",
+      );
+    }
+
+    if (size + chunkLength > this.maxRequestBytes) {
+      throw new BackupImportUploadError(
+        `Backup upload request exceeds ${this.maxRequestBytes} bytes`,
+        "upload_request_too_large",
+      );
+    }
+  }
+
+  private async writeChunkToHandle(
+    handle: Awaited<ReturnType<typeof fs.open>>,
+    chunk: Uint8Array,
+    position: number,
+  ): Promise<number> {
+    let chunkOffset = 0;
+    while (chunkOffset < chunk.byteLength) {
+      const { bytesWritten }: { bytesWritten: number } = await handle.write(
+        chunk,
+        chunkOffset,
+        chunk.byteLength - chunkOffset,
+        position,
+      );
+      if (bytesWritten <= 0) {
+        throw new BackupImportUploadError(
+          "Backup upload stopped while writing a chunk",
+          "upload_error",
+        );
+      }
+
+      chunkOffset += bytesWritten;
+    }
+    return chunk.byteLength;
+  }
+
   private async spoolRequest(
     directory: string,
     offset: number,
@@ -162,39 +216,10 @@ export class BackupImportUploadStore {
           rawChunk instanceof Uint8Array
             ? rawChunk
             : new Uint8Array(rawChunk);
-        if (offset + size + chunk.byteLength > totalBytes) {
-          throw new BackupImportUploadError(
-            "Backup upload exceeded the declared total size",
-            "invalid_total_bytes",
-          );
-        }
-
-        if (size + chunk.byteLength > this.maxRequestBytes) {
-          throw new BackupImportUploadError(
-            `Backup upload request exceeds ${this.maxRequestBytes} bytes`,
-            "upload_request_too_large",
-          );
-        }
+        this.requireSpoolLimits(offset, size, chunk.byteLength, totalBytes);
 
         hash.update(chunk);
-        let chunkOffset = 0;
-        while (chunkOffset < chunk.byteLength) {
-          const { bytesWritten }: { bytesWritten: number } = await handle.write(
-            chunk,
-            chunkOffset,
-            chunk.byteLength - chunkOffset,
-            size,
-          );
-          if (bytesWritten <= 0) {
-            throw new BackupImportUploadError(
-              "Backup upload stopped while writing a chunk",
-              "upload_error",
-            );
-          }
-
-          chunkOffset += bytesWritten;
-          size += bytesWritten;
-        }
+        size += await this.writeChunkToHandle(handle, chunk, size);
       }
       await handle.close();
       return { filePath, size, sha256: hash.digest("hex") };
@@ -208,97 +233,124 @@ export class BackupImportUploadStore {
     }
   }
 
-  async append(
+  private requireRetryContinuity(
     id: string,
     offset: number,
-    chunks: AsyncIterable<Uint8Array>,
-    totalBytes: number,
-    consume: BackupImportUploadConsumer,
+    currentSize: number,
+    spooled: SpoolResult,
+  ): void {
+    const accepted: AcceptedUploadRequest | undefined =
+      this.lastAccepted.get(id);
+    const isRetry =
+      accepted &&
+      accepted.offset === offset &&
+      accepted.size === spooled.size &&
+      accepted.sha256 === spooled.sha256 &&
+      offset + spooled.size === currentSize;
+    if (!isRetry) {
+      throw new BackupImportUploadError(
+        `Backup upload offset mismatch: expected ${currentSize}, received ${offset}`,
+        "upload_offset_mismatch",
+        currentSize,
+      );
+    }
+  }
+
+  private async acceptSpooledUpload(options: {
+    id: string;
+    offset: number;
+    totalBytes: number;
+    currentSize: number;
+    spooled: SpoolResult;
+    consume: BackupImportUploadConsumer;
+  }): Promise<LocalBackupImportUploadState> {
+    const { id, offset, totalBytes, currentSize, spooled, consume } = options;
+    if (offset !== currentSize) {
+      this.requireRetryContinuity(id, offset, currentSize, spooled);
+      return {
+        receivedBytes: currentSize,
+        totalBytes,
+        complete: currentSize === totalBytes,
+      };
+    }
+
+    if (spooled.size === 0 && currentSize !== totalBytes) {
+      throw new BackupImportUploadError(
+        "Backup upload request did not contain any bytes",
+        "upload_error",
+      );
+    }
+
+    await consume(createReadStream(spooled.filePath));
+    const position: number = offset + spooled.size;
+    this.receivedBytes.set(id, position);
+    this.lastAccepted.set(id, {
+      offset,
+      size: spooled.size,
+      sha256: spooled.sha256,
+    });
+    return {
+      receivedBytes: position,
+      totalBytes,
+      complete: position === totalBytes,
+    };
+  }
+
+  private async appendWithinLock(
+    input: BackupImportUploadAppendInput,
   ): Promise<LocalBackupImportUploadState> {
-    this.validateRange(offset, totalBytes);
-    return await this.serialized(
-      id,
-      async (): Promise<LocalBackupImportUploadState> => {
-        if (this.sealed.has(id)) {
-          throw new BackupImportUploadError(
-            "Backup upload was already finalized",
-            "upload_finalized",
-          );
-        }
+    const { id, offset, chunks, totalBytes, consume } = input;
+    if (this.sealed.has(id)) {
+      throw new BackupImportUploadError(
+        "Backup upload was already finalized",
+        "upload_finalized",
+      );
+    }
 
-        const knownTotal: number | undefined = this.totals.get(id);
-        if (knownTotal !== undefined && knownTotal !== totalBytes) {
-          throw new BackupImportUploadError(
-            "Backup upload total size changed during the upload",
-            "invalid_total_bytes",
-          );
-        }
+    const knownTotal: number | undefined = this.totals.get(id);
+    if (knownTotal !== undefined && knownTotal !== totalBytes) {
+      throw new BackupImportUploadError(
+        "Backup upload total size changed during the upload",
+        "invalid_total_bytes",
+      );
+    }
 
-        this.totals.set(id, totalBytes);
+    this.totals.set(id, totalBytes);
 
-        const currentSize: number = this.receivedBytes.get(id) ?? 0;
-        const directory: string | null = this.getUploadDirectory(id, true);
-        if (!directory) {
-          throw new BackupImportUploadError(
-            "Backup upload directory is unavailable",
-            "upload_error",
-          );
-        }
-        const spooled: SpoolResult = await this.spoolRequest(
-          directory,
-          offset,
-          chunks,
-          totalBytes,
-        );
-        try {
-          if (offset !== currentSize) {
-            const accepted: AcceptedUploadRequest | undefined =
-              this.lastAccepted.get(id);
-            if (
-              accepted &&
-              accepted.offset === offset &&
-              accepted.size === spooled.size &&
-              accepted.sha256 === spooled.sha256 &&
-              offset + spooled.size === currentSize
-            ) {
-              return {
-                receivedBytes: currentSize,
-                totalBytes,
-                complete: currentSize === totalBytes,
-              };
-            }
+    const currentSize: number = this.receivedBytes.get(id) ?? 0;
+    const directory: string | null = this.getUploadDirectory(id, true);
+    if (!directory) {
+      throw new BackupImportUploadError(
+        "Backup upload directory is unavailable",
+        "upload_error",
+      );
+    }
+    const spooled: SpoolResult = await this.spoolRequest(
+      directory,
+      offset,
+      chunks,
+      totalBytes,
+    );
+    try {
+      return await this.acceptSpooledUpload({
+        id,
+        offset,
+        totalBytes,
+        currentSize,
+        spooled,
+        consume,
+      });
+    } finally {
+      await fs.rm(spooled.filePath, { force: true }).catch(() => {});
+    }
+  }
 
-            throw new BackupImportUploadError(
-              `Backup upload offset mismatch: expected ${currentSize}, received ${offset}`,
-              "upload_offset_mismatch",
-              currentSize,
-            );
-          }
-
-          if (spooled.size === 0 && currentSize !== totalBytes) {
-            throw new BackupImportUploadError(
-              "Backup upload request did not contain any bytes",
-              "upload_error",
-            );
-          }
-
-          await consume(createReadStream(spooled.filePath));
-          const position: number = offset + spooled.size;
-          this.receivedBytes.set(id, position);
-          this.lastAccepted.set(id, {
-            offset,
-            size: spooled.size,
-            sha256: spooled.sha256,
-          });
-          return {
-            receivedBytes: position,
-            totalBytes,
-            complete: position === totalBytes,
-          };
-        } finally {
-          await fs.rm(spooled.filePath, { force: true }).catch(() => {});
-        }
-      },
+  async append(
+    input: BackupImportUploadAppendInput,
+  ): Promise<LocalBackupImportUploadState> {
+    this.validateRange(input.offset, input.totalBytes);
+    return await this.serialized(input.id, () =>
+      this.appendWithinLock(input),
     );
   }
 

@@ -63,13 +63,18 @@ export async function createNodeBackupAssetRequest(
   return { keys: filterEssentialBackupAssetKeys(keys, assetMap) };
 }
 
+export interface StreamNodeBackupAssetsInput {
+  storage: NodeBackupAssetStorage;
+  writer: NodeBackupAssetWriter;
+  keys: string[];
+  onProgress?: (progress: NodeBackupAssetStreamProgress) => void;
+  options?: NodeBackupAssetStreamOptions;
+}
+
 export async function streamNodeBackupAssets(
-  storage: NodeBackupAssetStorage,
-  writer: NodeBackupAssetWriter,
-  keys: string[],
-  onProgress?: (progress: NodeBackupAssetStreamProgress) => void,
-  options?: NodeBackupAssetStreamOptions,
+  input: StreamNodeBackupAssetsInput,
 ): Promise<NodeBackupAssetStreamResult> {
+  const { storage, writer, keys, onProgress, options } = input;
   const writtenKeys = new Set<string>();
   await storage.streamItems(
     keys,
@@ -85,11 +90,7 @@ export async function streamNodeBackupAssets(
     onProgress,
     options,
   );
-  const missingKeys: string[] = [];
-  for (let i = 0; i < keys.length; i++) {
-    const key = keys[i];
-    if (!writtenKeys.has(key)) missingKeys.push(key);
-  }
+  const missingKeys = keys.filter((key) => !writtenKeys.has(key));
   return {
     writtenKeys: Array.from(writtenKeys),
     missingKeys,

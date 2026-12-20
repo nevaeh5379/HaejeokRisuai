@@ -43,12 +43,15 @@ export class LocalBackupExportJobError extends Error {
 }
 
 function publicJob(job: InternalLocalBackupExportJob): LocalBackupExportJob {
-  const {
-    completion: _completion,
-    resolveCompletion: _resolveCompletion,
-    ...result
-  } = job;
-  return result;
+  return {
+    id: job.id,
+    mode: job.mode,
+    streamOptions: job.streamOptions,
+    status: job.status,
+    error: job.error,
+    progress: job.progress,
+    expiresAt: job.expiresAt,
+  };
 }
 
 export class LocalBackupExportJobStore {

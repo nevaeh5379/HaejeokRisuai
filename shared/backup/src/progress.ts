@@ -49,12 +49,12 @@ export function createBackupProgressReporter<TStage extends string>(
     );
     const ratio: number = total > 0 ? current / total : 0;
     const percent: number = input.percent ?? start + (end - start) * ratio;
-    const currentStepRatio: number =
-      total > 0
-        ? clampRatio(ratio)
-        : end > start
-          ? clampRatio((percent - start) / (end - start))
-          : 1;
+    let currentStepRatio = 1;
+    if (total > 0) {
+      currentStepRatio = clampRatio(ratio);
+    } else if (end > start) {
+      currentStepRatio = clampRatio((percent - start) / (end - start));
+    }
     options.report({
       stage,
       label: options.label(stage),

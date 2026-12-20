@@ -42,59 +42,84 @@ export class BackupImportPlanError extends Error {
   }
 }
 
-export function buildBackupImportPlan(
-  staged: StagedBackupContainer,
-): BackupImportPlan {
-  const names = new Set<string>();
-  const legacy: StagedBackupEntry[] = [];
-  const fragments: Array<{ index: number; entry: StagedBackupEntry }> = [];
-  const manifests: StagedBackupEntry[] = [];
-  const coldStorage: StagedBackupEntry[] = [];
-  const assets: StagedBackupEntry[] = [];
-  const inlays: StagedBackupEntry[] = [];
+interface PlanCollections {
+  legacy: StagedBackupEntry[];
+  fragments: Array<{ index: number; entry: StagedBackupEntry }>;
+  manifests: StagedBackupEntry[];
+  coldStorage: StagedBackupEntry[];
+  assets: StagedBackupEntry[];
+  inlays: StagedBackupEntry[];
+}
 
-  for (const entry of staged.entries) {
-    if (names.has(entry.name)) {
-      throw new BackupImportPlanError(
-        `Backup contains duplicate entry '${entry.name}'`,
-        "duplicate_entry",
-      );
-    }
+function createPlanCollections(): PlanCollections {
+  return {
+    legacy: [],
+    fragments: [],
+    manifests: [],
+    coldStorage: [],
+    assets: [],
+    inlays: [],
+  };
+}
 
-    names.add(entry.name);
-
-    switch (entry.kind) {
-      case "database":
-        legacy.push(entry);
-        break;
-      case "databaseStream": {
-        if (entry.name === MANIFEST_NAME) {
-          manifests.push(entry);
-          break;
-        }
-        const index = Fragment.parseName(entry.name);
-        if (index === null) {
-          throw new BackupImportPlanError(
-            `Invalid database stream fragment '${entry.name}'`,
-            "invalid_stream_fragment_order",
-          );
-        }
-
-        fragments.push({ index, entry });
-        break;
-      }
-      case "coldStorage":
-        coldStorage.push(entry);
-        break;
-      case "asset":
-        assets.push(entry);
-        break;
-      case "inlay":
-        inlays.push(entry);
-        break;
-    }
+function requireUniqueEntryName(
+  names: Set<string>,
+  entry: StagedBackupEntry,
+): void {
+  if (names.has(entry.name)) {
+    throw new BackupImportPlanError(
+      `Backup contains duplicate entry '${entry.name}'`,
+      "duplicate_entry",
+    );
   }
 
+  names.add(entry.name);
+}
+
+function addStreamEntry(
+  entry: StagedBackupEntry,
+  collections: PlanCollections,
+): void {
+  if (entry.name === MANIFEST_NAME) {
+    collections.manifests.push(entry);
+    return;
+  }
+  const index = Fragment.parseName(entry.name);
+  if (index === null) {
+    throw new BackupImportPlanError(
+      `Invalid database stream fragment '${entry.name}'`,
+      "invalid_stream_fragment_order",
+    );
+  }
+
+  collections.fragments.push({ index, entry });
+}
+
+function classifyPlanEntry(
+  entry: StagedBackupEntry,
+  collections: PlanCollections,
+): void {
+  switch (entry.kind) {
+    case "database":
+      collections.legacy.push(entry);
+      break;
+    case "databaseStream":
+      addStreamEntry(entry, collections);
+      break;
+    case "coldStorage":
+      collections.coldStorage.push(entry);
+      break;
+    case "asset":
+      collections.assets.push(entry);
+      break;
+    case "inlay":
+      collections.inlays.push(entry);
+      break;
+  }
+}
+
+function requireSingleDatabaseMode(collections: PlanCollections): void {
+  const { legacy, fragments, manifests } = collections;
   if (legacy.length > 1) {
     throw new BackupImportPlanError(
       "Backup contains more than one legacy database entry",
@@ -115,20 +140,9 @@ export function buildBackupImportPlan(
       "missing_database",
     );
   }
+}
 
-  if (legacy.length > 0) {
-    return {
-      databaseMode: "legacy",
-      legacyDatabase: legacy[0],
-      streamFragments: [],
-      coldStorage,
-      assets,
-      inlays,
-      ignoredExtensionEntries: staged.ignoredExtensionEntries,
-      bytesRead: staged.bytesRead,
-    };
-  }
-
+function requireSingleStreamManifest(manifests: StagedBackupEntry[]): void {
   if (manifests.length === 0) {
     throw new BackupImportPlanError(
       "Streaming backup manifest is missing",
@@ -142,7 +156,11 @@ export function buildBackupImportPlan(
       "duplicate_stream_manifest",
     );
   }
+}
 
+function buildStreamFragments(
+  fragments: Array<{ index: number; entry: StagedBackupEntry }>,
+): StagedBackupEntry[] {
   fragments.sort((a, b) => a.index - b.index);
   const streamFragments = new Array<StagedBackupEntry>(fragments.length);
   for (let position = 0; position < fragments.length; position++) {
@@ -157,15 +175,46 @@ export function buildBackupImportPlan(
 
     streamFragments[position] = fragment.entry;
   }
+  return streamFragments;
+}
 
-  return {
-    databaseMode: "stream",
-    streamFragments,
-    streamManifest: manifests[0],
+export function buildBackupImportPlan(
+  staged: StagedBackupContainer,
+): BackupImportPlan {
+  const names = new Set<string>();
+  const collections = createPlanCollections();
+
+  for (const entry of staged.entries) {
+    requireUniqueEntryName(names, entry);
+    classifyPlanEntry(entry, collections);
+  }
+
+  requireSingleDatabaseMode(collections);
+  const { legacy, coldStorage, assets, inlays } = collections;
+  const shared = {
     coldStorage,
     assets,
     inlays,
     ignoredExtensionEntries: staged.ignoredExtensionEntries,
     bytesRead: staged.bytesRead,
+  };
+
+  if (legacy.length > 0) {
+    return {
+      databaseMode: "legacy",
+      legacyDatabase: legacy[0],
+      streamFragments: [],
+      ...shared,
+    };
+  }
+
+  requireSingleStreamManifest(collections.manifests);
+  const streamFragments = buildStreamFragments(collections.fragments);
+
+  return {
+    databaseMode: "stream",
+    streamFragments,
+    streamManifest: collections.manifests[0],
+    ...shared,
   };
 }

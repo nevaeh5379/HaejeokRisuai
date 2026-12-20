@@ -93,19 +93,23 @@ function branchRoot(
   );
 }
 
+function messageIndexById(
+  graph: PortableBranchGraph,
+): Map<string, PortableMessageLike> {
+  const messageById = new Map<string, PortableMessageLike>();
+  for (const message of graph.messages) {
+    if (message.chatId) messageById.set(message.chatId, message);
+  }
+  return messageById;
+}
+
 function portableBranchPath(
   graph: PortableBranchGraph | undefined,
   branchId: string,
 ): PortableMessageLike[] {
   const branch = (graph?.branches || []).find((item) => item.id === branchId);
   if (!branch || !graph) return [];
-  const messageById = new Map<string, PortableMessageLike>(
-    graph.messages
-      .filter((message): message is { chatId: string } =>
-        Boolean(message.chatId),
-      )
-      .map((message) => [message.chatId, message]),
-  );
+  const messageById = messageIndexById(graph);
   const parentById = new Map<string, string | undefined>(
     graph.links.map((link) => [link.messageId, link.parentMessageId]),
   );
@@ -221,6 +225,22 @@ function extractPortableDatabaseBranchGraphs<T extends PortableDatabaseLike>(
   return { database, branchGraphs };
 }
 
+function restoreChatGraphs(
+  chats: PortableChatLike[],
+  branchGraphs: PortableBranchGraphMap,
+): void {
+  for (let index = 0; index < chats.length; index++) {
+    const chat = chats[index];
+    if (!chat.id) continue;
+    const graph = Object.hasOwn(branchGraphs, chat.id)
+      ? branchGraphs[chat.id]
+      : undefined;
+    if (graph) {
+      chats[index] = preparePortableChatForBranchRestore(chat, graph);
+    }
+  }
+}
+
 function preparePortableDatabaseForBranchRestore<T extends PortableDatabaseLike>(
   source: T,
 ): { database: T; branchGraphs: PortableBranchGraphMap } {
@@ -235,16 +255,7 @@ function preparePortableDatabaseForBranchRestore<T extends PortableDatabaseLike>
   for (const character of database.characters || []) {
     const chats = character.chats;
     if (!chats) continue;
-    for (let index = 0; index < chats.length; index++) {
-      const chat = chats[index];
-      if (!chat.id) continue;
-      const graph = Object.hasOwn(branchGraphs, chat.id)
-        ? branchGraphs[chat.id]
-        : undefined;
-      if (graph) {
-        chats[index] = preparePortableChatForBranchRestore(chat, graph);
-      }
-    }
+    restoreChatGraphs(chats, branchGraphs);
   }
 
   return { database, branchGraphs };
@@ -265,6 +276,20 @@ function cloneMessagesWithFreshIds(
   return { messages: cloned, idMap };
 }
 
+function resolveBookmarkTarget(
+  bookmark: string | PortableBookmarkLike,
+  names: Record<string, string>,
+  idMap: Map<string, string>,
+): PortableBookmarkLike | null {
+  const oldId = typeof bookmark === "string" ? bookmark : bookmark.messageId;
+  if (!oldId) return null;
+  const messageId = idMap.get(oldId);
+  if (!messageId) return null;
+
+  const name = typeof bookmark === "string" ? names[oldId] : bookmark.name;
+  return name ? { messageId, name } : { messageId };
+}
+
 function remapBookmarks(chat: PortableChatLike, idMap: Map<string, string>) {
   if (!Array.isArray(chat.bookmarks)) return;
   const names =
@@ -274,13 +299,8 @@ function remapBookmarks(chat: PortableChatLike, idMap: Map<string, string>) {
 
   const next: PortableBookmarkLike[] = [];
   for (const bookmark of chat.bookmarks) {
-    const oldId = typeof bookmark === "string" ? bookmark : bookmark.messageId;
-    if (!oldId) continue;
-    const messageId = idMap.get(oldId);
-    if (!messageId) continue;
-
-    const name = typeof bookmark === "string" ? names[oldId] : bookmark.name;
-    next.push(name ? { messageId, name } : { messageId });
+    const target = resolveBookmarkTarget(bookmark, names, idMap);
+    if (target) next.push(target);
   }
 
   chat.bookmarks = next;
@@ -332,16 +352,18 @@ function expandChatBranchGraphForCompatibility(
   let branchIndex = 0;
   let rerollIndex = 0;
   const chats = ordered.map((branch) => {
-    const suffix =
-      branch.id === root?.id
-        ? ""
-        : branch.reason === "reroll"
-          ? ` (Reroll ${++rerollIndex})`
-          : ` (Branch ${++branchIndex})`;
+    const named = branchSuffix(
+      branch,
+      root?.id,
+      branchIndex,
+      rerollIndex,
+    );
+    branchIndex = named.branchIndex;
+    rerollIndex = named.rerollIndex;
     return standaloneChatFromGraph(
       source,
       portableBranchPath(graph, branch.id),
-      `${source.name || "Chat"}${suffix}`,
+      `${source.name || "Chat"}${named.suffix}`,
       idFactory,
     );
   });
@@ -354,36 +376,73 @@ function expandChatBranchGraphForCompatibility(
   };
 }
 
+interface BranchSuffixResult {
+  suffix: string;
+  branchIndex: number;
+  rerollIndex: number;
+}
+
+function branchSuffix(
+  branch: PortableBranchGraph["branches"][number],
+  rootId: string | undefined,
+  branchIndex: number,
+  rerollIndex: number,
+): BranchSuffixResult {
+  if (branch.id === rootId) {
+    return { suffix: "", branchIndex, rerollIndex };
+  }
+  if (branch.reason === "reroll") {
+    return {
+      suffix: ` (Reroll ${rerollIndex + 1})`,
+      branchIndex,
+      rerollIndex: rerollIndex + 1,
+    };
+  }
+  return {
+    suffix: ` (Branch ${branchIndex + 1})`,
+    branchIndex: branchIndex + 1,
+    rerollIndex,
+  };
+}
+
+function expandCharacterChatsForCompatibility(
+  character: PortableCharacterLike,
+  branchGraphs: PortableBranchGraphMap,
+  idFactory: () => string,
+): void {
+  const sourceChats = Array.isArray(character.chats) ? character.chats : [];
+  const nextChats: PortableChatLike[] = [];
+  let nextChatPage = 0;
+  for (let index = 0; index < sourceChats.length; index++) {
+    const chat = sourceChats[index];
+    const graph = chat.id ? branchGraphs[chat.id] : undefined;
+    const expanded = graph
+      ? expandChatBranchGraphForCompatibility(chat, graph, idFactory)
+      : {
+          chats: [stripLegacyBranchFields(cloneValue(chat))],
+          activeIndex: 0,
+        };
+    if (index === Number(character.chatPage || 0)) {
+      nextChatPage = nextChats.length + expanded.activeIndex;
+    }
+
+    nextChats.push(...expanded.chats);
+  }
+
+  character.chats = nextChats;
+  character.chatPage = Math.min(
+    Math.max(0, nextChatPage),
+    Math.max(0, nextChats.length - 1),
+  );
+}
+
 function expandPortableDatabaseBranchGraphsForCompatibility<
   T extends PortableDatabaseLike,
 >(source: T, idFactory: () => string = randomUUID): T {
   const { database, branchGraphs } =
     extractPortableDatabaseBranchGraphs(source);
   for (const character of database.characters || []) {
-    const sourceChats = Array.isArray(character.chats) ? character.chats : [];
-    const nextChats: PortableChatLike[] = [];
-    let nextChatPage = 0;
-    for (let index = 0; index < sourceChats.length; index++) {
-      const chat = sourceChats[index];
-      const graph = chat.id ? branchGraphs[chat.id] : undefined;
-      const expanded = graph
-        ? expandChatBranchGraphForCompatibility(chat, graph, idFactory)
-        : {
-            chats: [stripLegacyBranchFields(cloneValue(chat))],
-            activeIndex: 0,
-          };
-      if (index === Number(character.chatPage || 0)) {
-        nextChatPage = nextChats.length + expanded.activeIndex;
-      }
-
-      nextChats.push(...expanded.chats);
-    }
-
-    character.chats = nextChats;
-    character.chatPage = Math.min(
-      Math.max(0, nextChatPage),
-      Math.max(0, nextChats.length - 1),
-    );
+    expandCharacterChatsForCompatibility(character, branchGraphs, idFactory);
   }
 
   return database;

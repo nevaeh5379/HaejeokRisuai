@@ -73,10 +73,49 @@ function addAssetKey(target: Set<string>, key: unknown): void {
   if (typeof key === "string" && key.startsWith("assets/")) target.add(key);
 }
 
-function isAssetReferenceRecordData(
+function parseAssetReferenceData(
   value: unknown,
-): value is AssetReferenceRecordData {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+): AssetReferenceRecordData | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return null;
+  }
+  const icon = "icon" in value ? value.icon : undefined;
+  const image = "image" in value ? value.image : undefined;
+  return { icon, image };
+}
+
+function collectPersonaIconKeys(target: Set<string>, value: unknown): void {
+  if (!Array.isArray(value)) return;
+  for (const persona of value) {
+    if (persona && typeof persona === "object" && "icon" in persona) {
+      addAssetKey(target, persona.icon);
+    }
+  }
+}
+
+function collectOrderItemKeys(target: Set<string>, value: unknown): void {
+  if (!Array.isArray(value)) return;
+  for (const item of value) {
+    if (!item || typeof item !== "object") continue;
+    if ("img" in item) addAssetKey(target, item.img);
+    if ("imgFile" in item) addAssetKey(target, item.imgFile);
+  }
+}
+
+function collectSettingAssetKeys(
+  target: Set<string>,
+  record: BackupAssetReferenceRecord,
+): void {
+  const value = record.value;
+  if (record.key === "personas") {
+    collectPersonaIconKeys(target, value);
+    return;
+  }
+  if (record.key === "userIcon" || record.key === "customBackground") {
+    addAssetKey(target, value);
+    return;
+  }
+  if (record.key === "characterOrder") collectOrderItemKeys(target, value);
 }
 
 export function collectStreamedEssentialAssetKeys(
@@ -84,22 +123,11 @@ export function collectStreamedEssentialAssetKeys(
   record: BackupAssetReferenceRecord,
 ): void {
   if (record.type === "setting") {
-    if (record.key === "personas" && Array.isArray(record.value)) {
-      for (const persona of record.value) addAssetKey(target, persona?.icon);
-    } else if (record.key === "userIcon" || record.key === "customBackground") {
-      addAssetKey(target, record.value);
-    } else if (record.key === "characterOrder" && Array.isArray(record.value)) {
-      for (const item of record.value) {
-        if (!item || typeof item === "string") continue;
-        addAssetKey(target, item.img);
-        addAssetKey(target, item.imgFile);
-      }
-    }
-
+    collectSettingAssetKeys(target, record);
     return;
   }
 
-  const data = isAssetReferenceRecordData(record.data) ? record.data : null;
+  const data = parseAssetReferenceData(record.data);
   if (!data) return;
   if (record.type === "module") addAssetKey(target, data.icon);
   else if (record.type === "preset") addAssetKey(target, data.image);
@@ -117,12 +145,10 @@ export interface AssetScopedDatabase {
   botPresets?: Array<{ image?: unknown } | null>;
 }
 
-export function collectEssentialBackupAssetKeys(
+function collectCharacterPersonaKeys(
+  wanted: Set<string>,
   database: AssetScopedDatabase,
-  assetKeys: readonly string[],
-): string[] {
-  const wanted = new Set<string>();
-
+): void {
   for (const character of database.characters ?? []) {
     if (character) addAssetKey(wanted, character.image);
   }
@@ -130,6 +156,13 @@ export function collectEssentialBackupAssetKeys(
   for (const persona of database.personas ?? []) {
     if (persona?.icon) addAssetKey(wanted, persona.icon);
   }
+}
+
+function collectTopLevelAssetKeys(
+  wanted: Set<string>,
+  database: AssetScopedDatabase,
+): void {
+  collectCharacterPersonaKeys(wanted, database);
 
   addAssetKey(wanted, database.userIcon);
   addAssetKey(wanted, database.customBackground);
@@ -137,7 +170,12 @@ export function collectEssentialBackupAssetKeys(
   for (const mod of database.modules ?? []) {
     if (mod?.icon) addAssetKey(wanted, mod.icon);
   }
+}
 
+function collectOrderedAssetKeys(
+  wanted: Set<string>,
+  database: AssetScopedDatabase,
+): void {
   for (const item of database.characterOrder ?? []) {
     if (!item || typeof item === "string") continue;
     addAssetKey(wanted, item.img);
@@ -146,6 +184,14 @@ export function collectEssentialBackupAssetKeys(
   for (const preset of database.botPresets ?? []) {
     if (preset?.image) addAssetKey(wanted, preset.image);
   }
+}
 
+export function collectEssentialBackupAssetKeys(
+  database: AssetScopedDatabase,
+  assetKeys: readonly string[],
+): string[] {
+  const wanted = new Set<string>();
+  collectTopLevelAssetKeys(wanted, database);
+  collectOrderedAssetKeys(wanted, database);
   return assetKeys.filter((key) => wanted.has(key));
 }

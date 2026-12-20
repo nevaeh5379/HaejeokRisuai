@@ -2,6 +2,7 @@ import settings from "../../protocol/settings.ts";
 import {
   preparePortableDatabaseForBranchRestore,
   type PortableBranchGraph,
+  type PortableBranchGraphMap,
 } from "./portableBranches.ts";
 
 const LEGACY_PERSONA_MIRROR_KEYS = new Set<string>(
@@ -115,31 +116,35 @@ function defaultIdFactory(): string {
   throw new Error("Legacy backup record conversion requires an idFactory");
 }
 
-function characterData(character: LegacyCharacterRecord) {
-  const {
-    chats: _chats,
-    chaId: _chaId,
-    detailsLoaded: _detailsLoaded,
-    ...data
-  } = character;
+function characterData(character: LegacyCharacterRecord): object {
+  const data = { ...character };
+  delete data.chats;
+  delete data.chaId;
+  delete data.detailsLoaded;
   return data;
 }
 
-function chatData(chat: LegacyChatRecord) {
-  const {
-    message: _message,
-    id: _id,
-    messagesLoaded: _messagesLoaded,
-    messagesFullyLoaded: _messagesFullyLoaded,
-    detailsLoaded: _detailsLoaded,
-    ...data
-  } = chat;
+function chatData(chat: LegacyChatRecord): object {
+  const data = { ...chat };
+  delete data.message;
+  delete data.id;
+  delete data.messagesLoaded;
+  delete data.messagesFullyLoaded;
+  delete data.detailsLoaded;
   return data;
 }
 
-function messageData(message: LegacyMessageRecord) {
-  const { chatId: _id, ...data } = message;
+function messageData(message: LegacyMessageRecord): object {
+  const data = { ...message };
+  delete data.chatId;
   return data;
+}
+
+function resolveId(value: string | undefined, idFactory: () => string): string {
+  if (typeof value === "string" && value.length > 0) {
+    return value;
+  }
+  return idFactory();
 }
 
 function uniqueMessageIds(
@@ -148,10 +153,7 @@ function uniqueMessageIds(
 ): string[] {
   const seen = new Set<string>();
   return messages.map((message) => {
-    let id =
-      typeof message.chatId === "string" && message.chatId.length > 0
-        ? message.chatId
-        : idFactory();
+    let id = resolveId(message.chatId, idFactory);
     while (seen.has(id)) id = idFactory();
     seen.add(id);
     message.chatId = id;
@@ -170,16 +172,11 @@ function sourceRoot(graph: PortableBranchGraph) {
   );
 }
 
-function* graphRecords(
+function* branchRecords(
   chatId: string,
   graph: PortableBranchGraph,
-  idFactory: () => string,
 ): Generator<LegacyBackupSqlRecord> {
-  const branches = Array.isArray(graph.branches) ? graph.branches : [];
-  const root = sourceRoot(graph);
-  if (branches.length === 0) return;
-
-  for (const branch of branches) {
+  for (const branch of graph.branches) {
     yield {
       type: "branch",
       chatId,
@@ -189,46 +186,102 @@ function* graphRecords(
       },
     };
   }
+}
 
-  const activeBranchId =
-    graph.activeBranchId &&
-    branches.some((branch) => branch.id === graph.activeBranchId)
-      ? graph.activeBranchId
-      : root.id;
-  yield { type: "active-branch", chatId, branchId: activeBranchId };
+function resolveActiveBranchId(
+  graph: PortableBranchGraph,
+  branches: PortableBranchGraph["branches"],
+  rootId: string,
+): string {
+  if (graph.activeBranchId && branches.some((b) => b.id === graph.activeBranchId)) {
+    return graph.activeBranchId;
+  }
+  return rootId;
+}
 
-  const links = new Map<string, LegacyGraphLink>(
-    graph.links.map((link) => [link.messageId, link]),
-  );
-  const messages = Array.isArray(graph.messages) ? graph.messages : [];
+function resolveOriginBranchId(
+  link: LegacyGraphLink | undefined,
+  branches: PortableBranchGraph["branches"],
+  rootId: string,
+): string {
+  if (
+    typeof link?.originBranchId === "string" &&
+    branches.some((branch) => branch.id === link.originBranchId)
+  ) {
+    return link.originBranchId;
+  }
+  return rootId;
+}
+
+function resolveMessagePosition(
+  linkPosition: unknown,
+  fallback: number,
+): number {
+  if (Number.isSafeInteger(linkPosition) && Number(linkPosition) >= 0) {
+    return Number(linkPosition);
+  }
+  return fallback;
+}
+
+interface MessageRecordContext {
+  chatId: string;
+  links: Map<string, LegacyGraphLink>;
+  branches: PortableBranchGraph["branches"];
+  rootId: string;
+  messages: LegacyMessageRecord[];
+  idFactory: () => string;
+}
+
+function* messageRecords(
+  context: MessageRecordContext,
+): Generator<LegacyBackupSqlRecord> {
+  const { links, branches, rootId, messages, idFactory } = context;
   const messageIds = uniqueMessageIds(messages, idFactory);
-
   for (let index = 0; index < messages.length; index++) {
     const message = messages[index];
     const id = messageIds[index];
     const link = links.get(id);
-    const originBranchId =
-      typeof link?.originBranchId === "string" &&
-      branches.some((branch) => branch.id === link.originBranchId)
-        ? link.originBranchId
-        : root.id;
-    const linkPosition = link?.position;
-    const position =
-      Number.isSafeInteger(linkPosition) && Number(linkPosition) >= 0
-        ? Number(linkPosition)
-        : index;
+    const parentMessageId =
+      typeof link?.parentMessageId === "string"
+        ? { parentMessageId: link.parentMessageId }
+        : {};
     yield {
       type: "message",
-      chatId,
+      chatId: context.chatId,
       id,
-      position,
-      ...(typeof link?.parentMessageId === "string"
-        ? { parentMessageId: link.parentMessageId }
-        : {}),
-      originBranchId,
+      position: resolveMessagePosition(link?.position, index),
+      ...parentMessageId,
+      originBranchId: resolveOriginBranchId(link, branches, rootId),
       data: messageData(message),
     };
   }
+}
+
+function* graphRecords(
+  chatId: string,
+  graph: PortableBranchGraph,
+  idFactory: () => string,
+): Generator<LegacyBackupSqlRecord> {
+  const branches = Array.isArray(graph.branches) ? graph.branches : [];
+  if (branches.length === 0) return;
+
+  const root = sourceRoot(graph);
+  yield* branchRecords(chatId, graph);
+  yield {
+    type: "active-branch",
+    chatId,
+    branchId: resolveActiveBranchId(graph, branches, root.id),
+  };
+
+  const messages = Array.isArray(graph.messages) ? graph.messages : [];
+  yield* messageRecords({
+    chatId,
+    links: new Map(graph.links.map((link) => [link.messageId, link])),
+    branches,
+    rootId: root.id,
+    messages,
+    idFactory,
+  });
 }
 
 function* linearChatRecords(
@@ -264,6 +317,177 @@ function* linearChatRecords(
   }
 }
 
+function* chatMessageRecords(
+  chatId: string,
+  chat: LegacyChatRecord,
+  graph: PortableBranchGraph | undefined,
+  idFactory: () => string,
+): Generator<LegacyBackupSqlRecord> {
+  if (graph && Array.isArray(graph.branches) && graph.branches.length > 0) {
+    yield* graphRecords(chatId, graph, idFactory);
+    return;
+  }
+  const messages = Array.isArray(chat.message) ? chat.message : [];
+  yield* linearChatRecords(chatId, messages, idFactory);
+}
+
+function* characterRecords(
+  characters: LegacyCharacterRecord[],
+  branchGraphs: PortableBranchGraphMap,
+  idFactory: () => string,
+): Generator<LegacyBackupSqlRecord> {
+  for (let characterPosition = 0; characterPosition < characters.length; characterPosition++) {
+    const character = characters[characterPosition];
+    const characterId = resolveId(character.chaId, idFactory);
+    character.chaId = characterId;
+
+    yield {
+      type: "character",
+      position: characterPosition,
+      id: characterId,
+      data: characterData(character),
+    };
+
+    const chats = Array.isArray(character.chats) ? character.chats : [];
+    for (let chatPosition = 0; chatPosition < chats.length; chatPosition++) {
+      const chat = chats[chatPosition];
+      const chatId = resolveId(chat.id, idFactory);
+      chat.id = chatId;
+
+      yield {
+        type: "chat",
+        characterId,
+        position: chatPosition,
+        id: chatId,
+        data: chatData(chat),
+      };
+
+      const graph = Object.hasOwn(branchGraphs, chatId)
+        ? branchGraphs[chatId]
+        : undefined;
+      yield* chatMessageRecords(chatId, chat, graph, idFactory);
+    }
+  }
+}
+
+function isSkippedSetting(
+  key: string,
+  value: unknown,
+  presets: Array<{ id?: string }>,
+): boolean {
+  if (
+    EXCLUDED_SETTING_KEYS.has(key) ||
+    LEGACY_PERSONA_MIRROR_KEYS.has(key) ||
+    value === undefined ||
+    typeof value === "function"
+  ) {
+    return true;
+  }
+  return key === "activeBotPresetId" && presets.length > 0;
+}
+
+function* settingRecords(
+  database: LegacyBackupSourceDatabase,
+  presets: Array<{ id?: string }>,
+  presetIds: string[],
+  activePresetIndex: number,
+): Generator<LegacyBackupSqlRecord> {
+  for (const [key, value] of Object.entries(database)) {
+    if (isSkippedSetting(key, value, presets)) continue;
+    yield { type: "setting", key, value };
+  }
+  if (presets.length === 0) return;
+  yield {
+    type: "setting",
+    key: "activeBotPresetId",
+    value: presetIds[activePresetIndex],
+  };
+}
+
+function* authorNoteRecords(
+  database: LegacyBackupSourceDatabase,
+): Generator<LegacyBackupSqlRecord> {
+  for (const data of database.globalAuthorNotes ?? []) {
+    yield { type: "author-note", data };
+  }
+  yield {
+    type: "author-note-settings",
+    allowScriptWrite:
+      database.globalAuthorNoteSettings?.allowScriptWrite ?? false,
+  };
+}
+
+function pluginStorageObject(database: LegacyBackupSourceDatabase): object {
+  const storage = database.pluginCustomStorage;
+  if (storage && typeof storage === "object" && !Array.isArray(storage)) {
+    return storage;
+  }
+  return {};
+}
+
+function* pluginStorageRecords(
+  database: LegacyBackupSourceDatabase,
+): Generator<LegacyBackupSqlRecord> {
+  for (const [key, value] of Object.entries(pluginStorageObject(database))) {
+    yield { type: "plugin-storage", key, value };
+  }
+}
+
+function* moduleRecords(
+  database: LegacyBackupSourceDatabase,
+  idFactory: () => string,
+): Generator<LegacyBackupSqlRecord> {
+  const modules = Array.isArray(database.modules) ? database.modules : [];
+  for (let position = 0; position < modules.length; position++) {
+    const module = modules[position];
+    const id = resolveId(module.id, idFactory);
+    module.id = id;
+    yield { type: "module", position, id, data: module };
+  }
+}
+
+function presetData(
+  database: LegacyBackupSourceDatabase,
+  presets: Array<{ id?: string }>,
+  position: number,
+  activePresetIndex: number,
+): object {
+  if (
+    position === activePresetIndex &&
+    typeof database.moduleIntergration === "string"
+  ) {
+    return { ...presets[position], moduleIntergration: database.moduleIntergration };
+  }
+  return presets[position];
+}
+
+function* presetRecords(
+  database: LegacyBackupSourceDatabase,
+  presets: Array<{ id?: string }>,
+  presetIds: string[],
+  activePresetIndex: number,
+): Generator<LegacyBackupSqlRecord> {
+  for (let position = 0; position < presets.length; position++) {
+    yield {
+      type: "preset",
+      position,
+      id: presetIds[position],
+      data: presetData(database, presets, position, activePresetIndex),
+    };
+  }
+}
+
+const EXCLUDED_SETTING_KEYS = new Set([
+  "characters",
+  "globalAuthorNotes",
+  "globalAuthorNoteSettings",
+  "modules",
+  "botPresets",
+  "botPresetsId",
+  "pluginCustomStorage",
+  "isSql",
+]);
+
 export function* iterateLegacyBackupSqlRecords(
   source: LegacyBackupSourceDatabase,
   options: LegacyBackupRecordOptions = {},
@@ -296,132 +520,14 @@ export function* iterateLegacyBackupSqlRecords(
 
   yield { type: "meta", formatVersion: 1, revision: sourceRevision };
 
-  const excludedSettings = new Set([
-    "characters",
-    "globalAuthorNotes",
-    "globalAuthorNoteSettings",
-    "modules",
-    "botPresets",
-    "botPresetsId",
-    "pluginCustomStorage",
-    "isSql",
-  ]);
-  for (const [key, value] of Object.entries(database)) {
-    if (
-      excludedSettings.has(key) ||
-      LEGACY_PERSONA_MIRROR_KEYS.has(key) ||
-      value === undefined ||
-      typeof value === "function"
-    ) {
-      continue;
-    }
-
-    if (key === "activeBotPresetId" && presets.length > 0) continue;
-    yield { type: "setting", key, value };
-  }
-  if (presets.length > 0) {
-    yield {
-      type: "setting",
-      key: "activeBotPresetId",
-      value: presetIds[activePresetIndex],
-    };
-  }
-
-  for (const data of database.globalAuthorNotes ?? []) {
-    yield { type: "author-note", data };
-  }
-  yield {
-    type: "author-note-settings",
-    allowScriptWrite:
-      database.globalAuthorNoteSettings?.allowScriptWrite ?? false,
-  };
-
-  const pluginStorage =
-    database.pluginCustomStorage &&
-    typeof database.pluginCustomStorage === "object" &&
-    !Array.isArray(database.pluginCustomStorage)
-      ? database.pluginCustomStorage
-      : {};
-  for (const [key, value] of Object.entries(pluginStorage)) {
-    yield { type: "plugin-storage", key, value };
-  }
-
-  const modules = Array.isArray(database.modules) ? database.modules : [];
-  for (let position = 0; position < modules.length; position++) {
-    const module = modules[position];
-    const id =
-      typeof module.id === "string" && module.id.length > 0
-        ? module.id
-        : idFactory();
-    module.id = id;
-    yield { type: "module", position, id, data: module };
-  }
-
-  for (let position = 0; position < presets.length; position++) {
-    const data =
-      position === activePresetIndex &&
-      typeof database.moduleIntergration === "string"
-        ? {
-            ...presets[position],
-            moduleIntergration: database.moduleIntergration,
-          }
-        : presets[position];
-    yield {
-      type: "preset",
-      position,
-      id: presetIds[position],
-      data,
-    };
-  }
+  yield* settingRecords(database, presets, presetIds, activePresetIndex);
+  yield* authorNoteRecords(database);
+  yield* pluginStorageRecords(database);
+  yield* moduleRecords(database, idFactory);
+  yield* presetRecords(database, presets, presetIds, activePresetIndex);
 
   const characters = Array.isArray(database.characters)
     ? database.characters
     : [];
-  for (
-    let characterPosition = 0;
-    characterPosition < characters.length;
-    characterPosition++
-  ) {
-    const character = characters[characterPosition];
-    const characterId =
-      typeof character.chaId === "string" && character.chaId.length > 0
-        ? character.chaId
-        : idFactory();
-    character.chaId = characterId;
-
-    yield {
-      type: "character",
-      position: characterPosition,
-      id: characterId,
-      data: characterData(character),
-    };
-
-    const chats = Array.isArray(character.chats) ? character.chats : [];
-    for (let chatPosition = 0; chatPosition < chats.length; chatPosition++) {
-      const chat = chats[chatPosition];
-      const chatId =
-        typeof chat.id === "string" && chat.id.length > 0
-          ? chat.id
-          : idFactory();
-      chat.id = chatId;
-
-      yield {
-        type: "chat",
-        characterId,
-        position: chatPosition,
-        id: chatId,
-        data: chatData(chat),
-      };
-
-      const graph = Object.hasOwn(branchGraphs, chatId)
-        ? branchGraphs[chatId]
-        : undefined;
-      if (graph && Array.isArray(graph.branches) && graph.branches.length > 0) {
-        yield* graphRecords(chatId, graph, idFactory);
-      } else {
-        const messages = Array.isArray(chat.message) ? chat.message : [];
-        yield* linearChatRecords(chatId, messages, idFactory);
-      }
-    }
-  }
+  yield* characterRecords(characters, branchGraphs, idFactory);
 }

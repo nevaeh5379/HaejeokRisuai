@@ -90,6 +90,19 @@ export class BackupImportStagingError extends Error {
   }
 }
 
+function bufferedLimitForKind(kind: BackupEntryKind): number | null {
+  switch (kind) {
+    case "database":
+      return BACKUP_IMPORT_MAX_LEGACY_DATABASE_ENTRY_BYTES;
+    case "databaseStream":
+      return BACKUP_IMPORT_MAX_NATIVE_DATABASE_ENTRY_BYTES;
+    case "coldStorage":
+      return BACKUP_IMPORT_MAX_COLD_STORAGE_ENTRY_BYTES;
+    default:
+      return null;
+  }
+}
+
 interface ActiveEntry {
   info: BackupContainerEntryInfo;
   entry: StreamedBackupEntry | null;
@@ -137,16 +150,7 @@ export class BackupImportStreamSession {
     );
   }
 
-  private async startEntry(info: BackupContainerEntryInfo): Promise<void> {
-    const classification = classifyBackupEntry(info.name);
-    if (classification.kind === "invalid" || !classification.normalized) {
-      throw new BackupImportStagingError(
-        `Invalid backup entry path: ${info.name}`,
-        "invalid_entry",
-      );
-    }
-
-    const name = classification.normalized;
+  private trackEntryName(name: string): void {
     if (this.seenNameDigests.size >= BACKUP_IMPORT_MAX_ENTRIES) {
       throw new BackupImportStagingError(
         `Backup contains more than ${BACKUP_IMPORT_MAX_ENTRIES} entries`,
@@ -163,60 +167,39 @@ export class BackupImportStreamSession {
     }
 
     this.seenNameDigests.add(nameDigest);
+  }
 
-    if (classification.kind === "encryption") {
-      throw new BackupImportStagingError(
-        "Account-encrypted backups are intentionally unsupported.",
-        "encrypted_backup_unsupported",
-      );
-    }
-
-    if (classification.kind === "extension") {
-      this.ignoredExtensionEntries++;
-      this.active = {
-        info,
-        entry: null,
-        bufferedPath: null,
-        fileWriter: null,
-        fileDone: null,
-        destination: null,
-      };
-      return;
-    }
-
-    const bufferedLimit =
-      classification.kind === "database"
-        ? BACKUP_IMPORT_MAX_LEGACY_DATABASE_ENTRY_BYTES
-        : classification.kind === "databaseStream"
-          ? BACKUP_IMPORT_MAX_NATIVE_DATABASE_ENTRY_BYTES
-          : classification.kind === "coldStorage"
-            ? BACKUP_IMPORT_MAX_COLD_STORAGE_ENTRY_BYTES
-            : null;
-    if (bufferedLimit !== null && info.size > bufferedLimit) {
+  private requireBufferedEntrySize(
+    kind: BackupEntryKind,
+    name: string,
+    size: number,
+  ): void {
+    const bufferedLimit = bufferedLimitForKind(kind);
+    if (bufferedLimit !== null && size > bufferedLimit) {
       throw new BackupImportStagingError(
         `Backup entry '${name}' exceeds the ${bufferedLimit}-byte buffered-entry limit`,
         "buffered_entry_too_large",
       );
     }
+  }
 
-    const entry: StreamedBackupEntry = {
-      index: this.entryIndex++,
-      name,
-      size: info.size,
-      kind: classification.kind,
+  private createEmptyActiveEntry(
+    info: BackupContainerEntryInfo,
+  ): ActiveEntry {
+    return {
+      info,
+      entry: null,
+      bufferedPath: null,
+      fileWriter: null,
+      fileDone: null,
+      destination: null,
     };
-    if (entry.kind === "asset" || entry.kind === "inlay") {
-      this.active = {
-        info,
-        entry,
-        bufferedPath: null,
-        fileWriter: null,
-        fileDone: null,
-        destination: await this.handlers.openAssetEntry(entry),
-      };
-      return;
-    }
+  }
 
+  private async startBufferedEntry(
+    info: BackupContainerEntryInfo,
+    entry: StreamedBackupEntry,
+  ): Promise<void> {
     const bufferedPath = join(this.directory, "current-entry.part");
     await fs.rm(bufferedPath, { force: true });
     const fileWriter = createWriteStream(bufferedPath, {
@@ -235,6 +218,51 @@ export class BackupImportStreamSession {
       fileDone,
       destination: null,
     };
+  }
+
+  private async startEntry(info: BackupContainerEntryInfo): Promise<void> {
+    const classification = classifyBackupEntry(info.name);
+    if (classification.kind === "invalid" || !classification.normalized) {
+      throw new BackupImportStagingError(
+        `Invalid backup entry path: ${info.name}`,
+        "invalid_entry",
+      );
+    }
+
+    const name = classification.normalized;
+    this.trackEntryName(name);
+
+    if (classification.kind === "encryption") {
+      throw new BackupImportStagingError(
+        "Account-encrypted backups are intentionally unsupported.",
+        "encrypted_backup_unsupported",
+      );
+    }
+
+    if (classification.kind === "extension") {
+      this.ignoredExtensionEntries++;
+      this.active = this.createEmptyActiveEntry(info);
+      return;
+    }
+
+    this.requireBufferedEntrySize(classification.kind, name, info.size);
+
+    const entry: StreamedBackupEntry = {
+      index: this.entryIndex++,
+      name,
+      size: info.size,
+      kind: classification.kind,
+    };
+    if (entry.kind === "asset" || entry.kind === "inlay") {
+      this.active = {
+        ...this.createEmptyActiveEntry(info),
+        entry,
+        destination: await this.handlers.openAssetEntry(entry),
+      };
+      return;
+    }
+
+    await this.startBufferedEntry(info, entry);
   }
 
   private async writeEntryChunk(chunk: Uint8Array): Promise<void> {

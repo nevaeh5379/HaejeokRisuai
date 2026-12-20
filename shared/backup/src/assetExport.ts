@@ -94,6 +94,40 @@ export async function exportNativeBackupAssets(
   return missing;
 }
 
+interface StoredAssetOutcome {
+  stored: boolean;
+  wasCached: boolean;
+}
+
+async function storeStoredAsset(
+  options: ExportStoredBackupAssetsOptions,
+  key: string,
+): Promise<StoredAssetOutcome> {
+  const cached: Uint8Array | undefined = await options.readCached?.(key);
+  const data: Uint8Array | undefined = cached ?? (await options.read(key));
+  if (!data) return { stored: false, wasCached: false };
+  await options.write(key, data);
+  return { stored: true, wasCached: cached !== undefined };
+}
+
+async function reportStoredAssetProgress(
+  options: ExportStoredBackupAssetsOptions,
+  index: number,
+  total: number,
+): Promise<void> {
+  await options.onProgress?.({ current: index + 1, total });
+  await options.yieldControl?.();
+}
+
+async function delayAfterUncachedStorageRead(
+  options: ExportStoredBackupAssetsOptions,
+  wasCached: boolean,
+): Promise<void> {
+  if (!wasCached && options.delayAfterUncachedMs && options.delay) {
+    await options.delay(options.delayAfterUncachedMs);
+  }
+}
+
 export async function exportStoredBackupAssets(
   options: ExportStoredBackupAssetsOptions,
 ): Promise<string[]> {
@@ -112,18 +146,13 @@ export async function exportStoredBackupAssets(
       timestamp - lastProgressUpdate >= updateInterval
     ) {
       lastProgressUpdate = timestamp;
-      await options.onProgress?.({ current: index + 1, total });
-      await options.yieldControl?.();
+      await reportStoredAssetProgress(options, index, total);
     }
 
-    const cached: Uint8Array | undefined = await options.readCached?.(key);
-    const data: Uint8Array | undefined = cached ?? (await options.read(key));
-    if (data) await options.write(key, data);
-    else missing.push(key);
+    const outcome: StoredAssetOutcome = await storeStoredAsset(options, key);
+    if (!outcome.stored) missing.push(key);
 
-    if (!cached && options.delayAfterUncachedMs && options.delay) {
-      await options.delay(options.delayAfterUncachedMs);
-    }
+    await delayAfterUncachedStorageRead(options, outcome.wasCached);
   }
   return missing;
 }

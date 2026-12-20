@@ -60,22 +60,44 @@ interface FullPayloadSourceCharacter {
   detailsLoaded?: boolean;
 }
 
-function isFullPayloadSourceCharacters(
-  value: unknown,
-): value is FullPayloadSourceCharacter[] {
-  return Array.isArray(value);
+/** Accumulated payload rows emitted while walking the source database. */
+interface FullBackupPayloadRows {
+  characters: FullBackupCharacterRecord[];
+  characterIds: string[];
+  chats: FullBackupChatRecord[];
+  chatManifests: FullBackupChatManifest[];
+  messages: FullBackupMessageRecord[];
+  messageManifests: FullBackupMessageManifest[];
 }
 
-export function buildFullBackupPayload(
+function characterDataOf(character: FullPayloadSourceCharacter): object {
+  const data = { ...character };
+  delete data.chats;
+  delete data.chaId;
+  delete data.detailsLoaded;
+  return data;
+}
+
+function chatDataOf(chat: FullPayloadSourceChat): object {
+  const data = { ...chat };
+  delete data.message;
+  delete data.id;
+  delete data.messagesLoaded;
+  delete data.detailsLoaded;
+  return data;
+}
+
+function messageDataOf(message: { chatId?: string }): object {
+  const data = { ...message };
+  delete data.chatId;
+  return data;
+}
+
+function collectRootUpserts(
   database: JsonObject,
-  options: FullBackupPayloadOptions = {},
-) {
-  const idFactory = options.idFactory ?? randomUUID;
+): Array<{ key: string; value: unknown }> {
   const rootUpserts: Array<{ key: string; value: unknown }> = [];
-  const dbKeys = Object.keys(database);
-  for (let i = 0; i < dbKeys.length; i++) {
-    const key = dbKeys[i];
-    const value = database[key];
+  for (const [key, value] of Object.entries(database)) {
     if (
       key === "characters" ||
       value === null ||
@@ -86,16 +108,80 @@ export function buildFullBackupPayload(
 
     rootUpserts.push({ key, value });
   }
+  return rootUpserts;
+}
 
-  const characters: FullBackupCharacterRecord[] = [];
-  const characterIds: string[] = [];
-  const chats: FullBackupChatRecord[] = [];
-  const chatManifests: FullBackupChatManifest[] = [];
-  const messages: FullBackupMessageRecord[] = [];
-  const messageManifests: FullBackupMessageManifest[] = [];
-  const rawCharacters = database.characters;
-  const sourceCharacters: FullPayloadSourceCharacter[] =
-    isFullPayloadSourceCharacters(rawCharacters) ? rawCharacters : [];
+function collectMessageRecords(
+  rows: FullBackupPayloadRows,
+  chat: FullPayloadSourceChat,
+  chatId: string,
+  idFactory: () => string,
+): void {
+  const messageIds: string[] = [];
+  if (chat.messagesLoaded !== false) {
+    const sourceMessages = Array.isArray(chat.message) ? chat.message : [];
+    for (
+      let messagePosition = 0;
+      messagePosition < sourceMessages.length;
+      messagePosition++
+    ) {
+      const message = sourceMessages[messagePosition];
+      const messageId = message.chatId || idFactory();
+      message.chatId = messageId;
+      messageIds.push(messageId);
+
+      rows.messages.push({
+        id: messageId,
+        chatId,
+        position: messagePosition,
+        data: messageDataOf(message),
+      });
+    }
+  }
+  rows.messageManifests.push({ chatId, ids: messageIds });
+}
+
+function collectChatRecords(
+  rows: FullBackupPayloadRows,
+  characterId: string,
+  sourceChats: FullPayloadSourceChat[],
+  idFactory: () => string,
+): void {
+  const chatIds: string[] = [];
+  for (
+    let chatPosition = 0;
+    chatPosition < sourceChats.length;
+    chatPosition++
+  ) {
+    const chat = sourceChats[chatPosition];
+    const chatId = chat.id || idFactory();
+    chat.id = chatId;
+    chatIds.push(chatId);
+
+    rows.chats.push({
+      id: chatId,
+      characterId,
+      position: chatPosition,
+      data: chatDataOf(chat),
+    });
+
+    collectMessageRecords(rows, chat, chatId, idFactory);
+  }
+  rows.chatManifests.push({ characterId, ids: chatIds });
+}
+
+function collectCharacterRecords(
+  sourceCharacters: FullPayloadSourceCharacter[],
+  idFactory: () => string,
+): FullBackupPayloadRows {
+  const rows: FullBackupPayloadRows = {
+    characters: [],
+    characterIds: [],
+    chats: [],
+    chatManifests: [],
+    messages: [],
+    messageManifests: [],
+  };
 
   for (
     let characterPosition = 0;
@@ -105,82 +191,47 @@ export function buildFullBackupPayload(
     const character = sourceCharacters[characterPosition];
     const characterId = character.chaId || idFactory();
     character.chaId = characterId;
-    characterIds.push(characterId);
+    rows.characterIds.push(characterId);
 
-    const {
-      chats: _chats,
-      chaId: _chaId,
-      detailsLoaded: _detailsLoaded,
-      ...characterData
-    } = character;
-    characters.push({
+    rows.characters.push({
       id: characterId,
       position: characterPosition,
-      data: characterData,
+      data: characterDataOf(character),
     });
 
     const sourceChats = Array.isArray(character.chats) ? character.chats : [];
-    const chatIds: string[] = [];
-    for (
-      let chatPosition = 0;
-      chatPosition < sourceChats.length;
-      chatPosition++
-    ) {
-      const chat = sourceChats[chatPosition];
-      const chatId = chat.id || idFactory();
-      chat.id = chatId;
-      chatIds.push(chatId);
-
-      const {
-        message: _message,
-        id: _id,
-        messagesLoaded: _messagesLoaded,
-        detailsLoaded: _chatDetailsLoaded,
-        ...chatData
-      } = chat;
-      chats.push({
-        id: chatId,
-        characterId,
-        position: chatPosition,
-        data: chatData,
-      });
-
-      const messageIds: string[] = [];
-      if (chat.messagesLoaded !== false) {
-        const sourceMessages = Array.isArray(chat.message) ? chat.message : [];
-        for (
-          let messagePosition = 0;
-          messagePosition < sourceMessages.length;
-          messagePosition++
-        ) {
-          const message = sourceMessages[messagePosition];
-          const messageId = message.chatId || idFactory();
-          message.chatId = messageId;
-          messageIds.push(messageId);
-
-          const { chatId: _messageId, ...messageData } = message;
-          messages.push({
-            id: messageId,
-            chatId,
-            position: messagePosition,
-            data: messageData,
-          });
-        }
-      }
-      messageManifests.push({ chatId, ids: messageIds });
-    }
-    chatManifests.push({ characterId, ids: chatIds });
+    collectChatRecords(rows, characterId, sourceChats, idFactory);
   }
+
+  return rows;
+}
+
+function parseSourceCharacters(
+  value: unknown,
+): FullPayloadSourceCharacter[] {
+  const sourceCharacters: FullPayloadSourceCharacter[] = [];
+  if (!Array.isArray(value)) return sourceCharacters;
+  for (const item of value) {
+    if (item && typeof item === "object" && !Array.isArray(item)) {
+      sourceCharacters.push(item);
+    }
+  }
+  return sourceCharacters;
+}
+
+export function buildFullBackupPayload(
+  database: JsonObject,
+  options: FullBackupPayloadOptions = {},
+) {
+  const idFactory = options.idFactory ?? randomUUID;
+  const rootUpserts = collectRootUpserts(database);
+  const sourceCharacters = parseSourceCharacters(database.characters);
+  const rows = collectCharacterRecords(sourceCharacters, idFactory);
 
   return {
     replaceAll: true,
     baseRevision: 0,
     root: { upserts: rootUpserts, deletes: [] },
-    characters,
-    characterIds,
-    chats,
-    chatManifests,
-    messages,
-    messageManifests,
+    ...rows,
   };
 }

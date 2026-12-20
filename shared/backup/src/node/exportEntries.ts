@@ -78,6 +78,27 @@ export async function streamColdStorageExportEntries(
     });
   }
 }
+interface StreamableEntry {
+  source: BackupEntrySource;
+  size: number;
+}
+
+function requireStreamableEntry(
+  opened: OpenBackupStorageEntryResult,
+  key: string,
+  stage: BackupStorageExportStage,
+): StreamableEntry {
+  if (
+    !opened.source ||
+    !Number.isSafeInteger(opened.size) ||
+    Number(opened.size) < 0
+  ) {
+    const label = stage === "inlays" ? "inlay" : "asset";
+    throw new Error(`Backup ${label} is not streamable: ${key}`);
+  }
+  return { source: opened.source, size: Number(opened.size) };
+}
+
 export async function streamBackupStorageEntries(
   options: StreamBackupStorageEntriesOptions,
 ): Promise<void> {
@@ -90,15 +111,8 @@ export async function streamBackupStorageEntries(
     const key = keys[index];
     const opened = await open(key);
     if (!opened.exists) continue;
-    if (
-      !opened.source ||
-      !Number.isSafeInteger(opened.size) ||
-      Number(opened.size) < 0
-    ) {
-      const label = stage === "inlays" ? "inlay" : "asset";
-      throw new Error(`Backup ${label} is not streamable: ${key}`);
-    }
-    await writeEntry(key, opened.source, Number(opened.size));
+    const entry = requireStreamableEntry(opened, key, stage);
+    await writeEntry(key, entry.source, entry.size);
     onProgress?.({
       stage,
       current: index + 1,

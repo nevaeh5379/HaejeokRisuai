@@ -11,6 +11,7 @@ import type { InlayRestoreResult } from "./inlayRestore.ts";
 import {
   dispatchBackupRestoreEntry,
   type AccountBackupEncryptionMetadata,
+  type BackupRestoreEntryHandlers,
 } from "./restoreEntry.ts";
 import {
   collectStreamingInventoryRecord,
@@ -81,156 +82,199 @@ export interface RestoredBackupArchive<
   ignoredExtensionEntries: number;
 }
 
-/** Parses and stages one backup archive while persistence stays host-injected. */
-export async function restoreBackupArchive<
+/** Owns the mutable state of one archive restore pass. */
+class RestoreArchiveSession<
   TSink extends AbortablePortableDatabaseStreamSink,
->(
-  options: RestoreBackupArchiveOptions<TSink>,
-): Promise<RestoredBackupArchive<TSink>> {
-  const encryption: BackupArchiveEncryptionState = { type: "none" };
-  let pendingDatabase: Uint8Array | null = null;
-  let decodedDatabase: object | null = null;
-  const streamingColdStorage: StreamingColdStorageInventory =
-    createStreamingColdStorageInventory();
-  const restoredColdStorageKeys: Set<string> = new Set<string>();
-  const invalidInlayEntries: string[] = [];
-  const failedInlayWrites: string[] = [];
-  let ignoredExtensionEntries: number = 0;
+> {
+  private readonly options: RestoreBackupArchiveOptions<TSink>;
+  private readonly streamRestore: PortableDatabaseStreamRestoreCoordinator<TSink>;
+  private readonly streamingColdStorage: StreamingColdStorageInventory;
+  private readonly restoredColdStorageKeys: Set<string>;
+  private readonly invalidInlayEntries: string[];
+  private readonly failedInlayWrites: string[];
+  private readonly encryption: BackupArchiveEncryptionState;
+  private pendingDatabase: Uint8Array | null;
+  private decodedDatabase: object | null;
+  private ignoredExtensionEntries: number;
+  private entryName: string;
 
-  const streamRestore: PortableDatabaseStreamRestoreCoordinator<TSink> =
-    new PortableDatabaseStreamRestoreCoordinator<TSink>({
+  constructor(options: RestoreBackupArchiveOptions<TSink>) {
+    this.options = options;
+    this.streamingColdStorage = createStreamingColdStorageInventory();
+    this.restoredColdStorageKeys = new Set<string>();
+    this.invalidInlayEntries = [];
+    this.failedInlayWrites = [];
+    this.encryption = { type: "none" };
+    this.pendingDatabase = null;
+    this.decodedDatabase = null;
+    this.ignoredExtensionEntries = 0;
+    this.entryName = "";
+    this.streamRestore = new PortableDatabaseStreamRestoreCoordinator<TSink>({
       createSink: options.createStreamSink,
-      onSinkFragment(fragment: Fragment): void {
+      onSinkFragment: (fragment: Fragment): void => {
         fragment.records.forEach((record: BackupRecord): void => {
-          collectStreamingInventoryRecord(streamingColdStorage, record);
+          collectStreamingInventoryRecord(this.streamingColdStorage, record);
         });
       },
     });
+  }
 
-  const restorePluginColdStorage = options.restorePluginColdStorage;
-
-  const restoreEntry = async (
-    name: string,
-    data: Uint8Array,
-    classification: BackupEntryClassification,
-  ): Promise<void> => {
-    await dispatchBackupRestoreEntry(name, data, classification, {
+  private handlersFor(name: string): BackupRestoreEntryHandlers {
+    const options = this.options;
+    const restorePluginColdStorage = options.restorePluginColdStorage;
+    return {
       onEncryptionParseError: options.onEncryptionParseError,
-      onEncryption(metadata: AccountBackupEncryptionMetadata): void {
-        encryption.type = metadata.type;
-        encryption.time = metadata.time;
+      onEncryption: (metadata: AccountBackupEncryptionMetadata): void => {
+        this.encryption.type = metadata.type;
+        this.encryption.time = metadata.time;
       },
-      onDatabase(databaseData: Uint8Array): void {
-        pendingDatabase = databaseData;
+      onDatabase: (databaseData: Uint8Array): void => {
+        this.pendingDatabase = databaseData;
       },
-      async onDatabaseStream(
+      onDatabaseStream: async (
         normalizedName: string,
         streamData: Uint8Array,
-      ): Promise<void> {
+      ): Promise<void> => {
         const value: unknown = await options.decodeStreamValue(
           streamData,
           name,
-          encryption,
+          this.encryption,
         );
-        await streamRestore.acceptEntry(normalizedName, value);
+        await this.streamRestore.acceptEntry(normalizedName, value);
       },
-      async onInlay(key: string, inlayData: Uint8Array): Promise<void> {
+      onInlay: async (key: string, inlayData: Uint8Array): Promise<void> => {
         const result: InlayRestoreResult = await options.restoreInlay(
           key,
           inlayData,
         );
         if (result.status === "invalid") {
-          invalidInlayEntries.push(key);
+          this.invalidInlayEntries.push(key);
           options.onInvalidInlay?.(key, result.error);
         } else if (result.status === "storage-error") {
-          failedInlayWrites.push(key);
+          this.failedInlayWrites.push(key);
           options.onInlayStorageError?.(key, result.error);
         }
       },
-      async onColdStorage(key: string, value: unknown): Promise<void> {
+      onColdStorage: async (key: string, value: unknown): Promise<void> => {
         if (await options.restoreColdStorage(key, value)) {
-          restoredColdStorageKeys.add(key);
+          this.restoredColdStorageKeys.add(key);
         }
       },
       onPluginColdStorage: restorePluginColdStorage
-        ? async (key, value) => {
+        ? async (key: string, value: unknown): Promise<void> => {
             if (await restorePluginColdStorage(key, value)) {
-              restoredColdStorageKeys.add(key);
+              this.restoredColdStorageKeys.add(key);
             }
           }
         : undefined,
       onInvalidColdStorage: options.onInvalidColdStorage,
       onColdStorageParseError: options.onColdStorageParseError,
       onAsset: options.restoreAsset,
-    });
-  };
+    };
+  }
 
-  let entryName: string = "";
-  try {
-    await parseBufferedBackupContainer(
-      iterateLocalBackupSource(options.source),
-      {
-        onEntryStart(entry: BackupContainerEntryInfo): void {
-          entryName = entry.name;
+  private async restoreEntry(
+    name: string,
+    data: Uint8Array,
+    classification: BackupEntryClassification,
+  ): Promise<void> {
+    await dispatchBackupRestoreEntry(name, data, classification, {
+      handlers: this.handlersFor(name),
+    });
+  }
+
+  private async readArchive(): Promise<void> {
+    try {
+      await parseBufferedBackupContainer(
+        iterateLocalBackupSource(this.options.source),
+        {
+          onEntryStart: (entry: BackupContainerEntryInfo): void => {
+            this.entryName = entry.name;
+          },
+          onEntry: async (
+            entry: BackupContainerEntryInfo,
+            data: Uint8Array,
+            classification: BackupEntryClassification,
+          ): Promise<void> => {
+            await this.restoreEntry(entry.name, data, classification);
+          },
+          onEntryEnd: (): void => {
+            this.entryName = "";
+          },
+          onExtensionEntry: (entry: BackupContainerEntryInfo): void => {
+            this.ignoredExtensionEntries += 1;
+            this.options.onExtensionEntry?.(entry.name);
+          },
+          onChunk: (_chunk: Uint8Array, totalBytesRead: number): void => {
+            this.options.onProgress?.({
+              entryName: this.entryName,
+              totalBytesRead,
+              totalBytes: this.options.source.size,
+            });
+          },
         },
-        async onEntry(
-          entry: BackupContainerEntryInfo,
-          data: Uint8Array,
-          classification: BackupEntryClassification,
-        ): Promise<void> {
-          await restoreEntry(entry.name, data, classification);
+        {
+          maxNameBytes: 1024 * 1024,
+          maxEntryBytes: this.options.source.size,
         },
-        onEntryEnd(): void {
-          entryName = "";
-        },
-        onExtensionEntry(entry: BackupContainerEntryInfo): void {
-          ignoredExtensionEntries += 1;
-          options.onExtensionEntry?.(entry.name);
-        },
-        onChunk(_chunk: Uint8Array, totalBytesRead: number): void {
-          options.onProgress?.({
-            entryName,
-            totalBytesRead,
-            totalBytes: options.source.size,
-          });
-        },
-      },
-      { maxNameBytes: 1024 * 1024, maxEntryBytes: options.source.size },
-    );
-  } catch (error: unknown) {
-    const sink: TSink | null = streamRestore.sink;
+      );
+    } catch (error: unknown) {
+      await this.fallbackToRawDatabase(error);
+    }
+  }
+
+  private async fallbackToRawDatabase(error: unknown): Promise<void> {
+    const sink: TSink | null = this.streamRestore.sink;
     if (sink) await sink.abort().catch((): void => {});
-    streamRestore.reset();
-    options.onContainerFallback?.(error);
+    this.streamRestore.reset();
+    this.options.onContainerFallback?.(error);
     try {
       const rawBytes: Uint8Array = new Uint8Array(
-        await options.source.arrayBuffer(),
+        await this.options.source.arrayBuffer(),
       );
-      const rawDatabase: unknown = await options.decodeRawDatabase(rawBytes);
+      const rawDatabase: unknown = await this.options.decodeRawDatabase(
+        rawBytes,
+      );
       if (!rawDatabase || typeof rawDatabase !== "object") throw error;
-      pendingDatabase = rawBytes;
-      decodedDatabase = rawDatabase;
+      this.pendingDatabase = rawBytes;
+      this.decodedDatabase = rawDatabase;
     } catch {
       throw error;
     }
   }
 
-  await options.flushAssets();
-  if (failedInlayWrites.length > 0) {
-    throw new Error(
-      `Failed to restore ${failedInlayWrites.length} inlay item(s) because local storage writes failed. ` +
-        `The database replacement was not applied. First failed item: ${failedInlayWrites[0]}`,
+  private failedInlayMessage(): string | null {
+    if (this.failedInlayWrites.length === 0) return null;
+    return (
+      `Failed to restore ${this.failedInlayWrites.length} inlay item(s) because local storage writes failed. ` +
+      `The database replacement was not applied. First failed item: ${this.failedInlayWrites[0]}`
     );
   }
 
-  return {
-    encryption,
-    pendingDatabase,
-    decodedDatabase,
-    streamRestore,
-    streamingColdStorage,
-    restoredColdStorageKeys,
-    invalidInlayEntries,
-    ignoredExtensionEntries,
-  };
+  async run(): Promise<RestoredBackupArchive<TSink>> {
+    await this.readArchive();
+    await this.options.flushAssets();
+    const failure = this.failedInlayMessage();
+    if (failure !== null) throw new Error(failure);
+    return {
+      encryption: this.encryption,
+      pendingDatabase: this.pendingDatabase,
+      decodedDatabase: this.decodedDatabase,
+      streamRestore: this.streamRestore,
+      streamingColdStorage: this.streamingColdStorage,
+      restoredColdStorageKeys: this.restoredColdStorageKeys,
+      invalidInlayEntries: this.invalidInlayEntries,
+      ignoredExtensionEntries: this.ignoredExtensionEntries,
+    };
+  }
+}
+
+/** Parses and stages one backup archive while persistence stays host-injected. */
+export async function restoreBackupArchive<
+  TSink extends AbortablePortableDatabaseStreamSink,
+>(
+  options: RestoreBackupArchiveOptions<TSink>,
+): Promise<RestoredBackupArchive<TSink>> {
+  const session = new RestoreArchiveSession<TSink>(options);
+  return session.run();
 }

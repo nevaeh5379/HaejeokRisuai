@@ -1,15 +1,22 @@
 import { NATIVE_BRANCH_GRAPHS_KEY } from "../portableBranches.ts";
+import { parseJsonShape, parsePlainObject } from "../jsonShape.ts";
 import { Fragment, Manifest, type BackupRecord } from "./databaseBackup.ts";
 import type { JsonObject, JsonValue } from "../../../protocol/json.ts";
 
 type PersistedRecord = BackupRecord;
 type PersistedRecordType = PersistedRecord["type"];
 
-/** Author-note payload of a streamed record. */
-type AuthorNoteRecord = Extract<
-  BackupRecord,
-  { type: "author-note" }
->["data"];
+type MetaRecord = Extract<PersistedRecord, { type: "meta" }>;
+type AuthorNoteEntry = Extract<PersistedRecord, { type: "author-note" }>;
+type SettingEntry = Extract<PersistedRecord, { type: "setting" }>;
+type PluginStorageEntry = Extract<PersistedRecord, { type: "plugin-storage" }>;
+type ModuleEntry = Extract<PersistedRecord, { type: "module" }>;
+type PluginEntry = Extract<PersistedRecord, { type: "plugin" }>;
+type PresetEntry = Extract<PersistedRecord, { type: "preset" }>;
+type CharacterEntry = Extract<PersistedRecord, { type: "character" }>;
+type ChatEntry = Extract<PersistedRecord, { type: "chat" }>;
+type BranchEntry = Extract<PersistedRecord, { type: "branch" }>;
+type MessageEntry = Extract<PersistedRecord, { type: "message" }>;
 
 /** Position/value pair buffered before sorting. */
 type PendingValueEntry = { position: number; value: JsonValue };
@@ -65,25 +72,40 @@ function increment(
 
 const RECORD_TYPE_STRINGS: readonly string[] = RECORD_TYPES;
 
-function isJsonObject(value: unknown): value is JsonObject {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+function requireSupportedRecord(record: unknown): void {
+  if (
+    !record ||
+    typeof record !== "object" ||
+    !("type" in record) ||
+    typeof record.type !== "string" ||
+    !RECORD_TYPE_STRINGS.includes(record.type)
+  ) {
+    throw new Error("Invalid streaming database record");
+  }
 }
 
-/** Deep JSON-shape guard for streamed record payloads. */
-function isJsonValue(value: unknown): value is JsonValue {
-  if (
-    value === null ||
-    typeof value === "string" ||
-    typeof value === "boolean" ||
-    typeof value === "number"
-  ) {
-    return true;
+function requireNonNegativePosition(position: number, label: string): void {
+  if (!Number.isSafeInteger(position) || position < 0) {
+    throw new Error(`Invalid streamed ${label} position`);
   }
-  if (Array.isArray(value)) return value.every(isJsonValue);
-  if (typeof value === "object") {
-    return Object.values(value).every(isJsonValue);
+}
+
+/** Deep JSON validation; a JSON null payload stays valid. */
+function parseJsonValueOrThrow(value: unknown, message: string): JsonValue {
+  const parsed = parseJsonShape(value);
+  if (parsed === null && value !== null) throw new Error(message);
+  return parsed;
+}
+
+/** Deep JSON-object validation, or null when the value is not an object. */
+function parseJsonObjectValue(value: unknown): JsonObject | null {
+  const plain = parsePlainObject(value);
+  if (!plain) return null;
+  const parsed = parseJsonShape(plain);
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return null;
   }
-  return false;
+  return parsed;
 }
 
 interface PendingCharacter {
@@ -138,205 +160,200 @@ export class PortableDatabaseStreamCollector {
   }
 
   private addRecord(record: PersistedRecord): void {
-    const candidate: unknown = record;
-    if (
-      !candidate ||
-      typeof candidate !== "object" ||
-      !("type" in candidate) ||
-      typeof candidate.type !== "string" ||
-      !RECORD_TYPE_STRINGS.includes(candidate.type)
-    ) {
-      throw new Error("Invalid streaming database record");
-    }
-
+    requireSupportedRecord(record);
     increment(this.counts, record.type);
     this.totalRecords++;
+    this.addDatabaseRecord(record);
+  }
+
+  private addMetaRecord(record: MetaRecord): void {
+    if (this.sourceRevision !== null) {
+      throw new Error("Duplicate streaming database metadata");
+    }
+
+    const formatVersion: unknown = record.formatVersion;
+    if (
+      formatVersion !== 1 ||
+      !Number.isSafeInteger(record.revision) ||
+      record.revision < 0
+    ) {
+      throw new Error("Invalid streaming database metadata");
+    }
+
+    this.sourceRevision = record.revision;
+  }
+
+  private addAuthorNoteRecord(record: AuthorNoteEntry): void {
+    const notes = this.database.globalAuthorNotes;
+    const noteList = Array.isArray(notes) ? notes : [];
+    noteList.push(record.data);
+    this.database.globalAuthorNotes = noteList;
+  }
+
+  private addSettingRecord(record: SettingEntry): void {
+    const value = parseJsonValueOrThrow(record.value, "Invalid streamed setting value");
+    this.database[record.key] = value;
+  }
+
+  private addPluginStorageRecord(record: PluginStorageEntry): void {
+    const storage = this.database.pluginCustomStorage;
+    const pluginStorage = parseJsonObjectValue(storage) ?? {};
+    const value = parseJsonValueOrThrow(
+      record.value,
+      "Invalid streamed plugin storage value",
+    );
+    pluginStorage[record.key] = value;
+    this.database.pluginCustomStorage = pluginStorage;
+  }
+
+  private addModuleRecord(record: ModuleEntry): void {
+    requireNonNegativePosition(record.position, "module");
+    const value = parseJsonValueOrThrow(record.data, "Invalid streamed module data");
+    this.moduleEntries.push({ position: record.position, value });
+  }
+
+  private addPluginRecord(record: PluginEntry): void {
+    requireNonNegativePosition(record.position, "plugin");
+    const data = parseJsonObjectValue(record.data);
+    if (data === null) throw new Error("Invalid streamed plugin data");
+    this.pluginEntries.push({
+      position: record.position,
+      value: { ...data, script: record.script },
+    });
+  }
+
+  private addPresetRecord(record: PresetEntry): void {
+    requireNonNegativePosition(record.position, "preset");
+    const value = parseJsonValueOrThrow(record.data, "Invalid streamed preset data");
+    this.presetEntries.push({ position: record.position, value });
+    this.presetIds[record.position] = record.id;
+  }
+
+  private addCharacterRecord(record: CharacterEntry): void {
+    requireNonNegativePosition(record.position, "character");
+    if (this.characters.has(record.id)) {
+      throw new Error(`Duplicate streamed character ${record.id}`);
+    }
+
+    const data = parseJsonObjectValue(record.data);
+    if (data === null) throw new Error("Invalid streamed character data");
+    this.characters.set(record.id, {
+      position: record.position,
+      value: {
+        ...data,
+        chaId: record.id,
+        chats: [],
+        detailsLoaded: true,
+      },
+      chats: [],
+    });
+  }
+
+  private addChatRecord(record: ChatEntry): void {
+    requireNonNegativePosition(record.position, "chat");
+    const owner = this.characters.get(record.characterId);
+    if (!owner) {
+      throw new Error(`Streamed chat has no character ${record.characterId}`);
+    }
+
+    if (this.chats.has(record.id)) {
+      throw new Error(`Duplicate streamed chat ${record.id}`);
+    }
+
+    const data = parseJsonObjectValue(record.data);
+    if (data === null) throw new Error("Invalid streamed chat data");
+    this.chats.add(record.id);
+    owner.chats.push({
+      position: record.position,
+      value: {
+        ...data,
+        id: record.id,
+        message: [],
+        messageOffset: 0,
+        messageTotal: 0,
+        messagesLoaded: true,
+        messagesFullyLoaded: true,
+        detailsLoaded: true,
+      },
+    });
+  }
+
+  private addBranchRecord(record: BranchEntry): void {
+    const data = parseJsonObjectValue(record.data);
+    if (data === null) throw new Error("Invalid streamed branch data");
+    this.graph(record.chatId).branches.push(data);
+  }
+
+  private addMessageRecord(record: MessageEntry): void {
+    requireNonNegativePosition(record.position, "message");
+    const data = parseJsonObjectValue(record.data);
+    if (data === null) throw new Error("Invalid streamed message data");
+    const graph = this.graph(record.chatId);
+    graph.messages.push({
+      position: record.position,
+      value: { ...data, chatId: record.id },
+    });
+    graph.links.push({
+      position: record.position,
+      value: {
+        messageId: record.id,
+        position: record.position,
+        parentMessageId: record.parentMessageId,
+        originBranchId: record.originBranchId,
+      },
+    });
+  }
+
+  private addDatabaseRecord(record: PersistedRecord): void {
     switch (record.type) {
-      case "meta": {
-        if (this.sourceRevision !== null) {
-          throw new Error("Duplicate streaming database metadata");
-        }
-
-        const recordFormatVersion: unknown = record.formatVersion;
-        if (
-          recordFormatVersion !== 1 ||
-          !Number.isSafeInteger(record.revision) ||
-          record.revision < 0
-        ) {
-          throw new Error("Invalid streaming database metadata");
-        }
-
-        this.sourceRevision = record.revision;
+      case "meta":
+        this.addMetaRecord(record);
         break;
-      }
-      case "author-note": {
-        const notes = this.database.globalAuthorNotes;
-        const noteList = Array.isArray(notes) ? notes : [];
-        noteList.push(record.data);
-        this.database.globalAuthorNotes = noteList;
+      case "author-note":
+        this.addAuthorNoteRecord(record);
         break;
-      }
       case "author-note-settings":
         this.database.globalAuthorNoteSettings = {
           allowScriptWrite: record.allowScriptWrite,
         };
         break;
-      case "setting": {
-        const value = record.value;
-        if (!isJsonValue(value)) {
-          throw new Error("Invalid streamed setting value");
-        }
-        this.database[record.key] = value;
+      case "setting":
+        this.addSettingRecord(record);
         break;
-      }
-      case "plugin-storage": {
-        const storage = this.database.pluginCustomStorage;
-        const pluginStorage = isJsonObject(storage) ? storage : {};
-        const value = record.value;
-        if (!isJsonValue(value)) {
-          throw new Error("Invalid streamed plugin storage value");
-        }
-        pluginStorage[record.key] = value;
-        this.database.pluginCustomStorage = pluginStorage;
+      case "plugin-storage":
+        this.addPluginStorageRecord(record);
         break;
-      }
-      case "module": {
-        if (!Number.isSafeInteger(record.position) || record.position < 0) {
-          throw new Error("Invalid streamed module position");
-        }
-
-        const value = record.data;
-        if (!isJsonValue(value)) {
-          throw new Error("Invalid streamed module data");
-        }
-        this.moduleEntries.push({ position: record.position, value });
+      case "module":
+        this.addModuleRecord(record);
         break;
-      }
-      case "plugin": {
-        if (!Number.isSafeInteger(record.position) || record.position < 0) {
-          throw new Error("Invalid streamed plugin position");
-        }
-
-        const data = record.data;
-        if (!isJsonObject(data)) {
-          throw new Error("Invalid streamed plugin data");
-        }
-        this.pluginEntries.push({
-          position: record.position,
-          value: { ...data, script: record.script },
-        });
+      case "plugin":
+        this.addPluginRecord(record);
         break;
-      }
-      case "preset": {
-        if (!Number.isSafeInteger(record.position) || record.position < 0) {
-          throw new Error("Invalid streamed preset position");
-        }
+      default:
+        this.addGraphRecord(record);
+    }
+  }
 
-        const value = record.data;
-        if (!isJsonValue(value)) {
-          throw new Error("Invalid streamed preset data");
-        }
-        this.presetEntries.push({ position: record.position, value });
-        this.presetIds[record.position] = record.id;
+  private addGraphRecord(record: PersistedRecord): void {
+    switch (record.type) {
+      case "preset":
+        this.addPresetRecord(record);
         break;
-      }
-      case "character": {
-        if (!Number.isSafeInteger(record.position) || record.position < 0) {
-          throw new Error("Invalid streamed character position");
-        }
-
-        if (this.characters.has(record.id)) {
-          throw new Error(`Duplicate streamed character ${record.id}`);
-        }
-
-        const data = record.data;
-        if (!isJsonObject(data)) {
-          throw new Error("Invalid streamed character data");
-        }
-        this.characters.set(record.id, {
-          position: record.position,
-          value: {
-            ...data,
-            chaId: record.id,
-            chats: [],
-            detailsLoaded: true,
-          },
-          chats: [],
-        });
+      case "character":
+        this.addCharacterRecord(record);
         break;
-      }
-      case "chat": {
-        if (!Number.isSafeInteger(record.position) || record.position < 0) {
-          throw new Error("Invalid streamed chat position");
-        }
-
-        const owner = this.characters.get(record.characterId);
-        if (!owner) {
-          throw new Error(
-            `Streamed chat has no character ${record.characterId}`,
-          );
-        }
-
-        if (this.chats.has(record.id)) {
-          throw new Error(`Duplicate streamed chat ${record.id}`);
-        }
-
-        const data = record.data;
-        if (!isJsonObject(data)) {
-          throw new Error("Invalid streamed chat data");
-        }
-        this.chats.add(record.id);
-        owner.chats.push({
-          position: record.position,
-          value: {
-            ...data,
-            id: record.id,
-            message: [],
-            messageOffset: 0,
-            messageTotal: 0,
-            messagesLoaded: true,
-            messagesFullyLoaded: true,
-            detailsLoaded: true,
-          },
-        });
+      case "chat":
+        this.addChatRecord(record);
         break;
-      }
-      case "branch": {
-        const data = record.data;
-        if (!isJsonObject(data)) {
-          throw new Error("Invalid streamed branch data");
-        }
-        this.graph(record.chatId).branches.push(data);
+      case "branch":
+        this.addBranchRecord(record);
         break;
-      }
       case "active-branch":
         this.graph(record.chatId).activeBranchId = record.branchId;
         break;
-      case "message": {
-        if (!Number.isSafeInteger(record.position) || record.position < 0) {
-          throw new Error("Invalid streamed message position");
-        }
-
-        const data = record.data;
-        if (!isJsonObject(data)) {
-          throw new Error("Invalid streamed message data");
-        }
-        const graph = this.graph(record.chatId);
-        graph.messages.push({
-          position: record.position,
-          value: { ...data, chatId: record.id },
-        });
-        graph.links.push({
-          position: record.position,
-          value: {
-            messageId: record.id,
-            position: record.position,
-            parentMessageId: record.parentMessageId,
-            originBranchId: record.originBranchId,
-          },
-        });
+      case "message":
+        this.addMessageRecord(record);
         break;
-      }
     }
   }
 
@@ -358,9 +375,7 @@ export class PortableDatabaseStreamCollector {
     this.manifest = parsed;
   }
 
-  finish(): JsonObject {
-    const manifest = this.manifest;
-    if (!manifest) throw new Error("Streaming database manifest is missing");
+  private requireManifestCompleteness(manifest: Manifest): void {
     if (
       manifest.totalFragments !== this.fragments.size ||
       manifest.totalRecords !== this.totalRecords
@@ -375,24 +390,44 @@ export class PortableDatabaseStreamCollector {
         throw new Error(`Streaming database fragment ${index} is missing`);
       }
     }
+  }
 
-    if (this.sourceRevision !== manifest.revision) {
-      throw new Error("Streaming database revision does not match");
-    }
-
+  private requireRecordCounts(manifest: Manifest): void {
     for (const type of RECORD_TYPES) {
       if ((manifest.counts[type] ?? 0) !== (this.counts[type] ?? 0)) {
         throw new Error(`Streaming database ${type} count does not match`);
       }
     }
+  }
 
+  private requireGraphsPresent(): void {
     for (const chatId of this.chats) {
       const graph = this.graphs.get(chatId);
       if (!graph || graph.branches.length === 0) {
         throw new Error(`Streaming branch graph is missing for chat ${chatId}`);
       }
     }
+  }
 
+  private serializeGraph(graph: PendingGraph): JsonObject {
+    return {
+      branches: graph.branches,
+      activeBranchId: graph.activeBranchId ?? null,
+      messages: graph.messages
+        .sort((left, right) => left.position - right.position)
+        .map((entry) => entry.value),
+      links: graph.links
+        .sort((left, right) => left.position - right.position)
+        .map((entry) => ({
+          messageId: entry.value.messageId,
+          position: entry.value.position,
+          parentMessageId: entry.value.parentMessageId ?? null,
+          originBranchId: entry.value.originBranchId,
+        })),
+    };
+  }
+
+  private materializeDatabase(): void {
     this.database.characters = [...this.characters.values()]
       .sort((left, right) => left.position - right.position)
       .map((entry) => {
@@ -417,29 +452,27 @@ export class PortableDatabaseStreamCollector {
         ? Math.max(0, this.presetIds.indexOf(activePresetId))
         : 0;
     const pluginStorage = this.database.pluginCustomStorage;
-    this.database.pluginCustomStorage = isJsonObject(pluginStorage)
-      ? pluginStorage
-      : {};
+    this.database.pluginCustomStorage = parseJsonObjectValue(pluginStorage) ?? {};
     this.database[NATIVE_BRANCH_GRAPHS_KEY] = Object.fromEntries(
       [...this.graphs].map(([chatId, graph]) => [
         chatId,
-        {
-          branches: graph.branches,
-          activeBranchId: graph.activeBranchId ?? null,
-          messages: graph.messages
-            .sort((left, right) => left.position - right.position)
-            .map((entry) => entry.value),
-          links: graph.links
-            .sort((left, right) => left.position - right.position)
-            .map((entry) => ({
-              messageId: entry.value.messageId,
-              position: entry.value.position,
-              parentMessageId: entry.value.parentMessageId ?? null,
-              originBranchId: entry.value.originBranchId,
-            })),
-        },
+        this.serializeGraph(graph),
       ]),
     );
+  }
+
+  finish(): JsonObject {
+    const manifest = this.manifest;
+    if (!manifest) throw new Error("Streaming database manifest is missing");
+    this.requireManifestCompleteness(manifest);
+
+    if (this.sourceRevision !== manifest.revision) {
+      throw new Error("Streaming database revision does not match");
+    }
+
+    this.requireRecordCounts(manifest);
+    this.requireGraphsPresent();
+    this.materializeDatabase();
     return this.database;
   }
 }

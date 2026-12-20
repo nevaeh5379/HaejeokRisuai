@@ -1,5 +1,4 @@
 import type { LegacyBackupSqlRecord } from "../legacyRecords.ts";
-import type { JsonObject } from "../../../protocol/json.ts";
 
 export const PREFIX = "database.stream/";
 export const MAX_FRAGMENT_RECORDS = 256;
@@ -46,20 +45,32 @@ export interface ReadFragmentOptions {
   expectedIndex?: number;
 }
 
-function positiveInteger(value: unknown): value is number {
+function isPositiveInteger(value: unknown): boolean {
   return (
     typeof value === "number" && Number.isSafeInteger(value) && value > 0
   );
 }
 
-function object(value: unknown): value is JsonObject {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
+function parsePositiveInteger(value: unknown): number | null {
+  if (
+    typeof value !== "number" ||
+    !Number.isSafeInteger(value) ||
+    value <= 0
+  ) {
+    return null;
+  }
+  return value;
 }
 
-function nonNegativeInteger(value: unknown): value is number {
-  return (
-    typeof value === "number" && Number.isSafeInteger(value) && value >= 0
-  );
+function parseNonNegativeInteger(value: unknown): number | null {
+  if (
+    typeof value !== "number" ||
+    !Number.isSafeInteger(value) ||
+    value < 0
+  ) {
+    return null;
+  }
+  return value;
 }
 
 const supportedRecordTypes: readonly BackupRecord["type"][] = [
@@ -78,25 +89,113 @@ const supportedRecordTypes: readonly BackupRecord["type"][] = [
   "message",
 ];
 
-const supportedRecordTypeStrings: readonly string[] = supportedRecordTypes;
 
-function validCounts(value: unknown): value is Manifest["counts"] {
-  if (!object(value)) return false;
+function parseCounts(value: unknown): Manifest["counts"] | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return null;
+  }
+  const counts: Manifest["counts"] = {};
   for (const [type, count] of Object.entries(value)) {
-    if (!nonNegativeInteger(count)) return false;
-    if (
-      !supportedRecordTypeStrings.includes(type) &&
-      count !== 0
-    ) {
-      return false;
+    const parsedCount = parseNonNegativeInteger(count);
+    if (parsedCount === null) return null;
+    const match = supportedRecordTypes.find(
+      (candidate) => candidate === type,
+    );
+    if (match !== undefined) {
+      counts[match] = parsedCount;
+    } else if (parsedCount !== 0) {
+      return null;
     }
   }
-  return true;
+  return counts;
+}
+
+function parseRecordBatch(value: unknown): BackupRecord[] | null {
+  if (!Array.isArray(value)) return null;
+  if (value.length === 0 || value.length > MAX_FRAGMENT_RECORDS) return null;
+  const records: BackupRecord[] = [];
+  for (const record of value) {
+    records.push(record);
+  }
+  return records;
+}
+
+function isFragmentFormat(value: object): boolean {
+  if (!("format" in value)) return false;
+  const format = value.format;
+  if (format === "haejeok-stream-fragment") {
+    // Version 1.1 belongs to the manifest; fragments carry no version field.
+    return !("version" in value);
+  }
+  if (format === "risu-portable-database-fragment") {
+    return ("version" in value) && value.version === 1;
+  }
+  return false;
+}
+
+function parseFragmentFields(
+  value: object,
+  expectedIndex: number | undefined,
+): Fragment | null {
+  if (!("index" in value) || !("records" in value)) return null;
+  const index = parsePositiveInteger(value.index);
+  if (index === null) return null;
+  if (expectedIndex !== undefined && index !== expectedIndex) return null;
+  const records = parseRecordBatch(value.records);
+  if (records === null) return null;
+  // Normalize legacy envelopes without duplicating the bounded record array.
+  return Fragment.create(index, records);
+}
+
+function isManifestFormat(value: object): boolean {
+  if (!("format" in value)) return false;
+  const format = value.format;
+  if (format === "haejeok-stream-manifest") {
+    return (
+      ("version" in value) &&
+      value.version === DB_STREAM_VERSION &&
+      (!("complete" in value) || value.complete === true)
+    );
+  }
+  if (format === "risu-portable-database-stream") {
+    return (
+      ("version" in value) &&
+      value.version === 1 &&
+      ("complete" in value) &&
+      value.complete === true
+    );
+  }
+  return false;
+}
+
+function parseManifestFields(value: object): Manifest | null {
+  if (
+    !("revision" in value) ||
+    !("totalFragments" in value) ||
+    !("totalRecords" in value) ||
+    !("counts" in value)
+  ) {
+    return null;
+  }
+  const revision = parseNonNegativeInteger(value.revision);
+  const totalFragments = parsePositiveInteger(value.totalFragments);
+  const totalRecords = parsePositiveInteger(value.totalRecords);
+  if (revision === null || totalFragments === null || totalRecords === null) {
+    return null;
+  }
+  const counts = parseCounts(value.counts);
+  if (counts === null) return null;
+  return Manifest.create({
+    revision,
+    totalFragments,
+    totalRecords,
+    counts,
+  });
 }
 
 export const Fragment = {
   name(index: number): string {
-    if (!positiveInteger(index)) {
+    if (!isPositiveInteger(index)) {
       throw new TypeError("Database backup fragment index must be positive");
     }
 
@@ -107,12 +206,12 @@ export const Fragment = {
     const match = /^database\.stream\/([0-9]{12})\.risudat$/.exec(name);
     if (!match) return null;
     const index = Number(match[1]);
-    return positiveInteger(index) ? index : null;
+    return isPositiveInteger(index) ? index : null;
   },
 
   /** Builds the envelope without copying record payloads. */
   create(index: number, records: BackupRecord[]): Fragment {
-    if (!positiveInteger(index)) {
+    if (!isPositiveInteger(index)) {
       throw new TypeError("Database backup fragment index must be positive");
     }
 
@@ -128,31 +227,11 @@ export const Fragment = {
     value: unknown,
     { expectedIndex }: ReadFragmentOptions = {},
   ): Fragment | null {
-    if (!object(value)) return null;
-    const batch = value;
-    if (batch.format === "haejeok-stream-fragment") {
-      // Version 1.1 belongs to the manifest; fragments carry no version field.
-      if ("version" in batch) return null;
-    } else if (batch.format === "risu-portable-database-fragment") {
-      if (batch.version !== 1) return null;
-    } else return null;
-
-    if (
-      !positiveInteger(batch.index) ||
-      (expectedIndex !== undefined && batch.index !== expectedIndex)
-    ) {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
       return null;
     }
-    const records: unknown = batch.records;
-    if (
-      !Array.isArray(records) ||
-      records.length === 0 ||
-      records.length > MAX_FRAGMENT_RECORDS
-    ) {
-      return null;
-    }
-    // Normalize legacy envelopes without duplicating the bounded record array.
-    return Fragment.create(batch.index, records);
+    if (!isFragmentFormat(value)) return null;
+    return parseFragmentFields(value, expectedIndex);
   },
 };
 
@@ -177,28 +256,10 @@ export const Manifest = {
 
   /** Restore consumers reconcile the summary with received records. */
   read(value: unknown): Manifest | null {
-    if (!object(value)) return null;
-    const summary = value;
-    if (summary.format === "haejeok-stream-manifest") {
-      if (summary.version !== DB_STREAM_VERSION) return null;
-      if ("complete" in summary && summary.complete !== true) return null;
-    } else if (summary.format === "risu-portable-database-stream") {
-      if (summary.version !== 1 || summary.complete !== true) return null;
-    } else return null;
-
-    if (!nonNegativeInteger(summary.revision)) return null;
-    if (
-      !positiveInteger(summary.totalFragments) ||
-      !positiveInteger(summary.totalRecords)
-    ) {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
       return null;
     }
-    if (!validCounts(summary.counts)) return null;
-    return Manifest.create({
-      revision: summary.revision,
-      totalFragments: summary.totalFragments,
-      totalRecords: summary.totalRecords,
-      counts: summary.counts,
-    });
+    if (!isManifestFormat(value)) return null;
+    return parseManifestFields(value);
   },
 };

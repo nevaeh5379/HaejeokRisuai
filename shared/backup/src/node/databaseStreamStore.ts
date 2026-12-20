@@ -100,10 +100,25 @@ function serializeSession<TState>(
   };
 }
 
-function isAllowedRecordType(
-  type: string,
-): type is LocalBackupDatabaseRecordType {
+function isAllowedRecordType(type: string): boolean {
   return LOCAL_BACKUP_DATABASE_RECORD_TYPE_STRINGS.includes(type);
+}
+
+function translateRecordError(
+  error: unknown,
+): LocalBackupDatabaseStreamError {
+  if (error instanceof LocalBackupDatabaseStreamError) return error;
+  const code =
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    typeof error.code === "string"
+      ? error.code
+      : "invalid_record";
+  return new LocalBackupDatabaseStreamError(
+    error instanceof Error ? error.message : String(error),
+    code,
+  );
 }
 
 export class LocalBackupDatabaseStreamStore<
@@ -179,15 +194,7 @@ export class LocalBackupDatabaseStreamStore<
     return session;
   }
 
-  async appendRecords(
-    id: string,
-    input: {
-      fragmentIndex?: unknown;
-      records?: unknown;
-      fragmentComplete?: unknown;
-    },
-  ): Promise<LocalBackupDatabaseStreamSession> {
-    const session = this.require(id);
+  private requireWritable(session: InternalSession<TState>): void {
     if (session.finalizedResult) {
       throw new LocalBackupDatabaseStreamError(
         "Local backup database stream session is already finalized",
@@ -201,10 +208,12 @@ export class LocalBackupDatabaseStreamStore<
         "write_in_progress",
       );
     }
+  }
 
-    const fragmentIndex = Number(input.fragmentIndex);
-    const fragmentComplete = input.fragmentComplete === true;
-    const encodedRecords = input.records;
+  private requireFragmentOrder(
+    session: InternalSession<TState>,
+    fragmentIndex: number,
+  ): void {
     if (
       !Number.isSafeInteger(fragmentIndex) ||
       fragmentIndex !== session.nextFragmentIndex
@@ -214,17 +223,97 @@ export class LocalBackupDatabaseStreamStore<
         "fragment_order_mismatch",
       );
     }
+  }
 
+  private requireRecordBatchSize(records: readonly object[]): void {
     if (
-      !Array.isArray(encodedRecords) ||
-      encodedRecords.length === 0 ||
-      encodedRecords.length > LOCAL_BACKUP_DATABASE_STREAM_MAX_REQUEST_RECORDS
+      records.length === 0 ||
+      records.length > LOCAL_BACKUP_DATABASE_STREAM_MAX_REQUEST_RECORDS
     ) {
       throw new LocalBackupDatabaseStreamError(
         `Each database stream request must contain 1-${LOCAL_BACKUP_DATABASE_STREAM_MAX_REQUEST_RECORDS} records`,
         "invalid_record_batch",
       );
     }
+  }
+
+  private encodeFragmentLines(
+    session: InternalSession<TState>,
+    encodedRecords: readonly object[],
+    candidateState: TState,
+    candidateCounts: Record<string, number>,
+  ): string[] {
+    const lines: string[] = [];
+    let recordIndex = session.recordCount;
+    for (const encoded of encodedRecords) {
+      const record = this.adapter.decodeRecord(encoded);
+      if (!isAllowedRecordType(record.type)) {
+        throw new LocalBackupDatabaseStreamError(
+          `Unsupported portable database record type '${String(record.type)}'`,
+          "unsupported_record_type",
+        );
+      }
+
+      this.adapter.validateRecord(record, recordIndex, candidateState);
+      candidateCounts[record.type] = (candidateCounts[record.type] ?? 0) + 1;
+      lines.push(`${JSON.stringify(this.adapter.encodeRecord(record))}\n`);
+      recordIndex++;
+    }
+    return lines;
+  }
+
+  private async persistFragment(options: {
+    session: InternalSession<TState>;
+    lines: string[];
+    addedRecords: number;
+    fragmentComplete: boolean;
+    candidateState: TState;
+    candidateCounts: Record<string, number>;
+  }): Promise<LocalBackupDatabaseStreamSession> {
+    const {
+      session,
+      lines,
+      addedRecords,
+      fragmentComplete,
+      candidateState,
+      candidateCounts,
+    } = options;
+    session.writeInProgress = true;
+    try {
+      await fs.appendFile(session.filePath, lines.join(""), "utf8");
+      session.validationState = candidateState;
+      session.counts = candidateCounts;
+      session.recordCount += addedRecords;
+      session.currentFragmentRecords += addedRecords;
+      if (fragmentComplete) {
+        session.nextFragmentIndex++;
+        session.currentFragmentRecords = 0;
+      }
+      session.expiresAt = Date.now() + this.ttlMs;
+      return serializeSession(session);
+    } finally {
+      session.writeInProgress = false;
+    }
+  }
+
+  async appendRecords(
+    id: string,
+    input: {
+      fragmentIndex?: unknown;
+      records?: unknown;
+      fragmentComplete?: unknown;
+    },
+  ): Promise<LocalBackupDatabaseStreamSession> {
+    const session = this.require(id);
+    this.requireWritable(session);
+
+    const fragmentIndex = Number(input.fragmentIndex);
+    this.requireFragmentOrder(session, fragmentIndex);
+
+    const encodedRecords: readonly object[] = Array.isArray(input.records)
+      ? input.records
+      : [];
+    this.requireRecordBatchSize(encodedRecords);
 
     if (
       session.currentFragmentRecords + encodedRecords.length >
@@ -240,53 +329,27 @@ export class LocalBackupDatabaseStreamStore<
       session.validationState,
     );
     const candidateCounts = cloneCounts(session.counts);
-    const lines: string[] = [];
-    let recordIndex = session.recordCount;
 
+    let lines: string[];
     try {
-      for (const encoded of encodedRecords) {
-        const record = this.adapter.decodeRecord(encoded);
-        if (!isAllowedRecordType(record.type)) {
-          throw new LocalBackupDatabaseStreamError(
-            `Unsupported portable database record type '${String(record.type)}'`,
-            "unsupported_record_type",
-          );
-        }
-
-        this.adapter.validateRecord(record, recordIndex, candidateState);
-        candidateCounts[record.type] = (candidateCounts[record.type] ?? 0) + 1;
-        lines.push(`${JSON.stringify(this.adapter.encodeRecord(record))}\n`);
-        recordIndex++;
-      }
-    } catch (error) {
-      if (error instanceof LocalBackupDatabaseStreamError) throw error;
-      throw new LocalBackupDatabaseStreamError(
-        error instanceof Error ? error.message : String(error),
-        typeof error === "object" &&
-          error !== null &&
-          "code" in error &&
-          typeof error.code === "string"
-          ? error.code
-          : "invalid_record",
+      lines = this.encodeFragmentLines(
+        session,
+        encodedRecords,
+        candidateState,
+        candidateCounts,
       );
+    } catch (error: unknown) {
+      throw translateRecordError(error);
     }
 
-    session.writeInProgress = true;
-    try {
-      await fs.appendFile(session.filePath, lines.join(""), "utf8");
-      session.validationState = candidateState;
-      session.counts = candidateCounts;
-      session.recordCount += encodedRecords.length;
-      session.currentFragmentRecords += encodedRecords.length;
-      if (fragmentComplete) {
-        session.nextFragmentIndex++;
-        session.currentFragmentRecords = 0;
-      }
-      session.expiresAt = Date.now() + this.ttlMs;
-      return serializeSession(session);
-    } finally {
-      session.writeInProgress = false;
-    }
+    return this.persistFragment({
+      session,
+      lines,
+      addedRecords: encodedRecords.length,
+      fragmentComplete: input.fragmentComplete === true,
+      candidateState,
+      candidateCounts,
+    });
   }
 
   getFinalizedResult(id: string): unknown | null {
@@ -332,18 +395,10 @@ export class LocalBackupDatabaseStreamStore<
     };
   }
 
-  private validateManifest(
-    manifest: unknown,
+  private requireManifestCompleteness(
+    parsed: Manifest,
     session: InternalSession<TState>,
-  ): Manifest {
-    const parsed = Manifest.read(manifest);
-    if (!parsed) {
-      throw new LocalBackupDatabaseStreamError(
-        "Portable database stream manifest is invalid",
-        "invalid_manifest",
-      );
-    }
-
+  ): void {
     if (session.currentFragmentRecords !== 0) {
       throw new LocalBackupDatabaseStreamError(
         "Portable database stream ended with an incomplete fragment",
@@ -361,17 +416,12 @@ export class LocalBackupDatabaseStreamStore<
         "incomplete_stream",
       );
     }
+  }
 
-    if (
-      parsed.revision !==
-      this.adapter.getSourceRevision(session.validationState)
-    ) {
-      throw new LocalBackupDatabaseStreamError(
-        "Portable database stream revision does not match",
-        "revision_mismatch",
-      );
-    }
-
+  private requireManifestCounts(
+    parsed: Manifest,
+    session: InternalSession<TState>,
+  ): void {
     for (const type of LOCAL_BACKUP_DATABASE_RECORD_TYPES) {
       if ((parsed.counts[type] ?? 0) !== (session.counts[type] ?? 0)) {
         throw new LocalBackupDatabaseStreamError(
@@ -389,6 +439,33 @@ export class LocalBackupDatabaseStreamStore<
         );
       }
     }
+  }
+
+  private validateManifest(
+    manifest: unknown,
+    session: InternalSession<TState>,
+  ): Manifest {
+    const parsed = Manifest.read(manifest);
+    if (!parsed) {
+      throw new LocalBackupDatabaseStreamError(
+        "Portable database stream manifest is invalid",
+        "invalid_manifest",
+      );
+    }
+
+    this.requireManifestCompleteness(parsed, session);
+
+    if (
+      parsed.revision !==
+      this.adapter.getSourceRevision(session.validationState)
+    ) {
+      throw new LocalBackupDatabaseStreamError(
+        "Portable database stream revision does not match",
+        "revision_mismatch",
+      );
+    }
+
+    this.requireManifestCounts(parsed, session);
     return parsed;
   }
 
