@@ -15,14 +15,15 @@ type SettingsState = DatabaseSettings & {
   jailbreakToggle?: boolean;
 };
 type PresetState = PresetSettings;
-import type { CbsConditions } from "./parser/parser.svelte";
+import type { CbsConditions } from "../parser/parser.svelte";
 import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
-import type { LLMModel } from "./model/modellist";
-import { LLMFlags, LLMFormat } from "./model/types";
+import type { LLMModel } from "../model/modellist";
+import { LLMFlags, LLMFormat } from "../model/types";
 import { get } from "svelte/store";
-import { CurrentTriggerIdStore } from "./stores.svelte";
-import type { ChatExecutionTarget } from "./process/request/requestContracts";
-import { safeStructuredClone } from "./polyfill";
+import { CurrentTriggerIdStore } from "../stores.svelte";
+import type { ChatExecutionTarget } from "../process/request/requestContracts";
+import { safeStructuredClone } from "../polyfill";
+import { substituteCalcVars } from "./calcVars";
 
 export const defaultCBSRegisterArg: CBSRegisterArg = {
   registerFunction: () => {
@@ -921,7 +922,9 @@ export function registerCBS(arg: CBSRegisterArg) {
   registerFunction({
     name: "calc",
     callback: (str, matcherArg, args, vars) => {
-      return calcString(args[0]).toString();
+      return calcString(
+        substituteCalcVars(args[0], matcherArg.chatTarget),
+      ).toString();
     },
     alias: [],
     description:

@@ -1,6 +1,4 @@
-import { getChatVar, getGlobalChatVar } from "../parser/chatVar.svelte";
-
-function toRPN(expression: string) {
+function toRPN(expression: string): string {
   let outputQueue = "";
   const operatorStack: string[] = [];
   const operators: Record<
@@ -26,7 +24,7 @@ function toRPN(expression: string) {
   const operatorsKeys = Object.keys(operators);
 
   expression = expression.replace(/\s+/g, "");
-  const expression2 = [];
+  const expression2: string[] = [];
 
   let lastToken = "";
 
@@ -75,7 +73,7 @@ function toRPN(expression: string) {
   return outputQueue.trim();
 }
 
-function calculateRPN(expression: string) {
+function calculateRPN(expression: string): number {
   const stack: number[] = [];
 
   expression.split(" ").forEach((token) => {
@@ -135,25 +133,11 @@ function calculateRPN(expression: string) {
 
   if (stack.length === 0) return 0;
 
-  return stack.pop();
+  return stack.pop() ?? 0;
 }
 
-function executeRPNCalculation(text: string) {
-  text = text
-    .replace(/\$([a-zA-Z0-9_]+)/g, (_, p1) => {
-      const v = getChatVar(p1);
-      const parsed = parseFloat(v);
-      if (isNaN(parsed)) return "0";
-
-      return parsed.toString();
-    })
-    .replace(/\@([a-zA-Z0-9_]+)/g, (_, p1) => {
-      const v = getGlobalChatVar(p1);
-      const parsed = parseFloat(v);
-      if (isNaN(parsed)) return "0";
-
-      return parsed.toString();
-    })
+function executeRPNCalculation(text: string): number {
+  const normalized = text
     .replace(/&&/g, "&")
     .replace(/\|\|/g, "|")
     .replace(/<=/g, "≤")
@@ -161,12 +145,19 @@ function executeRPNCalculation(text: string) {
     .replace(/==/g, "=")
     .replace(/!=/g, "≠")
     .replace(/null/gi, "0");
-  const expression = toRPN(text);
-  const evaluated = calculateRPN(expression);
-  return evaluated;
+  return calculateRPN(toRPN(normalized));
 }
 
-export function calcString(text: string) {
+/**
+ * Evaluates a pure numeric/boolean expression string with parentheses and returns the number.
+ * Variable tokens (`$var`, `@var`) must be replaced before calling this function.
+ * 괄호가 포함된 순수 숫자/논리 수식 문자열을 계산해 숫자로 반환합니다.
+ * 변수 토큰(`$var`, `@var`)은 이 함수를 부르기 전에 미리 치환되어 있어야 합니다.
+ *
+ * @param text - Numeric/boolean expression string. 숫자/논리 수식 문자열입니다.
+ * @returns Evaluated numeric result. 계산된 숫자 결과입니다.
+ */
+export function calcString(text: string): number {
   const depthText: string[] = [""];
 
   for (let i = 0; i < text.length; i++) {

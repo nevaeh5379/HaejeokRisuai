@@ -45,7 +45,6 @@ import {
   adaptFullCssText,
 } from "../gui/colorAdapt";
 import { ColorSchemeTypeStore } from "../gui/colorscheme";
-import { calcString } from "../process/infunctions";
 import { getPersonaPrompt, getUserIcon, getUserName, pickHashRand, replaceAsync } from "../util";
 import { findCharacterbyId } from "../character/lookup";
 import { getInlayAssetBlob } from "../process/files/inlays";
@@ -59,7 +58,13 @@ import "highlight.js/styles/atom-one-dark.min.css";
 import { language } from "src/lang";
 import katex from "katex";
 import { getModelInfo } from "../model/modellist";
-import { registerCBS, type matcherArg, type RegisterCallback } from "../cbs";
+import {
+  calcString,
+  registerCBS,
+  substituteCalcVars,
+  type matcherArg,
+  type RegisterCallback,
+} from "../cbs";
 import cssSelectorParser from "postcss-selector-parser";
 import { getMimeType } from "../media/mimeType";
 import { shouldForceKeepMediaSrc } from "../mediaSrc";
@@ -1599,7 +1604,9 @@ function matcher(
   try {
     if (p1.startsWith("? ")) {
       const substring = p1.substring(2);
-      return (calcString(substring) ?? 0).toString();
+      return (
+        calcString(substituteCalcVars(substring, matcherArg.chatTarget)) ?? 0
+      ).toString();
     }
     const colonIndex = p1.indexOf(":");
     let splited: string[];

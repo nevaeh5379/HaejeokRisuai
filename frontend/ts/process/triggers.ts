@@ -27,7 +27,8 @@ import { requestChatData } from "./request/chatRequestOrchestrator";
 import { generateAIImage } from "./stableDiff";
 import { writeInlayImage } from "./files/inlays";
 import { runScripted } from "./lua";
-import { calcString } from "./infunctions";
+import { calcString, substituteCalcVars } from "../cbs";
+import type { ChatVarTarget } from "../parser/chatVar.svelte";
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
 
 import type {
@@ -176,7 +177,7 @@ export async function runTrigger(
       selectedChatModules = undefined;
     }
   }
-  const target: ChatExecutionTarget | undefined =
+  let target: ChatVarTarget | undefined =
     arg.target ??
     (char.chaId && arg.chat?.id
       ? { characterId: char.chaId, chatId: arg.chat.id }
@@ -257,6 +258,14 @@ export async function runTrigger(
   let chat: Chat = arg.displayMode
     ? arg.chat
     : safeStructuredClone(arg.chat);
+  if (target) {
+    target = {
+      ...target,
+      character: char,
+      chat,
+      templateDefaultVariables: presetFields?.templateDefaultVariables ?? "",
+    };
+  }
 
   if (!triggers || triggers.length === 0) return null;
 
@@ -2427,18 +2436,11 @@ export async function runTrigger(
         }
         case "v2Calculate": {
           try {
-            let expression =
+            const rawExpression =
               effect.expressionType === "value"
                 ? parseTriggerText(effect.expression, { chara: char })
                 : getVar(parseTriggerText(effect.expression, { chara: char }));
-            expression = expression.replace(
-              /\$([a-zA-Z0-9_]+)/g,
-              (_, varName) => {
-                const varValue = getVar(varName);
-                const parsed = parseFloat(varValue);
-                return isNaN(parsed) ? "0" : parsed.toString();
-              },
-            );
+            const expression = substituteCalcVars(rawExpression, target, getVar);
 
             const result = calcString(expression) ?? 0;
             setVar(
