@@ -4,6 +4,12 @@ import { isLocalBackupImportUploadPath } from "./localBackupRequestRouting.ts";
 
 const DEFAULT_LIMIT_BYTES = 100 * 1024 * 1024;
 const DEFAULT_POSTGRES_LIMIT = "1gb";
+const UNIT_MULTIPLIERS: Record<string, number> = {
+  b: 1,
+  kb: 1024,
+  mb: 1024 ** 2,
+  gb: 1024 ** 3,
+};
 
 /**
  * Parses a human-readable byte size.
@@ -13,15 +19,8 @@ function parseByteSize(value: string, fallback: number): number {
   const match = /^(\d+(?:\.\d+)?)\s*(b|kb|mb|gb)?$/i.exec(value.trim());
   if (!match) return fallback;
   const amount = Number(match[1]);
-  const unit = (match[2] ?? "b").toLowerCase();
-  const multiplier =
-    unit === "gb"
-      ? 1024 ** 3
-      : unit === "mb"
-        ? 1024 ** 2
-        : unit === "kb"
-          ? 1024
-          : 1;
+  const unit = (match[2] || "b").toLowerCase();
+  const multiplier = UNIT_MULTIPLIERS[unit] || 1;
   return Math.floor(amount * multiplier);
 }
 

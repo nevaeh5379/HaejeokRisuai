@@ -27,7 +27,9 @@ export function streamResponse(
     .catch(async (error) => {
       try {
         await writer.abort(error);
-      } catch {}
+      } catch {
+        // The stream may already be aborted; nothing left to clean up.
+      }
     });
   return new Response(readable, init);
 }

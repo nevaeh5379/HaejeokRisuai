@@ -62,6 +62,32 @@ export interface MappedServerError {
 }
 
 /**
+ * Picks the first integer status candidate, falling back to 500.
+ * 정수 상태 후보 중 첫 것을 고르고, 없으면 500으로 대체합니다.
+ */
+function resolveStatusCode(
+  status: number | undefined,
+  fallbackStatus: number | undefined,
+): number {
+  if (Number.isInteger(status)) return Number(status);
+  if (Number.isInteger(fallbackStatus)) return Number(fallbackStatus);
+  return 500;
+}
+
+/**
+ * Finds the first friendly-error key among the error name and vendor fields.
+ * 에러 이름과 벤더 필드 중 첫friendly 에러 키를 찾습니다.
+ */
+function firstFriendlyErrorKey(values: (string | undefined)[]): string {
+  for (const value of values) {
+    if (typeof value === "string" && Object.hasOwn(FRIENDLY_ERROR_MESSAGES, value)) {
+      return value;
+    }
+  }
+  return "";
+}
+
+/**
  * Maps a thrown value into the error response used by the root Hono app.
  * 발생 값을 루트 Hono 앱이 사용하는 에러 응답으로 매핑합니다.
  *
@@ -76,18 +102,12 @@ export function mapServerError(
   context: { method?: string; path?: string },
 ): MappedServerError {
   const failure = toServerError(error);
-  const status = failure.status;
-  const fallbackStatus = failure.statusCode;
-  const statusCode = Number.isInteger(status)
-    ? Number(status)
-    : Number.isInteger(fallbackStatus)
-      ? Number(fallbackStatus)
-      : 500;
-  const errorKey = [failure.name, failure.code, failure.type].find(
-    (value: string | undefined): value is string =>
-      typeof value === "string" &&
-      Object.hasOwn(FRIENDLY_ERROR_MESSAGES, value),
-  );
+  const statusCode = resolveStatusCode(failure.status, failure.statusCode);
+  const errorKey = firstFriendlyErrorKey([
+    failure.name,
+    failure.code,
+    failure.type,
+  ]);
   const rawMessage = failure.message || "Unknown error";
   const message = errorKey
     ? `${FRIENDLY_ERROR_MESSAGES[errorKey]} (${rawMessage})`
@@ -107,7 +127,7 @@ export function mapServerError(
   // code 키는 undefined가 아니라 부재 상태로, 매핑된 본문이 직렬화된 와이어
   // 형태와 정확히 일치하게 합니다.
   const body: { error: string; code?: string } = { error: message };
-  if (errorKey) body.code = errorKey;
+  if (errorKey !== "") body.code = errorKey;
 
   return {
     status: statusCode,

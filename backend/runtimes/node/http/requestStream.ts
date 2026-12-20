@@ -12,10 +12,10 @@ export async function* requestChunks(
   if (!request.body) return;
   const reader = request.body.getReader();
   try {
-    while (true) {
+    for (;;) {
       const { done, value } = await reader.read();
       if (done) return;
-      if (value) yield value;
+      yield value;
     }
   } finally {
     reader.releaseLock();

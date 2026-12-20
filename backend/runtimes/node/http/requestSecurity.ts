@@ -1,27 +1,27 @@
 import * as net from "net";
 
-function firstHeaderValue(value?: any): any {
-  if (Array.isArray(value)) return value[0] || "";
-  return typeof value === "string" ? value : "";
+function firstHeaderValue(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (Array.isArray(value) && typeof value[0] === "string") return value[0];
+  return "";
 }
 
-function hostnameFromHostHeader(value?: any): any {
-  const raw: any = firstHeaderValue(value).trim();
+function hostnameFromHostHeader(value?: string | null): string {
+  const raw: string = (value ?? "").trim();
   if (!raw) return "";
   try {
-    const hostname: any = new URL(`http://${raw}`).hostname.toLowerCase();
+    const hostname: string = new URL(`http://${raw}`).hostname.toLowerCase();
     if (hostname.startsWith("[") && hostname.endsWith("]")) {
       return hostname.slice(1, -1);
     }
-
     return hostname;
   } catch {
     return "";
   }
 }
 
-function isLoopbackHostname(hostname?: any): any {
-  const normalized: any = String(hostname || "")
+function isLoopbackHostname(hostname?: string): boolean {
+  const normalized: string = String(hostname || "")
     .toLowerCase()
     .replace(/\.$/, "");
   if (normalized === "localhost" || normalized.endsWith(".localhost")) {
@@ -31,43 +31,46 @@ function isLoopbackHostname(hostname?: any): any {
   return net.isIP(normalized) === 4 && normalized.startsWith("127.");
 }
 
-function isSecurePostgresConfigRequest(req?: any, remoteAddress?: string): any {
-  const webRequest = req instanceof Request ? req : null;
-  if (webRequest && new URL(webRequest.url).protocol === "https:") return true;
-  if (req?.secure) return true;
+function isForwardedProtoSecure(headers: Headers): boolean {
+  const forwardedProto: string = firstHeaderValue(
+    headers.get("x-forwarded-proto"),
+  )
+    .split(",")[0]
+    .trim()
+    .toLowerCase();
+  if (forwardedProto === "https") return true;
+  if (firstHeaderValue(headers.get("x-forwarded-ssl")).toLowerCase() === "on") {
+    return true;
+  }
+  if (firstHeaderValue(headers.get("front-end-https")).toLowerCase() === "on") {
+    return true;
+  }
+  if (firstHeaderValue(headers.get("x-url-scheme")).toLowerCase() === "https") {
+    return true;
+  }
+  if (firstHeaderValue(headers.get("cf-visitor")).includes('"scheme":"https"')) {
+    return true;
+  }
+  return /proto=https/i.test(firstHeaderValue(headers.get("forwarded")));
+}
 
-  const headers: any = webRequest
-    ? Object.fromEntries(webRequest.headers.entries())
-    : req?.headers || {};
-  const forwardedProto: any = firstHeaderValue(headers["x-forwarded-proto"]);
-  if (forwardedProto.split(",")[0].trim().toLowerCase() === "https") {
-    return true;
-  }
-  if (firstHeaderValue(headers["x-forwarded-ssl"]).toLowerCase() === "on") {
-    return true;
-  }
-  if (firstHeaderValue(headers["front-end-https"]).toLowerCase() === "on") {
-    return true;
-  }
-  if (firstHeaderValue(headers["x-url-scheme"]).toLowerCase() === "https") {
-    return true;
-  }
-  if (firstHeaderValue(headers["cf-visitor"]).includes('"scheme":"https"')) {
-    return true;
-  }
-  if (/proto=https/i.test(firstHeaderValue(headers.forwarded))) return true;
+function isLoopbackAddress(address: string): boolean {
+  return (
+    address === "127.0.0.1" ||
+    address === "::1" ||
+    address === "::ffff:127.0.0.1" ||
+    address === "localhost"
+  );
+}
 
-  const socketAddress: any = remoteAddress || req?.socket?.remoteAddress || "";
-  if (
-    socketAddress === "127.0.0.1" ||
-    socketAddress === "::1" ||
-    socketAddress === "::ffff:127.0.0.1" ||
-    socketAddress === "localhost"
-  ) {
-    return true;
-  }
-
-  return isLoopbackHostname(hostnameFromHostHeader(headers.host));
+function isSecurePostgresConfigRequest(
+  req: Request,
+  remoteAddress?: string,
+): boolean {
+  if (new URL(req.url).protocol === "https:") return true;
+  if (isForwardedProtoSecure(req.headers)) return true;
+  if (isLoopbackAddress(remoteAddress || "")) return true;
+  return isLoopbackHostname(hostnameFromHostHeader(req.headers.get("host")));
 }
 
 export {

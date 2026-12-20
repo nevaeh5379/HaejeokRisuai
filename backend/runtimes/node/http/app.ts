@@ -1,5 +1,4 @@
 import { Hono } from "hono";
-import type { ContentfulStatusCode } from "hono/utils/http-status";
 import {
   createDbConfigRoutes,
   type DbConfigRouteDependencies,
@@ -63,6 +62,19 @@ import {
 } from "../api/storage/routes.ts";
 import { mapServerError } from "./serverError.ts";
 
+/** Builds a JSON error response without asserting the status code. */
+function jsonErrorResponse(
+  body: { error: string; code?: string },
+  status: number,
+): Response {
+  const safeStatus =
+    status >= 200 && status <= 599 ? status : 500;
+  return new Response(JSON.stringify(body), {
+    status: safeStatus,
+    headers: { "Content-Type": "application/json; charset=UTF-8" },
+  });
+}
+
 /** Dependencies assembled by the Node process composition root. Node 프로세스 조립 루트가 조립하는 의존성입니다. */
 export interface NodeServerAppOptions {
   dbConfig: DbConfigRouteDependencies;
@@ -103,7 +115,7 @@ export function createNodeServerApp(options: NodeServerAppOptions) {
       method: c.req.method,
       path: c.req.path,
     });
-    return c.json(mapped.body, mapped.status as ContentfulStatusCode);
+    return jsonErrorResponse(mapped.body, mapped.status);
   });
 
   options.configureMiddleware?.(app);

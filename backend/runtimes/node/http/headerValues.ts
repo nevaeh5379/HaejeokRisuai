@@ -9,8 +9,11 @@
  * @returns The normalized string. 정규화된 문자열입니다.
  */
 export function normalizeAuthHeader(authHeader: unknown): string {
-  if (Array.isArray(authHeader)) return authHeader[0] || "";
-  return typeof authHeader === "string" ? authHeader : "";
+  if (typeof authHeader === "string") return authHeader;
+  if (Array.isArray(authHeader) && typeof authHeader[0] === "string") {
+    return authHeader[0];
+  }
+  return "";
 }
 
 /**
