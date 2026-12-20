@@ -1,5 +1,6 @@
 import type { RealtimeDatabaseChangeEvent } from "../../../../shared/protocol/src/realtimeEvents.ts";
-import type { JsonObject } from "../../../../shared/protocol/json.ts";
+import { parseJsonObject } from "../../../../shared/protocol/jsonValue.ts";
+import { objectProperty } from "../../../../shared/protocol/objectProperty.ts";
 import type { StorageRpcInvocation } from "../../../api/router.ts";
 
 /**
@@ -28,7 +29,15 @@ function fieldAt(
 ): unknown {
   const value = invocation.args[index];
   if (!value || typeof value !== "object") return undefined;
-  return (value as JsonObject)[field];
+  const parsed = parseJsonObject(value);
+  return parsed === null ? undefined : objectProperty(parsed, field);
+}
+
+/** Reads the `id` field from a create-call result, if present. 생성 호출 결과에서 `id` 필드를 읽습니다. */
+function resultIdAt(invocation: StorageRpcInvocation): unknown {
+  const created = invocation.result;
+  if (!created || typeof created !== "object") return undefined;
+  return objectProperty(created, "id");
 }
 
 /**
@@ -63,27 +72,16 @@ function character(characterId: string | null, action: string): StorageMutation 
  * 지나갑니다. 항목은 RPC 이전 서버가 들고 있던 뮤테이션 표를 RPC 경로 키로 옮긴
  * 것입니다.
  */
-const DESCRIBERS: Readonly<Record<string, MutationDescriber>> = {
+const DESCRIBERS: Readonly<Record<string, MutationDescriber | undefined>> = {
   "root.replace": () => ({ action: "database-replace", replaceAll: true }),
 
   "character.create": (call) => {
-    const created = call.result;
-    const id =
-      created && typeof created === "object"
-        ? (created as JsonObject).id
-        : undefined;
-    return character(
-      typeof id === "string" ? id : null,
-      "character-create",
-    );
+    const id = resultIdAt(call);
+    return character(typeof id === "string" ? id : null, "character-create");
   },
   "character.update": (call) => character(idAt(call, 0), "character-update"),
   "group.create": (call) => {
-    const created = call.result;
-    const id =
-      created && typeof created === "object"
-        ? (created as JsonObject).id
-        : undefined;
+    const id = resultIdAt(call);
     return character(typeof id === "string" ? id : null, "group-create");
   },
   "group.update": (call) => character(idAt(call, 0), "group-update"),
@@ -132,13 +130,13 @@ const DESCRIBERS: Readonly<Record<string, MutationDescriber>> = {
   "message.save": (call) => chat(idAt(call, 0), "message-save"),
   "message.delete": (call) => chat(idAt(call, 0), "message-delete"),
 
-  "branch.create": (call) =>
-    chat(
-      typeof fieldAt(call, 0, "chatId") === "string"
-        ? (fieldAt(call, 0, "chatId") as string)
-        : null,
+  "branch.create": (call) => {
+    const chatId = fieldAt(call, 0, "chatId");
+    return chat(
+      typeof chatId === "string" ? chatId : null,
       "chat-branch-create",
-    ),
+    );
+  },
   "branch.activate": (call) => chat(idAt(call, 0), "chat-branch-activate"),
 
   "setting.set": (call) => {

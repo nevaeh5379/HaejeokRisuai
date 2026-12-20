@@ -13,6 +13,7 @@
 
 import type { SqlDialect, SqlRow } from "../../../../drivers/common/sqlDialect.ts";
 import type { JsonValue } from "../../../../shared/protocol/json.ts";
+import { parseJsonValue } from "../../../../shared/protocol/jsonValue.ts";
 import {
   buildChatShell,
   createCharacterRelations,
@@ -84,6 +85,9 @@ export type SnapshotOptions = {
   decodePluginStorageValue?: (value: JsonValue) => JsonValue;
 };
 
+/** Reads one snapshot table out of the preloaded row map. 미리 로드된 행 맵에서 하나의 스냅샷 테이블을 읽습니다. */
+type SnapshotReader = (table: string) => SqlRow[];
+
 /** Alias used by `rebuildSettings`: relation tables store `<x>_id AS setting_key`. */
 function withSettingKey(rows: readonly SqlRow[], idColumn: string): SqlRow[] {
   return rows.map((row) => ({ ...row, setting_key: row[idColumn] }));
@@ -106,21 +110,25 @@ export async function exportDatabaseSnapshotWith(
     rows.set(table, await dialect.selectOrdered(table));
   }
 
-  const read = (table: string): SqlRow[] => rows.get(table) ?? [];
+  const read: SnapshotReader = (table) => rows.get(table) ?? [];
 
-  const database: SqlRow = rebuildSettings(
+  const settingsDatabase = rebuildSettings(
     asRows<SettingScalarRow>(read("system.settings")),
     asRows<SettingValueRow>(read("system.setting_values")),
   );
   // Root settings that have no value rows still need their scalar column.
   for (const row of read("system.settings")) {
     const key = String(row.key);
-    if (!Object.prototype.hasOwnProperty.call(database, key)) {
-      database[key] = scalarSettingValue(row);
+    if (!Object.prototype.hasOwnProperty.call(settingsDatabase, key)) {
+      settingsDatabase[key] = scalarSettingValue(row);
     }
   }
 
-  Object.assign(database, await options.readAuthorNotes());
+  const database: SqlRow = {
+    ...settingsDatabase,
+    ...(await options.readAuthorNotes()),
+  };
+
   const decodePluginStorageValue =
     options.decodePluginStorageValue ?? ((value: JsonValue) => value);
   database.pluginCustomStorage = Object.fromEntries(
@@ -130,20 +138,45 @@ export async function exportDatabaseSnapshotWith(
     ]),
   );
 
-  const moduleRecords = asRows<ModuleRecordRow>(read("system.module_records"));
-  if (moduleRecords.length > 0) {
-    const rebuiltModules = rebuildSettings(
-      moduleRecords.map((row) => ({ key: row.module_id })),
-      asRows<SettingValueRow>(
-        withSettingKey(read("system.module_values"), "module_id"),
-      ),
-    );
-    database.modules = moduleRecords.map((row) => ({
-      ...decodePresetData(rebuiltModules[row.module_id]),
-      id: row.module_id,
-    }));
-  } else database.modules = database.modules || [];
+  applyModulesSection(database, read);
+  applyPluginsSection(database, read, options);
+  applyBotPresetsSection(database, read);
+  applyGraphSection(database, read);
 
+  return { revision, initialized: true, database };
+}
+
+/**
+ * Fills the `modules` section from the module record and value rows.
+ * 모듈 레코드 행과 값 행에서 `modules` 섹션을 채웁니다.
+ */
+function applyModulesSection(database: SqlRow, read: SnapshotReader): void {
+  const moduleRecords = asRows<ModuleRecordRow>(read("system.module_records"));
+  if (moduleRecords.length === 0) {
+    database.modules = database.modules || [];
+    return;
+  }
+  const rebuiltModules = rebuildSettings(
+    moduleRecords.map((row) => ({ key: row.module_id })),
+    asRows<SettingValueRow>(
+      withSettingKey(read("system.module_values"), "module_id"),
+    ),
+  );
+  database.modules = moduleRecords.map((row) => ({
+    ...decodePresetData(rebuiltModules[row.module_id]),
+    id: row.module_id,
+  }));
+}
+
+/**
+ * Fills the `plugins` section, attaching each plugin's decoded script.
+ * 각 플러그인의 디코드된 스크립트를 붙여 `plugins` 섹션을 채웁니다.
+ */
+function applyPluginsSection(
+  database: SqlRow,
+  read: SnapshotReader,
+  options: SnapshotOptions,
+): void {
   const decodeScript = options.decodeScript ?? ((value: string) => value);
   const pluginScriptMap = new Map<string, string>(
     asRows<PluginScriptRow>(read("system.plugin_scripts")).map((row) => [
@@ -157,31 +190,46 @@ export async function exportDatabaseSnapshotWith(
       withSettingKey(read("system.plugin_values"), "plugin_id"),
     ),
   ).map((plugin) => {
-    const { id, position: _position, ...metadata } = plugin;
-    const script = pluginScriptMap.get(id);
+    const script = pluginScriptMap.get(plugin.id);
     if (script === undefined) {
-      throw new Error(`Plugin script is missing: ${id}`);
+      throw new Error(`Plugin script is missing: ${plugin.id}`);
     }
 
+    const metadata: SqlRow = { ...plugin };
+    delete metadata.id;
+    delete metadata.position;
     return { ...metadata, script };
   });
+}
 
+/**
+ * Fills the `botPresets` section and resolves the active preset position.
+ * `botPresets` 섹션을 채우고 활성 프리셋 위치를 결정합니다.
+ */
+function applyBotPresetsSection(database: SqlRow, read: SnapshotReader): void {
   const presetRows = asRows<BotPresetDataRow>(read("system.bot_presets"));
-  if (presetRows.length > 0) {
-    database.botPresets = presetRows.map((row) => {
-      const { id: _id, ...rest } = decodePresetData(row.data);
-      return rest;
-    });
-    const activeId = database.activeBotPresetId;
-    database.botPresetsId = Math.max(
-      0,
-      presetRows.findIndex((row) => row.preset_id === activeId),
-    );
-  } else {
+  if (presetRows.length === 0) {
     database.botPresets = database.botPresets || [];
     database.botPresetsId = database.botPresetsId || 0;
+    return;
   }
+  database.botPresets = presetRows.map((row) => {
+    const rest: SqlRow = { ...decodePresetData(row.data) };
+    delete rest.id;
+    return rest;
+  });
+  const activeId = database.activeBotPresetId;
+  database.botPresetsId = Math.max(
+    0,
+    presetRows.findIndex((row) => row.preset_id === activeId),
+  );
+}
 
+/**
+ * Rebuilds the character/chat/message graph inside the assembled database.
+ * 조립된 데이터베이스 안에서 캐릭터/채팅/메시지 그래프를 재구성합니다.
+ */
+function applyGraphSection(database: SqlRow, read: SnapshotReader): void {
   const characterRelations = createCharacterRelations({
     attributes: asRows<CharacterAttributeRow>(read("character.attributes")),
     tags: asRows<CharacterTagRow>(read("character.tags")),
@@ -231,8 +279,6 @@ export async function exportDatabaseSnapshotWith(
     rebuildChat: rebuildChatSnapshot,
     rebuildMessage,
   });
-
-  return { revision, initialized: true, database };
 }
 
 /**
@@ -240,19 +286,28 @@ export async function exportDatabaseSnapshotWith(
  * this is the same rule the drivers used for root settings without value rows.
  */
 function scalarSettingValue(row: SqlRow): JsonValue {
-  if (row.bool_val !== null && row.bool_val !== undefined) return row.bool_val;
-  if (row.num_val !== null && row.num_val !== undefined) return row.num_val;
-  if (row.text_val === null || row.text_val === undefined) return null;
+  if (row.bool_val !== null) return row.bool_val;
+  if (row.num_val !== null) return row.num_val;
+  if (row.text_val === null) return null;
   const text = String(row.text_val);
   if (text.startsWith("{") || text.startsWith("[") || text === "null") {
-    try {
-      return JSON.parse(text);
-    } catch {
-      return text;
-    }
+    return parseJsonText(text);
   }
 
   return text;
+}
+
+/**
+ * Parses JSON text, falling back to the raw text when it is malformed.
+ * JSON 텍스트를 파싱하며, 형식이 잘못된 경우 원시 텍스트로 폴백합니다.
+ */
+function parseJsonText(text: string): JsonValue {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return parseJsonValue(parsed);
+  } catch {
+    return text;
+  }
 }
 
 /** Re-exported so drivers can build the empty shell without importing twice. */

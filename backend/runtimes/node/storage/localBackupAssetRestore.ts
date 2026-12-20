@@ -15,7 +15,7 @@ interface AssetWriteStorage {
   };
 }
 
-export async function openDirectRestoreAsset(
+export function openDirectRestoreAsset(
   storage: AssetWriteStorage,
   key: string,
   expectedSize: number,
@@ -25,13 +25,17 @@ export async function openDirectRestoreAsset(
     throw new Error("Asset restore entry size is invalid");
   }
 
-  const writer = storage.createWriteStream(keyToHex(key), {
+  const hexKey: unknown = keyToHex(key);
+  if (typeof hexKey !== "string") {
+    throw new Error("Asset restore key is invalid");
+  }
+  const writer = storage.createWriteStream(hexKey, {
     generateThumbnail: false,
   });
   let written = 0;
   let finished = false;
 
-  return {
+  return Promise.resolve({
     async write(chunk: Uint8Array): Promise<void> {
       if (finished) throw new Error("Asset restore writer is already closed");
       written += chunk.byteLength;
@@ -67,5 +71,5 @@ export async function openDirectRestoreAsset(
       writer.stream.destroy();
       await writer.abort?.().catch(() => {});
     },
-  };
+  });
 }

@@ -15,6 +15,8 @@
 
 import type { SqlDialect } from "../../../../drivers/common/sqlDialect.ts";
 import type { JsonObject } from "../../../../shared/protocol/json.ts";
+import { parseJsonObject } from "../../../../shared/protocol/jsonValue.ts";
+import { objectProperty } from "../../../../shared/protocol/objectProperty.ts";
 import { groupMessageRows } from "../../../../drivers/common/sqlStorageCommon.ts";
 import type {
   MessageAttributeRow,
@@ -81,11 +83,11 @@ export async function migrateLegacyBranchStateWith(
   if (legacy.branchCount > 1 || legacy.branchState == null) return false;
 
   const decode = options.decodeState ?? decodeLegacyBranchState;
-  const branchState = decode(legacy.branchState) as {
-    branches?: unknown;
-  } | null;
-  if (!Array.isArray(branchState?.branches)) return false;
-  if (branchState.branches.length <= 1) return false;
+  const branchState = parseJsonObject(decode(legacy.branchState));
+  if (branchState === null) return false;
+  const branches = objectProperty(branchState, "branches");
+  if (!Array.isArray(branches)) return false;
+  if (branches.length <= 1) return false;
 
   const messages = await options.readLinearMessages();
   const plan = buildLegacyBranchMigrationPlan(
@@ -98,7 +100,10 @@ export async function migrateLegacyBranchStateWith(
   return true;
 }
 
-/** Writes one migration plan: replace the graph, then the messages. */
+/**
+ * Writes one migration plan: replace the graph, then the messages.
+ * 하나의 마이그레이션 계획을 기록합니다. 그래프를 교체한 뒤 메시지를 기록합니다.
+ */
 async function applyBranchMigrationPlan(
   dialect: SqlDialect,
   chatId: string,
@@ -133,6 +138,20 @@ async function applyBranchMigrationPlan(
     await dialect.deleteByKeys(table, ["chat_id", "message_id"], messagePairs);
   }
 
+  await insertMessageChildRows(dialect, chatId, splitMessages);
+  await insertPromptChildRows(dialect, chatId, splitMessages);
+  await insertBranchRows(dialect, chatId, plan);
+}
+
+/**
+ * Inserts every child-table row rebuilt from the split messages.
+ * 분할된 메시지로부터 재구성한 자식 테이블 행들을 모두 삽입합니다.
+ */
+async function insertMessageChildRows(
+  dialect: SqlDialect,
+  chatId: string,
+  splitMessages: readonly MessageSplit[],
+): Promise<void> {
   await dialect.insertRows(
     "chat.message_attributes",
     splitMessages.flatMap((item) =>
@@ -180,6 +199,17 @@ async function applyBranchMigrationPlan(
         : [],
     ),
   );
+}
+
+/**
+ * Inserts the prompt toggle and prompt item child rows of the split messages.
+ * 분할된 메시지의 프롬프트 토글 및 프롬프트 항목 자식 행들을 삽입합니다.
+ */
+async function insertPromptChildRows(
+  dialect: SqlDialect,
+  chatId: string,
+  splitMessages: readonly MessageSplit[],
+): Promise<void> {
   await dialect.insertRows(
     "chat.message_prompt_toggles",
     splitMessages.flatMap((item) =>
@@ -203,7 +233,17 @@ async function applyBranchMigrationPlan(
       })),
     ),
   );
+}
 
+/**
+ * Inserts the migrated branch, link and active-branch rows of the plan.
+ * 마이그레이션된 계획의 브랜치, 링크 및 활성 브랜치 행들을 삽입합니다.
+ */
+async function insertBranchRows(
+  dialect: SqlDialect,
+  chatId: string,
+  plan: LegacyBranchMigrationPlan,
+): Promise<void> {
   await dialect.insertRows(
     "chat.branches",
     plan.branches.map((branch) => ({

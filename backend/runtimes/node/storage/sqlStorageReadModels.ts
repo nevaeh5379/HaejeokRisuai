@@ -62,6 +62,19 @@ function decodePresent(
 }
 
 /**
+ * Normalizes one decoded `database_initialized` value to the row's flag type.
+ * 디코드된 `database_initialized` 값을 행의 플래그 타입으로 정규화합니다.
+ */
+function decodeInitializedFlag(
+  value: boolean | null,
+  decode: (value: unknown) => unknown,
+): boolean | null {
+  const decoded = decodePresent(value, decode);
+  if (typeof decoded === "boolean") return decoded;
+  return decoded === null ? null : Boolean(decoded);
+}
+
+/**
  * Parses the `limit` argument of `listRevisions`.
  * `null`/`all`/`0`/non-numeric values all mean "no limit".
  */
@@ -95,10 +108,10 @@ function mapRevisionListRow(
     id: Number(row.id),
     storage_revision:
       row.storage_revision === null ? null : Number(row.storage_revision),
-    database_initialized: decodePresent(
+    database_initialized: decodeInitializedFlag(
       row.database_initialized,
       decodeDatabaseInitialized,
-    ) as boolean | null,
+    ),
     restored_from_revision:
       row.restored_from_revision === null
         ? null
@@ -266,6 +279,16 @@ function buildRestorePreview(auditRows: readonly AuditLogEntryRow[]): {
   };
 }
 
+/** Coerces one raw row value to a number, falling back to zero. 하나의 원시 행 값을 0으로 폴백하며 숫자로 변환합니다. */
+function numberOrZero(value: unknown): number {
+  return Number(value || 0);
+}
+
+/** Rounds one raw row value to a number, falling back to zero. 하나의 원시 행 값을 0으로 폴백하며 숫자로 반올림합니다. */
+function roundedNumberOrZero(value: unknown): number {
+  return Math.round(Number(value) || 0);
+}
+
 /** Builds the `getBotChatStats` response. */
 function mapBotChatStatsRow(row: BotChatStatsRow) {
   const totalSessions = Number(row.total_sessions || 0);
@@ -278,15 +301,15 @@ function mapBotChatStatsRow(row: BotChatStatsRow) {
     isGroup: row.kind === "group",
     totalSessions,
     totalMessages,
-    userMessages: Number(row.user_messages || 0),
-    botMessages: Number(row.bot_messages || 0),
-    longestSessionMessages: Number(row.longest_session_messages || 0),
+    userMessages: numberOrZero(row.user_messages),
+    botMessages: numberOrZero(row.bot_messages),
+    longestSessionMessages: numberOrZero(row.longest_session_messages),
     lastActiveDate:
       row.last_active_date != null ? Number(row.last_active_date) : null,
     // Postgres and SQL Server round inside the query; Oracle does not, so the
     // read model rounds for everyone.
-    avgBotMessageLen: Math.round(Number(row.avg_bot_message_len) || 0),
-    avgUserMessageLen: Math.round(Number(row.avg_user_message_len) || 0),
+    avgBotMessageLen: roundedNumberOrZero(row.avg_bot_message_len),
+    avgUserMessageLen: roundedNumberOrZero(row.avg_user_message_len),
     avgMessagesPerSession: Number(
       totalSessions > 0 ? (totalMessages / totalSessions).toFixed(1) : 0,
     ),
@@ -352,7 +375,10 @@ function buildChatBranchGraph(
   }));
   return {
     branches,
-    activeBranchId: branchRows[0]?.active_branch_id ?? undefined,
+    activeBranchId:
+      branchRows.length > 0
+        ? branchRows[0].active_branch_id ?? undefined
+        : undefined,
     messages,
     links,
   };
@@ -426,7 +452,7 @@ function mapStartupCharacters(
 ) {
   return rows.map((row) => ({
     chaId: String(row.id),
-    type: row.kind || "character",
+    type: row.kind,
     name: row.name || "",
     image: row.image || "",
     trashTime: toTimestamp(row.trash_time),

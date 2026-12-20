@@ -2,6 +2,7 @@ import type { RealtimeDatabaseChangeEvent } from "../../../../shared/protocol/sr
 import {
   createSqlCommitValidator,
   deriveSqlCommitImpact,
+  type NormalizedSqlCommit,
   type SqlCommit,
 } from "../../../../shared/protocol/src/sqlCommit.ts";
 import { StoragePayloadError } from "../../../../drivers/common/storageErrors.ts";
@@ -59,6 +60,130 @@ const validateSqlCommit = createSqlCommitValidator({
 });
 
 /**
+ * Validates a raw commit payload, returning null when it is rejected.
+ * 원시 커밋 페이로드를 검증하고, 거부되면 null을 반환합니다.
+ */
+function tryNormalizeCommit(payload: unknown): NormalizedSqlCommit | null {
+  try {
+    return validateSqlCommit(payload);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Rebuilds the wire-shaped commit from a normalized commit so backup replay
+ * keeps receiving the structure the storage contract documents.
+ * 정규화된 커밋으로부터 와이어 형태 커밋을 재구성하여, 백업 재생이 저장소 계약이
+ * 기술하는 구조를 계속받도록 합니다.
+ */
+function rebuildCommitShape(commit: NormalizedSqlCommit): SqlCommit {
+  return {
+    idempotencyKey: commit.idempotencyKey,
+    replaceAll: commit.replaceAll,
+    action: commit.action,
+    authorNotes: commit.authorNotes,
+    baseRevision: commit.baseRevision,
+    root: { upserts: commit.rootUpserts, deletes: commit.rootDeletes },
+    pluginStorage: {
+      upserts: commit.pluginStorageUpserts,
+      deletes: commit.pluginStorageDeletes,
+      clear: commit.pluginStorageClear,
+    },
+    presets: commit.presets,
+    modules: commit.modules,
+    plugins: commit.plugins,
+    characters: commit.characters,
+    characterTouches: commit.characterTouches,
+    characterIds: commit.characterIds,
+    characterDeletes: commit.characterDeletes,
+    chats: commit.chats,
+    chatManifests: commit.chatManifests,
+    chatDeletes: commit.chatDeletes,
+    messages: commit.messages,
+    messageManifests: commit.messageManifests,
+    messageDeletes: commit.messageDeletes,
+  };
+}
+
+/**
+ * Broadcasts one event stamped with its revision and originating client.
+ * 리비전과 발생 클라이언트를 붙여 이벤트 하나를 전파합니다.
+ *
+ * @param event - Impact description. 영향 설명입니다.
+ * @param revision - Revision after the write, or null when unknown.
+ *   쓰기 이후 리비전이며, 알 수 없으면 null입니다.
+ * @param sourceClientId - Originating client. 발생시킨 클라이언트입니다.
+ */
+function emitEvent(
+  options: StorageMutationObserverOptions,
+  event: RealtimeDatabaseChangeEvent,
+  revision: number | null,
+  sourceClientId: string | null,
+): void {
+  options.broadcast({
+    ...event,
+    ...(revision === null ? {} : { revision }),
+    sourceClientId,
+  });
+}
+
+/**
+ * Converts a commit into its impact, falling back to a full refresh.
+ * 커밋을 영향 설명으로 바꾸며, 실패하면 전체 새로고침으로 대체합니다.
+ *
+ * @param commit - Commit the driver accepted. 드라이버가 받아들인 커밋입니다.
+ * @returns The broadcast description. 전파할 설명입니다.
+ */
+function commitEvent(commit: unknown): RealtimeDatabaseChangeEvent {
+  try {
+    return deriveSqlCommitImpact(validateSqlCommit(commit));
+  } catch {
+    return { action: "sync", replaceAll: true };
+  }
+}
+
+/**
+ * Reports a typed commit from the server itself: broadcast, then mirror.
+ * 서버 자체가 보낸 타입 지정 커밋을 보고합니다. 전파한 뒤 미러링합니다.
+ */
+function notifyCommitValue(
+  options: StorageMutationObserverOptions,
+  commit: SqlCommit,
+  revision: number,
+  sourceClientId: string | null,
+): void {
+  emitEvent(options, commitEvent(commit), revision, sourceClientId);
+  options.mirrorCommit?.(commit);
+}
+
+/**
+ * Handles a commit that arrived as a raw RPC argument: the payload is
+ * validated once, broadcast, and mirrored in its wire-shaped form.
+ * 원시 RPC 인자로 도착한 커밋을 처리합니다. 페이로드는 한 번만 검증하고
+ * 전파한 뒤 와이어 형태 그대로 미러링합니다.
+ */
+function notifyRawCommitValue(
+  options: StorageMutationObserverOptions,
+  payload: unknown,
+  revision: number,
+  sourceClientId: string | null,
+): void {
+  const normalized = tryNormalizeCommit(payload);
+  emitEvent(
+    options,
+    normalized === null
+      ? { action: "sync", replaceAll: true }
+      : deriveSqlCommitImpact(normalized),
+    revision,
+    sourceClientId,
+  );
+  if (normalized !== null) {
+    options.mirrorCommit?.(rebuildCommitShape(normalized));
+  }
+}
+
+/**
  * Creates the observer that turns storage writes into realtime events.
  *
  * It lives at the client boundary: the router reports what a client called, so
@@ -76,53 +201,14 @@ const validateSqlCommit = createSqlCommitValidator({
 export function createStorageMutationObserver(
   options: StorageMutationObserverOptions,
 ): StorageMutationObserver {
-  /**
-   * Broadcasts one event stamped with its revision and originating client.
-   * 리비전과 발생 클라이언트를 붙여 이벤트 하나를 전파합니다.
-   *
-   * @param event - Impact description. 영향 설명입니다.
-   * @param revision - Revision after the write, or null when unknown.
-   *   쓰기 이후 리비전이며, 알 수 없으면 null입니다.
-   * @param sourceClientId - Originating client. 발생시킨 클라이언트입니다.
-   */
-  const emit = (
-    event: RealtimeDatabaseChangeEvent,
-    revision: number | null,
-    sourceClientId: string | null,
-  ): void => {
-    options.broadcast({
-      ...event,
-      ...(revision === null ? {} : { revision }),
-      sourceClientId,
-    });
-  };
-
-  /**
-   * Converts a commit into its impact, falling back to a full refresh.
-   * 커밋을 영향 설명으로 바꾸며, 실패하면 전체 새로고침으로 대체합니다.
-   *
-   * @param commit - Commit the driver accepted. 드라이버가 받아들인 커밋입니다.
-   * @returns The broadcast description. 전파할 설명입니다.
-   */
-  const commitEvent = (commit: SqlCommit): RealtimeDatabaseChangeEvent => {
-    try {
-      return deriveSqlCommitImpact(validateSqlCommit(commit));
-    } catch {
-      return { action: "sync", replaceAll: true };
-    }
-  };
-
-  const notifyCommit = (
-    commit: SqlCommit,
-    revision: number,
-    sourceClientId: string | null,
-  ): void => {
-    emit(commitEvent(commit), revision, sourceClientId);
-    options.mirrorCommit?.(commit);
-  };
-
   return {
-    notifyCommit,
+    notifyCommit: (
+      commit: SqlCommit,
+      revision: number,
+      sourceClientId: string | null,
+    ): void => {
+      notifyCommitValue(options, commit, revision, sourceClientId);
+    },
 
     onStorageRpc(invocation: StorageRpcInvocation): void {
       const sourceClientId = normalizeClientId(invocation.sourceClientId);
@@ -130,8 +216,9 @@ export function createStorageMutationObserver(
       if (invocation.domain === "root" && invocation.method === "commit") {
         const commit = invocation.args[0];
         if (commit && typeof commit === "object") {
-          notifyCommit(
-            commit as unknown as SqlCommit,
+          notifyRawCommitValue(
+            options,
+            commit,
             invocation.revision ?? 0,
             sourceClientId,
           );
@@ -140,7 +227,7 @@ export function createStorageMutationObserver(
       }
 
       const event = describeStorageMutation(invocation);
-      if (event) emit(event, invocation.revision, sourceClientId);
+      if (event) emitEvent(options, event, invocation.revision, sourceClientId);
     },
   };
 }

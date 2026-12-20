@@ -63,6 +63,40 @@ async function readSettingValue(
 }
 
 /**
+ * Writes one upserted module record together with its replaced value rows.
+ * 하나의 업서트된 모듈 레코드와 그 교체된 값 행들을 함께 기록합니다.
+ */
+async function upsertModuleWithValues(
+  dialect: SqlDialect,
+  modules: ModuleSyncPayload,
+  positions: Map<string, number>,
+): Promise<void> {
+  await dialect.upsertRows(
+    "system.module_records",
+    modules.upserts.map((entry) => ({
+      module_id: entry.id,
+      position: entry.position ?? positions.get(entry.id) ?? 0,
+    })),
+  );
+  await dialect.deleteByKeys(
+    "system.module_values",
+    ["module_id"],
+    modules.upserts.map((entry) => [entry.id]),
+  );
+  await dialect.insertRows(
+    "system.module_values",
+    modules.upserts.flatMap((entry) =>
+      splitSetting(entry.id, entry.data).values.map(
+        (row: SettingValueRow) => ({
+          ...row,
+          module_id: row.setting_key,
+        }),
+      ),
+    ),
+  );
+}
+
+/**
  * Applies the `modules` section: legacy settings import, deletes, position
  * bump, record upserts, value replacement and the final ordering.
  */
@@ -98,29 +132,7 @@ export async function syncModuleRecords(
     existing.map((row) => [String(row.module_id), Number(row.position)]),
   );
   if (modules.upserts.length > 0) {
-    await dialect.upsertRows(
-      "system.module_records",
-      modules.upserts.map((entry) => ({
-        module_id: entry.id,
-        position: entry.position ?? positions.get(entry.id) ?? 0,
-      })),
-    );
-    await dialect.deleteByKeys(
-      "system.module_values",
-      ["module_id"],
-      modules.upserts.map((entry) => [entry.id]),
-    );
-    await dialect.insertRows(
-      "system.module_values",
-      modules.upserts.flatMap((entry) =>
-        splitSetting(entry.id, entry.data).values.map(
-          (row: SettingValueRow) => ({
-            ...row,
-            module_id: row.setting_key,
-          }),
-        ),
-      ),
-    );
+    await upsertModuleWithValues(dialect, modules, positions);
   }
 
   if (modules.order) {
