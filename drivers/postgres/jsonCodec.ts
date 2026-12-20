@@ -1,4 +1,6 @@
 import type { JsonObject, JsonValue } from "../../shared/protocol/json.ts";
+import { objectProperty } from "../../shared/protocol/objectProperty.ts";
+import { asUnknownArray } from "../common/relationalRows.ts";
 
 // Persisted tag values must remain compatible with previously stored data.
 const TEXT_TAG = "__risu_pg_text_utf16le_v1_8e81b0b9__";
@@ -56,6 +58,44 @@ function mapJsonArrayCopyOnWrite<T>(values: T[], mapper: (val: T) => T): T[] {
 }
 
 type TextWrapper = { [TEXT_TAG]: string };
+type ObjectEntry = [string | TextWrapper, unknown];
+
+/** True when a key would collide with a storage wrapper tag. */
+function isReservedJsonKey(key: string): boolean {
+  return key.includes("\0") || key === TEXT_TAG || key === OBJECT_ENTRIES_TAG;
+}
+
+function encodeObjectEntries(value: object, keys: readonly string[]) {
+  const entries = keys.map((key): ObjectEntry => [
+    encodeJsonValue(key),
+    encodeJsonValue(objectProperty(value, key)),
+  ]);
+
+  return {
+    [OBJECT_ENTRIES_TAG]: entries,
+  };
+}
+
+function encodeJsonObjectValue(value: object): unknown {
+  const keys = Object.keys(value);
+  if (keys.some(isReservedJsonKey)) return encodeObjectEntries(value, keys);
+
+  const originals = keys.map((key) => objectProperty(value, key));
+  const encoded = keys.map((key, index) =>
+    encodeJsonValue(originals[index]),
+  );
+  const changed = encoded.findIndex(
+    (next, index) => next !== originals[index],
+  );
+  if (changed === -1) return value;
+
+  const result: JsonObject = {};
+  for (let index = 0; index < keys.length; index++) {
+    const next = index < changed ? originals[index] : encoded[index];
+    defineJsonProperty(result, keys[index], next);
+  }
+  return result;
+}
 
 // Only unsafe strings are wrapped; unrelated values retain their original shape.
 function encodeJsonValue(value: string): string | TextWrapper;
@@ -74,54 +114,17 @@ function encodeJsonValue(value?: unknown): unknown {
 
   if (!value || typeof value !== "object") return value;
 
-  const rec = value as JsonObject;
-  const keys: string[] = Object.keys(rec);
-
-  const requiresEntriesWrapper = keys.some(
-    (key) =>
-      key.includes("\0") || key === TEXT_TAG || key === OBJECT_ENTRIES_TAG,
-  );
-  if (requiresEntriesWrapper) return encodeObjectEntries(rec, keys);
-
-  let encoded: JsonObject | null = null;
-
-  keys
-    .map((key) => {
-      return { key, item: rec[key], next: encodeJsonValue(rec[key]) };
-    })
-    .forEach(({ key, item, next }) => {
-      if (next !== item && encoded === null) encoded = { ...rec };
-
-      if (encoded !== null) defineJsonProperty(encoded, key, next);
-    });
-
-  return encoded ?? rec;
+  return encodeJsonObjectValue(value);
 }
 
-function encodeObjectEntries(
-  rec: JsonObject,
-  keys: readonly string[],
-) {
-  const entries: Array<[string | TextWrapper, unknown]> = new Array(
-    keys.length,
-  );
-  for (let i = 0; i < keys.length; i++) {
-    entries[i] = [encodeJsonValue(keys[i]), encodeJsonValue(rec[keys[i]])];
+function decodeTextWrapper(value: object): string | null {
+  const encoded = objectProperty(value, TEXT_TAG);
+  if (typeof encoded !== "string") return null;
+
+  for (const key of Object.keys(value)) {
+    if (key !== TEXT_TAG) return null;
   }
 
-  return {
-    [OBJECT_ENTRIES_TAG]: entries,
-  };
-}
-
-function decodeTextWrapper(value: JsonObject): string | null {
-  if (!Object.hasOwn(value, TEXT_TAG) || typeof value[TEXT_TAG] !== "string") {
-    return null;
-  }
-
-  for (const k in value) if (k !== TEXT_TAG) return null;
-
-  const encoded = value[TEXT_TAG];
   const buffer = Buffer.from(encoded, "base64");
   if (buffer.length % 2 !== 0 || buffer.toString("base64") !== encoded) {
     return null;
@@ -129,6 +132,60 @@ function decodeTextWrapper(value: JsonObject): string | null {
 
   const decoded = buffer.toString("utf16le");
   return decoded.includes("\0") ? decoded : null;
+}
+
+function isEntriesWrapper(value: object): boolean {
+  if (!Object.hasOwn(value, OBJECT_ENTRIES_TAG)) return false;
+  return Object.keys(value).every((key) => key === OBJECT_ENTRIES_TAG);
+}
+
+function decodeEntryList(entries: JsonValue[]): JsonObject | null {
+  const decoded: JsonObject = {};
+  for (const element of entries) {
+    if (!Array.isArray(element) || element.length !== 2) return null;
+
+    const key = decodeJsonValue(element[0]);
+    if (typeof key !== "string") return null;
+
+    defineJsonProperty(decoded, key, decodeJsonValue(element[1]));
+  }
+  return decoded;
+}
+
+function decodeObjectEntries(value: object): JsonObject | null {
+  if (!isEntriesWrapper(value)) return null;
+  const entries = asUnknownArray(objectProperty(value, OBJECT_ENTRIES_TAG));
+  if (!entries) return null;
+  return decodeEntryList(entries);
+}
+
+function decodeJsonObject(value: object): object {
+  const keys = Object.keys(value);
+  const originals = keys.map((key) => objectProperty(value, key));
+  const decoded = keys.map((key, index) =>
+    decodeJsonValue(originals[index]),
+  );
+  const changed = decoded.findIndex(
+    (next, index) => next !== originals[index],
+  );
+  if (changed === -1) return value;
+
+  const result: JsonObject = {};
+  for (let index = 0; index < keys.length; index++) {
+    const next = index < changed ? originals[index] : decoded[index];
+    defineJsonProperty(result, keys[index], next);
+  }
+  return result;
+}
+
+function decodeJsonObjectValue(value: object): unknown {
+  const decodedText = decodeTextWrapper(value);
+  if (decodedText !== null) return decodedText;
+
+  const decodedEntries = decodeObjectEntries(value);
+  if (decodedEntries !== null) return decodedEntries;
+
+  return decodeJsonObject(value);
 }
 
 // Decoding storage tags does not validate the caller's domain schema.
@@ -139,69 +196,14 @@ function decodeJsonValue(value?: unknown): unknown {
 
   if (!value || typeof value !== "object") return value;
 
-  const rec = value as JsonObject;
-  const decodedText = decodeTextWrapper(rec);
-  if (decodedText !== null) return decodedText;
-
-  if (
-    Object.hasOwn(rec, OBJECT_ENTRIES_TAG) &&
-    Array.isArray(rec[OBJECT_ENTRIES_TAG])
-  ) {
-    let onlyEntriesTag = true;
-    for (const k in rec) {
-      if (k !== OBJECT_ENTRIES_TAG) {
-        onlyEntriesTag = false;
-        break;
-      }
-    }
-
-    if (onlyEntriesTag) {
-      const entries = rec[OBJECT_ENTRIES_TAG] as JsonValue[];
-      const decodedObject: JsonObject = {};
-      for (const element of entries) {
-        const entry = element;
-        if (!Array.isArray(entry) || entry.length !== 2) {
-          return decodeJsonObject(rec);
-        }
-
-        const key = decodeJsonValue(entry[0]);
-        if (typeof key !== "string") return decodeJsonObject(rec);
-
-        defineJsonProperty(decodedObject, key, decodeJsonValue(entry[1]));
-      }
-      return decodedObject;
-    }
-  }
-  return decodeJsonObject(rec);
+  return decodeJsonObjectValue(value);
 }
 
-function decodeJsonObject(
-  value: JsonObject,
-): JsonObject {
-  const keys = Object.keys(value);
-  let decoded: JsonObject | null = null;
-  for (let index = 0; index < keys.length; index++) {
-    const key = keys[index];
-    const item = value[key];
-    const next = decodeJsonValue(item);
-    if (next !== item && decoded === null) {
-      decoded = {};
-      for (let previous = 0; previous < index; previous++) {
-        const prevKey = keys[previous];
-        defineJsonProperty(decoded, prevKey, value[prevKey]);
-      }
-    }
-    if (decoded !== null) defineJsonProperty(decoded, key, next);
-  }
-  return decoded || value;
-}
-
-function canUseText(value?: unknown): value is string {
+function canUseText(value?: unknown): boolean {
   if (typeof value !== "string" || value.includes("\0")) return false;
 
-  const text = value as string & { isWellFormed?: () => boolean };
-  if (typeof text.isWellFormed === "function") return text.isWellFormed();
-
+  // A UTF-8 round trip fails exactly for lone surrogates, the same values
+  // `String.prototype.isWellFormed` rejects, without needing a lib hook.
   return Buffer.from(value, "utf8").toString("utf8") === value;
 }
 

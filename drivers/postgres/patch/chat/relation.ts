@@ -29,10 +29,8 @@ type RelationMappers = {
 
 const relationMappers: RelationMappers = {
   localLore: (id, value) => {
-    const rows: NonNullable<Rows["localLore"]> = splitLore(
-      { chat_id: id },
-      value,
-    );
+    // splitLore yields object cache payloads; the map below serializes them.
+    const rows = splitLore({ chat_id: id }, value);
     return rows.map((row) => {
       let cachePayload: string | null = null;
       if (row.cache_payload != null) {

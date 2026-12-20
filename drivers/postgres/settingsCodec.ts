@@ -10,6 +10,7 @@ import type {
   SettingValueType,
 } from "../common/relationalRows.ts";
 import type { JsonObject, JsonValue } from "../../shared/protocol/json.ts";
+import { objectProperty } from "../../shared/protocol/objectProperty.ts";
 import { canUseText } from "./jsonCodec.ts";
 
 /** Member columns of one `system.setting_values` row. */
@@ -48,6 +49,13 @@ type SplitSettingOptions = { maxRows?: number; maxDepth?: number };
 /** Place of a value inside its parent: an object key or an array index. */
 type SettingMember = string | number;
 
+/** One node of the `splitSetting` walk: its id and its place in the tree. */
+type SettingTreeNode = {
+  nodeId: number;
+  memberKey: string | null;
+  position: number | null;
+};
+
 function encodeUtf16(value: string): string {
   return Buffer.from(value, "utf16le").toString("base64");
 }
@@ -60,30 +68,30 @@ function encodeMember(
   key: string | null,
   position: number | null,
 ): SettingMemberColumns {
-  if (key === null && position === null) {
-    return { member_key: null, encoded_member_key: null, position: null };
-  }
-
   if (position !== null) {
     return { member_key: null, encoded_member_key: null, position };
   }
 
-  if (key !== null && canUseText(key)) {
+  if (key === null) {
+    return { member_key: null, encoded_member_key: null, position: null };
+  }
+
+  if (canUseText(key)) {
     return { member_key: key, encoded_member_key: null, position: null };
   }
 
   return {
     member_key: null,
-    encoded_member_key: encodeUtf16(key ?? ""),
+    encoded_member_key: encodeUtf16(key),
     position: null,
   };
 }
 
 function decodeMember(row: SettingValueRow): SettingMember {
-  if (row.position !== null && row.position !== undefined) {
+  if (row.position !== null) {
     return Number(row.position);
   }
-  if (row.member_key !== null && row.member_key !== undefined) {
+  if (row.member_key !== null) {
     return row.member_key;
   }
   return row.encoded_member_key === null
@@ -168,9 +176,7 @@ function splitSetting(
   let nextNodeId = 0;
   const visit = (
     current: unknown,
-    parentNodeId: number | null,
-    memberKey: string | null,
-    position: number | null,
+    parent: SettingTreeNode | null,
     depth: number,
   ): void => {
     if (depth > maxDepth) {
@@ -186,56 +192,65 @@ function splitSetting(
     }
 
     const nodeId = nextNodeId++;
+    const memberKey = parent?.memberKey ?? null;
+    const position = parent?.position ?? null;
     rows.push(
       encodeValueRow(
         {
           setting_key: key,
           node_id: nodeId,
-          parent_node_id: parentNodeId,
+          parent_node_id: parent?.nodeId ?? null,
           ...encodeMember(memberKey, position),
         },
         current,
       ),
     );
-    if (Array.isArray(current)) {
-      for (let index = 0; index < current.length; index++) {
-        visit(current[index], nodeId, null, index, depth + 1);
-      }
-
-      return;
-    }
-    if (current && typeof current === "object") {
-      const record = current as JsonObject;
-      const currentKeys = Object.keys(record);
-      for (let i = 0; i < currentKeys.length; i++) {
-        const childKey = currentKeys[i];
-        visit(record[childKey], nodeId, childKey, null, depth + 1);
-      }
-    }
+    visitChildren(current, nodeId, depth, visit);
   };
-  visit(value, null, null, null, 0);
+  visit(value, null, 0);
   return {
     setting: { key },
     values: rows,
   };
 }
 
-/**
- * Decodes one value row. The row kind decides the result type, so a caller
- * that has narrowed `value_type` gets that kind's value without a cast.
- * 행의 kind가 결과 타입을 정하므로, 호출부가 `value_type`를 좁혔으면
- * 캐스트 없이 해당 kind의 값을 받습니다.
- */
-function decodeValue<TRow extends SettingValueRow>(
-  row: TRow,
-): SettingDecodedValues[TRow["value_type"]] {
-  return decodeValueByKind(row) as SettingDecodedValues[TRow["value_type"]];
+type VisitFn = (
+  current: unknown,
+  parent: SettingTreeNode | null,
+  depth: number,
+) => void;
+
+function visitChildren(
+  current: unknown,
+  nodeId: number,
+  depth: number,
+  visit: VisitFn,
+): void {
+  if (Array.isArray(current)) {
+    for (let index = 0; index < current.length; index++) {
+      visit(current[index], { nodeId, memberKey: null, position: index }, depth + 1);
+    }
+
+    return;
+  }
+  if (current && typeof current === "object") {
+    for (const childKey of Object.keys(current)) {
+      const child = objectProperty(current, childKey);
+      visit(child, { nodeId, memberKey: childKey, position: null }, depth + 1);
+    }
+  }
 }
 
+/**
+ * Decodes one value row. The row kind decides the result type: the switch
+ * narrows the discriminated row, so each kind's own column is read directly.
+ * 행의 kind가 결과 타입을 정하므로, switch가 판별 유니온을 좁혀
+ * 각 kind의 컬럼을 캐스트 없이 읽습니다.
+ */
 function decodeValueByKind(row: SettingValueRow): SettingDecodedValue {
   // Read through the alias: a legacy row can carry a kind this codec never wrote.
-  const kind = row.value_type;
-  switch (kind) {
+  const kind: string = row.value_type;
+  switch (row.value_type) {
     case "null":
       return null;
     case "text":
@@ -251,32 +266,33 @@ function decodeValueByKind(row: SettingValueRow): SettingDecodedValue {
     case "array":
       return [];
     default:
-      throw new Error(`Unknown PostgreSQL setting value type: ${kind}`);
+      throw new Error(
+        `Unknown PostgreSQL setting value type: ${kind}`,
+      );
   }
 }
 
 /** Attaches one child value to the parent value its row points at. */
 function attachToParent(
-  parent: unknown,
+  parent: object,
   member: SettingMember,
   value: SettingDecodedValue,
 ): void {
-  if (Array.isArray(parent)) {
-    (parent as unknown as Record<SettingMember, JsonValue>)[member] = value;
-  } else {
-    Object.defineProperty(parent, member, {
-      value,
-      configurable: true,
-      enumerable: true,
-      writable: true,
-    });
+  if (typeof member === "number" && Array.isArray(parent)) {
+    parent[member] = value;
+    return;
   }
+  Object.defineProperty(parent, member, {
+    value,
+    configurable: true,
+    enumerable: true,
+    writable: true,
+  });
 }
 
-function rebuildSettings(
-  settingRows: readonly SettingKeyRow[],
+function groupValueRows(
   valueRows: readonly SettingValueRow[],
-): JsonObject {
+): Map<string, SettingValueRow[]> {
   const rowsBySetting: Map<string, SettingValueRow[]> = new Map();
   for (const row of valueRows) {
     let rows = rowsBySetting.get(row.setting_key);
@@ -286,33 +302,61 @@ function rebuildSettings(
     }
     rows.push(row);
   }
+  return rowsBySetting;
+}
 
+function attachSettingRow(
+  database: JsonObject,
+  settingKey: string,
+  row: SettingValueRow,
+  valuesById: Map<number, SettingDecodedValue>,
+): void {
+  const value = decodeValueByKind(row);
+  const nodeId = Number(row.node_id);
+  valuesById.set(nodeId, value);
+  if (row.parent_node_id === null) {
+    database[settingKey] = value;
+    return;
+  }
+  const parent = valuesById.get(row.parent_node_id);
+  if (!parent || typeof parent !== "object") {
+    throw new Error(
+      `Missing PostgreSQL setting parent: ${settingKey}/${row.parent_node_id}`,
+    );
+  }
+
+  attachToParent(parent, decodeMember(row), value);
+}
+
+function rebuildSettingTree(
+  database: JsonObject,
+  settingKey: string,
+  rows: readonly SettingValueRow[],
+): void {
+  const sorted = [...rows].sort(
+    (left, right) => Number(left.node_id) - Number(right.node_id),
+  );
+  const valuesById: Map<number, SettingDecodedValue> = new Map();
+  for (const row of sorted) {
+    attachSettingRow(database, settingKey, row, valuesById);
+  }
+  if (!valuesById.has(0)) {
+    throw new Error(`Missing PostgreSQL setting root value: ${settingKey}`);
+  }
+}
+
+function rebuildSettings(
+  settingRows: readonly SettingKeyRow[],
+  valueRows: readonly SettingValueRow[],
+): JsonObject {
+  const rowsBySetting = groupValueRows(valueRows);
   const database: JsonObject = {};
   for (const setting of settingRows) {
-    const rows = rowsBySetting.get(setting.key) || [];
-    rows.sort((left, right) => Number(left.node_id) - Number(right.node_id));
-    const valuesById: Map<number, SettingDecodedValue> = new Map();
-    for (const row of rows) {
-      const value = decodeValue(row);
-      const nodeId = Number(row.node_id);
-      valuesById.set(nodeId, value);
-      if (row.parent_node_id === null || row.parent_node_id === undefined) {
-        database[setting.key] = value;
-        continue;
-      }
-      const parentNodeId = Number(row.parent_node_id);
-      const parent = valuesById.get(parentNodeId);
-      if (!parent || typeof parent !== "object") {
-        throw new Error(
-          `Missing PostgreSQL setting parent: ${setting.key}/${parentNodeId}`,
-        );
-      }
-
-      attachToParent(parent, decodeMember(row), value);
-    }
-    if (!valuesById.has(0)) {
-      throw new Error(`Missing PostgreSQL setting root value: ${setting.key}`);
-    }
+    rebuildSettingTree(
+      database,
+      setting.key,
+      rowsBySetting.get(setting.key) ?? [],
+    );
   }
   return database;
 }
@@ -326,13 +370,12 @@ function rebuildSettingSubtree(
   );
   const valuesById: Map<number, SettingDecodedValue> = new Map();
   for (const row of sorted) {
-    const value = decodeValue(row);
+    const value = decodeValueByKind(row);
     const nodeId = Number(row.node_id);
     valuesById.set(nodeId, value);
     if (nodeId === rootNodeId) continue;
 
-    const parentNodeId = Number(row.parent_node_id);
-    const parent = valuesById.get(parentNodeId);
+    const parent = valuesById.get(Number(row.parent_node_id));
     if (!parent || typeof parent !== "object") continue;
 
     attachToParent(parent, decodeMember(row), value);
