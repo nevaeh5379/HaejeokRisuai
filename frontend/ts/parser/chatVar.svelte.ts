@@ -64,6 +64,23 @@ function shallowRecordEqual<T extends JsonObject | undefined>(
   return true;
 }
 
+type ChatVarSqlStorage = Awaited<ReturnType<typeof getSqlStorage>>;
+
+/**
+ * Returns the id of the first preset in the list, if any.
+ * 목록의 첫 번째 프리셋 ID를 반환하며, 없으면 undefined입니다.
+ *
+ * @param sql - SQL storage. SQL 저장소입니다.
+ * @returns First preset id. 첫 번째 프리셋 ID입니다.
+ */
+async function listFirstPresetId(
+  sql: ChatVarSqlStorage,
+): Promise<string | undefined> {
+  const list = await sql.preset.list({ offset: 0, limit: 1 });
+  if (list.length === 0) return undefined;
+  return list[0].id;
+}
+
 /**
  * Handles all DB reads and writes for chat variables.
  * 채팅 변수에 필요한 DB 읽기/쓰기를 담당합니다.
@@ -125,16 +142,13 @@ class SqlChatVarRepository {
     try {
       const sql = await getSqlStorage();
       const active = await sql.preset.active.get();
-      const targetId =
-        active?.id ??
-        (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ??
-        null;
+      const targetId = active?.id ?? (await listFirstPresetId(sql));
       if (!targetId) return "";
       const fields = await sql.preset.read(
         targetId,
         "templateDefaultVariables",
       );
-      return fields.templateDefaultVariables ?? "";
+      return fields.templateDefaultVariables;
     } catch {
       return "";
     }
@@ -518,6 +532,93 @@ class ActiveChatVarStore {
   }
 
   /**
+   * Builds the character snapshot, preferring an explicit target field.
+   * 명시적 대상 필드를 우선하는 캐릭터 스냅샷을 만듭니다.
+   *
+   * @param target - Optional target. 선택적 대상입니다.
+   * @param targetCharId - Resolved character id. 확정된 캐릭터 ID입니다.
+   * @returns Character snapshot. 캐릭터 스냅샷입니다.
+   */
+  private snapshotCharacter(
+    target: ChatVarTarget | undefined,
+    targetCharId: string | null | undefined,
+  ): Pick<CharacterFields, "defaultVariables"> {
+    if (target?.character) return target.character;
+    const useCache = !!targetCharId && this.characterId === targetCharId;
+    return { defaultVariables: useCache ? this.defaultVariables : "" };
+  }
+
+  /**
+   * Builds the chat snapshot, preferring an explicit target field.
+   * 명시적 대상 필드를 우선하는 채팅 스냅샷을 만듭니다.
+   *
+   * @param target - Optional target. 선택적 대상입니다.
+   * @param targetChatId - Resolved chat id. 확정된 채팅 ID입니다.
+   * @returns Chat snapshot. 채팅 스냅샷입니다.
+   */
+  private snapshotChat(
+    target: ChatVarTarget | undefined,
+    targetChatId: string | null | undefined,
+  ): ChatVarChatFields {
+    if (target?.chat) return target.chat;
+    if (!targetChatId || this.chatId !== targetChatId) return {};
+    return {
+      scriptstate: this.scriptstate,
+      GLGlobalVariables: this.glGlobalVariables,
+      useLocallySetGlobalVariables: this.useLocallySetGlobalVariables,
+    };
+  }
+
+  /**
+   * Checks whether any identifier is defined.
+   * 식별자 중 하나라도 정의되어 있는지 확인합니다.
+   *
+   * @param values - Candidate identifiers. 후보 식별자들입니다.
+   * @returns `true` when at least one is defined. 하나 이상 정의되어 있으면 `true`입니다.
+   */
+  private hasAnyIdentifier(...values: (string | null | undefined)[]): boolean {
+    return values.some((value) => value !== undefined && value !== null);
+  }
+
+  /**
+   * Checks whether the target has any snapshot source to resolve from.
+   * 대상에 스냅샷 소스가 있는지 확인합니다.
+   *
+   * @param target - Optional target. 선택적 대상입니다.
+   * @returns `true` when a source exists. 소스가 있으면 `true`입니다.
+   */
+  private hasSnapshotSource(target?: ChatVarTarget): boolean {
+    if (target?.character || target?.chat) return true;
+    return this.hasAnyIdentifier(
+      target?.characterId,
+      activeSelection.chaId,
+      target?.chatId,
+      activeSelection.chatId,
+    );
+  }
+
+  /**
+   * Builds the final snapshot object from target and cached fields.
+   * 대상과 캐시 필드로 최종 스냅샷 객체를 만듭니다.
+   *
+   * @param target - Optional target. 선택적 대상입니다.
+   * @returns Complete snapshot. 완성된 스냅샷입니다.
+   */
+  private buildSnapshot(target?: ChatVarTarget): ChatVarSnapshot {
+    return {
+      character: this.snapshotCharacter(
+        target,
+        target?.characterId ?? activeSelection.chaId,
+      ),
+      chat: this.snapshotChat(target, target?.chatId ?? activeSelection.chatId),
+      templateDefaultVariables:
+        target?.templateDefaultVariables ?? this.templateDefaultVariables,
+      globalChatVariables:
+        target?.globalChatVariables ?? this.globalChatVariables,
+    };
+  }
+
+  /**
    * Builds a variable snapshot for the currently open chat, preferring any fields already on `target`.
    * 현재 열려 있는 채팅의 변수 스냅샷을 만듭니다. `target`에 이미 들어 있는 필드가 있으면 그 값을 우선 씁니다.
    *
@@ -526,38 +627,8 @@ class ActiveChatVarStore {
    */
   resolveActiveSnapshot(target?: ChatVarTarget): ChatVarSnapshot | null {
     if (!this.isActive(target)) return null;
-
-    const targetCharId = target?.characterId ?? activeSelection.chaId;
-    const targetChatId = target?.chatId ?? activeSelection.chatId;
-    if (!target?.character && !target?.chat && !targetCharId && !targetChatId) {
-      return null;
-    }
-
-    const character: Pick<CharacterFields, "defaultVariables"> =
-      target?.character ?? {
-        defaultVariables:
-          targetCharId && this.characterId === targetCharId
-            ? this.defaultVariables
-            : "",
-      };
-    const chat: ChatVarChatFields =
-      target?.chat ??
-      (targetChatId && this.chatId === targetChatId
-        ? {
-            scriptstate: this.scriptstate,
-            GLGlobalVariables: this.glGlobalVariables,
-            useLocallySetGlobalVariables: this.useLocallySetGlobalVariables,
-          }
-        : {});
-
-    return {
-      character,
-      chat,
-      templateDefaultVariables:
-        target?.templateDefaultVariables ?? this.templateDefaultVariables,
-      globalChatVariables:
-        target?.globalChatVariables ?? this.globalChatVariables,
-    };
+    if (!this.hasSnapshotSource(target)) return null;
+    return this.buildSnapshot(target);
   }
 
   /** Active preset's `templateDefaultVariables`. 현재 활성 프리셋의 `templateDefaultVariables`입니다. */
@@ -613,6 +684,40 @@ class ActiveChatVarStore {
   }
 }
 
+type MissingLoads = {
+  defaultVars?: string;
+  chat?: ChatVarChatFields;
+  template?: string;
+  globals?: Record<string, string>;
+};
+
+/**
+ * Returns the first defined value among the candidates.
+ * 후보 중 첫 번째로 정의된 값을 반환합니다.
+ *
+ * @param values - Candidate values. 후보 값들입니다.
+ * @returns First defined value or `undefined`. 첫 번째 정의된 값 또는 `undefined`입니다.
+ */
+function firstDefined<T>(...values: (T | undefined)[]): T | undefined {
+  return values.find((value) => value !== undefined);
+}
+
+/**
+ * Reads `key` from `record` when the record owns the key.
+ * 레코드가 키를 소유할 때 레코드에서 `key`를 읽습니다.
+ *
+ * @param record - Record to read. 읽을 레코드입니다.
+ * @param key - Key to read. 읽을 키입니다.
+ * @returns Own value or `undefined`. 소유한 값 또는 `undefined`입니다.
+ */
+function firstOwnValue(
+  record: Record<string, string> | undefined,
+  key: string,
+): string | undefined {
+  if (!record || !Object.hasOwn(record, key)) return undefined;
+  return record[key];
+}
+
 /**
  * Main entry point for reading, writing, and preloading chat and global variables.
  * 채팅 변수와 전역 변수를 읽고, 쓰고, 미리 불러오는 핵심 서비스입니다.
@@ -636,6 +741,125 @@ class ChatVarService {
       };
     }
     return this.store.resolveActiveSnapshot(target);
+  }
+
+  /**
+   * Picks the first available variable fields from existing, target, and cache.
+   * 기존 값, 대상, 캐시 순으로 변수 필드를 고릅니다.
+   *
+   * @param target - Chat target. 채팅 대상입니다.
+   * @param existing - Already-loaded fields. 이미 불러온 필드들입니다.
+   * @param cached - Untracked cache peek. 추적되지 않은 캐시 조회 결과입니다.
+   * @returns First available fields for each slot. 각 슬롯별로 사용 가능한 첫 값들입니다.
+   */
+  private pickInitialFields(
+    target: ChatVarTarget,
+    existing: Partial<ChatVarSnapshot> | undefined,
+    cached: Partial<ChatVarSnapshot>,
+  ): Partial<ChatVarSnapshot> {
+    return {
+      character: firstDefined(
+        existing?.character,
+        target.character,
+        cached.character,
+      ),
+      chat: firstDefined(existing?.chat, target.chat, cached.chat),
+      templateDefaultVariables: firstDefined(
+        existing?.templateDefaultVariables,
+        target.templateDefaultVariables,
+        cached.templateDefaultVariables,
+      ),
+      globalChatVariables: firstDefined(
+        existing?.globalChatVariables,
+        target.globalChatVariables,
+        cached.globalChatVariables,
+      ),
+    };
+  }
+
+  /**
+   * Loads default variables for the target character when an id is present.
+   * 대상 캐릭터 ID가 있으면 기본 변수를 불러옵니다.
+   *
+   * @param target - Chat target. 채팅 대상입니다.
+   * @returns Default variables string. 기본 변수 문자열입니다.
+   */
+  private async loadDefaultVarsForTarget(
+    target: ChatVarTarget,
+  ): Promise<string> {
+    if (!target.characterId) return "";
+    return this.repo.readCharacterDefaultVariables(target.characterId);
+  }
+
+  /**
+   * Loads chat variable fields for the target chat when an id is present.
+   * 대상 채팅 ID가 있으면 채팅 변수 필드를 불러옵니다.
+   *
+   * @param target - Chat target. 채팅 대상입니다.
+   * @returns Chat variable fields. 채팅 변수 필드들입니다.
+   */
+  private async loadChatFieldsForTarget(
+    target: ChatVarTarget,
+  ): Promise<ChatVarChatFields> {
+    if (!target.chatId) return {};
+    return this.repo.readChatVarFields(target.chatId);
+  }
+
+  /**
+   * Loads only the variable slots that are still missing.
+   * 아직 없는 변수 슬롯만 불러옵니다.
+   *
+   * @param target - Chat target. 채팅 대상입니다.
+   * @param initial - Initially picked fields. 처음 고른 필드들입니다.
+   * @returns Loaded values for the missing slots. 없는 슬롯들의 불러온 값입니다.
+   */
+  private async loadMissingFromSql(
+    target: ChatVarTarget,
+    initial: Partial<ChatVarSnapshot>,
+  ): Promise<MissingLoads> {
+    const [loadedDefaultVars, loadedChat, loadedTemplateDefaults, loadedGlobals] =
+      await Promise.all([
+        initial.character
+          ? Promise.resolve(undefined)
+          : this.loadDefaultVarsForTarget(target),
+        initial.chat
+          ? Promise.resolve(undefined)
+          : this.loadChatFieldsForTarget(target),
+        initial.templateDefaultVariables !== undefined
+          ? Promise.resolve(undefined)
+          : this.repo.readActivePresetDefaultVariables(),
+        initial.globalChatVariables !== undefined
+          ? Promise.resolve(undefined)
+          : this.repo.readGlobalChatVariables(),
+      ]);
+
+    return {
+      defaultVars: loadedDefaultVars,
+      chat: loadedChat,
+      template: loadedTemplateDefaults,
+      globals: loadedGlobals,
+    };
+  }
+
+  /**
+   * Composes final variable fields from picked and loaded values.
+   * 고른 값과 불러온 값으로 최종 변수 필드를 완성합니다.
+   *
+   * @param initial - Initially picked fields. 처음 고른 필드들입니다.
+   * @param loaded - Values loaded from the DB. DB에서 불러온 값들입니다.
+   * @returns Complete variable fields. 완성된 변수 필드들입니다.
+   */
+  private composeFields(
+    initial: Partial<ChatVarSnapshot>,
+    loaded: MissingLoads,
+  ): Required<Pick<ChatVarSnapshot, "character" | "chat" | "templateDefaultVariables" | "globalChatVariables">> {
+    return {
+      character: initial.character ?? { defaultVariables: loaded.defaultVars ?? "" },
+      chat: initial.chat ?? loaded.chat ?? {},
+      templateDefaultVariables:
+        initial.templateDefaultVariables ?? loaded.template ?? "",
+      globalChatVariables: initial.globalChatVariables ?? loaded.globals ?? {},
+    };
   }
 
   /**
@@ -666,66 +890,20 @@ class ChatVarService {
     existing?: Partial<ChatVarSnapshot>,
   ): Promise<ChatVarTarget> {
     const cached = this.store.peekUntracked(target);
-    let character = existing?.character ?? target.character ?? cached.character;
-    let chat = existing?.chat ?? target.chat ?? cached.chat;
-    let templateDefaultVariables =
-      existing?.templateDefaultVariables ??
-      target.templateDefaultVariables ??
-      cached.templateDefaultVariables;
-    let globalChatVariables =
-      existing?.globalChatVariables ??
-      target.globalChatVariables ??
-      cached.globalChatVariables;
+    const initial = this.pickInitialFields(target, existing, cached);
 
     const needsSql =
-      !character ||
-      !chat ||
-      templateDefaultVariables === undefined ||
-      globalChatVariables === undefined;
+      initial.character === undefined ||
+      initial.chat === undefined ||
+      initial.templateDefaultVariables === undefined ||
+      initial.globalChatVariables === undefined;
 
-    if (needsSql && hasSqlStorage()) {
-      const [
-        loadedDefaultVars,
-        loadedChat,
-        loadedTemplateDefaults,
-        loadedGlobals,
-      ] = await Promise.all([
-        character
-          ? Promise.resolve(undefined)
-          : target.characterId
-            ? this.repo.readCharacterDefaultVariables(target.characterId)
-            : Promise.resolve(""),
-        chat
-          ? Promise.resolve(undefined)
-          : target.chatId
-            ? this.repo.readChatVarFields(target.chatId)
-            : Promise.resolve({}),
-        templateDefaultVariables !== undefined
-          ? Promise.resolve(undefined)
-          : this.repo.readActivePresetDefaultVariables(),
-        globalChatVariables !== undefined
-          ? Promise.resolve(undefined)
-          : this.repo.readGlobalChatVariables(),
-      ]);
+    const loaded =
+      needsSql && hasSqlStorage()
+        ? await this.loadMissingFromSql(target, initial)
+        : {};
 
-      character ??= { defaultVariables: loadedDefaultVars ?? "" };
-      chat ??= loadedChat ?? {};
-      templateDefaultVariables ??= loadedTemplateDefaults ?? "";
-      globalChatVariables ??= loadedGlobals ?? {};
-    } else {
-      character ??= { defaultVariables: "" };
-      chat ??= {};
-      templateDefaultVariables ??= "";
-      globalChatVariables ??= {};
-    }
-
-    return {
-      ...target,
-      character,
-      chat,
-      templateDefaultVariables,
-      globalChatVariables,
-    };
+    return { ...target, ...this.composeFields(initial, loaded) };
   }
 
   /**
@@ -837,12 +1015,59 @@ class ChatVarService {
     if (localValue !== undefined) return localValue;
 
     const resolved = this.resolveTarget(target);
+    const fromResolved = resolved?.globalChatVariables;
+    const fromTarget = target?.globalChatVariables;
+    const fromStore = this.store.currentGlobalChatVariables;
     return (
-      resolved?.globalChatVariables?.[key] ??
-      target?.globalChatVariables?.[key] ??
-      this.store.currentGlobalChatVariables[key] ??
+      firstOwnValue(fromResolved, key) ??
+      firstOwnValue(fromTarget, key) ??
+      firstOwnValue(fromStore, key) ??
       "null"
     );
+  }
+
+  /**
+   * Removes a local global override from the chat snapshot and persists it.
+   * 채팅 스냅샷에서 로컬 전역 변수 재정의를 제거하고 저장합니다.
+   *
+   * @param chat - Chat snapshot. 채팅 스냅샷입니다.
+   * @param key - Variable key. 변수 키입니다.
+   * @param chatId - Open chat id. 열린 채팅 ID입니다.
+   */
+  private dropLocalGlobalOverride(
+    chat: ChatVarChatFields,
+    key: string,
+    chatId: string | null | undefined,
+  ): void {
+    if (!chat.GLGlobalVariables || !(key in chat.GLGlobalVariables)) return;
+    const localGlobals = { ...chat.GLGlobalVariables };
+    delete localGlobals[key];
+    chat.GLGlobalVariables = localGlobals;
+    this.store.mirrorLocalGlobals(chatId ?? null, localGlobals);
+    this.repo.persistChat(chatId ?? null, { GLGlobalVariables: localGlobals });
+  }
+
+  /**
+   * Queues the DB fallback write when no chat snapshot is available.
+   * 채팅 스냅샷이 없을 때 DB 폴백 쓰기를 예약합니다.
+   *
+   * @param key - Variable name. 변수 이름입니다.
+   * @param value - New value. 새 값입니다.
+   * @param target - Optional chat target. 선택적 채팅 대상입니다.
+   * @param chatId - Open chat id. 열린 채팅 ID입니다.
+   * @returns `true` when queued. 예약되면 `true`입니다.
+   */
+  private setGlobalWithoutSnapshot(
+    key: string,
+    value: string,
+    target: ChatVarTarget | undefined,
+    chatId: string | null | undefined,
+  ): boolean {
+    if (!this.store.isActive(target) || !chatId || !hasSqlStorage()) {
+      return false;
+    }
+    this.repo.writeGlobalVarFallback(chatId, key, value);
+    return true;
   }
 
   /**
@@ -862,21 +1087,10 @@ class ChatVarService {
 
     const chatId = target?.chatId ?? activeSelection.chatId;
     if (!resolved) {
-      if (!this.store.isActive(target) || !chatId || !hasSqlStorage()) {
-        return false;
-      }
-      this.repo.writeGlobalVarFallback(chatId, key, value);
-      return true;
+      return this.setGlobalWithoutSnapshot(key, value, target, chatId);
     }
 
-    const { chat } = resolved;
-    if (chat.GLGlobalVariables && key in chat.GLGlobalVariables) {
-      const localGlobals = { ...chat.GLGlobalVariables };
-      delete localGlobals[key];
-      chat.GLGlobalVariables = localGlobals;
-      this.store.mirrorLocalGlobals(chatId, localGlobals);
-      this.repo.persistChat(chatId, { GLGlobalVariables: localGlobals });
-    }
+    this.dropLocalGlobalOverride(resolved.chat, key, chatId);
 
     const globals = {
       ...(resolved.globalChatVariables ??

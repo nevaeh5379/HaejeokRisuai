@@ -1,0 +1,1146 @@
+import DOMPurify from "dompurify";
+import markdownit from "markdown-it";
+import katex from "katex";
+import css, {
+  type CssAtRuleAST,
+  type CssDeclarationAST,
+  type CssRuleAST,
+} from "@adobe/css-tools";
+import cssSelectorParser from "postcss-selector-parser";
+import hljs from "highlight.js/lib/core";
+import "highlight.js/styles/atom-one-dark.min.css";
+import * as m from "src/paraglide/messages";
+import { get } from "svelte/store";
+import { isTauri } from "src/ts/core/platform";
+import { aiWatermarkingLawApplies } from "../core/globalApi.svelte";
+import {
+  adaptCssValue,
+  adaptFullCssText,
+  adaptInlineStyle,
+  adaptSingleColor,
+  type ColorAdaptEngine,
+  type ColorRole,
+} from "../gui/colorAdapt";
+import { ColorSchemeTypeStore } from "../gui/colorscheme";
+import { shouldForceKeepMediaSrc } from "../media/mediaSrc";
+import type { ParserSettingsView } from "./parserState.svelte";
+import {
+  currentParserSettings,
+  withParserSettings,
+} from "./parserState.svelte";
+import { risuChatParser } from "./risuChatParser";
+
+const markdownItOptions = {
+  html: true,
+  breaks: true,
+  linkify: false,
+  typographer: true,
+  quotes: "\u{E9b0}\u{E9b1}\u{E9b2}\u{E9b3}", //placeholder characters to convert to real quotes
+};
+
+type MarkdownItInstance = ReturnType<typeof markdownit>;
+
+const md = markdownit(markdownItOptions);
+const mdHighlight = markdownit({
+  highlight: function (str, lang) {
+    if (lang) {
+      return (
+        `<pre-hljs-placeholder lang="${lang}">` +
+        str +
+        "</pre-hljs-placeholder>"
+      );
+    }
+
+    return "";
+  },
+  ...markdownItOptions,
+});
+
+md.disable(["code"]);
+mdHighlight.disable(["code"]);
+
+type SanitizedAttributeInfo = {
+  attrName: string;
+  attrValue: string;
+  forceKeepAttr?: boolean;
+};
+
+/**
+ * Removes iframe nodes unless they point at the YouTube embed host.
+ * YouTube 임베드 호스트가 아닌 iframe 노드를 제거합니다.
+ *
+ * @param node - Iframe element. iframe 요소입니다.
+ * @returns `true` when the node was removed. 노드가 제거되면 `true`입니다.
+ */
+function removeNonEmbedIframe(node: Element): boolean {
+  const src = node.getAttribute("src") || "";
+  if (src.startsWith("https://www.youtube.com/embed/")) return false;
+  node.parentNode?.removeChild(node);
+  return true;
+}
+
+/**
+ * Applies the image hiding/loading policy to a sanitized img node.
+ * 새니티즈된 img 노드에 이미지 숨김/로딩 정책을 적용합니다.
+ *
+ * @param node - Img element. img 요소입니다.
+ */
+function handleSanitizedImage(node: Element): void {
+  // Hide external images when hideAllImages is enabled
+  if (currentParserSettings().hideAllImages) {
+    const src = node.getAttribute("src") || "";
+    // Replace with placeholder if it's an external/loaded image
+    if (
+      src &&
+      !src.startsWith("data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP")
+    ) {
+      node.setAttribute("src", "/none.webp");
+      node.setAttribute("alt", "?");
+    }
+    return;
+  }
+
+  const loading = node.getAttribute("loading");
+  if (!loading) node.setAttribute("loading", "lazy");
+
+  const decoding = node.getAttribute("decoding");
+  if (!decoding) node.setAttribute("decoding", "async");
+}
+
+DOMPurify.addHook("uponSanitizeElement", (node, data) => {
+  if (!(node instanceof Element)) return;
+  if (data.tagName === "iframe" && removeNonEmbedIframe(node)) return;
+  if (data.tagName === "img") handleSanitizedImage(node);
+});
+
+/**
+ * Returns whether the dark color scheme is active.
+ * 다크 색상 스킴이 활성인지 반환합니다.
+ *
+ * @returns `true` for the dark scheme. 다크 스킴이면 `true`입니다.
+ */
+function isDarkTheme(): boolean {
+  return get(ColorSchemeTypeStore) === "dark";
+}
+
+/**
+ * Returns the configured color adaptation engine.
+ * 설정된 색상 조정 엔진을 반환합니다.
+ *
+ * @returns Color engine. 색상 엔진입니다.
+ */
+function currentColorEngine(): ColorAdaptEngine {
+  return currentParserSettings().colorAdaptEngine ?? "oklch";
+}
+
+/**
+ * Strips background image URLs and adapts an inline style attribute.
+ * 배경 이미지 URL을 제거하고 인라인 스타일 속성을 조정합니다.
+ *
+ * @param data - Attribute data. 속성 데이터입니다.
+ */
+function adaptStyleAttr(data: SanitizedAttributeInfo): void {
+  const settings = currentParserSettings();
+  if (settings.hideAllImages && data.attrValue) {
+    // Remove background-image property from inline styles
+    data.attrValue = data.attrValue.replace(
+      /background(-image)?:\s*url\([^)]*\);?/gi,
+      "",
+    );
+    // Also remove background property if it contains url()
+    data.attrValue = data.attrValue.replace(
+      /background:\s*[^;]*url\([^)]*\)[^;]*;?/gi,
+      "",
+    );
+  }
+
+  // Automatically adapt inline style colors to the current theme
+  if (settings.autoColorAdapt && data.attrValue) {
+    data.attrValue = adaptInlineStyle(
+      data.attrValue,
+      !isDarkTheme(),
+      currentColorEngine(),
+    );
+  }
+}
+
+/**
+ * Adapts a background-color attribute value.
+ * 배경색 속성 값을 조정합니다.
+ *
+ * @param data - Attribute data. 속성 데이터입니다.
+ */
+function adaptBgColorAttr(data: SanitizedAttributeInfo): void {
+  const settings = currentParserSettings();
+  if (settings.autoColorAdapt && data.attrValue) {
+    data.attrValue = adaptSingleColor(
+      data.attrValue,
+      "bg",
+      !isDarkTheme(),
+      currentColorEngine(),
+    );
+  }
+}
+
+/**
+ * Adapts a foreground color attribute value.
+ * 전경색 속성 값을 조정합니다.
+ *
+ * @param data - Attribute data. 속성 데이터입니다.
+ */
+function adaptColorAttr(data: SanitizedAttributeInfo): void {
+  const settings = currentParserSettings();
+  if (settings.autoColorAdapt && data.attrValue) {
+    data.attrValue = adaptSingleColor(
+      data.attrValue,
+      "fg",
+      !isDarkTheme(),
+      currentColorEngine(),
+    );
+  }
+}
+
+/**
+ * Prefixes every non-namespaced class name with `x-risu-`.
+ * 네임스페이스가 없는 모든 클래스 이름에 `x-risu-`를 붙입니다.
+ *
+ * @param data - Attribute data. 속성 데이터입니다.
+ */
+function scopeClassAttr(data: SanitizedAttributeInfo): void {
+  if (!data.attrValue) return;
+  data.attrValue = data.attrValue
+    .split(" ")
+    .map((v) => {
+      if (v.startsWith("hljs")) return v;
+
+      if (v.startsWith("x-risu-")) return v;
+
+      return "x-risu-" + v;
+    })
+    .join(" ");
+}
+
+/**
+ * Opens external links in a new tab and blanks unsafe hrefs.
+ * 외부 링크는 새 탭에서 열고 안전하지 않은 href는 비웁니다.
+ *
+ * @param node - Anchor element. 앵커 요소입니다.
+ * @param data - Attribute data. 속성 데이터입니다.
+ */
+function handleHrefAttr(
+  node: Element,
+  data: SanitizedAttributeInfo,
+): void {
+  if (
+    data.attrValue.startsWith("http://") ||
+    data.attrValue.startsWith("https://")
+  ) {
+    node.setAttribute("target", "_blank");
+    return;
+  }
+  data.attrValue = "";
+}
+
+DOMPurify.addHook("uponSanitizeAttribute", (node, data) => {
+  switch (data.attrName) {
+    case "style":
+      adaptStyleAttr(data);
+      break;
+    case "bgcolor":
+      adaptBgColorAttr(data);
+      break;
+    case "color":
+      adaptColorAttr(data);
+      break;
+    case "class":
+      scopeClassAttr(data);
+      break;
+    case "href":
+      handleHrefAttr(node, data);
+      break;
+  }
+});
+
+DOMPurify.addHook("uponSanitizeAttribute", (node, data) => {
+  if (
+    ["IMG", "SOURCE", "VIDEO", "AUDIO", "STYLE"].includes(node.nodeName) &&
+    data.attrName === "src"
+  ) {
+    if (shouldForceKeepMediaSrc(data.attrValue, isTauri)) {
+      data.forceKeepAttr = true;
+    }
+  }
+});
+
+const replacements = [
+  "{", //0xE9B8
+  "}", //0xE9B9
+  "(", //0xE9BA
+  ")", //0xE9BB
+  "&lt;", //0xE9BC
+  "&gt;", //0xE9BD
+  ":", //0xE9BE
+  ";", //0xE9BF
+];
+
+/**
+ * Restores placeholder characters back to their literal symbols.
+ * 플레이스홀더 문자를 다시 리터럴 기호로 복원합니다.
+ *
+ * @param text - Text with placeholders. 플레이스홀더가 들어간 텍스트입니다.
+ * @returns Unescaped text. 이스케이프가 풀린 텍스트입니다.
+ */
+export function risuUnescape(text: string): string {
+  return text.replace(/[\uE9b8-\uE9bf]/g, (f) => {
+    const index = f.charCodeAt(0) - 0xe9b8;
+    return replacements[index];
+  });
+}
+
+/**
+ * Escapes literal curly brace and parenthesis characters into placeholders.
+ * 리터럴 중괄호/괄호 문자를 플레이스홀더로 이스케이프합니다.
+ *
+ * @param text - Text to escape. 이스케이프할 텍스트입니다.
+ * @returns Escaped text. 이스케이프된 텍스트입니다.
+ */
+export function risuEscape(text: string): string {
+  return text.replace(/[{}()]/g, (f) => {
+    switch (f) {
+      case "{":
+        return "\uE9B8";
+      case "}":
+        return "\uE9B9";
+      case "(":
+        return "\uE9BA";
+      case ")":
+        return "\uE9BB";
+      default:
+        return f;
+    }
+  });
+}
+
+/**
+ * Renders `$$...$$` KaTeX blocks, falling back to the raw match on error.
+ * `$$...$$` KaTeX 블록을 렌더링하고 실패 시 원본 일치 그대로 반환합니다.
+ *
+ * @param text - Markdown source. 마크다운 원본입니다.
+ * @returns Text with rendered KaTeX. KaTeX가 렌더링된 텍스트입니다.
+ */
+function renderKaTeX(text: string): string {
+  return text.replace(/\$\$(.*?)\$\$/gs, (match: string, content: string) => {
+    try {
+      const decoded = content
+        .replace(/\uE9b8/gu, "{")
+        .replace(/\uE9b9/gu, "}")
+        .replace(/\uE9ba/gu, "(")
+        .replace(/\uE9bb/gu, ")");
+      return katex.renderToString(decoded, {
+        displayMode: false,
+        throwOnError: true,
+        output: "mathml",
+      });
+    } catch (error) {
+      console.error("KaTeX render error:", error);
+      return match;
+    }
+  });
+}
+
+/**
+ * Replaces all quote placeholders with the configured quote characters.
+ * 모든 따옴표 플레이스홀더를 설정된 따옴표 문자로 바꿉니다.
+ *
+ * @param text - Markdown output. 마크다운 출력입니다.
+ * @param quotes - Quote characters. 따옴표 문자들입니다.
+ * @returns Text with plain quotes. 일반 따옴표로 바뀐 텍스트입니다.
+ */
+function replaceQuotePairs(text: string, quotes: string[]): string {
+  return text
+    .replace(/\uE9b0/gu, quotes[0])
+    .replace(/\uE9b1/gu, quotes[1])
+    .replace(/\uE9b2/gu, quotes[2])
+    .replace(/\uE9b3/gu, quotes[3]);
+}
+
+/**
+ * Wraps quoted spans into blockquote markup.
+ * 인용 구간을 인용문 마크업으로 감쌉니다.
+ *
+ * @param text - Markdown output. 마크다운 출력입니다.
+ * @param quotes - Quote characters. 따옴표 문자들입니다.
+ * @returns Text with blockquote markup. 인용문 마크업이 들어간 텍스트입니다.
+ */
+function applyBlockquoteStyling(text: string, quotes: string[]): string {
+  return text
+    .replace(/\uE9b0(.+?)\uE9b1/gmu, (full: string, content: string) => {
+      const marked = content
+        .replace(/\uE9b2/gu, '<mark risu-mark="quote1">' + quotes[2])
+        .replace(/\uE9b3/gu, quotes[3] + "</mark>");
+      return `<br><br><mark risu-mark="blockquote2">${quotes[0]}${marked}${quotes[1]}</mark><br><br>`;
+    })
+    .replace(/\uE9b2(.+?)\uE9b3/gmu, (full: string, content: string) => {
+      return `<br><br><mark risu-mark="blockquote1">${quotes[2]}${content}${quotes[3]}</mark><br><br>`;
+    });
+}
+
+/**
+ * Wraps unstyled quote spans in highlight marks.
+ * 스타일 없는 인용 구간을 하이라이트 마크로 감쌉니다.
+ *
+ * @param text - Markdown output. 마크다운 출력입니다.
+ * @param quotes - Quote characters. 따옴표 문자들입니다.
+ * @returns Text with quote marks. 따옴표 마크가 들어간 텍스트입니다.
+ */
+function wrapQuoteMarks(text: string, quotes: string[]): string {
+  return text
+    .replace(/\uE9b0/gu, '<mark risu-mark="quote2">' + quotes[0])
+    .replace(/\uE9b1/gu, quotes[1] + "</mark>")
+    .replace(/\uE9b2/gu, '<mark risu-mark="quote1">' + quotes[2])
+    .replace(/\uE9b3/gu, quotes[3] + "</mark>");
+}
+
+/**
+ * Renders markdown through the given markdown-it instance with quote styling.
+ * 지정된 markdown-it 인스턴스로 마크다운을 렌더링하고 따옴표 스타일을 적용합니다.
+ *
+ * @param mdInstance - Markdown-it instance. markdown-it 인스턴스입니다.
+ * @param data - Markdown source. 마크다운 원본입니다.
+ * @returns Rendered HTML. 렌더링된 HTML입니다.
+ */
+function renderMarkdown(mdInstance: MarkdownItInstance, data: string): string {
+  const settings = currentParserSettings();
+  let quotes = ["“", "”", "‘", "’"];
+  if (settings.customQuotes) {
+    quotes = settings.customQuotesData ?? quotes;
+  }
+
+  const withKaTeX = renderKaTeX(data);
+  let text = risuUnescape(
+    mdInstance.render(withKaTeX.replace(/“|”/g, '"').replace(/‘|’/g, "'")),
+  );
+
+  if (settings.unformatQuotes) {
+    text = replaceQuotePairs(text, quotes);
+  } else if (settings.blockquoteStyling) {
+    text = applyBlockquoteStyling(text, quotes);
+    //clean up any unmatched quote marks
+    text = replaceQuotePairs(text, quotes);
+  } else {
+    text = wrapQuoteMarks(text, quotes);
+  }
+
+  return text;
+}
+
+type HljsLanguageFn = Parameters<typeof hljs.registerLanguage>[1];
+type HljsLanguageModule = { default: HljsLanguageFn };
+
+type HljsEntry = {
+  fileExt: string;
+  lang: string;
+  load?: () => Promise<HljsLanguageModule>;
+};
+
+const HLJS_ALIAS_FILE_EXT = "alias";
+
+const HLJS_ENTRIES: Record<string, HljsEntry | undefined> = {
+  bash: {
+    fileExt: "sh",
+    lang: "bash",
+    load: () => import("highlight.js/lib/languages/bash"),
+  },
+  c: {
+    fileExt: HLJS_ALIAS_FILE_EXT,
+    lang: "cpp",
+    load: () => import("highlight.js/lib/languages/cpp"),
+  },
+  cpp: {
+    fileExt: HLJS_ALIAS_FILE_EXT,
+    lang: "cpp",
+    load: () => import("highlight.js/lib/languages/cpp"),
+  },
+  cs: {
+    fileExt: "cs",
+    lang: "csharp",
+    load: () => import("highlight.js/lib/languages/csharp"),
+  },
+  csharp: {
+    fileExt: "cs",
+    lang: "csharp",
+    load: () => import("highlight.js/lib/languages/csharp"),
+  },
+  css: {
+    fileExt: "css",
+    lang: "css",
+    load: () => import("highlight.js/lib/languages/css"),
+  },
+  dart: {
+    fileExt: "dart",
+    lang: "dart",
+    load: () => import("highlight.js/lib/languages/dart"),
+  },
+  html: {
+    fileExt: HLJS_ALIAS_FILE_EXT,
+    lang: "xml",
+    load: () => import("highlight.js/lib/languages/xml"),
+  },
+  svg: {
+    fileExt: HLJS_ALIAS_FILE_EXT,
+    lang: "xml",
+    load: () => import("highlight.js/lib/languages/xml"),
+  },
+  xml: {
+    fileExt: HLJS_ALIAS_FILE_EXT,
+    lang: "xml",
+    load: () => import("highlight.js/lib/languages/xml"),
+  },
+  java: {
+    fileExt: "java",
+    lang: "java",
+    load: () => import("highlight.js/lib/languages/java"),
+  },
+  js: {
+    fileExt: "js",
+    lang: "javascript",
+    load: () => import("highlight.js/lib/languages/javascript"),
+  },
+  jsx: {
+    fileExt: "js",
+    lang: "javascript",
+    load: () => import("highlight.js/lib/languages/javascript"),
+  },
+  javascript: {
+    fileExt: "js",
+    lang: "javascript",
+    load: () => import("highlight.js/lib/languages/javascript"),
+  },
+  json: {
+    fileExt: "json",
+    lang: "json",
+    load: () => import("highlight.js/lib/languages/json"),
+  },
+  lua: {
+    fileExt: "lua",
+    lang: "lua",
+    load: () => import("highlight.js/lib/languages/lua"),
+  },
+  markdown: {
+    fileExt: "md",
+    lang: "markdown",
+    load: () => import("highlight.js/lib/languages/markdown"),
+  },
+  md: {
+    fileExt: "md",
+    lang: "markdown",
+    load: () => import("highlight.js/lib/languages/markdown"),
+  },
+  py: {
+    fileExt: "py",
+    lang: "python",
+    load: () => import("highlight.js/lib/languages/python"),
+  },
+  python: {
+    fileExt: "py",
+    lang: "python",
+    load: () => import("highlight.js/lib/languages/python"),
+  },
+  rust: {
+    fileExt: "rs",
+    lang: "rust",
+    load: () => import("highlight.js/lib/languages/rust"),
+  },
+  shell: {
+    fileExt: "sh",
+    lang: "shell",
+    load: () => import("highlight.js/lib/languages/shell"),
+  },
+  ts: {
+    fileExt: "ts",
+    lang: "typescript",
+    load: () => import("highlight.js/lib/languages/typescript"),
+  },
+  tsx: {
+    fileExt: "ts",
+    lang: "typescript",
+    load: () => import("highlight.js/lib/languages/typescript"),
+  },
+  typescript: {
+    fileExt: "ts",
+    lang: "typescript",
+    load: () => import("highlight.js/lib/languages/typescript"),
+  },
+  txt: {
+    fileExt: HLJS_ALIAS_FILE_EXT,
+    lang: "plaintext",
+    load: () => import("highlight.js/lib/languages/plaintext"),
+  },
+  vtt: {
+    fileExt: HLJS_ALIAS_FILE_EXT,
+    lang: "plaintext",
+    load: () => import("highlight.js/lib/languages/plaintext"),
+  },
+  yaml: {
+    fileExt: "yml",
+    lang: "yaml",
+    load: () => import("highlight.js/lib/languages/yaml"),
+  },
+  risuerror: { fileExt: "error", lang: "error" },
+};
+
+/**
+ * Resolves a highlight.js language alias to its registration details.
+ * 하이라이트js 언어 별칭을 등록 정보로 해석합니다.
+ *
+ * @param alias - Language alias from the code fence. 코드 펜스의 언어 별칭입니다.
+ * @returns Language name, file extension, and lazy module. 언어 이름, 파일 확장자, 지연 로드 모듈입니다.
+ */
+async function resolveHljsEntry(alias: string): Promise<{
+  lang: string;
+  fileExt: string;
+  module: HljsLanguageModule | null;
+}> {
+  const entry = HLJS_ENTRIES[alias];
+  if (!entry) return { lang: "none", fileExt: "none", module: null };
+
+  const fileExt = entry.fileExt === HLJS_ALIAS_FILE_EXT ? alias : entry.fileExt;
+  if (!entry.load || hljs.getLanguage(entry.lang)) {
+    return { lang: entry.lang, fileExt, module: null };
+  }
+
+  return { lang: entry.lang, fileExt, module: await entry.load() };
+}
+
+/**
+ * Replaces one highlight placeholder with escaped, error, or highlighted code.
+ * 하이라이트 플레이스홀더를 이스케이프/에러/강조된 코드로 대체합니다.
+ *
+ * @param rendered - Rendered markdown so far. 지금까지 렌더링된 마크다운입니다.
+ * @param placeholder - Placeholder text. 플레이스홀더 텍스트입니다.
+ * @param code - Code content. 코드 내용입니다.
+ * @param lang - Resolved language. 해석된 언어입니다.
+ * @param fileExt - File extension label. 파일 확장자 레이블입니다.
+ * @returns Updated rendered markdown. 갱신된 렌더링 마크다운입니다.
+ */
+function renderPlaceholderCode(
+  rendered: string,
+  placeholder: string,
+  code: string,
+  resolved: { lang: string; fileExt: string },
+): string {
+  const { lang, fileExt } = resolved;
+  if (lang === "none") {
+    return rendered.replace(
+      placeholder,
+      `<pre><code>${md.utils.escapeHtml(code)}</code></pre>`,
+    );
+  }
+  if (lang === "error") {
+    return rendered.replace(
+      placeholder,
+      `<div class="risu-error"><h1>${m.error()}</h1>${md.utils.escapeHtml(code)}</div>`,
+    );
+  }
+  const highlighted = hljs.highlight(code, {
+    language: lang,
+    ignoreIllegals: true,
+  }).value;
+  return rendered.replace(
+    placeholder,
+    `<pre class="hljs" x-hl-lang="${fileExt}"><code>${highlighted}</code></pre>`,
+  );
+}
+
+/**
+ * Processes a single highlight placeholder inside the rendered markdown.
+ * 렌더링된 마크다운에서 단일 하이라이트 플레이스홀더를 처리합니다.
+ *
+ * @param rendered - Rendered markdown so far. 지금까지 렌더링된 마크다운입니다.
+ * @param placeholder - Placeholder match. 플레이스홀더 일치입니다.
+ * @returns Updated rendered markdown. 갱신된 렌더링 마크다운입니다.
+ */
+async function renderHighlightPlaceholder(
+  rendered: string,
+  placeholder: string,
+): Promise<string> {
+  const langAlias = placeholder.match(/lang="(.+?)"/)?.[1];
+  const code = placeholder.match(
+    /<pre-hljs-placeholder lang=".+?">(.+?)<\/pre-hljs-placeholder>/ms,
+  )?.[1];
+  if (!langAlias || !code) return rendered;
+
+  //import language if not already loaded
+  //we do not refactor this to a function because we want to keep vite to only import the languages that are needed
+  const resolved = await resolveHljsEntry(langAlias);
+  if (resolved.module) hljs.registerLanguage(resolved.lang, resolved.module.default);
+  return renderPlaceholderCode(rendered, placeholder, code, resolved);
+}
+
+/**
+ * Renders markdown and replaces highlight.js code placeholders lazily.
+ * 마크다운을 렌더링하고 하이라이트js 코드 플레이스홀더를 지연 치환합니다.
+ *
+ * @param data - Markdown source. 마크다운 원본입니다.
+ * @returns Rendered HTML with highlighted code. 코드가 강조된 렌더링 HTML입니다.
+ */
+export async function renderHighlightableMarkdown(
+  data: string,
+): Promise<string> {
+  let rendered = renderMarkdown(mdHighlight, data);
+  const highlightPlaceholders = rendered.match(
+    /<pre-hljs-placeholder lang="(.+?)">(.+?)<\/pre-hljs-placeholder>/gms,
+  );
+  if (!highlightPlaceholders) return rendered;
+
+  for (const placeholder of highlightPlaceholders) {
+    try {
+      rendered = await renderHighlightPlaceholder(rendered, placeholder);
+    } catch {
+      // Ignore malformed placeholders and keep the rendered markdown as-is.
+    }
+  }
+
+  return rendered;
+}
+
+const trimPurifyConfig = {
+  ADD_TAGS: [
+    "iframe",
+    "style",
+    "risu-style",
+    "x-em",
+    "annotation",
+    "semantics",
+    "mrow",
+    "mi",
+    "mo",
+    "mn",
+    "msup",
+    "msub",
+    "mfrac",
+    "msqrt",
+  ],
+  ADD_ATTR: [
+    "allow",
+    "allowfullscreen",
+    "frameborder",
+    "scrolling",
+    "risu-btn",
+    "risu-ctrl",
+    "risu-form",
+    "risu-trigger",
+    "risu-mark",
+    "risu-id",
+    "x-hl-lang",
+    "x-hl-text",
+  ],
+};
+
+// Onboarding HTML can bind clicks/inputs to chat variables, so it gets the
+// regular message config plus the two binding attributes. Messages never do.
+const onboardingPurifyConfig = {
+  ...trimPurifyConfig,
+  ADD_ATTR: [
+    ...trimPurifyConfig.ADD_ATTR,
+    "risu-change-var-name",
+    "risu-change-var-value",
+  ],
+};
+
+/**
+ * Decodes one sanitized <risu-style> body without reparsing the resulting CSS
+ * as HTML. This preserves CSS containing markup-like text or SVG data URIs.
+ */
+function decodeStyleContent(hexText: string): {
+  css?: string;
+  fallback?: string;
+} {
+  try {
+    let text = Buffer.from(hexText, "hex").toString("utf-8");
+    text = risuChatParser(text);
+    if (currentParserSettings().autoColorAdapt) {
+      const isDark = get(ColorSchemeTypeStore) === "dark";
+      const engine = currentParserSettings().colorAdaptEngine ?? "oklch";
+      text = adaptFullCssText(text, !isDark, engine);
+    }
+    const ast = css.parse(text);
+    const rules = ast.stylesheet.rules;
+    for (let i = 0; i < rules.length; i++) {
+      rules[i] = decodeStyleRule(rules[i]);
+    }
+
+    return {
+      css: css.stringify(ast, {
+        indent: "",
+        compress: true,
+      }),
+    };
+  } catch (error) {
+    if (currentParserSettings().returnCSSError) {
+      return { fallback: `CSS ERROR: ${error}` };
+    }
+
+    return { fallback: "" };
+  }
+}
+
+const styleRegex = /<style>(.+?)<\/style>/gms;
+
+/**
+ * Encodes `<style>` bodies into hex-encoded `<risu-style>` placeholders.
+ * `<style>` 본체를 hex 인코딩된 `<risu-style>` 플레이스홀더로 변환합니다.
+ *
+ * @param txt - Markdown source. 마크다운 원본입니다.
+ * @returns Text with encoded style blocks. 인코딩된 스타일 블록이 들어간 텍스트입니다.
+ */
+export function encodeStyle(txt: string): string {
+  return txt.replaceAll(styleRegex, (f: string, c1: string) => {
+    return "<risu-style>" + Buffer.from(c1).toString("hex") + "</risu-style>";
+  });
+}
+
+/**
+ * Prefixes one CSS selector with the `.chattext` scope and adapts class names.
+ * 하나의 CSS 선택자에 `.chattext` 스코프를 붙이고 클래스 이름을 조정합니다.
+ *
+ * @param selector - Raw selector. 원본 선택자입니다.
+ * @returns Scoped selector. 스코프가 붙은 선택자입니다.
+ */
+function scopeSelector(selector: string): string {
+  const parser = cssSelectorParser((root) => {
+    root.walkClasses((classes) => {
+      if (!classes.value.startsWith("x-risu-")) {
+        classes.value = "x-risu-" + classes.value;
+      }
+    });
+  });
+
+  return ".chattext " + parser.processSync(selector);
+}
+
+/**
+ * Maps a CSS property name to its color adaptation role.
+ * CSS 속성 이름을 색상 조정 역할에 매핑합니다.
+ *
+ * @param prop - Lowercased property name. 소문자 변환된 속성 이름입니다.
+ * @returns Color role or `null`. 색상 역할 또는 `null`입니다.
+ */
+function resolveColorRole(prop: string): ColorRole | null {
+  if (
+    prop === "background" ||
+    prop === "background-color" ||
+    prop === "background-image"
+  ) {
+    return "bg";
+  }
+  if (prop === "color") return "fg";
+  if (
+    prop.includes("border") ||
+    prop.includes("outline") ||
+    prop === "box-shadow" ||
+    prop === "text-shadow"
+  ) {
+    return "border";
+  }
+  return null;
+}
+
+/**
+ * Adapts one declaration value to the current color scheme.
+ * 하나의 선언 값을 현재 색상 스킴에 맞게 조정합니다.
+ *
+ * @param decl - Declaration node. 선언 노드입니다.
+ * @param isDark - Whether the dark scheme is active. 다크 스킴 활성 여부입니다.
+ * @param engine - Color adaptation engine. 색상 조정 엔진입니다.
+ */
+function adaptDeclarationColor(
+  decl: CssDeclarationAST,
+  isDark: boolean,
+  engine: ColorAdaptEngine,
+): void {
+  if (!decl.property || !decl.value) return;
+
+  const role = resolveColorRole(decl.property.toLowerCase());
+  if (role) decl.value = adaptCssValue(decl.value, role, !isDark, engine);
+}
+
+/**
+ * Adapts all declarations of a CSS rule to the current color scheme.
+ * CSS 규칙의 모든 선언을 현재 색상 스킴에 맞게 조정합니다.
+ *
+ * @param rule - Rule node. 규칙 노드입니다.
+ */
+function adaptRuleDeclarations(rule: CssRuleAST): void {
+  const isDark = get(ColorSchemeTypeStore) === "dark";
+  const engine = currentParserSettings().colorAdaptEngine ?? "oklch";
+  for (let j = 0; j < rule.declarations.length; j++) {
+    const decl = rule.declarations[j];
+    if (decl.type !== "declaration") continue;
+    adaptDeclarationColor(decl, isDark, engine);
+  }
+}
+
+/**
+ * Scopes selectors and adapts colors of a single CSS rule.
+ * 단일 CSS 규칙의 선택자를 스코프하고 색상을 조정합니다.
+ *
+ * @param rule - Rule node. 규칙 노드입니다.
+ */
+function decodeCssRule(rule: CssRuleAST): void {
+  for (let i = 0; i < rule.selectors.length; i++) {
+    const slt = rule.selectors[i];
+    if (slt) rule.selectors[i] = scopeSelector(slt);
+  }
+
+  if (currentParserSettings().autoColorAdapt) {
+    adaptRuleDeclarations(rule);
+  }
+}
+
+/**
+ * Recursively scopes selectors and adapts colors of a decoded CSS rule.
+ * 디코드된 CSS 규칙의 선택자를 재귀적으로 스코프하고 색상을 조정합니다.
+ *
+ * @param rule - CSS AST node. CSS AST 노드입니다.
+ * @returns The same rule node. 동일한 규칙 노드입니다.
+ */
+function decodeStyleRule<T extends CssAtRuleAST | CssDeclarationAST>(
+  rule: T,
+): T {
+  if (rule.type === "rule") decodeCssRule(rule);
+  if (
+    rule.type === "media" ||
+    rule.type === "supports" ||
+    rule.type === "document" ||
+    rule.type === "host" ||
+    rule.type === "container"
+  ) {
+    for (let i = 0; i < rule.rules.length; i++) {
+      rule.rules[i] = decodeStyleRule(rule.rules[i]);
+    }
+  }
+
+  if (rule.type === "import" && rule.import.startsWith("data:")) {
+    rule.import = "data:,";
+  }
+
+  return rule;
+}
+
+/**
+ * Sanitizes markdown output and rewrites encoded `<risu-style>` blocks.
+ * 마크다운 출력을 새니티즈하고 인코딩된 `<risu-style>` 블록을 다시 씁니다.
+ *
+ * @param data - Markdown HTML. 마크다운 HTML입니다.
+ * @param purifyConfig - DOMPurify config. DOMPurify 설정입니다.
+ * @param settings - Optional settings snapshot. 선택적 설정 스냅샷입니다.
+ * @returns Sanitized HTML. 새니티즈된 HTML입니다.
+ */
+export function trimMarkdown(
+  data: string,
+  purifyConfig: typeof trimPurifyConfig = trimPurifyConfig,
+  settings?: ParserSettingsView,
+) {
+  return withParserSettings(settings, () => {
+    if (!data.includes("<risu-style")) {
+      return DOMPurify.sanitize(data, purifyConfig);
+    }
+
+    const root = DOMPurify.sanitize(data, {
+      ...purifyConfig,
+      RETURN_DOM: true,
+    });
+    if (!(root instanceof HTMLElement)) return "";
+
+    for (const el of Array.from(root.querySelectorAll("risu-style"))) {
+      const decoded = decodeStyleContent(el.textContent);
+      if (decoded.css === undefined) {
+        el.replaceWith(
+          root.ownerDocument.createTextNode(decoded.fallback ?? ""),
+        );
+        continue;
+      }
+      const style = root.ownerDocument.createElement("style");
+      style.textContent = decoded.css.replaceAll(/<\/(?=style)/gi, "<\\/");
+      el.replaceWith(style);
+    }
+
+    return root.innerHTML;
+  });
+}
+
+/** Onboarding purify config exposed for the onboarding parser. 온보딩 파서를 위해 노출하는 온보딩 새니티즈 설정입니다. */
+export { onboardingPurifyConfig };
+
+const metaCodes = [
+  "\u200B", //zero width space
+  "\u200C", //zero width non-joiner
+  "\u200D", //zero width joiner
+  "\uFEFF", //zero width no-break space
+  "\u2060", //word joiner
+  "\u180E", //mongolian vowel separator
+];
+
+const encodedMetadataCache = new Map<string, string>();
+
+/**
+ * Encodes a model short name into zero-width watermark metadata.
+ * 모델 약칭을 제로 너비 워터마크 메타데이터로 인코딩합니다.
+ *
+ * @param modelShortName - Model short name. 모델 약칭입니다.
+ * @returns Encoded zero-width string. 인코딩된 제로 너비 문자열입니다.
+ */
+function encodeMetadata(modelShortName: string): string {
+  const metadata =
+    "{" +
+    ["risuai", modelShortName.toLocaleLowerCase().replace(/[^a-z]/g, "")].join(
+      "|",
+    ) +
+    "}";
+
+  const cached = encodedMetadataCache.get(metadata);
+  if (cached !== undefined) return cached;
+
+  let encodedMetaCode = "";
+  for (let i = 0; i < metadata.length; i++) {
+    const byte = (metadata.charCodeAt(i) - 97).toString(6).padStart(2, "0");
+    for (let j = 0; j < byte.length; j++) {
+      encodedMetaCode += metaCodes[Number(byte.charAt(j))];
+    }
+  }
+
+  encodedMetadataCache.set(metadata, encodedMetaCode);
+  if (encodedMetadataCache.size > 64) {
+    const oldest = encodedMetadataCache.keys().next();
+    if (!oldest.done) encodedMetadataCache.delete(oldest.value);
+  }
+
+  return encodedMetaCode;
+}
+
+/**
+ * Appends watermark metadata to paragraph tags when legally required.
+ * 법적으로 요구되는 경우 단락 태그에 워터마크 메타데이터를 추가합니다.
+ *
+ * @param data - Rendered HTML. 렌더링된 HTML입니다.
+ * @param modelShortName - Model short name. 모델 약칭입니다.
+ * @returns HTML with embedded metadata. 메타데이터가 내장된 HTML입니다.
+ */
+export function addMetadataToElement(data: string, modelShortName: string) {
+  if (!aiWatermarkingLawApplies()) return data;
+
+  const encodedMetaCode = encodeMetadata(modelShortName);
+  console.log("Encoded metadata:", encodedMetaCode.length, "characters");
+  console.log(
+    "This requires at least",
+    Math.ceil(encodedMetaCode.length / 32),
+    "<p> tags to store",
+  );
+
+  const d = data.replace(/<p>/g, () => {
+    return "<p>" + encodedMetaCode;
+  });
+
+  return d + encodedMetaCode;
+}
+
+/**
+ * Trims leading whitespace of translated lines and re-renders markdown.
+ * 번역된 행들의 선행 공백을 자르고 마크다운을 다시 렌더링합니다.
+ *
+ * @param data - Translated markdown. 번역된 마크다운입니다.
+ * @returns Rendered HTML. 렌더링된 HTML입니다.
+ */
+export async function postTranslationParse(data: string): Promise<string> {
+  const lines = data.split("\n");
+
+  for (let i = 0; i < lines.length; i++) {
+    const trimed = lines[i].trim();
+    if (trimed.startsWith("<")) lines[i] = trimed;
+  }
+
+  return renderHighlightableMarkdown(lines.join("\n"));
+}
+
+/**
+ * Sanitizes markdown for safe plain display without links or styles.
+ * 링크와 스타일 없이 안전하게 표시하기 위해 마크다운을 새니티즈합니다.
+ *
+ * @param data - Markdown source. 마크다운 원본입니다.
+ * @param arg - Optional forbid tags. 선택적 금지 태그입니다.
+ * @returns Sanitized HTML. 새니티즈된 HTML입니다.
+ */
+export function parseMarkdownSafe(
+  data: string,
+  arg: {
+    forbidTags?: string[];
+  } = {},
+) {
+  return DOMPurify.sanitize(renderMarkdown(md, data), {
+    FORBID_TAGS: ["a", "style", ...(arg.forbidTags || [])],
+    FORBID_ATTR: ["style", "href", "class"],
+  });
+}
+
+/**
+ * Applies markdown rendering to a DOM node and its children.
+ * DOM 노드와 자식들에 마크다운 렌더링을 적용합니다.
+ *
+ * @param node - Node to process. 처리할 노드입니다.
+ */
+/**
+ * Copies inline styles from the source node's parent onto the span.
+ * 원본 노드의 부모에서 인라인 스타일을 span으로 복사합니다.
+ *
+ * @param span - Replacement span. 대체할 span입니다.
+ * @param node - Source node. 원본 노드입니다.
+ */
+function inheritParentStyle(span: HTMLSpanElement, node: Node): void {
+  const parent = node.parentNode;
+  if (!(parent instanceof HTMLElement)) return;
+
+  const parentStyle = parent.style;
+  for (let i = 0; i < parentStyle.length; i++) {
+    span.style.setProperty(
+      parentStyle[i],
+      parentStyle.getPropertyValue(parentStyle[i]),
+    );
+  }
+}
+
+/**
+ * Replaces a text node with its rendered markdown when they differ.
+ * 텍스트 노드가 렌더링된 마크다운과 다를 때 thereof 교체합니다.
+ *
+ * @param node - Text node. 텍스트 노드입니다.
+ */
+function applyMarkdownToTextNode(node: Node): void {
+  const text = node.textContent;
+  if (!text) return;
+
+  const markdown = renderMarkdown(md, text);
+  if (markdown === text) return;
+
+  const span = document.createElement("span");
+  span.innerHTML = DOMPurify.sanitize(markdown);
+
+  // inherit inline style from the parent node
+  inheritParentStyle(span, node);
+
+  if (node instanceof CharacterData) node.replaceWith(span);
+}
+
+/**
+ * Applies markdown rendering to a DOM node and its children.
+ * DOM 노드와 자식들에 마크다운 렌더링을 적용합니다.
+ *
+ * @param node - Node to process. 처리할 노드입니다.
+ */
+export function applyMarkdownToNode(node: Node) {
+  if (node.nodeType === Node.TEXT_NODE) {
+    applyMarkdownToTextNode(node);
+  } else {
+    for (const child of node.childNodes) applyMarkdownToNode(child);
+  }
+}
