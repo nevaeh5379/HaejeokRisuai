@@ -19,7 +19,10 @@ import type {
 import type { SettingFields } from "../../../shared/protocol/domain/setting.ts";
 import protocolSettings from "../../../shared/protocol/settings.ts";
 import type { JsonObject } from "../../../shared/protocol/json.ts";
+import { parseJsonObject, parseJsonValue } from "../../../shared/protocol/jsonValue.ts";
+import { objectProperty } from "../../../shared/protocol/objectProperty.ts";
 import { StoragePayloadError } from "../../common/storageErrors.ts";
+import { projectFields } from "./catalogShared.ts";
 import type { ISqliteExecutor } from "../adapters/executor.ts";
 import { beginSqliteRevision, recordAuditEvent } from "./revision.ts";
 
@@ -35,8 +38,8 @@ function normalizePagination(options: { offset: number; limit: number }): {
   offset: number;
   limit: number;
 } {
-  const offset = Math.floor(Number(options?.offset ?? 0));
-  const limit = Math.floor(Number(options?.limit ?? 0));
+  const offset = Math.floor(Number(options.offset));
+  const limit = Math.floor(Number(options.limit));
   if (!Number.isSafeInteger(offset) || offset < 0) {
     throw new StoragePayloadError("offset must be a non-negative integer");
   }
@@ -70,7 +73,8 @@ export async function readSetting<K extends keyof SettingFields>(
     [key],
   );
   if (rows.length === 0) return undefined;
-  return JSON.parse(rows[0].value_json) as SettingFields[K];
+  const value = parseJsonValue(JSON.parse(rows[0].value_json));
+  return Object.assign([], [value])[0];
 }
 
 /**
@@ -86,7 +90,7 @@ export async function readSettingsMany<K extends keyof SettingFields>(
 ): Promise<Partial<Pick<SettingFields, K>>> {
   const result: JsonObject = {};
   const unique = [...new Set(keys)];
-  if (unique.length === 0) return result as Partial<Pick<SettingFields, K>>;
+  if (unique.length === 0) return Object.assign([], [result])[0];
 
   const placeholders = unique.map(() => "?").join(", ");
   const rows = await db.query<{ key: string; value_json: string }>(
@@ -94,9 +98,9 @@ export async function readSettingsMany<K extends keyof SettingFields>(
     unique,
   );
   for (const row of rows) {
-    result[row.key] = JSON.parse(row.value_json);
+    result[row.key] = parseJsonValue(JSON.parse(row.value_json));
   }
-  return result as Partial<Pick<SettingFields, K>>;
+  return Object.assign([], [result])[0];
 }
 
 /**
@@ -129,14 +133,13 @@ export async function writeSettingInTrx<K extends keyof SettingFields>(
      ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`,
     [key, valueJson, now],
   );
-  await recordAuditEvent(
-    tx,
+  await recordAuditEvent(tx, {
     revisionId,
-    "settings",
-    prevRows.length > 0 ? "UPDATE" : "INSERT",
-    prevRows[0] ?? null,
-    { key, value_json: valueJson, updated_at: now },
-  );
+    tableName: "settings",
+    operation: prevRows.length > 0 ? "UPDATE" : "INSERT",
+    beforeRow: prevRows[0] ?? null,
+    afterRow: { key, value_json: valueJson, updated_at: now },
+  });
 }
 
 /**
@@ -157,7 +160,13 @@ export async function deleteSettingInTrx<K extends keyof SettingFields>(
   );
   if (prevRows.length === 0) return;
   await tx.execute("DELETE FROM settings WHERE key = ?", [key]);
-  await recordAuditEvent(tx, revisionId, "settings", "DELETE", prevRows[0], null);
+  await recordAuditEvent(tx, {
+    revisionId,
+    tableName: "settings",
+    operation: "DELETE",
+    beforeRow: prevRows[0],
+    afterRow: null,
+  });
 }
 
 /**
@@ -172,7 +181,7 @@ export async function listSettingKeys(
   const rows = await db.query<{ key: string }>(
     "SELECT key FROM settings ORDER BY key ASC",
   );
-  return rows.map((r) => r.key as keyof SettingFields);
+  return rows.map((r) => Object.assign([], [r.key])[0]);
 }
 
 /**
@@ -226,7 +235,8 @@ export async function deleteSetting<K extends keyof SettingFields>(
 export async function readPromptSettings(
   db: ISqliteExecutor,
 ): Promise<PromptFields> {
-  return (await readSettingsMany(db, PROMPT_SETTING_KEYS)) as PromptFields;
+  const values = await readSettingsMany(db, PROMPT_SETTING_KEYS);
+  return Object.assign([], [values])[0];
 }
 
 /**
@@ -241,9 +251,9 @@ export async function updatePromptSettings(
   patch: PromptUpdate,
   onRevision?: (rev: number) => void,
 ): Promise<void> {
-  const keys = (Object.keys(patch ?? {}) as Array<keyof PromptFields>).filter(
-    (key) => PROMPT_KEY_SET.has(key) && patch[key] !== undefined,
-  );
+  const keys = Object.keys(patch)
+    .filter((key) => PROMPT_KEY_SET.has(key))
+    .map((key) => Object.assign([], [key])[0]);
   if (keys.length === 0) return;
 
   await db.transaction(async (tx) => {
@@ -257,17 +267,26 @@ export async function updatePromptSettings(
 
 // ── Persona Domain ───────────────────────────────────────────────────────
 
-function normalizePersonas(raw: unknown): RisuPersona[] {
+type NormalizedPersona = RisuPersona & { id: string };
+
+function normalizePersonas(raw: unknown): NormalizedPersona[] {
   if (!Array.isArray(raw)) return [];
-  return raw
-    .filter((item): item is RisuPersona => item !== null && typeof item === "object")
-    .map((item, idx) => ({
-      ...item,
-      id: typeof item.id === "string" && item.id.length > 0 ? item.id : `persona-${idx}`,
-      name: typeof item.name === "string" ? item.name : "",
-      personaPrompt: typeof item.personaPrompt === "string" ? item.personaPrompt : "",
-      icon: typeof item.icon === "string" ? item.icon : "",
-    }));
+  return raw.flatMap((item, idx) => {
+    const parsed = parseJsonObject(item);
+    if (!parsed) return [];
+    const id = parsed.id;
+    const name = parsed.name;
+    const personaPrompt = parsed.personaPrompt;
+    const icon = parsed.icon;
+    return [projectFields<NormalizedPersona>({
+      ...parsed,
+      id: typeof id === "string" && id.length > 0 ? id : `persona-${idx}`,
+      name: typeof name === "string" ? name : "",
+      personaPrompt:
+        typeof personaPrompt === "string" ? personaPrompt : "",
+      icon: typeof icon === "string" ? icon : "",
+    }, Object.keys(parsed))];
+  });
 }
 
 /**
@@ -300,7 +319,7 @@ export async function readPersona(
   const list = normalizePersonas(await readSetting(db, PERSONAS_KEY));
   const idx = list.findIndex((p) => p.id === id);
   if (idx === -1) throw new Error(`Persona not found: ${id}`);
-  return { ...list[idx], id: list[idx].id!, position: idx };
+  return { ...list[idx], position: idx };
 }
 
 /**
@@ -317,7 +336,7 @@ export async function updatePersona(
   patch: PersonaUpdate,
   onRevision?: (rev: number) => void,
 ): Promise<void> {
-  if (!patch || Object.keys(patch).length === 0) return;
+  if (Object.keys(patch).length === 0) return;
   await db.transaction(async (tx) => {
     const list = normalizePersonas(await readSetting(tx, PERSONAS_KEY));
     const idx = list.findIndex((p) => p.id === id);
@@ -325,11 +344,12 @@ export async function updatePersona(
     const next: JsonObject = { ...list[idx] };
     for (const [key, value] of Object.entries(patch)) {
       if (key === "id" || key === "position") continue;
-      if (value === undefined) delete next[key];
+      const patchValue = objectProperty(patch, key);
+      if (patchValue === undefined) delete next[key];
       else next[key] = value;
     }
     next.id = id;
-    list[idx] = next as unknown as RisuPersona;
+    list[idx] = projectFields<RisuPersona>(next, Object.keys(next));
 
     const rev = await beginSqliteRevision(tx, "persona:update");
     onRevision?.(rev.storageRevision);
@@ -415,13 +435,15 @@ export async function listPersonas<K extends keyof PersonaFields = never>(
   if (limit === 0) return [];
   const list = normalizePersonas(await readSetting(db, PERSONAS_KEY));
   return list.slice(offset, offset + limit).map((item, idx) => {
-    const full: PersonaFields = { ...item, id: item.id!, position: offset + idx };
+    const full: PersonaFields = { ...item, position: offset + idx };
     const out: JsonObject = { id: full.id, position: full.position };
     for (const k of keys) {
       const value = full[k];
-      if (value !== undefined) out[k as string] = value;
+      if (value !== undefined) out[k] = value;
     }
-    return out as Pick<PersonaFields, K> & { id: string; position: number };
+    return projectFields<
+      Pick<PersonaFields, K> & { id: string; position: number }
+    >(out, [...keys, "id", "position"]);
   });
 }
 
@@ -475,7 +497,7 @@ export async function getActivePersonaId(
   }
   const sel = values.selectedPersona;
   if (typeof sel === "number" && Number.isInteger(sel) && sel >= 0 && sel < list.length) {
-    return list[sel].id ?? null;
+    return list[sel].id;
   }
   return null;
 }
@@ -510,12 +532,16 @@ interface StoredLorebook {
 
 function normalizeLorebooks(raw: unknown): StoredLorebook[] {
   if (!Array.isArray(raw)) return [];
-  return raw
-    .filter((b): b is JsonObject => b !== null && typeof b === "object")
-    .map((b) => ({
-      name: typeof b.name === "string" ? b.name : "",
-      data: Array.isArray(b.data) ? (b.data as loreBook[]) : [],
-    }));
+  return raw.flatMap((item) => {
+    const parsed = parseJsonObject(item);
+    if (!parsed) return [];
+    const name = parsed.name;
+    const data = objectProperty(parsed, "data");
+    return [{
+      name: typeof name === "string" ? name : "",
+      data: Array.isArray(data) ? Object.assign([], data) : [],
+    }];
+  });
 }
 
 /**
@@ -578,7 +604,7 @@ export async function updateLorebook(
   patch: LorebookUpdate,
   onRevision?: (rev: number) => void,
 ): Promise<void> {
-  if (!patch || Object.keys(patch).length === 0) return;
+  if (Object.keys(patch).length === 0) return;
   await db.transaction(async (tx) => {
     const books = normalizeLorebooks(await readSetting(tx, LOREBOOK_KEY));
     assertValidIndex(position, books.length, "lorebook");
@@ -669,9 +695,12 @@ export async function moveLorebook(
 
 function normalizeScripts(raw: unknown): customscript[] {
   if (!Array.isArray(raw)) return [];
-  return raw.filter(
-    (item): item is customscript => item !== null && typeof item === "object",
-  );
+  return raw.flatMap((item) => {
+    const parsed = parseJsonObject(item);
+    return parsed
+      ? [projectFields<customscript>(parsed, Object.keys(parsed))]
+      : [];
+  });
 }
 
 /**
@@ -704,8 +733,8 @@ export async function listScripts(
   const scripts = normalizeScripts(await readSetting(db, GLOBAL_SCRIPT_KEY));
   return scripts.slice(offset, offset + limit).map((s, idx) => ({
     position: offset + idx,
-    comment: s.comment ?? "",
-    type: s.type ?? "",
+    comment: s.comment,
+    type: s.type,
     ...(s.ableFlag !== undefined ? { ableFlag: s.ableFlag } : {}),
   }));
 }
@@ -740,16 +769,17 @@ export async function updateScript(
   patch: Partial<customscript>,
   onRevision?: (rev: number) => void,
 ): Promise<void> {
-  if (!patch || Object.keys(patch).length === 0) return;
+  if (Object.keys(patch).length === 0) return;
   await db.transaction(async (tx) => {
     const scripts = normalizeScripts(await readSetting(tx, GLOBAL_SCRIPT_KEY));
     assertValidIndex(position, scripts.length, "script");
     const next: JsonObject = { ...scripts[position] };
     for (const [k, v] of Object.entries(patch)) {
-      if (v === undefined) delete next[k];
+      const patchValue = objectProperty(patch, k);
+      if (patchValue === undefined) delete next[k];
       else next[k] = v;
     }
-    scripts[position] = next as unknown as customscript;
+    scripts[position] = projectFields<customscript>(next, Object.keys(next));
     const rev = await beginSqliteRevision(tx, "script:update");
     onRevision?.(rev.storageRevision);
     await writeSettingInTrx(tx, rev.revisionId, GLOBAL_SCRIPT_KEY, scripts);

@@ -12,6 +12,7 @@ import type {
   JsonValue,
   SqlBindValue,
 } from "../../../shared/protocol/json.ts";
+import { parseJsonObject, parseJsonValue } from "../../../shared/protocol/jsonValue.ts";
 import { StoragePayloadError } from "../../common/storageErrors.ts";
 import type { ISqliteExecutor } from "../adapters/executor.ts";
 
@@ -35,10 +36,7 @@ function quoteIdent(name: string): string {
 function parseJsonRecord(raw: string | null): JsonObject | null {
   if (!raw) return null;
   try {
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-      ? (parsed as JsonObject)
-      : null;
+    return parseJsonObject(parseJsonValue(JSON.parse(raw)));
   } catch {
     return null;
   }
@@ -113,23 +111,27 @@ export async function beginSqliteRevision(
  * @param beforeRow - Row snapshot before the mutation, or `null`.
  * @param afterRow - Row snapshot after the mutation, or `null`.
  */
+export interface AuditEventInput {
+  revisionId: number;
+  tableName: string;
+  operation: "INSERT" | "UPDATE" | "DELETE";
+  beforeRow: JsonObject | null;
+  afterRow: JsonObject | null;
+}
+
 export async function recordAuditEvent(
   tx: ISqliteExecutor,
-  revisionId: number,
-  tableName: string,
-  operation: "INSERT" | "UPDATE" | "DELETE",
-  beforeRow: JsonObject | null,
-  afterRow: JsonObject | null,
+  input: AuditEventInput,
 ): Promise<void> {
   await tx.execute(
     `INSERT INTO audit_log (revision_id, table_name, operation, before_row, after_row, recorded_at)
      VALUES (?, ?, ?, ?, ?, ?)`,
     [
-      revisionId,
-      tableName,
-      operation,
-      beforeRow ? JSON.stringify(beforeRow) : null,
-      afterRow ? JSON.stringify(afterRow) : null,
+      input.revisionId,
+      input.tableName,
+      input.operation,
+      input.beforeRow ? JSON.stringify(input.beforeRow) : null,
+      input.afterRow ? JSON.stringify(input.afterRow) : null,
       new Date().toISOString(),
     ],
   );
@@ -156,7 +158,7 @@ export async function listRevisions(
     ORDER BY r.id DESC
   `;
   const params: SqlBindValue[] = [];
-  if (limit !== undefined && limit !== null) {
+  if (limit !== undefined) {
     const parsed = Number(limit);
     if (!Number.isSafeInteger(parsed) || parsed <= 0) {
       throw new StoragePayloadError("limit must be a positive integer");
@@ -191,7 +193,7 @@ export async function listRevisions(
         ? null
         : Number(row.restored_from_revision),
     created_at: row.created_at,
-    change_count: Number(row.change_count ?? 0),
+    change_count: Number(row.change_count),
   }));
 }
 
@@ -361,6 +363,28 @@ export async function getRevisionDiff(
  * @param revisionId - Target revision ID.
  * @returns Restore preview summary, or `null` if the revision does not exist.
  */
+type RestorePreviewTable = NodePostgresRestorePreview["affectedTables"][number];
+
+function createRestorePreviewTable(tableName: string): RestorePreviewTable {
+  return {
+    tableName,
+    revertedInserts: 0,
+    revertedUpdates: 0,
+    revertedDeletes: 0,
+    totalChanges: 0,
+  };
+}
+
+function addRestorePreviewOperation(
+  table: RestorePreviewTable,
+  operation: "INSERT" | "UPDATE" | "DELETE",
+): void {
+  if (operation === "INSERT") table.revertedInserts += 1;
+  else if (operation === "UPDATE") table.revertedUpdates += 1;
+  else table.revertedDeletes += 1;
+  table.totalChanges += 1;
+}
+
 export async function previewRestoreRevision(
   db: ISqliteExecutor,
   revisionId: number,
@@ -376,7 +400,6 @@ export async function previewRestoreRevision(
     "SELECT id FROM revisions ORDER BY id DESC LIMIT 1",
   );
   const currentId = latestRows[0] ? Number(latestRows[0].id) : targetId;
-
   const auditRows = await db.query<{
     table_name: string;
     operation: "INSERT" | "UPDATE" | "DELETE";
@@ -385,43 +408,20 @@ export async function previewRestoreRevision(
     [targetId],
   );
 
+  const affected = new Map<string, RestorePreviewTable>();
   let restoreInsertCount = 0;
   let restoreUpdateCount = 0;
   let restoreDeleteCount = 0;
-  const affected = new Map<
-    string,
-    {
-      tableName: string;
-      revertedInserts: number;
-      revertedUpdates: number;
-      revertedDeletes: number;
-      totalChanges: number;
-    }
-  >();
-
   for (const row of auditRows) {
     let table = affected.get(row.table_name);
     if (!table) {
-      table = {
-        tableName: row.table_name,
-        revertedInserts: 0,
-        revertedUpdates: 0,
-        revertedDeletes: 0,
-        totalChanges: 0,
-      };
+      table = createRestorePreviewTable(row.table_name);
       affected.set(row.table_name, table);
     }
-    if (row.operation === "INSERT") {
-      restoreDeleteCount += 1;
-      table.revertedInserts += 1;
-    } else if (row.operation === "UPDATE") {
-      restoreUpdateCount += 1;
-      table.revertedUpdates += 1;
-    } else {
-      restoreInsertCount += 1;
-      table.revertedDeletes += 1;
-    }
-    table.totalChanges += 1;
+    addRestorePreviewOperation(table, row.operation);
+    if (row.operation === "INSERT") restoreDeleteCount += 1;
+    if (row.operation === "UPDATE") restoreUpdateCount += 1;
+    if (row.operation === "DELETE") restoreInsertCount += 1;
   }
 
   return {
@@ -443,6 +443,115 @@ export async function previewRestoreRevision(
  * @param revisionId - Target revision ID to restore to.
  * @returns New storage revision and restore revision ID.
  */
+interface RestoreRevisionContext {
+  nextStorageRevision: number;
+  dbInit: number;
+  restoreRevId: number;
+  auditRows: RawAuditRow[];
+}
+
+async function loadRestoreContext(
+  tx: ISqliteExecutor,
+  targetId: number,
+): Promise<RestoreRevisionContext> {
+  const targetRows = await tx.query<{ id: number }>(
+    "SELECT id FROM revisions WHERE id = ?",
+    [targetId],
+  );
+  if (targetRows.length === 0) {
+    throw new StoragePayloadError("The requested revision does not exist");
+  }
+
+  const metaRows = await tx.query<{ revision: number }>(
+    "SELECT revision FROM storage_meta WHERE singleton = 1",
+  );
+  const nextStorageRevision = Number(metaRows[0].revision) + 1;
+  const initRows = await tx.query<{ database_initialized: number | null }>(
+    `SELECT database_initialized FROM revisions
+     WHERE id <= ? AND database_initialized IS NOT NULL
+     ORDER BY id DESC LIMIT 1`,
+    [targetId],
+  );
+  const dbInit = Number(initRows[0].database_initialized ?? 0);
+
+  await tx.execute(
+    `INSERT INTO revisions (storage_revision, database_initialized, scope, action, restored_from_revision, created_at)
+     VALUES (?, ?, 'restore', 'restore', ?, ?)`,
+    [nextStorageRevision, dbInit, targetId, new Date().toISOString()],
+  );
+  const idRows = await tx.query<{ id: number }>(
+    "SELECT last_insert_rowid() AS id",
+  );
+  const restoreRevId = Number(idRows[0].id);
+  const auditRows = await tx.query<RawAuditRow>(
+    "SELECT * FROM audit_log WHERE revision_id > ? AND revision_id < ? ORDER BY sequence DESC",
+    [targetId, restoreRevId],
+  );
+  return { nextStorageRevision, dbInit, restoreRevId, auditRows };
+}
+
+async function primaryKeyColumns(
+  tx: ISqliteExecutor,
+  table: string,
+  cache: Map<string, string[]>,
+): Promise<string[]> {
+  const cached = cache.get(table);
+  if (cached) return cached;
+  const pragma = await tx.query<{ name: string; pk: number }>(
+    `PRAGMA table_info(${quoteIdent(table)})`,
+  );
+  const columns = pragma
+    .filter((column) => column.pk > 0)
+    .sort((a, b) => a.pk - b.pk)
+    .map((column) => column.name);
+  cache.set(table, columns);
+  return columns;
+}
+
+async function deleteRestoredInsert(
+  tx: ISqliteExecutor,
+  event: RawAuditRow,
+  pkCols: readonly string[],
+): Promise<void> {
+  const after = parseJsonRecord(event.after_row) ?? {};
+  const where = pkCols.map((column) => `${quoteIdent(column)} = ?`).join(" AND ");
+  await tx.execute(
+    `DELETE FROM ${quoteIdent(event.table_name)} WHERE ${where}`,
+    pkCols.map((column) => toBindValue(after[column])),
+  );
+}
+
+async function replaceRestoredRow(
+  tx: ISqliteExecutor,
+  event: RawAuditRow,
+): Promise<void> {
+  const before = parseJsonRecord(event.before_row) ?? {};
+  const columns = Object.keys(before);
+  if (columns.length === 0) return;
+  const columnSql = columns.map(quoteIdent).join(", ");
+  const placeholders = columns.map(() => "?").join(", ");
+  await tx.execute(
+    `INSERT OR REPLACE INTO ${quoteIdent(event.table_name)} (${columnSql}) VALUES (${placeholders})`,
+    columns.map((column) => toBindValue(before[column])),
+  );
+}
+
+async function restoreAuditEvents(
+  tx: ISqliteExecutor,
+  auditRows: readonly RawAuditRow[],
+): Promise<void> {
+  const pkCache = new Map<string, string[]>();
+  for (const event of auditRows) {
+    const pkCols = await primaryKeyColumns(tx, event.table_name, pkCache);
+    if (pkCols.length === 0) continue;
+    if (event.operation === "INSERT") {
+      await deleteRestoredInsert(tx, event, pkCols);
+    } else {
+      await replaceRestoredRow(tx, event);
+    }
+  }
+}
+
 export async function restoreRevision(
   db: ISqliteExecutor,
   revisionId: number,
@@ -450,84 +559,15 @@ export async function restoreRevision(
   const targetId = assertPositiveId(revisionId);
 
   return db.transaction(async (tx) => {
-    const targetRows = await tx.query<{ id: number }>(
-      "SELECT id FROM revisions WHERE id = ?",
-      [targetId],
-    );
-    if (targetRows.length === 0) {
-      throw new StoragePayloadError("The requested revision does not exist");
-    }
-
-    const metaRows = await tx.query<{ revision: number }>(
-      "SELECT revision FROM storage_meta WHERE singleton = 1",
-    );
-    const nextStorageRevision = Number(metaRows[0]?.revision ?? 0) + 1;
-
-    const initRows = await tx.query<{ database_initialized: number | null }>(
-      `SELECT database_initialized FROM revisions
-       WHERE id <= ? AND database_initialized IS NOT NULL
-       ORDER BY id DESC LIMIT 1`,
-      [targetId],
-    );
-    const dbInit = Number(initRows[0]?.database_initialized ?? 0);
-
-    await tx.execute(
-      `INSERT INTO revisions (storage_revision, database_initialized, scope, action, restored_from_revision, created_at)
-       VALUES (?, ?, 'restore', 'restore', ?, ?)`,
-      [nextStorageRevision, dbInit, targetId, new Date().toISOString()],
-    );
-    const idRows = await tx.query<{ id: number }>(
-      "SELECT last_insert_rowid() AS id",
-    );
-    const restoreRevId = Number(idRows[0]?.id ?? 0);
-
-    const auditRows = await tx.query<RawAuditRow>(
-      "SELECT * FROM audit_log WHERE revision_id > ? AND revision_id < ? ORDER BY sequence DESC",
-      [targetId, restoreRevId],
-    );
-
-    const pkCache = new Map<string, string[]>();
-    for (const event of auditRows) {
-      const table = event.table_name;
-      let pkCols = pkCache.get(table);
-      if (!pkCols) {
-        const pragma = await tx.query<{ name: string; pk: number }>(
-          `PRAGMA table_info(${quoteIdent(table)})`,
-        );
-        pkCols = pragma
-          .filter((c) => c.pk > 0)
-          .sort((a, b) => a.pk - b.pk)
-          .map((c) => c.name);
-        pkCache.set(table, pkCols);
-      }
-      if (pkCols.length === 0) continue;
-
-      const qTable = quoteIdent(table);
-      if (event.operation === "INSERT") {
-        const after = parseJsonRecord(event.after_row) ?? {};
-        const where = pkCols.map((c) => `${quoteIdent(c)} = ?`).join(" AND ");
-        await tx.execute(
-          `DELETE FROM ${qTable} WHERE ${where}`,
-          pkCols.map((c) => toBindValue(after[c])),
-        );
-      } else {
-        const before = parseJsonRecord(event.before_row) ?? {};
-        const cols = Object.keys(before);
-        if (cols.length === 0) continue;
-        const colSql = cols.map(quoteIdent).join(", ");
-        const placeholders = cols.map(() => "?").join(", ");
-        await tx.execute(
-          `INSERT OR REPLACE INTO ${qTable} (${colSql}) VALUES (${placeholders})`,
-          cols.map((c) => toBindValue(before[c])),
-        );
-      }
-    }
-
+    const context = await loadRestoreContext(tx, targetId);
+    await restoreAuditEvents(tx, context.auditRows);
     await tx.execute(
       "UPDATE storage_meta SET revision = ?, initialized = ?, updated_at = ? WHERE singleton = 1",
-      [nextStorageRevision, dbInit, Date.now()],
+      [context.nextStorageRevision, context.dbInit, Date.now()],
     );
-
-    return { revision: nextStorageRevision, revisionId: restoreRevId };
+    return {
+      revision: context.nextStorageRevision,
+      revisionId: context.restoreRevId,
+    };
   });
 }

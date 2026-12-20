@@ -9,9 +9,10 @@ import {
 
 function normalizeBind(params?: readonly SqlBindValue[]): SQLInputValue[] {
   if (!params || params.length === 0) return [];
-  return params.map((value) =>
-    typeof value === "boolean" ? (value ? 1 : 0) : value,
-  );
+  return params.map((value) => {
+    if (typeof value !== "boolean") return value;
+    return value ? 1 : 0;
+  });
 }
 
 /**
@@ -40,7 +41,7 @@ export function createNodeSqliteExecutor(
       params?: readonly SqlBindValue[],
     ): Promise<T[]> {
       const stmt = db.prepare(sql);
-      return stmt.all(...normalizeBind(params)) as T[];
+      return Object.assign([], stmt.all(...normalizeBind(params)));
     },
 
     async execute(

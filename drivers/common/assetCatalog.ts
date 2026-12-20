@@ -96,8 +96,8 @@ export function normalizeCatalogPageWindow(
   options: { offset: number; limit: number },
   maxLimit = 1000,
 ): { offset: number; limit: number } {
-  const offset = Math.floor(Number(options?.offset));
-  const limit = Math.floor(Number(options?.limit));
+  const offset = Math.floor(Number(options.offset));
+  const limit = Math.floor(Number(options.limit));
   if (!Number.isSafeInteger(offset) || offset < 0) {
     throw new StoragePayloadError(
       "asset catalog offset must be a non-negative integer",

@@ -7,7 +7,8 @@ import type {
   RestoreRecord,
   SqlChatBranchReason,
 } from "../../shared/storage/src/sqlStorage.ts";
-import type { JsonObject } from "../../shared/protocol/json.ts";
+import type { RestoreBatchPlan } from "./restoreRecords.ts";
+import { parseJsonObject } from "../../shared/protocol/jsonValue.ts";
 import { planRestoreBatch } from "./restoreRecords.ts";
 import { StoragePayloadError } from "./storageErrors.ts";
 
@@ -111,154 +112,254 @@ export interface RestoreStagingPort {
  * @param options - Batch size and progress reporter. 배치 크기와 진행률 보고 함수입니다.
  * @returns Applied count and the resulting revision. 적용된 개수와 결과 리비전입니다.
  */
-export async function applyRestoreRecords(
-  storage: ISqlStorage,
+interface RestoreRunState {
+  applied: number;
+  clearDatabase: boolean;
+  authorNotesCleared: boolean;
+  allowScriptWrite: boolean;
+  revision: number;
+  afterSequence: number;
+}
+
+function hasEntityWrites(plan: RestoreBatchPlan): boolean {
+  const { commit } = plan;
+  return (
+    commit.characters.length > 0 ||
+    commit.chats.length > 0 ||
+    commit.messages.length > 0
+  );
+}
+
+function hasCollectionWrites(plan: RestoreBatchPlan): boolean {
+  const { commit } = plan;
+  return (
+    commit.root.upserts.length > 0 ||
+    commit.root.deletes.length > 0 ||
+    commit.presets !== undefined ||
+    commit.modules !== undefined ||
+    commit.plugins !== undefined ||
+    commit.pluginStorage !== undefined ||
+    (commit.authorNotes?.length ?? 0) > 0
+  );
+}
+
+function hasPlanWrites(plan: RestoreBatchPlan, clearDatabase: boolean): boolean {
+  return hasEntityWrites(plan) || hasCollectionWrites(plan) || clearDatabase;
+}
+
+function nonEmptyString(value: unknown): string | null {
+  return typeof value === "string" && value.length > 0 ? value : null;
+}
+
+function collectMessageBranchLinks(
+  records: readonly RestoreRecord[],
+  explicitBranchChats: ReadonlySet<string>,
+): RestoreMessageBranchLink[] {
+  const links: RestoreMessageBranchLink[] = [];
+  for (const record of records) {
+    if (record.type !== "message") continue;
+    const originBranchId = nonEmptyString(record.originBranchId);
+    if (!explicitBranchChats.has(record.chatId) || !originBranchId) continue;
+    links.push({
+      chatId: record.chatId,
+      messageId: record.id,
+      parentMessageId: nonEmptyString(record.parentMessageId),
+      originBranchId,
+    });
+  }
+  return links;
+}
+
+function addBranchPlans(
+  plan: RestoreBatchPlan,
+  branches: RestoreBranchRow[],
+  explicitBranchChats: Set<string>,
+  activeBranches: Map<string, string>,
+): void {
+  for (const branch of plan.branches.create) {
+    const row = toRestoreBranchRow(branch.chatId, branch.data);
+    explicitBranchChats.add(row.chatId);
+    branches.push(row);
+  }
+  for (const active of plan.branches.activate) {
+    explicitBranchChats.add(active.chatId);
+    activeBranches.set(active.chatId, active.branchId);
+  }
+}
+
+async function restoreBranchGraphs(
   staging: RestoreStagingPort,
-  options: {
-    onProgress?: (progress: RestoreApplyProgress) => void;
-    batchRecords?: number;
-    sourceRevision: number;
-  },
-): Promise<RestoreApplyResult> {
-  const batchRecords = options.batchRecords ?? 500;
-  const total = await staging.remaining();
-  let applied = 0;
-  let clearDatabase = true;
-  let authorNotesCleared = false;
-  let allowScriptWrite = false;
-  let revision = storage.getRevision();
-
-  options.onProgress?.({ phase: "applying", applied, total });
-
-  if (total === 0) {
-    options.onProgress?.({ phase: "committing", applied: 0, total: 0 });
-    return { revision, applied: 0, total: 0 };
+  explicitBranchChats: Set<string>,
+  branches: RestoreBranchRow[],
+  activeBranches: Map<string, string>,
+): Promise<void> {
+  const branchesByChat = new Map<string, RestoreBranchRow[]>();
+  for (const branch of branches) {
+    let list = branchesByChat.get(branch.chatId);
+    if (!list) {
+      list = [];
+      branchesByChat.set(branch.chatId, list);
+    }
+    list.push(branch);
+  }
+  for (const [chatId, list] of branchesByChat) {
+    if (!activeBranches.has(chatId) && list.length > 0) {
+      const root = list.find((branch) => branch.reason === "root") ?? list[0];
+      activeBranches.set(chatId, root.id);
+    }
   }
 
-  const explicitBranchChats = new Set<string>();
-  const branches: RestoreBranchRow[] = [];
-  const activeBranches = new Map<string, string>();
-  let afterSequence = 0;
+  await staging.replaceBranchGraphs({
+    chatIds: [...explicitBranchChats],
+    branches,
+    activeBranches: [...activeBranches.entries()].map(([chatId, branchId]) => ({
+      chatId,
+      branchId,
+    })),
+  });
+}
 
+async function streamMessageBranchLinks(
+  staging: RestoreStagingPort,
+  explicitBranchChats: ReadonlySet<string>,
+  batchRecords: number,
+): Promise<void> {
+  let afterSequence = 0;
   for (;;) {
     const batch = await staging.readBatch(afterSequence, batchRecords);
     if (!batch) break;
     afterSequence = batch.lastSequence;
+    const links = collectMessageBranchLinks(
+      batch.records,
+      explicitBranchChats,
+    );
+    if (links.length > 0) await staging.upsertMessageBranchLinks(links);
+  }
+}
 
-    const plan = planRestoreBatch(batch.records, {
-      baseRevision: revision,
-      clearDatabase,
-      sourceRevision: options.sourceRevision,
-      authorNotesAlreadyCleared: authorNotesCleared,
-      allowScriptWrite,
-    });
-    allowScriptWrite = plan.allowScriptWrite;
+interface RestoreRunOptions {
+  onProgress?: (progress: RestoreApplyProgress) => void;
+  batchRecords?: number;
+  sourceRevision: number;
+}
 
-    const hasWrites =
-      plan.commit.characters.length > 0 ||
-      plan.commit.chats.length > 0 ||
-      plan.commit.messages.length > 0 ||
-      plan.commit.root.upserts.length > 0 ||
-      plan.commit.root.deletes.length > 0 ||
-      plan.commit.presets !== undefined ||
-      plan.commit.modules !== undefined ||
-      plan.commit.plugins !== undefined ||
-      plan.commit.pluginStorage !== undefined ||
-      (plan.commit.authorNotes !== undefined &&
-        plan.commit.authorNotes.length > 0) ||
-      clearDatabase;
+interface RestoreRunLoop {
+  storage: ISqlStorage;
+  staging: RestoreStagingPort;
+  options: RestoreRunOptions;
+  state: RestoreRunState;
+  batchRecords: number;
+  total: number;
+  branches: RestoreBranchRow[];
+  explicitBranchChats: Set<string>;
+  activeBranches: Map<string, string>;
+}
 
-    if (hasWrites) {
-      const result = await storage.commit(plan.commit);
-      revision = result.revision;
-      if (plan.commit.authorNotes && plan.commit.authorNotes.length > 0) {
-        authorNotesCleared = true;
-      }
+async function applyBatch(loop: RestoreRunLoop, batch: {
+  records: readonly RestoreRecord[];
+  lastSequence: number;
+}): Promise<void> {
+  const { state, options, storage } = loop;
+  state.afterSequence = batch.lastSequence;
+  const plan = planRestoreBatch(batch.records, {
+    baseRevision: state.revision,
+    clearDatabase: state.clearDatabase,
+    sourceRevision: options.sourceRevision,
+    authorNotesAlreadyCleared: state.authorNotesCleared,
+    allowScriptWrite: state.allowScriptWrite,
+  });
+  state.allowScriptWrite = plan.allowScriptWrite;
+  if (hasPlanWrites(plan, state.clearDatabase)) {
+    const result = await storage.commit(plan.commit);
+    state.revision = result.revision;
+    if ((plan.commit.authorNotes?.length ?? 0) > 0) {
+      state.authorNotesCleared = true;
     }
+  }
+  addBranchPlans(
+    plan,
+    loop.branches,
+    loop.explicitBranchChats,
+    loop.activeBranches,
+  );
+  for (const entry of plan.coldStorage) {
+    await storage.coldStorage.set(entry.key, entry.value);
+  }
+  state.applied += batch.records.length;
+  state.clearDatabase = false;
+  options.onProgress?.({
+    phase: "applying",
+    applied: state.applied,
+    total: loop.total,
+  });
+}
 
-    for (const branch of plan.branches.create) {
-      const row = toRestoreBranchRow(branch.chatId, branch.data);
-      explicitBranchChats.add(row.chatId);
-      branches.push(row);
-    }
-    for (const active of plan.branches.activate) {
-      explicitBranchChats.add(active.chatId);
-      activeBranches.set(active.chatId, active.branchId);
-    }
-    for (const entry of plan.coldStorage) {
-      await storage.coldStorage.set(entry.key, entry.value);
-    }
+async function runRestoreBatches(loop: RestoreRunLoop): Promise<void> {
+  for (;;) {
+    const batch = await loop.staging.readBatch(
+      loop.state.afterSequence,
+      loop.batchRecords,
+    );
+    if (!batch) break;
+    await applyBatch(loop, batch);
+  }
+}
 
-    applied += batch.records.length;
-    clearDatabase = false;
-    options.onProgress?.({ phase: "applying", applied, total });
+export async function applyRestoreRecords(
+  storage: ISqlStorage,
+  staging: RestoreStagingPort,
+  options: RestoreRunOptions,
+): Promise<RestoreApplyResult> {
+  const batchRecords = options.batchRecords ?? 500;
+  const total = await staging.remaining();
+  const state: RestoreRunState = {
+    applied: 0,
+    clearDatabase: true,
+    authorNotesCleared: false,
+    allowScriptWrite: false,
+    revision: storage.getRevision(),
+    afterSequence: 0,
+  };
+  options.onProgress?.({ phase: "applying", applied: 0, total });
+  if (total === 0) {
+    options.onProgress?.({ phase: "committing", applied: 0, total: 0 });
+    return { revision: state.revision, applied: 0, total: 0 };
   }
 
-  if (explicitBranchChats.size > 0) {
-    // Ensure every chat with explicit branches has an active branch pointer.
-    // 명시적 분기가 있는 모든 채팅에 활성 분기 포인터가 존재하도록 보장합니다.
-    const branchesByChat = new Map<string, RestoreBranchRow[]>();
-    for (const branch of branches) {
-      let list = branchesByChat.get(branch.chatId);
-      if (!list) {
-        list = [];
-        branchesByChat.set(branch.chatId, list);
-      }
-      list.push(branch);
-    }
-    for (const [chatId, list] of branchesByChat) {
-      if (!activeBranches.has(chatId) && list.length > 0) {
-        const root = list.find((b) => b.reason === "root") ?? list[0];
-        activeBranches.set(chatId, root.id);
-      }
-    }
+  const loop: RestoreRunLoop = {
+    storage,
+    staging,
+    options,
+    state,
+    batchRecords,
+    total,
+    branches: [],
+    explicitBranchChats: new Set<string>(),
+    activeBranches: new Map<string, string>(),
+  };
+  await runRestoreBatches(loop);
 
-    await staging.replaceBranchGraphs({
-      chatIds: [...explicitBranchChats],
-      branches,
-      activeBranches: [...activeBranches.entries()].map(
-        ([chatId, branchId]) => ({ chatId, branchId }),
-      ),
-    });
-
-    // Pass 2: stream message branch links in bounded batches now that all
-    // chats, messages, and branches exist in storage.
-    // 2패스: 모든 채팅·메시지·분기가 저장된 상태에서 메시지 분기 링크를 제한된 배치로 스트리밍합니다.
-    let linkAfterSequence = 0;
-    for (;;) {
-      const batch = await staging.readBatch(linkAfterSequence, batchRecords);
-      if (!batch) break;
-      linkAfterSequence = batch.lastSequence;
-
-      const links: RestoreMessageBranchLink[] = [];
-      for (const record of batch.records) {
-        if (
-          record.type === "message" &&
-          explicitBranchChats.has(record.chatId) &&
-          typeof record.originBranchId === "string" &&
-          record.originBranchId.length > 0
-        ) {
-          links.push({
-            chatId: record.chatId,
-            messageId: record.id,
-            parentMessageId:
-              typeof record.parentMessageId === "string" &&
-              record.parentMessageId.length > 0
-                ? record.parentMessageId
-                : null,
-            originBranchId: record.originBranchId,
-          });
-        }
-      }
-      if (links.length > 0) {
-        await staging.upsertMessageBranchLinks(links);
-      }
-    }
+  if (loop.explicitBranchChats.size > 0) {
+    await restoreBranchGraphs(
+      staging,
+      loop.explicitBranchChats,
+      loop.branches,
+      loop.activeBranches,
+    );
+    await streamMessageBranchLinks(staging, loop.explicitBranchChats, batchRecords);
   }
 
   await staging.clearAll();
-  options.onProgress?.({ phase: "committing", applied, total });
-  return { revision: storage.getRevision(), applied, total };
+  options.onProgress?.({
+    phase: "committing",
+    applied: state.applied,
+    total,
+  });
+  return {
+    revision: storage.getRevision(),
+    applied: state.applied,
+    total,
+  };
 }
 
 /**
@@ -275,47 +376,34 @@ export async function applyRestoreRecords(
  * @returns Normalized branch row. 정규화된 분기 행입니다.
  */
 function toRestoreBranchRow(chatId: string, data: unknown): RestoreBranchRow {
-  if (!data || typeof data !== "object" || Array.isArray(data)) {
+  const record = parseJsonObject(data);
+  if (!record) {
     throw new StoragePayloadError("restore branch data must be an object");
   }
 
-  const record = data as JsonObject;
-  const id = record.id;
-  if (typeof id !== "string" || id.length === 0) {
+  const id = nonEmptyString(record.id);
+  if (!id) {
     throw new StoragePayloadError("restore branch data needs a string id");
   }
-
-  const rawReason = record.reason;
-  if (rawReason !== "root" && rawReason !== "manual" && rawReason !== "reroll") {
+  const reason = record.reason;
+  if (reason !== "root" && reason !== "manual" && reason !== "reroll") {
     throw new StoragePayloadError(
       "restore branch data needs a root, manual, or reroll reason",
     );
   }
-
+  const rawCreatedAt = record.createdAt;
   const createdAt =
-    typeof record.createdAt === "number" && Number.isFinite(record.createdAt)
-      ? Math.trunc(record.createdAt)
+    typeof rawCreatedAt === "number" && Number.isFinite(rawCreatedAt)
+      ? Math.trunc(rawCreatedAt)
       : 0;
 
   return {
     chatId,
     id,
-    parentBranchId:
-      typeof record.parentBranchId === "string" &&
-      record.parentBranchId.length > 0
-        ? record.parentBranchId
-        : null,
-    forkMessageId:
-      typeof record.forkMessageId === "string" &&
-      record.forkMessageId.length > 0
-        ? record.forkMessageId
-        : null,
-    headMessageId:
-      typeof record.headMessageId === "string" &&
-      record.headMessageId.length > 0
-        ? record.headMessageId
-        : null,
-    reason: rawReason,
+    parentBranchId: nonEmptyString(record.parentBranchId),
+    forkMessageId: nonEmptyString(record.forkMessageId),
+    headMessageId: nonEmptyString(record.headMessageId),
+    reason,
     createdAt,
   };
 }

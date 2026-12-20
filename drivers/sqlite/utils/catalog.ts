@@ -3,20 +3,12 @@ import type {
   AuthorNoteFields,
   AuthorNoteUpdate,
 } from "../../../shared/protocol/domain/authorNote.ts";
-import type {
-  ModuleFields,
-  ModuleUpdate,
-} from "../../../shared/protocol/domain/module.ts";
 import type { PluginLoadOptions } from "../../../shared/protocol/domain/pluginStorage.ts";
 import type {
   PluginMetadata,
   PluginScript,
   PluginStorageValue,
 } from "../../../shared/protocol/domain/pluginTypes.ts";
-import type {
-  PresetFields,
-  PresetUpdate,
-} from "../../../shared/protocol/domain/preset.ts";
 import {
   AuthorNoteError,
   hashAuthorNote,
@@ -24,31 +16,20 @@ import {
 } from "../../../shared/protocol/src/authorNotes.ts";
 import type {
   JsonObject,
-  JsonValue,
 } from "../../../shared/protocol/json.ts";
+import { parseJsonObject } from "../../../shared/protocol/jsonValue.ts";
+import { objectProperty } from "../../../shared/protocol/objectProperty.ts";
+import { pluginApiVersion } from "../../common/relationalRows.ts";
+import {
+  normalizePagination,
+  parseJsonRecord,
+  projectFields,
+} from "./catalogShared.ts";
 import { StoragePayloadError } from "../../common/storageErrors.ts";
 import type { ISqliteExecutor } from "../adapters/executor.ts";
 import { beginSqliteRevision, recordAuditEvent } from "./revision.ts";
-import { deleteSettingInTrx, readSetting, writeSettingInTrx } from "./setting.ts";
-
-const ACTIVE_PRESET_KEY = "activeBotPresetId";
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-function normalizePagination(options: { offset: number; limit: number }): {
-  offset: number;
-  limit: number;
-} {
-  const offset = Math.floor(Number(options?.offset ?? 0));
-  const limit = Math.floor(Number(options?.limit ?? 0));
-  if (!Number.isSafeInteger(offset) || offset < 0) {
-    throw new StoragePayloadError("offset must be a non-negative integer");
-  }
-  if (!Number.isSafeInteger(limit) || limit < 0) {
-    throw new StoragePayloadError("limit must be a non-negative integer");
-  }
-  return { offset, limit };
-}
 
 function normalizeColdKey(key: string): string {
   const trimmed = typeof key === "string" ? key.trim().toLowerCase() : "";
@@ -120,7 +101,7 @@ export async function updateAuthorNote(
   onRevision?: (rev: number) => void,
 ): Promise<void> {
   if (id === NO_AUTHOR_NOTE) throw new AuthorNoteError("protected", id);
-  if (!patch || (patch.name === undefined && patch.content === undefined)) return;
+  if (patch.name === undefined && patch.content === undefined) return;
 
   await db.transaction(async (tx) => {
     const rows = await tx.query<{
@@ -148,12 +129,18 @@ export async function updateAuthorNote(
        WHERE id = ?`,
       [nextName, nextContent, nextHash, now, id],
     );
-    await recordAuditEvent(tx, rev.revisionId, "global_author_notes", "UPDATE", prev, {
-      id,
-      name: nextName,
-      content: nextContent,
-      content_hash: nextHash,
-      updated_at: now,
+    await recordAuditEvent(tx, {
+      revisionId: rev.revisionId,
+      tableName: "global_author_notes",
+      operation: "UPDATE",
+      beforeRow: prev,
+      afterRow: {
+        id,
+        name: nextName,
+        content: nextContent,
+        content_hash: nextHash,
+        updated_at: now,
+      },
     });
   });
 }
@@ -185,12 +172,18 @@ export async function createAuthorNote(
        VALUES (?, ?, ?, ?, ?)`,
       [id, name, content, contentHash, now],
     );
-    await recordAuditEvent(tx, rev.revisionId, "global_author_notes", "INSERT", null, {
-      id,
-      name,
-      content,
-      content_hash: contentHash,
-      updated_at: now,
+    await recordAuditEvent(tx, {
+      revisionId: rev.revisionId,
+      tableName: "global_author_notes",
+      operation: "INSERT",
+      beforeRow: null,
+      afterRow: {
+        id,
+        name,
+        content,
+        content_hash: contentHash,
+        updated_at: now,
+      },
     });
   });
 
@@ -221,14 +214,13 @@ export async function deleteAuthorNote(
     const rev = await beginSqliteRevision(tx, "authorNote:delete");
     onRevision?.(rev.storageRevision);
     await tx.execute("DELETE FROM global_author_notes WHERE id = ?", [id]);
-    await recordAuditEvent(
-      tx,
-      rev.revisionId,
-      "global_author_notes",
-      "DELETE",
-      rows[0],
-      null,
-    );
+    await recordAuditEvent(tx, {
+      revisionId: rev.revisionId,
+      tableName: "global_author_notes",
+      operation: "DELETE",
+      beforeRow: rows[0],
+      afterRow: null,
+    });
   });
 }
 
@@ -274,7 +266,7 @@ export async function listAuthorNotes<K extends "name" | "updatedAt" = never>(
       if (k === "name") out.name = row.name;
       if (k === "updatedAt") out.updatedAt = Number(row.updated_at);
     }
-    return out as Pick<AuthorNoteFields, K> & { id: string };
+    return projectFields<Pick<AuthorNoteFields, K> & { id: string }>(out, keys);
   });
 }
 
@@ -316,648 +308,27 @@ export async function setAuthorNoteScriptWrite(
   });
 }
 
-// ── Preset Domain ────────────────────────────────────────────────────────
-
-/**
- * Checks preset existence and throws if missing.
- *
- * @param db - SQLite executor.
- * @param id - Preset ID.
- */
-export async function assertPresetExists(
-  db: ISqliteExecutor,
-  id: string,
-): Promise<void> {
-  const rows = await db.query<{ preset_id: string }>(
-    "SELECT preset_id FROM bot_presets WHERE preset_id = ?",
-    [id],
-  );
-  if (rows.length === 0) throw new Error(`Preset not found: ${id}`);
-}
-
-/**
- * Reads only the requested fields of a preset by ID.
- *
- * @param db - SQLite executor.
- * @param id - Preset ID.
- * @param keys - Non-empty list of preset field names to project.
- * @returns Projected preset fields.
- */
-export async function readPreset<K extends keyof PresetFields>(
-  db: ISqliteExecutor,
-  id: string,
-  keys: readonly [K, ...K[]],
-): Promise<Pick<PresetFields, K>> {
-  const rows = await db.query<{
-    preset_id: string;
-    position: number;
-    name: string;
-    image: string;
-    api_type: string;
-    ai_model: string;
-    data_json: string;
-  }>("SELECT * FROM bot_presets WHERE preset_id = ?", [id]);
-  if (rows.length === 0) throw new Error(`Preset not found: ${id}`);
-  const row = rows[0];
-  const data = JSON.parse(row.data_json) as JsonObject;
-  const full: JsonObject = {
-    ...data,
-    id: row.preset_id,
-    position: Number(row.position),
-    name: row.name,
-    image: row.image,
-    apiType: row.api_type,
-    aiModel: row.ai_model,
-  };
-  const out: JsonObject = {};
-  for (const k of keys) out[k as string] = full[k as string];
-  return out as Pick<PresetFields, K>;
-}
-
-/**
- * Partially updates a preset atomically.
- *
- * @param db - SQLite executor.
- * @param id - Preset ID.
- * @param patch - Partial preset fields to merge.
- * @param onRevision - Optional callback invoked with the new storage revision.
- */
-export async function updatePreset(
-  db: ISqliteExecutor,
-  id: string,
-  patch: PresetUpdate,
-  onRevision?: (rev: number) => void,
-): Promise<void> {
-  if (!patch || Object.keys(patch).length === 0) return;
-
-  await db.transaction(async (tx) => {
-    const rows = await tx.query<{
-      preset_id: string;
-      position: number;
-      name: string;
-      image: string;
-      api_type: string;
-      ai_model: string;
-      data_json: string;
-    }>("SELECT * FROM bot_presets WHERE preset_id = ?", [id]);
-    if (rows.length === 0) throw new Error(`Preset not found: ${id}`);
-
-    const prev = rows[0];
-    const data = JSON.parse(prev.data_json) as JsonObject;
-    for (const [k, v] of Object.entries(patch)) {
-      if (k === "id" || k === "position") continue;
-      if (v === undefined) delete data[k];
-      else data[k] = v as JsonValue;
-    }
-    const serialized = JSON.stringify(data);
-    const hash = await hashAuthorNote(serialized);
-    const name = typeof data.name === "string" ? data.name : prev.name;
-    const image = typeof data.image === "string" ? data.image : prev.image;
-    const apiType =
-      typeof data.apiType === "string" ? data.apiType : prev.api_type;
-    const aiModel =
-      typeof data.aiModel === "string" ? data.aiModel : prev.ai_model;
-    const now = Date.now();
-
-    const rev = await beginSqliteRevision(tx, "preset:update");
-    onRevision?.(rev.storageRevision);
-    await tx.execute(
-      `UPDATE bot_presets
-       SET name = ?, image = ?, api_type = ?, ai_model = ?, data_json = ?, content_hash = ?, updated_at = ?
-       WHERE preset_id = ?`,
-      [name, image, apiType, aiModel, serialized, hash, now, id],
-    );
-  });
-}
-
-/**
- * Creates a new preset appended at the end and returns its ID.
- *
- * @param db - SQLite executor.
- * @param name - Display name of the preset.
- * @param onRevision - Optional callback invoked with the new storage revision.
- * @returns Generated preset ID.
- */
-export async function createPreset(
-  db: ISqliteExecutor,
-  name: string,
-  onRevision?: (rev: number) => void,
-): Promise<string> {
-  const id = crypto.randomUUID();
-  const data = { name, image: "", apiType: "", aiModel: "" };
-  const serialized = JSON.stringify(data);
-  const hash = await hashAuthorNote(serialized);
-
-  await db.transaction(async (tx) => {
-    const maxRows = await tx.query<{ maxPos: number | null }>(
-      "SELECT MAX(position) AS maxPos FROM bot_presets",
-    );
-    const position = (maxRows[0]?.maxPos ?? -1) + 1;
-    const rev = await beginSqliteRevision(tx, "preset:create");
-    onRevision?.(rev.storageRevision);
-    await tx.execute(
-      `INSERT INTO bot_presets (preset_id, position, name, image, api_type, ai_model, data_json, content_hash, updated_at)
-       VALUES (?, ?, ?, '', '', '', ?, ?, ?)`,
-      [id, position, name, serialized, hash, Date.now()],
-    );
-  });
-
-  return id;
-}
-
-/**
- * Deletes a preset by ID, compacts subsequent positions, and clears active selection if needed.
- *
- * @param db - SQLite executor.
- * @param id - Preset ID to delete.
- * @param onRevision - Optional callback invoked with the new storage revision.
- */
-export async function deletePreset(
-  db: ISqliteExecutor,
-  id: string,
-  onRevision?: (rev: number) => void,
-): Promise<void> {
-  await db.transaction(async (tx) => {
-    const rows = await tx.query<{ position: number }>(
-      "SELECT position FROM bot_presets WHERE preset_id = ?",
-      [id],
-    );
-    if (rows.length === 0) throw new Error(`Preset not found: ${id}`);
-    const pos = Number(rows[0].position);
-
-    const rev = await beginSqliteRevision(tx, "preset:delete");
-    onRevision?.(rev.storageRevision);
-    await tx.execute("DELETE FROM bot_presets WHERE preset_id = ?", [id]);
-    await tx.execute(
-      "UPDATE bot_presets SET position = position - 1 WHERE position > ?",
-      [pos],
-    );
-    if ((await readSetting(tx, ACTIVE_PRESET_KEY)) === id) {
-      await deleteSettingInTrx(tx, rev.revisionId, ACTIVE_PRESET_KEY);
-    }
-  });
-}
-
-/**
- * Counts stored bot presets.
- *
- * @param db - SQLite executor.
- * @returns Total preset count.
- */
-export async function countPresets(db: ISqliteExecutor): Promise<number> {
-  const rows = await db.query<{ count: number }>(
-    "SELECT COUNT(*) AS count FROM bot_presets",
-  );
-  return Number(rows[0]?.count ?? 0);
-}
-
-/**
- * Lists paged presets ordered by position then ID.
- *
- * @param db - SQLite executor.
- * @param options - Pagination offset and limit.
- * @param keys - Optional additional preset fields to project.
- * @returns Paged preset items.
- */
-export async function listPresets<K extends keyof PresetFields = never>(
-  db: ISqliteExecutor,
-  options: { offset: number; limit: number },
-  keys: readonly K[],
-): Promise<Array<Pick<PresetFields, K> & { id: string; position: number }>> {
-  const { offset, limit } = normalizePagination(options);
-  if (limit === 0) return [];
-  const needsData = keys.some(
-    (k) =>
-      k !== "id" &&
-      k !== "position" &&
-      k !== "name" &&
-      k !== "image" &&
-      k !== "apiType" &&
-      k !== "aiModel",
-  );
-  const cols = needsData
-    ? "preset_id, position, name, image, api_type, ai_model, data_json"
-    : "preset_id, position, name, image, api_type, ai_model";
-  const rows = await db.query<{
-    preset_id: string;
-    position: number;
-    name: string;
-    image: string;
-    api_type: string;
-    ai_model: string;
-    data_json?: string;
-  }>(
-    `SELECT ${cols} FROM bot_presets ORDER BY position ASC, preset_id ASC LIMIT ? OFFSET ?`,
-    [limit, offset],
-  );
-  return rows.map((row) => {
-    const data = row.data_json
-      ? (JSON.parse(row.data_json) as JsonObject)
-      : {};
-    const full: JsonObject = {
-      ...data,
-      id: row.preset_id,
-      position: Number(row.position),
-      name: row.name,
-      image: row.image,
-      apiType: row.api_type,
-      aiModel: row.ai_model,
-    };
-    const out: JsonObject = {
-      id: row.preset_id,
-      position: Number(row.position),
-    };
-    for (const k of keys) out[k as string] = full[k as string];
-    return out as Pick<PresetFields, K> & { id: string; position: number };
-  });
-}
-
-/**
- * Moves a preset to a new zero-based position atomically.
- *
- * @param db - SQLite executor.
- * @param id - Preset ID.
- * @param position - Target zero-based position.
- * @param onRevision - Optional callback invoked with the new storage revision.
- */
-export async function movePreset(
-  db: ISqliteExecutor,
-  id: string,
-  position: number,
-  onRevision?: (rev: number) => void,
-): Promise<void> {
-  if (!Number.isInteger(position) || position < 0) {
-    throw new StoragePayloadError("position must be a non-negative integer");
-  }
-  await db.transaction(async (tx) => {
-    const rows = await tx.query<{ preset_id: string; position: number }>(
-      "SELECT preset_id, position FROM bot_presets ORDER BY position ASC, preset_id ASC",
-    );
-    const idx = rows.findIndex((r) => r.preset_id === id);
-    if (idx === -1) throw new Error(`Preset not found: ${id}`);
-    if (position >= rows.length) {
-      throw new StoragePayloadError(
-        `Invalid position: must not exceed ${rows.length - 1}`,
-      );
-    }
-    if (idx === position) return;
-
-    const ordered = rows.map((r) => r.preset_id);
-    const [moved] = ordered.splice(idx, 1);
-    ordered.splice(position, 0, moved);
-
-    const rev = await beginSqliteRevision(tx, "preset:move");
-    onRevision?.(rev.storageRevision);
-    for (let i = 0; i < ordered.length; i++) {
-      await tx.execute(
-        "UPDATE bot_presets SET position = ? WHERE preset_id = ?",
-        [i, ordered[i]],
-      );
-    }
-  });
-}
-
-/**
- * Returns the active preset ID, or `null` if none is selected or it does not exist.
- *
- * @param db - SQLite executor.
- * @returns Active preset ID, or `null`.
- */
-export async function getActivePresetId(
-  db: ISqliteExecutor,
-): Promise<string | null> {
-  const active = await readSetting(db, ACTIVE_PRESET_KEY);
-  if (typeof active !== "string" || !active) return null;
-  const rows = await db.query<{ preset_id: string }>(
-    "SELECT preset_id FROM bot_presets WHERE preset_id = ?",
-    [active],
-  );
-  return rows[0]?.preset_id ?? null;
-}
-
-/**
- * Persists the active preset ID atomically.
- *
- * @param db - SQLite executor.
- * @param id - Preset ID to activate.
- * @param onRevision - Optional callback invoked with the new storage revision.
- */
-export async function setActivePresetId(
-  db: ISqliteExecutor,
-  id: string,
-  onRevision?: (rev: number) => void,
-): Promise<void> {
-  await db.transaction(async (tx) => {
-    await assertPresetExists(tx, id);
-    const rev = await beginSqliteRevision(tx, "preset:active");
-    onRevision?.(rev.storageRevision);
-    await writeSettingInTrx(tx, rev.revisionId, ACTIVE_PRESET_KEY, id);
-  });
-}
-
-// ── Module Domain ────────────────────────────────────────────────────────
-
-/**
- * Checks module existence and throws if missing.
- *
- * @param db - SQLite executor.
- * @param id - Module ID.
- */
-export async function assertModuleExists(
-  db: ISqliteExecutor,
-  id: string,
-): Promise<void> {
-  const rows = await db.query<{ module_id: string }>(
-    "SELECT module_id FROM modules WHERE module_id = ?",
-    [id],
-  );
-  if (rows.length === 0) throw new Error(`Module not found: ${id}`);
-}
-
-/**
- * Reads a full module record by ID.
- *
- * @param db - SQLite executor.
- * @param id - Module ID.
- * @returns Full module fields including position.
- */
-export async function readModule(
-  db: ISqliteExecutor,
-  id: string,
-): Promise<ModuleFields> {
-  const rows = await db.query<{
-    module_id: string;
-    position: number;
-    data_json: string;
-  }>("SELECT module_id, position, data_json FROM modules WHERE module_id = ?", [
-    id,
-  ]);
-  if (rows.length === 0) throw new Error(`Module not found: ${id}`);
-  const raw = JSON.parse(rows[0].data_json) as JsonObject;
-  return {
-    ...(raw as unknown as ModuleFields),
-    id: rows[0].module_id,
-    position: Number(rows[0].position),
-    name: typeof raw.name === "string" ? raw.name : "",
-    description: typeof raw.description === "string" ? raw.description : "",
-  };
-}
-
-/**
- * Batch-reads full module fields for multiple IDs in one SQLite query,
- * omitting missing IDs and preserving requested order.
- * 단일 SQLite 쿼리로 여러 ID의 전체 모듈 필드를 일괄 조회하며, 누락된 ID는 제외하고 요청 순서를 유지합니다.
- *
- * @param db - SQLite executor. SQLite 실행기입니다.
- * @param ids - Module IDs to read. 조회할 모듈 ID 목록입니다.
- * @returns Full module fields in requested order. 요청 순서대로 정렬된 전체 모듈 필드 목록입니다.
- */
-export async function readManyModules(
-  db: ISqliteExecutor,
-  ids: readonly string[],
-): Promise<ModuleFields[]> {
-  const uniqueIds = [...new Set(ids.filter(Boolean))];
-  if (uniqueIds.length === 0) return [];
-  const placeholders = uniqueIds.map(() => "?").join(", ");
-  const rows = await db.query<{
-    module_id: string;
-    position: number;
-    data_json: string;
-  }>(
-    `SELECT module_id, position, data_json FROM modules WHERE module_id IN (${placeholders})`,
-    uniqueIds,
-  );
-  const byId = new Map<string, ModuleFields>();
-  for (const row of rows) {
-    const raw = JSON.parse(row.data_json) as JsonObject;
-    byId.set(row.module_id, {
-      ...(raw as unknown as ModuleFields),
-      id: row.module_id,
-      position: Number(row.position),
-      name: typeof raw.name === "string" ? raw.name : "",
-      description: typeof raw.description === "string" ? raw.description : "",
-    });
-  }
-  const result: ModuleFields[] = [];
-  for (const id of uniqueIds) {
-    const mod = byId.get(id);
-    if (mod) result.push(mod);
-  }
-  return result;
-}
-
-/**
- * Partially updates a module atomically.
- *
- * @param db - SQLite executor.
- * @param id - Module ID.
- * @param patch - Partial module fields to merge.
- * @param onRevision - Optional callback invoked with the new storage revision.
- */
-export async function updateModule(
-  db: ISqliteExecutor,
-  id: string,
-  patch: ModuleUpdate,
-  onRevision?: (rev: number) => void,
-): Promise<void> {
-  if (!patch || Object.keys(patch).length === 0) return;
-  await db.transaction(async (tx) => {
-    const existing = await readModule(tx, id);
-    const next: JsonObject = { ...existing };
-    delete next.position;
-    for (const [k, v] of Object.entries(patch)) {
-      if (k === "id" || k === "position") continue;
-      if (v === undefined) delete next[k];
-      else next[k] = v;
-    }
-    next.id = id;
-    const rev = await beginSqliteRevision(tx, "module:update");
-    onRevision?.(rev.storageRevision);
-    await tx.execute(
-      "UPDATE modules SET name = ?, data_json = ?, updated_at = ? WHERE module_id = ?",
-      [
-        typeof next.name === "string" ? next.name : "",
-        JSON.stringify(next),
-        Date.now(),
-        id,
-      ],
-    );
-  });
-}
-
-/**
- * Creates a new module appended at the end and returns its ID.
- *
- * @param db - SQLite executor.
- * @param name - Display name.
- * @param onRevision - Optional callback invoked with the new storage revision.
- * @returns Generated module ID.
- */
-export async function createModule(
-  db: ISqliteExecutor,
-  name: string,
-  onRevision?: (rev: number) => void,
-): Promise<string> {
-  const id = crypto.randomUUID();
-  const payload = {
-    id,
-    name,
-    description: "",
-    lorebook: [],
-    regex: [],
-    cjs: "",
-    trigger: [],
-  };
-  await db.transaction(async (tx) => {
-    const maxRows = await tx.query<{ maxPos: number | null }>(
-      "SELECT MAX(position) AS maxPos FROM modules",
-    );
-    const pos = (maxRows[0]?.maxPos ?? -1) + 1;
-    const rev = await beginSqliteRevision(tx, "module:create");
-    onRevision?.(rev.storageRevision);
-    await tx.execute(
-      "INSERT INTO modules (module_id, position, name, data_json, updated_at) VALUES (?, ?, ?, ?, ?)",
-      [id, pos, name, JSON.stringify(payload), Date.now()],
-    );
-  });
-  return id;
-}
-
-/**
- * Deletes a module by ID and compacts subsequent positions atomically.
- *
- * @param db - SQLite executor.
- * @param id - Module ID.
- * @param onRevision - Optional callback invoked with the new storage revision.
- */
-export async function deleteModule(
-  db: ISqliteExecutor,
-  id: string,
-  onRevision?: (rev: number) => void,
-): Promise<void> {
-  await db.transaction(async (tx) => {
-    const rows = await tx.query<{ position: number }>(
-      "SELECT position FROM modules WHERE module_id = ?",
-      [id],
-    );
-    if (rows.length === 0) throw new Error(`Module not found: ${id}`);
-    const pos = Number(rows[0].position);
-    const rev = await beginSqliteRevision(tx, "module:delete");
-    onRevision?.(rev.storageRevision);
-    await tx.execute("DELETE FROM modules WHERE module_id = ?", [id]);
-    await tx.execute(
-      "UPDATE modules SET position = position - 1 WHERE position > ?",
-      [pos],
-    );
-  });
-}
-
-/**
- * Counts stored modules.
- *
- * @param db - SQLite executor.
- * @returns Total module count.
- */
-export async function countModules(db: ISqliteExecutor): Promise<number> {
-  const rows = await db.query<{ count: number }>(
-    "SELECT COUNT(*) AS count FROM modules",
-  );
-  return Number(rows[0]?.count ?? 0);
-}
-
-/**
- * Lists paged modules ordered by position then ID; avoids loading `data_json` when only `id`/`position`/`name` are requested.
- *
- * @param db - SQLite executor.
- * @param options - Pagination offset and limit.
- * @param keys - Optional additional `ModuleFields` keys to project.
- * @returns Paged module list items.
- */
-export async function listModules<K extends keyof ModuleFields = never>(
-  db: ISqliteExecutor,
-  options: { offset: number; limit: number },
-  keys: readonly K[],
-): Promise<Array<Pick<ModuleFields, K> & { id: string; position: number }>> {
-  const { offset, limit } = normalizePagination(options);
-  if (limit === 0) return [];
-  const needsData = keys.some(
-    (k) => k !== "id" && k !== "position" && k !== "name",
-  );
-  const cols = needsData
-    ? "module_id, position, name, data_json"
-    : "module_id, position, name";
-  const rows = await db.query<{
-    module_id: string;
-    position: number;
-    name: string;
-    data_json?: string;
-  }>(
-    `SELECT ${cols} FROM modules ORDER BY position ASC, module_id ASC LIMIT ? OFFSET ?`,
-    [limit, offset],
-  );
-  return rows.map((r) => {
-    const data = r.data_json
-      ? (JSON.parse(r.data_json) as JsonObject)
-      : {};
-    const full: JsonObject = {
-      ...data,
-      id: r.module_id,
-      position: Number(r.position),
-      name: r.name,
-      description:
-        typeof data.description === "string" ? data.description : "",
-    };
-    const out: JsonObject = {
-      id: r.module_id,
-      position: Number(r.position),
-    };
-    for (const k of keys) out[k as string] = full[k as string];
-    return out as Pick<ModuleFields, K> & { id: string; position: number };
-  });
-}
-
-/**
- * Moves a module to a new zero-based position atomically.
- *
- * @param db - SQLite executor.
- * @param id - Module ID.
- * @param position - Target zero-based position.
- * @param onRevision - Optional callback invoked with the new storage revision.
- */
-export async function moveModule(
-  db: ISqliteExecutor,
-  id: string,
-  position: number,
-  onRevision?: (rev: number) => void,
-): Promise<void> {
-  if (!Number.isInteger(position) || position < 0) {
-    throw new StoragePayloadError("position must be a non-negative integer");
-  }
-  await db.transaction(async (tx) => {
-    const rows = await tx.query<{ module_id: string }>(
-      "SELECT module_id FROM modules ORDER BY position ASC, module_id ASC",
-    );
-    const idx = rows.findIndex((r) => r.module_id === id);
-    if (idx === -1) throw new Error(`Module not found: ${id}`);
-    if (position >= rows.length) {
-      throw new StoragePayloadError(
-        `Invalid position: must not exceed ${rows.length - 1}`,
-      );
-    }
-    if (idx === position) return;
-    const ordered = rows.map((r) => r.module_id);
-    const [moved] = ordered.splice(idx, 1);
-    ordered.splice(position, 0, moved);
-    const rev = await beginSqliteRevision(tx, "module:move");
-    onRevision?.(rev.storageRevision);
-    for (let i = 0; i < ordered.length; i++) {
-      await tx.execute("UPDATE modules SET position = ? WHERE module_id = ?", [
-        i,
-        ordered[i],
-      ]);
-    }
-  });
-}
+export {
+  assertPresetExists,
+  readPreset,
+  updatePreset,
+  createPreset,
+  deletePreset,
+  countPresets,
+  listPresets,
+  movePreset,
+  getActivePresetId,
+  setActivePresetId,
+  assertModuleExists,
+  readModule,
+  readManyModules,
+  updateModule,
+  createModule,
+  deleteModule,
+  countModules,
+  listModules,
+  moveModule,
+} from "./catalogPresetsModules.ts";
 
 // ── Plugin & Plugin Custom Storage Domain ────────────────────────────────
 
@@ -1018,7 +389,7 @@ function rowToPluginMetadata(row: {
   enabled: number;
   data_json: string;
 }): PluginMetadata {
-  const extra = JSON.parse(row.data_json) as JsonObject;
+  const extra = parseJsonRecord(row.data_json);
   return {
     arguments: {},
     realArg: {},
@@ -1030,7 +401,7 @@ function rowToPluginMetadata(row: {
     name: row.name,
     ...(row.display_name ? { displayName: row.display_name } : {}),
     ...(row.api_version
-      ? { version: row.api_version as PluginMetadata["version"] }
+      ? { version: pluginApiVersion(row.api_version) }
       : {}),
     ...(row.plugin_version ? { versionOfPlugin: row.plugin_version } : {}),
     ...(row.update_url ? { updateURL: row.update_url } : {}),
@@ -1081,6 +452,36 @@ export async function loadAllPlugins(
  * @param plugins - Plugin metadata records.
  * @param onRevision - Optional callback invoked with the new storage revision.
  */
+interface PluginPositionState {
+  positions: Map<string, number>;
+  maxPosition: number;
+}
+
+function pluginPosition(
+  plugin: PluginMetadata,
+  state: PluginPositionState,
+): number {
+  const existing = state.positions.get(plugin.id);
+  if (existing !== undefined) return existing;
+  const position =
+    Number.isInteger(plugin.position) && plugin.position >= 0
+      ? plugin.position
+      : ++state.maxPosition;
+  state.maxPosition = Math.max(state.maxPosition, position);
+  state.positions.set(plugin.id, position);
+  return position;
+}
+
+function pluginData(plugin: PluginMetadata): string {
+  return JSON.stringify({
+    arguments: plugin.arguments,
+    realArg: plugin.realArg,
+    customLink: plugin.customLink,
+    argMeta: plugin.argMeta,
+    ...(plugin.allowedIPC ? { allowedIPC: plugin.allowedIPC } : {}),
+  });
+}
+
 export async function upsertPlugins(
   db: ISqliteExecutor,
   plugins: readonly PluginMetadata[],
@@ -1093,20 +494,17 @@ export async function upsertPlugins(
     const existing = await tx.query<{ plugin_id: string; position: number }>(
       "SELECT plugin_id, position FROM plugins",
     );
-    const posById = new Map(existing.map((r) => [r.plugin_id, Number(r.position)]));
-    let maxPos = existing.reduce((m, r) => Math.max(m, Number(r.position)), -1);
+    const positionState: PluginPositionState = {
+      positions: new Map(existing.map((r) => [r.plugin_id, Number(r.position)])),
+      maxPosition: existing.reduce(
+        (maximum, r) => Math.max(maximum, Number(r.position)),
+        -1,
+      ),
+    };
     const now = Date.now();
 
     for (const p of plugins) {
-      let pos = posById.get(p.id);
-      if (pos === undefined) {
-        pos =
-          Number.isInteger(p.position) && p.position >= 0
-            ? p.position
-            : ++maxPos;
-        maxPos = Math.max(maxPos, pos);
-        posById.set(p.id, pos);
-      }
+      const pos = pluginPosition(p, positionState);
       await tx.execute(
         `INSERT INTO plugins (plugin_id, position, name, display_name, api_version, plugin_version, update_url, enabled, data_json, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -1128,13 +526,7 @@ export async function upsertPlugins(
           p.versionOfPlugin ?? null,
           p.updateURL ?? null,
           p.enabled === false ? 0 : 1,
-          JSON.stringify({
-            arguments: p.arguments ?? {},
-            realArg: p.realArg ?? {},
-            customLink: p.customLink ?? [],
-            argMeta: p.argMeta ?? {},
-            ...(p.allowedIPC ? { allowedIPC: p.allowedIPC } : {}),
-          }),
+          pluginData(p),
           now,
         ],
       );
@@ -1421,6 +813,61 @@ export async function getColdStorageItem(
  * @param key - Archive UUID key.
  * @param value - JSON-compatible archive payload.
  */
+function coldMessageColumns(value: JsonObject, position: number) {
+  return [
+    typeof value.chatId === "string" ? value.chatId : `cold-${position}`,
+    value.role === "user" ? "user" : "char",
+    typeof value.data === "string" ? value.data : null,
+    typeof value.time === "number" ? value.time : null,
+    typeof value.name === "string" ? value.name : null,
+  ];
+}
+
+function coldGenerationColumns(generation: JsonObject | null) {
+  return [
+    typeof generation?.model === "string" ? generation.model : null,
+    typeof generation?.inputTokens === "number"
+      ? generation.inputTokens
+      : null,
+    typeof generation?.outputTokens === "number"
+      ? generation.outputTokens
+      : null,
+  ];
+}
+
+async function indexColdMessage(
+  tx: ISqliteExecutor,
+  archiveId: string,
+  position: number,
+  value: JsonObject,
+): Promise<void> {
+  const generation = parseJsonObject(objectProperty(value, "generationInfo"));
+  await tx.execute(
+    `INSERT INTO cold_messages (archive_id, position, message_id, role, content_text, sent_time, sender_name, model, input_tokens, output_tokens)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      archiveId,
+      position,
+      ...coldMessageColumns(value, position),
+      ...coldGenerationColumns(generation),
+    ],
+  );
+}
+
+async function indexColdMessages(
+  tx: ISqliteExecutor,
+  archiveId: string,
+  value: unknown,
+): Promise<void> {
+  const archive = parseJsonObject(value);
+  const rawMessages = objectProperty(archive ?? {}, "message");
+  if (!Array.isArray(rawMessages)) return;
+  for (let index = 0; index < rawMessages.length; index++) {
+    const message = parseJsonObject(rawMessages[index]);
+    if (message) await indexColdMessage(tx, archiveId, index, message);
+  }
+}
+
 export async function setColdStorageItem(
   db: ISqliteExecutor,
   key: string,
@@ -1435,36 +882,7 @@ export async function setColdStorageItem(
       [id, JSON.stringify(value), Date.now()],
     );
     await tx.execute("DELETE FROM cold_messages WHERE archive_id = ?", [id]);
-
-    if (
-      value &&
-      typeof value === "object" &&
-      !Array.isArray(value) &&
-      Array.isArray((value as JsonObject).message)
-    ) {
-      const messages = (value as JsonObject).message as JsonValue[];
-      for (let i = 0; i < messages.length; i++) {
-        const msg = messages[i] as JsonObject;
-        if (!msg || typeof msg !== "object") continue;
-        const gen = msg.generationInfo as JsonObject | undefined;
-        await tx.execute(
-          `INSERT INTO cold_messages (archive_id, position, message_id, role, content_text, sent_time, sender_name, model, input_tokens, output_tokens)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [
-            id,
-            i,
-            typeof msg.chatId === "string" ? msg.chatId : `cold-${i}`,
-            msg.role === "user" ? "user" : "char",
-            typeof msg.data === "string" ? msg.data : null,
-            typeof msg.time === "number" ? msg.time : null,
-            typeof msg.name === "string" ? msg.name : null,
-            typeof gen?.model === "string" ? gen.model : null,
-            typeof gen?.inputTokens === "number" ? gen.inputTokens : null,
-            typeof gen?.outputTokens === "number" ? gen.outputTokens : null,
-          ],
-        );
-      }
-    }
+    await indexColdMessages(tx, id, value);
   });
 }
 

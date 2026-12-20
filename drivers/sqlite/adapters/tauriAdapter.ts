@@ -7,15 +7,6 @@ import {
   type SqliteRunResult,
 } from "./executor.ts";
 
-interface TauriSqlDatabase {
-  select<T>(query: string, bindValues?: SqlBindValue[]): Promise<T>;
-  execute(
-    query: string,
-    bindValues?: SqlBindValue[],
-  ): Promise<{ rowsAffected: number }>;
-  close(): Promise<boolean>;
-}
-
 /**
  * Creates a Tauri desktop SQLite executor backed by `@tauri-apps/plugin-sql`.
  *
@@ -25,9 +16,7 @@ interface TauriSqlDatabase {
 export async function createTauriSqliteExecutor(
   databasePath?: string,
 ): Promise<ISqliteExecutor> {
-  const sqlMod = (await import("@tauri-apps/plugin-sql")) as unknown as {
-    default: { load(path: string): Promise<TauriSqlDatabase> };
-  };
+  const sqlMod = await import("@tauri-apps/plugin-sql");
 
   let targetPath = databasePath;
   if (!targetPath) {
@@ -56,7 +45,7 @@ export async function createTauriSqliteExecutor(
       params?: readonly SqlBindValue[],
     ): Promise<SqliteRunResult> {
       const res = await db.execute(sql, params ? [...params] : []);
-      return { changes: Number(res?.rowsAffected ?? 0) };
+      return { changes: Number(res.rowsAffected) };
     },
 
     async execBatch(sql: string): Promise<void> {

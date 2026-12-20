@@ -1,6 +1,6 @@
 class PostgresRevisionConflictError extends Error {
   readonly revision: number;
-  constructor(revision?: any) {
+  constructor(revision = 0) {
     super("PostgreSQL storage revision conflict");
     this.name = "PostgresRevisionConflictError";
     this.revision = revision;
@@ -8,7 +8,7 @@ class PostgresRevisionConflictError extends Error {
 }
 
 class PostgresPayloadError extends Error {
-  constructor(message?: any) {
+  constructor(message?: string) {
     super(message);
     this.name = "PostgresPayloadError";
   }
@@ -16,9 +16,7 @@ class PostgresPayloadError extends Error {
 
 // 공통 에러 타입 (구현체 무관 및 server.cjs 핸들러 호환)
 class StorageRevisionConflictError extends PostgresRevisionConflictError {
-  [key: string]: any;
-
-  constructor(revision?: any, message: any = "Storage revision conflict") {
+  constructor(revision?: number, message = "Storage revision conflict") {
     super(revision);
     this.message = message;
     this.name = "StorageRevisionConflictError";
@@ -26,9 +24,7 @@ class StorageRevisionConflictError extends PostgresRevisionConflictError {
 }
 
 class StoragePayloadError extends PostgresPayloadError {
-  [key: string]: any;
-
-  constructor(message?: any) {
+  constructor(message?: string) {
     super(message);
     this.name = "StoragePayloadError";
   }

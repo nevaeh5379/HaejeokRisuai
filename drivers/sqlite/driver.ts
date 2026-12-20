@@ -94,72 +94,80 @@ export function createSqliteDriver(options: {
  * @param platform - Target runtime platform (`"web"`, `"tauri"`, `"android"`, or `"node"`).
  * @returns Configured {@link IStorageDriver} for the target platform.
  */
+function configuredFilename(
+  config: DriverConfig,
+  fallback: string | undefined,
+): string | undefined {
+  if (typeof config.filename !== "string" || !config.filename.trim()) {
+    return fallback;
+  }
+  return config.filename.trim();
+}
+
+async function createWebExecutor(config: DriverConfig) {
+  const { createWasmSqliteExecutor } = await import(
+    "./adapters/wasmAdapter.ts"
+  );
+  return createWasmSqliteExecutor(
+    configuredFilename(config, "risuai-local.sqlite3"),
+  );
+}
+
+async function createTauriExecutor(config: DriverConfig) {
+  const { createTauriSqliteExecutor } = await import(
+    "./adapters/tauriAdapter.ts"
+  );
+  return createTauriSqliteExecutor(configuredFilename(config, undefined));
+}
+
+async function createAndroidExecutor(config: DriverConfig) {
+  const { createCapacitorSqliteExecutor } = await import(
+    "./adapters/capacitorAdapter.ts"
+  );
+  return createCapacitorSqliteExecutor(
+    configuredFilename(config, "risuai-local"),
+  );
+}
+
+async function createNodeExecutor(config: DriverConfig) {
+  const { createNodeSqliteExecutor } = await import(
+    "./adapters/nodeAdapter.ts"
+  );
+  return createNodeSqliteExecutor(configuredFilename(config, ":memory:"));
+}
+
+const platformDrivers = {
+  web: {
+    backendKind: "web-sqlite" as const,
+    createExecutor: createWebExecutor,
+  },
+  tauri: {
+    backendKind: "tauri-sqlite" as const,
+    createExecutor: createTauriExecutor,
+  },
+  android: {
+    backendKind: "capacitor-sqlite" as const,
+    createExecutor: createAndroidExecutor,
+  },
+  node: {
+    backendKind: "node" as const,
+    createExecutor: createNodeExecutor,
+  },
+} satisfies Record<
+  DriverPlatform,
+  {
+    backendKind: SqlBackendKind;
+    createExecutor: (config: DriverConfig) => Promise<ISqliteExecutor>;
+  }
+>;
+
 export function createPlatformSqliteDriver(
   platform: DriverPlatform,
 ): IStorageDriver {
-  if (platform === "web") {
-    return createSqliteDriver({
-      platform: "web",
-      backendKind: "web-sqlite",
-      createExecutor: async (config) => {
-        const { createWasmSqliteExecutor } = await import(
-          "./adapters/wasmAdapter.ts"
-        );
-        const filename =
-          typeof config.filename === "string" && config.filename.trim()
-            ? config.filename.trim()
-            : "risuai-local.sqlite3";
-        return createWasmSqliteExecutor(filename);
-      },
-    });
-  }
-
-  if (platform === "tauri") {
-    return createSqliteDriver({
-      platform: "tauri",
-      backendKind: "tauri-sqlite",
-      createExecutor: async (config) => {
-        const { createTauriSqliteExecutor } = await import(
-          "./adapters/tauriAdapter.ts"
-        );
-        const filename =
-          typeof config.filename === "string" && config.filename.trim()
-            ? config.filename.trim()
-            : undefined;
-        return createTauriSqliteExecutor(filename);
-      },
-    });
-  }
-
-  if (platform === "android") {
-    return createSqliteDriver({
-      platform: "android",
-      backendKind: "capacitor-sqlite",
-      createExecutor: async (config) => {
-        const { createCapacitorSqliteExecutor } = await import(
-          "./adapters/capacitorAdapter.ts"
-        );
-        const filename =
-          typeof config.filename === "string" && config.filename.trim()
-            ? config.filename.trim()
-            : "risuai-local";
-        return createCapacitorSqliteExecutor(filename);
-      },
-    });
-  }
-
+  const definition = platformDrivers[platform];
   return createSqliteDriver({
-    platform: "node",
-    backendKind: "node",
-    createExecutor: async (config) => {
-      const { createNodeSqliteExecutor } = await import(
-        "./adapters/nodeAdapter.ts"
-      );
-      const filename =
-        typeof config.filename === "string" && config.filename.trim()
-          ? config.filename.trim()
-          : ":memory:";
-      return createNodeSqliteExecutor(filename);
-    },
+    platform,
+    backendKind: definition.backendKind,
+    createExecutor: definition.createExecutor,
   });
 }

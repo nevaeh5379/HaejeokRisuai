@@ -6,6 +6,10 @@ import type {
   JsonObject,
   JsonValue,
 } from "../../shared/protocol/json.ts";
+import {
+  parseJsonObject,
+  parseJsonValue,
+} from "../../shared/protocol/jsonValue.ts";
 import { SETTING_RELATION_DEFINITIONS as RAW_SETTING_RELATION_DEFINITIONS } from "../postgres/settingRelations.ts";
 
 /** A single row as returned by any of the supported SQL drivers. */
@@ -23,8 +27,37 @@ export type SettingRelationDefinition = {
  * untyped because it builds each table from the setting projection, so every
  * driver narrows them once here instead of restating the shape.
  */
+function stringArray(value: JsonValue | undefined): string[] | null {
+  if (!Array.isArray(value)) return null;
+  return value.every((item) => typeof item === "string")
+    ? Object.assign([], value)
+    : null;
+}
+
+function settingRelationDefinition(
+  value: JsonValue,
+): SettingRelationDefinition {
+  const record = parseJsonObject(value);
+  const table = record?.table;
+  const columns = stringArray(record?.columns);
+  const types = stringArray(record?.types);
+  const settingKeys = stringArray(record?.settingKeys);
+  if (
+    typeof table !== "string" ||
+    columns === null ||
+    types === null ||
+    settingKeys === null
+  ) {
+    throw new TypeError("Invalid setting relation definition");
+  }
+  return { table, columns, types, settingKeys };
+}
+
 export const SETTING_RELATION_DEFINITIONS: readonly SettingRelationDefinition[] =
-  RAW_SETTING_RELATION_DEFINITIONS;
+  (() => {
+    const parsed = parseJsonValue(RAW_SETTING_RELATION_DEFINITIONS);
+    return Array.isArray(parsed) ? parsed.map(settingRelationDefinition) : [];
+  })();
 /** Table names of the projected setting relations, in codec order. */
 export const SETTING_RELATION_TABLES: readonly string[] =
   SETTING_RELATION_DEFINITIONS.map((definition) => definition.table);
@@ -951,24 +984,29 @@ export type ColdStorageSummaryRow = {
  * 원시 `SELECT *` 결과를 해당 쿼리가 만드는 행 타입으로 좁힙니다.
  */
 export function asRows<TRow>(rows: readonly JsonValue[]): TRow[] {
-  return rows as TRow[];
+  return Object.assign([], rows);
 }
 
 /** Narrow an unknown value to a plain JSON array. */
 export function asUnknownArray(value: unknown): JsonValue[] | null {
-  return Array.isArray(value) ? value : null;
+  return Array.isArray(value) ? Object.assign([], value) : null;
 }
 
-/** Narrow an arbitrarily shaped value to a row before reading properties. */
-export function isSqlRow(value: unknown): value is SqlStorageRow {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
+/** Parse an arbitrarily shaped value as a row before reading properties. */
+export function toSqlRow(value: unknown): SqlStorageRow | null {
+  return parseJsonObject(value);
 }
 
 /** Bot preset payload, decoded from JSONB or the legacy JSON string form. */
 export function decodePresetData(data: unknown): SqlStorageRow {
-  if (typeof data !== "string") return isSqlRow(data) ? data : {};
-  const parsed: unknown = JSON.parse(data);
-  return isSqlRow(parsed) ? parsed : {};
+  if (typeof data === "string") {
+    try {
+      return parseJsonObject(JSON.parse(data)) ?? {};
+    } catch {
+      return {};
+    }
+  }
+  return parseJsonObject(data) ?? {};
 }
 
 /** Stored API version strings are restricted to the plugin metadata union. */
@@ -979,14 +1017,15 @@ export function pluginApiVersion(
   if (raw === "2") return 2;
   if (raw === "2.1") return "2.1";
   if (raw === "3.0") return "3.0";
-  if (raw) return raw as PluginMetadata["version"];
   return undefined;
 }
 
 /** Legacy module id, preserved verbatim when it is a plain string. */
 export function legacyModuleId(data: unknown): string {
-  if (isSqlRow(data) && typeof data.id === "string") return data.id;
-  return String(isSqlRow(data) ? (data.id ?? "") : "");
+  const row = parseJsonObject(data);
+  if (!row) return "";
+  const id = row.id;
+  return typeof id === "string" ? id : "";
 }
 
 /** Client shape of a chat branch. */

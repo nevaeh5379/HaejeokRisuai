@@ -1,0 +1,686 @@
+import type {
+  ModuleFields,
+  ModuleUpdate,
+} from "../../../shared/protocol/domain/module.ts";
+import type {
+  PresetFields,
+  PresetUpdate,
+} from "../../../shared/protocol/domain/preset.ts";
+import { hashAuthorNote } from "../../../shared/protocol/src/authorNotes.ts";
+import type { JsonObject } from "../../../shared/protocol/json.ts";
+import { objectProperty } from "../../../shared/protocol/objectProperty.ts";
+import { StoragePayloadError } from "../../common/storageErrors.ts";
+import type { ISqliteExecutor } from "../adapters/executor.ts";
+import { beginSqliteRevision } from "./revision.ts";
+import { deleteSettingInTrx, readSetting, writeSettingInTrx } from "./setting.ts";
+import {
+  normalizePagination,
+  parseJsonRecord,
+  projectFields,
+} from "./catalogShared.ts";
+
+const ACTIVE_PRESET_KEY = "activeBotPresetId";
+
+// ── Preset Domain ────────────────────────────────────────────────────────
+
+/**
+ * Checks preset existence and throws if missing.
+ *
+ * @param db - SQLite executor.
+ * @param id - Preset ID.
+ */
+export async function assertPresetExists(
+  db: ISqliteExecutor,
+  id: string,
+): Promise<void> {
+  const rows = await db.query<{ preset_id: string }>(
+    "SELECT preset_id FROM bot_presets WHERE preset_id = ?",
+    [id],
+  );
+  if (rows.length === 0) throw new Error(`Preset not found: ${id}`);
+}
+
+/**
+ * Reads only the requested fields of a preset by ID.
+ *
+ * @param db - SQLite executor.
+ * @param id - Preset ID.
+ * @param keys - Non-empty list of preset field names to project.
+ * @returns Projected preset fields.
+ */
+export async function readPreset<K extends keyof PresetFields>(
+  db: ISqliteExecutor,
+  id: string,
+  keys: readonly [K, ...K[]],
+): Promise<Pick<PresetFields, K>> {
+  const rows = await db.query<{
+    preset_id: string;
+    position: number;
+    name: string;
+    image: string;
+    api_type: string;
+    ai_model: string;
+    data_json: string;
+  }>("SELECT * FROM bot_presets WHERE preset_id = ?", [id]);
+  if (rows.length === 0) throw new Error(`Preset not found: ${id}`);
+  const row = rows[0];
+  const data = parseJsonRecord(row.data_json);
+  const full: JsonObject = {
+    ...data,
+    id: row.preset_id,
+    position: Number(row.position),
+    name: row.name,
+    image: row.image,
+    apiType: row.api_type,
+    aiModel: row.ai_model,
+  };
+  return projectFields<Pick<PresetFields, K>>(full, keys);
+}
+
+/**
+ * Partially updates a preset atomically.
+ *
+ * @param db - SQLite executor.
+ * @param id - Preset ID.
+ * @param patch - Partial preset fields to merge.
+ * @param onRevision - Optional callback invoked with the new storage revision.
+ */
+function mergePresetData(
+  previous: JsonObject,
+  patch: PresetUpdate,
+): JsonObject {
+  const data: JsonObject = { ...previous };
+  for (const [key, value] of Object.entries(patch)) {
+    if (key === "id" || key === "position") continue;
+    const patchValue = objectProperty(patch, key);
+    if (patchValue === undefined) delete data[key];
+    else data[key] = value;
+  }
+  return data;
+}
+
+function presetColumns(
+  previous: {
+    name: string;
+    image: string;
+    api_type: string;
+    ai_model: string;
+  },
+  data: JsonObject,
+) {
+  return [
+    typeof data.name === "string" ? data.name : previous.name,
+    typeof data.image === "string" ? data.image : previous.image,
+    typeof data.apiType === "string" ? data.apiType : previous.api_type,
+    typeof data.aiModel === "string" ? data.aiModel : previous.ai_model,
+  ];
+}
+
+export async function updatePreset(
+  db: ISqliteExecutor,
+  id: string,
+  patch: PresetUpdate,
+  onRevision?: (rev: number) => void,
+): Promise<void> {
+  if (Object.keys(patch).length === 0) return;
+
+  await db.transaction(async (tx) => {
+    const rows = await tx.query<{
+      preset_id: string;
+      position: number;
+      name: string;
+      image: string;
+      api_type: string;
+      ai_model: string;
+      data_json: string;
+    }>("SELECT * FROM bot_presets WHERE preset_id = ?", [id]);
+    if (rows.length === 0) throw new Error(`Preset not found: ${id}`);
+
+    const prev = rows[0];
+    const data = mergePresetData(parseJsonRecord(prev.data_json), patch);
+    const serialized = JSON.stringify(data);
+    const hash = await hashAuthorNote(serialized);
+    const columns = presetColumns(prev, data);
+    const now = Date.now();
+
+    const rev = await beginSqliteRevision(tx, "preset:update");
+    onRevision?.(rev.storageRevision);
+    await tx.execute(
+      `UPDATE bot_presets
+       SET name = ?, image = ?, api_type = ?, ai_model = ?, data_json = ?, content_hash = ?, updated_at = ?
+       WHERE preset_id = ?`,
+      [...columns, serialized, hash, now, id],
+    );
+  });
+}
+
+/**
+ * Creates a new preset appended at the end and returns its ID.
+ *
+ * @param db - SQLite executor.
+ * @param name - Display name of the preset.
+ * @param onRevision - Optional callback invoked with the new storage revision.
+ * @returns Generated preset ID.
+ */
+export async function createPreset(
+  db: ISqliteExecutor,
+  name: string,
+  onRevision?: (rev: number) => void,
+): Promise<string> {
+  const id = crypto.randomUUID();
+  const data = { name, image: "", apiType: "", aiModel: "" };
+  const serialized = JSON.stringify(data);
+  const hash = await hashAuthorNote(serialized);
+
+  await db.transaction(async (tx) => {
+    const maxRows = await tx.query<{ maxPos: number | null }>(
+      "SELECT MAX(position) AS maxPos FROM bot_presets",
+    );
+    const position = (maxRows[0]?.maxPos ?? -1) + 1;
+    const rev = await beginSqliteRevision(tx, "preset:create");
+    onRevision?.(rev.storageRevision);
+    await tx.execute(
+      `INSERT INTO bot_presets (preset_id, position, name, image, api_type, ai_model, data_json, content_hash, updated_at)
+       VALUES (?, ?, ?, '', '', '', ?, ?, ?)`,
+      [id, position, name, serialized, hash, Date.now()],
+    );
+  });
+
+  return id;
+}
+
+/**
+ * Deletes a preset by ID, compacts subsequent positions, and clears active selection if needed.
+ *
+ * @param db - SQLite executor.
+ * @param id - Preset ID to delete.
+ * @param onRevision - Optional callback invoked with the new storage revision.
+ */
+export async function deletePreset(
+  db: ISqliteExecutor,
+  id: string,
+  onRevision?: (rev: number) => void,
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    const rows = await tx.query<{ position: number }>(
+      "SELECT position FROM bot_presets WHERE preset_id = ?",
+      [id],
+    );
+    if (rows.length === 0) throw new Error(`Preset not found: ${id}`);
+    const pos = Number(rows[0].position);
+
+    const rev = await beginSqliteRevision(tx, "preset:delete");
+    onRevision?.(rev.storageRevision);
+    await tx.execute("DELETE FROM bot_presets WHERE preset_id = ?", [id]);
+    await tx.execute(
+      "UPDATE bot_presets SET position = position - 1 WHERE position > ?",
+      [pos],
+    );
+    if ((await readSetting(tx, ACTIVE_PRESET_KEY)) === id) {
+      await deleteSettingInTrx(tx, rev.revisionId, ACTIVE_PRESET_KEY);
+    }
+  });
+}
+
+/**
+ * Counts stored bot presets.
+ *
+ * @param db - SQLite executor.
+ * @returns Total preset count.
+ */
+export async function countPresets(db: ISqliteExecutor): Promise<number> {
+  const rows = await db.query<{ count: number }>(
+    "SELECT COUNT(*) AS count FROM bot_presets",
+  );
+  return Number(rows[0]?.count ?? 0);
+}
+
+/**
+ * Lists paged presets ordered by position then ID.
+ *
+ * @param db - SQLite executor.
+ * @param options - Pagination offset and limit.
+ * @param keys - Optional additional preset fields to project.
+ * @returns Paged preset items.
+ */
+export async function listPresets<K extends keyof PresetFields = never>(
+  db: ISqliteExecutor,
+  options: { offset: number; limit: number },
+  keys: readonly K[],
+): Promise<Array<Pick<PresetFields, K> & { id: string; position: number }>> {
+  const { offset, limit } = normalizePagination(options);
+  if (limit === 0) return [];
+  const needsData = keys.some(
+    (k) =>
+      k !== "id" &&
+      k !== "position" &&
+      k !== "name" &&
+      k !== "image" &&
+      k !== "apiType" &&
+      k !== "aiModel",
+  );
+  const cols = needsData
+    ? "preset_id, position, name, image, api_type, ai_model, data_json"
+    : "preset_id, position, name, image, api_type, ai_model";
+  const rows = await db.query<{
+    preset_id: string;
+    position: number;
+    name: string;
+    image: string;
+    api_type: string;
+    ai_model: string;
+    data_json?: string;
+  }>(
+    `SELECT ${cols} FROM bot_presets ORDER BY position ASC, preset_id ASC LIMIT ? OFFSET ?`,
+    [limit, offset],
+  );
+  return rows.map((row) => {
+    const data = row.data_json ? parseJsonRecord(row.data_json) : {};
+    const full: JsonObject = {
+      ...data,
+      id: row.preset_id,
+      position: Number(row.position),
+      name: row.name,
+      image: row.image,
+      apiType: row.api_type,
+      aiModel: row.ai_model,
+    };
+    const out: JsonObject = {
+      id: row.preset_id,
+      position: Number(row.position),
+    };
+    for (const k of keys) out[k] = full[k];
+    return projectFields<
+      Pick<PresetFields, K> & { id: string; position: number }
+    >(out, [...keys, "id", "position"]);
+  });
+}
+
+/**
+ * Moves a preset to a new zero-based position atomically.
+ *
+ * @param db - SQLite executor.
+ * @param id - Preset ID.
+ * @param position - Target zero-based position.
+ * @param onRevision - Optional callback invoked with the new storage revision.
+ */
+export async function movePreset(
+  db: ISqliteExecutor,
+  id: string,
+  position: number,
+  onRevision?: (rev: number) => void,
+): Promise<void> {
+  if (!Number.isInteger(position) || position < 0) {
+    throw new StoragePayloadError("position must be a non-negative integer");
+  }
+  await db.transaction(async (tx) => {
+    const rows = await tx.query<{ preset_id: string; position: number }>(
+      "SELECT preset_id, position FROM bot_presets ORDER BY position ASC, preset_id ASC",
+    );
+    const idx = rows.findIndex((r) => r.preset_id === id);
+    if (idx === -1) throw new Error(`Preset not found: ${id}`);
+    if (position >= rows.length) {
+      throw new StoragePayloadError(
+        `Invalid position: must not exceed ${rows.length - 1}`,
+      );
+    }
+    if (idx === position) return;
+
+    const ordered = rows.map((r) => r.preset_id);
+    const [moved] = ordered.splice(idx, 1);
+    ordered.splice(position, 0, moved);
+
+    const rev = await beginSqliteRevision(tx, "preset:move");
+    onRevision?.(rev.storageRevision);
+    for (let i = 0; i < ordered.length; i++) {
+      await tx.execute(
+        "UPDATE bot_presets SET position = ? WHERE preset_id = ?",
+        [i, ordered[i]],
+      );
+    }
+  });
+}
+
+/**
+ * Returns the active preset ID, or `null` if none is selected or it does not exist.
+ *
+ * @param db - SQLite executor.
+ * @returns Active preset ID, or `null`.
+ */
+export async function getActivePresetId(
+  db: ISqliteExecutor,
+): Promise<string | null> {
+  const active = await readSetting(db, ACTIVE_PRESET_KEY);
+  if (typeof active !== "string") return null;
+  const rows = await db.query<{ preset_id: string }>(
+    "SELECT preset_id FROM bot_presets WHERE preset_id = ?",
+    [active],
+  );
+  return rows[0]?.preset_id ?? null;
+}
+
+/**
+ * Persists the active preset ID atomically.
+ *
+ * @param db - SQLite executor.
+ * @param id - Preset ID to activate.
+ * @param onRevision - Optional callback invoked with the new storage revision.
+ */
+export async function setActivePresetId(
+  db: ISqliteExecutor,
+  id: string,
+  onRevision?: (rev: number) => void,
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    await assertPresetExists(tx, id);
+    const rev = await beginSqliteRevision(tx, "preset:active");
+    onRevision?.(rev.storageRevision);
+    await writeSettingInTrx(tx, rev.revisionId, ACTIVE_PRESET_KEY, id);
+  });
+}
+
+// ── Module Domain ────────────────────────────────────────────────────────
+
+/**
+ * Checks module existence and throws if missing.
+ *
+ * @param db - SQLite executor.
+ * @param id - Module ID.
+ */
+export async function assertModuleExists(
+  db: ISqliteExecutor,
+  id: string,
+): Promise<void> {
+  const rows = await db.query<{ module_id: string }>(
+    "SELECT module_id FROM modules WHERE module_id = ?",
+    [id],
+  );
+  if (rows.length === 0) throw new Error(`Module not found: ${id}`);
+}
+
+/**
+ * Reads a full module record by ID.
+ *
+ * @param db - SQLite executor.
+ * @param id - Module ID.
+ * @returns Full module fields including position.
+ */
+export async function readModule(
+  db: ISqliteExecutor,
+  id: string,
+): Promise<ModuleFields> {
+  const rows = await db.query<{
+    module_id: string;
+    position: number;
+    data_json: string;
+  }>("SELECT module_id, position, data_json FROM modules WHERE module_id = ?", [
+    id,
+  ]);
+  if (rows.length === 0) throw new Error(`Module not found: ${id}`);
+  const raw = parseJsonRecord(rows[0].data_json);
+  return projectFields<ModuleFields>({
+    ...raw,
+    id: rows[0].module_id,
+    position: Number(rows[0].position),
+    name: typeof raw.name === "string" ? raw.name : "",
+    description: typeof raw.description === "string" ? raw.description : "",
+  }, Object.keys(raw));
+}
+
+/**
+ * Batch-reads full module fields for multiple IDs in one SQLite query,
+ * omitting missing IDs and preserving requested order.
+ * 단일 SQLite 쿼리로 여러 ID의 전체 모듈 필드를 일괄 조회하며, 누락된 ID는 제외하고 요청 순서를 유지합니다.
+ *
+ * @param db - SQLite executor. SQLite 실행기입니다.
+ * @param ids - Module IDs to read. 조회할 모듈 ID 목록입니다.
+ * @returns Full module fields in requested order. 요청 순서대로 정렬된 전체 모듈 필드 목록입니다.
+ */
+export async function readManyModules(
+  db: ISqliteExecutor,
+  ids: readonly string[],
+): Promise<ModuleFields[]> {
+  const uniqueIds = [...new Set(ids.filter(Boolean))];
+  if (uniqueIds.length === 0) return [];
+  const placeholders = uniqueIds.map(() => "?").join(", ");
+  const rows = await db.query<{
+    module_id: string;
+    position: number;
+    data_json: string;
+  }>(
+    `SELECT module_id, position, data_json FROM modules WHERE module_id IN (${placeholders})`,
+    uniqueIds,
+  );
+  const byId = new Map<string, ModuleFields>();
+  for (const row of rows) {
+    const raw = parseJsonRecord(row.data_json);
+    byId.set(row.module_id, projectFields<ModuleFields>({
+      ...raw,
+      id: row.module_id,
+      position: Number(row.position),
+      name: typeof raw.name === "string" ? raw.name : "",
+      description: typeof raw.description === "string" ? raw.description : "",
+    }, Object.keys(raw)));
+  }
+  const result: ModuleFields[] = [];
+  for (const id of uniqueIds) {
+    const mod = byId.get(id);
+    if (mod) result.push(mod);
+  }
+  return result;
+}
+
+/**
+ * Partially updates a module atomically.
+ *
+ * @param db - SQLite executor.
+ * @param id - Module ID.
+ * @param patch - Partial module fields to merge.
+ * @param onRevision - Optional callback invoked with the new storage revision.
+ */
+export async function updateModule(
+  db: ISqliteExecutor,
+  id: string,
+  patch: ModuleUpdate,
+  onRevision?: (rev: number) => void,
+): Promise<void> {
+  if (Object.keys(patch).length === 0) return;
+  await db.transaction(async (tx) => {
+    const existing = await readModule(tx, id);
+    const next: JsonObject = { ...existing };
+    delete next.position;
+    for (const [k, v] of Object.entries(patch)) {
+      if (k === "id" || k === "position") continue;
+      const patchValue = objectProperty(patch, k);
+      if (patchValue === undefined) delete next[k];
+      else next[k] = v;
+    }
+    next.id = id;
+    const rev = await beginSqliteRevision(tx, "module:update");
+    onRevision?.(rev.storageRevision);
+    await tx.execute(
+      "UPDATE modules SET name = ?, data_json = ?, updated_at = ? WHERE module_id = ?",
+      [
+        typeof next.name === "string" ? next.name : "",
+        JSON.stringify(next),
+        Date.now(),
+        id,
+      ],
+    );
+  });
+}
+
+/**
+ * Creates a new module appended at the end and returns its ID.
+ *
+ * @param db - SQLite executor.
+ * @param name - Display name.
+ * @param onRevision - Optional callback invoked with the new storage revision.
+ * @returns Generated module ID.
+ */
+export async function createModule(
+  db: ISqliteExecutor,
+  name: string,
+  onRevision?: (rev: number) => void,
+): Promise<string> {
+  const id = crypto.randomUUID();
+  const payload = {
+    id,
+    name,
+    description: "",
+    lorebook: [],
+    regex: [],
+    cjs: "",
+    trigger: [],
+  };
+  await db.transaction(async (tx) => {
+    const maxRows = await tx.query<{ maxPos: number | null }>(
+      "SELECT MAX(position) AS maxPos FROM modules",
+    );
+    const pos = (maxRows[0]?.maxPos ?? -1) + 1;
+    const rev = await beginSqliteRevision(tx, "module:create");
+    onRevision?.(rev.storageRevision);
+    await tx.execute(
+      "INSERT INTO modules (module_id, position, name, data_json, updated_at) VALUES (?, ?, ?, ?, ?)",
+      [id, pos, name, JSON.stringify(payload), Date.now()],
+    );
+  });
+  return id;
+}
+
+/**
+ * Deletes a module by ID and compacts subsequent positions atomically.
+ *
+ * @param db - SQLite executor.
+ * @param id - Module ID.
+ * @param onRevision - Optional callback invoked with the new storage revision.
+ */
+export async function deleteModule(
+  db: ISqliteExecutor,
+  id: string,
+  onRevision?: (rev: number) => void,
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    const rows = await tx.query<{ position: number }>(
+      "SELECT position FROM modules WHERE module_id = ?",
+      [id],
+    );
+    if (rows.length === 0) throw new Error(`Module not found: ${id}`);
+    const pos = Number(rows[0].position);
+    const rev = await beginSqliteRevision(tx, "module:delete");
+    onRevision?.(rev.storageRevision);
+    await tx.execute("DELETE FROM modules WHERE module_id = ?", [id]);
+    await tx.execute(
+      "UPDATE modules SET position = position - 1 WHERE position > ?",
+      [pos],
+    );
+  });
+}
+
+/**
+ * Counts stored modules.
+ *
+ * @param db - SQLite executor.
+ * @returns Total module count.
+ */
+export async function countModules(db: ISqliteExecutor): Promise<number> {
+  const rows = await db.query<{ count: number }>(
+    "SELECT COUNT(*) AS count FROM modules",
+  );
+  return Number(rows[0]?.count ?? 0);
+}
+
+/**
+ * Lists paged modules ordered by position then ID; avoids loading `data_json` when only `id`/`position`/`name` are requested.
+ *
+ * @param db - SQLite executor.
+ * @param options - Pagination offset and limit.
+ * @param keys - Optional additional `ModuleFields` keys to project.
+ * @returns Paged module list items.
+ */
+export async function listModules<K extends keyof ModuleFields = never>(
+  db: ISqliteExecutor,
+  options: { offset: number; limit: number },
+  keys: readonly K[],
+): Promise<Array<Pick<ModuleFields, K> & { id: string; position: number }>> {
+  const { offset, limit } = normalizePagination(options);
+  if (limit === 0) return [];
+  const needsData = keys.some(
+    (k) => k !== "id" && k !== "position" && k !== "name",
+  );
+  const cols = needsData
+    ? "module_id, position, name, data_json"
+    : "module_id, position, name";
+  const rows = await db.query<{
+    module_id: string;
+    position: number;
+    name: string;
+    data_json?: string;
+  }>(
+    `SELECT ${cols} FROM modules ORDER BY position ASC, module_id ASC LIMIT ? OFFSET ?`,
+    [limit, offset],
+  );
+  return rows.map((r) => {
+    const data = r.data_json ? parseJsonRecord(r.data_json) : {};
+    const full: JsonObject = {
+      ...data,
+      id: r.module_id,
+      position: Number(r.position),
+      name: r.name,
+      description:
+        typeof data.description === "string" ? data.description : "",
+    };
+    const out: JsonObject = {
+      id: r.module_id,
+      position: Number(r.position),
+    };
+    for (const k of keys) out[k] = full[k];
+    return projectFields<
+      Pick<ModuleFields, K> & { id: string; position: number }
+    >(out, [...keys, "id", "position"]);
+  });
+}
+
+/**
+ * Moves a module to a new zero-based position atomically.
+ *
+ * @param db - SQLite executor.
+ * @param id - Module ID.
+ * @param position - Target zero-based position.
+ * @param onRevision - Optional callback invoked with the new storage revision.
+ */
+export async function moveModule(
+  db: ISqliteExecutor,
+  id: string,
+  position: number,
+  onRevision?: (rev: number) => void,
+): Promise<void> {
+  if (!Number.isInteger(position) || position < 0) {
+    throw new StoragePayloadError("position must be a non-negative integer");
+  }
+  await db.transaction(async (tx) => {
+    const rows = await tx.query<{ module_id: string }>(
+      "SELECT module_id FROM modules ORDER BY position ASC, module_id ASC",
+    );
+    const idx = rows.findIndex((r) => r.module_id === id);
+    if (idx === -1) throw new Error(`Module not found: ${id}`);
+    if (position >= rows.length) {
+      throw new StoragePayloadError(
+        `Invalid position: must not exceed ${rows.length - 1}`,
+      );
+    }
+    if (idx === position) return;
+    const ordered = rows.map((r) => r.module_id);
+    const [moved] = ordered.splice(idx, 1);
+    ordered.splice(position, 0, moved);
+    const rev = await beginSqliteRevision(tx, "module:move");
+    onRevision?.(rev.storageRevision);
+    for (let i = 0; i < ordered.length; i++) {
+      await tx.execute("UPDATE modules SET position = ? WHERE module_id = ?", [
+        i,
+        ordered[i],
+      ]);
+    }
+  });
+}
+

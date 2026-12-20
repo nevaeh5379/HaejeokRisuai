@@ -1,8 +1,6 @@
 //TODO Files requiring code review
 import type {
   NodePostgresBotChatStats,
-  NodePostgresCharacterSearchResult,
-  NodePostgresMessageSearchResult,
   NodePostgresRestorePreview,
   NodePostgresRevision,
   NodePostgresRevisionDetails,
@@ -16,27 +14,7 @@ import {
   type AuthorNoteFields,
   type AuthorNoteUpdate,
 } from "../../shared/protocol/domain/authorNote.ts";
-import {
-  Character,
-  type CharacterFields,
-  type CharacterUpdate,
-} from "../../shared/protocol/domain/character.ts";
-import {
-  GroupChat,
-  type GroupChatFields,
-  type GroupChatUpdate,
-} from "../../shared/protocol/domain/groupChat.ts";
-import {
-  Chat,
-  type ChatFields,
-  type ChatFolder,
-  type ChatFolderUpdate,
-  type ChatUpdate,
-} from "../../shared/protocol/domain/chat.ts";
-import type {
-  customscript,
-  Message,
-} from "../../shared/protocol/domain/database.ts";
+import type { customscript } from "../../shared/protocol/domain/database.ts";
 import type { Database } from "../../shared/protocol/domain/legacy/database.ts";
 import type {
   LorebookFields,
@@ -75,16 +53,8 @@ import type {
   IPluginStorage,
   ISqlStorage,
   PluginLoadOptions,
-  RecentChat,
   SqlBackendKind,
-  SqlCharacterListItem,
-  SqlChatListItem,
-  SqlChatBranchGraphData,
-  SqlChatBranchGraphPage,
-  SqlChatBranchSummary,
-  SqlCreateChatBranchInput,
   SqlDatabaseSnapshotResult,
-  SqlMessagePage,
   SqlStorageSyncSummary,
   AssetCatalogInput,
   AssetCatalogPage,
@@ -101,11 +71,11 @@ import { SQLITE_SCHEMA_SQL } from "./schemaSql.ts";
 import * as assetCatalogUtils from "./utils/assetCatalog.ts";
 import * as catalogUtils from "./utils/catalog.ts";
 import * as commitUtils from "./utils/commit.ts";
-import * as conversationUtils from "./utils/conversation.ts";
 import * as explorerUtils from "./utils/explorer.ts";
 import * as restoreUtils from "./utils/restore.ts";
 import * as revisionUtils from "./utils/revision.ts";
 import * as settingUtils from "./utils/setting.ts";
+import { createConversationNamespaces } from "./storageConversationNamespaces.ts";
 
 /**
  * Unified SQLite implementation of {@link ISqlStorage} shared across
@@ -242,13 +212,12 @@ export class SqliteStorage implements ISqlStorage {
       WHERE m.singleton = 1
     `);
     const row = rows[0];
-    if (!row) return null;
-    const revision = Number(row.revision ?? 0);
+    const revision = Number(row.revision);
     this.setCurrentRevision(revision);
-    const settings = Number(row.settings_count ?? 0);
-    const characters = Number(row.characters_count ?? 0);
-    const chats = Number(row.chats_count ?? 0);
-    const messages = Number(row.messages_count ?? 0);
+    const settings = Number(row.settings_count);
+    const characters = Number(row.characters_count);
+    const chats = Number(row.chats_count);
+    const messages = Number(row.messages_count);
     return {
       revision,
       initialized: Boolean(row.initialized),
@@ -358,372 +327,73 @@ export class SqliteStorage implements ISqlStorage {
     },
   };
 
-  character = {
-    count: async (): Promise<number> =>
-      conversationUtils.countCharacters(this.executor),
-    list: async (options: {
-      offset: number;
-      limit: number;
-    }): Promise<SqlCharacterListItem[]> =>
-      conversationUtils.listCharacters(this.executor, options),
-    searchByTag: async (
-      tag: string,
-      limit?: number,
-    ): Promise<NodePostgresCharacterSearchResult[]> =>
-      conversationUtils.searchCharactersByTag(this.executor, tag, limit),
-    searchByName: async (
-      name: string,
-      limit?: number,
-    ): Promise<NodePostgresCharacterSearchResult[]> =>
-      conversationUtils.searchCharactersByName(this.executor, name, limit),
-    ref: (id: string): Character =>
-      new Character(
-        id,
-        (...keys) => this.character.read(id, ...keys),
-        (patch) => this.character.update(id, patch),
-      ),
-    load: async (id: string): Promise<Character> => {
-      await conversationUtils.assertCharacterExists(this.executor, id);
-      return this.character.ref(id);
-    },
-    create: async (name: string, chaId?: string): Promise<Character> => {
-      const id = await conversationUtils.createCharacter(
-        this.executor,
-        name,
-        this.setCurrentRevision,
-        chaId,
-      );
-      return this.character.ref(id);
-    },
-    read: async <K extends keyof CharacterFields>(
-      id: string,
-      ...keys: [K, ...K[]]
-    ): Promise<Pick<CharacterFields, K>> =>
-      conversationUtils.readCharacter(this.executor, id, keys),
-    readMany: async <K extends keyof CharacterFields>(
-      ids: readonly string[],
-      keys: readonly K[],
-    ): Promise<Array<Pick<CharacterFields, K> & { chaId: string }>> =>
-      conversationUtils.readManyCharacters(this.executor, ids, keys),
-    update: async (id: string, patch: CharacterUpdate): Promise<void> =>
-      conversationUtils.updateCharacter(
-        this.executor,
-        id,
-        patch,
-        this.setCurrentRevision,
-      ),
-    position: {
-      max: async (): Promise<number> =>
-        conversationUtils.maxCharacterPosition(this.executor),
-    },
-  };
+  private readonly conversationNamespaces = createConversationNamespaces(this);
 
-  group: ISqlStorage["group"] = {
-    ref: (id: string): GroupChat =>
-      new GroupChat(
-        id,
-        (...keys) => this.group.read(id, ...keys),
-        (patch) => this.group.update(id, patch),
-      ),
-    load: async (id: string): Promise<GroupChat> => {
-      await conversationUtils.assertGroupExists(this.executor, id);
-      return this.group.ref(id);
-    },
-    create: async (name: string, chaId?: string): Promise<GroupChat> => {
-      const id = await conversationUtils.createGroup(
-        this.executor,
-        name,
-        this.setCurrentRevision,
-        chaId,
-      );
-      return this.group.ref(id);
-    },
-    read: async <K extends keyof GroupChatFields>(
-      id: string,
-      ...keys: [K, ...K[]]
-    ): Promise<Pick<GroupChatFields, K>> =>
-      conversationUtils.readGroup(this.executor, id, keys),
-    readMany: async <K extends keyof GroupChatFields>(
-      ids: readonly string[],
-      keys: readonly K[],
-    ): Promise<Array<Pick<GroupChatFields, K> & { chaId: string }>> =>
-      conversationUtils.readManyGroups(this.executor, ids, keys),
-    update: async (id: string, patch: GroupChatUpdate): Promise<void> =>
-      conversationUtils.updateGroup(
-        this.executor,
-        id,
-        patch,
-        this.setCurrentRevision,
-      ),
-  };
-
-  chat = {
-    ref: (id: string): Chat =>
-      new Chat(
-        id,
-        (...keys) => this.chat.read(id, ...keys),
-        (patch) => this.chat.update(id, patch),
-      ),
-    load: async (id: string): Promise<Chat> => {
-      await conversationUtils.assertChatExists(this.executor, id);
-      return this.chat.ref(id);
-    },
-    read: async <K extends keyof ChatFields>(
-      id: string,
-      ...keys: [K, ...K[]]
-    ): Promise<Pick<ChatFields, K>> =>
-      conversationUtils.readChat(this.executor, id, keys),
-    readMany: async <K extends keyof ChatFields>(
-      ids: readonly string[],
-      keys: readonly [K, ...K[]],
-    ): Promise<Array<Pick<ChatFields, K> & { id: string }>> =>
-      conversationUtils.readManyChats(this.executor, ids, keys),
-    update: async (id: string, patch: ChatUpdate): Promise<void> =>
-      conversationUtils.updateChat(
-        this.executor,
-        id,
-        patch,
-        this.setCurrentRevision,
-      ),
-    count: async (characterId: string): Promise<number> =>
-      conversationUtils.countChats(this.executor, characterId),
-    list: async (
-      characterId: string,
-      options?: { offset?: number; limit?: number },
-    ): Promise<SqlChatListItem[]> =>
-      conversationUtils.listChats(this.executor, characterId, options),
-    create: async (
-      characterId: string,
-      name: string,
-      position?: number,
-    ): Promise<Chat> => {
-      const id = await conversationUtils.createChat(
-        this.executor,
-        characterId,
-        name,
-        position,
-        this.setCurrentRevision,
-      );
-      return this.chat.ref(id);
-    },
-    delete: async (id: string): Promise<void> =>
-      conversationUtils.deleteChat(this.executor, id, this.setCurrentRevision),
-    move: async (id: string, position: number): Promise<void> =>
-      conversationUtils.moveChat(
-        this.executor,
-        id,
-        position,
-        this.setCurrentRevision,
-      ),
-    listRecent: async (
-      limit?: number,
-      activeChatId?: string,
-    ): Promise<RecentChat[]> =>
-      conversationUtils.listRecentChats(this.executor, limit, activeChatId),
-    position: {
-      max: async (characterId: string): Promise<number> =>
-        conversationUtils.maxChatPosition(this.executor, characterId),
-    },
-    folder: {
-      list: async (characterId: string): Promise<ChatFolder[]> =>
-        conversationUtils.listChatFolders(this.executor, characterId),
-      create: async (
-        characterId: string,
-        name: string,
-        position?: number,
-      ): Promise<ChatFolder> =>
-        conversationUtils.createChatFolder(
-          this.executor,
-          characterId,
-          name,
-          position,
-          this.setCurrentRevision,
-        ),
-      update: async (
-        characterId: string,
-        folderId: string,
-        patch: ChatFolderUpdate,
-      ): Promise<void> =>
-        conversationUtils.updateChatFolder(
-          this.executor,
-          characterId,
-          folderId,
-          patch,
-          this.setCurrentRevision,
-        ),
-      delete: async (characterId: string, folderId: string): Promise<void> =>
-        conversationUtils.deleteChatFolder(
-          this.executor,
-          characterId,
-          folderId,
-          this.setCurrentRevision,
-        ),
-      move: async (
-        characterId: string,
-        folderId: string,
-        position: number,
-      ): Promise<void> =>
-        conversationUtils.moveChatFolder(
-          this.executor,
-          characterId,
-          folderId,
-          position,
-          this.setCurrentRevision,
-        ),
-    },
-  };
-
-  message = {
-    save: async (
-      chatId: string,
-      message: Message & { position: number },
-    ): Promise<SqlCommitResult> =>
-      conversationUtils.saveMessage(
-        this.executor,
-        chatId,
-        message,
-        this.setCurrentRevision,
-      ),
-    delete: async (
-      chatId: string,
-      messageId: string,
-    ): Promise<SqlCommitResult> =>
-      conversationUtils.deleteMessage(
-        this.executor,
-        chatId,
-        messageId,
-        this.setCurrentRevision,
-      ),
-    list: async (
-      chatId: string,
-      _options?: { mode?: "full" | "generation" },
-    ): Promise<Message[]> =>
-      conversationUtils.listMessages(this.executor, chatId),
-    listMany: async (
-      chatIds: readonly string[],
-    ): Promise<Record<string, Message[]>> =>
-      conversationUtils.listMessagesMany(this.executor, chatIds),
-    page: async (
-      chatId: string,
-      before: number | undefined,
-      limit: number,
-    ): Promise<SqlMessagePage> =>
-      conversationUtils.pageMessages(this.executor, chatId, before, limit),
-    search: async (
-      query: string,
-      scope?: "all" | "active" | "cold",
-      limit?: number,
-    ): Promise<NodePostgresMessageSearchResult[]> =>
-      conversationUtils.searchMessages(this.executor, query, scope, limit),
-  };
-
-  branch = {
-    list: async (chatId: string): Promise<SqlChatBranchSummary[]> =>
-      conversationUtils.listChatBranches(this.executor, chatId),
-    graph: async (chatId: string): Promise<SqlChatBranchGraphData> =>
-      conversationUtils.loadChatBranchGraph(this.executor, chatId),
-    graphPage: async (
-      chatId: string,
-      offset: number,
-      limit: number,
-    ): Promise<SqlChatBranchGraphPage> =>
-      conversationUtils.loadChatBranchGraphPage(
-        this.executor,
-        chatId,
-        offset,
-        limit,
-      ),
-    messages: async (
-      chatId: string,
-      branchId: string,
-      options?: {
-        messageLimit?: number;
-        mode?: "full" | "generation" | "graph";
-      },
-    ): Promise<Message[]> =>
-      conversationUtils.loadBranchMessages(
-        this.executor,
-        chatId,
-        branchId,
-        options,
-      ),
-    create: async (
-      input: SqlCreateChatBranchInput,
-    ): Promise<SqlChatBranchSummary> =>
-      conversationUtils.createChatBranch(
-        this.executor,
-        input,
-        this.setCurrentRevision,
-      ),
-    activate: async (chatId: string, branchId: string): Promise<void> =>
-      conversationUtils.activateChatBranch(
-        this.executor,
-        chatId,
-        branchId,
-        this.setCurrentRevision,
-      ),
-  };
+  character = this.conversationNamespaces.character;
+  group = this.conversationNamespaces.group;
+  chat = this.conversationNamespaces.chat;
+  message = this.conversationNamespaces.message;
+  branch = this.conversationNamespaces.branch;
 
   readonly plugin: IPluginStorage = {
     script: {
       load: async (pluginId: string): Promise<PluginScript | null> =>
-        catalogUtils.loadPluginScript(this.executor, pluginId),
+        catalogUtils.loadPluginScript(executor, pluginId),
       upsert: async (script: PluginScript): Promise<void> =>
         catalogUtils.upsertPluginScripts(
-          this.executor,
+          executor,
           [script],
-          this.setCurrentRevision,
+          setCurrentRevision,
         ),
       upsertMany: async (scripts: readonly PluginScript[]): Promise<void> =>
         catalogUtils.upsertPluginScripts(
-          this.executor,
+          executor,
           scripts,
-          this.setCurrentRevision,
+          setCurrentRevision,
         ),
     },
     load: async (pluginId: string): Promise<PluginMetadata | null> =>
-      catalogUtils.loadPlugin(this.executor, pluginId),
+      catalogUtils.loadPlugin(executor, pluginId),
     loadAll: async (options?: PluginLoadOptions): Promise<PluginMetadata[]> =>
-      catalogUtils.loadAllPlugins(this.executor, options),
+      catalogUtils.loadAllPlugins(executor, options),
     upsert: async (plugin: PluginMetadata): Promise<void> =>
       catalogUtils.upsertPlugins(
-        this.executor,
+        executor,
         [plugin],
-        this.setCurrentRevision,
+        setCurrentRevision,
       ),
     upsertMany: async (plugins: readonly PluginMetadata[]): Promise<void> =>
       catalogUtils.upsertPlugins(
-        this.executor,
+        executor,
         plugins,
-        this.setCurrentRevision,
+        setCurrentRevision,
       ),
     delete: async (pluginId: string): Promise<void> =>
       catalogUtils.deletePlugins(
-        this.executor,
+        executor,
         [pluginId],
-        this.setCurrentRevision,
+        setCurrentRevision,
       ),
     deleteMany: async (pluginIds: readonly string[]): Promise<void> =>
       catalogUtils.deletePlugins(
-        this.executor,
+        executor,
         pluginIds,
-        this.setCurrentRevision,
+        setCurrentRevision,
       ),
     setEnabled: async (pluginId: string, enabled: boolean): Promise<void> =>
       catalogUtils.setPluginEnabled(
-        this.executor,
+        executor,
         pluginId,
         enabled,
-        this.setCurrentRevision,
+        setCurrentRevision,
       ),
     reorder: async (pluginIds: readonly string[]): Promise<void> =>
       catalogUtils.reorderPlugins(
-        this.executor,
+        executor,
         pluginIds,
-        this.setCurrentRevision,
+        setCurrentRevision,
       ),
   };
-
   authorNote = {
     ref: (id: string): AuthorNote =>
       new AuthorNote(

@@ -12,6 +12,43 @@ import type { ISqliteExecutor } from "../adapters/executor.ts";
 
 const IDENTIFIER_REGEX = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
 const MAX_ROWS = 500;
+const BOT_CHAT_STATS_SQL = `
+    WITH session_counts AS (
+      SELECT ch.character_id,
+             ch.id AS chat_id,
+             COUNT(m.id) AS session_msgs,
+             MAX(m.sent_time) AS max_sent_time,
+             MAX(ch.last_message_time) AS last_msg_time
+      FROM chats ch
+      LEFT JOIN messages m ON m.chat_id = ch.id
+      GROUP BY ch.character_id, ch.id
+    ),
+    char_msg_stats AS (
+      SELECT ch.character_id,
+             COUNT(m.id) AS total_messages,
+             SUM(CASE WHEN m.role = 'user' THEN 1 ELSE 0 END) AS user_messages,
+             SUM(CASE WHEN m.role = 'char' THEN 1 ELSE 0 END) AS bot_messages,
+             AVG(CASE WHEN m.role = 'char' AND m.content_text IS NOT NULL THEN LENGTH(m.content_text) END) AS avg_bot_len,
+             AVG(CASE WHEN m.role = 'user' AND m.content_text IS NOT NULL THEN LENGTH(m.content_text) END) AS avg_user_len
+      FROM chats ch
+      JOIN messages m ON m.chat_id = ch.id
+      GROUP BY ch.character_id
+    )
+    SELECT c.id, c.name, c.image, c.kind,
+           COUNT(sc.chat_id) AS total_sessions,
+           COALESCE(cms.total_messages, 0) AS total_messages,
+           COALESCE(cms.user_messages, 0) AS user_messages,
+           COALESCE(cms.bot_messages, 0) AS bot_messages,
+           COALESCE(MAX(sc.session_msgs), 0) AS longest_session_messages,
+           COALESCE(MAX(sc.max_sent_time), MAX(sc.last_msg_time), c.last_interaction_time) AS last_active_date,
+           ROUND(COALESCE(cms.avg_bot_len, 0)) AS avg_bot_len,
+           ROUND(COALESCE(cms.avg_user_len, 0)) AS avg_user_len
+    FROM characters c
+    LEFT JOIN session_counts sc ON sc.character_id = c.id
+    LEFT JOIN char_msg_stats cms ON cms.character_id = c.id
+    GROUP BY c.id
+    ORDER BY c.position ASC, c.id ASC
+  `;
 
 function assertIdent(value: string, label: string): string {
   if (typeof value !== "string" || !IDENTIFIER_REGEX.test(value)) {
@@ -54,17 +91,76 @@ export async function listExplorerTables(
  * @param options - Pagination, sorting, search filter, and column selection.
  * @returns Table column metadata, rows, and total row count.
  */
+interface ExplorerOptions {
+  offset?: number;
+  limit?: number;
+  sortColumn?: string;
+  sortOrder?: "asc" | "desc";
+  search?: string;
+  columns?: string[];
+}
+
+function resolveVisibleColumns(
+  allColumns: readonly NodePostgresColumnInfo[],
+  selected: string[] | undefined,
+): NodePostgresColumnInfo[] {
+  if (selected === undefined) return [...allColumns];
+  if (selected.length === 0) {
+    throw new StoragePayloadError("column list must not be empty");
+  }
+  const allowed = new Set(
+    selected.map((name) => assertIdent(name, "column name")),
+  );
+  return allColumns.filter((column) => allowed.has(column.name));
+}
+
+function resolveWindow(options: ExplorerOptions): {
+  offset: number;
+  limit: number;
+} {
+  const parsedOffset = Number.parseInt(String(options.offset ?? 0), 10);
+  const parsedLimit = Number.parseInt(String(options.limit ?? 50), 10);
+  return {
+    offset:
+      Number.isSafeInteger(parsedOffset) && parsedOffset >= 0
+        ? parsedOffset
+        : 0,
+    limit: Number.isSafeInteger(parsedLimit)
+      ? Math.min(Math.max(parsedLimit, 1), MAX_ROWS)
+      : 50,
+  };
+}
+
+function resolveSort(
+  columns: readonly NodePostgresColumnInfo[],
+  options: ExplorerOptions,
+): { column: string; order: string } {
+  const column = options.sortColumn ?? columns[0].name;
+  if (!columns.some((item) => item.name === column)) {
+    throw new StoragePayloadError("sort column was not found in the table");
+  }
+  return { column, order: options.sortOrder === "desc" ? "DESC" : "ASC" };
+}
+
+function buildSearchFilter(
+  columns: readonly NodePostgresColumnInfo[],
+  options: ExplorerOptions,
+): { sql: string; params: SqlBindValue[] } {
+  const search = options.search;
+  if (typeof search !== "string" || !search.trim()) return { sql: "", params: [] };
+  const pattern = `%${search.trim().toLowerCase().slice(0, 200)}%`;
+  return {
+    sql: ` WHERE (${columns
+      .map((column) => `LOWER(CAST("${column.name}" AS TEXT)) LIKE ?`)
+      .join(" OR ")})`,
+    params: columns.map(() => pattern),
+  };
+}
+
 export async function getExplorerTableData(
   db: ISqliteExecutor,
   table: string,
-  options?: {
-    offset?: number;
-    limit?: number;
-    sortColumn?: string;
-    sortOrder?: "asc" | "desc";
-    search?: string;
-    columns?: string[];
-  },
+  options?: ExplorerOptions,
 ): Promise<NodePostgresTableData> {
   const validTable = assertIdent(table, "table name");
   const exists = await db.query<{ name: string }>(
@@ -81,81 +177,34 @@ export async function getExplorerTableData(
     notnull: number;
     pk: number;
   }>(`PRAGMA table_info("${validTable}")`);
-
-  const allColumns: NodePostgresColumnInfo[] = pragma.map((col) => ({
-    name: assertIdent(col.name, "column name"),
-    dataType: col.type || "TEXT",
-    nullable: col.notnull === 0,
-    primaryKey: col.pk > 0,
+  const allColumns: NodePostgresColumnInfo[] = pragma.map((column) => ({
+    name: assertIdent(column.name, "column name"),
+    dataType: column.type || "TEXT",
+    nullable: column.notnull === 0,
+    primaryKey: column.pk > 0,
   }));
-
   if (allColumns.length === 0) {
     throw new StoragePayloadError("Table has no columns");
   }
 
-  let visibleColumns = allColumns;
-  if (options?.columns !== undefined) {
-    if (!Array.isArray(options.columns) || options.columns.length === 0) {
-      throw new StoragePayloadError("column list must not be empty");
-    }
-    const allowed = new Set<string>();
-    for (const name of options.columns) {
-      const col = assertIdent(name, "column name");
-      if (!allColumns.some((c) => c.name === col)) {
-        throw new StoragePayloadError(`Column was not found: ${col}`);
-      }
-      allowed.add(col);
-    }
-    visibleColumns = allColumns.filter((c) => allowed.has(c.name));
-  }
-
-  const parsedOffset = Number.parseInt(String(options?.offset ?? 0), 10);
-  const offset =
-    Number.isSafeInteger(parsedOffset) && parsedOffset >= 0 ? parsedOffset : 0;
-  const parsedLimit = Number.parseInt(String(options?.limit ?? 50), 10);
-  const limit = Number.isSafeInteger(parsedLimit)
-    ? Math.min(Math.max(parsedLimit, 1), MAX_ROWS)
-    : 50;
-
-  let sortColumn = allColumns[0].name;
-  if (options?.sortColumn) {
-    if (!allColumns.some((c) => c.name === options.sortColumn)) {
-      throw new StoragePayloadError("sort column was not found in the table");
-    }
-    sortColumn = options.sortColumn;
-  }
-  const sortOrder = options?.sortOrder === "desc" ? "DESC" : "ASC";
-
-  const selectSql = visibleColumns.map((c) => `"${c.name}"`).join(", ");
-  const searchTerm =
-    typeof options?.search === "string"
-      ? options.search.trim().slice(0, 200)
-      : "";
-
-  let whereSql = "";
-  const whereParams: SqlBindValue[] = [];
-  if (searchTerm.length > 0) {
-    const pattern = `%${searchTerm.toLowerCase()}%`;
-    whereSql =
-      " WHERE (" +
-      visibleColumns
-        .map((c) => `LOWER(CAST("${c.name}" AS TEXT)) LIKE ?`)
-        .join(" OR ") +
-      ")";
-    for (let i = 0; i < visibleColumns.length; i++) {
-      whereParams.push(pattern);
-    }
-  }
-
+  const normalized = options ?? {};
+  const visibleColumns = resolveVisibleColumns(
+    allColumns,
+    normalized.columns,
+  );
+  const { offset, limit } = resolveWindow(normalized);
+  const sort = resolveSort(allColumns, normalized);
+  const filter = buildSearchFilter(visibleColumns, normalized);
+  const select = visibleColumns.map((column) => `"${column.name}"`).join(", ");
   const rows = await db.query<JsonObject>(
-    `SELECT ${selectSql} FROM "${validTable}"${whereSql}
-     ORDER BY "${sortColumn}" ${sortOrder}
+    `SELECT ${select} FROM "${validTable}"${filter.sql}
+     ORDER BY "${sort.column}" ${sort.order}
      LIMIT ? OFFSET ?`,
-    [...whereParams, limit, offset],
+    [...filter.params, limit, offset],
   );
   const countRows = await db.query<{ total: number }>(
-    `SELECT COUNT(*) AS total FROM "${validTable}"${whereSql}`,
-    whereParams,
+    `SELECT COUNT(*) AS total FROM "${validTable}"${filter.sql}`,
+    filter.params,
   );
 
   return {
@@ -165,7 +214,7 @@ export async function getExplorerTableData(
     rows,
     offset,
     limit,
-    total: Number(countRows[0]?.total ?? 0),
+    total: Number(countRows[0].total),
   };
 }
 
@@ -200,9 +249,9 @@ export async function getTokenUsageStats(
 
   return rows.map((row) => ({
     model: row.model,
-    messageCount: Number(row.message_count ?? 0),
-    totalInputTokens: Number(row.total_input_tokens ?? 0),
-    totalOutputTokens: Number(row.total_output_tokens ?? 0),
+    messageCount: Number(row.message_count),
+    totalInputTokens: Number(row.total_input_tokens),
+    totalOutputTokens: Number(row.total_output_tokens),
   }));
 }
 
@@ -228,47 +277,11 @@ export async function getBotChatStats(
     last_active_date: number | null;
     avg_bot_len: number;
     avg_user_len: number;
-  }>(`
-    WITH session_counts AS (
-      SELECT ch.character_id,
-             ch.id AS chat_id,
-             COUNT(m.id) AS session_msgs,
-             MAX(m.sent_time) AS max_sent_time,
-             MAX(ch.last_message_time) AS last_msg_time
-      FROM chats ch
-      LEFT JOIN messages m ON m.chat_id = ch.id
-      GROUP BY ch.character_id, ch.id
-    ),
-    char_msg_stats AS (
-      SELECT ch.character_id,
-             COUNT(m.id) AS total_messages,
-             SUM(CASE WHEN m.role = 'user' THEN 1 ELSE 0 END) AS user_messages,
-             SUM(CASE WHEN m.role = 'char' THEN 1 ELSE 0 END) AS bot_messages,
-             AVG(CASE WHEN m.role = 'char' AND m.content_text IS NOT NULL THEN LENGTH(m.content_text) END) AS avg_bot_len,
-             AVG(CASE WHEN m.role = 'user' AND m.content_text IS NOT NULL THEN LENGTH(m.content_text) END) AS avg_user_len
-      FROM chats ch
-      JOIN messages m ON m.chat_id = ch.id
-      GROUP BY ch.character_id
-    )
-    SELECT c.id, c.name, c.image, c.kind,
-           COUNT(sc.chat_id) AS total_sessions,
-           COALESCE(cms.total_messages, 0) AS total_messages,
-           COALESCE(cms.user_messages, 0) AS user_messages,
-           COALESCE(cms.bot_messages, 0) AS bot_messages,
-           COALESCE(MAX(sc.session_msgs), 0) AS longest_session_messages,
-           COALESCE(MAX(sc.max_sent_time), MAX(sc.last_msg_time), c.last_interaction_time) AS last_active_date,
-           ROUND(COALESCE(cms.avg_bot_len, 0)) AS avg_bot_len,
-           ROUND(COALESCE(cms.avg_user_len, 0)) AS avg_user_len
-    FROM characters c
-    LEFT JOIN session_counts sc ON sc.character_id = c.id
-    LEFT JOIN char_msg_stats cms ON cms.character_id = c.id
-    GROUP BY c.id
-    ORDER BY c.position ASC, c.id ASC
-  `);
+  }>(BOT_CHAT_STATS_SQL);
 
   return rows.map((row) => {
-    const totalSessions = Number(row.total_sessions ?? 0);
-    const totalMessages = Number(row.total_messages ?? 0);
+    const totalSessions = Number(row.total_sessions);
+    const totalMessages = Number(row.total_messages);
     return {
       id: row.id,
       name: row.name,
@@ -277,13 +290,13 @@ export async function getBotChatStats(
       isGroup: row.kind === "group",
       totalSessions,
       totalMessages,
-      userMessages: Number(row.user_messages ?? 0),
-      botMessages: Number(row.bot_messages ?? 0),
-      longestSessionMessages: Number(row.longest_session_messages ?? 0),
+      userMessages: Number(row.user_messages),
+      botMessages: Number(row.bot_messages),
+      longestSessionMessages: Number(row.longest_session_messages),
       lastActiveDate:
         row.last_active_date === null ? null : Number(row.last_active_date),
-      avgBotMessageLen: Number(row.avg_bot_len ?? 0),
-      avgUserMessageLen: Number(row.avg_user_len ?? 0),
+      avgBotMessageLen: Number(row.avg_bot_len),
+      avgUserMessageLen: Number(row.avg_user_len),
       avgMessagesPerSession:
         totalSessions > 0 ? Math.round(totalMessages / totalSessions) : 0,
     };

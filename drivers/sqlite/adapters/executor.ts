@@ -83,94 +83,79 @@ export class SqliteWriteQueue {
  * @param script - Semicolon-separated SQL text. 세미콜론으로 구분된 SQL 텍스트입니다.
  * @returns Non-empty SQL statements. 비어 있지 않은 SQL 문장 배열입니다.
  */
-export function splitSqlStatements(script: string): string[] {
-  const statements: string[] = [];
-  let current = "";
-  let inSingleQuote = false;
-  let inDoubleQuote = false;
-  let inLineComment = false;
-  let inBlockComment = false;
+class SqlStatementSplitter {
+  private readonly statements: string[] = [];
+  private current = "";
+  private quote: string | null = null;
+  private inLineComment = false;
+  private inBlockComment = false;
 
-  const pushCurrent = () => {
-    const trimmed = current.trim();
-    if (trimmed.length > 0) statements.push(trimmed);
-    current = "";
-  };
-
-  for (let i = 0; i < script.length; i++) {
-    const ch = script[i];
-    const next = script[i + 1];
-
-    if (inLineComment) {
-      if (ch === "\n") {
-        inLineComment = false;
-        if (current.length > 0) current += "\n";
-      }
-      continue;
-    }
-
-    if (inBlockComment) {
-      if (ch === "*" && next === "/") {
-        inBlockComment = false;
-        i++;
-      }
-      continue;
-    }
-
-    if (inSingleQuote) {
-      current += ch;
-      if (ch === "'" && next === "'") {
-        current += next;
-        i++;
-      } else if (ch === "'") {
-        inSingleQuote = false;
-      }
-      continue;
-    }
-
-    if (inDoubleQuote) {
-      current += ch;
-      if (ch === '"' && next === '"') {
-        current += next;
-        i++;
-      } else if (ch === '"') {
-        inDoubleQuote = false;
-      }
-      continue;
-    }
-
-    if (ch === "-" && next === "-") {
-      inLineComment = true;
-      i++;
-      continue;
-    }
-
-    if (ch === "/" && next === "*") {
-      inBlockComment = true;
-      i++;
-      continue;
-    }
-
-    if (ch === "'") {
-      inSingleQuote = true;
-      current += ch;
-      continue;
-    }
-
-    if (ch === '"') {
-      inDoubleQuote = true;
-      current += ch;
-      continue;
-    }
-
-    if (ch === ";") {
-      pushCurrent();
-      continue;
-    }
-
-    current += ch;
+  pushCurrent(): void {
+    const trimmed = this.current.trim();
+    if (trimmed.length > 0) this.statements.push(trimmed);
+    this.current = "";
   }
 
-  pushCurrent();
-  return statements;
+  consumeComment(character: string, next: string | undefined): boolean {
+    if (this.inLineComment) {
+      if (character !== "\n") return true;
+      this.inLineComment = false;
+      if (this.current.length > 0) this.current += "\n";
+      return true;
+    }
+    if (this.inBlockComment) {
+      if (character === "*" && next === "/") this.inBlockComment = false;
+      return true;
+    }
+    return false;
+  }
+
+  consumeQuote(character: string, next: string | undefined): boolean {
+    if (!this.quote) return false;
+    this.current += character;
+    if (character === this.quote && next === character) {
+      this.current += next;
+      return true;
+    }
+    if (character === this.quote) this.quote = null;
+    return true;
+  }
+
+  startToken(character: string, next: string | undefined): boolean {
+    if (character === "-" && next === "-") {
+      this.inLineComment = true;
+      return true;
+    }
+    if (character === "/" && next === "*") {
+      this.inBlockComment = true;
+      return true;
+    }
+    if (character === "'" || character === '"') {
+      this.quote = character;
+      this.current += character;
+      return true;
+    }
+    return false;
+  }
+
+  run(script: string): string[] {
+    for (let index = 0; index < script.length; index++) {
+      const character = script[index];
+      const next = script[index + 1];
+      if (this.consumeComment(character, next)) continue;
+      if (this.consumeQuote(character, next)) continue;
+      if (this.startToken(character, next)) continue;
+      if (character === ";") {
+        this.pushCurrent();
+        continue;
+      }
+      this.current += character;
+    }
+    this.pushCurrent();
+    return this.statements;
+  }
+}
+
+export function splitSqlStatements(script: string): string[] {
+  return new SqlStatementSplitter().run(script);
 }

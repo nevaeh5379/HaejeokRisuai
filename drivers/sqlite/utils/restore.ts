@@ -16,20 +16,17 @@ import type {
   RestoreRecord,
   RestoreStagingStatus,
 } from "../../../shared/storage/src/sqlStorage.ts";
+import { parseJsonObject } from "../../../shared/protocol/jsonValue.ts";
 import type { ISqliteExecutor } from "../adapters/executor.ts";
 
-/**
- * Narrows a stored payload back into a restore record.
- *
- * @param value - Parsed payload. 파싱된 페이로드입니다.
- * @returns Whether the value looks like a restore record. 복원 레코드 형태인지 여부입니다.
- */
-function isRestoreRecord(value: unknown): value is RestoreRecord {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  return "type" in value && typeof value.type === "string";
+function parseRestoreRecord(value: unknown): RestoreRecord | null {
+  const record = parseJsonObject(value);
+  if (!record || typeof record.type !== "string") return null;
+  const records: RestoreRecord[] = Object.assign([], [record]);
+  return records[0];
 }
 
-/** Queue state read back with the remaining record count. 남은 레코드 수와 함께 읽은 큐 상태입니다. */
+/** Queue state read back with the remaining record count. */
 type QueueState = {
   sourceRevision: number;
   total: number;
@@ -37,12 +34,6 @@ type QueueState = {
   remaining: number;
 };
 
-/**
- * Reads the declared queue state.
- *
- * @param db - SQLite executor. SQLite 실행기입니다.
- * @returns Queue state, or null when no restore was declared. 큐 상태이거나, 선언된 복원이 없으면 null입니다.
- */
 async function readQueueState(
   db: ISqliteExecutor,
 ): Promise<QueueState | null> {
@@ -55,9 +46,7 @@ async function readQueueState(
     "SELECT source_revision, total_records, appended_records, declared_at FROM restore_queue WHERE singleton = 1",
   );
   const queue = queueRows[0];
-  if (!queue || queue.declared_at === null || queue.declared_at === undefined) {
-    return null;
-  }
+  if (queue.declared_at === null) return null;
 
   const remainingRows = await db.query<{ count: number }>(
     "SELECT COUNT(*) AS count FROM restore_records",
@@ -71,41 +60,116 @@ async function readQueueState(
   };
 }
 
-/**
- * Creates the SQLite restore queue operations.
- *
- * @param db - SQLite executor. SQLite 실행기입니다.
- * @param storage - Storage the staged records are applied through. 스테이징된 레코드를 적용할 저장소입니다.
- * @returns The `restore` namespace of the driver. 드라이버의 `restore` 네임스페이스입니다.
- */
-export function createSqliteRestore(
+async function deleteChatBranches(
   db: ISqliteExecutor,
-  storage: () => ISqlStorage,
-) {
-  const staging: RestoreStagingPort = {
-    readBatch: async (
-      afterSequence: number,
-      limit: number,
-    ): Promise<RestoreStagingBatch | null> => {
-      const rows = await db.query<{ sequence_no: number; payload: string }>(
-        "SELECT sequence_no, payload FROM restore_records WHERE sequence_no > ? ORDER BY sequence_no ASC LIMIT ?",
-        [afterSequence, limit],
+  chatIds: readonly string[],
+): Promise<void> {
+  for (const chatId of chatIds) {
+    await db.execute(
+      "DELETE FROM chat_active_branches WHERE chat_id = ?",
+      [chatId],
+    );
+    await db.execute(
+      "DELETE FROM message_branch_links WHERE chat_id = ?",
+      [chatId],
+    );
+    await db.execute("DELETE FROM chat_branches WHERE chat_id = ?", [chatId]);
+  }
+}
+
+async function insertBranchRows(
+  db: ISqliteExecutor,
+  branches: readonly RestoreBranchRow[],
+): Promise<void> {
+  for (const branch of branches) {
+    await db.execute(
+      `INSERT INTO chat_branches (chat_id, id, parent_branch_id, fork_message_id, head_message_id, reason, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(chat_id, id) DO UPDATE SET
+         parent_branch_id = excluded.parent_branch_id,
+         fork_message_id = excluded.fork_message_id,
+         head_message_id = excluded.head_message_id,
+         reason = excluded.reason,
+         created_at = excluded.created_at`,
+      [
+        branch.chatId,
+        branch.id,
+        branch.parentBranchId,
+        branch.forkMessageId,
+        branch.headMessageId,
+        branch.reason,
+        branch.createdAt,
+      ],
+    );
+  }
+}
+
+async function insertActiveBranches(
+  db: ISqliteExecutor,
+  activeBranches: readonly { chatId: string; branchId: string }[],
+): Promise<void> {
+  for (const active of activeBranches) {
+    await db.execute(
+      `INSERT INTO chat_active_branches (chat_id, branch_id)
+       VALUES (?, ?)
+       ON CONFLICT(chat_id) DO UPDATE SET branch_id = excluded.branch_id`,
+      [active.chatId, active.branchId],
+    );
+  }
+}
+
+async function readRestoreBatch(
+  db: ISqliteExecutor,
+  afterSequence: number,
+  limit: number,
+): Promise<RestoreStagingBatch | null> {
+  const rows = await db.query<{ sequence_no: number; payload: string }>(
+    "SELECT sequence_no, payload FROM restore_records WHERE sequence_no > ? ORDER BY sequence_no ASC LIMIT ?",
+    [afterSequence, limit],
+  );
+  if (rows.length === 0) return null;
+
+  const lastSequence = Number(rows[rows.length - 1].sequence_no);
+  const records: RestoreRecord[] = rows.map((row) => {
+    const record = parseRestoreRecord(JSON.parse(row.payload));
+    if (!record) {
+      throw new StoragePayloadError(
+        "Staged restore record is not an object with a type",
       );
-      if (rows.length === 0) return null;
+    }
+    return record;
+  });
+  return { records, lastSequence };
+}
 
-      const lastSequence = Number(rows[rows.length - 1].sequence_no);
-      const records: RestoreRecord[] = rows.map((row) => {
-        const parsed: unknown = JSON.parse(row.payload);
-        if (!isRestoreRecord(parsed)) {
-          throw new StoragePayloadError(
-            "Staged restore record is not an object with a type",
-          );
-        }
-        return parsed;
-      });
+async function upsertMessageBranchLinks(
+  db: ISqliteExecutor,
+  links: readonly RestoreMessageBranchLink[],
+): Promise<void> {
+  if (links.length === 0) return;
+  await db.transaction(async (tx) => {
+    for (const link of links) {
+      await tx.execute(
+        `INSERT INTO message_branch_links (chat_id, message_id, parent_message_id, origin_branch_id)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(chat_id, message_id) DO UPDATE SET
+           parent_message_id = excluded.parent_message_id,
+           origin_branch_id = excluded.origin_branch_id`,
+        [
+          link.chatId,
+          link.messageId,
+          link.parentMessageId,
+          link.originBranchId,
+        ],
+      );
+    }
+  });
+}
 
-      return { records, lastSequence };
-    },
+function createStagingPort(db: ISqliteExecutor): RestoreStagingPort {
+  return {
+    readBatch: (afterSequence, limit) =>
+      readRestoreBatch(db, afterSequence, limit),
 
     remaining: async (): Promise<number> => {
       const rows = await db.query<{ count: number }>(
@@ -114,179 +178,115 @@ export function createSqliteRestore(
       return Number(rows[0]?.count ?? 0);
     },
 
-    replaceBranchGraphs: async (input: {
-      chatIds: readonly string[];
-      branches: readonly RestoreBranchRow[];
-      activeBranches: readonly { chatId: string; branchId: string }[];
-    }): Promise<void> => {
+    replaceBranchGraphs: async (input) => {
       if (input.chatIds.length === 0) return;
       await db.transaction(async (tx) => {
-        for (const chatId of input.chatIds) {
-          await tx.execute(
-            "DELETE FROM chat_active_branches WHERE chat_id = ?",
-            [chatId],
-          );
-          await tx.execute(
-            "DELETE FROM message_branch_links WHERE chat_id = ?",
-            [chatId],
-          );
-          await tx.execute("DELETE FROM chat_branches WHERE chat_id = ?", [
-            chatId,
-          ]);
-        }
-
-        for (const branch of input.branches) {
-          await tx.execute(
-            `INSERT INTO chat_branches (chat_id, id, parent_branch_id, fork_message_id, head_message_id, reason, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?)
-             ON CONFLICT(chat_id, id) DO UPDATE SET
-               parent_branch_id = excluded.parent_branch_id,
-               fork_message_id = excluded.fork_message_id,
-               head_message_id = excluded.head_message_id,
-               reason = excluded.reason,
-               created_at = excluded.created_at`,
-            [
-              branch.chatId,
-              branch.id,
-              branch.parentBranchId,
-              branch.forkMessageId,
-              branch.headMessageId,
-              branch.reason,
-              branch.createdAt,
-            ],
-          );
-        }
-
-        for (const active of input.activeBranches) {
-          await tx.execute(
-            `INSERT INTO chat_active_branches (chat_id, branch_id)
-             VALUES (?, ?)
-             ON CONFLICT(chat_id) DO UPDATE SET branch_id = excluded.branch_id`,
-            [active.chatId, active.branchId],
-          );
-        }
+        await deleteChatBranches(tx, input.chatIds);
+        await insertBranchRows(tx, input.branches);
+        await insertActiveBranches(tx, input.activeBranches);
       });
     },
 
-    upsertMessageBranchLinks: async (
-      links: readonly RestoreMessageBranchLink[],
-    ): Promise<void> => {
-      if (links.length === 0) return;
-      await db.transaction(async (tx) => {
-        for (const link of links) {
-          await tx.execute(
-            `INSERT INTO message_branch_links (chat_id, message_id, parent_message_id, origin_branch_id)
-             VALUES (?, ?, ?, ?)
-             ON CONFLICT(chat_id, message_id) DO UPDATE SET
-               parent_message_id = excluded.parent_message_id,
-               origin_branch_id = excluded.origin_branch_id`,
-            [
-              link.chatId,
-              link.messageId,
-              link.parentMessageId,
-              link.originBranchId,
-            ],
-          );
-        }
-      });
-    },
+    upsertMessageBranchLinks: (links) =>
+      upsertMessageBranchLinks(db, links),
 
     clearAll: async (): Promise<void> => {
       await db.execute("DELETE FROM restore_records");
     },
   };
+}
 
+async function beginRestore(
+  db: ISqliteExecutor,
+  input: { sourceRevision: number; recordCount: number },
+): Promise<void> {
+  if (
+    !Number.isSafeInteger(input.sourceRevision) ||
+    input.sourceRevision < 0
+  ) {
+    throw new StoragePayloadError(
+      "restore source revision must be a non-negative integer",
+    );
+  }
+  await db.transaction(async (tx) => {
+    await tx.execute("DELETE FROM restore_records");
+    await tx.execute(
+      "INSERT INTO restore_queue (singleton, source_revision, total_records, appended_records, declared_at) VALUES (1, ?, ?, 0, ?) ON CONFLICT (singleton) DO UPDATE SET source_revision = excluded.source_revision, total_records = excluded.total_records, appended_records = 0, declared_at = excluded.declared_at",
+      [input.sourceRevision, input.recordCount, Date.now()],
+    );
+  });
+}
+
+async function appendRestoreRecords(
+  db: ISqliteExecutor,
+  records: readonly RestoreRecord[],
+): Promise<void> {
+  if (records.length === 0) return;
+  await db.transaction(async (tx) => {
+    for (const record of records) {
+      await tx.execute("INSERT INTO restore_records (payload) VALUES (?)", [
+        JSON.stringify(record),
+      ]);
+    }
+    await tx.execute(
+      "UPDATE restore_queue SET appended_records = appended_records + ? WHERE singleton = 1",
+      [records.length],
+    );
+  });
+}
+
+async function applyRestoredRecords(
+  db: ISqliteExecutor,
+  storage: () => ISqlStorage,
+  staging: RestoreStagingPort,
+  options?: { onProgress?: (progress: RestoreApplyProgress) => void },
+): Promise<RestoreApplyResult> {
+  const state = await readQueueState(db);
+  if (!state) throw new StoragePayloadError("No restore was declared");
+  return applyRestoreRecords(storage(), staging, {
+    onProgress: options?.onProgress,
+    batchRecords: RESTORE_APPLY_BATCH_RECORDS,
+    sourceRevision: state.sourceRevision,
+  });
+}
+
+async function abortRestore(db: ISqliteExecutor): Promise<void> {
+  await db.transaction(async (tx) => {
+    await tx.execute("DELETE FROM restore_records");
+    await tx.execute(
+      "UPDATE restore_queue SET declared_at = NULL, total_records = 0, appended_records = 0, source_revision = 0 WHERE singleton = 1",
+    );
+  });
+}
+
+async function readRestoreStatus(
+  db: ISqliteExecutor,
+): Promise<RestoreStagingStatus | null> {
+  const state = await readQueueState(db);
+  if (!state) return null;
   return {
-    /**
-     * Clears the previous queue and declares a new restore.
-     *
-     * @param input - Source revision and expected record count. 원본 리비전과 예상 레코드 수입니다.
-     */
-    begin: async (input: {
-      sourceRevision: number;
-      recordCount: number;
-    }): Promise<void> => {
-      if (
-        !Number.isSafeInteger(input.sourceRevision) ||
-        input.sourceRevision < 0
-      ) {
-        throw new StoragePayloadError(
-          "restore source revision must be a non-negative integer",
-        );
-      }
-      await db.transaction(async (tx) => {
-        await tx.execute("DELETE FROM restore_records");
-        await tx.execute(
-          "INSERT INTO restore_queue (singleton, source_revision, total_records, appended_records, declared_at) VALUES (1, ?, ?, 0, ?) ON CONFLICT (singleton) DO UPDATE SET source_revision = excluded.source_revision, total_records = excluded.total_records, appended_records = 0, declared_at = excluded.declared_at",
-          [input.sourceRevision, input.recordCount, Date.now()],
-        );
-      });
-    },
+    staged: state.remaining,
+    applied: Math.max(0, state.appended - state.remaining),
+    total: state.total,
+    sourceRevision: state.sourceRevision,
+  };
+}
 
-    /**
-     * Appends self-describing records to the queue.
-     *
-     * @param records - Records to stage. 스테이징할 레코드입니다.
-     */
-    append: async (records: readonly RestoreRecord[]): Promise<void> => {
-      if (records.length === 0) return;
-      await db.transaction(async (tx) => {
-        for (const record of records) {
-          await tx.execute("INSERT INTO restore_records (payload) VALUES (?)", [
-            JSON.stringify(record),
-          ]);
-        }
-        await tx.execute(
-          "UPDATE restore_queue SET appended_records = appended_records + ? WHERE singleton = 1",
-          [records.length],
-        );
-      });
-    },
-
-    /**
-     * Applies every staged record through the ordinary domain write path.
-     *
-     * @param options - Optional progress reporter. 선택적 진행률 보고 함수입니다.
-     * @returns Applied count and the resulting revision. 적용된 개수와 결과 리비전입니다.
-     */
-    apply: async (options?: {
+/** Creates the SQLite restore queue operations. */
+export function createSqliteRestore(
+  db: ISqliteExecutor,
+  storage: () => ISqlStorage,
+) {
+  const staging = createStagingPort(db);
+  return {
+    begin: (input: { sourceRevision: number; recordCount: number }) =>
+      beginRestore(db, input),
+    append: (records: readonly RestoreRecord[]) =>
+      appendRestoreRecords(db, records),
+    apply: (options?: {
       onProgress?: (progress: RestoreApplyProgress) => void;
-    }): Promise<RestoreApplyResult> => {
-      const state = await readQueueState(db);
-      if (!state) {
-        throw new StoragePayloadError("No restore was declared");
-      }
-      return await applyRestoreRecords(storage(), staging, {
-        onProgress: options?.onProgress,
-        batchRecords: RESTORE_APPLY_BATCH_RECORDS,
-        sourceRevision: state.sourceRevision,
-      });
-    },
-
-    /** Discards the remaining queue without applying it. 남은 큐를 적용 없이 버립니다. */
-    abort: async (): Promise<void> => {
-      await db.transaction(async (tx) => {
-        await tx.execute("DELETE FROM restore_records");
-        await tx.execute(
-          "UPDATE restore_queue SET declared_at = NULL, total_records = 0, appended_records = 0, source_revision = 0 WHERE singleton = 1",
-        );
-      });
-    },
-
-    /**
-     * Reads the queue state.
-     *
-     * @returns Queue state, or null when no restore was declared. 큐 상태이거나, 선언된 복원이 없으면 null입니다.
-     */
-    status: async (): Promise<RestoreStagingStatus | null> => {
-      const state = await readQueueState(db);
-      if (!state) return null;
-      return {
-        staged: state.remaining,
-        applied: Math.max(0, state.appended - state.remaining),
-        total: state.total,
-        sourceRevision: state.sourceRevision,
-      };
-    },
+    }) => applyRestoredRecords(db, storage, staging, options),
+    abort: () => abortRestore(db),
+    status: () => readRestoreStatus(db),
   };
 }

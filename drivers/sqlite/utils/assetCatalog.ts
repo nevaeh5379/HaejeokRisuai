@@ -44,9 +44,9 @@ export async function readCatalogState(
 
   const row = rows[0];
   return {
-    initialized: Number(row?.initialized ?? 0) === 1,
-    sourceId: row?.source_id ?? null,
-    syncedAt: row?.synced_at ?? null,
+    initialized: Number(row.initialized ?? 0) === 1,
+    sourceId: row.source_id ?? null,
+    syncedAt: row.synced_at ?? null,
   };
 }
 
@@ -83,7 +83,7 @@ export async function listCatalogPage(
       );
 
   if (window.limit === 0) {
-    return buildCatalogPage([], window.offset, Number(totalRows[0]?.count ?? 0));
+    return buildCatalogPage([], window.offset, Number(totalRows[0].count));
   }
 
   const rows = normalizedPrefix
@@ -97,7 +97,7 @@ export async function listCatalogPage(
       );
 
   const entries: AssetCatalogEntry[] = rows.map(decodeCatalogEntry);
-  return buildCatalogPage(entries, window.offset, Number(totalRows[0]?.count ?? 0));
+  return buildCatalogPage(entries, window.offset, Number(totalRows[0].count));
 }
 
 /**
@@ -121,7 +121,7 @@ export async function countCatalogRows(
     : await db.query<{ count: number }>(
         "SELECT COUNT(*) AS count FROM asset_catalog",
       );
-  return Number(rows[0]?.count ?? 0);
+  return Number(rows[0].count);
 }
 
 /**
@@ -141,8 +141,8 @@ export async function readCatalogStats(
   );
   const row = rows[0];
   return buildCatalogStats({
-    total_objects: row?.total_objects ?? 0,
-    total_size: row?.total_size ?? 0,
+    total_objects: row.total_objects,
+    total_size: row.total_size ?? 0,
   });
 }
 
@@ -186,7 +186,7 @@ export async function removeCatalogKeys(
     `DELETE FROM asset_catalog WHERE asset_key IN (${placeholders})`,
     unique,
   );
-  return Number(result.changes ?? 0);
+  return Number(result.changes);
 }
 
 /**

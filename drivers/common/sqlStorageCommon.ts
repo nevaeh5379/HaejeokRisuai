@@ -1,17 +1,9 @@
 "use strict";
 
-import * as fs from "fs/promises";
-import {
-  createSqlCommitValidator,
-  deriveSqlCommitImpact,
-  readSqlCommitImpactSink,
-} from "../../shared/protocol/src/sqlCommit.ts";
-import type {
-  NormalizedSqlCommit,
-  SqlSettingUpsert,
-} from "../../shared/protocol/src/sqlCommit.ts";
+import type { NormalizedSqlCommit } from "../../shared/protocol/src/sqlCommit.ts";
 import type { PluginMetadata } from "../../shared/protocol/domain/pluginTypes.ts";
 import type { JsonObject, JsonValue } from "../../shared/protocol/json.ts";
+import { parseJsonObject } from "../../shared/protocol/jsonValue.ts";
 import type {
   ExternalSyncTransaction,
   PluginRecordRow,
@@ -20,15 +12,11 @@ import type {
   SyncProgressCallback,
 } from "./relationalRows.ts";
 import { pluginApiVersion } from "./relationalRows.ts";
+import {
+  createSqlStorageHelpers,
+  type SqlStorageHelpers,
+} from "./sqlStorageHelpers.ts";
 import { rebuildSettings } from "../postgres/settingsCodec.ts";
-
-const DEFAULT_MAX_COLD_STORAGE_KEYS = 250000;
-const MAX_COLD_STORAGE_CHATS_PER_CHARACTER = 100000;
-const MAX_COLD_STORAGE_MESSAGES_PER_CHAT = 1000000;
-const UUID_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const COMPAT_UUID_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{6,12}$/i;
 
 import protocolSettings from "../../shared/protocol/settings.ts";
 const {
@@ -40,9 +28,6 @@ const {
   NON_SETTINGS_ROOT_KEYS,
   BOOTSTRAP_SETTING_KEYS,
 } = protocolSettings;
-const LEGACY_PERSONA_MIRROR_KEY_SET: ReadonlySet<string> = new Set(
-  LEGACY_PERSONA_MIRROR_KEYS,
-);
 const SETTINGS_STORE_EXCLUDED_KEYS: readonly string[] = [
   ...new Set([...NON_SETTINGS_ROOT_KEYS, ...DOMAIN_STORE_SETTING_KEYS]),
 ];
@@ -56,12 +41,10 @@ type RelatedRows = JsonObject;
 /** Legacy module object still stored inside the old `modules` root setting. */
 type LegacyModuleRecord = SqlRow & { id: string };
 
-function isRecord(value: unknown): value is SqlRow {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-function isLegacyModule(value: unknown): value is LegacyModuleRecord {
-  return isRecord(value) && typeof value.id === "string";
+function toLegacyModule(value: unknown): LegacyModuleRecord | null {
+  const record = parseJsonObject(value);
+  if (!record || typeof record.id !== "string") return null;
+  return { ...record, id: record.id };
 }
 
 function mergeLegacyModulesIntoPayload(
@@ -69,15 +52,16 @@ function mergeLegacyModulesIntoPayload(
   legacyModules: unknown,
 ): void {
   if (!payload.modules || !Array.isArray(legacyModules)) return;
+  const modules = legacyModules.flatMap((value: unknown) => {
+    const module = toLegacyModule(value);
+    return module ? [module] : [];
+  });
   const deleted = new Set<string>(payload.modules.deletes);
   const changed = new Set<string>(
     payload.modules.upserts.map((entry) => entry.id),
   );
   const inferredOrder: string[] = [
-    ...legacyModules
-      .filter(isLegacyModule)
-      .map((module) => module.id)
-      .filter((id) => !deleted.has(id)),
+    ...modules.map((module) => module.id).filter((id) => !deleted.has(id)),
     ...payload.modules.upserts
       .map((entry) => entry.id)
       .filter((id) => !deleted.has(id)),
@@ -86,14 +70,8 @@ function mergeLegacyModulesIntoPayload(
   const positions = new Map<string, number>(
     order.map((id, position): [string, number] => [id, position]),
   );
-  const migrated = legacyModules.flatMap((module: unknown) => {
-    if (
-      !isLegacyModule(module) ||
-      deleted.has(module.id) ||
-      changed.has(module.id)
-    ) {
-      return [];
-    }
+  const migrated = modules.flatMap((module) => {
+    if (deleted.has(module.id) || changed.has(module.id)) return [];
     return [
       { id: module.id, position: positions.get(module.id) || 0, data: module },
     ];
@@ -132,6 +110,14 @@ class SqlStorageBase {
   declare bootstrapCachePromise: Promise<BootstrapSnapshot> | null;
   declare bootstrapCacheGeneration: number;
   declare enabled: boolean;
+  declare loadSettingKeys: (keys: readonly string[]) => Promise<SettingSnapshot>;
+  declare loadPlugins: (options?: { pluginId?: string }) => Promise<PluginsSnapshot>;
+  declare loadPluginCustomStorage: () => Promise<PluginCustomStorageSnapshot>;
+  declare loadChat: (
+    chatId?: string,
+    options?: unknown,
+  ) => Promise<ChatGraph | null>;
+  declare loadModuleRecords?: () => Promise<ModuleSnapshot | null>;
 
   constructor() {
     this.objectCacheEnabled = process.env.RISUAI_SQL_OBJECT_CACHE === "1";
@@ -157,7 +143,7 @@ class SqlStorageBase {
     if (
       Array.isArray(changedKeys) &&
       !changedKeys.some((key) =>
-        (BOOTSTRAP_SETTING_KEYS as readonly string[]).includes(key),
+        BOOTSTRAP_SETTING_KEYS.some((knownKey) => knownKey === key),
       )
     ) {
       return;
@@ -251,411 +237,9 @@ class SqlStorageBase {
 
   async loadSettingKey(key: string): Promise<SettingKeyResult> {
     const { settings, hash } = await this.loadSettingKeys([key]);
-    return {
-      key,
-      value: settings[key] !== undefined ? settings[key] : null,
-      exists: settings[key] !== undefined,
-      hash,
-    };
+    const exists = Object.hasOwn(settings, key);
+    return { key, value: exists ? settings[key] : null, exists, hash };
   }
-}
-
-// Vendor methods the shared base calls back into. They are declared by
-// interface merging because a class field declaration would shadow the vendor
-// implementation on the prototype at runtime.
-interface SqlStorageBase {
-  loadSettingKeys(keys: readonly string[]): Promise<SettingSnapshot>;
-  loadPlugins(options?: { pluginId?: string }): Promise<PluginsSnapshot>;
-  loadPluginCustomStorage(): Promise<PluginCustomStorageSnapshot>;
-  loadChat(chatId?: string, options?: unknown): Promise<ChatGraph | null>;
-  loadModuleRecords?(): Promise<ModuleSnapshot | null>;
-}
-
-/** Error constructor used to reject invalid payloads in the vendor dialect. */
-type PayloadErrorConstructor = new (message: string) => Error;
-
-interface SqlStorageHelperOptions {
-  PayloadError: PayloadErrorConstructor;
-  maxIdLength?: number;
-  maxColdStorageKeys?: number;
-  allowShortColdStorageKeys?: boolean;
-  suppressLegacyReadErrors?: boolean;
-}
-
-/** A cold-storage chat object kept inside a character archive. */
-type ColdStorageChat = SqlRow & { message?: SqlRow[] };
-/** A cold-storage character object kept inside a character archive. */
-type ColdStorageCharacter = SqlRow & { chats?: ColdStorageChat[] };
-/** Record form of a cold-storage value; exactly one member is populated. */
-type ColdStorageRecordValue = SqlRow & {
-  character?: ColdStorageCharacter;
-  message?: SqlRow[];
-};
-type ColdStorageValue = SqlRow[] | ColdStorageRecordValue;
-
-/** One chat row derived from a cold-storage archive. */
-type SplitColdStorageChat = {
-  position: number;
-  data: SqlRow;
-  fields: string[];
-};
-/** One message row derived from a cold-storage archive. */
-type SplitColdStorageMessage = {
-  chatPosition: number;
-  position: number;
-  data: SqlRow;
-  fields: string[];
-};
-type SplitColdStorageArchive = {
-  chats: SplitColdStorageChat[];
-  messages: SplitColdStorageMessage[];
-  characterFields: string[];
-};
-type SplitColdStorageValue = SplitColdStorageArchive &
-  (
-    | { kind: "legacy"; data: SqlRow[] }
-    | { kind: "character"; data: SqlRow & { character: SqlRow } }
-    | { kind: "chat"; data: SqlRow }
-  );
-
-/** File left behind by the pre-relational cold-storage layout. */
-type LegacyColdStorageFile = { filename: string; key: string };
-
-interface SqlStorageHelpers {
-  asArray(value: unknown, field?: string): JsonValue[];
-  assertId(value: unknown, field?: string): asserts value is string;
-  assertPosition(value: unknown, field?: string): asserts value is number;
-  assertData(value: unknown, field?: string): asserts value is SqlRow;
-  normalizeColdStorageKey(value: unknown, field?: string): string;
-  validateColdStorageValue(value: unknown): ColdStorageValue;
-  splitColdStorageValue(value: unknown): SplitColdStorageValue;
-  validateColdStorageKeys(value: unknown, field?: string): string[];
-  findLegacyColdStorageFiles(
-    savePath: string,
-  ): Promise<LegacyColdStorageFile[]>;
-  validateSyncPayload(rawPayload: unknown): NormalizedSqlCommit;
-  captureSyncCommitImpact(options: unknown, payload: NormalizedSqlCommit): void;
-  dedupeRootUpserts<TPayload extends { rootUpserts: SqlSettingUpsert[] }>(
-    payload: TPayload,
-  ): TPayload;
-}
-
-/**
- * SQL-dialect-independent validation and normalization shared by every
- * relational storage driver. Database-specific queries stay in each driver.
- */
-function createSqlStorageHelpers({
-  PayloadError,
-  maxIdLength = 4000,
-  maxColdStorageKeys = DEFAULT_MAX_COLD_STORAGE_KEYS,
-  allowShortColdStorageKeys = false,
-  suppressLegacyReadErrors = false,
-}: SqlStorageHelperOptions): SqlStorageHelpers {
-  if (typeof PayloadError !== "function") {
-    throw new TypeError("PayloadError must be an error constructor");
-  }
-
-  const coldStorageKeyPattern = allowShortColdStorageKeys
-    ? COMPAT_UUID_PATTERN
-    : UUID_PATTERN;
-  const coldStoragePathPattern = new RegExp(
-    `^coldstorage/(${coldStorageKeyPattern.source.slice(1, -1)})$`,
-    "i",
-  );
-
-  function asArray(value: unknown, field?: string): JsonValue[] {
-    if (value === undefined) return [];
-    if (!Array.isArray(value)) {
-      throw new PayloadError(`${field} must be an array`);
-    }
-    return value;
-  }
-
-  function assertId(value: unknown, field?: string): asserts value is string {
-    if (
-      typeof value !== "string" ||
-      value.length === 0 ||
-      value.length > maxIdLength
-    ) {
-      throw new PayloadError(
-        `${field} must be a non-empty string of at most ${maxIdLength} characters`,
-      );
-    }
-  }
-
-  function assertPosition(
-    value: unknown,
-    field?: string,
-  ): asserts value is number {
-    if (!Number.isSafeInteger(value) || (value as number) < 0) {
-      throw new PayloadError(`${field} must be a non-negative integer`);
-    }
-  }
-
-  function assertData(
-    row: unknown,
-    field?: string,
-  ): asserts row is SqlRow & { data: SqlRow } {
-    const record = row as { data?: unknown };
-    if (
-      !row ||
-      !Object.prototype.hasOwnProperty.call(row, "data") ||
-      record.data === null ||
-      typeof record.data !== "object" ||
-      Array.isArray(record.data)
-    ) {
-      throw new PayloadError(`${field} must be a JSON object`);
-    }
-  }
-
-  function normalizeColdStorageKey(
-    value: unknown,
-    field = "coldStorageKey",
-  ): string {
-    if (typeof value !== "string" || !coldStorageKeyPattern.test(value)) {
-      throw new PayloadError(`${field} must be a UUID`);
-    }
-
-    return value.toLowerCase();
-  }
-
-  function validateColdStorageValue(value: unknown): ColdStorageValue {
-    if (Array.isArray(value)) return value;
-    if (!isRecord(value)) {
-      throw new PayloadError(
-        "Cold storage data must be an array or an object containing character or message data",
-      );
-    }
-
-    if ("character" in value) {
-      const character = value.character;
-      if (
-        !isRecord(character) ||
-        (character.chats !== undefined && !Array.isArray(character.chats))
-      ) {
-        throw new PayloadError("Cold storage character data is invalid");
-      }
-
-      const chats = Array.isArray(character.chats) ? character.chats : [];
-      if (chats.length > MAX_COLD_STORAGE_CHATS_PER_CHARACTER) {
-        throw new PayloadError("Cold storage character has too many chats");
-      }
-
-      for (const chat of chats) {
-        if (
-          !isRecord(chat) ||
-          (chat.message !== undefined && !Array.isArray(chat.message))
-        ) {
-          throw new PayloadError("Cold storage character chat data is invalid");
-        }
-
-        validateMessages(Array.isArray(chat.message) ? chat.message : []);
-      }
-      // The checks above are the whole contract of the record form.
-      return value as ColdStorageRecordValue;
-    }
-    if (!("message" in value) || !Array.isArray(value.message)) {
-      throw new PayloadError(
-        "Cold storage data must be an array or an object containing character or message data",
-      );
-    }
-
-    validateMessages(value.message);
-    return value as ColdStorageRecordValue;
-  }
-
-  function validateMessages(messages: JsonValue[]): void {
-    if (messages.length > MAX_COLD_STORAGE_MESSAGES_PER_CHAT) {
-      throw new PayloadError("Cold storage chat has too many messages");
-    }
-
-    for (const message of messages) {
-      if (!message || typeof message !== "object" || Array.isArray(message)) {
-        throw new PayloadError("Cold storage message data is invalid");
-      }
-    }
-  }
-
-  function splitColdStorageValue(rawValue: unknown): SplitColdStorageValue {
-    const value = validateColdStorageValue(rawValue);
-    if (Array.isArray(value)) {
-      return {
-        kind: "legacy",
-        data: value,
-        chats: [],
-        messages: [],
-        characterFields: [],
-      };
-    }
-
-    if (value.character) {
-      const { chats = [], ...characterData } = value.character;
-      const normalizedChats: SplitColdStorageChat[] = [];
-      const normalizedMessages: SplitColdStorageMessage[] = [];
-      const chatCount = Math.min(
-        chats.length,
-        MAX_COLD_STORAGE_CHATS_PER_CHARACTER,
-      );
-      for (let chatPosition = 0; chatPosition < chatCount; chatPosition++) {
-        const { message = [], ...chatData } = chats[chatPosition];
-        normalizedChats.push({
-          position: chatPosition,
-          data: chatData,
-          fields: Object.keys(chats[chatPosition]),
-        });
-        const messageCount = Math.min(
-          message.length,
-          MAX_COLD_STORAGE_MESSAGES_PER_CHAT,
-        );
-        for (
-          let messagePosition = 0;
-          messagePosition < messageCount;
-          messagePosition++
-        ) {
-          normalizedMessages.push({
-            chatPosition,
-            position: messagePosition,
-            data: message[messagePosition],
-            fields: Object.keys(message[messagePosition]),
-          });
-        }
-      }
-      return {
-        kind: "character",
-        data: { ...value, character: characterData },
-        chats: normalizedChats,
-        messages: normalizedMessages,
-        characterFields: Object.keys(value.character),
-      };
-    }
-    const { message, ...chatData } = value;
-    return {
-      kind: "chat",
-      data: chatData,
-      chats: [{ position: 0, data: {}, fields: Object.keys(value) }],
-      messages: (message ?? []).map((item, position) => ({
-        chatPosition: 0,
-        position,
-        data: item,
-        fields: Object.keys(item),
-      })),
-      characterFields: [],
-    };
-  }
-
-  function validateColdStorageKeys(value: unknown, field = "keys"): string[] {
-    const keys = asArray(value, field);
-    if (keys.length > maxColdStorageKeys) {
-      throw new PayloadError(
-        `${field} exceeds the ${maxColdStorageKeys} key limit`,
-      );
-    }
-
-    return Array.from(
-      new Set(keys.map((key) => normalizeColdStorageKey(key, `${field}[]`))),
-    );
-  }
-
-  async function findLegacyColdStorageFiles(
-    savePath: string,
-  ): Promise<LegacyColdStorageFile[]> {
-    try {
-      const entries = await fs.readdir(savePath, { withFileTypes: true });
-      const candidates: LegacyColdStorageFile[] = [];
-      for (const entry of entries) {
-        if (!entry.isFile() || !/^(?:[0-9a-f]{2})+$/i.test(entry.name)) {
-          continue;
-        }
-        const logicalPath = Buffer.from(entry.name, "hex").toString("utf8");
-        if (
-          Buffer.from(logicalPath, "utf8").toString("hex") !==
-          entry.name.toLowerCase()
-        ) {
-          continue;
-        }
-        const match = logicalPath.match(coldStoragePathPattern);
-        if (match) {
-          candidates.push({
-            filename: entry.name,
-            key: match[1].toLowerCase(),
-          });
-        }
-      }
-      return candidates;
-    } catch (error: unknown) {
-      if (suppressLegacyReadErrors) return [];
-      throw error;
-    }
-  }
-
-  const validateProtocolSyncPayload = createSqlCommitValidator({
-    PayloadError,
-    maxIdLength,
-  });
-  const validateSyncPayload = (rawPayload: unknown): NormalizedSqlCommit => {
-    const payload = validateProtocolSyncPayload(rawPayload);
-    const legacyUpsert = payload.rootUpserts.find((upsert) =>
-      LEGACY_PERSONA_MIRROR_KEY_SET.has(upsert.key),
-    );
-    if (legacyUpsert) {
-      throw new PayloadError(
-        `${legacyUpsert.key} is a legacy persona mirror and cannot be persisted`,
-      );
-    }
-
-    return payload;
-  };
-
-  // Derives the compact realtime impact of a validated commit exactly once
-  // and reports it through the internal channel installed by
-  // databaseMutations. The impact stays in memory and never reaches HTTP
-  // responses; it only feeds the realtime broadcast after the write succeeds.
-  // 검증된 커밋의 압축 실시간 영향을 정확히 한 번 도출하여, databaseMutations가
-  // 설치한 내부 채널로 보고합니다. 영향은 HTTP 응답으로 새어 나가지 않고,
-  // 쓰기가 성공한 뒤의 실시간 전파에만 쓰입니다.
-  const captureSyncCommitImpact = (
-    options: unknown,
-    payload: NormalizedSqlCommit,
-  ): void => {
-    const sink = readSqlCommitImpactSink(options);
-    if (!sink) return;
-    sink(deriveSqlCommitImpact(payload));
-  };
-
-  // Preset handling pushes `activeBotPresetId` into rootUpserts after
-  // validation. Restores built from portable databases can already contain
-  // that key, and a duplicated key makes the single-statement bulk upsert
-  // fail with "ON CONFLICT DO UPDATE command cannot affect row a second
-  // time" on PostgreSQL. Keep the last occurrence, matching ordinary
-  // last-write-wins upsert semantics.
-  const dedupeRootUpserts = <
-    TPayload extends { rootUpserts: SqlSettingUpsert[] },
-  >(
-    payload: TPayload,
-  ): TPayload => {
-    const seen = new Set<string>();
-    for (let index = payload.rootUpserts.length - 1; index >= 0; index--) {
-      const key = payload.rootUpserts[index].key;
-      if (seen.has(key)) payload.rootUpserts.splice(index, 1);
-      else seen.add(key);
-    }
-    return payload;
-  };
-
-  return {
-    asArray,
-    assertId,
-    assertPosition,
-    assertData,
-    normalizeColdStorageKey,
-    validateColdStorageValue,
-    splitColdStorageValue,
-    validateColdStorageKeys,
-    findLegacyColdStorageFiles,
-    validateSyncPayload,
-    captureSyncCommitImpact,
-    dedupeRootUpserts,
-  };
 }
 
 function groupRows<TRow extends SqlRow>(
@@ -664,7 +248,7 @@ function groupRows<TRow extends SqlRow>(
 ): Map<unknown, TRow[]> {
   const grouped = new Map<unknown, TRow[]>();
   for (const row of rows) {
-    const id = (row as SqlRow)[key];
+    const id = row[key];
     const items = grouped.get(id) || [];
     items.push(row);
     grouped.set(id, items);
@@ -840,64 +424,124 @@ interface RebuildDatabaseGraphOptions {
 }
 
 /** Reassembles normalized relational rows into the application database graph. */
-function rebuildDatabaseGraph({
-  database,
-  characters,
-  chats,
-  messages = [],
-  characterRelations,
-  chatRelations,
-  messageRelations = null,
-  rebuildCharacter,
-  rebuildChat,
-  rebuildMessage,
-  shallow = false,
-}: RebuildDatabaseGraphOptions): SqlRow {
-  const messagesByChat = new Map<string, SqlRow[]>();
-  if (!shallow && messageRelations) {
-    for (const row of messages) {
-      const key = `${row.chat_id}\0${row.id}`;
-      const related: RelatedRows = {
-        attributes: messageRelations.attributes.get(key) || [],
-        generation: messageRelations.generation.get(key) || null,
-        promptInfo: messageRelations.promptInfo.get(key) || null,
-        promptToggles: messageRelations.promptToggles.get(key) || [],
-        promptItems: messageRelations.promptItems.get(key) || [],
-      };
-      const items = messagesByChat.get(String(row.chat_id)) || [];
-      items.push(rebuildMessage(row, related));
-      messagesByChat.set(String(row.chat_id), items);
-    }
-  }
-
-  const chatsByCharacter = new Map<string, SqlRow[]>();
-  for (const row of chats) {
+function buildMessagesByChat(
+  messages: readonly SqlRow[],
+  messageRelations: MessageRowGroups | null,
+  shallow: boolean,
+  rebuildMessage: RebuildRow,
+): Map<string, SqlRow[]> {
+  const result = new Map<string, SqlRow[]>();
+  if (shallow || !messageRelations) return result;
+  for (const row of messages) {
+    const key = `${row.chat_id}\0${row.id}`;
     const related: RelatedRows = {
-      messages: messagesByChat.get(String(row.id)) || [],
+      attributes: messageRelations.attributes.get(key) || [],
+      generation: messageRelations.generation.get(key) || null,
+      promptInfo: messageRelations.promptInfo.get(key) || null,
+      promptToggles: messageRelations.promptToggles.get(key) || [],
+      promptItems: messageRelations.promptItems.get(key) || [],
     };
-    for (const [name, grouped] of Object.entries(chatRelations)) {
-      related[name] = grouped.get(row.id) || [];
-    }
+    const chatId = String(row.chat_id);
+    const items = result.get(chatId) || [];
+    items.push(rebuildMessage(row, related));
+    result.set(chatId, items);
+  }
+  return result;
+}
 
-    const rebuilt = rebuildChat(row, related);
-    rebuilt.messagesLoaded = !shallow;
-    rebuilt.detailsLoaded = !shallow;
-    const items = chatsByCharacter.get(String(row.character_id)) || [];
+function relatedWithGroups(
+  row: SqlRow,
+  groups: Record<string, SqlRowGroups>,
+  base: RelatedRows,
+): RelatedRows {
+  const result: RelatedRows = { ...base };
+  for (const [name, grouped] of Object.entries(groups)) {
+    result[name] = grouped.get(row.id) || [];
+  }
+  return result;
+}
+
+interface ChatGraphBuild {
+  chats: readonly SqlRow[];
+  messagesByChat: Map<string, SqlRow[]>;
+  relations: Record<string, SqlRowGroups>;
+  rebuild: RebuildRow;
+  shallow: boolean;
+}
+
+interface CharacterGraphBuild {
+  characters: readonly SqlRow[];
+  chatsByCharacter: Map<string, SqlRow[]>;
+  relations: Record<string, SqlRowGroups>;
+  rebuild: RebuildRow;
+  shallow: boolean;
+}
+
+function buildChatsByCharacter(build: ChatGraphBuild): Map<string, SqlRow[]> {
+  const result = new Map<string, SqlRow[]>();
+  for (const row of build.chats) {
+    const related = relatedWithGroups(
+      row,
+      build.relations,
+      { messages: build.messagesByChat.get(String(row.id)) || [] },
+    );
+    const rebuilt = build.rebuild(row, related);
+    rebuilt.messagesLoaded = !build.shallow;
+    rebuilt.detailsLoaded = !build.shallow;
+    const characterId = String(row.character_id);
+    const items = result.get(characterId) || [];
     items.push(rebuilt);
-    chatsByCharacter.set(String(row.character_id), items);
+    result.set(characterId, items);
   }
+  return result;
+}
 
-  database.characters = characters.map((row) => {
-    const related: RelatedRows = {
-      chats: chatsByCharacter.get(String(row.id)) || [],
-    };
-    for (const [name, grouped] of Object.entries(characterRelations)) {
-      related[name] = grouped.get(row.id) || [];
-    }
-
-    const rebuilt = rebuildCharacter(row, related, { shallow });
-    rebuilt.detailsLoaded = !shallow;
+function buildCharacterRows(build: CharacterGraphBuild): SqlRow[] {
+  return build.characters.map((row) => {
+    const related = relatedWithGroups(
+      row,
+      build.relations,
+      { chats: build.chatsByCharacter.get(String(row.id)) || [] },
+    );
+    const rebuilt = build.rebuild(row, related, { shallow: build.shallow });
+    rebuilt.detailsLoaded = !build.shallow;
     return rebuilt;
+  });
+}
+
+function rebuildDatabaseGraph(options: RebuildDatabaseGraphOptions): SqlRow {
+  const {
+    database,
+    characters,
+    chats,
+    messages = [],
+    characterRelations,
+    chatRelations,
+    messageRelations = null,
+    rebuildCharacter,
+    rebuildChat,
+    rebuildMessage,
+    shallow = false,
+  } = options;
+  const messagesByChat = buildMessagesByChat(
+    messages,
+    messageRelations,
+    shallow,
+    rebuildMessage,
+  );
+  const chatsByCharacter = buildChatsByCharacter({
+    chats,
+    messagesByChat,
+    relations: chatRelations,
+    rebuild: rebuildChat,
+    shallow,
+  });
+  database.characters = buildCharacterRows({
+    characters,
+    chatsByCharacter,
+    relations: characterRelations,
+    rebuild: rebuildCharacter,
+    shallow,
   });
   return database;
 }
@@ -913,7 +557,7 @@ function rebuildDatabaseGraph({
 
 /** Extension columns of one `system.plugin_values`-backed plugin record. */
 function pluginExtensionData(data: unknown): SqlRow {
-  const source = isRecord(data) ? data : {};
+  const source = parseJsonObject(data) ?? {};
   return {
     arguments: source.arguments || {},
     realArg: source.realArg || {},
@@ -931,16 +575,15 @@ function rebuildPluginRecords(
   const extension: SqlRow = rebuildSettings(
     records.map((row) => ({ key: row.plugin_id })),
     valueRows,
-  ) as SqlRow;
+  );
   return records.map((row) => {
-    const stored = extension[row.plugin_id] as
-      Partial<PluginMetadata> | undefined;
+    const stored = parseJsonObject(extension[row.plugin_id]) ?? {};
     return {
       arguments: {},
       realArg: {},
       customLink: [],
       argMeta: {},
-      ...(stored ?? {}),
+      ...stored,
       id: row.plugin_id,
       position: Number(row.position),
       name: row.name,
@@ -1071,23 +714,27 @@ function createSettingColumnMappers<TBoolean>(options: {
 // ---------------------------------------------------------------------------
 
 /** Progress sink of `sync`, accepting both the legacy and current option form. */
+type SyncProgressOptions = SyncOptions & {
+  onProgress?: SyncProgressCallback;
+};
+
 function readSyncProgress(
-  options: SyncOptions | SyncProgressCallback,
+  options: SyncProgressOptions | SyncProgressCallback,
 ): SyncProgressCallback | null {
   if (typeof options === "function") return options;
-  const candidate = isRecord(options) ? options.onProgress : null;
-  return typeof candidate === "function" ? candidate : null;
+  return options.onProgress ?? null;
 }
 
 /** Reused transaction context supplied by the storage-sync importer. */
+type TransactionSyncOptions<TClient> = SyncOptions & {
+  externalTransaction?: ExternalSyncTransaction<TClient>;
+};
+
 function readExternalTransaction<TClient>(
-  options: SyncOptions | SyncProgressCallback,
+  options: TransactionSyncOptions<TClient> | SyncProgressCallback,
 ): ExternalSyncTransaction<TClient> | null {
-  if (typeof options !== "object" || options === null) return null;
-  const candidate: JsonValue | undefined = options.externalTransaction;
-  return isRecord(candidate)
-    ? (candidate as ExternalSyncTransaction<TClient>)
-    : null;
+  if (typeof options === "function") return null;
+  return options.externalTransaction ?? null;
 }
 
 /** Chats whose message rows changed in this sync, for `last_message_time`. */
@@ -1172,7 +819,7 @@ type SyncResult<TNote extends { updatedAt: unknown }> = {
   revision: number;
   authorNotes: AuthorNoteSummary<TNote>[];
   changed: SyncChangeCounts;
-} & JsonObject;
+};
 
 /** Standard `sync` result with the compact change counts clients read. */
 function buildSyncResult<
@@ -1200,7 +847,7 @@ function buildSyncResult<
       messages: (payload.messages || []).length,
     },
     ...(options.extra ?? {}),
-  } as SyncResult<TNote>;
+  };
 }
 
 /**
@@ -1213,12 +860,12 @@ function buildRevisionResult<
   revision: number;
   authorNotes: readonly TNote[];
   extra?: JsonObject;
-}): { revision: number; authorNotes: AuthorNoteSummary<TNote>[] } & JsonObject {
+}): { revision: number; authorNotes: AuthorNoteSummary<TNote>[] } {
   return {
     revision: options.revision,
     authorNotes: summarizeAuthorNotes(options.authorNotes),
     ...(options.extra ?? {}),
-  } as { revision: number; authorNotes: AuthorNoteSummary<TNote>[] } & JsonObject;
+  };
 }
 
 export {
