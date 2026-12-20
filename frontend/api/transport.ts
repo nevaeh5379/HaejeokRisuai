@@ -11,12 +11,73 @@ export type FetchTransport = (
 ) => Promise<Response>;
 
 /**
+ * Resolves the raw URL string of a fetch input, accepting strings, `URL`
+ * instances, and `Request` objects.
+ * fetch 입력의 원시 URL 문자열을 해석하며 문자열, `URL` 인스턴스,
+ * `Request` 객체를 허용합니다.
+ *
+ * @param input - Fetch input. fetch 입력입니다.
+ * @returns Raw URL string. 원시 URL 문자열입니다.
+ */
+function resolveRawUrl(input: RequestInfo | URL): string {
+  if (typeof input === "string") return input;
+  if (input instanceof URL) return input.toString();
+  return input.url;
+}
+
+/**
+ * Resolves a raw URL against the normalized base origin, keeping absolute
+ * `http(s)` URLs untouched.
+ * 정규화된 베이스 출처에 대해 원시 URL을 해석하며, 절대 `http(s)` URL은
+ * 그대로 유지합니다.
+ *
+ * @param rawUrl - Raw URL string. 원시 URL 문자열입니다.
+ * @param normalizedBase - Normalized base origin. 정규화된 베이스 출처입니다.
+ * @returns Target URL string. 대상 URL 문자열입니다.
+ */
+function resolveTargetUrl(rawUrl: string, normalizedBase: string): string {
+  if (rawUrl.startsWith("http://") || rawUrl.startsWith("https://")) {
+    return rawUrl;
+  }
+  const path = rawUrl.startsWith("/") ? rawUrl : `/${rawUrl}`;
+  return `${normalizedBase}${path}`;
+}
+
+/**
+ * Builds request headers from the init (or inherited `Request` headers) and
+ * attaches the bearer token when none is present.
+ * init(또는 상속된 `Request` 헤더)에서 요청 헤더를 만들고, 인증 헤더가
+ * 없을 때 베어러 토큰을 첨부합니다.
+ *
+ * @param input - Fetch input. fetch 입력입니다.
+ * @param init - Fetch init options. fetch init 옵션입니다.
+ * @param authToken - Optional bearer token. 선택적 베어러 토큰입니다.
+ * @returns Combined headers. 결합된 헤더입니다.
+ */
+function buildHeaders(
+  input: RequestInfo | URL,
+  init: RequestInit | undefined,
+  authToken: string | undefined,
+): Headers {
+  const inherited = input instanceof Request ? input.headers : undefined;
+  const headers = new Headers(init?.headers ?? inherited);
+  if (authToken && !headers.has("authorization")) {
+    headers.set("authorization", `Bearer ${authToken}`);
+  }
+  return headers;
+}
+
+/**
  * Creates an HTTP transport backed by `globalThis.fetch` for communicating
  * with an external Node server (or a loopback Tauri HTTP server).
+ * 외부 Node 서버(또는 루프백 Tauri HTTP 서버)와 통신하기 위해
+ * `globalThis.fetch`에 기반한 HTTP 전송 계층을 생성합니다.
  *
  * @param baseUrl - Base origin URL (e.g. `""` for same-origin or `"http://127.0.0.1:3000"`).
+ *   베이스 출처 URL(동일 출처는 `""`, 예: `"http://127.0.0.1:3000"`).
  * @param authToken - Optional bearer token attached to every request.
- * @returns Fetch-compatible transport function.
+ *   모든 요청에 첨부되는 선택적 베어러 토큰입니다.
+ * @returns Fetch-compatible transport function. fetch 호환 전송 함수입니다.
  */
 export function createHttpFetchTransport(
   baseUrl = "",
@@ -24,24 +85,8 @@ export function createHttpFetchTransport(
 ): FetchTransport {
   const normalizedBase = baseUrl.replace(/\/+$/, "");
   return async (input, init) => {
-    const rawUrl =
-      typeof input === "string"
-        ? input
-        : input instanceof URL
-          ? input.toString()
-          : input.url;
-    const targetUrl =
-      rawUrl.startsWith("http://") || rawUrl.startsWith("https://")
-        ? rawUrl
-        : `${normalizedBase}${rawUrl.startsWith("/") ? rawUrl : `/${rawUrl}`}`;
-
-    const headers = new Headers(
-      init?.headers ?? (input instanceof Request ? input.headers : undefined),
-    );
-    if (authToken && !headers.has("authorization")) {
-      headers.set("authorization", `Bearer ${authToken}`);
-    }
-
+    const targetUrl = resolveTargetUrl(resolveRawUrl(input), normalizedBase);
+    const headers = buildHeaders(input, init, authToken);
     return globalThis.fetch(targetUrl, {
       ...init,
       headers,
@@ -52,9 +97,12 @@ export function createHttpFetchTransport(
 /**
  * Creates a zero-copy `MessageChannel`-backed transport that forwards HTTP
  * `Request` objects to a Dedicated Web Worker running `attachWorkerApiServer`.
+ * `attachWorkerApiServer`를 실행하는 전용 Web Worker에 HTTP `Request` 객체를
+ * 전달하는 제로 카피 `MessageChannel` 기반 전송 계층을 생성합니다.
  *
  * @param worker - Dedicated Web Worker instance hosting the local backend API router.
- * @returns Fetch-compatible transport function.
+ *   로컬 백엔드 API 라우터를 호스팅하는 전용 Web Worker 인스턴스입니다.
+ * @returns Fetch-compatible transport function. fetch 호환 전송 함수입니다.
  */
 export function createWorkerFetchTransport(worker: Worker): FetchTransport {
   return async (input, init) => {

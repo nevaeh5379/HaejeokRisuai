@@ -1,3 +1,12 @@
+import { objectProperty } from "../../shared/protocol/objectProperty.ts";
+import {
+  asBoolean,
+  asEntries,
+  asNumber,
+  asObject,
+  asString,
+} from "./rpc/wireFields.ts";
+
 /**
  * Wire payload shape returned by a storage RPC invocation over WebSocket.
  * WebSocket을 통한 저장소 RPC 호출이 반환하는 와이어 페이로드 형식입니다.
@@ -29,6 +38,9 @@ export class StorageRpcWebSocketDisconnectedError extends Error {
  * A single wire-level storage RPC argument: any JSON-encodable value a caller
  * may pass to a domain method. `undefined` arguments are encoded by the client
  * as a `{ __type: "undefined" }` sentinel before being sent.
+ * 와이어 수준의 단일 저장소 RPC 인수: 호출자가 도메인 메서드에 넘길 수 있는
+ * JSON 인코딩 가능한 모든 값. `undefined` 인수는 전송 전에 클라이언트가
+ * `{ __type: "undefined" }` 센티넬로 인코딩합니다.
  */
 export type StorageRpcWireArg =
   | string
@@ -107,6 +119,13 @@ interface PendingSocketCall {
   resolve: (payload: StorageRpcSocketWirePayload) => void;
   reject: (reason: unknown) => void;
   timer: ReturnType<typeof setTimeout>;
+}
+
+/** Control fields plus the wire payload of one decoded socket frame. */
+interface SocketRpcFrame {
+  type: string | undefined;
+  id: number | undefined;
+  payload: StorageRpcSocketWirePayload;
 }
 
 /**
@@ -250,6 +269,7 @@ export class StorageRpcWebSocketClient implements StorageRpcSocketTransport {
         socket.close(1000, "Client closed");
       } catch {
         // Ignore teardown errors on already-closed sockets.
+        // 이미 종료된 소켓의 정리 오류는 무시합니다.
       }
     }
   }
@@ -260,93 +280,18 @@ export class StorageRpcWebSocketClient implements StorageRpcSocketTransport {
    */
   private async connect(): Promise<void> {
     if (this.closed || this.connecting || this.socket !== null) return;
-    const WsCtor =
-      this.options.WebSocketImpl ??
-      (globalThis.WebSocket as unknown as StorageRpcWebSocketConstructor | undefined);
-    if (typeof WsCtor !== "function") return;
+    const wsCtor = this.resolveWebSocketCtor();
+    if (!wsCtor) return;
 
     this.connecting = true;
     try {
       const auth = await this.options.getAuth();
-      if (this.closed) return;
+      if (this.isClosed()) return;
 
-      const resolved = new URL(this.options.resolveUrl());
-      resolved.protocol = resolved.protocol === "https:" ? "wss:" : "ws:";
-
-      const socket = new WsCtor(resolved.toString());
+      const socket = new wsCtor(this.resolveSocketUrl());
       this.socket = socket;
       this.authenticated = false;
-
-      socket.addEventListener("open", () => {
-        if (this.closed || this.socket !== socket) {
-          socket.close();
-          return;
-        }
-        try {
-          socket.send(
-            JSON.stringify({
-              type: "authenticate",
-              auth,
-              clientId: this.options.clientId,
-            }),
-          );
-        } catch {
-          socket.close();
-        }
-      });
-
-      socket.addEventListener("message", (event) => {
-        if (this.socket !== socket) return;
-        const text =
-          typeof event.data === "string"
-            ? event.data
-            : event.data != null
-              ? String(event.data)
-              : "";
-        if (!text) return;
-
-        let msg: StorageRpcSocketWirePayload & { type?: unknown; id?: unknown };
-        try {
-          msg = JSON.parse(text);
-        } catch {
-          return;
-        }
-
-        if (msg.type === "authenticated") {
-          this.authenticated = true;
-          this.reconnectAttempt = 0;
-          return;
-        }
-
-        if (msg.type === "rpc_result" && typeof msg.id === "number") {
-          const entry = this.pending.get(msg.id);
-          if (!entry) return;
-          this.pending.delete(msg.id);
-          clearTimeout(entry.timer);
-          if (msg.ok === false) {
-            const detail = msg.error ?? `status ${msg.status ?? 500}`;
-            entry.reject(
-              new Error(
-                `Storage RPC failed (${entry.domain}.${entry.method}): ${detail}`,
-              ),
-            );
-          } else {
-            entry.resolve(msg);
-          }
-        }
-      });
-
-      const handleDisconnect = () => {
-        if (this.socket !== socket) return;
-        this.socket = null;
-        this.authenticated = false;
-        this.connecting = false;
-        this.rejectAllPending(new StorageRpcWebSocketDisconnectedError());
-        this.scheduleReconnect();
-      };
-
-      socket.addEventListener("close", handleDisconnect);
-      socket.addEventListener("error", handleDisconnect);
+      this.attachSocketListeners(socket, auth);
     } catch {
       this.socket = null;
       this.authenticated = false;
@@ -354,6 +299,136 @@ export class StorageRpcWebSocketClient implements StorageRpcSocketTransport {
     } finally {
       this.connecting = false;
     }
+  }
+
+  /**
+   * Resolves the WebSocket constructor, preferring the injected override and
+   * falling back to the global `WebSocket` when available.
+   * WebSocket 생성자를 해석하며, 주입된 재정의 우선, 사용할 수 있으면 전역
+   * `WebSocket`으로 폴백합니다.
+   */
+  private resolveWebSocketCtor(): StorageRpcWebSocketConstructor | undefined {
+    return this.options.WebSocketImpl ?? globalThis.WebSocket;
+  }
+
+  /**
+   * Reports whether the client was permanently closed.
+   * 클라이언트가 영구 종료되었는지 보고합니다.
+   */
+  private isClosed(): boolean {
+    return this.closed;
+  }
+
+  /**
+   * Resolves the configured URL with an `ws:`/`wss:` protocol.
+   * 설정된 URL을 `ws:`/`wss:` 프로토콜로 해석합니다.
+   */
+  private resolveSocketUrl(): string {
+    const resolved = new URL(this.options.resolveUrl());
+    resolved.protocol = resolved.protocol === "https:" ? "wss:" : "ws:";
+    return resolved.toString();
+  }
+
+  /**
+   * Registers the open, message, close, and error listeners of one socket.
+   * 하나의 소켓에 open·message·close·error 리스너를 등록합니다.
+   */
+  private attachSocketListeners(
+    socket: StorageRpcWebSocketLike,
+    auth: string,
+  ): void {
+    socket.addEventListener("open", () => {
+      this.handleOpen(socket, auth);
+    });
+    socket.addEventListener("message", (event) => {
+      this.handleMessage(socket, event.data);
+    });
+    const handleDisconnect = () => {
+      this.handleDisconnect(socket);
+    };
+    socket.addEventListener("close", handleDisconnect);
+    socket.addEventListener("error", handleDisconnect);
+  }
+
+  /**
+   * Sends the authenticate frame when the socket is still the active one.
+   * 소켓이 아직 활성 소켓일 때 인증 프레임을 전송합니다.
+   */
+  private handleOpen(socket: StorageRpcWebSocketLike, auth: string): void {
+    if (this.closed || this.socket !== socket) {
+      socket.close();
+      return;
+    }
+    try {
+      socket.send(
+        JSON.stringify({
+          type: "authenticate",
+          auth,
+          clientId: this.options.clientId,
+        }),
+      );
+    } catch {
+      socket.close();
+    }
+  }
+
+  /**
+   * Decodes one message frame and dispatches authentication or RPC results.
+   * 메시지 프레임 하나를 디코딩하여 인증 또는 RPC 결과를 분배합니다.
+   */
+  private handleMessage(
+    socket: StorageRpcWebSocketLike,
+    data: unknown,
+  ): void {
+    if (this.socket !== socket) return;
+    const text = eventText(data);
+    if (!text) return;
+    const frame = parseFrame(text);
+    if (!frame) return;
+    if (frame.type === "authenticated") {
+      this.authenticated = true;
+      this.reconnectAttempt = 0;
+      return;
+    }
+    if (frame.type === "rpc_result" && frame.id !== undefined) {
+      this.settleRpcResult(frame);
+    }
+  }
+
+  /**
+   * Resolves or rejects the pending call matching a decoded RPC result frame.
+   * 디코딩된 RPC 결과 프레임과 일치하는 대기 호출을 반환하거나 거부합니다.
+   */
+  private settleRpcResult(frame: SocketRpcFrame): void {
+    const id = frame.id;
+    if (id === undefined) return;
+    const entry = this.pending.get(id);
+    if (!entry) return;
+    this.pending.delete(id);
+    clearTimeout(entry.timer);
+    if (frame.payload.ok === false) {
+      const detail = frame.payload.error ?? `status ${frame.payload.status ?? 500}`;
+      entry.reject(
+        new Error(
+          `Storage RPC failed (${entry.domain}.${entry.method}): ${detail}`,
+        ),
+      );
+      return;
+    }
+    entry.resolve(frame.payload);
+  }
+
+  /**
+   * Tears down a stale socket, rejects pending calls, and schedules a reconnect.
+   * 오래된 소켓을 정리하고 대기 호출을 거부한 뒤 재연결을 예약합니다.
+   */
+  private handleDisconnect(socket: StorageRpcWebSocketLike): void {
+    if (this.socket !== socket) return;
+    this.socket = null;
+    this.authenticated = false;
+    this.connecting = false;
+    this.rejectAllPending(new StorageRpcWebSocketDisconnectedError());
+    this.scheduleReconnect();
   }
 
   /**
@@ -386,4 +461,52 @@ export class StorageRpcWebSocketClient implements StorageRpcSocketTransport {
     }
     this.pending.clear();
   }
+}
+
+/**
+ * Converts a socket message payload into text, mirroring the original
+ * stringification of non-string frame data.
+ * 소켓 메시지 페이로드를 텍스트로 변환하며, 문자열이 아닌 프레임 데이터의
+ * 기존 문자열화를 반영합니다.
+ *
+ * @param data - Socket event data. 소켓 이벤트 데이터입니다.
+ * @returns Text content, empty for nullish data. 텍스트 내용, nullish 데이터인 경우 빈 문자열입니다.
+ */
+function eventText(data: unknown): string {
+  if (typeof data === "string") return data;
+  if (data == null) return "";
+  return String(data);
+}
+
+/**
+ * Parses one socket text frame into control fields and a wire payload,
+ * returning null for unparseable or non-object frames.
+ * 소켓 텍스트 프레임 하나를 제어 필드와 와이어 페이로드로 파싱하며,
+ * 파싱할 수 없거나 객체가 아닌 프레임에 대해서는 null을 반환합니다.
+ *
+ * @param text - Raw frame text. 원시 프레임 텍스트입니다.
+ * @returns Decoded frame, or null. 디코딩된 프레임 또는 null입니다.
+ */
+function parseFrame(text: string): SocketRpcFrame | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  const frame = asObject(parsed);
+  if (!frame) return null;
+  return {
+    type: asString(objectProperty(frame, "type")),
+    id: asNumber(objectProperty(frame, "id")),
+    payload: {
+      result: objectProperty(frame, "result"),
+      __type: asString(objectProperty(frame, "__type")),
+      entries: asEntries(objectProperty(frame, "entries")),
+      error: asString(objectProperty(frame, "error")),
+      ok: asBoolean(objectProperty(frame, "ok")),
+      code: asString(objectProperty(frame, "code")),
+      status: asNumber(objectProperty(frame, "status")),
+    },
+  };
 }
