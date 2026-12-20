@@ -1,7 +1,7 @@
 import { getLogger } from "@logtape/logtape";
 import { createPresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-import { loadLoreBookV3Prompt } from "../../../lorebook.svelte";
+import { loadLoreBookV3Prompt } from "../../../lorebook/lorebook.svelte";
 import { risuChatParser } from "../../../../parser/parser.svelte";
 import { countTokenTexts } from "../../../../tokenizer/tokenizer";
 import type { ScriptingApiDefinition } from "../../types";

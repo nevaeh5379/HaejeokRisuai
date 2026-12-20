@@ -6,7 +6,7 @@ import {
 } from "./mcplib";
 import { batchStorageNotifications } from "src/ts/storage/sql/storageEvents.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-import { getModuleMcps } from "../modules";
+import { getModuleMcps } from "../modules/modules";
 import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
 import type { groupChat } from "@risuai/protocol/domain/database.ts";

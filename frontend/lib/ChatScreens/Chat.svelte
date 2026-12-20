@@ -31,7 +31,7 @@
   import { ColorSchemeTypeStore } from "src/ts/gui/colorscheme";
   import { longpress } from "src/ts/gui/longtouch";
   import { getModelInfo } from "src/ts/model/modellist";
-  import { risuChatParser } from "src/ts/process/scripts";
+  import { risuChatParser } from "src/ts/process/scripts/scripts";
   import {
     CurrentTriggerIdStore,
     popupStore,
@@ -82,7 +82,7 @@
   import ChatBody from "./ChatBody.svelte";
   import PopupButton from "../UI/PopupButton.svelte";
   import PartialEditController from "./PartialEditController.svelte";
-  import { preLoadChat } from "../../ts/process/coldstorage.svelte";
+  import { preLoadChat } from "../../ts/process/coldstorage/coldstorage.svelte";
   import {
     openLogExporterFrom,
     openLogExporterSingle,
@@ -719,7 +719,7 @@
 
     const beforeChat = snapshotChatFields(currentChat);
     const triggerResult = triggerName
-      ? await import("src/ts/process/triggers").then(({ runTrigger }) =>
+      ? await import("src/ts/process/scripts/triggers").then(({ runTrigger }) =>
           runTrigger(currentChar, "manual", {
             chat: { ...currentChat, message: messages },
             target: executionTarget,
@@ -1529,7 +1529,7 @@
       <button
         class="flex items-center hover:text-blue-500 transition-colors button-icon-tts"
         onclick={async () => {
-          const { sayTTS } = await import("src/ts/process/tts");
+          const { sayTTS } = await import("src/ts/process/tts/tts");
           return sayTTS(
             null,
             isOptimizedStreamingMessage ? rawStreamingText : message,

@@ -6,7 +6,7 @@ import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import BarIcon from "../SideBars/BarIcon.svelte";
     import { createNewCharacter, changeChar, removeChar, duplicateCharacter } from "src/ts/character/operations";
-    import { createNewGroup } from "src/ts/process/group";
+    import { createNewGroup } from "src/ts/process/chat/group";
     import { getCharImage } from "src/ts/character/image";
     import { exportChar } from "src/ts/character/cards/export";
     import { importCharacter } from "src/ts/character/cards/import";

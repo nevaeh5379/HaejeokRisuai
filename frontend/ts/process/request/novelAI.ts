@@ -10,7 +10,7 @@ import {
   resolveNovelAIGenerateUrl,
 } from "@risuai/chat-core/novelAIProvider.ts";
 import { stringlizeNAIChat } from "../models/nai";
-import { unstringlizeChat } from "../stringlize";
+import { unstringlizeChat } from "../chat/stringlize";
 import { resolveRequestCharacter } from "./requestContext";
 import type {
   RequestDataArgumentExtended,

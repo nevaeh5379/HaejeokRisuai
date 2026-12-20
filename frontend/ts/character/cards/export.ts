@@ -28,8 +28,8 @@ import { loadCharacterSnapshot } from "../../plugins/legacyStorageBridge";
 import { NodeStorage } from "../../storage/files/nodeStorage";
 import { reencodeImage } from "../../process/files/inlays";
 import { PngChunk } from "../../media/pngChunk";
-import { CharXWriter } from "../../process/processzip";
-import { exportModuleLegacy } from "../../process/modules";
+import { CharXWriter } from "../../process/files/processzip";
+import { exportModuleLegacy } from "../../process/modules/modules";
 import { getCharXAssetDirectory } from "./assets";
 import type {
   CharacterCardV3,

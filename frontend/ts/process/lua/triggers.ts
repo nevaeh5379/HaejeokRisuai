@@ -8,7 +8,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import type { simpleCharacterArgument } from "../../parser/parser.svelte";
-import { getModuleTriggers } from "../modules";
+import { getModuleTriggers } from "../modules/modules";
 import {
   getActiveChatView,
   loadActiveScriptingCharacter,

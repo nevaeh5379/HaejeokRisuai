@@ -7,9 +7,9 @@ import type { ChatExecutionTarget } from "src/ts/process/request/requestContract
 import { tokenize, type ChatTokenizer } from "../../tokenizer/tokenizer";
 import { requestChatData } from "../request/chatRequestOrchestrator";
 import { HypaProcesser } from "./hypamemory";
-import { stringlizeChat } from "../stringlize";
+import { stringlizeChat } from "../chat/stringlize";
 import { globalFetch } from "src/ts/core/globalApi.svelte";
-import { runSummarizer } from "../transformers";
+import { runSummarizer } from "../models/transformers";
 import { parseChatML } from "src/ts/parser/chatML";
 import { getUserName } from "src/ts/util/util";
 import { tryRunNodeHypaMemory } from "./nodeHypaMemory";

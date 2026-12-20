@@ -1,6 +1,6 @@
 import { getLogger } from "@logtape/logtape";
 import { getInlayAsset } from "../../../files/inlays";
-import { getModules } from "../../../modules";
+import { getModules } from "../../../modules/modules";
 import { requestChatData } from "../../../request/chatRequestOrchestrator";
 import { collectLuaStreamText, parseLuaOptions } from "./shared";
 import type { MultiModal, OpenAIChat } from "@risuai/chat-core/types.ts";

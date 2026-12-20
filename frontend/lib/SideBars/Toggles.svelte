@@ -1,7 +1,7 @@
 <script lang="ts">
 
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
-import { getModuleToggles } from "src/ts/process/modules";
+import { getModuleToggles } from "src/ts/process/modules/modules";
     import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";

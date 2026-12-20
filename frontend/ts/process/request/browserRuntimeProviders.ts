@@ -3,9 +3,9 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { language } from "../../../lang";
 import { pluginProcess, pluginV2 } from "../../plugins/plugins.svelte";
 
-import { unstringlizeChat } from "../stringlize";
+import { unstringlizeChat } from "../chat/stringlize";
 import { applyChatTemplate } from "../templates/chatTemplate";
-import { runTransformers } from "../transformers";
+import { runTransformers } from "../models/transformers";
 import { resolveRequestCharacter } from "./requestContext";
 import { toLegacyCharacter } from "../../plugins/legacyObjects";
 import type {

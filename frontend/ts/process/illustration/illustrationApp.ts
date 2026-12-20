@@ -32,7 +32,7 @@ import {
   readIllustrationHistory,
   readIllustrationMessage,
 } from "@risuai/protocol/src/illustrationStorage.ts";
-import { loadChatDataForTarget } from "../coldstorage.svelte";
+import { loadChatDataForTarget } from "../coldstorage/coldstorage.svelte";
 import { commitChatMessages } from "../../storage/sql/messagePersistence";
 import { getSqlStorage } from "../../storage/sql/sqlStorageFactory";
 import type { IllustrationStorageReader } from "@risuai/protocol/src/illustrationStorage.ts";
@@ -394,7 +394,7 @@ const runner = createIllustrationRunner({
     const { executeImageGeneration } =
       await import("@risuai/protocol/src/imageGeneration.ts");
     const { browserImageRuntime, getImageGenerationSettings } =
-      await import("../imageGenerationBrowser");
+      await import("../image/imageGenerationBrowser");
     const char = (await resolveTarget(target))?.char;
     if (!char) throw new Error("The illustration character was removed");
     const image = await executeImageGeneration(

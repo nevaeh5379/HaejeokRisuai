@@ -453,7 +453,7 @@
         import("./ts/gui/alert"),
       ]);
       const data = new Uint8Array(await file.arrayBuffer());
-      const { readModule } = await import("./ts/process/modules");
+      const { readModule } = await import("./ts/process/modules/modules");
       const module = await readModule(Buffer.from(data));
       if (!module) {
         alertError(language.errors.noData);

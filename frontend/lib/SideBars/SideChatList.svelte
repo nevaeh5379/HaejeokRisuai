@@ -760,7 +760,7 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
         const chaId = activeSelection.chaId;
         if (!chat.id || !chaId) break;
         try {
-          const { renameChatWithAI } = await import("src/ts/process/chatTitle");
+          const { renameChatWithAI } = await import("src/ts/process/chat/chatTitle");
           await renameChatWithAI({
             characterId: chaId,
             chatId: chat.id,
@@ -1050,7 +1050,7 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
           const targetChatId = activeSelection.chatId;
           if (!targetChatId) return;
           const { preLoadChat } =
-            await import("src/ts/process/coldstorage.svelte");
+            await import("src/ts/process/coldstorage/coldstorage.svelte");
           await preLoadChat({ full: true });
           if (activeSelection.chatId !== targetChatId) return;
           alertStore.set({

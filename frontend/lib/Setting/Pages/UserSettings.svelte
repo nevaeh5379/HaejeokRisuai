@@ -17,7 +17,7 @@
         LOCAL_BACKUP_PERFORMANCE_LIMITS,
     } from "src/ts/storage/backup/localBackupPerformance";
     import { exportAsDataset } from "src/ts/storage/backup/exportAsDataset";
-    import { cleanColdStorage } from "src/ts/process/coldstorage.svelte";
+    import { cleanColdStorage } from "src/ts/process/coldstorage/coldstorage.svelte";
     import { migrateLocalInlaysToServer } from "src/ts/process/files/inlays";
     import Help from "src/lib/Others/Help.svelte";
     import CollapsibleSettingsSection from "src/lib/Setting/Wrappers/CollapsibleSettingsSection.svelte";

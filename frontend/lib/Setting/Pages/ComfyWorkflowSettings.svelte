@@ -10,7 +10,7 @@
     COMFY_WORKFLOW_LIST_PATH,
     parseComfyWorkflowList,
     fetchComfyWorkflowObjectInfo,
-  } from "src/ts/process/comfyWorkflowRequest";
+  } from "src/ts/process/image/comfyWorkflowRequest";
   import { selectSingleFile } from "src/ts/util/util";
   import { alertConfirm, alertNormal } from "src/ts/gui/alert";
   import {
@@ -119,7 +119,7 @@
     phase = language.comfyWorkflows.converting;
     const { readApiWorkflow, convertComfyWorkflow } =
       await withComfyWorkflowTimeout(
-        () => import("src/ts/process/comfyWorkflow"),
+        () => import("src/ts/process/image/comfyWorkflow"),
         language.comfyWorkflows.requestTimeout,
       );
     const api = readApiWorkflow(value);

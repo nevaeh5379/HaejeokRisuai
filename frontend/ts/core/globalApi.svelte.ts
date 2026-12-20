@@ -1457,7 +1457,7 @@ export async function getUncleanables(
     for (let cha of sourceCharacters) {
       if (cha?.coldstorage) {
         const { getColdStorageItem } =
-          await import("../process/coldstorage.svelte");
+          await import("../process/coldstorage/coldstorage.svelte");
         const coldData = await getColdStorageItem(cha.coldstorage!);
         if (coldData?.character && coldData.character.chaId === cha.chaId) {
           cha = coldData.character;
@@ -2976,7 +2976,7 @@ export async function loadInternalBackup() {
   const storage = await getSqlStorage();
   const { restoreUpstreamPluginStorage } =
     await import("@risuai/backup-core/upstreamPluginStorage");
-  const { getColdStorageItem } = await import("../process/coldstorage.svelte");
+  const { getColdStorageItem } = await import("../process/coldstorage/coldstorage.svelte");
   decoded.pluginCustomStorage = await restoreUpstreamPluginStorage(
     decoded.pluginCustomStorage,
     getColdStorageItem,

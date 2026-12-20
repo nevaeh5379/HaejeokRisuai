@@ -8,7 +8,7 @@
     import { alertMd, alertWait } from "src/ts/gui/alert";
     import Accordion from "../UI/Accordion.svelte";
     import { getCharToken, getChatToken } from "src/ts/tokenizer/tokenizer";
-    import { tokenizePreset } from "src/ts/process/prompt";
+    import { tokenizePreset } from "src/ts/process/chat/prompt";
 
     
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
@@ -22,8 +22,8 @@ import { v4 } from "uuid";
     import SelectInput from "../UI/GUI/SelectInput.svelte";
     import { applyChatTemplate, chatTemplates } from "src/ts/process/templates/chatTemplate";
     import OptionInput from "../UI/GUI/OptionInput.svelte";
-  import { loadLoreBookV3Prompt } from "src/ts/process/lorebook.svelte";
-  import { getModules } from "src/ts/process/modules";
+  import { loadLoreBookV3Prompt } from "src/ts/process/lorebook/lorebook.svelte";
+  import { getModules } from "src/ts/process/modules/modules";
 
     let previewMode = $state('chat')
     let previewJoin = $state('yes')

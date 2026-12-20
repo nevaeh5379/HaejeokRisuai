@@ -335,7 +335,7 @@ $effect.root(() => {
     trackSettingKeys(MODULE_SETTING_KEYS);
 
     const timer = setTimeout(() => {
-      void import("../process/modules")
+      void import("../process/modules/modules")
         .then(({ moduleUpdate }) => moduleUpdate())
         .catch(() => {});
     }, 50);

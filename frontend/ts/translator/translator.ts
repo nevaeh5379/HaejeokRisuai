@@ -29,9 +29,9 @@ import {
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-import { getModuleRegexScripts } from "../process/modules";
+import { getModuleRegexScripts } from "../process/modules/modules";
 import { getNodetextToSentence, sleep } from "../util/util";
-import { processScriptFull } from "../process/scripts";
+import { processScriptFull } from "../process/scripts/scripts";
 import localforage from "localforage";
 import sendSound from "../../etc/send.mp3";
 

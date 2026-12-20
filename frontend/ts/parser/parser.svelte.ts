@@ -31,7 +31,7 @@ import { isTauri, isNodeServer, isCapacitor } from "src/ts/core/platform";
 import { BoundedCache } from "../memory/boundedCache";
 import { getImageCacheLimit } from "../memory/imageCacheLimits";
 import { getChatVar, setChatVar, getGlobalChatVar } from "./chatVar.svelte";
-import { processScriptFull } from "../process/scripts";
+import { processScriptFull } from "../process/scripts/scripts";
 import { get } from "svelte/store";
 import css, {
   type CssAtRuleAST,
@@ -52,7 +52,7 @@ import {
   getModuleAssets,
   getModuleLorebooks,
   getModules,
-} from "../process/modules";
+} from "../process/modules/modules";
 import hljs from "highlight.js/lib/core";
 import "highlight.js/styles/atom-one-dark.min.css";
 import { language } from "src/lang";

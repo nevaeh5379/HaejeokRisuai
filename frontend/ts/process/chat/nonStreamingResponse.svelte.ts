@@ -9,14 +9,14 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import type { ChatModelResponse } from "@risuai/chat-core/types.ts";
-import { processScriptFull } from "../scripts";
-import { addRerolls } from "../prereroll";
+import { processScriptFull } from "../scripts/scripts";
+import { addRerolls } from "./prereroll";
 import {
   commitTriggeredMessages,
   snapshotTriggeredMessages,
 } from "src/ts/storage/sql/messagePersistence";
-import { runInlayScreen } from "../inlayScreen";
-import { sayTTS } from "../tts";
+import { runInlayScreen } from "../files/inlayScreen";
+import { sayTTS } from "../tts/tts";
 import { trimUntilPunctuation } from "../../util/util";
 import {
   applyOutputTrigger,

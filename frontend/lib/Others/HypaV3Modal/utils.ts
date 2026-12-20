@@ -1,4 +1,4 @@
-import { processScriptFull, risuChatParser } from "src/ts/process/scripts";
+import { processScriptFull, risuChatParser } from "src/ts/process/scripts/scripts";
 import type { Message } from "@risuai/protocol/domain/database.ts";
 import {
   CHARACTER_KEYS,

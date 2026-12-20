@@ -7,9 +7,9 @@ import {
   type CbsConditions,
 } from "src/ts/parser/parser.svelte";
 import { isChatGenerationActive } from "src/ts/process/chat/runtimeState";
-import { processScriptFull } from "src/ts/process/scripts";
+import { processScriptFull } from "src/ts/process/scripts/scripts";
 import { getModelInfo } from "src/ts/model/modellist";
-import { getModuleLorebooks } from "src/ts/process/modules";
+import { getModuleLorebooks } from "src/ts/process/modules/modules";
 import type { Message } from "@risuai/protocol/domain/database.ts";
 import {
   CHARACTER_KEYS,

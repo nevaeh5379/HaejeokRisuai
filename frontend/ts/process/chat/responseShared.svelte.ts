@@ -17,8 +17,8 @@ import {
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { pluginV2 } from "../../plugins/plugins.svelte";
 import { loadChatVarTarget } from "../../parser/chatVar.svelte";
-import { risuChatParser } from "../scripts";
-import { runTrigger } from "../triggers";
+import { risuChatParser } from "../scripts/scripts";
+import { runTrigger } from "../scripts/triggers";
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
 
 type Chat = ChatFields & { message: Message[] };

@@ -11,7 +11,7 @@ import {
   prepareScriptExecutionContext,
   processScriptFull,
   type ScriptExecutionContext,
-} from "../scripts";
+} from "../scripts/scripts";
 import { recordChatGenerationText } from "./generationStats";
 
 export interface StreamDisplayOptions {

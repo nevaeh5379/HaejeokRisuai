@@ -9,7 +9,7 @@
     import TextInput from "src/lib/UI/GUI/TextInput.svelte";
     import TextAreaInput from "src/lib/UI/GUI/TextAreaInput.svelte";
     import Help from "src/lib/Others/Help.svelte";
-    import { displayAllowList, requestAllowList } from "src/ts/process/triggers";
+    import { displayAllowList, requestAllowList } from "src/ts/process/scripts/triggers";
     import type { triggerEffectV2, triggerEffect, triggerscript, triggerV2IfAdvanced } from "@risuai/protocol/domain/triggers.ts";
     import { onDestroy, onMount } from "svelte";
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";

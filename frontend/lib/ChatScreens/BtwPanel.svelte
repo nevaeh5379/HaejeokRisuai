@@ -29,8 +29,8 @@ import type { BtwSession } from "@risuai/protocol/domain/database.ts";
     syncBtwToggleValues,
     updateBtwSessionConfig,
     type BtwToggleDefinition,
-  } from "src/ts/process/btwSession.svelte";
-  import { btwRuntime } from "src/ts/process/btwRuntime.svelte";
+  } from "src/ts/process/btw/btwSession.svelte";
+  import { btwRuntime } from "src/ts/process/btw/btwRuntime.svelte";
   import { selectedCharID } from "src/ts/core/stores.svelte";
   import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";

@@ -10,7 +10,7 @@ import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
 import type { Message } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import { getPersonaPrompt } from "../../util/util";
-import { risuChatParser } from "../scripts";
+import { risuChatParser } from "../scripts/scripts";
 import { safeStructuredClone } from "../../util/polyfill";
 
 /**
@@ -90,7 +90,7 @@ export async function currentIllustrationContext(
       ...message,
       data: message.data.slice(0, message.data.indexOf(item.token)),
     };
-    const { loadLoreBookV3Prompt } = await import("../lorebook.svelte");
+    const { loadLoreBookV3Prompt } = await import("../lorebook/lorebook.svelte");
     const lore = await loadLoreBookV3Prompt(chatTarget, {
       chat: { ...chat, message: [...history, scene] },
       moduleIds: chat.modules,

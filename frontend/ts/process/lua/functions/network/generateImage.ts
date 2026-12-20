@@ -1,7 +1,7 @@
 import { getLogger } from "@logtape/logtape";
 import { writeInlayImage } from "../../../files/inlays";
-import { generateAIImage } from "../../../stableDiff";
-import type { ImageGenerationOptions } from "../../../stableDiff";
+import { generateAIImage } from "../../../image/stableDiff";
+import type { ImageGenerationOptions } from "../../../image/stableDiff";
 import type { ScriptingApiDefinition } from "../../types";
 
 const logger = getLogger(["haejeok", "lua", "network"]);

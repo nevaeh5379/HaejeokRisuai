@@ -12,7 +12,7 @@ import type {
   PromptItemTyped,
   PromptRole,
 } from "@risuai/protocol/domain/promptTypes.ts";
-import { risuChatParser } from "../scripts";
+import { risuChatParser } from "../scripts/scripts";
 import { runLuaEditTrigger } from "../lua";
 import {
   generationOverride,

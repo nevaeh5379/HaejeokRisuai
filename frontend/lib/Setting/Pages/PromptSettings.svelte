@@ -3,7 +3,7 @@
 import { ArrowLeft, PlusIcon, TrashIcon, ChevronsUpDown, ChevronDown } from "@lucide/svelte";
     import { language } from "src/lang";
     import PromptDataItem from "src/lib/UI/PromptDataItem.svelte";
-import { tokenizePreset } from "src/ts/process/prompt";
+import { tokenizePreset } from "src/ts/process/chat/prompt";
     import type { PromptItem } from "@risuai/protocol/domain/promptTypes.ts";
     import type { PresetFields, PresetUpdate } from "@risuai/protocol/domain/preset.ts";
     import { PRESET_SETTING_KEYS, createPresetSettings, type PresetSettings } from "@risuai/protocol/domain/presetSchema.ts";

@@ -1,5 +1,5 @@
 import { getLogger } from "@logtape/logtape";
-import { getModuleLorebooksWithSource } from "../../../modules";
+import { getModuleLorebooksWithSource } from "../../../modules/modules";
 import { risuChatParser } from "../../../../parser/parser.svelte";
 import type { ScriptingApiDefinition } from "../../types";
 

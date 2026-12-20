@@ -39,10 +39,10 @@ import {
 import { createBlankChar } from "../../character/defaults";
 import { v4 } from "uuid";
 import { selectGroupGenerationOrder } from "@risuai/chat-core/group.ts";
-import { risuChatParser } from "../scripts";
-import { getModuleToggles } from "../modules";
+import { risuChatParser } from "../scripts/scripts";
+import { getModuleToggles } from "../modules/modules";
 import { pluginV2 } from "../../plugins/plugins.svelte";
-import { preLoadChat } from "../coldstorage.svelte";
+import { preLoadChat } from "../coldstorage/coldstorage.svelte";
 import { setChatProcessStage } from "./runtimeState";
 import {
   connectionOpen,

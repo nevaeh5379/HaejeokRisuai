@@ -6,7 +6,7 @@ import {
 import { LLMFormat } from "../../model/modellist";
 
 import { sleep } from "../../util/util";
-import { unstringlizeChat } from "../stringlize";
+import { unstringlizeChat } from "../chat/stringlize";
 import { applyChatTemplate } from "../templates/chatTemplate";
 import { resolveRequestCharacter } from "./requestContext";
 import type {

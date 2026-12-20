@@ -7,7 +7,7 @@ import { tokenizeNum } from "../../tokenizer/tokenizer";
 import { language } from "../../../lang";
 import { requestChatData } from "../request/chatRequestOrchestrator";
 import { HypaProcesser } from "../memory/hypamemory";
-import { stableDiff } from "../stableDiff";
+import { stableDiff } from "../image/stableDiff";
 import type { ChatModelResponse, OpenAIChat } from "@risuai/chat-core/types.ts";
 
 type EmotionAsset = [string, string];

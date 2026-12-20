@@ -7,7 +7,7 @@ import {
   DEFAULT_OLLAMA_CLOUD_CHAT_URL,
   resolveOllamaCloudTransportUrl,
 } from "@risuai/chat-core/ollamaProvider.ts";
-import { unstringlizeChat } from "../stringlize";
+import { unstringlizeChat } from "../chat/stringlize";
 import { requestClaude } from "./anthropic";
 import type {
   RequestDataArgumentExtended,

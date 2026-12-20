@@ -19,7 +19,7 @@ import {
 } from "../plugins/legacyStorageBridge";
 import { defaultSdDataFunc } from "../storage/presets/presetDefaults";
 import { chatTabsStore } from "../chat/chatTabs.svelte";
-import { moduleUpdate } from "../process/modules";
+import { moduleUpdate } from "../process/modules/modules";
 import { selectSingleFile } from "../util/util";
 import {
   findCharacterIndexbyId,

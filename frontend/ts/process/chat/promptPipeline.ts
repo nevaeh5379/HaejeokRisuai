@@ -11,7 +11,7 @@ import { resolveIllustrationSettings } from "@risuai/protocol/src/illustration.t
 type Chat = ChatFields & { message: Message[] };
 import { ChatTokenizer } from "../../tokenizer/tokenizer";
 import { setChatProcessStage } from "./runtimeState";
-import { risuChatParser } from "../scripts";
+import { risuChatParser } from "../scripts/scripts";
 import { preparePromptSections } from "./promptSections";
 import {
   estimatePromptTemplateTokens,
@@ -33,7 +33,7 @@ import {
 } from "@risuai/chat-core/prompt.ts";
 
 type LorePrompt = Awaited<
-  ReturnType<typeof import("../lorebook.svelte").loadLoreBookV3Prompt>
+  ReturnType<typeof import("../lorebook/lorebook.svelte").loadLoreBookV3Prompt>
 >;
 
 type PreparedPromptSections = Awaited<ReturnType<typeof preparePromptSections>>;

@@ -7,7 +7,7 @@ import {
 import { clearActiveSelection } from "../storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 import { importCharacter } from "./cards/import";
-import { createNewGroup } from "../process/group";
+import { createNewGroup } from "../process/chat/group";
 import { changeChar, createNewCharacter } from "./operations";
 import { getCharacterListItemByIndex } from "./lookup";
 

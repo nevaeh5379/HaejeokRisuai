@@ -10,7 +10,7 @@
     import { changeChar } from "src/ts/character/operations";
     import { changeChatTo } from "src/ts/core/globalApi.svelte";
     import { findCharacterIndexbyId } from "src/ts/character/lookup";
-    import { preLoadChat, coldStorageHeader } from "src/ts/process/coldstorage.svelte";
+    import { preLoadChat, coldStorageHeader } from "src/ts/process/coldstorage/coldstorage.svelte";
 
     let query = $state('');
     let scope = $state<'all'|'active'|'cold'>('all');

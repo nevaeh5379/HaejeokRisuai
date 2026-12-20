@@ -34,9 +34,9 @@ export interface PromptRuntimeSettings {
 }
 import { safeStructuredClone } from "../../util/polyfill";
 import { getAuthorNoteDefaultText, getPersonaPrompt } from "../../util/util";
-import { risuChatParser } from "../scripts";
+import { risuChatParser } from "../scripts/scripts";
 import { additionalInformations } from "../embedding/addinfo";
-import { loadLoreBookV3Prompt } from "../lorebook.svelte";
+import { loadLoreBookV3Prompt } from "../lorebook/lorebook.svelte";
 import type {
   PromptItem,
   PromptRole,

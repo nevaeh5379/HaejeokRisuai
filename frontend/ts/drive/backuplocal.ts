@@ -1,5 +1,5 @@
 import { restoreUpstreamPluginStorage } from "@risuai/backup-core/upstreamPluginStorage";
-import type { ColdStorageCharacterReference } from "../process/coldstorageData";
+import type { ColdStorageCharacterReference } from "../process/coldstorage/coldstorageData";
 import {
   BaseDirectory,
   mkdir,
@@ -41,7 +41,7 @@ import {
   listColdDataKeys,
   setColdStorageItem,
   type ColdStorageBackupPayload,
-} from "../process/coldstorage.svelte";
+} from "../process/coldstorage/coldstorage.svelte";
 import { NodeStorage } from "../storage/files/nodeStorage";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 import {
@@ -58,7 +58,7 @@ import { runExclusiveLocalBackupOperation } from "./localBackupOperationGate";
 import {
   isNodeRealtimeConnected,
   subscribeNodeBackupProgress,
-} from "../process/nodeRealtimeBackupProgress";
+} from "../process/realtime/nodeRealtimeBackupProgress";
 import {
   compatibilityOptions,
   type ColdStorageValueMap,

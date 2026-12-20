@@ -3,9 +3,9 @@
 import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-  import { resolveModuleRequestRules, type ModuleRuleDecision } from "src/ts/process/moduleRequestRules";
+  import { resolveModuleRequestRules, type ModuleRuleDecision } from "src/ts/process/modules/moduleRequestRules";
   import type { ModuleRequestRule } from "@risuai/protocol/domain/moduleRequestRules.ts";
-  import { capturedModuleRequests, moduleRequestCaptureEnabled, recentModuleRuleDecisions, setModuleRequestCapture, clearModuleRequestCapture, type CapturedModuleRequest } from "src/ts/process/moduleRequestCapture";
+  import { capturedModuleRequests, moduleRequestCaptureEnabled, recentModuleRuleDecisions, setModuleRequestCapture, clearModuleRequestCapture, type CapturedModuleRequest } from "src/ts/process/modules/moduleRequestCapture";
   import Help from "src/lib/Others/Help.svelte";
 
   let { currentModule = $bindable() }: { currentModule: RisuModule } = $props();

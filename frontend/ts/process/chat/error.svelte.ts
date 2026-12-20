@@ -7,7 +7,7 @@ import { v4 } from "uuid";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { alertError } from "../../gui/alert";
-import { reportNodeGenerationFailure } from "../nodeGenerationLifecycle";
+import { reportNodeGenerationFailure } from "../realtime/nodeGenerationLifecycle";
 
 export interface ChatErrorContext {
   selectedChar: number;

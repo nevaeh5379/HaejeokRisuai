@@ -26,7 +26,7 @@ import Check from "src/lib/UI/GUI/CheckInput.svelte";
     import CheckInput from "src/lib/UI/GUI/CheckInput.svelte";
     import TextAreaInput from "src/lib/UI/GUI/TextAreaInput.svelte";
     import { untrack } from "svelte";
-    import { tokenizePreset } from "src/ts/process/prompt";
+    import { tokenizePreset } from "src/ts/process/chat/prompt";
     import { getCharToken } from "src/ts/tokenizer/tokenizer";
     import { PlusIcon, PencilIcon, TrashIcon, DownloadIcon, HardDriveUploadIcon } from "@lucide/svelte";
     import { alertError, alertInput, alertConfirm, alertNormal } from "src/ts/gui/alert";

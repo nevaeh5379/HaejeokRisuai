@@ -7,7 +7,7 @@ import {
   DEFAULT_NOVELLIST_API_URL,
   buildNovelListRequestBody,
 } from "@risuai/chat-core/novelListProvider.ts";
-import { stringlizeAINChat, unstringlizeAIN } from "../stringlize";
+import { stringlizeAINChat, unstringlizeAIN } from "../chat/stringlize";
 import { resolveRequestCharacter } from "./requestContext";
 import type {
   RequestDataArgumentExtended,

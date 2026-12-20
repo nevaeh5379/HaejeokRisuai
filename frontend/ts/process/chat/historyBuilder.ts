@@ -19,19 +19,19 @@ import { getUserName } from "../../util/util";
 import { getModelInfo, LLMFlags } from "../../model/modellist";
 import { readImage } from "../../core/globalApi.svelte";
 import { v4 } from "uuid";
-import { exampleMessage } from "../exampleMessages";
+import { exampleMessage } from "./exampleMessages";
 import {
   prepareScriptExecutionContext,
   processScript,
   processScriptFull,
   risuChatParser,
   type ScriptExecutionContext,
-} from "../scripts";
-import { runTrigger } from "../triggers";
+} from "../scripts/scripts";
+import { runTrigger } from "../scripts/triggers";
 
 import { getInlayAsset } from "../files/inlays";
-import { runImageEmbedding } from "../transformers";
-import { getModuleAssets } from "../modules";
+import { runImageEmbedding } from "../models/transformers";
+import { getModuleAssets } from "../modules/modules";
 import type { MultiModal, OpenAIChat } from "@risuai/chat-core/types.ts";
 import {
   generationOverride,
@@ -40,7 +40,7 @@ import {
 import { getSelectedFirstMessage } from "../../chat/firstMessageSelection";
 
 type LorePrompt = Awaited<
-  ReturnType<typeof import("../lorebook.svelte").loadLoreBookV3Prompt>
+  ReturnType<typeof import("../lorebook/lorebook.svelte").loadLoreBookV3Prompt>
 >;
 type DepthPrompt = LorePrompt["actives"][number];
 type Chat = ChatFields & { message: Message[] };

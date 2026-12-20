@@ -16,16 +16,16 @@ import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { getTools } from "../mcp/mcp";
-import { runTrigger } from "../triggers";
+import { runTrigger } from "../scripts/triggers";
 import { requestChatDataMain } from "./request";
 import type {
   requestDataArgument,
   requestDataResponse,
 } from "./requestContracts";
 import type { ModelModeExtended } from "./shared";
-import { getModules } from "../modules";
-import { resolveModuleRequestRules } from "../moduleRequestRules";
-import { captureModuleRequest } from "../moduleRequestCapture";
+import { getModules } from "../modules/modules";
+import { resolveModuleRequestRules } from "../modules/moduleRequestRules";
+import { captureModuleRequest } from "../modules/moduleRequestCapture";
 
 const CHAT_READ_KEYS: [keyof ChatFields, ...(keyof ChatFields)[]] = [
   "id",

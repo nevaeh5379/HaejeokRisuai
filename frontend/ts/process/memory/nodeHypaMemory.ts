@@ -10,7 +10,7 @@ import {
   type ChatTokenizer,
 } from "../../tokenizer/tokenizer";
 import { requestChatData } from "../request/chatRequestOrchestrator";
-import { runSummarizer } from "../transformers";
+import { runSummarizer } from "../models/transformers";
 
 type HypaAction =
   | { id: string; type: "tokenize"; messages: OpenAIChat[] }

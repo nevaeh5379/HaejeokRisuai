@@ -17,8 +17,8 @@ import { batchStorageNotifications } from "../../storage/sql/storageEvents.svelt
 import { getSqlStorage } from "../../storage/sql/sqlStorageFactory";
 import { hasher } from "../../util/hash";
 import { normalizeOnboarding } from "../onboarding";
-import { readModule } from "../../process/modules";
-import { CharXImporter } from "../../process/processzip";
+import { readModule } from "../../process/modules/modules";
+import { CharXImporter } from "../../process/files/processzip";
 import { PngChunk } from "../../media/pngChunk";
 import { AppendableBuffer, saveAsset } from "../../core/globalApi.svelte";
 import { SettingsMenuIndex, settingsOpen } from "../../core/stores.svelte";

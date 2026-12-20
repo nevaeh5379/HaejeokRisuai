@@ -64,7 +64,7 @@ import {
   type AfterTTSContext,
   type AfterTTSResult,
   type TTSHookFn,
-} from "src/ts/process/ttsHooks";
+} from "src/ts/process/tts/ttsHooks";
 import { getLogger } from "@logtape/logtape";
 
 export { customV3ProviderMetaStore } from "./providerStore";

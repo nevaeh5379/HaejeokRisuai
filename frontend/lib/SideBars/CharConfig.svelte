@@ -57,7 +57,7 @@
     removeChar,
     changeCharImage,
   } from "../../ts/character/operations";
-  import { makeGroupImage } from "../../ts/process/group";
+  import { makeGroupImage } from "../../ts/process/chat/group";
   import LoreBook from "./LoreBook/LoreBookSetting.svelte";
   import {
     alertNormal,
@@ -79,9 +79,9 @@
     getVOICEVOXVoices,
     oaiVoices,
     getNovelAIVoices,
-  } from "src/ts/process/tts";
+  } from "src/ts/process/tts/tts";
   import { getFileSrc } from "src/ts/core/globalApi.svelte";
-  import { addGroupChar, rmCharFromGroup } from "src/ts/process/group";
+  import { addGroupChar, rmCharFromGroup } from "src/ts/process/chat/group";
   import TextInput from "../UI/GUI/TextInput.svelte";
   import NumberInput from "../UI/GUI/NumberInput.svelte";
   import TextAreaInput from "../UI/GUI/TextAreaInput.svelte";
@@ -91,10 +91,10 @@
   import RegexList from "./Scripts/RegexList.svelte";
   import TriggerList from "./Scripts/TriggerList.svelte";
   import CheckInput from "../UI/GUI/CheckInput.svelte";
-  import { updateInlayScreen } from "src/ts/process/inlayScreen";
+  import { updateInlayScreen } from "src/ts/process/files/inlayScreen";
   import MultiLangInput from "../UI/GUI/MultiLangInput.svelte";
-  import { applyModule } from "src/ts/process/modules";
-  import { exportRegex, importRegex } from "src/ts/process/scripts";
+  import { applyModule } from "src/ts/process/modules/modules";
+  import { exportRegex, importRegex } from "src/ts/process/scripts/scripts";
   import SliderInput from "../UI/GUI/SliderInput.svelte";
   import { convertCharacterToModule } from "src/ts/character/convert";
   import { getMimeType } from "src/ts/media";
@@ -1777,7 +1777,7 @@
         <Button
           onclick={async () => {
             const { registerOnnxModel } =
-              await import("src/ts/process/transformers");
+              await import("src/ts/process/models/transformers");
             const model = await registerOnnxModel();
             const config = charConfig;
             if (model && config && config.type === "character") {

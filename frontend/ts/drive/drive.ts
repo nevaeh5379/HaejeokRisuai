@@ -33,7 +33,7 @@ import {
   isColdStorageBackupData,
   listColdDataKeys,
   setColdStorageItem,
-} from "../process/coldstorage.svelte";
+} from "../process/coldstorage/coldstorage.svelte";
 import { NodeStorage } from "../storage/files/nodeStorage";
 import {
   buildPortableLocalBackupDatabase,

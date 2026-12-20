@@ -13,7 +13,7 @@ import {
 } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { createLocalChatExecutor } from "./chat/localExecutor";
-import { runWithPresetChainGenerationGate } from "./presetChainGenerationGate";
+import { runWithPresetChainGenerationGate } from "./chat/presetChainGenerationGate";
 import type { ChatSendOptions } from "@risuai/chat-core/executor.ts";
 import {
   beginNativeChatRequest,
@@ -28,7 +28,7 @@ import {
   endNodeGenerationLifecycle,
   getActiveNodeGenerationLifecycleId,
   reportNodeGenerationFailure,
-} from "./nodeGenerationLifecycle";
+} from "./realtime/nodeGenerationLifecycle";
 
 export type { MultiModal, OpenAIChat } from "@risuai/chat-core/types.ts";
 import type { OpenAIChat } from "@risuai/chat-core/types.ts";

@@ -81,7 +81,7 @@
     loadSideChatList,
     preloadChatSidebarPanel,
   } from "./sidebarPanelLoaders";
-  import { btwRuntime } from "src/ts/process/btwRuntime.svelte";
+  import { btwRuntime } from "src/ts/process/btw/btwRuntime.svelte";
   let sideBarMode = $state(0);
   let editMode = $state(false);
   let menuMode = $state(0);

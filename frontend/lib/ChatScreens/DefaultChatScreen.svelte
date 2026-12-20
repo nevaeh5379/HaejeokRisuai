@@ -81,7 +81,7 @@
     alertWait,
     showHypaV2Alert,
   } from "../../ts/gui/alert";
-  import { processScript } from "src/ts/process/scripts";
+  import { processScript } from "src/ts/process/scripts/scripts";
   import CreatorQuote from "./CreatorQuote.svelte";
   import LiquidMergeSpinner from "../UI/LiquidMergeSpinner.svelte";
   import MainMenu from "../UI/MainMenu.svelte";
@@ -99,7 +99,7 @@
   import {
     coldStorageHeader,
     preLoadChat,
-  } from "src/ts/process/coldstorage.svelte";
+  } from "src/ts/process/coldstorage/coldstorage.svelte";
   import Chats from "./Chats.svelte";
   import ChatTabs from "./ChatTabs.svelte";
   import { chatTabsStore, navigateToChatTab } from "src/ts/chat/chatTabs.svelte";
@@ -787,7 +787,7 @@
     let appendedUserMessage: Message | undefined;
 
     if (messageInput.startsWith("/")) {
-      const { processMultiCommand } = await import("src/ts/process/command");
+      const { processMultiCommand } = await import("src/ts/process/chat/command");
       const commandProcessed = await processMultiCommand(messageInput, {
         characterIndex: selectedCharacterIndex,
         chatIndex: selectedChatIndex,
@@ -831,7 +831,7 @@
           characterId: char.chaId,
           chatId: activeSelection.chatId!,
         };
-        const { runTrigger } = await import("src/ts/process/triggers");
+        const { runTrigger } = await import("src/ts/process/scripts/triggers");
         const beforeChat = snapshotChatFields(activeChat);
         const triggerResult = await runTrigger(char, "input", {
           chat: { ...activeChat, message: messages },
@@ -1005,7 +1005,7 @@
         : $state.snapshot(msgs[responseMessageIndex]);
     const genId = sourceResponse?.generationInfo?.generationId;
     if (genId) {
-      const { Prereroll } = await import("src/ts/process/prereroll");
+      const { Prereroll } = await import("src/ts/process/chat/prereroll");
       const preroll = Prereroll(genId);
       if (preroll && sourceResponse) {
         await createRerollBranch(
@@ -1097,7 +1097,7 @@
       return;
     }
     const { cancelNodeChatGeneration } =
-      await import("../../ts/process/nodeRealtimeSync");
+      await import("../../ts/process/realtime/nodeRealtimeSync");
     await cancelNodeChatGeneration(chatId);
   }
 
@@ -2012,7 +2012,7 @@
               <div
                 class="flex items-center cursor-pointer hover:text-green-500 transition-colors"
                 onclick={() => {
-                  void import("src/ts/process/tts").then(({ stopTTS }) =>
+                  void import("src/ts/process/tts/tts").then(({ stopTTS }) =>
                     stopTTS(),
                   );
                 }}

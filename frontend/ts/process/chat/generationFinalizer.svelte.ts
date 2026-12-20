@@ -15,7 +15,7 @@ import {
   decideAutoContinuation,
   endsWithCompletionPunctuation,
 } from "@risuai/chat-core/finalization.ts";
-import { risuChatParser } from "../scripts";
+import { risuChatParser } from "../scripts/scripts";
 import { peerSync } from "../../sync/multiuser";
 import { processPostGenerationEffects } from "./postGeneration.svelte";
 import { tryCreateNodeAutoContinuationDecision } from "./nodePlanner";

@@ -1,5 +1,5 @@
 import { getLogger } from "@logtape/logtape";
-import { describeModuleSandbox } from "../../../modules";
+import { describeModuleSandbox } from "../../../modules/modules";
 import type { ScriptingApiDefinition } from "../../types";
 
 const logger = getLogger(["haejeok", "lua", "lorebook"]);

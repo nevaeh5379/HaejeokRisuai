@@ -36,7 +36,7 @@ export class DisplayReloadController {
     this.resetCache =
       resetCache ??
       (() => {
-        void import("../process/scripts").then(({ resetScriptCache }) =>
+        void import("../process/scripts/scripts").then(({ resetScriptCache }) =>
           resetScriptCache(),
         );
       });

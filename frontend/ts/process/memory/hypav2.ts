@@ -12,7 +12,7 @@ import type { ChatTokenizer } from "src/ts/tokenizer/tokenizer";
 import { requestChatData } from "../request/chatRequestOrchestrator";
 import { HypaProcesser } from "./hypamemory";
 import { globalFetch } from "src/ts/core/globalApi.svelte";
-import { runSummarizer } from "../transformers";
+import { runSummarizer } from "../models/transformers";
 import {
   tryRunNodeHypaMemory,
   type HypaGenerationContext,

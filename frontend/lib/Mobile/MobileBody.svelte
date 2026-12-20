@@ -5,7 +5,7 @@
     import { isLite } from "src/ts/core/lite";
     import LazyComponent from '../Others/LazyComponent.svelte'
     import { loadCharConfig } from '../SideBars/sidebarPanelLoaders'
-    import { btwRuntime } from 'src/ts/process/btwRuntime.svelte';
+    import { btwRuntime } from 'src/ts/process/btw/btwRuntime.svelte';
     
     const settingsLoader = () => import('../Setting/Settings.svelte')
     const realmLoader = () => import('../UI/Realm/RealmMain.svelte')

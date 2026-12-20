@@ -10,7 +10,7 @@ import {
   type LegacyChatLike,
 } from "@risuai/backup-core/compatibility";
 import { safeStructuredClone } from "../util/polyfill";
-import { coldStorageHeader } from "../process/coldstorageData";
+import { coldStorageHeader } from "../process/coldstorage/coldstorageData";
 
 type IdFactory = () => string;
 type BackupCharacter = LegacyCharacterLike;

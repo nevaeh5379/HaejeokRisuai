@@ -6,8 +6,8 @@ import { language } from "../../../lang";
 import { globalFetch } from "../../core/globalApi.svelte";
 import { risuChatParser } from "../../parser/parser.svelte";
 
-import { OobaParams } from "../prompt";
-import { getStopStrings, unstringlizeChat } from "../stringlize";
+import { OobaParams } from "../chat/prompt";
+import { getStopStrings, unstringlizeChat } from "../chat/stringlize";
 import { applyChatTemplate } from "../templates/chatTemplate";
 import {
   resolveRequestCharacter,
