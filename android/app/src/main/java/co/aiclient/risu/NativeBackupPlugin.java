@@ -14,6 +14,7 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.BufferedOutputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -22,7 +23,10 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.RandomAccessFile;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.Iterator;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -62,8 +66,26 @@ public class NativeBackupPlugin extends Plugin {
         }
 
         boolean raw = Boolean.TRUE.equals(call.getBoolean("raw", false));
+        boolean direct = Boolean.TRUE.equals(call.getBoolean("direct", false));
         executor.execute(() -> {
             try {
+                if (direct) {
+                    String id = UUID.randomUUID().toString();
+                    long totalBytes = contentLength(uri);
+                    sessions.put(
+                        id,
+                        new ImportSession(null, null, null, uri, totalBytes, 0, true)
+                    );
+                    JSObject ret = new JSObject();
+                    ret.put("cancelled", false);
+                    ret.put("id", id);
+                    ret.put("size", totalBytes);
+                    ret.put("assetsWritten", 0);
+                    ret.put("ignoredEntries", 0);
+                    ret.put("raw", true);
+                    call.resolve(ret);
+                    return;
+                }
                 ImportResult imported = raw ? stageRawImport(uri) : extractImport(uri);
                 JSObject ret = new JSObject();
                 ret.put("cancelled", false);
@@ -97,7 +119,7 @@ public class NativeBackupPlugin extends Plugin {
             ? ((Number) lengthRaw).intValue()
             : null;
         ImportSession session = sessions.get(id);
-        if (session == null || !session.specialFile.isFile()) {
+        if (session == null || session.specialFile == null || !session.specialFile.isFile()) {
             call.reject("Unknown import session");
             return;
         }
@@ -158,6 +180,110 @@ public class NativeBackupPlugin extends Plugin {
                 call.reject(message, error);
             }
         });
+    }
+
+    @PluginMethod
+    public void uploadImportFile(PluginCall call) {
+        String id = call.getString("id");
+        String urlString = call.getString("url");
+        JSObject headers = call.getObject("headers");
+        if (id == null || urlString == null || urlString.trim().isEmpty()) {
+            call.reject("Missing import session or upload URL");
+            return;
+        }
+        ImportSession session = sessions.get(id);
+        if (
+            session == null ||
+            (session.sourceUri == null && (session.specialFile == null || !session.specialFile.isFile()))
+        ) {
+            call.reject("Unknown import session");
+            return;
+        }
+
+        executor.execute(() -> {
+            HttpURLConnection connection = null;
+            try {
+                URL url = new URL(urlString);
+                connection = (HttpURLConnection) url.openConnection();
+                connection.setRequestMethod("PUT");
+                connection.setDoOutput(true);
+                connection.setDoInput(true);
+                connection.setUseCaches(false);
+                connection.setConnectTimeout(30_000);
+                connection.setReadTimeout(0);
+
+                if (headers != null) {
+                    Iterator<String> keys = headers.keys();
+                    while (keys.hasNext()) {
+                        String key = keys.next();
+                        String value = headers.optString(key, null);
+                        if (value != null) {
+                            connection.setRequestProperty(key, value);
+                        }
+                    }
+                }
+
+                long totalBytes = session.totalBytes;
+                if (totalBytes <= 0 && session.specialFile != null) {
+                    totalBytes = session.specialFile.length();
+                }
+                if (totalBytes > 0) {
+                    connection.setFixedLengthStreamingMode(totalBytes);
+                } else {
+                    connection.setChunkedStreamingMode(COPY_BUFFER_SIZE);
+                }
+
+                ImportProgressReporter progress = new ImportProgressReporter(totalBytes);
+                ContentResolver resolver = getContext().getContentResolver();
+                try (
+                    InputStream rawInput = session.sourceUri != null
+                        ? requireInput(resolver.openInputStream(session.sourceUri))
+                        : new FileInputStream(session.specialFile);
+                    ProgressInputStream input = new ProgressInputStream(rawInput, progress, "uploading");
+                    OutputStream output = new BufferedOutputStream(
+                        connection.getOutputStream(),
+                        COPY_BUFFER_SIZE
+                    )
+                ) {
+                    copyUntilEof(input, output, new byte[COPY_BUFFER_SIZE]);
+                    output.flush();
+                    progress.report("uploading", input.getBytesRead(), 0, 0, true);
+                }
+
+                int status = connection.getResponseCode();
+                InputStream responseStream = status >= 200 && status < 400
+                    ? connection.getInputStream()
+                    : connection.getErrorStream();
+                String body = readResponseText(responseStream);
+
+                JSObject ret = new JSObject();
+                ret.put("status", status);
+                ret.put("body", body);
+                call.resolve(ret);
+            } catch (Exception error) {
+                String detail = error.getMessage();
+                String message = detail == null || detail.trim().isEmpty()
+                    ? "Failed to stream backup upload"
+                    : "Failed to stream backup upload: " + detail;
+                call.reject(message, error);
+            } finally {
+                if (connection != null) {
+                    connection.disconnect();
+                }
+            }
+        });
+    }
+
+    private static String readResponseText(InputStream stream) throws IOException {
+        if (stream == null) return "";
+        try (InputStream input = stream; ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[8192];
+            int read;
+            while ((read = input.read(buffer)) != -1) {
+                out.write(buffer, 0, read);
+            }
+            return out.toString(StandardCharsets.UTF_8.name());
+        }
     }
 
     @PluginMethod
@@ -595,6 +721,7 @@ public class NativeBackupPlugin extends Plugin {
         final File sessionDir;
         final File specialFile;
         final File stagingDir;
+        final Uri sourceUri;
         final long totalBytes;
         final int assetsWritten;
         final boolean raw;
@@ -608,9 +735,22 @@ public class NativeBackupPlugin extends Plugin {
             int assetsWritten,
             boolean raw
         ) {
+            this(sessionDir, specialFile, stagingDir, null, totalBytes, assetsWritten, raw);
+        }
+
+        ImportSession(
+            File sessionDir,
+            File specialFile,
+            File stagingDir,
+            Uri sourceUri,
+            long totalBytes,
+            int assetsWritten,
+            boolean raw
+        ) {
             this.sessionDir = sessionDir;
             this.specialFile = specialFile;
             this.stagingDir = stagingDir;
+            this.sourceUri = sourceUri;
             this.totalBytes = totalBytes;
             this.assetsWritten = assetsWritten;
             this.raw = raw;

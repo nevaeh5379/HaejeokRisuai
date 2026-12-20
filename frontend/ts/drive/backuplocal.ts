@@ -153,7 +153,7 @@ async function getLocalBackupPerformance(): Promise<LocalBackupPerformanceSettin
 }
 
 interface NativeBackupPlugin {
-  openImport(options?: { raw?: boolean }): Promise<{
+  openImport(options?: { raw?: boolean; direct?: boolean }): Promise<{
     cancelled?: boolean;
     id?: string;
     size?: number;
@@ -166,6 +166,11 @@ interface NativeBackupPlugin {
     offset: number;
     length: number;
   }): Promise<{ data: string; bytesRead: number; eof: boolean }>;
+  uploadImportFile(options: {
+    id: string;
+    url: string;
+    headers: Record<string, string>;
+  }): Promise<{ status: number; body: string }>;
   commitImport(options: { id: string }): Promise<void>;
   closeImport(options: { id: string }): Promise<void>;
   addListener(
@@ -175,7 +180,13 @@ interface NativeBackupPlugin {
 }
 
 interface NativeImportProgress {
-  stage: "extracting" | "committing" | "fallback" | "staging" | "complete";
+  stage:
+    | "extracting"
+    | "committing"
+    | "fallback"
+    | "staging"
+    | "uploading"
+    | "complete";
   bytesRead?: number;
   totalBytes?: number;
   assetsProcessed?: number;
@@ -1465,10 +1476,17 @@ async function runLocalBackupRestore<T>(
   });
 }
 
+type NativeDirectBackupUploader = (
+  nodeStorage: NodeStorage,
+  job: Awaited<ReturnType<NodeStorage["backup"]["createImportJob"]>>,
+  onUploadProgress: (receivedBytes: number, totalBytes: number) => void,
+) => Promise<Awaited<ReturnType<NodeStorage["backup"]["uploadImportFile"]>>>;
+
 async function restoreNodeLocalBackupSourceUnlocked(
   file: LocalBackupSource,
   uploadStart = 2,
   directFile?: Blob,
+  nativeDirectUpload?: NativeDirectBackupUploader,
 ) {
   await forageStorage.Init();
   if (!(forageStorage.realStorage instanceof NodeStorage)) {
@@ -1508,14 +1526,19 @@ async function restoreNodeLocalBackupSourceUnlocked(
     applyRemoteProgress(state),
   );
 
-  // A browser File can be streamed by the user agent in one request without
-  // materializing it. Native/Tauri sources retain resumable bounded requests.
-  const upload = directFile
-    ? nodeStorage.backup.uploadImportFile(job.id, directFile, job.uploadToken)
-    : nodeStorage.backup.uploadImportStream(job.id, file.stream(), file.size, {
-        onProgress: (state) =>
-          progressReporter.updateUpload(state.receivedBytes, state.totalBytes),
-      });
+  // Android remote restores stream directly from the picked content URI in Java
+  // to the server without copying to cache or Base64-bouncing over the JS bridge.
+  // Browser Files stream in one request; Tauri retains resumable bounded chunks.
+  const upload = nativeDirectUpload
+    ? nativeDirectUpload(nodeStorage, job, (receivedBytes, totalBytes) =>
+        progressReporter.updateUpload(receivedBytes, totalBytes),
+      )
+    : directFile
+      ? nodeStorage.backup.uploadImportFile(job.id, directFile, job.uploadToken)
+      : nodeStorage.backup.uploadImportStream(job.id, file.stream(), file.size, {
+          onProgress: (state) =>
+            progressReporter.updateUpload(state.receivedBytes, state.totalBytes),
+        });
   const polling = (async () => {
     while (keepPolling) {
       if (!isNodeRealtimeConnected()) {
@@ -1587,6 +1610,9 @@ async function loadCapacitorLocalBackupUnlocked(): Promise<void> {
   if (!nativeBackup) throw new Error("Native backup importer is unavailable");
   const remote: boolean = usesRemoteBackupApi(forageStorage.realStorage);
   reportLocalBackupRestoreProgress("selectingSource", { percent: 0 });
+  let onDirectUploadProgress:
+    | ((receivedBytes: number, totalBytes: number) => void)
+    | null = null;
   const progressListener: Awaited<
     ReturnType<NativeBackupPlugin["addListener"]>
   > = await nativeBackup.addListener(
@@ -1594,6 +1620,10 @@ async function loadCapacitorLocalBackupUnlocked(): Promise<void> {
     (event: NativeImportProgress): void => {
       const bytesRead: number = Math.max(0, event.bytesRead ?? 0);
       const totalBytes: number = Math.max(0, event.totalBytes ?? 0);
+      if (remote && event.stage === "uploading") {
+        onDirectUploadProgress?.(bytesRead, totalBytes);
+        return;
+      }
       const copySpan: number = remote ? 18 : 43;
       let percent: number =
         totalBytes > 0
@@ -1623,7 +1653,7 @@ async function loadCapacitorLocalBackupUnlocked(): Promise<void> {
 
   try {
     const selected: Awaited<ReturnType<NativeBackupPlugin["openImport"]>> =
-      await nativeBackup.openImport(remote ? { raw: true } : undefined);
+      await nativeBackup.openImport(remote ? { direct: true } : undefined);
     if (selected.cancelled) {
       alertClear();
       return;
@@ -1645,8 +1675,32 @@ async function loadCapacitorLocalBackupUnlocked(): Promise<void> {
         size,
       );
       if (remote) {
-        reportLocalBackupRestoreProgress("reading", { percent: 20 });
-        await restoreNodeLocalBackupSourceUnlocked(source, 20);
+        reportLocalBackupRestoreProgress("reading", { percent: 2 });
+        await restoreNodeLocalBackupSourceUnlocked(
+          source,
+          2,
+          undefined,
+          async (nodeStorage, job, onUploadProgress) => {
+            onDirectUploadProgress = onUploadProgress;
+            try {
+              const target = nodeStorage.backup.getDirectUploadTarget(
+                job.id,
+                job.uploadToken,
+              );
+              const response = await nativeBackup.uploadImportFile({
+                id,
+                url: target.url,
+                headers: target.headers,
+              });
+              return nodeStorage.backup.parseImportCompletionResponse(
+                response.status,
+                response.body,
+              );
+            } finally {
+              onDirectUploadProgress = null;
+            }
+          },
+        );
       } else {
         reportLocalBackupRestoreProgress("reading", { percent: 50 });
         await restoreLocalBackupSourceUnlocked(
