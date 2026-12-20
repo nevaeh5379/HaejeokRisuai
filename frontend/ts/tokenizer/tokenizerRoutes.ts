@@ -148,14 +148,19 @@ export function resolveNamedTokenizerRoute(
   fallback: TokenizeRoute,
 ): TokenizeRoute {
   if (!name) return fallback;
-  return namedTokenizerRoutes[name] ?? fallback;
+  if (Object.hasOwn(namedTokenizerRoutes, name)) {
+    return namedTokenizerRoutes[name];
+  }
+  return fallback;
 }
 
 export function resolveModelTokenizerRoute(
   tokenizer: LLMTokenizer,
   googleClaudeTokenizing: boolean,
 ): TokenizeRoute {
-  const route = modelTokenizerRoutes[tokenizer] ?? FALLBACK_TIKTOKEN_ROUTE;
+  const route = Object.hasOwn(modelTokenizerRoutes, tokenizer)
+    ? modelTokenizerRoutes[tokenizer]
+    : FALLBACK_TIKTOKEN_ROUTE;
   // The Google API endpoint is only used when the user opted into it; otherwise
   // Gemini and Gemma models share the local Gemma vocabulary.
   if (route.kind === "googleCloud" && !googleClaudeTokenizing) {

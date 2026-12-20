@@ -1,4 +1,5 @@
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+import { z } from "zod";
 
 import {
   NANOGPT_PERSONALIZED_MODELS_ENDPOINT,
@@ -58,35 +59,6 @@ export type NanoGPTSubscriptionUsage = {
   period: { currentPeriodEnd: string };
 };
 
-export async function getNanoGPTBalance(
-  key: string,
-): Promise<NanoGPTBalance | null> {
-  try {
-    const res = await fetch(NANOGPT_BALANCE_ENDPOINT, {
-      method: "POST",
-      headers: { "x-api-key": key, "Content-Type": "application/json" },
-    });
-    if (!res.ok) return null;
-    return await res.json();
-  } catch {
-    return null;
-  }
-}
-
-export async function getNanoGPTSubscription(
-  key: string,
-): Promise<NanoGPTSubscriptionUsage | null> {
-  try {
-    const res = await fetch(NANOGPT_SUBSCRIPTION_ENDPOINT, {
-      headers: { Authorization: "Bearer " + key },
-    });
-    if (!res.ok) return null;
-    return await res.json();
-  } catch {
-    return null;
-  }
-}
-
 type NanoGPTPriceComparison = {
   platformVsOfficial: {
     inputDiscountPct: number;
@@ -127,6 +99,195 @@ export type NanoGPTModelProviders = {
   };
 };
 
+const balanceSchema = z.object({
+  usd_balance: z.string(),
+  nano_balance: z.string(),
+  nanoDepositAddress: z.string(),
+});
+
+const usageBucketSchema = z.object({
+  used: z.number(),
+  remaining: z.number(),
+  percentUsed: z.number(),
+  resetAt: z.number(),
+});
+
+const priceComparisonSchema = z.object({
+  platformVsOfficial: z.object({
+    inputDiscountPct: z.number(),
+    outputDiscountPct: z.number(),
+    inputDirection: z.union([z.literal("less"), z.literal("more")]),
+    outputDirection: z.union([z.literal("less"), z.literal("more")]),
+  }),
+  hasUserDiscount: z.boolean(),
+});
+
+const subscriptionSchema = z.object({
+  active: z.boolean(),
+  state: z.union([
+    z.literal("active"),
+    z.literal("grace"),
+    z.literal("inactive"),
+  ]),
+  graceUntil: z.string().nullable(),
+  cancelAtPeriodEnd: z.boolean(),
+  limits: z.object({
+    weeklyInputTokens: z.number().nullable(),
+    dailyInputTokens: z.number().nullable(),
+    dailyImages: z.number().nullable(),
+  }),
+  weeklyInputTokens: usageBucketSchema.nullable(),
+  dailyInputTokens: usageBucketSchema.nullable(),
+  dailyImages: usageBucketSchema.nullable(),
+  period: z.object({ currentPeriodEnd: z.string() }),
+});
+
+const modelProviderSchema = z.object({
+  provider: z.string(),
+  pricing: z.object({
+    inputPer1kTokens: z.number(),
+    outputPer1kTokens: z.number(),
+    cacheReadInputPer1kTokens: z.number().optional(),
+  }),
+  available: z.boolean(),
+  supportsPromptCaching: z.boolean().optional(),
+  quantization: z.string().optional(),
+  comparison: priceComparisonSchema.optional(),
+});
+
+const modelProvidersSchema = z.object({
+  canonicalId: z.string(),
+  displayName: z.string(),
+  supportsProviderSelection: z.boolean(),
+  defaultPrice: z.object({
+    inputPer1kTokens: z.number(),
+    outputPer1kTokens: z.number(),
+  }),
+  providers: z.array(modelProviderSchema),
+  autoTps: z.number().optional(),
+  autoTtftMs: z.number().optional(),
+  autoComparison: priceComparisonSchema.optional(),
+  officialBaseline: z
+    .object({
+      provider: z.string(),
+      label: z.string(),
+      officialModelId: z.string(),
+      pricing: z.object({
+        inputPer1kTokens: z.number(),
+        outputPer1kTokens: z.number(),
+      }),
+    })
+    .optional(),
+});
+
+const rawPriceSchema = z.union([z.string(), z.number()]).optional();
+
+const rawModelSchema = z.object({
+  id: z.string(),
+  name: z.string().optional(),
+  owned_by: z.string().optional(),
+  context_length: z.number().optional(),
+  max_output_tokens: z.number().optional(),
+  description: z.string().optional(),
+  capabilities: z.record(z.string(), z.boolean()).optional(),
+  pricing: z
+    .object({
+      prompt: rawPriceSchema,
+      completion: rawPriceSchema,
+    })
+    .optional(),
+});
+
+/**
+ * Parses a raw price value into a number, mirroring the historical rule:
+ * `null`/`undefined`/empty strings and non-numeric values become
+ * `undefined`, everything else becomes its numeric value.
+ * 원시 가격 값을 숫자로 구문 분석합니다(과거 규칙과 동일): `null`/
+ * `undefined`/빈 문자열과 숫자가 아닌 값은 `undefined`가 되고,
+ * 나머지는 숫자 값이 됩니다.
+ *
+ * @param raw - Raw price value from the API. API의 원시 가격 값입니다.
+ * @returns Parsed price, or `undefined` when unavailable.
+ * 구문 분석된 가격이며, 사용할 수 없으면 `undefined`입니다.
+ */
+function parsePrice(raw: unknown): number | undefined {
+  const n = Number(raw);
+  return raw != null && raw !== "" && !isNaN(n) ? n : undefined;
+}
+
+/**
+ * Converts one raw model entry into `NanoGPTModelInfo`, applying the same
+ * fallbacks as the historical mapping (`name || id`, zeroed counters, etc.).
+ * 원시 모델 항목 하나를 `NanoGPTModelInfo`로 변환하며, 과거 매핑과 동일한
+ * 대체값(`name || id`, 0 카운터 등)을 적용합니다.
+ *
+ * @param raw - Raw model entry. 원시 모델 항목입니다.
+ * @returns Normalized model info. 정규화된 모델 정보입니다.
+ */
+function toNanoGPTModelInfo(raw: z.infer<typeof rawModelSchema>): NanoGPTModelInfo {
+  return {
+    id: raw.id,
+    name: raw.name || raw.id,
+    owned_by: raw.owned_by ?? "",
+    context_length: raw.context_length ?? 0,
+    max_output_tokens: raw.max_output_tokens ?? 0,
+    description: raw.description ?? "",
+    capabilities: raw.capabilities ?? {},
+    promptPrice1M: parsePrice(raw.pricing?.prompt),
+    completionPrice1M: parsePrice(raw.pricing?.completion),
+  };
+}
+
+/**
+ * Validates a parsed JSON payload against a schema and returns the typed
+ * result, or `null` when the payload does not match.
+ * 구문 분석된 JSON 페이로드를 스키마로 검증해 타입된 결과를 반환하며,
+ * 일치하지 않으면 `null`을 반환합니다.
+ *
+ * @param schema - Zod schema to validate against. 검증에 사용할 Zod 스키마입니다.
+ * @param json - Parsed JSON payload. 구문 분석된 JSON 페이로드입니다.
+ * @returns Typed payload, or `null` when invalid.
+ * 타입된 페이로드이며, 잘못되면 `null`입니다.
+ */
+function parseWithSchema<T extends z.ZodType>(
+  schema: T,
+  json: unknown,
+): z.infer<T> | null {
+  const parsed = schema.safeParse(json);
+  return parsed.success ? parsed.data : null;
+}
+
+export async function getNanoGPTBalance(
+  key: string,
+): Promise<NanoGPTBalance | null> {
+  try {
+    const res = await fetch(NANOGPT_BALANCE_ENDPOINT, {
+      method: "POST",
+      headers: { "x-api-key": key, "Content-Type": "application/json" },
+    });
+    if (!res.ok) return null;
+    const json: unknown = await res.json();
+    return parseWithSchema(balanceSchema, json);
+  } catch {
+    return null;
+  }
+}
+
+export async function getNanoGPTSubscription(
+  key: string,
+): Promise<NanoGPTSubscriptionUsage | null> {
+  try {
+    const res = await fetch(NANOGPT_SUBSCRIPTION_ENDPOINT, {
+      headers: { Authorization: "Bearer " + key },
+    });
+    if (!res.ok) return null;
+    const json: unknown = await res.json();
+    return parseWithSchema(subscriptionSchema, json);
+  } catch {
+    return null;
+  }
+}
+
 export async function getNanoGPTModelProviders(
   key: string,
   modelId: string,
@@ -139,10 +300,29 @@ export async function getNanoGPTModelProviders(
       },
     );
     if (!res.ok) return null;
-    return await res.json();
+    const json: unknown = await res.json();
+    return parseWithSchema(modelProvidersSchema, json);
   } catch {
     return null;
   }
+}
+
+/**
+ * Maps the `data` array of a raw NanoGPT models response into
+ * `NanoGPTModelInfo` entries, returning an empty list for invalid payloads.
+ * 원시 NanoGPT 모델 응답의 `data` 배열을 `NanoGPTModelInfo` 항목으로
+ * 매핑하며, 잘못된 페이로드면 빈 목록을 반환합니다.
+ *
+ * @param json - Parsed JSON payload. 구문 분석된 JSON 페이로드입니다.
+ * @returns Normalized model list. 정규화된 모델 목록입니다.
+ */
+function mapRawModels(json: unknown): NanoGPTModelInfo[] {
+  const parsed = z
+    .object({ data: z.array(rawModelSchema).optional() })
+    .safeParse(json);
+  if (!parsed.success) return [];
+  const models = parsed.data.data ?? [];
+  return models.map(toNanoGPTModelInfo);
 }
 
 export async function getNanoGPTSubscriptionModels(
@@ -157,19 +337,8 @@ export async function getNanoGPTSubscriptionModels(
       },
     );
     if (!res.ok) return [];
-    const json = await res.json();
-    const models: any[] = json?.data ?? [];
-    return models.map((m) => ({
-      id: m.id,
-      name: m.name || m.id,
-      owned_by: m.owned_by ?? "",
-      context_length: m.context_length ?? 0,
-      max_output_tokens: m.max_output_tokens ?? 0,
-      description: m.description ?? "",
-      capabilities: m.capabilities ?? {},
-      promptPrice1M: parsePrice(m.pricing?.prompt),
-      completionPrice1M: parsePrice(m.pricing?.completion),
-    }));
+    const json: unknown = await res.json();
+    return mapRawModels(json);
   } catch {
     return [];
   }
@@ -183,28 +352,15 @@ export async function getNanoGPTModels(): Promise<NanoGPTModelInfo[]> {
     const endpoint =
       (key ? NANOGPT_PERSONALIZED_MODELS_ENDPOINT : NANOGPT_MODELS_ENDPOINT) +
       "?detailed=true";
-    const headers: Record<string, string> = {
-      "Content-Type": "application/json",
-    };
-    if (key) headers["Authorization"] = "Bearer " + key;
 
-    const res = await fetch(endpoint, { headers });
-    const json = await res.json();
-
-    const models: any[] = json?.data ?? [];
-
-    return models.map((m) => ({
-      id: m.id,
-      name: m.name || m.id,
-      owned_by: m.owned_by ?? "",
-      context_length: m.context_length ?? 0,
-      max_output_tokens: m.max_output_tokens ?? 0,
-      description: m.description ?? "",
-      capabilities: m.capabilities ?? {},
-      promptPrice1M: parsePrice(m.pricing?.prompt),
-      completionPrice1M: parsePrice(m.pricing?.completion),
-    }));
-  } catch (e) {
+    const res = await fetch(endpoint, {
+      headers: key
+        ? { "Content-Type": "application/json", Authorization: "Bearer " + key }
+        : { "Content-Type": "application/json" },
+    });
+    const json: unknown = await res.json();
+    return mapRawModels(json);
+  } catch {
     return [];
   }
 }
@@ -235,9 +391,4 @@ export function toModelGridItem(m: NanoGPTModelInfo): ModelGridItem {
     sortPrice: m.promptPrice1M ?? Infinity,
     prices,
   };
-}
-
-function parsePrice(raw: any): number | undefined {
-  const n = Number(raw);
-  return raw != null && raw !== "" && !isNaN(n) ? n : undefined;
 }

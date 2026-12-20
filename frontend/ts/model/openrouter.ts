@@ -1,4 +1,5 @@
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+import { z } from "zod";
 
 import type { ModelGridItem } from "./modelGrid";
 
@@ -31,6 +32,93 @@ export type OpenRouterModelInfo = {
   internalReasoningPrice1M: PriceEntry;
 };
 
+const providerSchema = z.object({
+  data: z.array(z.object({ name: z.string(), slug: z.string() })),
+});
+
+const rawPriceSchema = z.union([z.string(), z.number()]).optional();
+
+const rawModelSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  context_length: z.number(),
+  description: z.string().optional(),
+  pricing: z.object({
+    prompt: rawPriceSchema,
+    completion: rawPriceSchema,
+    input_cache_read: rawPriceSchema,
+    input_cache_write: rawPriceSchema,
+    internal_reasoning: rawPriceSchema,
+  }),
+});
+
+const modelsSchema = z.object({ data: z.array(rawModelSchema) });
+
+type RawOpenRouterModel = z.infer<typeof rawModelSchema>;
+
+/**
+ * Converts a raw OpenRouter pricing string or number into a per-1M-token
+ * price, mirroring the historical rule: missing/empty/non-numeric values
+ * become `undefined`, everything else is scaled by 1,000,000.
+ * 원시 OpenRouter 가격 문자열이나 숫자를 100만 토큰당 가격으로 변환합니다
+ * (과거 규칙과 동일): 누락/빈/숫자가 아닌 값은 `undefined`가 되고,
+ * 나머지는 1,000,000배 환산됩니다.
+ *
+ * @param raw - Raw pricing value. 원시 가격 값입니다.
+ * @returns Scaled per-1M price, or `undefined` when unavailable.
+ * 100만 토큰당 변환 가격이며, 사용할 수 없으면 `undefined`입니다.
+ */
+function toPrice1M(raw: string | number | undefined): PriceEntry {
+  const n = Number(raw);
+  return raw !== undefined && raw !== "" && !isNaN(n)
+    ? n * 1_000_000
+    : undefined;
+}
+
+/**
+ * Converts one raw OpenRouter model entry into `OpenRouterModelInfo`,
+ * keeping the historical price-weighted display and name formatting.
+ * 원시 OpenRouter 모델 항목 하나를 `OpenRouterModelInfo`로 변환하며,
+ * 과거의 가격 가중 표시와 이름 형식을 유지합니다.
+ *
+ * @param model - Raw model entry. 원시 모델 항목입니다.
+ * @returns Normalized model info. 정규화된 모델 정보입니다.
+ */
+function toOpenRouterModelInfo(model: RawOpenRouterModel): OpenRouterModelInfo {
+  const price =
+    (Number(model.pricing.prompt) * 3 + Number(model.pricing.completion)) / 4;
+  const priceDisplay =
+    price > 0 ? `$${(price * 1000).toFixed(5)}/1k` : "Free";
+  const legacyName =
+    price > 0
+      ? `${model.name} - $${(price * 1000).toFixed(5)}/1k`
+      : `${model.name} - Free`;
+
+  const colonIdx = model.name.indexOf(":");
+  const provider =
+    colonIdx !== -1
+      ? model.name.slice(0, colonIdx).trim()
+      : model.id.split("/")[0];
+  const cleanName =
+    colonIdx !== -1 ? model.name.slice(colonIdx + 1).trim() : model.name;
+
+  return {
+    id: model.id,
+    name: legacyName,
+    cleanName,
+    provider,
+    price,
+    priceDisplay,
+    context_length: model.context_length,
+    description: model.description ?? "",
+    promptPrice1M: toPrice1M(model.pricing.prompt),
+    completionPrice1M: toPrice1M(model.pricing.completion),
+    cacheReadPrice1M: toPrice1M(model.pricing.input_cache_read),
+    cacheWritePrice1M: toPrice1M(model.pricing.input_cache_write),
+    internalReasoningPrice1M: toPrice1M(model.pricing.internal_reasoning),
+  };
+}
+
 export async function getOpenRouterProviders(): Promise<
   { name: string; slug: string }[]
 > {
@@ -41,17 +129,17 @@ export async function getOpenRouterProviders(): Promise<
       "Content-Type": "application/json",
     };
 
-    const providers: { data: { name: string; slug: string }[] } = await fetch(
-      "https://openrouter.ai/api/v1/providers",
-      {
-        headers,
-      },
-    ).then((res) => res.json());
+    const response = await fetch("https://openrouter.ai/api/v1/providers", {
+      headers,
+    });
+    const json: unknown = await response.json();
+    const parsed = providerSchema.safeParse(json);
+    if (!parsed.success) return [];
 
-    return providers.data
+    return parsed.data.data
       .map(({ name, slug }) => ({ name, slug }))
       .sort((a, b) => a.name.localeCompare(b.name));
-  } catch (error) {
+  } catch {
     return [];
   }
 }
@@ -64,63 +152,18 @@ export async function getOpenRouterModels(): Promise<OpenRouterModelInfo[]> {
       "Content-Type": "application/json",
     };
 
-    const aim = await fetch("https://openrouter.ai/api/v1/models", {
+    const response = await fetch("https://openrouter.ai/api/v1/models", {
       headers,
-    }).then((res) => res.json());
+    });
+    const json: unknown = await response.json();
+    const parsed = modelsSchema.safeParse(json);
+    if (!parsed.success) return [];
 
-    return aim.data
-      .map((model: any) => {
-        const price =
-          (Number(model.pricing.prompt) * 3 +
-            Number(model.pricing.completion)) /
-          4;
-        const priceDisplay =
-          price > 0 ? `$${(price * 1000).toFixed(5)}/1k` : "Free";
-        const legacyName =
-          price > 0
-            ? `${model.name} - $${(price * 1000).toFixed(5)}/1k`
-            : `${model.name} - Free`;
-
-        const colonIdx = model.name.indexOf(":");
-        const provider =
-          colonIdx !== -1
-            ? model.name.slice(0, colonIdx).trim()
-            : model.id.split("/")[0];
-        const cleanName =
-          colonIdx !== -1 ? model.name.slice(colonIdx + 1).trim() : model.name;
-
-        const toPrice1M = (raw: any): PriceEntry => {
-          const n = Number(raw);
-          return raw !== undefined && raw !== null && raw !== "" && !isNaN(n)
-            ? n * 1_000_000
-            : undefined;
-        };
-
-        return {
-          id: model.id,
-          name: legacyName,
-          cleanName,
-          provider,
-          price,
-          priceDisplay,
-          context_length: model.context_length,
-          description: model.description ?? "",
-          promptPrice1M: toPrice1M(model.pricing?.prompt),
-          completionPrice1M: toPrice1M(model.pricing?.completion),
-          cacheReadPrice1M: toPrice1M(model.pricing?.input_cache_read),
-          cacheWritePrice1M: toPrice1M(model.pricing?.input_cache_write),
-          internalReasoningPrice1M: toPrice1M(
-            model.pricing?.internal_reasoning,
-          ),
-        };
-      })
-      .filter((model: OpenRouterModelInfo) => {
-        return model.price >= 0;
-      })
-      .sort((a: OpenRouterModelInfo, b: OpenRouterModelInfo) => {
-        return a.price - b.price;
-      });
-  } catch (error) {
+    return parsed.data.data
+      .map(toOpenRouterModelInfo)
+      .filter((model) => model.price >= 0)
+      .sort((a, b) => a.price - b.price);
+  } catch {
     return [];
   }
 }
@@ -160,11 +203,7 @@ export async function getFreeOpenRouterModels() {
   const models = await getOpenRouterModels();
   return (
     models
-      .filter((model: any) => {
-        return model.name.endsWith("Free");
-      })
-      .sort((a: any, b: any) => {
-        return b.context_length - a.context_length;
-      })[0].id ?? ""
+      .filter((model) => model.name.endsWith("Free"))
+      .sort((a, b) => b.context_length - a.context_length)[0].id
   );
 }

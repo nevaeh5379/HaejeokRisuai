@@ -72,7 +72,7 @@ export interface LLMModel {
  */
 export function applyGeminiThinkingLevel(model: LLMModel): LLMModel {
   if (
-    !model.flags?.includes(LLMFlags.geminiThinkingLevel) ||
+    !model.flags.includes(LLMFlags.geminiThinkingLevel) ||
     (model.format !== LLMFormat.GoogleCloud &&
       model.format !== LLMFormat.VertexAIGemini)
   ) {
