@@ -3,8 +3,8 @@ import { NodeStorage } from "../files/nodeStorage";
 import { createRemoteNodeApiClient } from "./nodeApiClient";
 import type { NodeApiClient } from "@risuai/storage-remote/nodeApiClient";
 import {
-  normalizeRemoteBaseUrl,
-  type StorageProfile,
+  StorageProfileFactory,
+  type RemoteStorageProfile,
   type StorageProfilePlatform,
 } from "./storageProfile";
 
@@ -21,21 +21,16 @@ export async function connectRemoteStorageProfile(options: {
   password: string;
   pageProtocol?: string;
 }): Promise<{
-  profile: Extract<StorageProfile, { mode: "remote" }>;
+  profile: RemoteStorageProfile;
   apiClient: NodeApiClient;
   storage: NodeStorage;
 }> {
   const platform = getCurrentStorageProfilePlatform();
-  const profile = {
-    version: 1 as const,
-    mode: "remote" as const,
-    baseUrl: normalizeRemoteBaseUrl(options.baseUrl, {
-      allowInsecureHttp: options.allowInsecureHttp,
-      platform,
-      pageProtocol: options.pageProtocol ?? globalThis.location?.protocol,
-    }),
+  const profile = StorageProfileFactory.remote(options.baseUrl, {
     allowInsecureHttp: options.allowInsecureHttp,
-  };
+    platform,
+    pageProtocol: options.pageProtocol ?? globalThis.location?.protocol,
+  });
   const apiClient = await createRemoteNodeApiClient(profile, platform);
   const storage = new NodeStorage(apiClient);
   await storage.connectWithPassword(options.password);

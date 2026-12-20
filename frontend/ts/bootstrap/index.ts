@@ -43,9 +43,8 @@ import {
   type NodeApiClient,
 } from "../storage/runtime/nodeApiClient";
 import {
-  loadStorageProfile,
-  normalizeRemoteBaseUrl,
-  saveStorageProfile,
+  StorageProfileFactory,
+  StorageProfileRepository,
   type StorageProfile,
 } from "../storage/runtime/storageProfile";
 import {
@@ -76,60 +75,52 @@ async function resolveBootstrapStorageProfile(): Promise<{
       : "";
   if (androidE2eRemoteUrl) {
     return {
-      profile: {
-        version: 1,
-        mode: "remote",
-        baseUrl: normalizeRemoteBaseUrl(androidE2eRemoteUrl, {
-          allowInsecureHttp: true,
-          platform: getCurrentStorageProfilePlatform(),
-          pageProtocol: globalThis.location?.protocol,
-        }),
+      profile: StorageProfileFactory.remote(androidE2eRemoteUrl, {
         allowInsecureHttp: true,
-      },
+        platform: getCurrentStorageProfilePlatform(),
+        pageProtocol: globalThis.location?.protocol,
+      }),
     };
   }
 
   if (isNodeServer) {
     return {
-      profile: {
-        version: 1,
-        mode: "remote",
-        baseUrl: location.origin,
+      profile: StorageProfileFactory.remote(location.origin, {
         allowInsecureHttp: location.protocol === "http:",
-      },
+        platform: getCurrentStorageProfilePlatform(),
+        pageProtocol: globalThis.location?.protocol,
+      }),
     };
   }
 
-  const stored = loadStorageProfile();
+  const profiles = StorageProfileRepository.default();
+  const stored = profiles.load();
   if (stored) {
     if (stored.mode === "remote") {
       return {
-        profile: {
-          ...stored,
-          baseUrl: normalizeRemoteBaseUrl(stored.baseUrl, {
-            allowInsecureHttp: stored.allowInsecureHttp,
-            platform: getCurrentStorageProfilePlatform(),
-            pageProtocol: globalThis.location?.protocol,
-          }),
-        },
+        profile: StorageProfileFactory.remote(stored.baseUrl, {
+          allowInsecureHttp: stored.allowInsecureHttp,
+          platform: getCurrentStorageProfilePlatform(),
+          pageProtocol: globalThis.location?.protocol,
+        }),
       };
     }
 
     return { profile: stored };
   }
-  const local = { version: 1, mode: "local" } as const;
+  const local = StorageProfileFactory.local();
   await forageStorage.Init({ profile: local });
   const localSql = await getSqlStorage();
   const initialized = await localSql.init();
   if (!initialized) {
-    saveStorageProfile(local);
+    profiles.save(local);
     return { profile: local };
   }
   const state = await localSql.getState();
   const hasExistingData =
     state.initialized || (await forageStorage.hasStoredData());
   if (hasExistingData) {
-    saveStorageProfile(local);
+    profiles.save(local);
     return { profile: local, initialState: state };
   }
   // Fresh install: default to local storage and let the welcome UI offer

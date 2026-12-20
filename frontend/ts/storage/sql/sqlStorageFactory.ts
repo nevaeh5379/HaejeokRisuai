@@ -8,7 +8,7 @@ import {
   type StorageDomain,
 } from "./storageEvents.svelte";
 import { isCapacitor, isTauri, isNodeServer } from "../../platform";
-import { loadStorageProfile } from "../runtime/storageProfile";
+import { StorageProfileRepository } from "../runtime/storageProfile";
 import { getLogger } from "@logtape/logtape";
 
 let storageSingleton: ISqlStorage | null = null;
@@ -218,7 +218,7 @@ async function createSqlStorage(): Promise<ISqlStorage> {
   const isRemoteProfile =
     isNodeServer ||
     (typeof localStorage !== "undefined" &&
-      loadStorageProfile()?.mode === "remote") ||
+      new StorageProfileRepository(localStorage).load()?.mode === "remote") ||
     (import.meta.env.VITE_ANDROID_E2E === "TRUE" &&
       Boolean(import.meta.env.VITE_ANDROID_E2E_REMOTE_URL?.trim()));
 

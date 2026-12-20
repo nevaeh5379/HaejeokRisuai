@@ -1,6 +1,7 @@
 <script lang="ts">
   import { storageProfileGate } from 'src/ts/storage/runtime/storageProfileGate';
-  import { saveStorageProfile } from 'src/ts/storage/runtime/storageProfile';
+  import { StorageProfileFactory, StorageProfileRepository } from 'src/ts/storage/runtime/storageProfile';
+  const storageProfiles = new StorageProfileRepository(localStorage);
   import { connectRemoteStorageProfile } from 'src/ts/storage/runtime/storageProfileConnection';
   import { isTauriMacOS } from 'src/ts/platform';
   import AirisuMascot from '../UI/AirisuMascot.svelte';
@@ -15,7 +16,7 @@
   let error = $state(initial.status === 'failure' ? initial.error : '');
 
   function chooseLocal() {
-    saveStorageProfile({ version: 1, mode: 'local' });
+    storageProfiles.save(StorageProfileFactory.local());
     location.reload();
   }
 
@@ -29,7 +30,7 @@
         password,
         pageProtocol: location.protocol,
       });
-      saveStorageProfile(profile);
+      storageProfiles.save(profile);
       location.reload();
     } catch (cause) {
       error = cause instanceof Error ? cause.message : String(cause);

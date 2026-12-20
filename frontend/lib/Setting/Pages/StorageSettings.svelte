@@ -4,7 +4,8 @@
   import { summarizeStorageSyncAssets, type StorageSyncAssetSummary } from 'src/ts/storage/runtime/storageSyncAssetReader';
   import { syncLocalStorageToRemote, type StorageSyncStageProgress } from 'src/ts/storage/runtime/storageSyncCoordinator';
   import { connectRemoteStorageProfile } from 'src/ts/storage/runtime/storageProfileConnection';
-  import { saveStorageProfile } from 'src/ts/storage/runtime/storageProfile';
+  import { StorageProfileFactory, StorageProfileRepository } from 'src/ts/storage/runtime/storageProfile';
+  const storageProfiles = new StorageProfileRepository(localStorage);
   import Help from 'src/lib/Others/Help.svelte';
   import { ArrowRight, Check, ChevronDown, Database, FolderSync, HardDrive, Server, ShieldAlert } from '@lucide/svelte';
 
@@ -92,7 +93,7 @@ HTTPS 페이지에서 HTTP 서버로 연결하는 것은 브라우저의 mixed-c
   async function applyRemote() {
     const connection = verifiedConnection ?? (await verifyRemote());
     if (!connection) return;
-    saveStorageProfile(connection.profile);
+    storageProfiles.save(connection.profile);
     location.reload();
   }
 
@@ -161,7 +162,7 @@ HTTPS 페이지에서 HTTP 서버로 연결하는 것은 브라우저의 mixed-c
   function switchLocal() {
     if (activeProfile.mode === 'local') return;
     if (!confirm('셀프 호스트 데이터는 그대로 보존하고 이 기기의 별도 로컬 저장소로 전환할까요?')) return;
-    saveStorageProfile({ version: 1, mode: 'local' });
+    storageProfiles.save(StorageProfileFactory.local());
     location.reload();
   }
 

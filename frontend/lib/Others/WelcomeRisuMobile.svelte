@@ -59,7 +59,11 @@
     restoreLocalBackupFile,
   } from "src/ts/drive/backuplocal";
   import { connectRemoteStorageProfile } from "src/ts/storage/runtime/storageProfileConnection";
-  import { saveStorageProfile } from "src/ts/storage/runtime/storageProfile";
+  import {
+    StorageProfileFactory,
+    StorageProfileRepository,
+  } from "src/ts/storage/runtime/storageProfile";
+  const storageProfiles = new StorageProfileRepository(localStorage);
   import { getActiveStorageRuntime } from "src/ts/storage/runtime/activeStorageRuntime";
   import { isNodeServer, isTauriMacOS } from "src/ts/platform";
   import AirisuMascot from "../UI/AirisuMascot.svelte";
@@ -481,7 +485,7 @@
         password: storagePassword,
         pageProtocol: location.protocol,
       });
-      saveStorageProfile(profile);
+      storageProfiles.save(profile);
       location.reload();
     } catch (cause) {
       storageError =
@@ -618,7 +622,7 @@
     // Persist the storage profile chosen (or defaulted) during onboarding so
     // the next refresh resolves it directly instead of re-probing.
     if (!isNodeServer && storageMode === "local") {
-      saveStorageProfile({ version: 1, mode: "local" });
+      storageProfiles.save(StorageProfileFactory.local());
     }
 
     await sql.setting.set("didFirstSetup", true);
