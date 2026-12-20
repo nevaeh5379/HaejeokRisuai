@@ -27,10 +27,8 @@ function resolveNanoGPTTransportUrl(
   subscription = false,
 ): string | null {
   const endpoints = NANOGPT_TRANSPORT_URLS[api];
-  if (!endpoints) return null;
-  return subscription
-    ? (("subscription" in endpoints ? endpoints.subscription : null) ?? null)
-    : endpoints.standard;
+  if (!subscription) return endpoints.standard;
+  return "subscription" in endpoints ? endpoints.subscription : null;
 }
 
 export { NANOGPT_TRANSPORT_URLS, resolveNanoGPTTransportUrl };

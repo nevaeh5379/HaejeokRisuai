@@ -1,4 +1,5 @@
-import type { OpenAIChat } from "./types.ts";
+import type { JsonValue } from "../protocol/json.ts";
+import type { MultiModal, OpenAIChat } from "./types.ts";
 
 export interface Claude3CacheControl {
   type: "ephemeral";
@@ -25,7 +26,7 @@ export interface Claude3ToolUseBlock {
   type: "tool_use";
   id: string;
   name: string;
-  input: any;
+  input: JsonValue;
   cache_control?: Claude3CacheControl;
 }
 
@@ -55,119 +56,154 @@ export interface Claude3ExtendedChat {
 export type AnthropicConversationPreparation =
   | { ok: true; messages: Claude3Chat[]; systemPrompt: string }
   | { ok: false; error: string };
-("use strict");
 
-const DEFAULT_ANTHROPIC_MESSAGES_URL: "https://api.anthropic.com/v1/messages" =
-  "https://api.anthropic.com/v1/messages";
-const ANTHROPIC_NO_INPUT_ERROR: "No input" = "No input";
+const DEFAULT_ANTHROPIC_MESSAGES_URL = "https://api.anthropic.com/v1/messages";
+const ANTHROPIC_NO_INPUT_ERROR = "No input";
 
-function createCacheControl(oneHourCaching?: any): any {
+interface ClaudeChatDraft {
+  role: "user" | "assistant";
+  content: string;
+  cache: boolean;
+}
+
+function createCacheControl(oneHourCaching?: boolean): Claude3CacheControl {
   return oneHourCaching
     ? { type: "ephemeral", ttl: "1h" }
     : { type: "ephemeral" };
 }
 
+function parseImageDataUrl(dataurl: string): Claude3ImageBlock {
+  const base64 = dataurl.split(",")[1];
+  const mediaType = dataurl.split(";")[0].split(":")[1];
+  return {
+    type: "image",
+    source: { type: "base64", media_type: mediaType, data: base64 },
+  };
+}
+
+function collectImageBlocks(
+  multimodals: MultiModal[] | undefined,
+): Claude3ImageBlock[] {
+  const blocks: Claude3ImageBlock[] = [];
+  for (const modal of multimodals ?? []) {
+    if (modal.type !== "image") continue;
+    blocks.push(parseImageDataUrl(modal.base64));
+  }
+  return blocks;
+}
+
+function appendToLastClaudeChat(
+  last: Claude3Chat,
+  draft: ClaudeChatDraft,
+  images: Claude3ImageBlock[],
+  oneHourCaching: boolean,
+): void {
+  const content = last.content;
+  const lastContent = content[content.length - 1];
+  if (lastContent.type === "text") {
+    lastContent.text += `\n\n${draft.content}`;
+  } else {
+    content.push({ type: "text", text: draft.content });
+  }
+
+  content.unshift(...images);
+
+  if (draft.cache) {
+    content[content.length - 1].cache_control = createCacheControl(
+      oneHourCaching,
+    );
+  }
+}
+
+function pushNewClaudeChat(
+  claudeChat: Claude3Chat[],
+  draft: ClaudeChatDraft,
+  images: Claude3ImageBlock[],
+  oneHourCaching: boolean,
+): void {
+  const content: Claude3ContentBlock[] = [{ type: "text", text: draft.content }];
+  content.unshift(...images);
+
+  if (draft.cache) {
+    content[0].cache_control = createCacheControl(oneHourCaching);
+  }
+
+  claudeChat.push({ role: draft.role, content });
+}
+
+function addClaudeChat(
+  claudeChat: Claude3Chat[],
+  draft: ClaudeChatDraft,
+  multimodals: MultiModal[] | undefined,
+  oneHourCaching: boolean,
+): void {
+  const images = collectImageBlocks(multimodals);
+  if (claudeChat.length > 0) {
+    const last = claudeChat[claudeChat.length - 1];
+    if (last.role === draft.role) {
+      appendToLastClaudeChat(last, draft, images, oneHourCaching);
+      return;
+    }
+  }
+  pushNewClaudeChat(claudeChat, draft, images, oneHourCaching);
+}
+
+function appendSystemPrompt(
+  claudeChat: Claude3Chat[],
+  chat: OpenAIChat,
+  currentPrompt: string,
+  oneHourCaching: boolean,
+): string {
+  if (claudeChat.length === 0) return `${currentPrompt}\n\n${chat.content}`;
+
+  addClaudeChat(
+    claudeChat,
+    {
+      role: "user",
+      content: `System: ${chat.content}`,
+      cache: Boolean(chat.cachePoint),
+    },
+    undefined,
+    oneHourCaching,
+  );
+  return currentPrompt;
+}
+
 function prepareAnthropicConversation(
   messages: readonly OpenAIChat[],
   options?: { oneHourCaching?: boolean },
-): AnthropicConversationPreparation;
-function prepareAnthropicConversation(messages?: any, options: any = {}): any {
-  const claudeChat: any = [];
-  let systemPrompt: any = "";
-  const oneHourCaching: any = Boolean(options.oneHourCaching);
-
-  function addClaudeChat(chat?: any, multimodals?: any): any {
-    if (
-      claudeChat.length > 0 &&
-      claudeChat[claudeChat.length - 1].role === chat.role
-    ) {
-      const content: any = claudeChat[claudeChat.length - 1].content;
-      const lastContent: any = content[content.length - 1];
-      if (lastContent?.type === "text") {
-        lastContent.text += `
-
-${chat.content}`;
-      } else content.push({ type: "text", text: chat.content });
-
-      if (multimodals?.length) {
-        for (const modal of multimodals) {
-          if (modal.type !== "image") continue;
-          const dataurl: any = modal.base64;
-          const base64: any = dataurl.split(",")[1];
-          const mediaType: any = dataurl.split(";")[0].split(":")[1];
-          content.unshift({
-            type: "image",
-            source: { type: "base64", media_type: mediaType, data: base64 },
-          });
-        }
-      }
-
-      if (chat.cache) {
-        content[content.length - 1].cache_control =
-          createCacheControl(oneHourCaching);
-      }
-
-      return;
-    }
-
-    const content: any = [{ type: "text", text: chat.content }];
-    if (multimodals?.length) {
-      for (const modal of multimodals) {
-        if (modal.type !== "image") continue;
-        const dataurl: any = modal.base64;
-        const base64: any = dataurl.split(",")[1];
-        const mediaType: any = dataurl.split(";")[0].split(":")[1];
-        content.unshift({
-          type: "image",
-          source: { type: "base64", media_type: mediaType, data: base64 },
-        });
-      }
-    }
-
-    if (chat.cache) {
-      content[0].cache_control = createCacheControl(oneHourCaching);
-    }
-
-    claudeChat.push({ role: chat.role, content });
-  }
+): AnthropicConversationPreparation {
+  const claudeChat: Claude3Chat[] = [];
+  let systemPrompt = "";
+  const oneHourCaching = Boolean(options?.oneHourCaching);
 
   for (const chat of messages) {
-    switch (chat.role) {
-      case "user":
-      case "assistant":
-        addClaudeChat(
-          { role: chat.role, content: chat.content, cache: chat.cachePoint },
-          chat.multimodals,
-        );
-        break;
-      case "system":
-        if (claudeChat.length === 0) {
-          systemPrompt += `
-
-${chat.content}`;
-        } else {
-          addClaudeChat({
-            role: "user",
-            content: `System: ${chat.content}`,
-            cache: chat.cachePoint,
-          });
-        }
-
-        break;
-      case "function":
-        break;
+    if (chat.role === "user" || chat.role === "assistant") {
+      addClaudeChat(
+        claudeChat,
+        {
+          role: chat.role,
+          content: chat.content,
+          cache: Boolean(chat.cachePoint),
+        },
+        chat.multimodals,
+        oneHourCaching,
+      );
+    } else if (chat.role === "system") {
+      systemPrompt = appendSystemPrompt(
+        claudeChat,
+        chat,
+        systemPrompt,
+        oneHourCaching,
+      );
     }
   }
 
-  if (claudeChat.length === 0 && systemPrompt === "") {
-    return { ok: false, error: ANTHROPIC_NO_INPUT_ERROR };
-  }
-
-  if (claudeChat.length === 0 && systemPrompt !== "") {
-    claudeChat.push({
-      role: "user",
-      content: [{ type: "text", text: "Start" }],
-    });
+  if (claudeChat.length === 0) {
+    if (systemPrompt === "") {
+      return { ok: false, error: ANTHROPIC_NO_INPUT_ERROR };
+    }
+    claudeChat.push({ role: "user", content: [{ type: "text", text: "Start" }] });
     systemPrompt = "";
   }
   if (claudeChat[0].role !== "user") {

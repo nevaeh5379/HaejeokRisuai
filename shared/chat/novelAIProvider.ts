@@ -68,7 +68,6 @@ export type NovelAIRequestBody = {
   model: "kayra-v1" | "clio-v1";
   parameters: NovelAIParameters;
 }
-("use strict");
 
 const NOVELAI_GENERATE_URLS: Readonly<Record<NovelAIVariant, string>> =
   Object.freeze({
@@ -406,7 +405,9 @@ const NOVELAI_REPETITION_PENALTY_WHITELIST: readonly number[] = Object.freeze([
 ]);
 
 function resolveNovelAIGenerateUrl(variant: string): string | null {
-  return NOVELAI_GENERATE_URLS[variant as NovelAIVariant] ?? null;
+  if (variant === "kayra") return NOVELAI_GENERATE_URLS.kayra;
+  if (variant === "clio") return NOVELAI_GENERATE_URLS.clio;
+  return null;
 }
 
 function buildNovelAIRequest(options: NovelAIRequestOptions): {

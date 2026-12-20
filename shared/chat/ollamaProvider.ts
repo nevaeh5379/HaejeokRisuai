@@ -1,5 +1,8 @@
 export type OllamaCloudTransportApi =
-  "native" | "openai-chat" | "responses" | "anthropic";
+  | "native"
+  | "openai-chat"
+  | "responses"
+  | "anthropic";
 
 const OLLAMA_CLOUD_TRANSPORT_URLS = Object.freeze({
   native: "https://ollama.com/api/chat",
@@ -8,13 +11,12 @@ const OLLAMA_CLOUD_TRANSPORT_URLS = Object.freeze({
   anthropic: "https://ollama.com/v1/messages",
 });
 
-const DEFAULT_OLLAMA_CLOUD_CHAT_URL: "https://ollama.com/api/chat" =
-  OLLAMA_CLOUD_TRANSPORT_URLS.native;
+const DEFAULT_OLLAMA_CLOUD_CHAT_URL = "https://ollama.com/api/chat";
 
 function resolveOllamaCloudTransportUrl(
   api: OllamaCloudTransportApi,
 ): string | null {
-  return OLLAMA_CLOUD_TRANSPORT_URLS[api] ?? null;
+  return OLLAMA_CLOUD_TRANSPORT_URLS[api];
 }
 
 export {

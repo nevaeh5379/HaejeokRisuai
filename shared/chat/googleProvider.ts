@@ -1,3 +1,4 @@
+import type { JsonValue } from "../protocol/json.ts";
 import type { MultiModal, OpenAIChat } from "./types.ts";
 
 export type GoogleGenerationParameter =
@@ -17,13 +18,13 @@ export interface GoogleResponseTextPart {
 export interface GeminiFunctionCall {
   id?: string;
   name: string;
-  args: any;
+  args: JsonValue;
 }
 
 export interface GeminiFunctionResponse {
   id?: string;
   name: string;
-  response: any;
+  response: JsonValue;
 }
 
 export interface GeminiPart {
@@ -85,7 +86,7 @@ export interface GoogleSafetySetting {
   threshold: GoogleSafetyThreshold;
 }
 
-export interface GoogleGenerationConfig extends Record<string, any> {
+export interface GoogleGenerationConfig {
   thinkingBudget?: number;
   thinkingConfig?: {
     thinkingBudget?: number;
@@ -95,9 +96,8 @@ export interface GoogleGenerationConfig extends Record<string, any> {
   responseModalities?: string[];
   mediaResolution?: string;
 }
-("use strict");
 
-const GOOGLE_GENERATIVE_LANGUAGE_BASE_URL: "https://generativelanguage.googleapis.com/v1beta/models" =
+const GOOGLE_GENERATIVE_LANGUAGE_BASE_URL =
   "https://generativelanguage.googleapis.com/v1beta/models";
 
 const GOOGLE_GENERATION_PARAMETER_RENAMES: Readonly<
@@ -114,21 +114,17 @@ const GOOGLE_GENERATION_PARAMETER_RENAMES: Readonly<
 function selectGoogleGenerationParameters(
   supportedParameters: readonly string[],
   options?: { thinking?: boolean },
-): GoogleGenerationParameter[];
-function selectGoogleGenerationParameters(
-  supportedParameters?: any,
-  options: any = {},
-): any {
-  const candidates: any = [
+): GoogleGenerationParameter[] {
+  const candidates: GoogleGenerationParameter[] = [
     "temperature",
     "top_p",
     "top_k",
     "presence_penalty",
     "frequency_penalty",
   ];
-  if (options.thinking) candidates.push("thinking_tokens", "reasoning_effort");
+  if (options?.thinking) candidates.push("thinking_tokens", "reasoning_effort");
 
-  return candidates.filter((parameter?: any) =>
+  return candidates.filter((parameter) =>
     supportedParameters.includes(parameter),
   );
 }
@@ -136,8 +132,7 @@ function selectGoogleGenerationParameters(
 function selectGoogleVertexRegion(
   modelId: string,
   configuredRegion: string,
-): string;
-function selectGoogleVertexRegion(modelId?: any, configuredRegion?: any): any {
+): string {
   // Gemini 3 preview models and the 3.5/3.6/3.7 Flash family are not served
   // from the regions exposed by the browser settings.
   if (
@@ -153,20 +148,19 @@ function selectGoogleVertexRegion(modelId?: any, configuredRegion?: any): any {
 function formatGoogleTextResponse(
   textParts: readonly GoogleResponseTextPart[],
   options?: { transformText?: (text: string) => string },
-): string;
-function formatGoogleTextResponse(textParts?: any, options: any = {}): any {
-  const thoughts: any = [];
-  const content: any = [];
+): string {
+  const thoughts: string[] = [];
+  const content: string[] = [];
   for (const part of textParts) {
-    const text: any = options.transformText
+    const text = options?.transformText
       ? options.transformText(part.text)
       : part.text;
     if (part.thought) thoughts.push(text);
     else content.push(text);
   }
 
-  const thoughtText: any = thoughts.join("\n\n");
-  const contentText: any = content.join("\n\n");
+  const thoughtText = thoughts.join("\n\n");
+  const contentText = content.join("\n\n");
   return (
     (thoughtText ? `<Thoughts>\n\n${thoughtText}\n\n</Thoughts>\n\n` : "") +
     contentText
@@ -175,91 +169,110 @@ function formatGoogleTextResponse(textParts?: any, options: any = {}): any {
 
 function collectGoogleFunctionCalls(
   parts: readonly GeminiPart[],
-): GeminiFunctionCall[];
-function collectGoogleFunctionCalls(parts?: any): any {
-  const calls: any = [];
+): GeminiFunctionCall[] {
+  const calls: GeminiFunctionCall[] = [];
   for (const part of parts) {
-    if (part?.functionCall) calls.push(part.functionCall);
+    if (part.functionCall) calls.push(part.functionCall);
   }
 
   return calls;
 }
 
-function buildGoogleGenerateContentUrl(modelId: string, apiKey: string): string;
-function buildGoogleGenerateContentUrl(modelId?: any, apiKey?: any): any {
+function buildGoogleGenerateContentUrl(modelId: string, apiKey: string): string {
   return `${GOOGLE_GENERATIVE_LANGUAGE_BASE_URL}/${modelId}:generateContent?key=${apiKey}`;
+}
+
+function isModalTypeSupported(
+  modal: MultiModal,
+  options: GoogleConversationOptions,
+): boolean {
+  if (modal.type === "image") return Boolean(options.hasImageInput);
+  if (modal.type === "audio") return Boolean(options.hasAudioInput);
+  if (modal.type === "video") return Boolean(options.hasVideoInput);
+  return false;
+}
+
+function buildGoogleMultimodalParts(
+  chat: OpenAIChat,
+  options: GoogleConversationOptions,
+): GeminiPart[] {
+  const parts: GeminiPart[] = [{ text: chat.content }];
+  for (const modal of chat.multimodals ?? []) {
+    if (isModalTypeSupported(modal, options)) {
+      const dataurl = modal.base64;
+      parts.push({
+        inlineData: {
+          mimeType: dataurl.split(";")[0].split(":")[1],
+          data: dataurl.split(",")[1],
+        },
+      });
+      continue;
+    }
+    if (modal.type === "signature" && options.resolveSignature) {
+      const signaturePart = options.resolveSignature(modal);
+      if (signaturePart) parts.push(signaturePart);
+    }
+  }
+  return parts;
+}
+
+function appendGoogleSystemChat(chats: GeminiChat[], content: string): void {
+  const previous = chats.length > 0 ? chats[chats.length - 1] : undefined;
+  if (previous?.role === "user") {
+    const firstPart = previous.parts[0];
+    firstPart.text = `${firstPart.text ?? ""}\nsystem:${content}`;
+    return;
+  }
+  chats.push({ role: "user", parts: [{ text: `system:${content}` }] });
+}
+
+function appendGoogleChat(
+  chats: GeminiChat[],
+  chat: OpenAIChat,
+  options: GoogleConversationOptions,
+): void {
+  if (chat.multimodals?.length) {
+    chats.push({
+      role: chat.role === "user" ? "user" : "model",
+      parts: buildGoogleMultimodalParts(chat, options),
+    });
+    return;
+  }
+
+  if (chat.role === "system") {
+    appendGoogleSystemChat(chats, chat.content);
+    return;
+  }
+
+  if (chat.role === "assistant" || chat.role === "user") {
+    chats.push({
+      role: chat.role === "user" ? "user" : "model",
+      parts: [{ text: chat.content }],
+    });
+    return;
+  }
+
+  chats.push({
+    role: "user",
+    parts: [{ text: `${chat.role}:${chat.content}` }],
+  });
 }
 
 function prepareGoogleConversation(
   messages: readonly OpenAIChat[],
-  options?: GoogleConversationOptions,
-): GoogleConversationPreparation;
-function prepareGoogleConversation(messages?: any, options: any = {}): any {
-  const chats: any = [];
-  let systemPrompt: any = "";
-  let startIndex: any = 0;
+  options: GoogleConversationOptions = {},
+): GoogleConversationPreparation {
+  const chats: GeminiChat[] = [];
+  let systemPrompt = "";
+  let startIndex = 0;
 
-  if (messages[0]?.role === "system") {
+  if (messages.length > 0 && messages[0].role === "system") {
     systemPrompt = messages[0].content;
     startIndex = 1;
   }
 
-  for (let index: any = startIndex; index < messages.length; index++) {
-    const chat: any = messages[index];
-    const previous: any = chats[chats.length - 1];
-
-    if (chat.multimodals?.length) {
-      const parts: any = [{ text: chat.content }];
-      for (const modal of chat.multimodals) {
-        const supported: any =
-          (modal.type === "image" && options.hasImageInput) ||
-          (modal.type === "audio" && options.hasAudioInput) ||
-          (modal.type === "video" && options.hasVideoInput);
-        if (supported) {
-          const dataurl: any = modal.base64;
-          const base64: any = dataurl.split(",")[1];
-          const mediaType: any = dataurl.split(";")[0].split(":")[1];
-          parts.push({ inlineData: { mimeType: mediaType, data: base64 } });
-          continue;
-        }
-        if (modal.type === "signature" && options.resolveSignature) {
-          const signaturePart: any = options.resolveSignature(modal);
-          if (signaturePart) parts.push(signaturePart);
-        }
-      }
-      chats.push({
-        role: chat.role === "user" ? "user" : "model",
-        parts,
-      });
-      continue;
-    }
-
-    if (chat.role === "system") {
-      if (previous?.role === "user") {
-        previous.parts[0].text += `
-system:${chat.content}`;
-      } else {
-        chats.push({
-          role: "user",
-          parts: [{ text: `${chat.role}:${chat.content}` }],
-        });
-      }
-
-      continue;
-    }
-
-    if (chat.role === "assistant" || chat.role === "user") {
-      chats.push({
-        role: chat.role === "user" ? "user" : "model",
-        parts: [{ text: chat.content }],
-      });
-      continue;
-    }
-
-    chats.push({
-      role: "user",
-      parts: [{ text: `${chat.role}:${chat.content}` }],
-    });
+  for (let index = startIndex; index < messages.length; index++) {
+    appendGoogleChat(chats, messages[index], options);
   }
 
   return {
@@ -269,42 +282,48 @@ system:${chat.content}`;
   };
 }
 
-function finalizeGoogleGenerationConfig(
-  generationConfig: GoogleGenerationConfig,
-  options?: {
-    thinking?: boolean;
-    thinkingNoMinimal?: boolean;
-    useStreaming?: boolean;
-    hasAudioOutput?: boolean;
-    hasImageOutput?: boolean;
-    imageResponse?: boolean;
-    highMediaResolution?: boolean;
-  },
-): { generationConfig: GoogleGenerationConfig; useStreaming: boolean };
-function finalizeGoogleGenerationConfig(
-  generationConfig?: any,
-  options: any = {},
-): any {
-  if (options.thinking) {
-    if (generationConfig.thinkingBudget !== undefined) {
-      generationConfig.thinkingConfig = {
-        thinkingBudget: generationConfig.thinkingBudget,
-        includeThoughts: true,
-      };
-      delete generationConfig.thinkingBudget;
-    } else if (generationConfig.thinkingConfig) {
-      if (
-        generationConfig.thinkingConfig.thinkingLevel === "minimal" &&
-        options.thinkingNoMinimal
-      ) {
-        generationConfig.thinkingConfig.thinkingLevel = "low";
-      }
+interface GoogleFinalizeOptions {
+  thinking?: boolean;
+  thinkingNoMinimal?: boolean;
+  useStreaming?: boolean;
+  hasAudioOutput?: boolean;
+  hasImageOutput?: boolean;
+  imageResponse?: boolean;
+  highMediaResolution?: boolean;
+}
 
-      generationConfig.thinkingConfig.includeThoughts = true;
-    }
+function applyGoogleThinkingConfig(
+  generationConfig: GoogleGenerationConfig,
+  options: GoogleFinalizeOptions,
+): void {
+  if (!options.thinking) return;
+
+  if (generationConfig.thinkingBudget !== undefined) {
+    generationConfig.thinkingConfig = {
+      thinkingBudget: generationConfig.thinkingBudget,
+      includeThoughts: true,
+    };
+    delete generationConfig.thinkingBudget;
+    return;
   }
 
-  let useStreaming: any = Boolean(options.useStreaming);
+  const thinkingConfig = generationConfig.thinkingConfig;
+  if (!thinkingConfig) return;
+
+  if (thinkingConfig.thinkingLevel === "minimal" && options.thinkingNoMinimal) {
+    thinkingConfig.thinkingLevel = "low";
+  }
+
+  thinkingConfig.includeThoughts = true;
+}
+
+function finalizeGoogleGenerationConfig(
+  generationConfig: GoogleGenerationConfig,
+  options: GoogleFinalizeOptions = {},
+): { generationConfig: GoogleGenerationConfig; useStreaming: boolean } {
+  applyGoogleThinkingConfig(generationConfig, options);
+
+  let useStreaming = Boolean(options.useStreaming);
   if (options.hasAudioOutput) {
     generationConfig.responseModalities = ["TEXT", "AUDIO"];
     useStreaming = false;
@@ -342,21 +361,29 @@ function buildGoogleSafetySettings(
   }));
 }
 
-function mergeGoogleConsecutiveChats(chats: GeminiChat[]): GeminiChat[];
-function mergeGoogleConsecutiveChats(chats?: any): any {
-  for (let index: any = chats.length - 1; index >= 1; index--) {
-    const current: any = chats[index];
-    const previous: any = chats[index - 1];
-    if (current.role !== previous.role) continue;
+function mergeGoogleChatPair(chats: GeminiChat[], index: number): void {
+  const current = chats[index];
+  const previous = chats[index - 1];
+  if (current.role !== previous.role) return;
 
-    const previousLastPart: any = previous.parts[previous.parts.length - 1];
-    const currentFirstPart: any = current.parts[0];
-    if (previousLastPart?.text && currentFirstPart?.text) {
-      previousLastPart.text += `\n\n${currentFirstPart.text}`;
-      previous.parts.push(...current.parts.slice(1));
-    } else previous.parts.push(...current.parts);
+  const previousLastPart =
+    previous.parts.length > 0
+      ? previous.parts[previous.parts.length - 1]
+      : undefined;
+  const currentFirstPart = current.parts.length > 0 ? current.parts[0] : undefined;
+  if (previousLastPart?.text && currentFirstPart?.text) {
+    previousLastPart.text += `\n\n${currentFirstPart.text}`;
+    previous.parts.push(...current.parts.slice(1));
+  } else {
+    previous.parts.push(...current.parts);
+  }
 
-    chats.splice(index, 1);
+  chats.splice(index, 1);
+}
+
+function mergeGoogleConsecutiveChats(chats: GeminiChat[]): GeminiChat[] {
+  for (let index = chats.length - 1; index >= 1; index--) {
+    mergeGoogleChatPair(chats, index);
   }
   return chats;
 }

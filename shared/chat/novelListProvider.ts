@@ -37,27 +37,25 @@ export interface NovelListRequestBody {
   logit_bias_values?: string;
 }
 
-const DEFAULT_NOVELLIST_API_URL: "https://api.tringpt.com//api" =
-  "https://api.tringpt.com//api";
+const DEFAULT_NOVELLIST_API_URL = "https://api.tringpt.com//api";
+
+function joinBiasTokens(
+  biasString: readonly (readonly [string, number])[],
+): string {
+  return biasString.map(([token]) => token).join("<<|>>");
+}
+
+function joinBiasValues(
+  biasString: readonly (readonly [string, number])[],
+): string {
+  return biasString.map(([, value]) => String(value)).join("|");
+}
 
 function buildNovelListRequestBody(
   options: NovelListRequestBodyOptions,
 ): NovelListRequestBody {
   const biasString = options.biasString;
-  let logitBias: string | undefined;
-  let logitBiasValues: string | undefined;
-
-  if (biasString && biasString.length > 0) {
-    const len = biasString.length;
-    const biases: string[] = new Array(len);
-    const values: string[] = new Array(len);
-    for (let i = 0; i < len; i++) {
-      biases[i] = biasString[i][0];
-      values[i] = String(biasString[i][1]);
-    }
-    logitBias = biases.join("<<|>>");
-    logitBiasValues = values.join("|");
-  }
+  const hasBias = biasString !== undefined && biasString.length > 0;
 
   return {
     text: options.text,
@@ -73,8 +71,8 @@ function buildNovelListRequestBody(
     badwords: options.sampler.badwords,
     model: options.modelId === "novellist_damsel" ? "damsel" : "supertrin",
     stoptokens: `「${options.sampler.stoptokens}`,
-    logit_bias: logitBias,
-    logit_bias_values: logitBiasValues,
+    logit_bias: hasBias ? joinBiasTokens(biasString) : undefined,
+    logit_bias_values: hasBias ? joinBiasValues(biasString) : undefined,
   };
 }
 

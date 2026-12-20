@@ -1,15 +1,19 @@
-import type { JsonValue } from "../protocol/json.ts";
+import type { JsonObject, JsonValue } from "../protocol/json.ts";
+import { parseJsonValue } from "../protocol/jsonValue.ts";
+import { objectProperty } from "../protocol/objectProperty.ts";
+import type { MultiModal } from "./types.ts";
+import { resolveNanoGPTTransportUrl } from "./nanoGPTProvider.ts";
 
 export interface OpenAIToolCallLike {
-  id?: string;
+  id?: string | null;
   type?: string;
   function?: {
-    name?: string;
+    name?: string | null;
     arguments?: string;
   };
 }
 
-export interface OpenAIToolDefinition {
+export type OpenAIToolDefinition = {
   type: "function";
   function: {
     name: string;
@@ -17,32 +21,60 @@ export interface OpenAIToolDefinition {
     /** JSON Schema for the tool parameters (arbitrary provider JSON). */
     parameters?: JsonValue;
   };
-}
+};
 
 export interface OpenAIStreamingToolCallDelta {
   index?: number;
   id?: string;
   function?: { name?: string; arguments?: string };
 }
-("use strict");
 
-import { resolveNanoGPTTransportUrl } from "./nanoGPTProvider.ts";
-
-const DEFAULT_OPENAI_CHAT_COMPLETIONS_URL: "https://api.openai.com/v1/chat/completions" =
+const DEFAULT_OPENAI_CHAT_COMPLETIONS_URL =
   "https://api.openai.com/v1/chat/completions";
-const DEFAULT_OPENAI_RESPONSES_URL: "https://api.openai.com/v1/responses" =
-  "https://api.openai.com/v1/responses";
-const DEFAULT_OPENAI_COMPLETIONS_URL: "https://api.openai.com/v1/completions" =
+const DEFAULT_OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses";
+const DEFAULT_OPENAI_COMPLETIONS_URL =
   "https://api.openai.com/v1/completions";
 
-function collectOpenAIToolCalls(data: unknown): OpenAIToolCallLike[];
-function collectOpenAIToolCalls(data?: any): any {
-  const collected: any = [];
-  const choices: any = Array.isArray(data?.choices) ? data.choices : [];
+function readObjectProperty(value: unknown, key: string): unknown {
+  if (!value || typeof value !== "object") return undefined;
+  return objectProperty(value, key);
+}
+
+function readToolCallLike(value: unknown): OpenAIToolCallLike | null {
+  if (!value || typeof value !== "object") return null;
+
+  const result: OpenAIToolCallLike = {};
+  const id = objectProperty(value, "id");
+  const type = objectProperty(value, "type");
+  if (typeof id === "string") result.id = id;
+  if (typeof type === "string") result.type = type;
+
+  const fn = objectProperty(value, "function");
+  if (fn && typeof fn === "object") {
+    const fnResult: { name?: string | null; arguments?: string } = {};
+    const name = objectProperty(fn, "name");
+    const args = objectProperty(fn, "arguments");
+    if (typeof name === "string") fnResult.name = name;
+    if (typeof args === "string") fnResult.arguments = args;
+    result.function = fnResult;
+  }
+
+  return result;
+}
+
+function collectOpenAIToolCalls(data: unknown): OpenAIToolCallLike[] {
+  const collected: OpenAIToolCallLike[] = [];
+  const choices = readObjectProperty(data, "choices");
+  if (!Array.isArray(choices)) return collected;
+
   for (const choice of choices) {
-    const toolCalls: any = choice?.message?.tool_calls;
-    if (Array.isArray(toolCalls) && toolCalls.length > 0) {
-      collected.push(...toolCalls);
+    const message = readObjectProperty(choice, "message");
+    const toolCalls = readObjectProperty(message, "tool_calls");
+    if (!Array.isArray(toolCalls) || toolCalls.length === 0) continue;
+
+    for (const toolCall of toolCalls) {
+      const like = readToolCallLike(toolCall);
+      if (like) collected.push(like);
     }
   }
   return collected;
@@ -51,8 +83,7 @@ function collectOpenAIToolCalls(data?: any): any {
 function appendOpenAIStreamingFragment(
   current: string,
   incoming?: string,
-): string;
-function appendOpenAIStreamingFragment(current?: any, incoming?: any): any {
+): string {
   if (!incoming) return current;
   if (incoming.length > current.length && incoming.startsWith(current)) {
     return incoming;
@@ -61,35 +92,73 @@ function appendOpenAIStreamingFragment(current?: any, incoming?: any): any {
   return current + incoming;
 }
 
+function createStreamingToolCall(
+  toolCall: OpenAIStreamingToolCallDelta,
+): OpenAIToolCallLike {
+  return {
+    id: toolCall.id || null,
+    type: "function",
+    function: { name: null, arguments: "" },
+  };
+}
+
+function applyToolCallFunctionDelta(
+  entry: OpenAIToolCallLike,
+  fn: { name?: string; arguments?: string },
+): void {
+  const currentFn = entry.function ?? { arguments: "" };
+  if (fn.name) currentFn.name = fn.name;
+  if (fn.arguments) {
+    currentFn.arguments = appendOpenAIStreamingFragment(
+      currentFn.arguments ?? "",
+      fn.arguments,
+    );
+  }
+  entry.function = currentFn;
+}
+
+function applyToolCallDelta(
+  merged: Map<number, OpenAIToolCallLike>,
+  toolCall: OpenAIStreamingToolCallDelta,
+): void {
+  const index = toolCall.index ?? 0;
+  let entry = merged.get(index);
+  if (!entry) {
+    entry = createStreamingToolCall(toolCall);
+    merged.set(index, entry);
+  }
+
+  if (toolCall.id) entry.id = toolCall.id;
+  if (toolCall.function) applyToolCallFunctionDelta(entry, toolCall.function);
+}
+
+function toolCallMapFromRecord(
+  current: Record<number, OpenAIToolCallLike>,
+): Map<number, OpenAIToolCallLike> {
+  const merged = new Map<number, OpenAIToolCallLike>();
+  for (const [key, value] of Object.entries(current)) {
+    merged.set(Number(key), value);
+  }
+  return merged;
+}
+
+function toolCallRecordFromMap(
+  merged: Map<number, OpenAIToolCallLike>,
+): Record<number, OpenAIToolCallLike> {
+  const result: Record<number, OpenAIToolCallLike> = {};
+  for (const [key, value] of merged) result[key] = value;
+  return result;
+}
+
 function mergeOpenAIStreamingToolCallDeltas(
   current: Record<number, OpenAIToolCallLike>,
   deltas?: OpenAIStreamingToolCallDelta[],
-): Record<number, OpenAIToolCallLike>;
-function mergeOpenAIStreamingToolCallDeltas(current?: any, deltas?: any): any {
-  const merged: any = current && typeof current === "object" ? current : {};
-  if (!Array.isArray(deltas)) return merged;
-  for (const toolCall of deltas) {
-    const index: any = toolCall?.index ?? 0;
-    if (!merged[index]) {
-      merged[index] = {
-        id: toolCall?.id || null,
-        type: "function",
-        function: { name: null, arguments: "" },
-      };
-    }
+): Record<number, OpenAIToolCallLike> {
+  const merged = toolCallMapFromRecord(current);
+  if (!Array.isArray(deltas)) return toolCallRecordFromMap(merged);
 
-    if (toolCall?.id) merged[index].id = toolCall.id;
-    if (toolCall?.function?.name) {
-      merged[index].function.name = toolCall.function.name;
-    }
-    if (toolCall?.function?.arguments) {
-      merged[index].function.arguments = appendOpenAIStreamingFragment(
-        merged[index].function.arguments,
-        toolCall.function.arguments,
-      );
-    }
-  }
-  return merged;
+  for (const toolCall of deltas) applyToolCallDelta(merged, toolCall);
+  return toolCallRecordFromMap(merged);
 }
 
 const OPENAI_MODEL_ALIASES: Readonly<Record<string, string>> = Object.freeze({
@@ -122,164 +191,235 @@ const OPENAI_MODEL_ALIASES: Readonly<Record<string, string>> = Object.freeze({
   "gpt4o1-mini": "o1-mini",
 });
 
-function normalizeOpenAIProviderMessages<T extends Record<string, any>>(
+export interface OpenAIProviderMessage {
+  role: string;
+  content: unknown;
+  name?: string;
+  memo?: string;
+  removable?: boolean;
+  attr?: string[];
+  multimodals?: MultiModal[];
+  thoughts?: string[];
+  cachePoint?: boolean;
+  prefix?: boolean;
+  reasoning_content?: string;
+  tool_calls?: unknown;
+}
+
+export interface OpenAINormalizeOptions {
+  newOAIHandle?: boolean;
+  deepSeekPrefix?: boolean;
+  deepSeekThinkingInput?: boolean;
+  reverseProxyOobaMode?: boolean;
+  developerRole?: boolean;
+}
+
+function applyNewOAIHandleFields(
+  message: OpenAIProviderMessage,
+  options: OpenAINormalizeOptions,
+): void {
+  const keepsExampleName =
+    message.name !== undefined &&
+    message.name.startsWith("example_") &&
+    options.newOAIHandle;
+  if (!keepsExampleName) message.name = undefined;
+
+  if (options.newOAIHandle && message.memo?.startsWith("NewChat")) {
+    message.content = "";
+  }
+}
+
+function applyDeepSeekFields(
+  message: OpenAIProviderMessage,
+  index: number,
+  total: number,
+  options: OpenAINormalizeOptions,
+): void {
+  if (index !== total - 1) return;
+  if (options.deepSeekPrefix && message.role === "assistant") {
+    message.prefix = true;
+  }
+  if (
+    options.deepSeekThinkingInput &&
+    message.role === "assistant" &&
+    Array.isArray(message.thoughts) &&
+    message.thoughts.length > 0
+  ) {
+    message.reasoning_content = message.thoughts.join("\n");
+  }
+}
+
+function deleteProviderOnlyFields(message: OpenAIProviderMessage): void {
+  delete message.memo;
+  delete message.removable;
+  delete message.attr;
+  delete message.multimodals;
+  delete message.thoughts;
+  delete message.cachePoint;
+}
+
+function normalizeNonFunctionMessage(
+  message: OpenAIProviderMessage,
+  index: number,
+  total: number,
+  options: OpenAINormalizeOptions,
+): void {
+  applyNewOAIHandleFields(message, options);
+  applyDeepSeekFields(message, index, total, options);
+  deleteProviderOnlyFields(message);
+}
+
+function collectOobaSystemPrompt(
+  message: OpenAIProviderMessage,
+  options: OpenAINormalizeOptions,
+  oobaSystemPrompts: string[],
+): void {
+  if (!options.reverseProxyOobaMode || message.role !== "system") return;
+  if (typeof message.content !== "string") return;
+
+  oobaSystemPrompts.push(message.content);
+  message.content = "";
+}
+
+function shouldKeepNormalizedMessage(message: OpenAIProviderMessage): boolean {
+  return (
+    message.content !== "" ||
+    Boolean(message.multimodals?.length) ||
+    Boolean(message.tool_calls) ||
+    message.role === "tool"
+  );
+}
+
+function toDeveloperRoleMessage(
+  message: OpenAIProviderMessage,
+): OpenAIProviderMessage {
+  if (message.role === "system") message.role = "developer";
+  return message;
+}
+
+function normalizeOpenAIProviderMessages<T extends OpenAIProviderMessage>(
   messages: T[],
-  options?: {
-    newOAIHandle?: boolean;
-    deepSeekPrefix?: boolean;
-    deepSeekThinkingInput?: boolean;
-    reverseProxyOobaMode?: boolean;
-    developerRole?: boolean;
-  },
+  options?: OpenAINormalizeOptions,
 ): T[];
 function normalizeOpenAIProviderMessages(
-  messages?: any,
-  options: any = {},
-): any {
-  let normalized: any = Array.isArray(messages) ? messages : [];
-  const oobaSystemPrompts: any = [];
-  for (let i: any = 0; i < normalized.length; i++) {
-    const message: any = normalized[i];
+  messages: OpenAIProviderMessage[],
+  options: OpenAINormalizeOptions = {},
+): OpenAIProviderMessage[] {
+  const normalized = messages;
+  const oobaSystemPrompts: string[] = [];
+  for (let i = 0; i < normalized.length; i++) {
+    const message = normalized[i];
     if (message.role !== "function") {
-      if (!(
-        message.name &&
-        message.name.startsWith("example_") &&
-        options.newOAIHandle
-      )) {
-        message.name = undefined;
-      }
-
-      if (options.newOAIHandle && message.memo?.startsWith("NewChat")) {
-        message.content = "";
-      }
-
-      if (
-        options.deepSeekPrefix &&
-        i === normalized.length - 1 &&
-        message.role === "assistant"
-      ) {
-        message.prefix = true;
-      }
-
-      if (
-        options.deepSeekThinkingInput &&
-        i === normalized.length - 1 &&
-        Array.isArray(message.thoughts) &&
-        message.thoughts.length > 0 &&
-        message.role === "assistant"
-      ) {
-        message.reasoning_content = message.thoughts.join("\n");
-      }
-
-      delete message.memo;
-      delete message.removable;
-      delete message.attr;
-      delete message.multimodals;
-      delete message.thoughts;
-      delete message.cachePoint;
+      normalizeNonFunctionMessage(message, i, normalized.length, options);
     }
-    if (options.reverseProxyOobaMode && message.role === "system") {
-      if (typeof message.content === "string") {
-        oobaSystemPrompts.push(message.content);
-        message.content = "";
-      }
-    }
+    collectOobaSystemPrompt(message, options, oobaSystemPrompts);
   }
   if (oobaSystemPrompts.length > 0) {
     normalized.push({ role: "system", content: oobaSystemPrompts.join("\n") });
   }
 
-  if (options.newOAIHandle) {
-    normalized = normalized.filter(
-      (message?: any) =>
-        message.content !== "" ||
-        (message.multimodals && message.multimodals.length > 0) ||
-        message.tool_calls ||
-        message.role === "tool",
-    );
-  }
-
-  if (options.developerRole) {
-    normalized = normalized.map((message?: any) => {
-      if (message.role === "system") message.role = "developer";
-      return message;
-    });
-  }
-
-  return normalized;
+  let result = normalized;
+  if (options.newOAIHandle) result = result.filter(shouldKeepNormalizedMessage);
+  if (options.developerRole) result = result.map(toDeveloperRoleMessage);
+  return result;
 }
 
-function resolveOpenAIRequestModel(options?: {
+interface OpenAIRequestModelOptions {
   aiModel?: string;
   requestModel?: string;
   openRouterRequestModel?: string;
   nanoGPTRequestModel?: string;
   internalID?: string;
-}): string | undefined;
-function resolveOpenAIRequestModel(options: any = {}): any {
+}
+
+function resolveOpenAIRequestModel(
+  options: OpenAIRequestModelOptions = {},
+): string | undefined {
   if (options.aiModel === "nanogpt") return options.nanoGPTRequestModel;
   if (options.aiModel === "openrouter") return options.openRouterRequestModel;
-  if (OPENAI_MODEL_ALIASES[options.requestModel]) {
-    return OPENAI_MODEL_ALIASES[options.requestModel];
-  }
+
+  const requestModel = options.requestModel ?? "";
+  const alias = OPENAI_MODEL_ALIASES[requestModel];
+  if (alias) return alias;
 
   return options.internalID || options.requestModel || "gpt-3.5-turbo";
 }
 
-function shouldUseOpenAIFlexProcessing(options?: {
+interface OpenAIFlexProcessingOptions {
   aiModel?: string;
   url?: string;
   isOpenAIProvider?: boolean;
-}): boolean;
-function shouldUseOpenAIFlexProcessing(options: any = {}): any {
+}
+
+function shouldUseOpenAIFlexProcessing(
+  options: OpenAIFlexProcessingOptions = {},
+): boolean {
   if (options.isOpenAIProvider) return true;
-  const isCustomEndpoint: any =
+  const isCustomEndpoint =
     options.aiModel === "reverse_proxy" ||
     options.aiModel?.startsWith("xcustom:::");
   if (!isCustomEndpoint) return false;
+
+  const url = options.url;
+  if (!url) return false;
   try {
-    return new URL(options.url).hostname === "api.openai.com";
+    return new URL(url).hostname === "api.openai.com";
   } catch {
     return false;
   }
 }
 
-function resolveOpenAIRequestEndpoint(options?: {
+interface OpenAIEndpointOptions {
   aiModel?: string;
   customURL?: string;
   modelEndpoint?: string;
   nanoGPTUseSubscriptionEndpoint?: boolean;
   autofillRequestUrl?: boolean;
-}): { url: string; risuIdentify: boolean };
-function resolveOpenAIRequestEndpoint(options: any = {}): any {
-  let url: any =
-    options.aiModel === "nanogpt"
-      ? resolveNanoGPTTransportUrl(
-          "chat",
-          !!options.nanoGPTUseSubscriptionEndpoint,
-        )
-      : options.aiModel === "openrouter"
-        ? "https://openrouter.ai/api/v1/chat/completions"
-        : options.customURL || DEFAULT_OPENAI_CHAT_COMPLETIONS_URL;
+}
+
+const OPENROUTER_CHAT_COMPLETIONS_URL =
+  "https://openrouter.ai/api/v1/chat/completions";
+const RISU_IDENTIFY_PREFIX = "risu::";
+
+function resolveBaseEndpointUrl(options: OpenAIEndpointOptions): string {
+  if (options.aiModel === "nanogpt") {
+    return (
+      resolveNanoGPTTransportUrl(
+        "chat",
+        Boolean(options.nanoGPTUseSubscriptionEndpoint),
+      ) ?? ""
+    );
+  }
+  if (options.aiModel === "openrouter") return OPENROUTER_CHAT_COMPLETIONS_URL;
+  return options.customURL || DEFAULT_OPENAI_CHAT_COMPLETIONS_URL;
+}
+
+function autofillReverseProxyUrl(url: string): string {
+  if (url.endsWith("v1")) return `${url}/chat/completions`;
+  if (url.endsWith("v1/")) return `${url}chat/completions`;
+  if (url.endsWith("completions") || url.endsWith("completions/")) return url;
+  return url.endsWith("/") ? `${url}v1/chat/completions` : `${url}/v1/chat/completions`;
+}
+
+function resolveOpenAIRequestEndpoint(
+  options: OpenAIEndpointOptions = {},
+): { url: string; risuIdentify: boolean } {
+  let url = resolveBaseEndpointUrl(options);
   if (options.modelEndpoint) url = options.modelEndpoint;
 
-  let risuIdentify: any = false;
-  if (url.startsWith("risu::")) {
+  let risuIdentify = false;
+  if (url.startsWith(RISU_IDENTIFY_PREFIX)) {
     risuIdentify = true;
-    url = url.slice("risu::".length);
+    url = url.slice(RISU_IDENTIFY_PREFIX.length);
   }
   if (options.aiModel === "reverse_proxy" && options.autofillRequestUrl) {
-    if (url.endsWith("v1")) url += "/chat/completions";
-    else if (url.endsWith("v1/")) url += "chat/completions";
-    else if (!(url.endsWith("completions") || url.endsWith("completions/"))) {
-      url += url.endsWith("/") ? "v1/chat/completions" : "/v1/chat/completions";
-    }
+    url = autofillReverseProxyUrl(url);
   }
 
   return { url, risuIdentify };
 }
 
-function buildOpenAIRequestHeaders(options?: {
+interface OpenAIHeadersOptions {
   aiModel?: string;
   key?: string;
   openAIKey?: string;
@@ -290,22 +430,27 @@ function buildOpenAIRequestHeaders(options?: {
   keyByIdentifier?: Record<string, string>;
   nanoGPTProvider?: string;
   risuIdentify?: boolean;
-}): Record<string, string>;
-function buildOpenAIRequestHeaders(options: any = {}): any {
-  const providerKey: any =
-    options.aiModel === "nanogpt"
-      ? options.nanoGPTKey
-      : options.aiModel === "reverse_proxy"
-        ? options.proxyKey
-        : options.aiModel === "openrouter"
-          ? options.openRouterKey
-          : options.openAIKey;
-  const selectedKey: any =
-    options.keyIdentifier && options.keyByIdentifier
-      ? options.keyByIdentifier[options.keyIdentifier]
-      : (options.key ?? providerKey);
-  const headers: any = {
-    Authorization: `Bearer ${selectedKey ?? ""}`,
+}
+
+function selectProviderKey(options: OpenAIHeadersOptions): string | undefined {
+  if (options.aiModel === "nanogpt") return options.nanoGPTKey;
+  if (options.aiModel === "reverse_proxy") return options.proxyKey;
+  if (options.aiModel === "openrouter") return options.openRouterKey;
+  return options.openAIKey;
+}
+
+function selectRequestKey(options: OpenAIHeadersOptions): string | undefined {
+  if (options.keyIdentifier && options.keyByIdentifier) {
+    return options.keyByIdentifier[options.keyIdentifier];
+  }
+  return options.key ?? selectProviderKey(options);
+}
+
+function buildOpenAIRequestHeaders(
+  options: OpenAIHeadersOptions = {},
+): Record<string, string> {
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${selectRequestKey(options) ?? ""}`,
     "Content-Type": "application/json",
   };
   if (options.aiModel === "openrouter") {
@@ -315,108 +460,141 @@ function buildOpenAIRequestHeaders(options: any = {}): any {
   if (options.aiModel === "nanogpt" && options.nanoGPTProvider) {
     headers["X-Provider"] = options.nanoGPTProvider;
   }
-
   if (options.risuIdentify) headers["X-Proxy-Risu"] = "RisuAI";
   return headers;
 }
 
-function applyOpenAIPreParameterBodyPolicies<T extends Record<string, any>>(
-  body: T,
-  options?: {
-    useCompletionTokens?: boolean;
-    generationSeed?: number;
-    responseJsonSchema?: unknown;
-    prediction?: string;
-    aiModel?: string;
-    openRouterFallback?: boolean;
-    openRouterMiddleOut?: boolean;
-    openRouterProvider?: {
-      order?: string[];
-      only?: string[];
-      ignore?: string[];
-    };
-    instructPrompt?: string;
-  },
-): T;
-function applyOpenAIPreParameterBodyPolicies(
-  body?: any,
-  options: any = {},
-): any {
-  if (body.logit_bias && Object.keys(body.logit_bias).length === 0) {
+export type OpenAIRequestBody = {
+  [key: string]: JsonValue | undefined;
+};
+
+interface OpenAIPrePolicyOptions {
+  useCompletionTokens?: boolean;
+  generationSeed?: number;
+  responseJsonSchema?: unknown;
+  prediction?: string;
+  aiModel?: string;
+  openRouterFallback?: boolean;
+  openRouterMiddleOut?: boolean;
+  openRouterProvider?: {
+    order?: string[];
+    only?: string[];
+    ignore?: string[];
+  };
+  instructPrompt?: string;
+}
+
+function buildOpenRouterProvider(
+  configured: OpenAIPrePolicyOptions["openRouterProvider"],
+): JsonObject | null {
+  if (!configured) return null;
+
+  const provider: JsonObject = {};
+  if (configured.order?.length) provider.order = configured.order;
+  if (configured.only?.length) provider.only = configured.only;
+  if (configured.ignore?.length) provider.ignore = configured.ignore;
+  if (Object.keys(provider).length === 0) return null;
+  return provider;
+}
+
+function applyOpenRouterBodyPolicies(
+  body: OpenAIRequestBody,
+  options: OpenAIPrePolicyOptions,
+): void {
+  if (options.openRouterFallback) body.route = "fallback";
+  body.transforms = options.openRouterMiddleOut ? ["middle-out"] : [];
+  const provider = buildOpenRouterProvider(options.openRouterProvider);
+  if (provider) body.provider = provider;
+
+  if (options.instructPrompt !== undefined) {
+    delete body.messages;
+    body.prompt = options.instructPrompt;
+  }
+}
+
+function deleteEmptyLogitBias(body: OpenAIRequestBody): void {
+  const logitBias = body.logit_bias;
+  if (
+    logitBias &&
+    typeof logitBias === "object" &&
+    Object.keys(logitBias).length === 0
+  ) {
     delete body.logit_bias;
   }
+}
+
+function applyOpenAIPreParameterBodyPolicies(
+  body: OpenAIRequestBody,
+  options: OpenAIPrePolicyOptions = {},
+): OpenAIRequestBody {
+  deleteEmptyLogitBias(body);
 
   if (options.useCompletionTokens) {
     body.max_completion_tokens = body.max_tokens;
     delete body.max_tokens;
   }
-  if (options.generationSeed > 0) body.seed = options.generationSeed;
+  if ((options.generationSeed ?? 0) > 0) body.seed = options.generationSeed;
   if (options.responseJsonSchema !== undefined) {
     body.response_format = {
       type: "json_schema",
-      json_schema: options.responseJsonSchema,
+      json_schema: parseJsonValue(options.responseJsonSchema) ?? null,
     };
   }
-
   if (options.prediction) {
     body.prediction = { type: "content", content: options.prediction };
   }
-
   if (options.aiModel === "openrouter") {
-    if (options.openRouterFallback) body.route = "fallback";
-    body.transforms = options.openRouterMiddleOut ? ["middle-out"] : [];
-    const configuredProvider: any = options.openRouterProvider;
-    if (configuredProvider && typeof configuredProvider === "object") {
-      const provider: any = {};
-      if (configuredProvider.order?.length) {
-        provider.order = configuredProvider.order;
-      }
-      if (configuredProvider.only?.length) {
-        provider.only = configuredProvider.only;
-      }
-      if (configuredProvider.ignore?.length) {
-        provider.ignore = configuredProvider.ignore;
-      }
-      if (Object.keys(provider).length) body.provider = provider;
-    }
-    if (options.instructPrompt !== undefined) {
-      delete body.messages;
-      body.prompt = options.instructPrompt;
-    }
+    applyOpenRouterBodyPolicies(body, options);
   }
   return body;
 }
 
-function applyOpenAIPostParameterBodyPolicies<T extends Record<string, any>>(
-  body: T,
-  options?: {
-    deepSeekThinkingToggle?: boolean;
-    deepSeekThinkingType?: string;
-    deepSeekReasoningEffort?: string;
-    toolDefinitions?: OpenAIToolDefinition[];
-    reverseProxyOobaMode?: boolean;
-    reverseProxyOobaArgs?: object;
-    removeLogitBiasForInlay?: boolean;
-    multiGen?: boolean;
-    hasTools?: boolean;
-    genTime?: number;
-  },
-): { body: T; error: string | null };
+interface OpenAIPostPolicyOptions {
+  deepSeekThinkingToggle?: boolean;
+  deepSeekThinkingType?: string;
+  deepSeekReasoningEffort?: string;
+  toolDefinitions?: OpenAIToolDefinition[];
+  reverseProxyOobaMode?: boolean;
+  reverseProxyOobaArgs?: { [key: string]: JsonValue | undefined };
+  removeLogitBiasForInlay?: boolean;
+  multiGen?: boolean;
+  hasTools?: boolean;
+  genTime?: number;
+}
+
+function applyDeepSeekThinkingPolicy(
+  body: OpenAIRequestBody,
+  options: OpenAIPostPolicyOptions,
+): void {
+  if (options.deepSeekThinkingType === "enabled") {
+    body.thinking = {
+      type: "enabled",
+      reasoning_effort: options.deepSeekReasoningEffort ?? "high",
+    };
+    delete body.temperature;
+    delete body.top_p;
+    delete body.frequency_penalty;
+    delete body.presence_penalty;
+    return;
+  }
+  body.thinking = { type: "disabled" };
+}
+
+function applyOobaBodyArgs(
+  body: OpenAIRequestBody,
+  args: { [key: string]: JsonValue | undefined },
+): void {
+  for (const [key, value] of Object.entries(args)) {
+    if (value !== undefined && value !== null) body[key] = value;
+  }
+}
+
 function applyOpenAIPostParameterBodyPolicies(
-  body?: any,
-  options: any = {},
-): any {
+  body: OpenAIRequestBody,
+  options: OpenAIPostPolicyOptions = {},
+): { body: OpenAIRequestBody; error: string | null } {
   if (options.deepSeekThinkingToggle) {
-    if (options.deepSeekThinkingType === "enabled") {
-      body.thinking = {
-        type: "enabled",
-        reasoning_effort: options.deepSeekReasoningEffort ?? "high",
-      };
-      delete body.temperature;
-      delete body.top_p;
-      delete body.frequency_penalty;
-      delete body.presence_penalty;
-    } else body.thinking = { type: "disabled" };
+    applyDeepSeekThinkingPolicy(body, options);
   }
 
   if (
@@ -427,9 +605,7 @@ function applyOpenAIPostParameterBodyPolicies(
   }
 
   if (options.reverseProxyOobaMode && options.reverseProxyOobaArgs) {
-    for (const [key, value] of Object.entries(options.reverseProxyOobaArgs)) {
-      if (value !== undefined && value !== null) body[key] = value;
-    }
+    applyOobaBodyArgs(body, options.reverseProxyOobaArgs);
   }
 
   if (options.removeLogitBiasForInlay) delete body.logit_bias;
@@ -447,35 +623,65 @@ function applyOpenAIPostParameterBodyPolicies(
   return { body, error: null };
 }
 
+const THINK_CLOSE_TAG = "</think>";
+const THINK_OPEN_TAG = "<think>";
+const THOUGHTS_WRAPPER = "<Thoughts>";
+
+function readFirstChoice(data: unknown): unknown {
+  const choices = readObjectProperty(data, "choices");
+  if (!Array.isArray(choices) || choices.length === 0) return undefined;
+  return choices[0];
+}
+
+function wrapThoughts(text: unknown, result: string): string {
+  return `${THOUGHTS_WRAPPER}\n${text}\n</Thoughts>\n${result}`;
+}
+
+function extractDeepSeekReasoning(result: string): {
+  reasoning: string;
+  rest: string;
+} {
+  const thinkCloseIndex = result.lastIndexOf(THINK_CLOSE_TAG);
+  if (thinkCloseIndex === -1) return { reasoning: "", rest: result };
+
+  return {
+    reasoning: result.slice(0, thinkCloseIndex),
+    rest: result.slice(thinkCloseIndex + THINK_CLOSE_TAG.length),
+  };
+}
+
 function formatOpenAIReasoningText(
   data: unknown,
   options?: { deepSeekThinkingOutput?: boolean },
-): string;
-function formatOpenAIReasoningText(data?: any, options: any = {}): any {
-  const message: any = data?.choices?.[0]?.message;
-  let result: any = typeof message?.content === "string" ? message.content : "";
-  const reasoningContentField: any =
-    data?.choices?.[0]?.reasoning_content ?? message?.reasoning_content;
+): string {
+  const choice = readFirstChoice(data);
+  const message = readObjectProperty(choice, "message");
+  let result = "";
+  const content = readObjectProperty(message, "content");
+  if (typeof content === "string") result = content;
 
-  if (options.deepSeekThinkingOutput && !reasoningContentField) {
-    let reasoningContent: any = "";
-    const thinkCloseIndex: any = result.lastIndexOf("</think>");
-    if (thinkCloseIndex !== -1) {
-      reasoningContent = result.slice(0, thinkCloseIndex);
-      result = result.slice(thinkCloseIndex + "</think>".length);
-    }
-    if (reasoningContent) {
-      reasoningContent = reasoningContent.replace(/<think>/gms, "");
-      result = `<Thoughts>\n${reasoningContent}\n</Thoughts>\n${result}`;
+  const reasoningContentField =
+    readObjectProperty(choice, "reasoning_content") ??
+    readObjectProperty(message, "reasoning_content");
+
+  if (options?.deepSeekThinkingOutput && !reasoningContentField) {
+    const extracted = extractDeepSeekReasoning(result);
+    result = extracted.rest;
+    if (extracted.reasoning) {
+      const reasoning = extracted.reasoning.replace(
+        new RegExp(THINK_OPEN_TAG, "gms"),
+        "",
+      );
+      result = wrapThoughts(reasoning, result);
     }
   }
-  if (reasoningContentField && !result.startsWith("<Thoughts>")) {
-    result = `<Thoughts>\n${reasoningContentField}\n</Thoughts>\n${result}`;
+  if (reasoningContentField && !result.startsWith(THOUGHTS_WRAPPER)) {
+    result = wrapThoughts(reasoningContentField, result);
   }
 
-  const openRouterReasoning: any = message?.reasoning;
+  const openRouterReasoning = readObjectProperty(message, "reasoning");
   if (openRouterReasoning) {
-    result = `<Thoughts>\n${openRouterReasoning}\n</Thoughts>\n${result}`;
+    result = wrapThoughts(openRouterReasoning, result);
   }
 
   return result;

@@ -1,44 +1,60 @@
 import type { ChatFailureResponse, ChatSuccessResponse } from "./types.ts";
+import { objectProperty } from "../protocol/objectProperty.ts";
 
 export interface MistralMessage {
   role: string;
   content: unknown;
 }
 
-const DEFAULT_MISTRAL_API_URL: string =
-  "https://api.mistral.ai/v1/chat/completions";
+const DEFAULT_MISTRAL_API_URL = "https://api.mistral.ai/v1/chat/completions";
 
-function formatMistralMessages<T extends MistralMessage>(
-  messages: readonly T[],
-): Array<{ role: string; content: unknown }> {
-  const result: Array<{ role: string; content: unknown }> = [];
+interface MistralFormattedMessage {
+  role: string;
+  content: unknown;
+}
+
+function formatFirstMistralMessage(
+  chat: MistralMessage,
+): MistralFormattedMessage {
+  if (chat.role === "user" || chat.role === "system") {
+    return { role: chat.role, content: chat.content };
+  }
+  return { role: "system", content: `${chat.role}:${chat.content}` };
+}
+
+function appendSystemMistralMessage(
+  result: MistralFormattedMessage[],
+  previous: MistralFormattedMessage,
+  chat: MistralMessage,
+): void {
+  if (previous.role === "user") {
+    previous.content = `${previous.content}\nSystem:${chat.content}`;
+    return;
+  }
+  result.push({ role: "user", content: `System:${chat.content}` });
+}
+
+function formatMistralMessages(
+  messages: readonly MistralMessage[],
+): MistralFormattedMessage[] {
+  const result: MistralFormattedMessage[] = [];
   for (const chat of messages) {
     if (result.length === 0) {
-      if (chat.role === "user" || chat.role === "system") {
-        result.push({ role: chat.role, content: chat.content });
-      } else {
-        result.push({
-          role: "system",
-          content: `${chat.role}:${chat.content}`,
-        });
-      }
-
+      result.push(formatFirstMistralMessage(chat));
       continue;
     }
 
     const previous = result[result.length - 1];
-    if (previous?.role === chat.role) {
+    if (previous.role === chat.role) {
       previous.content = `${previous.content}\n${chat.content}`;
       continue;
     }
 
     if (chat.role === "system") {
-      if (previous?.role === "user") {
-        previous.content = `${previous.content}\nSystem:${chat.content}`;
-      } else result.push({ role: "user", content: `System:${chat.content}` });
-
+      appendSystemMistralMessage(result, previous, chat);
       continue;
     }
+
     if (chat.role === "function") {
       result.push({ role: "user", content: chat.content });
       continue;
@@ -49,29 +65,48 @@ function formatMistralMessages<T extends MistralMessage>(
   return result;
 }
 
+function readObjectProperty(value: unknown, key: string): unknown {
+  if (!value || typeof value !== "object") return undefined;
+  return objectProperty(value, key);
+}
+
+function readMistralSuccessContent(data: unknown): string | null {
+  const choices = readObjectProperty(data, "choices");
+  if (!Array.isArray(choices) || choices.length === 0) return null;
+
+  const message = readObjectProperty(choices[0], "message");
+  if (!message || typeof message !== "object") return null;
+  const content = readObjectProperty(message, "content");
+  if (content === undefined || content === null) return "";
+  return typeof content === "string" ? content : String(content);
+}
+
+function readMistralErrorMessage(data: unknown): string {
+  const error = readObjectProperty(data, "error");
+  const message = readObjectProperty(error, "message");
+  if (typeof message === "string" && message) return message;
+  return JSON.stringify(data);
+}
+
 function decodeMistralResponse(
   ok: boolean,
-  data: any,
+  data: unknown,
   httpErrorPrefix = "",
 ): ChatSuccessResponse | ChatFailureResponse {
   if (ok) {
-    try {
-      return {
-        type: "success",
-        result: data.choices[0].message.content ?? "",
-      };
-    } catch {
-      return {
-        type: "fail",
-        result: `${httpErrorPrefix}${JSON.stringify(data)}`,
-      };
+    const content = readMistralSuccessContent(data);
+    if (content !== null) {
+      return { type: "success", result: content };
     }
+    return {
+      type: "fail",
+      result: `${httpErrorPrefix}${JSON.stringify(data)}`,
+    };
   }
 
-  const errorMessage: string | undefined = data?.error?.message;
   return {
     type: "fail",
-    result: `${httpErrorPrefix}${errorMessage ?? JSON.stringify(data)}`,
+    result: `${httpErrorPrefix}${readMistralErrorMessage(data)}`,
   };
 }
 
