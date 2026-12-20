@@ -12,13 +12,10 @@ export default defineConfig({
       src: resolve(process.cwd(), "frontend"),
       "@risuai/chat-core": resolve(process.cwd(), "shared/chat"),
       "@risuai/protocol": resolve(process.cwd(), "shared/protocol"),
-      "@risuai/storage-core": resolve(
-        process.cwd(),
-        "shared/storage-core/src",
-      ),
+      "@risuai/storage-core": resolve(process.cwd(), "shared/storage/src"),
       "@risuai/storage-remote": resolve(
         process.cwd(),
-        "packages/storage-remote/src",
+        "frontend/api/remote/src",
       ),
       "@risuai/storage-sqlite": resolve(
         process.cwd(),
