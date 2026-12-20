@@ -1,17 +1,103 @@
 import { randomBytes } from "node:crypto";
-("use strict");
+import type { JsonObject } from "../../../../shared/protocol/json.ts";
+import { parseJsonObject } from "../../../../shared/protocol/jsonValue.ts";
+import { objectProperty } from "../../../../shared/protocol/objectProperty.ts";
 
-const STORAGE_SYNC_PROTOCOL_VERSION: any = 1;
+export const STORAGE_SYNC_PROTOCOL_VERSION = 1;
 
-function normalizeNonNegativeInteger(value?: any): any {
-  const numeric: any = Number(value);
+export type StorageSyncDirection = "local-to-remote" | "remote-to-local";
+export type StorageSyncRole = "target" | "source";
+
+export interface StorageSyncSummary {
+  readonly protocolVersion: number;
+  readonly supportsPluginRecords: boolean;
+  readonly revision: number;
+  readonly initialized: boolean;
+  readonly records: {
+    readonly settings: number;
+    readonly characters: number;
+    readonly chats: number;
+    readonly messages: number;
+    readonly total: number;
+  };
+  readonly assets: {
+    readonly count: number;
+    readonly sizeBytes: number;
+  };
+}
+
+export interface StorageSyncSession {
+  id: string;
+  direction: StorageSyncDirection;
+  role: StorageSyncRole;
+  status: string;
+  serverRevision: number;
+  peerRevision: number | null;
+  summary: JsonObject;
+  createdAt: number;
+  expiresAt: number;
+  chunkSizeBytes: number;
+  maxConcurrency: number;
+  finalizedResult?: JsonObject;
+  needsHydration?: boolean;
+  hydrationPromise?: Promise<void>;
+  assets?: Record<string, JsonObject>;
+  activeUploads?: number;
+  sql?: JsonObject;
+  sqlUploadInProgress?: boolean;
+}
+
+export interface StorageSyncSessionInput {
+  direction: unknown;
+  expectedRevision: unknown;
+  peerRevision?: unknown;
+  summary: unknown;
+}
+
+interface SummarySqlStorage {
+  getStorageSyncSummary?: () => Promise<unknown>;
+}
+
+interface SummaryAssetStorage {
+  getStats?: () => Promise<unknown>;
+}
+
+interface StorageSyncSessionManagerOptions {
+  randomId?: () => string;
+  now?: () => number;
+  onCreate?: (session: StorageSyncSession) => void;
+  onExpire?: (id: string, session: StorageSyncSession) => void;
+  initialSessions?: readonly StorageSyncSession[];
+}
+
+function normalizeNonNegativeInteger(value: unknown): number {
+  const numeric = Number(value);
   return Number.isSafeInteger(numeric) && numeric >= 0 ? numeric : 0;
 }
 
-async function createStorageSyncSummary(
-  sqlStorage?: any,
-  assetStorage?: any,
-): Promise<any> {
+function isNonNegativeInteger(value: unknown): boolean {
+  return (
+    typeof value === "number" &&
+    Number.isSafeInteger(value) &&
+    value >= 0
+  );
+}
+
+function normalizedRecords(value: unknown) {
+  const records = parseJsonObject(objectProperty(parseJsonObject(value) ?? {}, "records")) ?? {};
+  return {
+    settings: normalizeNonNegativeInteger(records.settings),
+    characters: normalizeNonNegativeInteger(records.characters),
+    chats: normalizeNonNegativeInteger(records.chats),
+    messages: normalizeNonNegativeInteger(records.messages),
+    total: normalizeNonNegativeInteger(records.total),
+  };
+}
+
+export async function createStorageSyncSummary(
+  sqlStorage?: SummarySqlStorage,
+  assetStorage?: SummaryAssetStorage,
+): Promise<StorageSyncSummary> {
   if (typeof sqlStorage?.getStorageSyncSummary !== "function") {
     throw new Error("SQL storage does not support storage sync summaries");
   }
@@ -24,72 +110,75 @@ async function createStorageSyncSummary(
     sqlStorage.getStorageSyncSummary(),
     assetStorage.getStats(),
   ]);
-  const records: any = database?.records || {};
+  const stats = parseJsonObject(assetStats) ?? {};
   return {
     protocolVersion: STORAGE_SYNC_PROTOCOL_VERSION,
     supportsPluginRecords: true,
-    revision: normalizeNonNegativeInteger(database?.revision),
-    initialized: Boolean(database?.initialized),
-    records: {
-      settings: normalizeNonNegativeInteger(records.settings),
-      characters: normalizeNonNegativeInteger(records.characters),
-      chats: normalizeNonNegativeInteger(records.chats),
-      messages: normalizeNonNegativeInteger(records.messages),
-      total: normalizeNonNegativeInteger(records.total),
-    },
+    revision: normalizeNonNegativeInteger(
+      objectProperty(parseJsonObject(database) ?? {}, "revision"),
+    ),
+    initialized: Boolean(
+      objectProperty(parseJsonObject(database) ?? {}, "initialized"),
+    ),
+    records: normalizedRecords(database),
     assets: {
-      count: normalizeNonNegativeInteger(assetStats?.totalObjects),
-      sizeBytes: normalizeNonNegativeInteger(assetStats?.totalSizeBytes),
+      count: normalizeNonNegativeInteger(stats.totalObjects),
+      sizeBytes: normalizeNonNegativeInteger(stats.totalSizeBytes),
     },
   };
 }
 
-const STORAGE_SYNC_CHUNK_SIZE_BYTES: any = 4 * 1024 * 1024;
-const STORAGE_SYNC_MAX_CONCURRENCY: any = 2;
-const STORAGE_SYNC_SESSION_TTL_MS: any = 6 * 60 * 60 * 1000;
-const STORAGE_SYNC_DIRECTIONS: any = new Set([
-  "local-to-remote",
-  "remote-to-local",
-]);
+export const STORAGE_SYNC_CHUNK_SIZE_BYTES = 4 * 1024 * 1024;
+export const STORAGE_SYNC_MAX_CONCURRENCY = 2;
+export const STORAGE_SYNC_SESSION_TTL_MS = 6 * 60 * 60 * 1000;
 
-class StorageSyncValidationError extends Error {
-  [key: string]: any;
 
-  constructor(message?: any) {
+export class StorageSyncValidationError extends Error {
+  constructor(message = "Invalid storage sync request") {
     super(message);
     this.name = "StorageSyncValidationError";
   }
 }
 
-class StorageSyncRevisionConflictError extends Error {
-  [key: string]: any;
+export class StorageSyncRevisionConflictError extends Error {
+  readonly currentRevision: number;
 
-  constructor(currentRevision?: any) {
+  constructor(currentRevision: number) {
     super(`Storage revision changed to ${currentRevision}`);
     this.name = "StorageSyncRevisionConflictError";
     this.currentRevision = currentRevision;
   }
 }
 
-class StorageSyncSessionManager {
-  [key: string]: any;
+export class StorageSyncSessionManager {
+  private readonly sessions = new Map<string, StorageSyncSession>();
+  private readonly randomId: () => string;
+  private readonly now: () => number;
+  private readonly onCreate: (session: StorageSyncSession) => void;
+  private readonly onExpire: (id: string, session: StorageSyncSession) => void;
 
-  constructor(options: any = {}) {
-    this.sessions = new Map();
+  constructor(options: StorageSyncSessionManagerOptions = {}) {
     this.randomId =
-      options.randomId || (() => randomBytes(24).toString("base64url"));
-    this.now = options.now || (() => Date.now());
-    this.onCreate = options.onCreate || (() => {});
-    this.onExpire = options.onExpire || (() => {});
-    for (const session of options.initialSessions || []) {
-      if (session?.id && session.expiresAt > this.now()) {
+      options.randomId ?? (() => randomBytes(24).toString("base64url"));
+    this.now = options.now ?? (() => Date.now());
+    this.onCreate = options.onCreate ?? (() => {});
+    this.onExpire = options.onExpire ?? (() => {});
+    this.loadInitialSessions(options.initialSessions ?? []);
+  }
+
+  private loadInitialSessions(
+    sessions: readonly StorageSyncSession[],
+  ): void {
+    const now = this.now();
+    for (const session of sessions) {
+      if (session.id && session.expiresAt > now) {
         this.sessions.set(session.id, session);
       }
     }
   }
 
-  prune(): any {
-    const now: any = this.now();
+  prune(): void {
+    const now = this.now();
     for (const [id, session] of this.sessions) {
       if (session.expiresAt <= now) {
         this.sessions.delete(id);
@@ -98,45 +187,56 @@ class StorageSyncSessionManager {
     }
   }
 
-  create({
-    direction,
-    expectedRevision,
-    peerRevision = null,
-    summary,
-  }: any): any {
-    this.prune();
-    if (!STORAGE_SYNC_DIRECTIONS.has(direction)) {
+  private validateCreateInput(input: StorageSyncSessionInput): StorageSyncDirection {
+    if (
+      input.direction !== "local-to-remote" &&
+      input.direction !== "remote-to-local"
+    ) {
       throw new StorageSyncValidationError("Invalid storage sync direction");
     }
-
-    if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) {
+    if (!isNonNegativeInteger(input.expectedRevision)) {
       throw new StorageSyncValidationError(
         "expectedRevision must be a non-negative integer",
       );
     }
-
-    if (summary.revision !== expectedRevision) {
-      throw new StorageSyncRevisionConflictError(summary.revision);
-    }
-
     if (
-      peerRevision !== null &&
-      (!Number.isSafeInteger(peerRevision) || peerRevision < 0)
+      input.peerRevision !== null &&
+      input.peerRevision !== undefined &&
+      !isNonNegativeInteger(input.peerRevision)
     ) {
       throw new StorageSyncValidationError(
         "peerRevision must be null or a non-negative integer",
       );
     }
+    return input.direction;
+  }
 
-    const id: any = this.randomId();
-    const createdAt: any = this.now();
-    const session: any = {
+  create(input: StorageSyncSessionInput): StorageSyncSession {
+    this.prune();
+    const direction = this.validateCreateInput(input);
+    const summary = parseJsonObject(input.summary);
+    if (
+      !summary ||
+      normalizeNonNegativeInteger(summary.revision) !==
+        Number(input.expectedRevision)
+    ) {
+      throw new StorageSyncRevisionConflictError(
+        normalizeNonNegativeInteger(summary?.revision),
+      );
+    }
+
+    const id = this.randomId();
+    const createdAt = this.now();
+    const session: StorageSyncSession = {
       id,
       direction,
       role: direction === "local-to-remote" ? "target" : "source",
       status: "created",
-      serverRevision: summary.revision,
-      peerRevision,
+      serverRevision: Number(input.expectedRevision),
+      peerRevision:
+        input.peerRevision === undefined
+          ? null
+          : Number(input.peerRevision),
       summary,
       createdAt,
       expiresAt: createdAt + STORAGE_SYNC_SESSION_TTL_MS,
@@ -146,34 +246,23 @@ class StorageSyncSessionManager {
     this.sessions.set(id, session);
     try {
       this.onCreate(session);
-    } catch (error: any) {
+    } catch (error) {
       this.sessions.delete(id);
       throw error;
     }
     return session;
   }
 
-  get(id?: any): any {
+  get(id?: string): StorageSyncSession | null {
     this.prune();
-    return this.sessions.get(id) || null;
+    return this.sessions.get(id ?? "") ?? null;
   }
 
-  cancel(id?: any): any {
-    const session: any = this.get(id);
+  cancel(id?: string): StorageSyncSession | null {
+    const session = this.get(id);
     if (!session) return null;
     session.status = "cancelled";
-    this.sessions.delete(id);
+    this.sessions.delete(session.id);
     return session;
   }
 }
-
-export {
-  STORAGE_SYNC_PROTOCOL_VERSION,
-  STORAGE_SYNC_CHUNK_SIZE_BYTES,
-  STORAGE_SYNC_MAX_CONCURRENCY,
-  STORAGE_SYNC_SESSION_TTL_MS,
-  StorageSyncValidationError,
-  StorageSyncRevisionConflictError,
-  StorageSyncSessionManager,
-  createStorageSyncSummary,
-};

@@ -8,6 +8,7 @@ import type {
   JsonValue,
   SqlBindValue,
 } from "../../../../shared/protocol/json.ts";
+import { objectProperty } from "../../../../shared/protocol/objectProperty.ts";
 type SqlVendor = "postgres" | "oracle" | "azure";
 
 type QueryResult = { rows?: JsonObject[] };
@@ -40,7 +41,7 @@ type OracleClient = {
 
 type SqlRestoreStorage = {
   pool?: {
-    query?(sql: string, values?: SqlBindValue[]): Promise<QueryResult>;
+    query(sql: string, values?: SqlBindValue[]): Promise<QueryResult>;
     connect?(): Promise<PostgresClient>;
     getConnection?(): Promise<OracleClient>;
   };
@@ -142,12 +143,12 @@ export class LocalBackupImportRecordStore {
     return this.adapter.decodeRecord(decodeJsonValue(JSON.parse(payload)));
   }
 
-  private async postgresPool(): Promise<PostgresClient> {
+  private postgresPool(): PostgresClient {
     const pool = this.getStorage().pool;
-    if (!pool?.query) {
+    if (!pool) {
       throw new Error("PostgreSQL restore staging is unavailable");
     }
-    return pool as PostgresClient;
+    return pool;
   }
 
   private async azurePool(): Promise<AzureClient> {
@@ -226,7 +227,11 @@ export class LocalBackupImportRecordStore {
       `);
       await connection.commit?.();
     } catch (error) {
-      if ((error as { errorNum?: number } | null)?.errorNum !== 955) {
+      const errorNumber =
+        error && typeof error === "object"
+          ? Number(objectProperty(error, "errorNum"))
+          : Number.NaN;
+      if (errorNumber !== 955) {
         throw error;
       }
     } finally {
@@ -243,7 +248,6 @@ export class LocalBackupImportRecordStore {
     if (!Number.isSafeInteger(sequence) || sequence < 0) {
       throw new Error("Invalid restore record sequence");
     }
-
     if (records.length === 0) return sequence;
     await this.ensureSchema();
     const rows: StoredRow[] = records.map((record, index) => ({
@@ -253,53 +257,77 @@ export class LocalBackupImportRecordStore {
     }));
     const vendor = this.getVendor();
     if (vendor === "postgres") {
-      const pool = await this.postgresPool();
-      // The payload is NUL-safe (see encodePayload), so the ::jsonb cast is
-      // safe: a raw \u0000 escape would otherwise make jsonb reject the row.
-      await pool.query(
-        `INSERT INTO system.local_backup_import_records
-           (restore_id, sequence_no, tier, payload)
-         SELECT $1, row.sequence_no, row.tier, row.payload::jsonb
-           FROM jsonb_to_recordset($2::jsonb)
-             AS row(sequence_no bigint, tier smallint, payload text)`,
-        [
-          id,
-          JSON.stringify(
-            rows.map((row) => ({
-              sequence_no: row.sequence,
-              tier: row.tier,
-              payload: row.payload,
-            })),
-          ),
-        ],
-      );
-      return sequence + rows.length;
+      return this.appendPostgres(id, sequence, rows);
     }
     if (vendor === "azure") {
-      const sql = await loadMssql();
-      const pool = await this.azurePool();
-      const request = pool.request();
-      request.input("restore_id", sql.NVarChar(128), id);
-      request.input("rows", sql.NVarChar(sql.MAX), JSON.stringify(rows));
-      await request.query(`
-        INSERT INTO [system].[local_backup_import_records]
-          (restore_id, sequence_no, tier, payload)
-        SELECT @restore_id, sequence_no, tier, payload
-          FROM OPENJSON(@rows)
-          WITH (
-            sequence_no BIGINT '$.sequence',
-            tier INT '$.tier',
-            payload NVARCHAR(MAX) '$.payload'
-          )
-      `);
-      return sequence + rows.length;
+      return this.appendAzure(id, sequence, rows);
     }
+    return this.appendOracle(id, sequence, rows);
+  }
+
+  private async appendPostgres(
+    id: string,
+    sequence: number,
+    rows: StoredRow[],
+  ): Promise<number> {
+    const pool = this.postgresPool();
+    // The payload is NUL-safe (see encodePayload), so the ::jsonb cast is
+    // safe: a raw \u0000 escape would otherwise make jsonb reject the row.
+    await pool.query(
+      `INSERT INTO system.local_backup_import_records
+         (restore_id, sequence_no, tier, payload)
+       SELECT $1, row.sequence_no, row.tier, row.payload::jsonb
+         FROM jsonb_to_recordset($2::jsonb)
+           AS row(sequence_no bigint, tier smallint, payload text)`,
+      [
+        id,
+        JSON.stringify(
+          rows.map((row) => ({
+            sequence_no: row.sequence,
+            tier: row.tier,
+            payload: row.payload,
+          })),
+        ),
+      ],
+    );
+    return sequence + rows.length;
+  }
+
+  private async appendAzure(
+    id: string,
+    sequence: number,
+    rows: StoredRow[],
+  ): Promise<number> {
+    const sql = await loadMssql();
+    const pool = await this.azurePool();
+    const request = pool.request();
+    request.input("restore_id", sql.NVarChar(128), id);
+    request.input("rows", sql.NVarChar(sql.MAX), JSON.stringify(rows));
+    await request.query(`
+      INSERT INTO [system].[local_backup_import_records]
+        (restore_id, sequence_no, tier, payload)
+      SELECT @restore_id, sequence_no, tier, payload
+        FROM OPENJSON(@rows)
+        WITH (
+          sequence_no BIGINT '$.sequence',
+          tier INT '$.tier',
+          payload NVARCHAR(MAX) '$.payload'
+        )
+    `);
+    return sequence + rows.length;
+  }
+
+  private async appendOracle(
+    id: string,
+    sequence: number,
+    rows: StoredRow[],
+  ): Promise<number> {
     const connection = await this.oracleConnection();
     try {
       if (!connection.executeMany) {
         throw new Error("Oracle batch restore staging is unavailable");
       }
-
+      const oracle = await loadOracle();
       await connection.executeMany(
         `INSERT INTO system_local_backup_import_records
            (restore_id, sequence_no, tier, payload)
@@ -313,12 +341,12 @@ export class LocalBackupImportRecordStore {
         {
           bindDefs: {
             restore_id: {
-              type: (await loadOracle()).DB_TYPE_VARCHAR,
+              type: oracle.DB_TYPE_VARCHAR,
               maxSize: 128,
             },
-            sequence_no: { type: (await loadOracle()).DB_TYPE_NUMBER },
-            tier: { type: (await loadOracle()).DB_TYPE_NUMBER },
-            payload: { type: (await loadOracle()).DB_TYPE_CLOB },
+            sequence_no: { type: oracle.DB_TYPE_NUMBER },
+            tier: { type: oracle.DB_TYPE_NUMBER },
+            payload: { type: oracle.DB_TYPE_CLOB },
           },
         },
       );
@@ -340,43 +368,79 @@ export class LocalBackupImportRecordStore {
   ): Promise<StoredRow[]> {
     const vendor = this.getVendor();
     if (vendor === "postgres") {
-      const result = await (client as PostgresClient).query(
-        `SELECT sequence_no, tier, payload::text AS payload
-           FROM system.local_backup_import_records
-          WHERE restore_id = $1
-            AND (tier > $2 OR (tier = $2 AND sequence_no > $3))
-          ORDER BY tier, sequence_no
-          LIMIT $4`,
-        [id, lastTier, lastSequence, PAGE_SIZE],
-      );
-      return (result.rows ?? []).map((row) => ({
-        sequence: Number(row.sequence_no),
-        tier: Number(row.tier),
-        payload: String(row.payload),
-      }));
+      if (!("query" in client)) {
+        throw new Error("PostgreSQL restore staging client is unavailable");
+      }
+      return this.readPostgresPage(client, id, lastTier, lastSequence);
     }
     if (vendor === "azure") {
-      const sql = await loadMssql();
-      const request = (client as AzureClient).request();
-      request.input("restore_id", sql.NVarChar(128), id);
-      request.input("last_tier", sql.Int, lastTier);
-      request.input("last_sequence", sql.BigInt, lastSequence);
-      request.input("page_size", sql.Int, PAGE_SIZE);
-      const result = await request.query(`
-        SELECT TOP (@page_size) sequence_no, tier, payload
-          FROM [system].[local_backup_import_records]
-         WHERE restore_id = @restore_id
-           AND (tier > @last_tier OR
-                (tier = @last_tier AND sequence_no > @last_sequence))
-         ORDER BY tier, sequence_no
-      `);
-      return (result.recordset ?? []).map((row) => ({
-        sequence: Number(row.sequence_no),
-        tier: Number(row.tier),
-        payload: String(row.payload),
-      }));
+      if (!("request" in client)) {
+        throw new Error("Azure SQL restore staging client is unavailable");
+      }
+      return this.readAzurePage(client, id, lastTier, lastSequence);
     }
-    const result = await (client as OracleClient).execute(
+    if (!("execute" in client)) {
+      throw new Error("Oracle restore staging client is unavailable");
+    }
+    return this.readOraclePage(client, id, lastTier, lastSequence);
+  }
+
+  private async readPostgresPage(
+    client: PostgresClient,
+    id: string,
+    lastTier: number,
+    lastSequence: number,
+  ): Promise<StoredRow[]> {
+    const result = await client.query(
+      `SELECT sequence_no, tier, payload::text AS payload
+         FROM system.local_backup_import_records
+        WHERE restore_id = $1
+          AND (tier > $2 OR (tier = $2 AND sequence_no > $3))
+        ORDER BY tier, sequence_no
+        LIMIT $4`,
+      [id, lastTier, lastSequence, PAGE_SIZE],
+    );
+    return (result.rows ?? []).map((row) => ({
+      sequence: Number(row.sequence_no),
+      tier: Number(row.tier),
+      payload: String(row.payload),
+    }));
+  }
+
+  private async readAzurePage(
+    client: AzureClient,
+    id: string,
+    lastTier: number,
+    lastSequence: number,
+  ): Promise<StoredRow[]> {
+    const sql = await loadMssql();
+    const request = client.request();
+    request.input("restore_id", sql.NVarChar(128), id);
+    request.input("last_tier", sql.Int, lastTier);
+    request.input("last_sequence", sql.BigInt, lastSequence);
+    request.input("page_size", sql.Int, PAGE_SIZE);
+    const result = await request.query(`
+      SELECT TOP (@page_size) sequence_no, tier, payload
+        FROM [system].[local_backup_import_records]
+       WHERE restore_id = @restore_id
+         AND (tier > @last_tier OR
+              (tier = @last_tier AND sequence_no > @last_sequence))
+       ORDER BY tier, sequence_no
+    `);
+    return (result.recordset ?? []).map((row) => ({
+      sequence: Number(row.sequence_no),
+      tier: Number(row.tier),
+      payload: String(row.payload),
+    }));
+  }
+
+  private async readOraclePage(
+    client: OracleClient,
+    id: string,
+    lastTier: number,
+    lastSequence: number,
+  ): Promise<StoredRow[]> {
+    const result = await client.execute(
       `SELECT sequence_no, tier, payload
          FROM system_local_backup_import_records
         WHERE restore_id = :restore_id
@@ -402,17 +466,16 @@ export class LocalBackupImportRecordStore {
     validateRestoreId(id);
     return {
       validate: async (_session, options = {}) => {
-        const state = { sourceRevision: null, entityPhase: false } as {
+        const state: {
           sourceRevision: number | null;
           entityPhase: boolean;
-        };
+        } = { sourceRevision: null, entityPhase: false };
         const counts: Record<string, number> = {};
         let recordCount = 0;
         let lastTier = -1;
         let lastSequence = -1;
-        while (true) {
-          const rows = await this.readPage(client, id, lastTier, lastSequence);
-          if (rows.length === 0) break;
+        let rows = await this.readPage(client, id, lastTier, lastSequence);
+        while (rows.length > 0) {
           for (const row of rows) {
             const record = this.decodePayload(row.payload);
             this.adapter.validateRecord(record, recordCount, state);
@@ -422,6 +485,7 @@ export class LocalBackupImportRecordStore {
             lastTier = row.tier;
             lastSequence = row.sequence;
           }
+          rows = await this.readPage(client, id, lastTier, lastSequence);
         }
         if (recordCount !== expectedRecordCount) {
           throw new Error(

@@ -1,85 +1,149 @@
 "use strict";
 
-import * as fs from "fs";
-import * as path from "path";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import type { JsonObject, JsonValue } from "../../../../shared/protocol/json.ts";
+import { parseJsonObject } from "../../../../shared/protocol/jsonValue.ts";
+import type {
+  StorageSyncDirection,
+  StorageSyncRole,
+  StorageSyncSession,
+} from "./storageSync.ts";
 
-const STORAGE_SYNC_SESSION_FILE_VERSION: any = 1;
-const SESSION_ID_PATTERN: any = /^[A-Za-z0-9_-]{1,128}$/;
+export const STORAGE_SYNC_SESSION_FILE_VERSION = 1;
+const SESSION_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 
-function isNonNegativeSafeInteger(value?: any): any {
-  return Number.isSafeInteger(value) && value >= 0;
+export interface StorageSyncFinalizedResult {
+  status: "completed";
+  revision: number;
+  sourceRevision: number;
+  recordCount: number;
+  recoveryId: string;
+  [key: string]: JsonValue;
 }
 
-function normalizeFinalizedResult(value?: any): any {
-  if (!value || typeof value !== "object" || value.status !== "completed") {
-    return null;
-  }
-  if (!isNonNegativeSafeInteger(value.revision)) return null;
-  if (!isNonNegativeSafeInteger(value.sourceRevision)) return null;
-  if (!isNonNegativeSafeInteger(value.recordCount)) return null;
-  if (
-    typeof value.recoveryId !== "string" ||
-    !SESSION_ID_PATTERN.test(value.recoveryId)
-  ) {
-    return null;
-  }
-  return value;
+function isNonNegativeSafeInteger(value: unknown): boolean {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
 
-function normalizeStoredSession(raw?: any): any {
-  if (!raw || typeof raw !== "object") return null;
-  if (raw.version !== STORAGE_SYNC_SESSION_FILE_VERSION) return null;
-  if (typeof raw.id !== "string" || !SESSION_ID_PATTERN.test(raw.id)) {
+export function normalizeFinalizedResult(
+  value: unknown,
+): StorageSyncFinalizedResult | null {
+  const raw = parseJsonObject(value);
+  if (!raw || raw.status !== "completed") return null;
+  if (!isNonNegativeSafeInteger(raw.revision)) return null;
+  if (!isNonNegativeSafeInteger(raw.sourceRevision)) return null;
+  if (!isNonNegativeSafeInteger(raw.recordCount)) return null;
+  const recoveryId = raw.recoveryId;
+  if (typeof recoveryId !== "string" || !SESSION_ID_PATTERN.test(recoveryId)) {
     return null;
   }
-  if (!["local-to-remote", "remote-to-local"].includes(raw.direction)) {
-    return null;
-  }
-  const expectedRole: any =
-    raw.direction === "local-to-remote" ? "target" : "source";
-  if (raw.role !== expectedRole) return null;
-  if (!isNonNegativeSafeInteger(raw.serverRevision)) return null;
-  if (
-    raw.peerRevision !== null &&
-    !isNonNegativeSafeInteger(raw.peerRevision)
-  ) {
-    return null;
-  }
-  if (
-    !isNonNegativeSafeInteger(raw.createdAt) ||
-    !isNonNegativeSafeInteger(raw.expiresAt)
-  ) {
-    return null;
-  }
-  if (
-    !isNonNegativeSafeInteger(raw.chunkSizeBytes) ||
-    !isNonNegativeSafeInteger(raw.maxConcurrency)
-  ) {
-    return null;
-  }
-  if (!raw.summary || Number(raw.summary.revision) !== raw.serverRevision) {
-    return null;
-  }
-  const finalizedResult: any = normalizeFinalizedResult(raw.finalizedResult);
-  const finalized: any = raw.status === "finalized" && finalizedResult !== null;
   return {
-    id: raw.id,
-    direction: raw.direction,
-    role: raw.role,
+    ...raw,
+    status: "completed",
+    revision: Number(raw.revision),
+    sourceRevision: Number(raw.sourceRevision),
+    recordCount: Number(raw.recordCount),
+    recoveryId,
+  };
+}
+
+function expectedRole(direction: StorageSyncDirection) {
+  return direction === "local-to-remote" ? "target" : "source";
+}
+
+function sessionIdentity(raw: JsonObject): {
+  id: string;
+  direction: StorageSyncDirection;
+  role: StorageSyncRole;
+} | null {
+  const id = raw.id;
+  const direction = raw.direction;
+  if (typeof id !== "string" || !SESSION_ID_PATTERN.test(id)) return null;
+  if (direction !== "local-to-remote" && direction !== "remote-to-local") {
+    return null;
+  }
+  if (raw.role !== expectedRole(direction)) return null;
+  return { id, direction, role: expectedRole(direction) };
+}
+
+function numericField(raw: JsonObject, key: string): number | null {
+  const value = raw[key];
+  return isNonNegativeSafeInteger(value) ? Number(value) : null;
+}
+
+function sessionNumbers(raw: JsonObject) {
+  const serverRevision = numericField(raw, "serverRevision");
+  const createdAt = numericField(raw, "createdAt");
+  const expiresAt = numericField(raw, "expiresAt");
+  if (serverRevision === null || createdAt === null || expiresAt === null) {
+    return null;
+  }
+  const peerRevision =
+    raw.peerRevision === null
+      ? null
+      : numericField(raw, "peerRevision");
+  if (raw.peerRevision !== null && peerRevision === null) return null;
+  return { serverRevision, createdAt, expiresAt, peerRevision };
+}
+
+function sessionLimits(raw: JsonObject) {
+  const chunkSizeBytes = numericField(raw, "chunkSizeBytes");
+  const maxConcurrency = numericField(raw, "maxConcurrency");
+  if (chunkSizeBytes === null || maxConcurrency === null) return null;
+  return { chunkSizeBytes, maxConcurrency };
+}
+
+function normalizeSessionFields(raw: JsonObject): StorageSyncSession | null {
+  const identity = sessionIdentity(raw);
+  const numbers = sessionNumbers(raw);
+  const limits = sessionLimits(raw);
+  const summary = parseJsonObject(raw.summary);
+  if (
+    !identity ||
+    !numbers ||
+    !limits ||
+    !summary ||
+    Number(summary.revision) !== numbers.serverRevision
+  ) {
+    return null;
+  }
+  return {
+    ...identity,
+    status: "created",
+    serverRevision: numbers.serverRevision,
+    peerRevision: numbers.peerRevision,
+    summary,
+    createdAt: numbers.createdAt,
+    expiresAt: numbers.expiresAt,
+    chunkSizeBytes: limits.chunkSizeBytes,
+    maxConcurrency: limits.maxConcurrency,
+  };
+}
+
+export function normalizeStoredSession(
+  raw: unknown,
+): StorageSyncSession | null {
+  const parsed = parseJsonObject(raw);
+  if (
+    !parsed ||
+    parsed.version !== STORAGE_SYNC_SESSION_FILE_VERSION
+  ) {
+    return null;
+  }
+  const session = normalizeSessionFields(parsed);
+  if (!session) return null;
+  const finalizedResult = normalizeFinalizedResult(parsed.finalizedResult);
+  const finalized = parsed.status === "finalized" && finalizedResult !== null;
+  return {
+    ...session,
     status: finalized ? "finalized" : "created",
-    serverRevision: raw.serverRevision,
-    peerRevision: raw.peerRevision,
-    summary: raw.summary,
-    createdAt: raw.createdAt,
-    expiresAt: raw.expiresAt,
-    chunkSizeBytes: raw.chunkSizeBytes,
-    maxConcurrency: raw.maxConcurrency,
     ...(finalized ? { finalizedResult } : { needsHydration: true }),
   };
 }
 
-function serializeSessionBase(session?: any): any {
-  return {
+export function serializeSessionBase(session: StorageSyncSession): JsonObject {
+  const result: JsonObject = {
     version: STORAGE_SYNC_SESSION_FILE_VERSION,
     id: session.id,
     direction: session.direction,
@@ -91,67 +155,73 @@ function serializeSessionBase(session?: any): any {
     expiresAt: session.expiresAt,
     chunkSizeBytes: session.chunkSizeBytes,
     maxConcurrency: session.maxConcurrency,
-    ...(session.status === "finalized" && session.finalizedResult
-      ? { status: "finalized", finalizedResult: session.finalizedResult }
-      : {}),
   };
+  if (session.status === "finalized" && session.finalizedResult) {
+    result.status = "finalized";
+    result.finalizedResult = session.finalizedResult;
+  }
+  return result;
 }
 
-function writeJsonAtomic(filePath?: any, value?: any): any {
+export function writeJsonAtomic(filePath: string, value: JsonObject): void {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  const tempPath: any = `${filePath}.tmp-${process.pid}-${Date.now()}`;
+  const tempPath = `${filePath}.tmp-${process.pid}-${Date.now()}`;
   fs.writeFileSync(tempPath, JSON.stringify(value), "utf8");
   fs.renameSync(tempPath, filePath);
 }
 
-class StorageSyncSessionPersistence {
-  [key: string]: any;
+export class StorageSyncSessionPersistence {
+  private readonly rootPath: string;
+  private readonly now: () => number;
 
-  constructor(rootPath?: any, now: any = () => Date.now()) {
-    this.rootPath = path.resolve(rootPath);
+  constructor(rootPath?: string, now: () => number = () => Date.now()) {
+    this.rootPath = path.resolve(rootPath ?? "");
     this.now = now;
   }
 
-  sessionDirectory(id?: any): any {
+  sessionDirectory(id: string): string {
     if (!SESSION_ID_PATTERN.test(id)) {
       throw new Error("Invalid storage sync session id");
     }
-
     return path.join(this.rootPath, id);
   }
 
-  metadataPath(id?: any): any {
+  metadataPath(id: string): string {
     return path.join(this.sessionDirectory(id), "session.json");
   }
 
-  saveBase(session?: any): any {
+  saveBase(session: StorageSyncSession): void {
     writeJsonAtomic(
       this.metadataPath(session.id),
       serializeSessionBase(session),
     );
   }
 
-  cleanup(id?: any): any {
+  cleanup(id: string): void {
     fs.rmSync(this.sessionDirectory(id), { recursive: true, force: true });
   }
 
-  loadActiveSessions(): any {
+  loadActiveSessions(): StorageSyncSession[] {
     fs.mkdirSync(this.rootPath, { recursive: true });
-    const sessions: any = [];
+    const sessions: StorageSyncSession[] = [];
+    const now = this.now();
     for (const entry of fs.readdirSync(this.rootPath, {
       withFileTypes: true,
     })) {
       if (!entry.isDirectory() || !SESSION_ID_PATTERN.test(entry.name)) {
         continue;
       }
-      const metadataPath: any = this.metadataPath(entry.name);
-      let session: any = null;
+      const metadataPath = this.metadataPath(entry.name);
+      let session: StorageSyncSession | null;
       try {
         session = normalizeStoredSession(
           JSON.parse(fs.readFileSync(metadataPath, "utf8")),
         );
-      } catch {}
-      if (!session || session.expiresAt <= this.now()) {
+      } catch {
+        this.cleanup(entry.name);
+        continue;
+      }
+      if (!session || session.expiresAt <= now) {
         this.cleanup(entry.name);
         continue;
       }
@@ -160,12 +230,3 @@ class StorageSyncSessionPersistence {
     return sessions;
   }
 }
-
-export {
-  STORAGE_SYNC_SESSION_FILE_VERSION,
-  StorageSyncSessionPersistence,
-  normalizeFinalizedResult,
-  normalizeStoredSession,
-  serializeSessionBase,
-  writeJsonAtomic,
-};

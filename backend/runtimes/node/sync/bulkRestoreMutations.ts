@@ -100,11 +100,11 @@ export function createBulkRestoreMutations(
   void broadcast;
 
   return {
-    storageSyncFinalize: async () => {
+    storageSyncFinalize: () => {
       throw new StorageSyncFinalizeUnavailableError("applyStorageSyncSqlRecords");
     },
 
-    localBackupStreamFinalize: async () => {
+    localBackupStreamFinalize: () => {
       throw new StorageSyncFinalizeUnavailableError(
         "runStorageSyncFinalizeTransaction",
       );
