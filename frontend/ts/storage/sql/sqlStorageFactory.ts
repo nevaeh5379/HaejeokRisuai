@@ -193,12 +193,19 @@ function wrapWithStorageEvents(inner: ISqlStorage): ISqlStorage {
 
 /**
  * Returns the appropriate SQL storage backend for the current environment.
+ * 현재 실행 환경에 맞는 SQL 스토리지 백엔드를 반환합니다.
  *
  * - Node server: NodeSqlStorage (external PostgreSQL/Oracle/Azure)
- * - Tauri desktop: TauriSqliteStorage (local SQLite via tauri-plugin-sql)
- * - Web browser: WebSqliteStorage (SQLite WASM with OPFS)
+ *   Node 서버: NodeSqlStorage (외부 PostgreSQL/Oracle/Azure)
+ * - Capacitor Android: SqliteStorage backed by the native `NativeSqlite` plugin
+ *   Capacitor Android: 네이티브 `NativeSqlite` 플러그인 기반 SqliteStorage
+ * - Tauri desktop: SqliteStorage backed by `@tauri-apps/plugin-sql`
+ *   Tauri 데스크톱: `@tauri-apps/plugin-sql` 기반 SqliteStorage
+ * - Web browser: RpcSqlStorage backed by SQLite WASM with OPFS in a Dedicated Web Worker
+ *   웹 브라우저: 전용 Web Worker의 OPFS 기반 SQLite WASM을 사용하는 RpcSqlStorage
  *
  * The instance is cached for the lifetime of the page.
+ * 인스턴스는 페이지 수명 동안 캐시됩니다.
  */
 async function createSqlStorage(): Promise<ISqlStorage> {
   const { forageStorage } = await import("../../globalApi.svelte");
@@ -213,10 +220,28 @@ async function createSqlStorage(): Promise<ISqlStorage> {
     );
   }
 
-  if (isCapacitor || isTauri) {
-    throw new Error(
-      "Tauri/Android local worker bridge is pending hookup (see drivers/sqlite/driver.ts).",
-    );
+  if (isCapacitor) {
+    const [{ createCapacitorSqliteExecutor }, { SqliteStorage }] =
+      await Promise.all([
+        import("@risuai/drivers/sqlite/adapters/capacitorAdapter"),
+        import("@risuai/drivers/sqlite/storage"),
+      ]);
+    const executor = await createCapacitorSqliteExecutor("risuai-local");
+    const storage = new SqliteStorage(executor, "capacitor-sqlite");
+    await storage.init();
+    return wrapWithStorageEvents(storage);
+  }
+
+  if (isTauri) {
+    const [{ createTauriSqliteExecutor }, { SqliteStorage }] =
+      await Promise.all([
+        import("@risuai/drivers/sqlite/adapters/tauriAdapter"),
+        import("@risuai/drivers/sqlite/storage"),
+      ]);
+    const executor = await createTauriSqliteExecutor();
+    const storage = new SqliteStorage(executor, "tauri-sqlite");
+    await storage.init();
+    return wrapWithStorageEvents(storage);
   }
 
   // Web browser: spawn the local BackendApiRouter + SQLite WASM inside a Dedicated Web Worker.

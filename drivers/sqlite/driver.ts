@@ -141,7 +141,7 @@ export function createPlatformSqliteDriver(
         const filename =
           typeof config.filename === "string" && config.filename.trim()
             ? config.filename.trim()
-            : "risuai-local.sqlite3";
+            : "risuai-local";
         return createCapacitorSqliteExecutor(filename);
       },
     });

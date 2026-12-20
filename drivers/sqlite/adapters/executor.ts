@@ -70,14 +70,102 @@ export class SqliteWriteQueue {
 }
 
 /**
- * Splits a multi-statement SQL script into individual executable statements.
+ * Splits a multi-statement SQL script into individual executable statements,
+ * stripping leading comments while preserving semicolons inside quotes and comments.
+ * 다중 문 SQL 스크립트를 개별 실행 가능 문장으로 분할합니다.
+ * 선행 주석은 제거하며 따옴표와 주석 내부의 세미콜론은 보존합니다.
  *
- * @param script - Semicolon-separated SQL text.
- * @returns Non-empty SQL statements.
+ * @param script - Semicolon-separated SQL text. 세미콜론으로 구분된 SQL 텍스트입니다.
+ * @returns Non-empty SQL statements. 비어 있지 않은 SQL 문장 배열입니다.
  */
 export function splitSqlStatements(script: string): string[] {
-  return script
-    .split(/;\s*(?:\r?\n|$)/)
-    .map((s) => s.trim())
-    .filter((s) => s.length > 0 && !s.startsWith("--"));
+  const statements: string[] = [];
+  let current = "";
+  let inSingleQuote = false;
+  let inDoubleQuote = false;
+  let inLineComment = false;
+  let inBlockComment = false;
+
+  const pushCurrent = () => {
+    const trimmed = current.trim();
+    if (trimmed.length > 0) statements.push(trimmed);
+    current = "";
+  };
+
+  for (let i = 0; i < script.length; i++) {
+    const ch = script[i];
+    const next = script[i + 1];
+
+    if (inLineComment) {
+      if (ch === "\n") {
+        inLineComment = false;
+        if (current.length > 0) current += "\n";
+      }
+      continue;
+    }
+
+    if (inBlockComment) {
+      if (ch === "*" && next === "/") {
+        inBlockComment = false;
+        i++;
+      }
+      continue;
+    }
+
+    if (inSingleQuote) {
+      current += ch;
+      if (ch === "'" && next === "'") {
+        current += next;
+        i++;
+      } else if (ch === "'") {
+        inSingleQuote = false;
+      }
+      continue;
+    }
+
+    if (inDoubleQuote) {
+      current += ch;
+      if (ch === '"' && next === '"') {
+        current += next;
+        i++;
+      } else if (ch === '"') {
+        inDoubleQuote = false;
+      }
+      continue;
+    }
+
+    if (ch === "-" && next === "-") {
+      inLineComment = true;
+      i++;
+      continue;
+    }
+
+    if (ch === "/" && next === "*") {
+      inBlockComment = true;
+      i++;
+      continue;
+    }
+
+    if (ch === "'") {
+      inSingleQuote = true;
+      current += ch;
+      continue;
+    }
+
+    if (ch === '"') {
+      inDoubleQuote = true;
+      current += ch;
+      continue;
+    }
+
+    if (ch === ";") {
+      pushCurrent();
+      continue;
+    }
+
+    current += ch;
+  }
+
+  pushCurrent();
+  return statements;
 }
