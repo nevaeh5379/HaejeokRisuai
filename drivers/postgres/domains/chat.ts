@@ -152,7 +152,10 @@ export class ChatStorage implements ISqlStorageDomain<"chat"> {
       throw new Error(`Chat not found: ${id}`);
     }
 
-    const attributes = await this.readers.readChatAttributes(id, keys);
+    const attributes = await this.readers.readChatAttributes(
+      id,
+      plan.attributeKeys,
+    );
     const related = await this.readers.readChatRelations(id, plan.relationKeys);
     const activeBranch = plan.needsActiveBranch
       ? await this.readers.readChatActiveBranch(id)

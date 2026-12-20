@@ -964,8 +964,11 @@ export function parseKeyValue(template: string) {
     const keyValue: [string, string][] = [];
 
     for (const line of template.split("\n")) {
-      const [key, value] = line.split("=");
-      if (key && value) keyValue.push([key, value]);
+      const separatorIndex = line.indexOf("=");
+      if (separatorIndex <= 0) continue;
+      const key = line.slice(0, separatorIndex);
+      const value = line.slice(separatorIndex + 1);
+      keyValue.push([key, value]);
     }
 
     return keyValue;

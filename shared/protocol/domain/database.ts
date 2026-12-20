@@ -880,7 +880,7 @@ export interface ChatBranchTimeline {
   /** Messages after ChatBranchState.baseMessageIndex for this timeline. */
   messages: Message[];
   /** Chat-scoped script variables captured with this branch. Null means intentionally empty. */
-  scriptstate?: { [key: string]: string | number | boolean } | null;
+  scriptstate?: { [key: string]: string | number | boolean | null } | null;
   /** Locally overridden global variables captured with this branch. Null means intentionally empty. */
   GLGlobalVariables?: { [key: string]: string } | null;
   useLocallySetGlobalVariables?: boolean | null;

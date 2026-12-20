@@ -20,7 +20,7 @@ export interface Chat {
   suggestMessages?: string[];
   isStreaming?: boolean;
   activeStreamingDisplayOptimizationMode?: StreamingDisplayOptimizationMode;
-  scriptstate?: { [key: string]: string | number | boolean };
+  scriptstate?: { [key: string]: string | number | boolean | null };
   modules?: string[];
   id?: string;
   bindedPersona?: string;

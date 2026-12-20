@@ -52,8 +52,10 @@ const relationMappers: RelationMappers = {
       message_id: bookmark.messageId,
       name: bookmark.name ?? null,
     })),
-  scriptstate: (id, values) =>
-    Object.entries(values).map(([key, value]) => {
+  scriptstate: (id, values) => {
+    const rows: Insertable<ChatTables["chat.script_state"]>[] = [];
+    for (const [key, value] of Object.entries(values)) {
+      if (value === undefined) continue;
       const row: Insertable<ChatTables["chat.script_state"]> = {
         chat_id: id,
         key,
@@ -63,25 +65,24 @@ const relationMappers: RelationMappers = {
         boolean_value: null,
       };
 
-      switch (typeof value) {
-        case "string":
-          row.value_type = "text";
-          row.text_value = value;
-          break;
-        case "number":
-          row.value_type = "number";
-          row.number_value = value;
-          break;
-        case "boolean":
-          row.value_type = "boolean";
-          row.boolean_value = value;
-          break;
-
-        default:
-          throw new Error(`type is ${typeof value}`);
+      if (value === null) {
+        row.value_type = "null";
+      } else if (typeof value === "string") {
+        row.value_type = "text";
+        row.text_value = value;
+      } else if (typeof value === "number" && Number.isFinite(value)) {
+        row.value_type = "number";
+        row.number_value = value;
+      } else if (typeof value === "boolean") {
+        row.value_type = "boolean";
+        row.boolean_value = value;
+      } else {
+        throw new Error(`Unsupported scriptstate value for key "${key}": ${typeof value}`);
       }
-      return row;
-    }),
+      rows.push(row);
+    }
+    return rows;
+  },
   hypaV2Data: (id, value) => [
     {
       chat_id: id,

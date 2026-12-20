@@ -134,11 +134,13 @@ const CHAT_FIELD_READERS: ChatFieldReaders = {
     const state: NonNullable<ChatFields["scriptstate"]> = {};
     for (const item of scriptState) {
       state[item.key] =
-        item.value_type === "text"
-          ? (item.text_value ?? "")
-          : item.value_type === "number"
-            ? Number(item.number_value ?? 0)
-            : (item.boolean_value ?? false);
+        item.value_type === "null"
+          ? null
+          : item.value_type === "text"
+            ? (item.text_value ?? "")
+            : item.value_type === "number"
+              ? Number(item.number_value ?? 0)
+              : (item.boolean_value ?? false);
     }
     return state;
   },

@@ -773,7 +773,7 @@ CREATE TABLE IF NOT EXISTS chat.modules (
 CREATE TABLE IF NOT EXISTS chat.script_state (
     chat_id TEXT NOT NULL REFERENCES chat.chats(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
     key TEXT NOT NULL,
-    value_type TEXT NOT NULL CHECK (value_type IN ('text', 'number', 'boolean')),
+    value_type TEXT NOT NULL CHECK (value_type IN ('text', 'number', 'boolean', 'null')),
     text_value TEXT,
     number_value DOUBLE PRECISION,
     boolean_value BOOLEAN,
@@ -782,6 +782,7 @@ CREATE TABLE IF NOT EXISTS chat.script_state (
         (value_type = 'text' AND text_value IS NOT NULL AND number_value IS NULL AND boolean_value IS NULL)
         OR (value_type = 'number' AND text_value IS NULL AND number_value IS NOT NULL AND boolean_value IS NULL)
         OR (value_type = 'boolean' AND text_value IS NULL AND number_value IS NULL AND boolean_value IS NOT NULL)
+        OR (value_type = 'null' AND text_value IS NULL AND number_value IS NULL AND boolean_value IS NULL)
     )
 );
 
@@ -1222,7 +1223,7 @@ CREATE TABLE IF NOT EXISTS cold.chat_script_state (
     archive_id UUID NOT NULL,
     chat_position INTEGER NOT NULL,
     key TEXT NOT NULL,
-    value_type TEXT NOT NULL CHECK (value_type IN ('text', 'number', 'boolean')),
+    value_type TEXT NOT NULL CHECK (value_type IN ('text', 'number', 'boolean', 'null')),
     text_value TEXT,
     number_value DOUBLE PRECISION,
     boolean_value BOOLEAN,
@@ -1678,9 +1679,6 @@ BEGIN
     SELECT v_id, coalesce(max(c.position), -1) + 1, 'character',
         CASE WHEN jsonb_typeof(p_name) = 'string' THEN p_name #>> '{}' ELSE '' END
     FROM character.characters AS c;
-    IF jsonb_typeof(p_name) <> 'string' THEN
-        INSERT INTO character.attributes (character_id, key, value) VALUES (v_id, 'name', p_name);
-    END IF;
     PERFORM set_config('risu.revision_id', coalesce(v_previous, ''), TRUE);
     RETURN QUERY SELECT v_id, v_storage;
 END $$;
@@ -1700,9 +1698,6 @@ BEGIN
     SELECT v_id, coalesce(max(c.position), -1) + 1, 'character',
         CASE WHEN jsonb_typeof(p_name) = 'string' THEN p_name #>> '{}' ELSE '' END
     FROM character.characters AS c;
-    IF jsonb_typeof(p_name) <> 'string' THEN
-        INSERT INTO character.attributes (character_id, key, value) VALUES (v_id, 'name', p_name);
-    END IF;
     PERFORM set_config('risu.revision_id', coalesce(v_previous, ''), TRUE);
     RETURN QUERY SELECT v_id, v_storage;
 END $$;
@@ -1722,9 +1717,6 @@ BEGIN
     SELECT v_id, coalesce(max(c.position), -1) + 1, 'group',
         CASE WHEN jsonb_typeof(p_name) = 'string' THEN p_name #>> '{}' ELSE '' END
     FROM character.characters AS c;
-    IF jsonb_typeof(p_name) <> 'string' THEN
-        INSERT INTO character.attributes (character_id, key, value) VALUES (v_id, 'name', p_name);
-    END IF;
     PERFORM set_config('risu.revision_id', coalesce(v_previous, ''), TRUE);
     RETURN QUERY SELECT v_id, v_storage;
 END $$;

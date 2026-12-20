@@ -35,7 +35,7 @@ export interface ChatFields {
   suggestMessages?: string[];
   isStreaming?: boolean;
   activeStreamingDisplayOptimizationMode?: StreamingDisplayOptimizationMode;
-  scriptstate?: { [key: string]: string | number | boolean };
+  scriptstate?: { [key: string]: string | number | boolean | null };
   modules?: string[];
   bindedPersona?: string;
   fmIndex?: number;

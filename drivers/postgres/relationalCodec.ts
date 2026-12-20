@@ -105,11 +105,10 @@ export function containsNul(value: unknown, seen = new Set<object>()): boolean {
   );
 }
 
-function relationalArray(source?: any, property?: any, attributes?: any): any {
+function relationalArray(source?: any, property?: any, _attributes?: any): any {
   const value: any = source[property] || [];
   if (containsNul(value)) {
-    attributes.push({ key: property, value: encodeJson(value) });
-    return [];
+    throw new Error("includes \\0.");
   }
   return value;
 }
@@ -144,8 +143,7 @@ function extractScalarProperties(
     const value: any = source[property];
     delete source[property];
     if (typeof value === "string" && value.includes("\0")) {
-      attributes.push({ key: property, value: encodeJson(value) });
-      continue;
+      throw new Error("includes \\0.");
     }
     core[column] = value ?? null;
   }
@@ -496,16 +494,23 @@ function splitChat(row?: any): any {
     typeof source.scriptstate === "object" &&
     containsNul(source.scriptstate)
   ) {
-    attributes.push({
-      key: "scriptstate",
-      value: encodeJson(source.scriptstate),
-    });
+    throw new Error("includes \\0.");
   } else if (source.scriptstate && typeof source.scriptstate === "object") {
     for (const [key, value] of Object.entries(source.scriptstate) as [
       string,
       any,
     ][]) {
-      if (typeof value === "string" && !value.includes("\0")) {
+      if (value === undefined) continue;
+      if (value === null) {
+        scriptState.push({
+          chat_id: row.id,
+          key,
+          value_type: "null",
+          text_value: null,
+          number_value: null,
+          boolean_value: null,
+        });
+      } else if (typeof value === "string") {
         scriptState.push({
           chat_id: row.id,
           key,
@@ -533,12 +538,9 @@ function splitChat(row?: any): any {
           boolean_value: value,
         });
       } else {
-        attributes.push({
-          key: "scriptstate",
-          value: encodeJson(source.scriptstate),
-        });
-        scriptState.length = 0;
-        break;
+        throw new Error(
+          `Unsupported scriptstate value for key "${key}": ${typeof value}`,
+        );
       }
     }
   }

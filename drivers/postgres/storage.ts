@@ -48,6 +48,7 @@ import {
   TableStorage,
 } from "./domains/system.ts";
 import type { PostgresDatabase } from "./type.ts";
+import { runAttributesFallbackMigration } from "./migrations/attributesFallback.ts";
 import * as commitUtils from "./utils/commit.ts";
 import * as restoreUtils from "./utils/restore.ts";
 
@@ -313,6 +314,8 @@ export class PostgresStorage implements ISqlStorage {
         "utf8",
       );
       await sql.raw(lastMessageTimeSql).execute(this.db);
+
+      await runAttributesFallbackMigration(this.db);
 
       this.setCurrentRevision(Number(meta.revision ?? 0));
       this.enabled = true;

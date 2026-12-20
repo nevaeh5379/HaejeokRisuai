@@ -355,7 +355,7 @@ export type ChatModuleRow = {
 export type ChatScriptStateRow = {
   chat_id: string;
   key: string;
-  value_type: "text" | "number" | "boolean";
+  value_type: "text" | "number" | "boolean" | "null";
   text_value: string | null;
   number_value: number | null;
   boolean_value: boolean | null;

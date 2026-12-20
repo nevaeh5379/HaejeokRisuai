@@ -161,9 +161,9 @@ import { v4 } from "uuid";
 
     // Script variables of the active chat; edits bind to local state and are
     // persisted with a debounce so rapid edits coalesce into one write.
-    let scriptstate = $state<Record<string, string | number | boolean> | undefined>(undefined)
+    let scriptstate = $state<Record<string, string | number | boolean | null> | undefined>(undefined)
     let lastScriptStateJson = "null"
-    let lastHydratedChatData: { scriptstate?: Record<string, string | number | boolean> } | null = null
+    let lastHydratedChatData: { scriptstate?: Record<string, string | number | boolean | null> } | null = null
     $effect(() => {
         const chatId = activeSelection.chatId
         const data = chatQuery.data
