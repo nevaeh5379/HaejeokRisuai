@@ -1,0 +1,25 @@
+import { open } from "@tauri-apps/plugin-shell";
+import { isTauri } from "../../platform";
+
+/**
+ * Opens a URL in the appropriate environment.
+ *
+ * @param {string} url - The URL to open.
+ */
+export function openURL(url: string) {
+  if (isTauri) open(url);
+  else window.open(url, "_blank");
+}
+
+/**
+ * Toggles fullscreen mode on the document element.
+ * 문서 요소의 전체 화면 모드를 전환합니다.
+ */
+export function toggleFullscreen() {
+  const fullscreenElement = document.fullscreenElement;
+  fullscreenElement
+    ? document.exitFullscreen()
+    : document.documentElement.requestFullscreen({
+        navigationUI: "hide",
+      });
+}
