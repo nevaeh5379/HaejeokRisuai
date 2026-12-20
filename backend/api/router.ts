@@ -331,10 +331,7 @@ function readOptionalString(value: unknown): string | undefined {
 
 function readJsonArray(value: unknown): JsonValue[] {
   if (!Array.isArray(value)) return [];
-  return value.flatMap((item) => {
-    const parsed = parseJsonValue(item);
-    return parsed === null ? [] : [parsed];
-  });
+  return value.map((item) => parseJsonValue(item) ?? null);
 }
 
 async function handleStorageRpcRoute(
@@ -379,9 +376,9 @@ function normalizeBatchCall(value: unknown): StorageRpcCallInput {
 function batchResult(
   outcome: StorageRpcDispatchResult,
 ):
-  | { ok: true; body: Extract<StorageRpcDispatchResult, { ok: true }>["body"] }
+  | ({ ok: true } & Extract<StorageRpcDispatchResult, { ok: true }>["body"])
   | { ok: false; error: string; code: string; status: number } {
-  if (outcome.ok) return { ok: true, body: outcome.body };
+  if (outcome.ok) return { ok: true, ...outcome.body };
   return {
     ok: false,
     error: outcome.error,
