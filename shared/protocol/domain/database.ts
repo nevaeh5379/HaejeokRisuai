@@ -1,3 +1,4 @@
+import type { JsonRecord, JsonValue } from "../json.ts";
 import type { Chat, ChatFields } from "./chat.ts";
 import type { character } from "./legacy/character.ts";
 import type { PresetSettings } from "./presetSchema.ts";
@@ -38,7 +39,7 @@ export type GenerationStatsPosition =
 
 export type ChatEdgeFadeCurve = "cosine" | "linear" | "ease-out" | "buffered";
 
-export interface ProviderModelOverride {
+export type ProviderModelOverride = {
   ollamaModel?: string;
   ollamaModelName?: string;
   ollamaCloudModel?: string;
@@ -61,7 +62,7 @@ export interface DynamicOutput {
   dynamicRequest: boolean;
 }
 
-export interface RisuPersona {
+export type RisuPersona = {
   personaPrompt: string;
   name: string;
   icon: string;
@@ -358,7 +359,8 @@ export interface DatabaseSettings extends PresetSettings {
   hypaV3PresetId: number;
   realmDirectOpen: boolean;
   blockedRealmCreators: BlockedRealmCreator[];
-  upstreamSaveKV?: Record<string, unknown>;
+  /** Upstream save key/value space: arbitrary remote payloads keyed by name. */
+  upstreamSaveKV?: JsonRecord;
   OaiCompAPIKeys: { [key: string]: string };
   inlayErrorResponse: boolean;
   bulkEnabling: boolean;
@@ -549,7 +551,7 @@ export interface CustomSideBarItem {
   label: string;
 }
 
-export interface SeparateParameters {
+export type SeparateParameters = {
   temperature?: number;
   top_k?: number;
   repetition_penalty?: number;
@@ -570,7 +572,7 @@ export interface SeparateParameters {
 
 type OutputModal = "image" | "audio" | "video";
 
-export interface customscript {
+export type customscript = {
   comment: string;
   in: string;
   out: string;
@@ -581,7 +583,7 @@ export interface customscript {
 
 export type triggerscript = triggerscriptMain;
 
-export interface loreBook {
+export type loreBook = {
   key: string;
   secondkey: string;
   insertorder: number;
@@ -604,7 +606,7 @@ export interface loreBook {
   folder?: string;
 }
 
-export interface loreSettings {
+export type loreSettings = {
   tokenBudget: number;
   scanDepth: number;
   recursiveScanning: boolean;
@@ -617,7 +619,7 @@ export interface loreSettings {
 export interface charBookExtensions {
   /** Mirror of loreSettings.fullWordMatching, written on export / read on import. */
   risu_fullWordMatching?: boolean;
-  [key: string]: unknown;
+  [key: string]: JsonValue | undefined;
 }
 
 /** Raw `extensions` object of a character card, plus Risu's own character-level keys.
@@ -632,7 +634,7 @@ export interface charExtensions {
   moduleNoneImage?: boolean;
   /** Whitelisted PNG tEXt chunks kept with the portrait (characters.ts). */
   pngExif?: Record<string, string>;
-  [key: string]: unknown;
+  [key: string]: JsonValue | ModuleRequestRule[] | undefined;
 }
 
 export interface groupChat {
@@ -699,7 +701,8 @@ export interface groupChat {
   additionalAssets?: [string, string, string][];
   utilityBot?: boolean;
   license?: string;
-  realmId: string;
+  /** Group chats have no realm of their own; mirrors the legacy optional field. */
+  realmId?: string;
   prebuiltAssetCommand?: boolean;
   prebuiltAssetStyle?: string;
   prebuiltAssetExclude?: string[];
@@ -893,7 +896,7 @@ export interface ChatBranchState {
   branches: ChatBranchTimeline[];
 }
 
-export interface BtwSessionConfig {
+export type BtwSessionConfig = {
   /** Prompt preset used only as a prompt source. Model/provider parameters stay on the main session. */
   promptPresetId?: string;
   /** Exact module set for this side session. */
@@ -905,7 +908,7 @@ export interface BtwSessionConfig {
   pluginsEnabled: boolean;
 }
 
-export interface BtwSession {
+export type BtwSession = {
   id: string;
   name: string;
   createdAt: number;
@@ -937,14 +940,14 @@ export interface BtwSession {
 //   detailsLoaded?: boolean;
 // }
 
-export interface ChatFolder {
+export type ChatFolder = {
   id: string;
   name?: string;
   color?: string;
   folded: boolean;
 }
 
-export interface Message {
+export type Message = {
   illustrations?: Illustration[];
   role: "user" | "char";
   data: string;
@@ -959,7 +962,7 @@ export interface Message {
   isComment?: boolean;
 }
 
-export interface MessageGenerationInfo {
+export type MessageGenerationInfo = {
   model?: string;
   generationId?: string;
   inputTokens?: number;
@@ -973,7 +976,7 @@ export interface MessageGenerationInfo {
   };
 }
 
-export interface MessagePresetInfo {
+export type MessagePresetInfo = {
   promptName?: string;
   promptToggles?: { key: string; value: string }[];
   promptText?: OpenAIChat[];

@@ -5,6 +5,12 @@ export interface BackupAssetReferenceRecord {
   data?: unknown;
 }
 
+/** Asset-bearing payload fields of a streamed module/preset/character record. */
+interface AssetReferenceRecordData {
+  icon?: unknown;
+  image?: unknown;
+}
+
 /** Which assets a backup export should include. */
 export type BackupAssetScope = "all" | "essential";
 
@@ -89,7 +95,7 @@ export function collectStreamedEssentialAssetKeys(
 
   const data =
     record.data && typeof record.data === "object"
-      ? (record.data as Record<string, unknown>)
+      ? (record.data as AssetReferenceRecordData)
       : null;
   if (!data) return;
   if (record.type === "module") addAssetKey(target, data.icon);

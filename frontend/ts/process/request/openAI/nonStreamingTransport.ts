@@ -10,11 +10,12 @@ import { tryExecuteNodeProviderTransport } from "../nodeProviderExecutor";
 import { matchesNodeOllamaCloudEndpoint } from "../ollamaTransport";
 import { interpretOpenAINonStreamingResponse } from "./nonStreamingResponse";
 import type { LocalNetworkRequestOptions } from "./shared";
+import type { JsonObject } from "@risuai/protocol/json.ts";
 
 function resolveNodeOpenAINonStreamingTransport(
   replacerURL: string,
   format: LLMFormat,
-): { format: LLMFormat; payload: Record<string, unknown> } | null {
+): { format: LLMFormat; payload: JsonObject } | null {
   if (
     replacerURL === DEFAULT_OPENAI_CHAT_COMPLETIONS_URL &&
     format === LLMFormat.OpenAICompatible

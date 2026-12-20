@@ -19,7 +19,7 @@ export type PromptSettings = {
 
 export type PromptRole = "user" | "bot" | "system";
 
-export interface PromptItemPlain {
+export type PromptItemPlain = {
   type: "plain" | "jailbreak" | "cot";
   type2: "normal" | "globalNote" | "main";
   text: string;
@@ -27,20 +27,20 @@ export interface PromptItemPlain {
   name?: string;
 }
 
-export interface PromptItemChatML {
+export type PromptItemChatML = {
   type: "chatML";
   text: string;
   name?: string;
 }
 
-export interface PromptItemTyped {
+export type PromptItemTyped = {
   type: "persona" | "description" | "lorebook" | "postEverything" | "memory";
   innerFormat?: string;
   role2?: PromptRole;
   name?: string;
 }
 
-export interface PromptItemAuthorNote {
+export type PromptItemAuthorNote = {
   type: "authornote";
   innerFormat?: string;
   defaultText?: string;
@@ -48,7 +48,7 @@ export interface PromptItemAuthorNote {
   name?: string;
 }
 
-export interface PromptItemChat {
+export type PromptItemChat = {
   type: "chat";
   rangeStart: number;
   rangeEnd: number | "end";
@@ -56,7 +56,7 @@ export interface PromptItemChat {
   name?: string;
 }
 
-export interface PromptItemCache {
+export type PromptItemCache = {
   type: "cache";
   name: string;
   depth: number;

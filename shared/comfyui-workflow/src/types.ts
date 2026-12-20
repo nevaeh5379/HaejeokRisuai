@@ -1,10 +1,25 @@
 export type NodeId = string | number;
 export type SlotType = string | number;
+/**
+ * ComfyUI workflows are dynamic JSON: node properties, widget values and
+ * API prompt inputs may carry arbitrary JSON scalars, arrays and objects.
+ * These local aliases keep the vendored package free of app-internal imports.
+ */
+export type ComfyJsonValue =
+  | string
+  | number
+  | boolean
+  | null
+  | ComfyJsonValue[]
+  | ComfyJsonObject;
+export type ComfyJsonObject = { [key: string]: ComfyJsonValue };
+/** Object that may carry `undefined` values (e.g. API prompt inputs). */
+export type ComfyJsonRecord = { [key: string]: ComfyJsonValue | undefined };
 export type InputSpec = [
-  string | unknown[],
+  string | string[],
   {
     forceInput?: boolean;
-    default?: unknown;
+    default?: ComfyJsonValue;
     control_after_generate?: boolean | string;
   }?,
 ];
@@ -33,11 +48,11 @@ export interface SerializedNode {
   title?: string;
   mode?: number;
   order?: number;
-  properties?: Record<string, unknown>;
+  properties?: ComfyJsonObject;
   inputs?: Slot[];
   outputs?: Slot[];
-  widgets_values?: unknown[] | Record<string, unknown>;
-  widgets_values_named?: Record<string, unknown>;
+  widgets_values?: ComfyJsonValue[] | ComfyJsonObject;
+  widgets_values_named?: ComfyJsonObject;
 }
 export interface SerializedGraph {
   id?: string;
@@ -51,7 +66,7 @@ export interface SerializedGraph {
   inputNode?: { id: NodeId };
   outputNode?: { id: NodeId };
   definitions?: { subgraphs?: SerializedGraph[] };
-  extra?: Record<string, unknown>;
+  extra?: ComfyJsonObject;
 }
 export interface SerializedLink {
   id: NodeId;
@@ -64,9 +79,12 @@ export interface SerializedLink {
 export interface Widget {
   name: string;
   type: string;
-  value: unknown;
+  value: ComfyJsonValue | undefined;
   options: { serialize?: boolean };
-  serializeValue?: (node: unknown, index: number) => unknown | Promise<unknown>;
+  serializeValue?: (
+    node: unknown,
+    index: number,
+  ) => ComfyJsonValue | Promise<ComfyJsonValue>;
 }
 
 export type ExportedSubgraph = Omit<
@@ -88,7 +106,7 @@ export type ComfyApiWorkflow = Record<
   string,
   {
     class_type: string;
-    inputs: Record<string, unknown>;
+    inputs: ComfyJsonRecord;
     _meta?: Record<string, string>;
   }
 >;

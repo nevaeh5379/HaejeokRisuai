@@ -1,4 +1,5 @@
 //TODO Files requiring code review
+import type { JsonObject, SqlBindValue } from "../../../shared/protocol/json.ts";
 import {
   splitSqlStatements,
   SqliteWriteQueue,
@@ -7,10 +8,10 @@ import {
 } from "./executor.ts";
 
 interface TauriSqlDatabase {
-  select<T>(query: string, bindValues?: unknown[]): Promise<T>;
+  select<T>(query: string, bindValues?: SqlBindValue[]): Promise<T>;
   execute(
     query: string,
-    bindValues?: unknown[],
+    bindValues?: SqlBindValue[],
   ): Promise<{ rowsAffected: number }>;
   close(): Promise<boolean>;
 }
@@ -43,16 +44,16 @@ export async function createTauriSqliteExecutor(
   const queue = new SqliteWriteQueue();
 
   const rawExecutor: ISqliteExecutor = {
-    async query<T = Record<string, unknown>>(
+    async query<T = JsonObject>(
       sql: string,
-      params?: readonly unknown[],
+      params?: readonly SqlBindValue[],
     ): Promise<T[]> {
       return db.select<T[]>(sql, params ? [...params] : []);
     },
 
     async execute(
       sql: string,
-      params?: readonly unknown[],
+      params?: readonly SqlBindValue[],
     ): Promise<SqliteRunResult> {
       const res = await db.execute(sql, params ? [...params] : []);
       return { changes: Number(res?.rowsAffected ?? 0) };

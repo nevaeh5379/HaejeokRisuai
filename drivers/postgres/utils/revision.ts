@@ -9,6 +9,7 @@ import type {
   NodePostgresTableSummary,
 } from "../../../shared/protocol/databaseApi.ts";
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
+import type { JsonObject } from "../../../shared/protocol/json.ts";
 import type { PostgresDatabase } from "../type.ts";
 
 //TODO 이를 까먹지 않게 누락될 경우 컴파일 오류 뜨도록 하기 (100% 까먹을듯)
@@ -84,7 +85,7 @@ function quoteQualifiedIdentifier(name: string): string {
   return parts.map((p) => `"${p}"`).join(".");
 }
 
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
+function isPlainRecord(value: unknown): value is JsonObject {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 

@@ -2,6 +2,7 @@ import type {
   AuthorNoteFields,
   AuthorNoteUpdate,
 } from "../../../shared/protocol/domain/authorNote.ts";
+import type { JsonObject } from "../../../shared/protocol/json.ts";
 import {
   AuthorNoteError,
   EMPTY_AUTHOR_NOTE_HASH,
@@ -144,7 +145,7 @@ export function toAuthorNoteListItem<K extends AuthorNoteListKey>(
   },
   selection: AuthorNoteListSelection,
 ): Pick<AuthorNoteFields, K> & { id: string } {
-  const item: Record<string, unknown> = { id: row.id };
+  const item: JsonObject = { id: row.id };
   if (selection.includeName) {
     item.name = row.id === NO_AUTHOR_NOTE ? "" : (row.name ?? "");
   }

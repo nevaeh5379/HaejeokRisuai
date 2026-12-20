@@ -1,3 +1,5 @@
+import type { JsonObject } from "@risuai/protocol/json.ts";
+
 /** Aliases belong only to aggregate backups and their external API format. */
 const legacyPresetKeys = {
   NAIsettings: "NAISettings",
@@ -5,7 +7,7 @@ const legacyPresetKeys = {
   reasoningEffort: "reasonEffort",
 } as const;
 
-export function readLegacyPresetFields(root: Record<string, unknown>): void {
+export function readLegacyPresetFields(root: JsonObject): void {
   for (const [legacy, current] of Object.entries(legacyPresetKeys)) {
     if (root[current] == null && root[legacy] != null) {
       root[current] = root[legacy];
@@ -16,8 +18,8 @@ export function readLegacyPresetFields(root: Record<string, unknown>): void {
 
 /** Shallow copy: large aggregate character/asset data is never duplicated. */
 export function writeLegacyPresetFields(
-  root: Record<string, unknown>,
-): Record<string, unknown> {
+  root: JsonObject,
+): JsonObject {
   if (!root || typeof root !== "object" || Array.isArray(root)) return root;
   const result = { ...root };
   for (const [legacy, current] of Object.entries(legacyPresetKeys)) {

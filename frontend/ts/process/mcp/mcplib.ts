@@ -1,4 +1,5 @@
 import { v4 } from "uuid";
+import type { JsonObject } from "@risuai/protocol/json.ts";
 import { fetchNative, openURL } from "../../core/globalApi.svelte";
 import { alertInput } from "../../gui/alert";
 
@@ -90,9 +91,7 @@ export abstract class MCPToolHandler {
 
 export type MCPServerInfo = {
   protocolVersion: string;
-  capabilities: {
-    [key: string]: unknown;
-  };
+  capabilities: JsonObject;
   serverInfo: {
     name: string;
     version: string;

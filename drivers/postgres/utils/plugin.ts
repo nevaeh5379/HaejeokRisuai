@@ -18,6 +18,7 @@ import {
   encodeScript,
 } from "../jsonCodec.ts";
 import { splitSetting } from "../settingsCodec.ts";
+import type { JsonObject } from "../../../shared/protocol/json.ts";
 import type { PostgresDatabase } from "../type.ts";
 import { beginRevision, lockStorageRevision } from "./revision.ts";
 
@@ -260,7 +261,7 @@ export async function loadAllPlugins(
 async function replacePluginValueRows(
   trx: Transaction<PostgresDatabase>,
   pluginId: string,
-  extensionData: Record<string, unknown>,
+  extensionData: JsonObject,
 ): Promise<void> {
   await trx
     .deleteFrom("system.plugin_values")
@@ -368,7 +369,7 @@ export async function upsertPluginsInTrx(
       .execute();
 
     const ext = pluginExtensionData(
-      plugin as unknown as Record<string, unknown>,
+      plugin as unknown as JsonObject,
     );
     await replacePluginValueRows(trx, plugin.id, ext);
   }

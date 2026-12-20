@@ -3,6 +3,7 @@ import type { CharacterUpdate } from "../../../shared/protocol/domain/character.
 import type { ChatUpdate } from "../../../shared/protocol/domain/chat.ts";
 import type { CharactersTable } from "../../../shared/protocol/tables/character.ts";
 import type { ChatsTable } from "../../../shared/protocol/tables/chat.ts";
+import type { JsonObject, JsonValue } from "../../../shared/protocol/json.ts";
 import { decodeJsonValue } from "../jsonCodec.ts";
 import { characterPatch } from "../patch/character/index.ts";
 import { chatPatch } from "../patch/chat/index.ts";
@@ -56,8 +57,8 @@ export function stripNul<T>(value: T): T {
     return value.map((item) => stripNul(item)) as T;
   }
   if (value && typeof value === "object") {
-    const cleaned: Record<string, unknown> = {};
-    for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+    const cleaned: JsonObject = {};
+    for (const [key, item] of Object.entries(value as JsonObject)) {
       cleaned[key.replaceAll("\0", "")] = stripNul(item);
     }
     return cleaned as T;
@@ -82,7 +83,7 @@ function normalizeLegacyScriptState(
 ): Record<string, string | number | boolean | null> | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const normalized: Record<string, string | number | boolean | null> = {};
-  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+  for (const [key, value] of Object.entries(raw as JsonObject)) {
     if (value === undefined) continue;
     if (
       value === null ||
@@ -221,7 +222,7 @@ async function migrateChatAttributesInTrx(
       continue;
     }
 
-    const patch: Record<string, unknown> = {};
+    const patch: JsonObject = {};
     for (const attr of attrRows) {
       const storage =
         CHAT_FIELD_STORAGE[attr.key as keyof typeof CHAT_FIELD_STORAGE];
@@ -243,7 +244,7 @@ async function migrateChatAttributesInTrx(
         const normalized = normalizeLegacyScriptState(decoded);
         if (normalized) patch.scriptstate = normalized;
       } else {
-        patch[attr.key] = decoded;
+        patch[attr.key] = decoded as JsonValue;
       }
     }
 
@@ -370,7 +371,7 @@ async function migrateCharacterAttributesInTrx(
       continue;
     }
 
-    const patch: Record<string, unknown> = {};
+    const patch: JsonObject = {};
     let groupCharacters: string[] | undefined;
     let groupTalks: number[] | undefined;
     let groupActive: boolean[] | undefined;
@@ -389,7 +390,7 @@ async function migrateCharacterAttributesInTrx(
         Object.hasOwn(CHARACTER_FIELD_COLUMNS, attr.key) ||
         Object.hasOwn(CHARACTER_RELATIONS, attr.key)
       ) {
-        patch[attr.key] = decoded;
+        patch[attr.key] = decoded as JsonValue;
       }
     }
 

@@ -32,21 +32,35 @@ import NotificationToggle from "src/lib/Setting/Pages/Display/NotificationToggle
  * Registry of custom components.
  * Add new components here as needed.
  */
-export const customComponents: Record<string, Component<any>> = {
-  SeparateParametersSection: SeparateParametersSection,
-  TranslatorPresetSettings: TranslatorPresetSettings,
-  BanCharacterSetSettings: BanCharacterSetSettings,
-  CustomModelsSettings: CustomModelsSettings,
-  SettingsExportButtons: SettingsExportButtons,
-  CustomSidebarConfig: CustomSidebarConfigButton,
-  ColorSchemeSelect: ColorSchemeSelect,
-  CustomColorSchemeEditor: CustomColorSchemeEditor,
-  CustomTextThemeEditor: CustomTextThemeEditor,
-  CustomBackgroundToggle: CustomBackgroundToggle,
-  NullableTextColorToggle: NullableTextColorToggle,
-  NotificationToggle: NotificationToggle,
+export interface CustomComponentProps {
+  field: "textScreenColor" | "textScreenBorder";
+  labelKey: "textBackgrounds" | "textScreenBorder";
+  defaultColor: string;
+}
+
+type RegisteredCustomComponent = Component<Partial<CustomComponentProps>>;
+
+function registerCustomComponent(
+  component: object,
+): RegisteredCustomComponent {
+  return component as unknown as RegisteredCustomComponent;
+}
+
+export const customComponents: Record<string, RegisteredCustomComponent> = {
+  SeparateParametersSection: registerCustomComponent(SeparateParametersSection),
+  TranslatorPresetSettings: registerCustomComponent(TranslatorPresetSettings),
+  BanCharacterSetSettings: registerCustomComponent(BanCharacterSetSettings),
+  CustomModelsSettings: registerCustomComponent(CustomModelsSettings),
+  SettingsExportButtons: registerCustomComponent(SettingsExportButtons),
+  CustomSidebarConfig: registerCustomComponent(CustomSidebarConfigButton),
+  ColorSchemeSelect: registerCustomComponent(ColorSchemeSelect),
+  CustomColorSchemeEditor: registerCustomComponent(CustomColorSchemeEditor),
+  CustomTextThemeEditor: registerCustomComponent(CustomTextThemeEditor),
+  CustomBackgroundToggle: registerCustomComponent(CustomBackgroundToggle),
+  NullableTextColorToggle: registerCustomComponent(NullableTextColorToggle),
+  NotificationToggle: registerCustomComponent(NotificationToggle),
   // Add more as we migrate complex settings
-} as const;
+};
 
 /**
  * Type-safe component ID type.
@@ -54,10 +68,3 @@ export const customComponents: Record<string, Component<any>> = {
  */
 export type CustomComponentId = keyof typeof customComponents;
 
-/**
- * Props that can be passed to custom components
- */
-export interface CustomComponentProps {
-  /** Any additional props to pass to the component */
-  [key: string]: unknown;
-}

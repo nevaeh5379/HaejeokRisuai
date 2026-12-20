@@ -1,3 +1,5 @@
+import type { JsonObject } from "../../protocol/json.ts";
+
 export type LocalBackupMode = "native" | "compatible" | "partial";
 
 export const LOCAL_BACKUP_PROGRESS_STAGES = [
@@ -29,7 +31,7 @@ export interface LocalBackupDatabaseStreamSession {
 
 export interface LocalBackupDatabaseStreamAppendInput {
   fragmentIndex: number;
-  records: unknown[];
+  records: JsonObject[];
   fragmentComplete: boolean;
 }
 

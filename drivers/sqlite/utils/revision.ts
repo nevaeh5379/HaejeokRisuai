@@ -7,6 +7,11 @@ import type {
   NodePostgresRevisionDiff,
   NodePostgresTableSummary,
 } from "../../../shared/protocol/databaseApi.ts";
+import type {
+  JsonObject,
+  JsonValue,
+  SqlBindValue,
+} from "../../../shared/protocol/json.ts";
 import { StoragePayloadError } from "../../common/storageErrors.ts";
 import type { ISqliteExecutor } from "../adapters/executor.ts";
 
@@ -27,16 +32,30 @@ function quoteIdent(name: string): string {
   return `"${name}"`;
 }
 
-function parseJsonRecord(raw: string | null): Record<string, unknown> | null {
+function parseJsonRecord(raw: string | null): JsonObject | null {
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw);
     return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
+      ? (parsed as JsonObject)
       : null;
   } catch {
     return null;
   }
+}
+
+/**
+ * Narrows an audited JSON value to a bindable scalar. Key and scalar columns
+ * never hold objects or arrays, so those fall back to `NULL`.
+ * 감사된 JSON 값을 바인딩 가능한 스칼라로 좁힙니다. 키·스칼라 컬럼은 객체나
+ * 배열을 갖지 않으므로 그외 값은 `NULL`로 저장합니다.
+ */
+function toBindValue(value: JsonValue | undefined): SqlBindValue {
+  return typeof value === "string" ||
+    typeof value === "number" ||
+    typeof value === "boolean"
+    ? value
+    : null;
 }
 
 /**
@@ -99,8 +118,8 @@ export async function recordAuditEvent(
   revisionId: number,
   tableName: string,
   operation: "INSERT" | "UPDATE" | "DELETE",
-  beforeRow: Record<string, unknown> | null,
-  afterRow: Record<string, unknown> | null,
+  beforeRow: JsonObject | null,
+  afterRow: JsonObject | null,
 ): Promise<void> {
   await tx.execute(
     `INSERT INTO audit_log (revision_id, table_name, operation, before_row, after_row, recorded_at)
@@ -136,7 +155,7 @@ export async function listRevisions(
     GROUP BY r.id
     ORDER BY r.id DESC
   `;
-  const params: unknown[] = [];
+  const params: SqlBindValue[] = [];
   if (limit !== undefined && limit !== null) {
     const parsed = Number(limit);
     if (!Number.isSafeInteger(parsed) || parsed <= 0) {
@@ -489,7 +508,7 @@ export async function restoreRevision(
         const where = pkCols.map((c) => `${quoteIdent(c)} = ?`).join(" AND ");
         await tx.execute(
           `DELETE FROM ${qTable} WHERE ${where}`,
-          pkCols.map((c) => after[c] ?? null),
+          pkCols.map((c) => toBindValue(after[c])),
         );
       } else {
         const before = parseJsonRecord(event.before_row) ?? {};
@@ -499,7 +518,7 @@ export async function restoreRevision(
         const placeholders = cols.map(() => "?").join(", ");
         await tx.execute(
           `INSERT OR REPLACE INTO ${qTable} (${colSql}) VALUES (${placeholders})`,
-          cols.map((c) => before[c] ?? null),
+          cols.map((c) => toBindValue(before[c])),
         );
       }
     }

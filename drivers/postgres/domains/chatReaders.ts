@@ -4,7 +4,25 @@ import type {
   LoreEntriesTable,
 } from "../../../shared/protocol/tables/chat.ts";
 import type { ChatRelationKey } from "../relationalCodec.ts";
+import type {
+  ChatBookmarkRow,
+  ChatLoreRow,
+  ChatMemoryRow,
+  ChatModuleRow,
+  ChatScriptStateRow,
+  ChatSuggestionRow,
+} from "../../common/relationalRows.ts";
 import type { PostgresDomainContext } from "./shared.ts";
+
+/** Row shape each chat relation reader resolves to. */
+type ChatRelationReaderRow = {
+  lore: ChatLoreRow;
+  suggestions: ChatSuggestionRow;
+  modules: ChatModuleRow;
+  scriptState: ChatScriptStateRow;
+  bookmarks: ChatBookmarkRow;
+  memory: ChatMemoryRow;
+};
 
 /**
  * Shared chat relation, attribute, and active-branch loaders used by
@@ -32,7 +50,9 @@ export class ChatReaders {
     scriptState: (id: string) => this.readChatScriptState(id),
     bookmarks: (id: string) => this.readChatBookmarks(id),
     memory: (id: string) => this.readChatMemory(id),
-  } satisfies Record<ChatRelationKey, (id: string) => Promise<unknown[]>>;
+  } satisfies {
+    [K in ChatRelationKey]: (id: string) => Promise<ChatRelationReaderRow[K][]>;
+  };
 
   /** Reads only the relations the requested fields need, in one round trip. */
   async readChatRelations<K extends ChatRelationKey>(
@@ -222,10 +242,9 @@ export class ChatReaders {
           .where("chat_id", "in", ids)
           .where("memory_type", "in", ["hypa-v2", "hypa-v3"])
           .execute(),
-    } satisfies Record<
-      ChatRelationKey,
-      () => Promise<Array<{ chat_id: string }>>
-    >;
+    } satisfies {
+      [K in ChatRelationKey]: () => Promise<ChatRelationReaderRow[K][]>;
+    };
 
     const entries = await Promise.all(
       keys.map(async (key) => [key, await batchReaders[key]()] as const),
@@ -235,7 +254,7 @@ export class ChatReaders {
       for (const row of rows) {
         const entry = (result.get(row.chat_id) ?? {}) as Record<
           string,
-          unknown[]
+          object[]
         >;
         const list = entry[key] ?? [];
         list.push(row);

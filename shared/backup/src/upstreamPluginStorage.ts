@@ -1,9 +1,11 @@
+import type { JsonObject, JsonValue } from "../../protocol/json.ts";
+
 /** Import upstream v2026.10.210 cold plugin values into the SQL per-key layout. */
 export async function restoreUpstreamPluginStorage(
-  storage: Record<string, unknown> | undefined,
+  storage: JsonObject | undefined,
   readCold: (id: string) => Promise<unknown>,
-): Promise<Record<string, unknown>> {
-  const result: Record<string, unknown> = Object.create(null);
+): Promise<JsonObject> {
+  const result: JsonObject = Object.create(null);
   const pointer = storage?._coldpluginIndex;
   if (typeof pointer === "string") {
     const index = await readCold(pointer);
@@ -25,7 +27,7 @@ export async function restoreUpstreamPluginStorage(
         if (value === undefined) {
           throw new Error(`Missing upstream plugin storage value: ${entry.l}`);
         }
-        result[entry.k] = value;
+        result[entry.k] = value as JsonValue;
       } else if (typeof entry.s === "string") {
         result[entry.k] = JSON.parse(entry.s);
       }
@@ -39,7 +41,7 @@ export async function restoreUpstreamPluginStorage(
         !Object.hasOwn(result, key) &&
         !Object.hasOwn(storage!, key)
       ) {
-        result[key] = (await readCold(id)) ?? null;
+        result[key] = ((await readCold(id)) ?? null) as JsonValue;
       }
     }
   }

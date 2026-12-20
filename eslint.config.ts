@@ -48,4 +48,38 @@ export default defineConfig([
     },
   },
   tseslint.configs.recommended,
+  {
+    files: ["**/*.{ts,mts,cts}"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          // Block Record<string, unknown>, Record<PropertyKey, unknown>, etc.
+          selector:
+            "TSTypeReference[typeName.name='Record'] > TSTypeParameterInstantiation > TSUnknownKeyword",
+          message:
+            "Avoid Record<*, unknown>. Define a concrete interface/type, schema, or use a dedicated JSON type.",
+        },
+        {
+          // Block bypassing via { [key: string]: unknown } index signatures.
+          selector: "TSIndexSignature > TSTypeAnnotation > TSUnknownKeyword",
+          message:
+            "Avoid [key: string]: unknown. Define explicit property types or use a dedicated JSON type.",
+        },
+        {
+          // Block bypassing via Map<string, unknown>.
+          selector:
+            "TSTypeReference[typeName.name='Map'] > TSTypeParameterInstantiation > TSUnknownKeyword:last-child",
+          message: "Avoid Map<*, unknown>. Specify a concrete value type.",
+        },
+        {
+          // Block overuse of unknown[] and Array<unknown>.
+          selector:
+            "TSArrayType > TSUnknownKeyword, TSTypeReference[typeName.name='Array'] > TSTypeParameterInstantiation > TSUnknownKeyword",
+          message:
+            "Avoid unknown[] and Array<unknown>. Define a concrete element type.",
+        },
+      ],
+    },
+  },
 ]);

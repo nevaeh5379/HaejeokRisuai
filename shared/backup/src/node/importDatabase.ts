@@ -16,6 +16,7 @@ import {
 import { LEGACY_DATABASE_ENTRY_NAME } from "../entryPolicy.ts";
 import { Fragment, Manifest } from "../stream/databaseBackup.ts";
 import type { BackupImportPlan } from "./importPlan.ts";
+import type { JsonObject } from "../../../protocol/json.ts";
 
 export interface PreparedLocalBackupDatabase {
   sourceRevision: number;
@@ -136,7 +137,7 @@ async function prepareLegacyDatabase(
     throw new Error("Legacy backup database payload is invalid");
   }
 
-  const root = database as Record<string, unknown>;
+  const root = database as JsonObject;
   if (
     root.pluginCustomStorage &&
     typeof root.pluginCustomStorage === "object"
@@ -148,7 +149,7 @@ async function prepareLegacyDatabase(
       ]),
     );
     root.pluginCustomStorage = await restoreUpstreamPluginStorage(
-      root.pluginCustomStorage as Record<string, unknown>,
+      root.pluginCustomStorage as JsonObject,
       async (key) => {
         const path = paths.get(key);
         return path ? JSON.parse(await fs.readFile(path, "utf8")) : undefined;

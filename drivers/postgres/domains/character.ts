@@ -7,6 +7,7 @@ import {
   type CharacterUpdate,
 } from "../../../shared/protocol/domain/character.ts";
 import type { NodePostgresCharacterSearchResult } from "../../../shared/protocol/databaseApi.ts";
+import type { JsonObject, JsonRecord } from "../../../shared/protocol/json.ts";
 import type {
   SqlCharacterListItem,
 } from "../../../shared/storage/src/sqlStorage.ts";
@@ -56,8 +57,8 @@ export class CharacterStorage implements ISqlStorageDomain<"character"> {
   private async readCharacterAttributesMany(
     ids: readonly string[],
     keys: readonly (keyof CharacterFields)[],
-  ): Promise<Map<string, Record<string, unknown>>> {
-    const map = new Map<string, Record<string, unknown>>();
+  ): Promise<Map<string, JsonRecord>> {
+    const map = new Map<string, JsonRecord>();
     if (ids.length === 0 || keys.length === 0) return map;
     const rows = await this.ctx.db
       .selectFrom("character.attributes")
@@ -84,14 +85,14 @@ export class CharacterStorage implements ISqlStorageDomain<"character"> {
   private async readCharacterRelationsMany(
     ids: readonly string[],
     keys: readonly (keyof typeof CHARACTER_RELATIONS)[],
-  ): Promise<Map<string, Record<string, Record<string, unknown>[]>>> {
-    const result = new Map<string, Record<string, Record<string, unknown>[]>>();
+  ): Promise<Map<string, Record<string, JsonObject[]>>> {
+    const result = new Map<string, Record<string, JsonObject[]>>();
     if (ids.length === 0 || keys.length === 0) return result;
 
     const entries = await Promise.all(
       keys.map(async (key) => {
         const relation = CHARACTER_RELATIONS[key];
-        let rows: Array<{ character_id: string } & Record<string, unknown>>;
+        let rows: Array<{ character_id: string } & JsonObject>;
         switch (relation.table) {
           case "character.greetings":
             rows = await this.ctx.db

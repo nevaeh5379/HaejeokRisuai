@@ -1,4 +1,5 @@
 import { COLD_STORAGE_HEADER } from "./coldStorage.ts";
+import type { JsonObject, JsonValue } from "../../protocol/json.ts";
 
 export type CloneValue = <T>(value: T) => T;
 export type IdFactory = () => string;
@@ -10,76 +11,72 @@ export interface CompatibilityOptions {
   idFactory?: IdFactory;
 }
 
-interface LegacyMessageLike {
+type LegacyMessageLike = {
   chatId?: string;
-  data?: unknown;
-  [key: string]: unknown;
-}
+  data?: JsonValue;
+};
 
-interface LegacyBookmarkLike {
+type LegacyBookmarkLike = {
   messageId: string;
   name?: string;
-}
+};
 
-interface LegacyBranchLike {
+type LegacyBranchLike = {
   id: string;
   reason?: string;
   createdAt?: number;
   messages?: LegacyMessageLike[];
-  scriptstate?: Record<string, unknown> | null;
-  GLGlobalVariables?: Record<string, unknown> | null;
+  scriptstate?: JsonValue | null;
+  GLGlobalVariables?: JsonValue | null;
   useLocallySetGlobalVariables?: boolean | null;
-}
+};
 
-interface LegacyBranchStateLike {
+type LegacyBranchStateLike = {
   activeBranchId?: string;
   baseMessageIndex: number;
   branches?: LegacyBranchLike[];
-}
+};
 
-interface LegacyChatLike {
+type LegacyChatLike = {
   id?: string;
   name?: string;
   message?: LegacyMessageLike[];
-  localLore?: unknown[];
-  hypaV2Data?: unknown;
-  hypaV3Data?: unknown;
-  scriptstate?: unknown;
-  GLGlobalVariables?: unknown;
+  localLore?: JsonValue[];
+  hypaV2Data?: JsonValue;
+  hypaV3Data?: JsonValue;
+  scriptstate?: JsonValue;
+  GLGlobalVariables?: JsonValue;
   useLocallySetGlobalVariables?: boolean;
   bookmarks?: Array<string | LegacyBookmarkLike>;
   bookmarkNames?: Record<string, string>;
-  branch?: unknown;
+  branch?: JsonValue;
   branchState?: LegacyBranchStateLike;
   isStreaming?: boolean;
-  activeStreamingDisplayOptimizationMode?: unknown;
+  activeStreamingDisplayOptimizationMode?: JsonValue;
   preventMessageCompaction?: boolean;
   messagesLoaded?: boolean;
   messagesFullyLoaded?: boolean;
   messageOffset?: number;
   messageTotal?: number;
   detailsLoaded?: boolean;
-  [key: string]: unknown;
-}
+};
 
-interface LegacyCharacterLike {
+type LegacyCharacterLike = {
   chaId?: string;
   chats?: LegacyChatLike[];
   chatPage?: number;
   coldstorage?: string;
-  coldStoragedChats?: unknown;
-  additionalAssetFolders?: unknown;
-  additionalAssetFolderAssignments?: unknown;
-  [key: string]: unknown;
-}
+  coldStoragedChats?: JsonValue;
+  additionalAssetFolders?: JsonValue;
+  additionalAssetFolderAssignments?: JsonValue;
+};
 
-interface LegacyDatabaseLike {
+type LegacyDatabaseLike = {
   characters?: LegacyCharacterLike[];
-  moduleFolders?: unknown;
-  [key: string]: unknown;
-}
+  moduleFolders?: JsonValue;
+};
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+function isRecord(value: unknown): value is JsonObject {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 

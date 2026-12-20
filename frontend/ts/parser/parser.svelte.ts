@@ -2,6 +2,7 @@ import DOMPurify from "dompurify";
 import markdownit from "markdown-it";
 import { appVer } from "../core/appVersion";
 import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
+import type { JsonObject, JsonValue } from "@risuai/protocol/json.ts";
 import type {
   customscript,
   DatabaseSettings,
@@ -1792,7 +1793,7 @@ type blockMatch =
   | "newif"
   | "newif-falsy";
 
-function parseArray(p1: string): unknown[] {
+function parseArray(p1: string): JsonValue[] {
   try {
     const arr = JSON.parse(p1);
     if (Array.isArray(arr)) return arr;
@@ -1803,7 +1804,7 @@ function parseArray(p1: string): unknown[] {
   }
 }
 
-function parseDict(p1: string): { [key: string]: unknown } {
+function parseDict(p1: string): JsonObject {
   try {
     return JSON.parse(p1);
   } catch (error) {
@@ -1811,7 +1812,7 @@ function parseDict(p1: string): { [key: string]: unknown } {
   }
 }
 
-function makeArray(p1: unknown[]): string {
+function makeArray(p1: JsonValue[]): string {
   return JSON.stringify(
     p1.map((f) => {
       if (typeof f === "string") return f.replace(/::/g, "\\u003A\\u003A");

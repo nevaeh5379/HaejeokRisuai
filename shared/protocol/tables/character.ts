@@ -1,7 +1,7 @@
 import type { ColumnType, Generated } from "kysely";
+import type { JsonValue } from "../json.ts";
 
-export type JsonValue =
-  null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
+export type { JsonValue };
 
 // JSONB writes use serialized JSON so JSON `null` stays distinct from SQL NULL.
 type JsonColumn = ColumnType<JsonValue, string, string>;

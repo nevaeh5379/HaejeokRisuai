@@ -1,3 +1,5 @@
+import type { JsonObject, JsonValue } from "../json.ts";
+
 export interface SqlSettingUpsert {
   key: string;
   value: unknown;
@@ -120,7 +122,6 @@ export interface SqlCommitResult {
 }
 
 type PayloadErrorConstructor = new (message: string) => Error;
-type UnknownRecord = Record<string, unknown>;
 type OwnerKey = "characterId" | "chatId";
 
 export interface SqlCommitValidatorOptions {
@@ -263,9 +264,7 @@ export function readSqlCommitImpactSink(
   if (options === null) return null;
   if (typeof options !== "object" && typeof options !== "function") return null;
 
-  const candidate: unknown = (options as Record<PropertyKey, unknown>)[
-    SQL_COMMIT_IMPACT_CHANNEL
-  ];
+  const candidate: unknown = Reflect.get(options, SQL_COMMIT_IMPACT_CHANNEL);
   return typeof candidate === "function"
     ? (candidate as SqlCommitImpactSink)
     : null;
@@ -391,7 +390,7 @@ export const RESERVED_ROOT_SETTING_KEYS = Object.freeze([
   "globalAuthorNoteSettings",
 ] as const);
 
-function isRecord(value: unknown): value is UnknownRecord {
+function isRecord(value: unknown): value is JsonObject {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
@@ -416,7 +415,7 @@ class SqlCommitParser {
 
   // Reads an optional array field, defaulting omitted fields to an empty array
   // and rejecting values of any other type.
-  private asArray(value: unknown, field: string): unknown[] {
+  private asArray(value: unknown, field: string): JsonValue[] {
     if (value === undefined) return [];
     if (!Array.isArray(value)) {
       throw new this.PayloadError(`${field} must be an array`);
@@ -447,9 +446,9 @@ class SqlCommitParser {
   }
 
   private assertData(
-    row: UnknownRecord,
+    row: JsonObject,
     field: string,
-  ): asserts row is UnknownRecord & { data: UnknownRecord } {
+  ): asserts row is JsonObject & { data: JsonObject } {
     if (
       !Object.prototype.hasOwnProperty.call(row, "data") ||
       !isRecord(row.data)
@@ -463,7 +462,7 @@ class SqlCommitParser {
   private parseRows<T>(
     value: unknown,
     field: string,
-    parseRow: (row: UnknownRecord, index: number) => T,
+    parseRow: (row: JsonObject, index: number) => T,
   ): T[] {
     return this.asArray(value, field).map((row, index) => {
       if (!isRecord(row)) {
@@ -583,7 +582,7 @@ class SqlCommitParser {
 
   // Rejects non-object request bodies and narrows the top-level payload to a
   // record for the section parsers below.
-  private parsePayload(rawPayload: unknown): UnknownRecord {
+  private parsePayload(rawPayload: unknown): JsonObject {
     if (!isRecord(rawPayload)) {
       throw new this.PayloadError("Sync payload must be an object");
     }
@@ -851,7 +850,7 @@ class SqlCommitParser {
   }
 
   private parseEntities(
-    payload: UnknownRecord,
+    payload: JsonObject,
   ): Pick<
     NormalizedSqlCommit,
     | "characters"

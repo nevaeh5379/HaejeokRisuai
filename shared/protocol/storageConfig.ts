@@ -23,6 +23,25 @@ export interface NodeSqlStorageRuntime {
   readyAt: string | null;
 }
 
+/**
+ * Connection parameters for one SQL vendor, as submitted by the admin UI and
+ * normalized per vendor on the server (postgres: connectionString/poolMax,
+ * oracle: user/password/tnsAlias/wallet*, azure: server/database/user/password/port).
+ * Form inputs may still arrive as strings, so numeric fields accept both.
+ */
+export interface SqlVendorConnectionParams {
+  connectionString?: string;
+  server?: string;
+  database?: string;
+  user?: string;
+  password?: string;
+  tnsAlias?: string;
+  walletPath?: string;
+  walletPassword?: string;
+  port?: number | string;
+  poolMax?: number | string;
+}
+
 export interface NodePostgresServerConfig {
   enabled: boolean;
   configured: boolean;

@@ -14,6 +14,7 @@ import type {
   DbVendor,
   NodePostgresServerConfig,
   NodePostgresServerConfigUpdate,
+  SqlVendorConnectionParams,
 } from "../../../../shared/protocol/storageConfig.ts";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import type { FetchTransport } from "../../../api/transport";
@@ -41,7 +42,7 @@ export interface NodeSqlStorageBackupAdmin {
   getBackupStatus(): Promise<NodeBackupConfig>;
   testBackupConnection(
     vendor: DbVendor,
-    params: Record<string, unknown>,
+    params: SqlVendorConnectionParams,
   ): Promise<{ success: boolean; error?: string }>;
   configureBackup(update: NodeBackupConfigUpdate): Promise<NodeBackupConfig>;
   resyncBackup(
@@ -61,13 +62,13 @@ export interface NodeSqlStorageAdmin extends NodeSqlStorageBackupAdmin {
   getDatabaseConfig(): Promise<RemoteDatabaseConfig>;
   applyDatabaseConfig(
     vendor: DbVendor,
-    params: Record<string, unknown>,
+    params: SqlVendorConnectionParams,
     migrate: boolean,
   ): Promise<RemoteDatabaseConfig>;
   retryDatabaseConnection(): Promise<RemoteDatabaseConfig>;
   testConnection(
     vendor: DbVendor,
-    params: Record<string, unknown>,
+    params: SqlVendorConnectionParams,
   ): Promise<{ success: boolean; error?: string }>;
   migrateLegacyData(): Promise<{
     success: boolean;

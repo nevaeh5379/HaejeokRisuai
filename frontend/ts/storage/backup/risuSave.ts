@@ -3,6 +3,10 @@ import { Packr, Unpackr, decode } from "msgpackr/index-no-eval";
 import * as fflate from "fflate";
 import { presetTemplate } from "../presets/presetDefaults";
 import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
+import type {
+  JsonObject,
+  JsonValue,
+} from "@risuai/protocol/json.ts";
 import {
   LEGACY_COMPRESSED_DATABASE_HEADER_BYTES,
   LEGACY_RAW_DATABASE_HEADER_BYTES,
@@ -222,8 +226,8 @@ export class RisuSaveDecoder {
         block.content = "";
         switch (block.type) {
           case RisuSaveType.ROOT: {
-            const rootData = parsed as Record<string, unknown>;
-            const dbRecord = db as unknown as Record<string, unknown>;
+            const rootData = parsed as JsonObject;
+            const dbRecord = db as unknown as JsonObject;
             releaseBlock(key);
             for (const rootKey in rootData) {
               if (!dbRecord[rootKey] && !rootKey.startsWith("__")) {
@@ -303,12 +307,9 @@ export class RisuSaveDecoder {
           case RisuSaveType.KV: {
             if (block.name.startsWith("kv:")) {
               const kvDb = db as Database & {
-                upstreamSaveKV?: Record<string, unknown>;
+                upstreamSaveKV?: JsonObject;
               };
-              kvDb.upstreamSaveKV ??= Object.create(null) as Record<
-                string,
-                unknown
-              >;
+              kvDb.upstreamSaveKV ??= Object.create(null) as JsonObject;
               kvDb.upstreamSaveKV[block.name.slice(3)] = parsed;
             }
             releaseBlock(key);
@@ -360,10 +361,10 @@ export class RisuSaveDecoder {
           }
           case RisuSaveType.ROOT_COMPONENT: {
             const componentData: {
-              data: unknown;
+              data: JsonValue;
               key: string;
             } = parsed;
-            (db as unknown as Record<string, unknown>)[componentData.key] =
+            (db as unknown as JsonObject)[componentData.key] =
               componentData.data;
             releaseBlock(key);
             break;

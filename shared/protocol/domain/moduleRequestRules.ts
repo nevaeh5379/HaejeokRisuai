@@ -1,4 +1,4 @@
-export interface ModuleRequestRule {
+export type ModuleRequestRule = {
   enabled: boolean;
   phrases: string[];
   sourceModuleId?: string;

@@ -6,6 +6,8 @@ import {
 } from "./executableNodeDTO";
 import { LGraphEventMode } from "./globalEnums";
 import type {
+  ComfyJsonObject,
+  ComfyJsonValue,
   NodeId,
   ObjectInfo,
   SerializedGraph,
@@ -64,7 +66,7 @@ export class WorkflowNode {
   readonly title: string;
   readonly mode: LGraphEventMode;
   readonly comfyClass: string;
-  readonly properties: Record<string, unknown>;
+  readonly properties: ComfyJsonObject;
   readonly inputs: Slot[];
   readonly outputs: Slot[];
   readonly widgets: Widget[] = [];
@@ -232,7 +234,7 @@ export class WorkflowNode {
   }
 
   private propagatePrimitive(
-    value: unknown,
+    value: ComfyJsonValue,
     visited = new Set<WorkflowNode>(),
   ) {
     if (visited.has(this)) {

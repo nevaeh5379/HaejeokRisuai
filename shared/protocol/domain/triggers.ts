@@ -1,4 +1,4 @@
-export interface triggerscript {
+export type triggerscript = {
   comment: string;
   type: "start" | "manual" | "output" | "input" | "display" | "request";
   conditions: triggerCondition[];
@@ -164,32 +164,32 @@ export type triggerConditionsExists = {
   depth: number;
 };
 
-export interface triggerEffectSetvar {
+export type triggerEffectSetvar = {
   type: "setvar";
   operator: "=" | "+=" | "-=" | "*=" | "/=";
   var: string;
   value: string;
 }
 
-export interface triggerEffectCutChat {
+export type triggerEffectCutChat = {
   type: "cutchat";
   start: string;
   end: string;
 }
 
-export interface triggerEffectModifyChat {
+export type triggerEffectModifyChat = {
   type: "modifychat";
   index: string;
   value: string;
 }
 
-export interface triggerEffectSystemPrompt {
+export type triggerEffectSystemPrompt = {
   type: "systemprompt";
   location: "start" | "historyend" | "promptend";
   value: string;
 }
 
-export interface triggerEffectImpersonate {
+export type triggerEffectImpersonate = {
   type: "impersonate";
   role: "user" | "char";
   value: string;
@@ -198,12 +198,12 @@ export interface triggerEffectImpersonate {
 export type triggerMode =
   "start" | "manual" | "output" | "input" | "display" | "request";
 
-export interface triggerEffectCommand {
+export type triggerEffectCommand = {
   type: "command";
   value: string;
 }
 
-export interface triggerEffectRegex {
+export type triggerEffectRegex = {
   type: "extractRegex";
   value: string;
   regex: string;
@@ -212,47 +212,47 @@ export interface triggerEffectRegex {
   inputVar: string;
 }
 
-export interface triggerEffectShowAlert {
+export type triggerEffectShowAlert = {
   type: "showAlert";
   alertType: string;
   value: string;
   inputVar: string;
 }
 
-export interface triggerEffectRunTrigger {
+export type triggerEffectRunTrigger = {
   type: "runtrigger";
   value: string;
 }
 
-export interface triggerEffectStop {
+export type triggerEffectStop = {
   type: "stop";
 }
 
-export interface triggerEffectSendAIprompt {
+export type triggerEffectSendAIprompt = {
   type: "sendAIprompt";
 }
 
-export interface triggerEffectImgGen {
+export type triggerEffectImgGen = {
   type: "runImgGen";
   value: string;
   negValue: string;
   inputVar: string;
 }
 
-export interface triggerEffectCheckSimilarity {
+export type triggerEffectCheckSimilarity = {
   type: "checkSimilarity";
   source: string;
   value: string;
   inputVar: string;
 }
 
-export interface triggerEffectRunLLM {
+export type triggerEffectRunLLM = {
   type: "runLLM";
   value: string;
   inputVar: string;
 }
 
-export interface triggerEffectRunAxLLM {
+export type triggerEffectRunAxLLM = {
   type: "runAxLLM";
   value: string;
   inputVar: string;

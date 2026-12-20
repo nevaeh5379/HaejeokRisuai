@@ -22,9 +22,9 @@ export interface HypaV3Data {
   };
 }
 
-export interface SerializableHypaV3Data extends Omit<HypaV3Data, "summaries"> {
+export type SerializableHypaV3Data = Omit<HypaV3Data, "summaries"> & {
   summaries: SerializableSummary[];
-}
+};
 
 export interface Summary {
   text: string;
@@ -34,9 +34,9 @@ export interface Summary {
   tags?: string[];
 }
 
-export interface SerializableSummary extends Omit<Summary, "chatMemos"> {
+export type SerializableSummary = Omit<Summary, "chatMemos"> & {
   chatMemos: string[];
-}
+};
 
 export interface SummaryChunk {
   text: string;

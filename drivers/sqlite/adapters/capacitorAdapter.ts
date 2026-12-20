@@ -1,4 +1,5 @@
 //TODO Files requiring code review
+import type { JsonObject, SqlBindValue } from "../../../shared/protocol/json.ts";
 import {
   splitSqlStatements,
   SqliteWriteQueue,
@@ -6,9 +7,14 @@ import {
   type SqliteRunResult,
 } from "./executor.ts";
 
+/** JSON-serializable bind shape accepted by the Android `NativeSqlite` plugin. */
+type NativeSqliteBind =
+  | SqlBindValue
+  | { type: "Buffer"; data: number[] };
+
 interface NativeSqliteStatement {
   sql: string;
-  bind?: unknown[];
+  bind?: NativeSqliteBind[];
 }
 
 interface NativeSqlitePlugin {
@@ -59,10 +65,9 @@ function decodeBase64ToBytes(base64: string): Uint8Array {
  * @param params - Positional SQL bind values. 위치 기반 SQL 바인드 값입니다.
  * @returns Normalized bind array. 정규화된 바인드 배열입니다.
  */
-function normalizeBindParams(params?: readonly unknown[]): unknown[] {
+function normalizeBindParams(params?: readonly SqlBindValue[]): NativeSqliteBind[] {
   if (!params || params.length === 0) return [];
   return params.map((value) => {
-    if (value === undefined) return null;
     if (value instanceof Uint8Array) {
       return { type: "Buffer", data: Array.from(value) };
     }
@@ -104,7 +109,7 @@ export async function createCapacitorSqliteExecutor(
 
   async function runQuery<T>(
     sql: string,
-    params?: readonly unknown[],
+    params?: readonly SqlBindValue[],
     transactionId?: string,
   ): Promise<T[]> {
     const { id } = await nativeSqlite.queryStreamOpen({
@@ -125,7 +130,7 @@ export async function createCapacitorSqliteExecutor(
         const tail = text.slice(start, end);
         const line = fragments.length ? [...fragments, tail].join("") : tail;
         fragments = [];
-        const record = JSON.parse(line) as Record<string, unknown>;
+        const record = JSON.parse(line) as JsonObject;
         if (!record || record.queryIndex !== 0) {
           throw new Error("Invalid SQLite query stream order");
         }
@@ -181,7 +186,7 @@ export async function createCapacitorSqliteExecutor(
 
   async function runSingleWrite(
     sql: string,
-    params?: readonly unknown[],
+    params?: readonly SqlBindValue[],
     txId?: string,
   ): Promise<SqliteRunResult> {
     const statement: NativeSqliteStatement = {

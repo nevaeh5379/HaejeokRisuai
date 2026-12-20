@@ -11,6 +11,7 @@ import type {
   RecentChat,
   SqlChatListItem,
 } from "../../../shared/storage/src/sqlStorage.ts";
+import type { JsonObject, JsonValue } from "../../../shared/protocol/json.ts";
 import type { ChatsTable } from "../../../shared/protocol/tables/chat.ts";
 import { chatPatch } from "../patch/chat/index.ts";
 import { CHAT_RELATIONS } from "../patch/chat/relation.ts";
@@ -46,11 +47,11 @@ function canonicalizeRelationValue(value: unknown): unknown {
   }
   if (Array.isArray(value)) return value.map(canonicalizeRelationValue);
   if (typeof value === "object") {
-    const sorted: Record<string, unknown> = {};
-    for (const key of Object.keys(value as Record<string, unknown>).sort()) {
+    const sorted: JsonObject = {};
+    for (const key of Object.keys(value as JsonObject).sort()) {
       sorted[key] = canonicalizeRelationValue(
-        (value as Record<string, unknown>)[key],
-      );
+        (value as JsonObject)[key],
+      ) as JsonValue;
     }
     return sorted;
   }
@@ -68,8 +69,8 @@ function canonicalizeRelationValue(value: unknown): unknown {
  * @returns `true` when both row sets are equivalent. 두 행 집합이 동등하면 `true`입니다.
  */
 function sameRelationRows(
-  existingRows: readonly Record<string, unknown>[],
-  nextRows: readonly Record<string, unknown>[],
+  existingRows: readonly JsonObject[],
+  nextRows: readonly JsonObject[],
 ): boolean {
   if (existingRows.length !== nextRows.length) return false;
   if (existingRows.length === 0) return true;
@@ -314,7 +315,7 @@ export class ChatStorage implements ISqlStorageDomain<"chat"> {
           .selectAll()
           .where("chat_id", "=", id)
           .execute();
-        if (sameRelationRows(existingRows, rows)) {
+        if (sameRelationRows(existingRows as JsonObject[], rows)) {
           continue;
         }
         if (existingRows.length > 0) {

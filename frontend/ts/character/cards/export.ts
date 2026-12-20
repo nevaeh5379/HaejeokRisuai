@@ -35,6 +35,7 @@ import type {
   CharacterCardV3,
   LorebookEntry,
 } from "@risuai/ccardlib";
+import type { JsonObject } from "@risuai/protocol/json.ts";
 import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
 import type {
   character,
@@ -232,8 +233,8 @@ export function createBaseV2(char: character) {
     for (const key in char.extentions) {
       if (key === "risuai" || key === "depth_prompt") continue;
 
-      (card.data.extensions as Record<string, unknown>)[key] =
-        char.extentions[key];
+      (card.data.extensions as CharacterCardV2Risu["data"]["extensions"] &
+        JsonObject)[key] = char.extentions[key];
     }
   }
 

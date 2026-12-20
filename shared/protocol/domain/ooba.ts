@@ -1,4 +1,4 @@
-export interface OobaChatCompletionRequestParams {
+export type OobaChatCompletionRequestParams = {
   mode: "instruct" | "chat" | "chat-instruct";
   turn_template?: string;
   name1_instruct?: string;

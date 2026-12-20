@@ -255,7 +255,7 @@ export interface groupChat {
   additionalAssets?: [string, string, string][];
   utilityBot?: boolean;
   license?: string;
-  realmId: string;
+  realmId?: string;
   prebuiltAssetCommand?: boolean;
   prebuiltAssetStyle?: string;
   prebuiltAssetExclude?: string[];

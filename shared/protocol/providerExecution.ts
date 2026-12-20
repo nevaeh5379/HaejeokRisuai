@@ -1,3 +1,4 @@
+import type { JsonObject } from "./json.ts";
 import type {
   ChatFailureResponse,
   ChatSuccessResponse,
@@ -7,7 +8,8 @@ import type { ProviderRoute } from "../chat/providerRouting.ts";
 
 export interface NodeProviderExecutionRequest {
   format: number;
-  payload: Record<string, unknown>;
+  /** Provider-specific request document, forwarded as opaque JSON. */
+  payload: JsonObject;
 }
 
 export type NodeProviderSerializableResponse =
@@ -25,7 +27,8 @@ export interface NodeProviderCapabilities {
 
 export interface NodeProviderTransportRequest {
   format: number;
-  payload: Record<string, unknown>;
+  /** Provider-specific request document, forwarded as opaque JSON. */
+  payload: JsonObject;
 }
 
 export type NodeProviderTransportResult =

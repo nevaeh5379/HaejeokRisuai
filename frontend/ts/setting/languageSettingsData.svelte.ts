@@ -6,6 +6,7 @@
  */
 
 import type { SettingItem } from "./types";
+import type { JsonObject } from "@risuai/protocol/json.ts";
 import { isTauri } from "../core/platform";
 import { changeLanguage, resolveLocale } from "src/lang";
 import * as m from "src/paraglide/messages";
@@ -27,7 +28,7 @@ import {
 
 export const langState = $state({ changed: false });
 
-type LocaleMessages = Record<string, unknown>;
+type LocaleMessages = JsonObject;
 
 /**
  * Lazy JSON loaders for the raw message file of every supported locale.

@@ -1,4 +1,5 @@
 //TODO Files requiring code review
+import type { JsonObject, SqlBindValue } from "../../../shared/protocol/json.ts";
 import {
   SqliteWriteQueue,
   type ISqliteExecutor,
@@ -8,9 +9,9 @@ import {
 interface SqliteWasmDb {
   exec(options: {
     sql: string;
-    bind?: unknown[];
+    bind?: SqlBindValue[];
     rowMode?: "object";
-    resultRows?: Record<string, unknown>[];
+    resultRows?: JsonObject[];
   }): void;
   changes(): number;
   close(): void;
@@ -53,11 +54,11 @@ export async function createWasmSqliteExecutor(
   const queue = new SqliteWriteQueue();
 
   const rawExecutor: ISqliteExecutor = {
-    async query<T = Record<string, unknown>>(
+    async query<T = JsonObject>(
       sql: string,
-      params?: readonly unknown[],
+      params?: readonly SqlBindValue[],
     ): Promise<T[]> {
-      const resultRows: Record<string, unknown>[] = [];
+      const resultRows: JsonObject[] = [];
       db.exec({
         sql,
         bind: params ? [...params] : undefined,
@@ -69,7 +70,7 @@ export async function createWasmSqliteExecutor(
 
     async execute(
       sql: string,
-      params?: readonly unknown[],
+      params?: readonly SqlBindValue[],
     ): Promise<SqliteRunResult> {
       db.exec({
         sql,

@@ -6,6 +6,7 @@ import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
 import type { RisuModule } from "@risuai/protocol/domain/legacy/module.ts";
 import type { RisuPersona } from "@risuai/protocol/domain/legacy/persona.ts";
 import type { botPreset } from "@risuai/protocol/domain/legacy/preset.ts";
+import type { JsonObject } from "@risuai/protocol/json.ts";
 
 import type { BackupAssetScope } from "@risuai/backup-core/assetScope";
 
@@ -135,9 +136,7 @@ export const PresetDomainHandler: DomainHandler<botPreset[]> = {
   },
 };
 
-export const PluginStorageDomainHandler: DomainHandler<
-  Record<string, unknown>
-> = {
+export const PluginStorageDomainHandler: DomainHandler<JsonObject> = {
   key: "pluginCustomStorage",
   collectAssets(_storage, _scope, _addAsset) {
     // Plugin custom storage does not reference core managed asset files directly

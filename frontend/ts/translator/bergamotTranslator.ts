@@ -76,15 +76,19 @@ class CacheDB {
   }
 }
 
+interface FirefoxBackingOptions {
+  registryUrl?: string;
+}
+
 // Mozilla Firefox Translations Models
 class FirefoxBacking extends TranslatorBacking {
   private cache: CacheDB;
   downloadTimeout: number = 0;
 
-  constructor(options?: Record<string, unknown>) {
+  constructor(options?: FirefoxBackingOptions) {
     const registryUrl =
       "https://raw.githubusercontent.com/mozilla/firefox-translations-models/refs/heads/main/registry.json";
-    const resolvedOptions: Record<string, unknown> = {
+    const resolvedOptions: FirefoxBackingOptions = {
       ...(options ?? {}),
       registryUrl: options?.registryUrl ?? registryUrl,
     };

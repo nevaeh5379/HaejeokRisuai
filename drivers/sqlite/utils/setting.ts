@@ -18,6 +18,7 @@ import type {
 } from "../../../shared/protocol/domain/prompt.ts";
 import type { SettingFields } from "../../../shared/protocol/domain/setting.ts";
 import protocolSettings from "../../../shared/protocol/settings.ts";
+import type { JsonObject } from "../../../shared/protocol/json.ts";
 import { StoragePayloadError } from "../../common/storageErrors.ts";
 import type { ISqliteExecutor } from "../adapters/executor.ts";
 import { beginSqliteRevision, recordAuditEvent } from "./revision.ts";
@@ -83,7 +84,7 @@ export async function readSettingsMany<K extends keyof SettingFields>(
   db: ISqliteExecutor,
   keys: readonly K[],
 ): Promise<Partial<Pick<SettingFields, K>>> {
-  const result: Record<string, unknown> = {};
+  const result: JsonObject = {};
   const unique = [...new Set(keys)];
   if (unique.length === 0) return result as Partial<Pick<SettingFields, K>>;
 
@@ -117,7 +118,7 @@ export async function writeSettingInTrx<K extends keyof SettingFields>(
     return;
   }
 
-  const prevRows = await tx.query<Record<string, unknown>>(
+  const prevRows = await tx.query<JsonObject>(
     "SELECT * FROM settings WHERE key = ?",
     [key],
   );
@@ -150,7 +151,7 @@ export async function deleteSettingInTrx<K extends keyof SettingFields>(
   revisionId: number,
   key: K,
 ): Promise<void> {
-  const prevRows = await tx.query<Record<string, unknown>>(
+  const prevRows = await tx.query<JsonObject>(
     "SELECT * FROM settings WHERE key = ?",
     [key],
   );
@@ -225,12 +226,7 @@ export async function deleteSetting<K extends keyof SettingFields>(
 export async function readPromptSettings(
   db: ISqliteExecutor,
 ): Promise<PromptFields> {
-  const values = await readSettingsMany(db, PROMPT_SETTING_KEYS);
-  const result: Record<string, unknown> = {};
-  for (const key of PROMPT_SETTING_KEYS) {
-    if (values[key] !== undefined) result[key] = values[key];
-  }
-  return result as unknown as PromptFields;
+  return (await readSettingsMany(db, PROMPT_SETTING_KEYS)) as PromptFields;
 }
 
 /**
@@ -326,7 +322,7 @@ export async function updatePersona(
     const list = normalizePersonas(await readSetting(tx, PERSONAS_KEY));
     const idx = list.findIndex((p) => p.id === id);
     if (idx === -1) throw new Error(`Persona not found: ${id}`);
-    const next: Record<string, unknown> = { ...list[idx] };
+    const next: JsonObject = { ...list[idx] };
     for (const [key, value] of Object.entries(patch)) {
       if (key === "id" || key === "position") continue;
       if (value === undefined) delete next[key];
@@ -420,8 +416,11 @@ export async function listPersonas<K extends keyof PersonaFields = never>(
   const list = normalizePersonas(await readSetting(db, PERSONAS_KEY));
   return list.slice(offset, offset + limit).map((item, idx) => {
     const full: PersonaFields = { ...item, id: item.id!, position: offset + idx };
-    const out: Record<string, unknown> = { id: full.id, position: full.position };
-    for (const k of keys) out[k as string] = full[k];
+    const out: JsonObject = { id: full.id, position: full.position };
+    for (const k of keys) {
+      const value = full[k];
+      if (value !== undefined) out[k as string] = value;
+    }
     return out as Pick<PersonaFields, K> & { id: string; position: number };
   });
 }
@@ -512,7 +511,7 @@ interface StoredLorebook {
 function normalizeLorebooks(raw: unknown): StoredLorebook[] {
   if (!Array.isArray(raw)) return [];
   return raw
-    .filter((b): b is Record<string, unknown> => b !== null && typeof b === "object")
+    .filter((b): b is JsonObject => b !== null && typeof b === "object")
     .map((b) => ({
       name: typeof b.name === "string" ? b.name : "",
       data: Array.isArray(b.data) ? (b.data as loreBook[]) : [],
@@ -745,7 +744,7 @@ export async function updateScript(
   await db.transaction(async (tx) => {
     const scripts = normalizeScripts(await readSetting(tx, GLOBAL_SCRIPT_KEY));
     assertValidIndex(position, scripts.length, "script");
-    const next: Record<string, unknown> = { ...scripts[position] };
+    const next: JsonObject = { ...scripts[position] };
     for (const [k, v] of Object.entries(patch)) {
       if (v === undefined) delete next[k];
       else next[k] = v;

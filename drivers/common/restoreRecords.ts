@@ -3,6 +3,7 @@
 import type { RestoreRecord } from "../../shared/storage/src/sqlStorage.ts";
 import type { SqlCommit } from "../../shared/protocol/src/sqlCommit.ts";
 import type { AuthorNoteRow } from "../../shared/protocol/src/authorNotes.ts";
+import type { JsonObject } from "../../shared/protocol/json.ts";
 import { StoragePayloadError } from "./storageErrors.ts";
 
 /**
@@ -20,7 +21,7 @@ import { StoragePayloadError } from "./storageErrors.ts";
  */
 function isPlainObjectData(
   value: unknown,
-): value is Record<string, unknown> {
+): value is JsonObject {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
@@ -184,10 +185,10 @@ export function planRestoreBatch(
         break;
       }
       case "plugin": {
-        const pluginData = requireObjectData(record.data, "plugin") as Record<
-          string,
-          unknown
-        >;
+        const pluginData = requireObjectData(
+          record.data,
+          "plugin",
+        ) as JsonObject;
         plan.commit.plugins ??= {
           upserts: [],
           deletes: [],

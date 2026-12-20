@@ -74,6 +74,7 @@ import type {
 import type {
   NodePostgresServerConfig,
   NodePostgresServerConfigUpdate,
+  SqlVendorConnectionParams,
 } from "../../protocol/storageConfig.ts";
 import type {
   Character,
@@ -1049,23 +1050,23 @@ export interface INodeSqlStorageAdmin extends ISqlStorage {
   ): Promise<NodePostgresServerConfig>;
   getDatabaseConfig(): Promise<
     NodePostgresServerConfig & {
-      params: Record<string, unknown>;
+      params: SqlVendorConnectionParams;
       storedVendor: import("../../protocol/storageConfig.ts").DbVendor | null;
     }
   >;
   applyDatabaseConfig(
     vendor: import("../../protocol/storageConfig.ts").DbVendor,
-    params: Record<string, unknown>,
+    params: SqlVendorConnectionParams,
     migrate: boolean,
   ): Promise<
     NodePostgresServerConfig & {
-      params: Record<string, unknown>;
+      params: SqlVendorConnectionParams;
       storedVendor: import("../../protocol/storageConfig.ts").DbVendor | null;
     }
   >;
   testConnection(
     vendor: import("../../protocol/storageConfig.ts").DbVendor,
-    params: Record<string, unknown>,
+    params: SqlVendorConnectionParams,
   ): Promise<{ success: boolean; error?: string }>;
   migrateLegacyData(): Promise<{
     success: boolean;

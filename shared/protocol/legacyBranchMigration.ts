@@ -1,7 +1,17 @@
+import type { Message } from "./domain/database.ts";
+import type { ChatFields } from "./domain/chat.ts";
+
+/** Runtime-only chat state carried over from a legacy branch. */
+export type LegacyBranchRuntimeState = Pick<
+  ChatFields,
+  "scriptstate" | "GLGlobalVariables" | "useLocallySetGlobalVariables"
+>;
+
 export interface LegacyBranchMigrationMessage {
   id: string;
   position: number;
-  data: Record<string, unknown>;
+  /** Legacy message document, re-keyed with the migrated message id. */
+  data: Message;
 }
 
 export interface LegacyBranchMigrationLink {
@@ -17,7 +27,7 @@ export interface LegacyBranchMigrationBranch {
   headMessageId?: string;
   reason: "root" | "manual" | "reroll";
   createdAt: number;
-  runtimeState: Record<string, unknown>;
+  runtimeState: LegacyBranchRuntimeState;
 }
 
 export interface LegacyBranchMigrationPlan {

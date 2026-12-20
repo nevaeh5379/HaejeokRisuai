@@ -1,3 +1,5 @@
+import type { JsonObject } from "../json.ts";
+
 /**
  * Configures marker instructions, tag generation and optional scene context.
  *
@@ -66,7 +68,7 @@ export type IllustrationErrorCode =
   | "noImage"
   | "invalidResponse"
   | "unknown";
-export interface IllustrationErrorDetails {
+export type IllustrationErrorDetails = {
   stage: IllustrationErrorStage;
   code: IllustrationErrorCode;
   status?: number;
@@ -200,7 +202,7 @@ export function summarizeIllustrationError(error: unknown): string {
  * Keep image bytes, credentials and full scene context outside this record.
  * 한국어: 이미지 바이트·인증 정보·전체 장면 문맥을 제외한 저장 정보.
  */
-export interface Illustration {
+export type Illustration = {
   id: string;
   token: string;
   status: IllustrationStatus;
@@ -229,7 +231,7 @@ export interface Illustration {
   errorDetails?: IllustrationErrorDetails;
 }
 
-export interface IllustrationBatchEntry {
+export type IllustrationBatchEntry = {
   tags?: string;
   prompt?: string;
   negativePrompt?: string;
@@ -365,7 +367,8 @@ export interface IllustrationPromptMessage {
 export interface IllustrationTagRequest {
   url: string;
   headers: Record<string, string>;
-  body: Record<string, unknown>;
+  /** Submodel HTTP body, serialized as JSON on the wire. */
+  body: JsonObject;
 }
 
 /**

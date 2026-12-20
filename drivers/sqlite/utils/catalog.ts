@@ -22,6 +22,10 @@ import {
   hashAuthorNote,
   NO_AUTHOR_NOTE,
 } from "../../../shared/protocol/src/authorNotes.ts";
+import type {
+  JsonObject,
+  JsonValue,
+} from "../../../shared/protocol/json.ts";
 import { StoragePayloadError } from "../../common/storageErrors.ts";
 import type { ISqliteExecutor } from "../adapters/executor.ts";
 import { beginSqliteRevision, recordAuditEvent } from "./revision.ts";
@@ -208,7 +212,7 @@ export async function deleteAuthorNote(
   if (id === NO_AUTHOR_NOTE) throw new AuthorNoteError("protected", id);
 
   await db.transaction(async (tx) => {
-    const rows = await tx.query<Record<string, unknown>>(
+    const rows = await tx.query<JsonObject>(
       "SELECT * FROM global_author_notes WHERE id = ?",
       [id],
     );
@@ -265,7 +269,7 @@ export async function listAuthorNotes<K extends "name" | "updatedAt" = never>(
     [NO_AUTHOR_NOTE, limit, offset],
   );
   return rows.map((row) => {
-    const out: Record<string, unknown> = { id: row.id };
+    const out: JsonObject = { id: row.id };
     for (const k of keys) {
       if (k === "name") out.name = row.name;
       if (k === "updatedAt") out.updatedAt = Number(row.updated_at);
@@ -355,8 +359,8 @@ export async function readPreset<K extends keyof PresetFields>(
   }>("SELECT * FROM bot_presets WHERE preset_id = ?", [id]);
   if (rows.length === 0) throw new Error(`Preset not found: ${id}`);
   const row = rows[0];
-  const data = JSON.parse(row.data_json) as Record<string, unknown>;
-  const full: Record<string, unknown> = {
+  const data = JSON.parse(row.data_json) as JsonObject;
+  const full: JsonObject = {
     ...data,
     id: row.preset_id,
     position: Number(row.position),
@@ -365,7 +369,7 @@ export async function readPreset<K extends keyof PresetFields>(
     apiType: row.api_type,
     aiModel: row.ai_model,
   };
-  const out: Record<string, unknown> = {};
+  const out: JsonObject = {};
   for (const k of keys) out[k as string] = full[k as string];
   return out as Pick<PresetFields, K>;
 }
@@ -399,11 +403,11 @@ export async function updatePreset(
     if (rows.length === 0) throw new Error(`Preset not found: ${id}`);
 
     const prev = rows[0];
-    const data = JSON.parse(prev.data_json) as Record<string, unknown>;
+    const data = JSON.parse(prev.data_json) as JsonObject;
     for (const [k, v] of Object.entries(patch)) {
       if (k === "id" || k === "position") continue;
       if (v === undefined) delete data[k];
-      else data[k] = v;
+      else data[k] = v as JsonValue;
     }
     const serialized = JSON.stringify(data);
     const hash = await hashAuthorNote(serialized);
@@ -548,9 +552,9 @@ export async function listPresets<K extends keyof PresetFields = never>(
   );
   return rows.map((row) => {
     const data = row.data_json
-      ? (JSON.parse(row.data_json) as Record<string, unknown>)
+      ? (JSON.parse(row.data_json) as JsonObject)
       : {};
-    const full: Record<string, unknown> = {
+    const full: JsonObject = {
       ...data,
       id: row.preset_id,
       position: Number(row.position),
@@ -559,7 +563,7 @@ export async function listPresets<K extends keyof PresetFields = never>(
       apiType: row.api_type,
       aiModel: row.ai_model,
     };
-    const out: Record<string, unknown> = {
+    const out: JsonObject = {
       id: row.preset_id,
       position: Number(row.position),
     };
@@ -689,7 +693,7 @@ export async function readModule(
     id,
   ]);
   if (rows.length === 0) throw new Error(`Module not found: ${id}`);
-  const raw = JSON.parse(rows[0].data_json) as Record<string, unknown>;
+  const raw = JSON.parse(rows[0].data_json) as JsonObject;
   return {
     ...(raw as unknown as ModuleFields),
     id: rows[0].module_id,
@@ -725,7 +729,7 @@ export async function readManyModules(
   );
   const byId = new Map<string, ModuleFields>();
   for (const row of rows) {
-    const raw = JSON.parse(row.data_json) as Record<string, unknown>;
+    const raw = JSON.parse(row.data_json) as JsonObject;
     byId.set(row.module_id, {
       ...(raw as unknown as ModuleFields),
       id: row.module_id,
@@ -759,7 +763,7 @@ export async function updateModule(
   if (!patch || Object.keys(patch).length === 0) return;
   await db.transaction(async (tx) => {
     const existing = await readModule(tx, id);
-    const next: Record<string, unknown> = { ...existing };
+    const next: JsonObject = { ...existing };
     delete next.position;
     for (const [k, v] of Object.entries(patch)) {
       if (k === "id" || k === "position") continue;
@@ -893,9 +897,9 @@ export async function listModules<K extends keyof ModuleFields = never>(
   );
   return rows.map((r) => {
     const data = r.data_json
-      ? (JSON.parse(r.data_json) as Record<string, unknown>)
+      ? (JSON.parse(r.data_json) as JsonObject)
       : {};
-    const full: Record<string, unknown> = {
+    const full: JsonObject = {
       ...data,
       id: r.module_id,
       position: Number(r.position),
@@ -903,7 +907,7 @@ export async function listModules<K extends keyof ModuleFields = never>(
       description:
         typeof data.description === "string" ? data.description : "",
     };
-    const out: Record<string, unknown> = {
+    const out: JsonObject = {
       id: r.module_id,
       position: Number(r.position),
     };
@@ -1014,7 +1018,7 @@ function rowToPluginMetadata(row: {
   enabled: number;
   data_json: string;
 }): PluginMetadata {
-  const extra = JSON.parse(row.data_json) as Record<string, unknown>;
+  const extra = JSON.parse(row.data_json) as JsonObject;
   return {
     arguments: {},
     realArg: {},
@@ -1436,13 +1440,13 @@ export async function setColdStorageItem(
       value &&
       typeof value === "object" &&
       !Array.isArray(value) &&
-      Array.isArray((value as Record<string, unknown>).message)
+      Array.isArray((value as JsonObject).message)
     ) {
-      const messages = (value as Record<string, unknown>).message as unknown[];
+      const messages = (value as JsonObject).message as JsonValue[];
       for (let i = 0; i < messages.length; i++) {
-        const msg = messages[i] as Record<string, unknown>;
+        const msg = messages[i] as JsonObject;
         if (!msg || typeof msg !== "object") continue;
-        const gen = msg.generationInfo as Record<string, unknown> | undefined;
+        const gen = msg.generationInfo as JsonObject | undefined;
         await tx.execute(
           `INSERT INTO cold_messages (archive_id, position, message_id, role, content_text, sent_time, sender_name, model, input_tokens, output_tokens)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,

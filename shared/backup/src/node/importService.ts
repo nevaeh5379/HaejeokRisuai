@@ -8,6 +8,7 @@ import type {
   LocalBackupImportProgress,
   LocalBackupImportUploadState,
 } from "../api.ts";
+import type { JsonObject } from "../../../protocol/json.ts";
 import {
   getColdStorageBackupKey,
   isColdStorageBackupData,
@@ -105,12 +106,12 @@ interface ActiveImport {
 function requireDatabaseObject(
   value: unknown,
   label: string,
-): Record<string, unknown> {
+): JsonObject {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new Error(`${label} must be an object`);
   }
 
-  return value as Record<string, unknown>;
+  return value as JsonObject;
 }
 
 function supportedDatabaseRecord(
@@ -459,7 +460,8 @@ export class LocalBackupImportService {
       "Legacy backup database",
     );
     const pluginStorage = decoded.pluginCustomStorage as
-      Record<string, unknown> | undefined;
+      | JsonObject
+      | undefined;
     if (
       pluginStorage &&
       (pluginStorage._coldpluginIndex || pluginStorage._coldplugin)

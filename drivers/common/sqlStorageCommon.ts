@@ -11,6 +11,7 @@ import type {
   SqlSettingUpsert,
 } from "../../shared/protocol/src/sqlCommit.ts";
 import type { PluginMetadata } from "../../shared/protocol/domain/pluginTypes.ts";
+import type { JsonObject, JsonValue } from "../../shared/protocol/json.ts";
 import type {
   ExternalSyncTransaction,
   PluginRecordRow,
@@ -47,11 +48,11 @@ const SETTINGS_STORE_EXCLUDED_KEYS: readonly string[] = [
 ];
 
 /** A single row as returned by any of the supported SQL drivers. */
-type SqlRow = Record<string, unknown>;
+type SqlRow = JsonObject;
 /** Rows of one related table, grouped by their owner key. */
 type SqlRowGroups = Map<unknown, SqlRow[]>;
 /** Related rows handed to a domain rebuild callback, keyed by relation name. */
-type RelatedRows = Record<string, unknown>;
+type RelatedRows = JsonObject;
 /** Legacy module object still stored inside the old `modules` root setting. */
 type LegacyModuleRecord = SqlRow & { id: string };
 
@@ -107,7 +108,7 @@ function mergeLegacyModulesIntoPayload(
 /** Settings snapshot plus its content hash, as each vendor returns it. */
 type SettingSnapshot = { settings: SqlRow; hash: string };
 /** Chat row as loaded by a vendor, with its message rows attached. */
-type ChatGraph = SqlRow & { message: unknown[] };
+type ChatGraph = SqlRow & { message: JsonValue[] };
 type PluginsSnapshot = { plugins: PluginMetadata[]; hash: string };
 type PluginCustomStorageSnapshot = {
   pluginCustomStorage: SqlRow;
@@ -166,7 +167,7 @@ class SqlStorageBase {
     this.bootstrapCachePromise = null;
   }
 
-  async loadChatMessages(chatId?: string): Promise<unknown[]> {
+  async loadChatMessages(chatId?: string): Promise<JsonValue[]> {
     const chat = await this.loadChat(chatId);
     return chat ? chat.message : [];
   }
@@ -321,7 +322,7 @@ type SplitColdStorageValue = SplitColdStorageArchive &
 type LegacyColdStorageFile = { filename: string; key: string };
 
 interface SqlStorageHelpers {
-  asArray(value: unknown, field?: string): unknown[];
+  asArray(value: unknown, field?: string): JsonValue[];
   assertId(value: unknown, field?: string): asserts value is string;
   assertPosition(value: unknown, field?: string): asserts value is number;
   assertData(value: unknown, field?: string): asserts value is SqlRow;
@@ -362,7 +363,7 @@ function createSqlStorageHelpers({
     "i",
   );
 
-  function asArray(value: unknown, field?: string): unknown[] {
+  function asArray(value: unknown, field?: string): JsonValue[] {
     if (value === undefined) return [];
     if (!Array.isArray(value)) {
       throw new PayloadError(`${field} must be an array`);
@@ -463,7 +464,7 @@ function createSqlStorageHelpers({
     return value as ColdStorageRecordValue;
   }
 
-  function validateMessages(messages: unknown[]): void {
+  function validateMessages(messages: JsonValue[]): void {
     if (messages.length > MAX_COLD_STORAGE_MESSAGES_PER_CHAT) {
       throw new PayloadError("Cold storage chat has too many messages");
     }
@@ -695,8 +696,8 @@ function buildChatShell(row: SqlRow): ChatShell {
     id: row.id,
     name: row.name || "",
     note: row.note || "",
-    folderId: row.folder_id ?? undefined,
-    lastDate: row.last_message_time ?? undefined,
+    folderId: row.folder_id,
+    lastDate: row.last_message_time,
     message: [],
     messagesLoaded: false,
     messagesFullyLoaded: false,
@@ -930,7 +931,7 @@ function rebuildPluginRecords(
   const extension: SqlRow = rebuildSettings(
     records.map((row) => ({ key: row.plugin_id })),
     valueRows,
-  );
+  ) as SqlRow;
   return records.map((row) => {
     const stored = extension[row.plugin_id] as
       Partial<PluginMetadata> | undefined;
@@ -1073,15 +1074,9 @@ function createSettingColumnMappers<TBoolean>(options: {
 function readSyncProgress(
   options: SyncOptions | SyncProgressCallback,
 ): SyncProgressCallback | null {
-  const candidate =
-    typeof options === "function"
-      ? options
-      : isRecord(options)
-        ? options.onProgress
-        : null;
-  return typeof candidate === "function"
-    ? (candidate as SyncProgressCallback)
-    : null;
+  if (typeof options === "function") return options;
+  const candidate = isRecord(options) ? options.onProgress : null;
+  return typeof candidate === "function" ? candidate : null;
 }
 
 /** Reused transaction context supplied by the storage-sync importer. */
@@ -1089,7 +1084,7 @@ function readExternalTransaction<TClient>(
   options: SyncOptions | SyncProgressCallback,
 ): ExternalSyncTransaction<TClient> | null {
   if (typeof options !== "object" || options === null) return null;
-  const candidate = (options as Record<string, unknown>).externalTransaction;
+  const candidate: JsonValue | undefined = options.externalTransaction;
   return isRecord(candidate)
     ? (candidate as ExternalSyncTransaction<TClient>)
     : null;
@@ -1177,22 +1172,22 @@ type SyncResult<TNote extends { updatedAt: unknown }> = {
   revision: number;
   authorNotes: AuthorNoteSummary<TNote>[];
   changed: SyncChangeCounts;
-} & Record<string, unknown>;
+} & JsonObject;
 
 /** Standard `sync` result with the compact change counts clients read. */
 function buildSyncResult<
   TNote extends { id: string; contentHash: string; updatedAt: unknown },
 >(options: {
   payload: {
-    rootUpserts: readonly unknown[];
-    rootDeletes: readonly unknown[];
-    characters?: readonly unknown[];
-    chats?: readonly unknown[];
-    messages?: readonly unknown[];
+    rootUpserts: readonly JsonValue[];
+    rootDeletes: readonly JsonValue[];
+    characters?: readonly JsonValue[];
+    chats?: readonly JsonValue[];
+    messages?: readonly JsonValue[];
   };
   revision: number;
   authorNotes: readonly TNote[];
-  extra?: Record<string, unknown>;
+  extra?: JsonObject;
 }): SyncResult<TNote> {
   const { payload } = options;
   return {
@@ -1205,7 +1200,7 @@ function buildSyncResult<
       messages: (payload.messages || []).length,
     },
     ...(options.extra ?? {}),
-  };
+  } as SyncResult<TNote>;
 }
 
 /**
@@ -1217,16 +1212,13 @@ function buildRevisionResult<
 >(options: {
   revision: number;
   authorNotes: readonly TNote[];
-  extra?: Record<string, unknown>;
-}): { revision: number; authorNotes: AuthorNoteSummary<TNote>[] } & Record<
-  string,
-  unknown
-> {
+  extra?: JsonObject;
+}): { revision: number; authorNotes: AuthorNoteSummary<TNote>[] } & JsonObject {
   return {
     revision: options.revision,
     authorNotes: summarizeAuthorNotes(options.authorNotes),
     ...(options.extra ?? {}),
-  };
+  } as { revision: number; authorNotes: AuthorNoteSummary<TNote>[] } & JsonObject;
 }
 
 export {

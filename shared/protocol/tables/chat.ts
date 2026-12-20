@@ -102,7 +102,7 @@ export interface LoreEntriesTable {
   book_version: number | null;
   folder: string | null;
   cache_payload: ColumnType<
-    loreBook["loreCache"] | null,
+    NonNullable<loreBook["loreCache"]> | null,
     string | null | undefined,
     string | null
   >;

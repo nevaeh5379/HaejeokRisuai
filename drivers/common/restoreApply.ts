@@ -7,6 +7,7 @@ import type {
   RestoreRecord,
   SqlChatBranchReason,
 } from "../../shared/storage/src/sqlStorage.ts";
+import type { JsonObject } from "../../shared/protocol/json.ts";
 import { planRestoreBatch } from "./restoreRecords.ts";
 import { StoragePayloadError } from "./storageErrors.ts";
 
@@ -278,7 +279,7 @@ function toRestoreBranchRow(chatId: string, data: unknown): RestoreBranchRow {
     throw new StoragePayloadError("restore branch data must be an object");
   }
 
-  const record = data as Record<string, unknown>;
+  const record = data as JsonObject;
   const id = record.id;
   if (typeof id !== "string" || id.length === 0) {
     throw new StoragePayloadError("restore branch data needs a string id");

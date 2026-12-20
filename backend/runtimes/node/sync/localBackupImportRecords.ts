@@ -3,30 +3,35 @@ import {
   decodeJsonValue,
 } from "../../../../drivers/postgres/jsonCodec.ts";
 import { loadMssql, loadOracle } from "./../util/runtimeModules.ts";
+import type {
+  JsonObject,
+  JsonValue,
+  SqlBindValue,
+} from "../../../../shared/protocol/json.ts";
 type SqlVendor = "postgres" | "oracle" | "azure";
 
-type QueryResult = { rows?: Array<Record<string, unknown>> };
+type QueryResult = { rows?: JsonObject[] };
 type PostgresClient = {
-  query(sql: string, values?: unknown[]): Promise<QueryResult>;
+  query(sql: string, values?: SqlBindValue[]): Promise<QueryResult>;
   release?(): void;
 };
 type AzureRequest = {
   input(name: string, value: unknown): AzureRequest;
   input(name: string, type: unknown, value: unknown): AzureRequest;
-  query(sql: string): Promise<{ recordset?: Array<Record<string, unknown>> }>;
+  query(sql: string): Promise<{ recordset?: JsonObject[] }>;
 };
 type AzureClient = { request(): AzureRequest };
-type OracleResult = { rows?: unknown[][] };
+type OracleResult = { rows?: JsonValue[][] };
 type OracleClient = {
   execute(
     sql: string,
-    binds?: unknown[] | Record<string, unknown>,
-    options?: Record<string, unknown>,
+    binds?: SqlBindValue[] | JsonObject,
+    options?: JsonObject,
   ): Promise<OracleResult>;
   executeMany?(
     sql: string,
-    binds: Array<Record<string, unknown>>,
-    options?: Record<string, unknown>,
+    binds: JsonObject[],
+    options?: JsonObject,
   ): Promise<unknown>;
   commit?(): Promise<void>;
   rollback?(): Promise<void>;
@@ -35,14 +40,14 @@ type OracleClient = {
 
 type SqlRestoreStorage = {
   pool?: {
-    query?(sql: string, values?: unknown[]): Promise<QueryResult>;
+    query?(sql: string, values?: SqlBindValue[]): Promise<QueryResult>;
     connect?(): Promise<PostgresClient>;
     getConnection?(): Promise<OracleClient>;
   };
   getPool?(): Promise<AzureClient>;
 };
 
-type RestoreRecord = { type: string; [key: string]: unknown };
+type RestoreRecord = { type: string } & JsonObject;
 type RestoreRecordAdapter = {
   encodeRecord(record: RestoreRecord): unknown;
   decodeRecord(value: unknown): RestoreRecord;

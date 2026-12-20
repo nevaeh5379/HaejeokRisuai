@@ -2,7 +2,7 @@ export type StorageSyncSqlRecordState = {
   sourceRevision: number | null;
   entityPhase: boolean;
 };
-export type StorageSyncSqlRecord = Record<string, unknown> & { type: string };
+export type StorageSyncSqlRecord = JsonRecord & { type: string };
 interface StorageSyncSqlRecordOptions {
   expectedRecordCount?: number;
   expectedSourceRevision?: number;
@@ -14,6 +14,10 @@ interface StorageSyncSqlRecordOptions {
 
 import * as fs from "node:fs";
 import { decodeStorageSyncValue } from "../../../../shared/protocol/storageSyncValueCodec.ts";
+import type {
+  JsonObject,
+  JsonRecord,
+} from "../../../../shared/protocol/json.ts";
 
 const STORAGE_SYNC_SQL_RECORD_MAX_BYTES = 16 * 1024 * 1024;
 const STORAGE_SYNC_SQL_READ_CHUNK_BYTES = 256 * 1024;
@@ -52,7 +56,7 @@ class StorageSyncSqlRecordError extends Error {
 function requireObject(
   value: unknown,
   index: number,
-): asserts value is Record<string, unknown> {
+): asserts value is JsonObject {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new StorageSyncSqlRecordError(
       "Storage sync SQL record must be an object",

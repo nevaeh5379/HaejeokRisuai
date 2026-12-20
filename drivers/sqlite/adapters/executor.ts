@@ -1,4 +1,6 @@
 //TODO Files requiring code review
+import type { JsonObject, SqlBindValue } from "../../../shared/protocol/json.ts";
+
 /** Result of a non-query SQLite write statement. */
 export interface SqliteRunResult {
   changes: number;
@@ -16,9 +18,9 @@ export interface ISqliteExecutor {
    * @param params - Positional bind values.
    * @returns Array of result rows.
    */
-  query<T = Record<string, unknown>>(
+  query<T = JsonObject>(
     sql: string,
-    params?: readonly unknown[],
+    params?: readonly SqlBindValue[],
   ): Promise<T[]>;
 
   /**
@@ -28,7 +30,10 @@ export interface ISqliteExecutor {
    * @param params - Positional bind values.
    * @returns Number of affected rows.
    */
-  execute(sql: string, params?: readonly unknown[]): Promise<SqliteRunResult>;
+  execute(
+    sql: string,
+    params?: readonly SqlBindValue[],
+  ): Promise<SqliteRunResult>;
 
   /**
    * Executes a multi-statement DDL batch (used for schema initialization).

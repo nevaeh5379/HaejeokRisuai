@@ -1,13 +1,18 @@
+import type { JsonObject, JsonValue } from "@risuai/protocol/json.ts";
+
 export function reactiveDatabase<T>(value: T): T {
   const database = $state(value);
   return database;
 }
 
 export function legacyDatabaseSnapshot(
-  database: Record<string, unknown>,
+  database: JsonObject,
   keys: string[],
 ) {
-  const result: Record<string, unknown> = {};
-  for (const key of keys) result[key] = $state.snapshot(database[key]);
+  const result: JsonObject = {};
+  for (const key of keys) {
+    const value = database[key] as string | number | boolean | null | object;
+    result[key] = $state.snapshot(value) as JsonValue;
+  }
   return structuredClone(result);
 }

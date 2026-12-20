@@ -1,3 +1,5 @@
+import type { JsonObject } from "@risuai/protocol/json.ts";
+
 const PLUGIN_STORAGE_ENCODING_KEY = "__risuai_plugin_storage_encoding__";
 const PLUGIN_STORAGE_ENCODING = "base64-json-v1";
 
@@ -48,7 +50,7 @@ function isEncodedPluginStorageValue(
   value: unknown,
 ): value is EncodedPluginStorageValue {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  const record = value as Record<string, unknown>;
+  const record = value as JsonObject;
   const keys = Object.keys(record);
   return (
     keys.length === 2 &&
@@ -83,12 +85,12 @@ export function decodePluginStorageValue(value: unknown): unknown {
 }
 
 export function decodePluginStorageRecord(
-  record: Record<string, unknown>,
-): Record<string, unknown> {
+  record: JsonObject,
+): JsonObject {
   return Object.fromEntries(
     Object.entries(record).map(([key, value]) => [
       key,
       decodePluginStorageValue(value),
     ]),
-  );
+  ) as JsonObject;
 }

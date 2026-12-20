@@ -1,3 +1,4 @@
+import type { JsonObject, JsonValue } from "./json.ts";
 import type { DbVendor } from "./storageConfig.ts";
 
 export interface NodePostgresRevision {
@@ -16,8 +17,10 @@ export interface NodePostgresAuditLogItem {
   revisionId?: number;
   tableName: string;
   operation: "INSERT" | "UPDATE" | "DELETE";
-  beforeRow: Record<string, unknown> | null;
-  afterRow: Record<string, unknown> | null;
+  /** Serialized pre-image row; arbitrary column values, kept as raw JSON. */
+  beforeRow: JsonObject | null;
+  /** Serialized post-image row; arbitrary column values, kept as raw JSON. */
+  afterRow: JsonObject | null;
   recordedAt: string;
 }
 
@@ -122,7 +125,8 @@ export interface NodePostgresTableData {
   table: string;
   columns: NodePostgresColumnInfo[];
   allColumns?: NodePostgresColumnInfo[];
-  rows: Record<string, unknown>[];
+  /** Raw DB Explorer rows: arbitrary column names and scalar cell values. */
+  rows: JsonObject[];
   offset: number;
   limit: number;
   total: number;
@@ -188,7 +192,8 @@ export interface NodeBackupProgressEvent {
   messagesCount?: number;
   lastFullSyncAt?: string;
   error?: string;
-  [key: string]: unknown;
+  /** Server-side progress extras; keys are not fixed by the protocol. */
+  [key: string]: JsonValue | undefined;
 }
 
 export interface NodeBackupFullSyncResult {

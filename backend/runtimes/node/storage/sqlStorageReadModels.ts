@@ -11,6 +11,7 @@
  */
 
 import { createHash } from "node:crypto";
+import type { JsonObject } from "../../../../shared/protocol/json.ts";
 import type {
   AuditLogEntryRow,
   BotChatStatsRow,
@@ -333,7 +334,7 @@ function summarizeStorageSyncRow(
 /** Builds the `loadChatBranchGraph` response from branch and link rows. */
 function buildChatBranchGraph(
   branchRows: readonly BranchRow[],
-  graphRows: readonly Record<string, unknown>[],
+  graphRows: readonly JsonObject[],
 ) {
   const branches = branchRows.map(mapBranchRow);
   const messages = graphRows.map((row) => {
@@ -368,7 +369,7 @@ function buildModuleRecordsSnapshot(
   valueRows: readonly SettingValueRow[],
 ) {
   if (modules.length === 0) return null;
-  const rebuilt: Record<string, unknown> = rebuildSettings(
+  const rebuilt = rebuildSettings(
     modules.map((row) => ({ key: row.module_id })),
     valueRows,
   );

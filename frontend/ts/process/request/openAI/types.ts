@@ -1,4 +1,5 @@
 import type { MultiModal, OpenAIChat } from "@risuai/chat-core/types.ts";
+import type { JsonValue } from "@risuai/protocol/json.ts";
 
 export interface ResponseInputItem {
   content: (
@@ -24,7 +25,7 @@ export type ResponseOutputContent =
   | {
       type: "output_text";
       text: string;
-      annotations: unknown[];
+      annotations: JsonValue[];
     }
   | {
       type: "refusal";

@@ -5,6 +5,7 @@ import {
   type PresetFields,
   type PresetUpdate,
 } from "../../../shared/protocol/domain/preset.ts";
+import type { JsonObject } from "../../../shared/protocol/json.ts";
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
 import * as presetUtils from "../utils/preset.ts";
 import { beginRevision, lockStorageRevision } from "../utils/revision.ts";
@@ -76,7 +77,7 @@ export class PresetStorage implements ISqlStorageDomain<"preset"> {
     if (plan.jsonKeys.length > 0) {
       query = query
         .select(
-          sql<Record<string, unknown>>`(
+          sql<JsonObject>`(
             SELECT coalesce(jsonb_object_agg(k, bp.data -> k), '{}'::jsonb)
             FROM unnest(${plan.jsonKeys}::text[]) AS k
             WHERE bp.data ? k

@@ -2,7 +2,7 @@
 // Upstream source: src/lib/litegraph/src/subgraph/ExecutableNodeDTO.ts
 import { inputLinkId } from "./slotLinks";
 import type { WorkflowGraph, WorkflowNode } from "./graph";
-import type { NodeId, SlotType } from "./types";
+import type { NodeId, SlotType, ComfyJsonValue } from "./types";
 import {
   InvalidLinkError,
   NullGraphError,
@@ -35,7 +35,7 @@ type ResolvedInput = {
   /** The slot index of the output on the node that the link originates from. `-1` when widget value is set. */
   origin_slot: number;
   /** Boxed widget value (e.g. for widgets). If this box is `undefined`, then an input link is connected, and widget values from the subgraph node are ignored. */
-  widgetInfo?: { value: unknown };
+  widgetInfo?: { value: ComfyJsonValue | undefined };
 };
 
 /**

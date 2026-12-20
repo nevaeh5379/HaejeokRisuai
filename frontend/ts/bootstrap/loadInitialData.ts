@@ -39,7 +39,7 @@ export async function loadInitialData(
   for (let attempt = 0; attempt < 3; attempt++) {
     const before =
       attempt === 0 && initialState ? initialState : await storage.getState();
-    const settings: Record<string, unknown> = {};
+    const settings: Partial<SettingFields> = {};
     const deferredSettingKeys = [...DEFERRED_KEYS];
     let characterCount = 0;
 
@@ -65,7 +65,9 @@ export async function loadInitialData(
       const batch = initialKeys.slice(offset, offset + SETTINGS_BATCH_SIZE);
       const values = await storage.setting.getMany(batch);
       for (const key of batch) {
-        if (values[key] !== undefined) settings[key] = values[key];
+        if (values[key] !== undefined) {
+          Object.assign(settings, { [key]: values[key] });
+        }
       }
     }
     characterCount = count;

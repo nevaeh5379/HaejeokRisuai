@@ -1,12 +1,13 @@
 import type { GlobalFetchArgs, globalFetch } from "../../core/globalApi.svelte";
 import type { ObjectInfo } from "./comfyWorkflow";
+import type { JsonObject } from "@risuai/protocol/json.ts";
 
 export const COMFY_WORKFLOW_REQUEST_TIMEOUT_MS = 30_000;
 
 export const COMFY_WORKFLOW_LIST_PATH =
   "/userdata?dir=workflows&recurse=true&split=false&full_info=true";
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+function isRecord(value: unknown): value is JsonObject {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
@@ -27,7 +28,7 @@ export async function fetchComfyWorkflowObjectInfo(
   onProgress?: (completed: number, total: number) => void,
 ): Promise<ObjectInfo> {
   const required = new Map<string, string>();
-  const definitions = new Map<string, Record<string, unknown>>();
+  const definitions = new Map<string, JsonObject>();
   const seen = new Set<unknown>();
   function indexDefinitions(graph: unknown) {
     if (!isRecord(graph) || seen.has(graph)) return;

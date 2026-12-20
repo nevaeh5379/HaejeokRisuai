@@ -95,13 +95,17 @@ export async function requestHorde(
     workerslow_workers: true,
     _blacklist: false,
     dry_run: false,
-    models:
-      realModel === "auto"
-        ? undefined
-        : [realModel, realModel.trim(), " " + realModel, realModel + " "],
+    ...(realModel === "auto"
+      ? {}
+      : {
+          models: [
+            realModel,
+            realModel.trim(),
+            " " + realModel,
+            realModel + " ",
+          ],
+        }),
   };
-
-  if (realModel === "auto") delete argument.models;
 
   let apiKey = "0000000000";
   if (hordeApiKey.length > 2) apiKey = hordeApiKey;

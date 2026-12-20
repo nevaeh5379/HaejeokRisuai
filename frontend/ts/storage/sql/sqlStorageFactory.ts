@@ -1,4 +1,5 @@
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
+import type { JsonValue } from "@risuai/protocol/json.ts";
 import { beginSave } from "./saveActivity.svelte";
 import {
   notifyAllStorageChanged,
@@ -78,7 +79,7 @@ function wrapDomainProxy<T extends object>(
                 nestedMutators.has(subProp) &&
                 typeof subVal === "function"
               ) {
-                return async (...args: unknown[]) => {
+                return async (...args: JsonValue[]) => {
                   const finish = beginSave();
                   try {
                     const result = await subVal.apply(subObj, args);
@@ -106,7 +107,7 @@ function wrapDomainProxy<T extends object>(
         mutators?.has(prop) &&
         typeof value === "function"
       ) {
-        return async (...args: unknown[]) => {
+        return async (...args: JsonValue[]) => {
           const finish = beginSave();
           try {
             const result = await value.apply(obj, args);

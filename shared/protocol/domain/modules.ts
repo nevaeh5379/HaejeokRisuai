@@ -5,11 +5,11 @@ import type {
 } from "./database.ts";
 import type { ModuleRequestRule } from "./moduleRequestRules.ts";
 
-export interface MCPModule {
+export type MCPModule = {
   url: string;
 }
 
-export interface RisuModule {
+export type RisuModule = {
   name: string;
   description: string;
   lorebook?: loreBook[];

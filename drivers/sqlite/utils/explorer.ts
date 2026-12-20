@@ -6,6 +6,7 @@ import type {
   NodePostgresTableInfo,
   NodePostgresTokenUsage,
 } from "../../../shared/protocol/databaseApi.ts";
+import type { JsonObject, SqlBindValue } from "../../../shared/protocol/json.ts";
 import { StoragePayloadError } from "../../common/storageErrors.ts";
 import type { ISqliteExecutor } from "../adapters/executor.ts";
 
@@ -132,7 +133,7 @@ export async function getExplorerTableData(
       : "";
 
   let whereSql = "";
-  const whereParams: unknown[] = [];
+  const whereParams: SqlBindValue[] = [];
   if (searchTerm.length > 0) {
     const pattern = `%${searchTerm.toLowerCase()}%`;
     whereSql =
@@ -146,7 +147,7 @@ export async function getExplorerTableData(
     }
   }
 
-  const rows = await db.query<Record<string, unknown>>(
+  const rows = await db.query<JsonObject>(
     `SELECT ${selectSql} FROM "${validTable}"${whereSql}
      ORDER BY "${sortColumn}" ${sortOrder}
      LIMIT ? OFFSET ?`,

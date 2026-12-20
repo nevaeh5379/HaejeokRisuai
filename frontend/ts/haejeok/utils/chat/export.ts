@@ -181,7 +181,7 @@ function cleanChatForExport(chat: ExportChat): ExportChat {
 function buildChatJsonExportPayload(
   chat: ExportChat,
   mode: ChatJsonExportMode,
-  folders: unknown[],
+  folders: ChatFolder[],
   graph?: PortableBranchGraph,
 ) {
   const exportedChat = cleanChatForExport(chat);

@@ -34,15 +34,14 @@ export function createHypaV3Preset(
     typeof existingSettings === "object" &&
     !Array.isArray(existingSettings)
   ) {
-    const existing = existingSettings as Record<string, unknown>;
-    for (const key of Object.keys(existing)) {
-      const value = existing[key];
-      const settingKey = key as keyof HypaV3Settings;
+    for (const key of Object.keys(existingSettings) as (keyof HypaV3Settings)[]) {
+      const value = existingSettings[key];
+      const settingKey = key;
       if (
         settingKey in settings &&
         typeof value === typeof settings[settingKey]
       ) {
-        (settings as unknown as Record<string, unknown>)[settingKey] = value;
+        Object.assign(settings, { [settingKey]: value });
       }
     }
   }

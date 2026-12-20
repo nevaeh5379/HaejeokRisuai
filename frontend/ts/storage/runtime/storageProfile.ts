@@ -5,6 +5,8 @@
  * @module storageProfile
  */
 
+import type { JsonObject } from "@risuai/protocol/json.ts";
+
 /**
  * The key used to store and retrieve the storage profile from `localStorage`.
  * `localStorage`에서 저장 설정을 읽고 쓰기 위해 사용하는 키.
@@ -339,7 +341,7 @@ export class StorageProfileFactory {
    */
   static parse(value: unknown): StorageProfile | null {
     if (!value || typeof value !== "object") return null;
-    const candidate = value as Record<string, unknown>;
+    const candidate = value as JsonObject;
     if (candidate.version !== 1) return null;
     if (candidate.mode === "local") return StorageProfileFactory.local();
 

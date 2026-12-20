@@ -22,6 +22,25 @@ import {
   type AfterTTSResult,
 } from "./ttsHooks";
 
+type GptSoVitsConfig = NonNullable<CharacterFields["gptSoVitsConfig"]>;
+
+interface GptSoVitsRequestBody {
+  text: string;
+  text_lang?: GptSoVitsConfig["text_lang"];
+  ref_audio_path?: string;
+  ref_audio_name: string;
+  ref_audio_data: string;
+  prompt_text?: string | null;
+  prompt_lang?: GptSoVitsConfig["prompt_lang"];
+  top_p?: number;
+  temperature?: number;
+  speed_factor?: number;
+  top_k?: number;
+  text_split_method?: GptSoVitsConfig["text_split_method"];
+  parallel_infer: boolean;
+  ref_free: boolean;
+}
+
 let sourceNode: AudioBufferSourceNode | null = null;
 const ALL_CHARACTER_READ_KEYS = [...CHARACTER_KEYS] as [
   keyof CharacterFields,
@@ -377,7 +396,7 @@ export async function sayTTS(
           ),
         );
 
-        const body: Record<string, unknown> = {
+        const body: GptSoVitsRequestBody = {
           text: text,
           text_lang: cfg.text_lang,
           ref_audio_path: undefined,

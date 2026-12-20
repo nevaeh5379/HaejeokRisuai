@@ -1,5 +1,6 @@
 import { NATIVE_BRANCH_GRAPHS_KEY } from "../portableBranches.ts";
 import { Fragment, Manifest, type BackupRecord } from "./databaseBackup.ts";
+import type { JsonObject } from "../../../protocol/json.ts";
 
 type PersistedRecord = BackupRecord;
 type PersistedRecordType = PersistedRecord["type"];
@@ -114,9 +115,7 @@ export class PortableDatabaseStreamCollector {
         this.database[record.key] = record.value;
         break;
       case "plugin-storage":
-        ((this.database.pluginCustomStorage ??= {}) as Record<string, unknown>)[
-          record.key
-        ] = record.value;
+        (this.database.pluginCustomStorage ??= {})[record.key] = record.value;
         break;
       case "module":
         if (!Number.isSafeInteger(record.position) || record.position < 0) {
@@ -143,7 +142,7 @@ export class PortableDatabaseStreamCollector {
         ).push({
           position: record.position,
           value: {
-            ...(record.data as Record<string, unknown>),
+            ...(record.data as JsonObject),
             script: record.script,
           },
         });
@@ -173,7 +172,7 @@ export class PortableDatabaseStreamCollector {
         this.characters.set(record.id, {
           position: record.position,
           value: {
-            ...(record.data as Record<string, unknown>),
+            ...(record.data as JsonObject),
             chaId: record.id,
             chats: [],
             detailsLoaded: true,
@@ -202,7 +201,7 @@ export class PortableDatabaseStreamCollector {
         owner.chats.push({
           position: record.position,
           value: {
-            ...(record.data as Record<string, unknown>),
+            ...(record.data as JsonObject),
             id: record.id,
             message: [],
             messageOffset: 0,
@@ -231,7 +230,7 @@ export class PortableDatabaseStreamCollector {
         graph.messages.push({
           position: record.position,
           value: {
-            ...(record.data as Record<string, unknown>),
+            ...(record.data as JsonObject),
             chatId: record.id,
           },
         });

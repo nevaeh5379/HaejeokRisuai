@@ -12,6 +12,7 @@
  */
 
 import type { SqlDialect, SqlRow } from "../../../../drivers/common/sqlDialect.ts";
+import type { JsonValue } from "../../../../shared/protocol/json.ts";
 import {
   buildChatShell,
   createCharacterRelations,
@@ -57,7 +58,7 @@ import {
   rebuildCharacter,
   rebuildMessage,
 } from "../../../../drivers/postgres/relationalCodec.ts";
-import { rebuild } from "../../../../drivers/postgres/utils/chat.ts";
+import { rebuildChatSnapshot } from "../../../../drivers/postgres/utils/chat.ts";
 import { rebuildSettings } from "../../../../drivers/postgres/settingsCodec.ts";
 import { SNAPSHOT_TABLES } from "../../../../drivers/common/sqlTables.ts";
 
@@ -78,9 +79,9 @@ export type SnapshotOptions = {
    * Decodes a stored plugin script. Postgres encodes scripts; the other two
    * vendors store plain text.
    */
-  decodeScript?: (value: unknown) => unknown;
+  decodeScript?: (value: string) => string;
   /** Decodes plugin storage JSON text; Postgres already returns parsed values. */
-  decodePluginStorageValue?: (value: unknown) => unknown;
+  decodePluginStorageValue?: (value: JsonValue) => JsonValue;
 };
 
 /** Alias used by `rebuildSettings`: relation tables store `<x>_id AS setting_key`. */
@@ -121,7 +122,7 @@ export async function exportDatabaseSnapshotWith(
 
   Object.assign(database, await options.readAuthorNotes());
   const decodePluginStorageValue =
-    options.decodePluginStorageValue ?? ((value: unknown) => value);
+    options.decodePluginStorageValue ?? ((value: JsonValue) => value);
   database.pluginCustomStorage = Object.fromEntries(
     read("system.plugin_custom_storage").map((row) => [
       String(row.key),
@@ -143,8 +144,8 @@ export async function exportDatabaseSnapshotWith(
     }));
   } else database.modules = database.modules || [];
 
-  const decodeScript = options.decodeScript ?? ((value: unknown) => value);
-  const pluginScriptMap = new Map<string, unknown>(
+  const decodeScript = options.decodeScript ?? ((value: string) => value);
+  const pluginScriptMap = new Map<string, string>(
     asRows<PluginScriptRow>(read("system.plugin_scripts")).map((row) => [
       row.plugin_id,
       decodeScript(row.script),
@@ -227,7 +228,7 @@ export async function exportDatabaseSnapshotWith(
     chatRelations,
     messageRelations,
     rebuildCharacter,
-    rebuildChat: rebuild,
+    rebuildChat: rebuildChatSnapshot,
     rebuildMessage,
   });
 
@@ -238,7 +239,7 @@ export async function exportDatabaseSnapshotWith(
  * Decodes one scalar settings row. `updated_at` and other columns are ignored;
  * this is the same rule the drivers used for root settings without value rows.
  */
-function scalarSettingValue(row: SqlRow): unknown {
+function scalarSettingValue(row: SqlRow): JsonValue {
   if (row.bool_val !== null && row.bool_val !== undefined) return row.bool_val;
   if (row.num_val !== null && row.num_val !== undefined) return row.num_val;
   if (row.text_val === null || row.text_val === undefined) return null;

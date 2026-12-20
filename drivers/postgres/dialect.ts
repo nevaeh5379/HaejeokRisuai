@@ -8,16 +8,20 @@
  * emitted, moved here so the shared modules can call them.
  */
 
-import type { SqlDialect, SqlRow } from "../common/sqlDialect.ts";
+import type { SqlDialect, SqlRow, SqlWriteRow } from "../common/sqlDialect.ts";
 import { sqlBatches, sqlStringLiteral, writableTable } from "../common/sqlDialect.ts";
 import type { SqlColumnSpec, SqlColumnType } from "../common/sqlTables.ts";
 import { sqlTable } from "../common/sqlTables.ts";
+import type { SqlBindValue } from "../../shared/protocol/json.ts";
+
+/** A scalar or array bind value `pg` accepts as a query parameter. */
+type PgBindValue = SqlBindValue | readonly SqlBindValue[];
 
 /** The subset of a `pg` client the dialect needs. */
 export type PgDialectClient = {
   query<TRow = SqlRow>(
     text: string,
-    values?: readonly unknown[],
+    values?: readonly PgBindValue[],
   ): Promise<{ rows: TRow[]; rowCount: number | null }>;
 };
 
@@ -57,10 +61,10 @@ function quote(column: string): string {
 /** Column-major parameter batches, JSON already serialized for `jsonb`. */
 function columnBatches(
   columns: readonly SqlColumnSpec[],
-  rows: readonly SqlRow[],
-): readonly unknown[][] {
+  rows: readonly SqlWriteRow[],
+): readonly SqlBindValue[][] {
   return columns.map(([column, type]) => {
-    const values: unknown[] = new Array(rows.length);
+    const values: SqlBindValue[] = new Array(rows.length);
     for (let index = 0; index < rows.length; index++) {
       const value = rows[index][column];
       values[index] =
@@ -68,7 +72,7 @@ function columnBatches(
           ? value === undefined
             ? null
             : JSON.stringify(value)
-          : (value ?? null);
+          : ((value ?? null) as SqlBindValue);
     }
     return values;
   });
@@ -106,7 +110,7 @@ export class PostgresDialect implements SqlDialect {
 
   private async insert(
     table: string,
-    rows: readonly SqlRow[],
+    rows: readonly SqlWriteRow[],
     suffix: string,
   ): Promise<void> {
     if (rows.length === 0) return;
@@ -128,11 +132,11 @@ export class PostgresDialect implements SqlDialect {
     }
   }
 
-  async insertRows(table: string, rows: readonly SqlRow[]): Promise<void> {
+  async insertRows(table: string, rows: readonly SqlWriteRow[]): Promise<void> {
     await this.insert(table, rows, "");
   }
 
-  async upsertRows(table: string, rows: readonly SqlRow[]): Promise<void> {
+  async upsertRows(table: string, rows: readonly SqlWriteRow[]): Promise<void> {
     const spec = sqlTable(table);
     if (!spec.key || spec.key.length === 0) {
       await this.insertRows(table, rows);
@@ -152,7 +156,7 @@ export class PostgresDialect implements SqlDialect {
   async deleteByKeys(
     table: string,
     keyColumns: readonly string[],
-    rows: readonly (readonly unknown[])[],
+    rows: readonly (readonly string[])[],
   ): Promise<void> {
     if (rows.length === 0 || keyColumns.length === 0) return;
     const { columns } = writableTable(table);

@@ -191,7 +191,7 @@ export const graphToPrompt = async (
       if (
         Array.isArray(input) &&
         input.length === 2 &&
-        !Object.hasOwn(output, input[0])
+        !Object.hasOwn(output, String(input[0]))
       ) {
         delete inputs[i];
       }

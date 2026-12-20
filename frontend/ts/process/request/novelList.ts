@@ -6,7 +6,9 @@ import { LLMFormat } from "../../model/modellist";
 import {
   DEFAULT_NOVELLIST_API_URL,
   buildNovelListRequestBody,
+  type NovelListRequestBody,
 } from "@risuai/chat-core/novelListProvider.ts";
+import type { JsonObject } from "@risuai/protocol/json.ts";
 import { stringlizeAINChat, unstringlizeAIN } from "../chat/stringlize";
 import { resolveRequestCharacter } from "./requestContext";
 import type {
@@ -44,7 +46,7 @@ export async function requestNovelList(
     "Content-Type": "application/json",
   };
 
-  let send_body: Record<string, unknown> = {
+  let send_body: NovelListRequestBody & JsonObject = {
     ...buildNovelListRequestBody({
       text: await stringlizeAINChat(
         formated,

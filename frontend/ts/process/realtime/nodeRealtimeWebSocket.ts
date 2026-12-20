@@ -1,4 +1,5 @@
 import type { NodeApiClient } from "@risuai/storage-remote/nodeApiClient";
+import type { JsonObject } from "@risuai/protocol/json.ts";
 
 export type NodeRealtimeWebSocketFrame = {
   id?: number;
@@ -24,7 +25,7 @@ function parseWebSocketFrame(
     return null;
   }
 
-  const record: Record<string, unknown> = value as Record<string, unknown>;
+  const record: JsonObject = value as JsonObject;
   if (typeof record.event !== "string" || record.event.length === 0) {
     return null;
   }

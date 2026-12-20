@@ -5,6 +5,7 @@ import * as m from "src/paraglide/messages";
 import { alertError } from "src/ts/gui/alert";
 
 import { LLMFlags, LLMFormat } from "src/ts/model/modellist";
+import type { JsonObject } from "@risuai/protocol/json.ts";
 import { DEFAULT_OPENAI_RESPONSES_URL } from "@risuai/chat-core/openAIProvider.ts";
 import {
   addFetchLog,
@@ -776,7 +777,7 @@ async function requestHTTPResponsesAPI(
   const externalBody = toExternalResponsesBody(body);
   let nodeTransport: {
     format: LLMFormat;
-    payload: Record<string, unknown>;
+    payload: JsonObject;
   } | null = null;
   if (
     requestURL === DEFAULT_OPENAI_RESPONSES_URL &&

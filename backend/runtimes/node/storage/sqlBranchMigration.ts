@@ -14,6 +14,7 @@
  */
 
 import type { SqlDialect } from "../../../../drivers/common/sqlDialect.ts";
+import type { JsonObject } from "../../../../shared/protocol/json.ts";
 import { groupMessageRows } from "../../../../drivers/common/sqlStorageCommon.ts";
 import type {
   MessageAttributeRow,
@@ -54,7 +55,8 @@ export type BranchMigrationOptions = {
   newId: () => string;
 };
 
-type SqlRow = Record<string, unknown>;
+/** One raw SQL row: dynamic JSON straight out of the driver. 드라이버가 반환한 원시 SQL 행입니다. */
+type SqlRow = JsonObject;
 
 /** Parses JSON text and passes everything else through unchanged. */
 export function decodeLegacyBranchState(value: unknown): unknown {

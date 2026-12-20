@@ -1,26 +1,17 @@
 //TODO Files requiring code review
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import type { JsonObject, SqlBindValue } from "../../../shared/protocol/json.ts";
 import {
   SqliteWriteQueue,
   type ISqliteExecutor,
   type SqliteRunResult,
 } from "./executor.ts";
 
-function normalizeBind(params?: readonly unknown[]): SQLInputValue[] {
+function normalizeBind(params?: readonly SqlBindValue[]): SQLInputValue[] {
   if (!params || params.length === 0) return [];
-  return params.map((value) => {
-    if (value === undefined || value === null) return null;
-    if (typeof value === "boolean") return value ? 1 : 0;
-    if (
-      typeof value === "string" ||
-      typeof value === "number" ||
-      typeof value === "bigint" ||
-      value instanceof Uint8Array
-    ) {
-      return value;
-    }
-    return JSON.stringify(value);
-  });
+  return params.map((value) =>
+    typeof value === "boolean" ? (value ? 1 : 0) : value,
+  );
 }
 
 /**
@@ -44,9 +35,9 @@ export function createNodeSqliteExecutor(
   const queue = new SqliteWriteQueue();
 
   const rawExecutor: ISqliteExecutor = {
-    async query<T = Record<string, unknown>>(
+    async query<T = JsonObject>(
       sql: string,
-      params?: readonly unknown[],
+      params?: readonly SqlBindValue[],
     ): Promise<T[]> {
       const stmt = db.prepare(sql);
       return stmt.all(...normalizeBind(params)) as T[];
@@ -54,7 +45,7 @@ export function createNodeSqliteExecutor(
 
     async execute(
       sql: string,
-      params?: readonly unknown[],
+      params?: readonly SqlBindValue[],
     ): Promise<SqliteRunResult> {
       const stmt = db.prepare(sql);
       const info = stmt.run(...normalizeBind(params));

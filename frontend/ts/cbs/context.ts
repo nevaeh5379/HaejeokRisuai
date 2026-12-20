@@ -1,4 +1,5 @@
 import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
+import type { JsonObject, JsonValue } from "@risuai/protocol/json.ts";
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
 import type { groupChat, loreBook } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
@@ -129,7 +130,7 @@ export class CbsContext {
    * @param arr - Array to serialize. 문자열로 바꿀 배열입니다.
    * @returns Serialized CBS array string. 직렬화된 CBS 배열 문자열입니다.
    */
-  makeArray(arr: unknown[]): string {
+  makeArray(arr: JsonValue[]): string {
     return this.host.makeArray(arr);
   }
 
@@ -151,7 +152,7 @@ export class CbsContext {
    * @param str - CBS array string. CBS 배열 문자열입니다.
    * @returns Parsed array (empty array if invalid). 파싱된 배열이며 형식이 잘못되면 빈 배열입니다.
    */
-  parseArray(str: string): unknown[] {
+  parseArray(str: string): JsonValue[] {
     return this.host.parseArray(str);
   }
 
@@ -162,7 +163,7 @@ export class CbsContext {
    * @param str - CBS dictionary string. CBS 딕셔너리 문자열입니다.
    * @returns Parsed object (empty object if invalid). 파싱된 객체이며 형식이 잘못되면 빈 객체입니다.
    */
-  parseDict(str: string): { [key: string]: unknown } {
+  parseDict(str: string): JsonObject {
     return this.host.parseDict(str);
   }
 
@@ -351,7 +352,7 @@ export class CbsContext {
   pickRandomItem(matcherArg: matcherArg, args: string[], rand: number): string {
     if (args.length === 0) return rand.toString();
 
-    let arr: unknown[];
+    let arr: JsonValue[];
     if (args.length === 1) {
       if (args[0].startsWith("[") && args[0].endsWith("]")) {
         arr = this.parseArray(args[0]);

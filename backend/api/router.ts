@@ -1,9 +1,27 @@
 //TODO Files requiring code review
+import type { JsonObject, JsonValue } from "../../shared/protocol/json.ts";
 import type {
+  DriverConfig,
   DriverPlatform,
   StorageDriverRegistry,
 } from "../../shared/storage/src/driverSpi.ts";
 import type { ISqlStorage } from "../../shared/storage/src/sqlStorage.ts";
+
+/**
+ * A decoded RPC argument: a JSON wire value, or `undefined` for the
+ * `{ __type: "undefined" }` sentinel that `decodeRpcArgs` restores.
+ * 디코딩된 RPC 인자: JSON 와이어 값, 또는 `decodeRpcArgs`가 복구하는
+ * `{ __type: "undefined" }` 센티넬에 대한 `undefined`.
+ */
+export type RpcArgument = JsonValue | undefined;
+
+/**
+ * Reflective view of a dynamic object surface, used only to look up RPC
+ * methods and domain segments by name on the storage instance.
+ * 리플렉션용 동적 객체 표면 뷰로, 저장소 인스턴스에서 RPC 메서드와 도메인
+ * 세그먼트를 이름으로 조회할 때만 사용합니다.
+ */
+type RpcMethodHolder = { [key: string]: JsonValue | undefined };
 
 /**
  * One storage call that went through the RPC surface.
@@ -19,7 +37,7 @@ export interface StorageRpcInvocation {
   /** Method name within the domain. 도메인 안의 메서드 이름입니다. */
   readonly method: string;
   /** Arguments the caller supplied. 호출자가 넘긴 인자입니다. */
-  readonly args: readonly unknown[];
+  readonly args: readonly RpcArgument[];
   /** Value the storage returned. 저장소가 반환한 값입니다. */
   readonly result: unknown;
   /** Revision read after the call, when the storage could report one. 호출 후 읽은 리비전이며, 저장소가 보고할 수 있을 때만 값이 있습니다. */
@@ -71,7 +89,7 @@ export type StorageRpcDispatchResult =
 export interface StorageRpcCallInput {
   readonly domain?: string;
   readonly method?: string;
-  readonly args?: unknown[];
+  readonly args?: JsonValue[];
   readonly sourceClientId?: string | null;
 }
 
@@ -98,12 +116,31 @@ function errorResponse(message: string, status = 400): Response {
   return jsonResponse({ error: message }, status);
 }
 
-async function readJsonBody<T = Record<string, unknown>>(
-  request: Request,
-): Promise<T> {
+async function readJsonBody<T = JsonObject>(request: Request): Promise<T> {
   const text = await request.text();
   if (!text) return {} as T;
   return JSON.parse(text) as T;
+}
+
+/**
+ * Narrows a raw JSON request value into a {@link DriverConfig}, keeping only
+ * the scalar values a driver configuration field can hold.
+ * 원시 JSON 요청 값을 {@link DriverConfig}로 좁히며, 드라이버 설정 필드가
+ * 가질 수 있는 스칼라 값만 남깁니다.
+ */
+function toDriverConfig(raw: JsonValue | undefined): DriverConfig {
+  const config: DriverConfig = {};
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return config;
+  for (const [key, value] of Object.entries(raw)) {
+    if (
+      typeof value === "string" ||
+      typeof value === "number" ||
+      typeof value === "boolean"
+    ) {
+      config[key] = value;
+    }
+  }
+  return config;
 }
 
 /**
@@ -130,21 +167,21 @@ export function createBackendApiRouter(
     storage: ISqlStorage,
     domain: string,
     method: string,
-    args: unknown[],
+    args: RpcArgument[],
   ): Promise<unknown> {
     if (domain === "root") {
-      const fn = (storage as unknown as Record<string, unknown>)[method];
+      const fn = (storage as unknown as RpcMethodHolder)[method];
       if (typeof fn !== "function") {
         throw new Error(`Unknown storage method: ${method}`);
       }
-      return (fn as (...a: unknown[]) => unknown).apply(storage, args);
+      return (fn as (...a: RpcArgument[]) => JsonValue).apply(storage, args);
     }
 
     const parts = domain.split(".");
     let target: unknown = storage;
     for (const part of parts) {
       if (target && typeof target === "object" && part in target) {
-        target = (target as Record<string, unknown>)[part];
+        target = (target as RpcMethodHolder)[part];
       } else {
         throw new Error(`Unknown storage domain: ${domain}`);
       }
@@ -152,12 +189,12 @@ export function createBackendApiRouter(
 
     const fn =
       target && typeof target === "object"
-        ? (target as Record<string, unknown>)[method]
+        ? (target as RpcMethodHolder)[method]
         : undefined;
     if (typeof fn !== "function") {
       throw new Error(`Unknown storage method: ${domain}.${method}`);
     }
-    return (fn as (...a: unknown[]) => unknown).apply(target, args);
+    return (fn as (...a: RpcArgument[]) => JsonValue).apply(target, args);
   }
 
   const MAX_RPC_BATCH_SIZE = 256;
@@ -169,7 +206,7 @@ export function createBackendApiRouter(
    * @param rawArgs - Raw arguments array from a JSON payload. JSON 페이로드의 원시 인자 배열입니다.
    * @returns Decoded arguments array. 복원된 인자 배열입니다.
    */
-  function decodeRpcArgs(rawArgs: unknown): unknown[] {
+  function decodeRpcArgs(rawArgs: unknown): RpcArgument[] {
     if (!Array.isArray(rawArgs)) return [];
     return rawArgs.map((arg) =>
       arg &&
@@ -315,10 +352,8 @@ export function createBackendApiRouter(
             return errorResponse(`Storage driver not found: ${driverId}`, 404);
           }
 
-          const body = await readJsonBody<{ config?: Record<string, unknown> }>(
-            request,
-          );
-          const config = body.config ?? {};
+          const body = await readJsonBody<{ config?: JsonValue }>(request);
+          const config = toDriverConfig(body.config);
 
           if (driver.validateConfig) {
             const validation = driver.validateConfig(config);
@@ -362,7 +397,7 @@ export function createBackendApiRouter(
           const body = await readJsonBody<{
             domain?: string;
             method?: string;
-            args?: unknown[];
+            args?: JsonValue[];
           }>(request);
 
           const outcome = await executeSingleRpc(storage, {
@@ -387,7 +422,7 @@ export function createBackendApiRouter(
             calls?: Array<{
               domain?: string;
               method?: string;
-              args?: unknown[];
+              args?: JsonValue[];
             }>;
           }>(request);
 

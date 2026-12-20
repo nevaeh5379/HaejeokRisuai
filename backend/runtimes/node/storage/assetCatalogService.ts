@@ -14,13 +14,13 @@ export interface AssetCatalogService {
   ): Promise<{ keys: string[]; source: string }>;
   resyncFull(): Promise<{ count: number; source: string }>;
   getCatalogedDetails(): Promise<LegacyObject | null>;
-  deriveDeleteKeys(keys: unknown[]): string[];
+  deriveDeleteKeys(keys: readonly string[]): string[];
   upsertEntries(
     entries: AssetEntry[],
     options?: { throwOnError?: boolean },
   ): Promise<void>;
   upsertKey(key: string, size?: number | null): Promise<void>;
-  removeKeys(keys: unknown[]): Promise<void>;
+  removeKeys(keys: readonly string[]): Promise<void>;
 }
 
 /**
@@ -177,7 +177,7 @@ export function createAssetCatalogService(
     };
   }
 
-  function deriveDeleteKeys(keys: unknown[]): string[] {
+  function deriveDeleteKeys(keys: readonly string[]): string[] {
     const result: string[] = [];
     for (const key of keys) {
       if (typeof key !== "string" || key.length === 0) continue;
@@ -208,7 +208,7 @@ export function createAssetCatalogService(
     }
   }
 
-  async function removeKeys(keys: unknown[]): Promise<void> {
+  async function removeKeys(keys: readonly string[]): Promise<void> {
     const assetKeys = (Array.isArray(keys) ? keys : []).filter(
       (key): key is string => typeof key === "string" && key.length > 0,
     );

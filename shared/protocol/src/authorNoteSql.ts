@@ -1,3 +1,4 @@
+import type { JsonObject, SqlBindValue } from "../json.ts";
 import {
   AuthorNoteError,
   EMPTY_AUTHOR_NOTE_HASH,
@@ -10,8 +11,8 @@ import {
 } from "./authorNotes.ts";
 
 export interface AuthorNoteSql {
-  query(sql: string, bind?: unknown[]): Promise<Record<string, unknown>[]>;
-  execute(sql: string, bind?: unknown[]): Promise<void>;
+  query(sql: string, bind?: SqlBindValue[]): Promise<JsonObject[]>;
+  execute(sql: string, bind?: SqlBindValue[]): Promise<void>;
   dialect: "sqlite" | "postgres" | "oracle" | "azure";
 }
 export function authorNoteTables(db: Pick<AuthorNoteSql, "dialect">) {
@@ -30,7 +31,7 @@ export function authorNoteTables(db: Pick<AuthorNoteSql, "dialect">) {
           settings: "global_author_note_settings",
         };
 }
-function metadata(row: Record<string, unknown>): AuthorNoteMetadata {
+function metadata(row: JsonObject): AuthorNoteMetadata {
   return {
     id: String(row.id),
     name: row.id === NO_AUTHOR_NOTE ? "" : String(row.name ?? ""),

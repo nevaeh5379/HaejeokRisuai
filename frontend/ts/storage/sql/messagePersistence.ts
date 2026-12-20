@@ -153,8 +153,8 @@ export async function commitChatMessages(
  */
 export function snapshotTriggeredMessages(
   msgs: readonly Message[],
-): Map<string, unknown> {
-  const snapshot = new Map<string, unknown>();
+): Map<string, string> {
+  const snapshot = new Map<string, string>();
   for (const message of msgs) {
     if (message.chatId) snapshot.set(message.chatId, message.data);
   }
@@ -172,7 +172,7 @@ export function snapshotTriggeredMessages(
  */
 export async function commitTriggeredMessages(
   chatId: string,
-  snapshot: Map<string, unknown>,
+  snapshot: Map<string, string>,
   msgs: Message[],
 ): Promise<void> {
   const changed = msgs.filter(

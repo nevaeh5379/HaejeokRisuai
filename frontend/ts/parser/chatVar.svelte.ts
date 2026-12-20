@@ -1,4 +1,5 @@
 import { untrack } from "svelte";
+import type { JsonObject } from "@risuai/protocol/json.ts";
 import { parseKeyValue } from "../util/util";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import {
@@ -46,7 +47,7 @@ const GLOBAL_VAR_SETTING_KEYS = ["globalChatVariables"] as const;
  * @param b - Newly loaded object. 새로 불러온 객체입니다.
  * @returns `true` if every key and value matches. 모든 키와 값이 같으면 `true`입니다.
  */
-function shallowRecordEqual<T extends Record<string, unknown> | undefined>(
+function shallowRecordEqual<T extends JsonObject | undefined>(
   a: T,
   b: T,
 ): boolean {

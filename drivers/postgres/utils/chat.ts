@@ -7,6 +7,7 @@ import {
 import type { PostgresDatabase } from "../type.ts";
 import type { ChatFields } from "../../../shared/protocol/domain/chat.ts";
 import type { ChatsTable } from "../../../shared/protocol/tables/chat.ts";
+import type { JsonObject } from "../../../shared/protocol/json.ts";
 import {
   CHAT_FIELD_STORAGE,
   rebuildLore,
@@ -197,6 +198,33 @@ export function rebuild<K extends keyof ChatFields>(
     result[key] = structuredClone(reader(row, related));
   }
   return result;
+}
+
+/** Every chat field key, in reader order. */
+const ALL_CHAT_FIELD_KEYS = Object.keys(CHAT_FIELD_READERS) as (
+  keyof ChatFields
+)[];
+
+/**
+ * Rebuilds one full chat projection for the snapshot graph: every chat field
+ * plus the hydrated `message` list the graph passes through `related.messages`.
+ * The graph hands loose JSON rows and relations, so both are narrowed here;
+ * the field readers validate the values they project at runtime.
+ * 스냅샷 그래프용 채팅 전체 투영: 모든 채팅 필드와 `related.messages`로 넘어온
+ * 메시지 목록을 조립합니다. 그래프가 느슨한 JSON 행을 넘기므로 여기서 좁힙니다.
+ */
+export function rebuildChatSnapshot(
+  row: JsonObject,
+  related: JsonObject,
+): JsonObject {
+  const raw = row as unknown as ChatRawRow;
+  const relations = related as ChatRebuildRelations & {
+    messages?: JsonObject[];
+  };
+  return {
+    ...rebuild(raw, ALL_CHAT_FIELD_KEYS, relations),
+    message: relations.messages ?? [],
+  };
 }
 
 /** Projections one chat read needs, one entry per storage location. */

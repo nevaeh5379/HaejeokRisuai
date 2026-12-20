@@ -54,6 +54,7 @@ import type {
   SqlChatBranchSummary,
 } from "../../../../shared/storage/src/sqlStorage.ts";
 import type { PresetFields } from "../../../../shared/protocol/domain/preset.ts";
+import type { JsonObject } from "../../../../shared/protocol/json.ts";
 import { PRESET_SETTING_KEYS } from "../../../../shared/protocol/domain/presetSchema.ts";
 import {
   CHARACTER_KEYS,
@@ -94,6 +95,12 @@ const ALL_PRESET_KEYS: readonly ["name", "image", ...(keyof PresetFields)[]] = [
   "image",
   ...PRESET_SETTING_KEYS,
 ] as const;
+
+/** Any value a portable preset document field can hold. 포터블 프리셋 문서 필드가 가질 수 있는 모든 값입니다. */
+type PresetDocumentValue = PresetFields[keyof PresetFields] | null | undefined;
+
+/** One preset read back as its portable document: field values keyed by name. 프리셋 문서를 이름 키 값 형태로 담은 타입입니다. */
+type PortablePresetDocument = Record<string, PresetDocumentValue>;
 const CHARACTER_KEYS_TUPLE: [
   keyof CharacterFields,
   ...(keyof CharacterFields)[],
@@ -132,7 +139,7 @@ const ALL_CHAT_KEYS_TUPLE: [keyof ChatFields, ...(keyof ChatFields)[]] = [
 /** Error response produced by a failed local-backup operation. 실패한 로컬 백업 작업이 만든 에러 응답입니다. */
 export interface LocalBackupErrorMapping {
   status: number;
-  body: Record<string, unknown>;
+  body: JsonObject;
 }
 
 /** Facade used by local-backup route modules. 로컬 백업 라우트 모듈이 사용하는 파사드입니다. */
@@ -370,7 +377,7 @@ export function createLocalBackupService(
     id: string;
     position: number;
     /** Unset fields are omitted; the writer serializes this document as-is. 설정되지 않은 필드는 생략되며, 기록기는 이 문서를 그대로 직렬화합니다. */
-    preset: Record<string, unknown>;
+    preset: PortablePresetDocument;
   };
 
   /** One module read back as its legacy document. 레거시 문서 형태로 읽은 모듈 하나입니다. */
@@ -402,7 +409,7 @@ export function createLocalBackupService(
       // null, so the nullable domain value is dropped here.
       // 포터블 형식은 설정되지 않은 프롬프트 템플릿을 null이 아니라 생략으로
       // 표현하므로, null인 도메인 값을 여기서 제거합니다.
-      const document: Record<string, unknown> = {};
+      const document: PortablePresetDocument = {};
       for (const [key, value] of Object.entries(fields)) {
         if (key === "id" || key === "position" || value === null) continue;
         document[key] = value;

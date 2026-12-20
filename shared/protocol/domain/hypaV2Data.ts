@@ -17,14 +17,14 @@ export interface HypaV2Data {
 }
 
 // Reuse HypaV2Data and override only chatMemos in mainChunks
-export interface SerializableHypaV2Data extends Omit<HypaV2Data, "mainChunks"> {
+export type SerializableHypaV2Data = Omit<HypaV2Data, "mainChunks"> & {
   mainChunks: {
     id: number;
     text: string;
     chatMemos: string[]; // Override Set<string> with string[]
     lastChatMemo: string;
   }[];
-}
+};
 
 export interface OldHypaV2Data {
   chunks: {

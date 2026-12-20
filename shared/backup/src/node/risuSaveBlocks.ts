@@ -1,5 +1,6 @@
 import { gunzipSync } from "node:zlib";
 import { RISU_SAVE_BLOCK_HEADER_BYTES } from "../legacyHeaders.ts";
+import type { JsonObject, JsonValue } from "../../../protocol/json.ts";
 
 export function isRisuSaveBlocks(data: Uint8Array): boolean {
   return RISU_SAVE_BLOCK_HEADER_BYTES.every(
@@ -11,8 +12,8 @@ export function isRisuSaveBlocks(data: Uint8Array): boolean {
 export function decodeRisuSaveBlocks(
   data: Uint8Array,
   maxOutputBytes?: number,
-): Record<string, unknown> {
-  const database: Record<string, unknown> = Object.create(null);
+): JsonObject {
+  const database: JsonObject = Object.create(null);
   const decoder = new TextDecoder();
   const directory = new Set<string>();
   const loadedBlocks = new Set<string>();
@@ -73,7 +74,7 @@ export function decodeRisuSaveBlocks(
       case 2:
       case 7: {
         const characters = (database.characters ??= []);
-        (characters as unknown[]).push(value);
+        (characters as JsonValue[]).push(value);
         break;
       }
       case 4:
@@ -102,7 +103,7 @@ export function decodeRisuSaveBlocks(
       case 12:
         if (name.startsWith("kv:")) {
           const spaces = (database.upstreamSaveKV ??= Object.create(null));
-          (spaces as Record<string, unknown>)[name.slice(3)] = value;
+          (spaces as JsonObject)[name.slice(3)] = value;
         }
         break;
       case 6:

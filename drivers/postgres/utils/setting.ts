@@ -30,6 +30,7 @@ import {
   SETTING_RELATION_DEFINITIONS,
 } from "../settingRelations.ts";
 import { rebuildSettings, splitSetting } from "../settingsCodec.ts";
+import type { JsonObject, JsonValue } from "../../../shared/protocol/json.ts";
 import type { PostgresDatabase } from "../type.ts";
 import { beginRevision, lockStorageRevision } from "./revision.ts";
 
@@ -104,7 +105,7 @@ export async function readSettingsManyInTrx<K extends keyof SettingFields>(
   db: DbOrTrx,
   keys: readonly K[],
 ): Promise<Partial<Pick<SettingFields, K>>> {
-  const result: Record<string, unknown> = {};
+  const result: JsonObject = {};
   const uniqueKeys = [...new Set(keys)];
   if (uniqueKeys.length === 0) return result as Partial<Pick<SettingFields, K>>;
 
@@ -126,7 +127,7 @@ export async function readSettingsManyInTrx<K extends keyof SettingFields>(
       row.num_val !== null ||
       row.bool_val !== null
     ) {
-      result[row.key] = scalarSettingValue(row);
+      result[row.key] = scalarSettingValue(row) as JsonValue;
     } else {
       complexKeys.push(key);
     }
@@ -226,7 +227,7 @@ export async function writeSettingInTrx<K extends keyof SettingFields>(
   if (matchingDefs.length > 0) {
     const projected = projectSettings([{ key, value }]) as Record<
       string,
-      Record<string, unknown>[]
+      JsonObject[]
     >;
     for (let i = matchingDefs.length - 1; i >= 0; i--) {
       const def = matchingDefs[i];
@@ -343,7 +344,7 @@ export async function readPromptSettings(
   db: DbOrTrx,
 ): Promise<PromptFields> {
   const values = await readSettingsManyInTrx(db, PROMPT_SETTING_KEYS);
-  const result: Record<string, unknown> = {};
+  const result: { [P in keyof PromptFields]?: unknown } = {};
   for (const key of PROMPT_SETTING_KEYS) {
     if (values[key] !== undefined) {
       result[key] = values[key];
@@ -468,13 +469,13 @@ export async function updatePersona(
       throw new Error(`Persona not found: ${id}`);
     }
 
-    const updated: Record<string, unknown> = { ...personas[idx] };
+    const updated: JsonObject = Object.assign({} as JsonObject, personas[idx]);
     for (const [key, value] of Object.entries(patch)) {
       if (key === "id" || key === "position") continue;
       if (value === undefined) {
         delete updated[key];
       } else {
-        updated[key] = value;
+        updated[key] = value as JsonValue;
       }
     }
     updated.id = id;
@@ -594,12 +595,12 @@ export async function listPersonas<K extends keyof PersonaFields = never>(
 
   return slice.map((item, idx) => {
     const full = toPersonaFields(item, offset + idx);
-    const out: Record<string, unknown> = {
+    const out: JsonObject = {
       id: full.id,
       position: full.position,
     };
     for (const k of keys) {
-      out[k as string] = full[k];
+      out[k as string] = full[k] as JsonValue;
     }
     return out as Pick<PersonaFields, K> & { id: string; position: number };
   });
@@ -720,12 +721,14 @@ function normalizeGlobalLorebooks(raw: unknown): StoredGlobalLorebook[] {
   if (!Array.isArray(raw)) return [];
   return raw
     .filter(
-      (item): item is Record<string, unknown> =>
+      (item): item is JsonObject =>
         item !== null && typeof item === "object",
     )
     .map((item) => ({
       name: typeof item.name === "string" ? item.name : "",
-      data: Array.isArray(item.data) ? (item.data as loreBook[]) : [],
+      data: Array.isArray(item.data)
+        ? (item.data as unknown as loreBook[])
+        : [],
     }));
 }
 
@@ -1030,12 +1033,12 @@ export async function updateScript(
     );
     assertValidIndex(position, scripts.length, "script");
 
-    const updated: Record<string, unknown> = { ...scripts[position] };
+    const updated: JsonObject = { ...scripts[position] };
     for (const [key, value] of Object.entries(patch)) {
       if (value === undefined) {
         delete updated[key];
       } else {
-        updated[key] = value;
+        updated[key] = value as JsonValue;
       }
     }
     scripts[position] = updated as unknown as customscript;

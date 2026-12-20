@@ -15,6 +15,7 @@ import { getUserName, selectSingleFile } from "../../util/util";
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
 import type { Message, loreBook } from "@risuai/protocol/domain/database.ts";
 import type { Chat as LegacyChat } from "@risuai/protocol/domain/legacy/chat.ts";
+import type { JsonObject, JsonValue } from "@risuai/protocol/json.ts";
 
 const CHAT_READ_KEYS: [keyof ChatFields, ...(keyof ChatFields)[]] = [
   "id",
@@ -55,8 +56,12 @@ interface ImportedChatPayload {
   message?: Message[];
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+function isRecord(value: unknown): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function normalizeImportedLoreBooks(raw: JsonValue): loreBook[] {
+  return Array.isArray(raw) ? (raw as unknown as loreBook[]) : [];
 }
 
 function normalizeImportedMessages(raw: unknown): Message[] {
@@ -140,7 +145,7 @@ export async function importChat(): Promise<void> {
             chatsToImport.push({
               name: typeof item.name === "string" ? item.name : "Imported Chat",
               note: typeof item.note === "string" ? item.note : "",
-              localLore: Array.isArray(item.localLore) ? item.localLore : [],
+              localLore: normalizeImportedLoreBooks(item.localLore),
               fmIndex: typeof item.fmIndex === "number" ? item.fmIndex : -1,
               message: normalizeImportedMessages(item.message),
             });
@@ -153,9 +158,7 @@ export async function importChat(): Promise<void> {
               ? parsed.data.name
               : "Imported Chat",
           note: typeof parsed.data.note === "string" ? parsed.data.note : "",
-          localLore: Array.isArray(parsed.data.localLore)
-            ? parsed.data.localLore
-            : [],
+          localLore: normalizeImportedLoreBooks(parsed.data.localLore),
           fmIndex:
             typeof parsed.data.fmIndex === "number" ? parsed.data.fmIndex : -1,
           message: normalizeImportedMessages(parsed.data.message),
@@ -164,7 +167,7 @@ export async function importChat(): Promise<void> {
         chatsToImport.push({
           name: typeof parsed.name === "string" ? parsed.name : "Imported Chat",
           note: typeof parsed.note === "string" ? parsed.note : "",
-          localLore: Array.isArray(parsed.localLore) ? parsed.localLore : [],
+          localLore: normalizeImportedLoreBooks(parsed.localLore),
           fmIndex: typeof parsed.fmIndex === "number" ? parsed.fmIndex : -1,
           message: normalizeImportedMessages(parsed.message),
         });

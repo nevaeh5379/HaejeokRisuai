@@ -14,6 +14,7 @@ import type {
   NodePostgresTableSummary,
   NodePostgresTokenUsage,
 } from "src/ts/storage/sql/nodeStorageTypes";
+import type { JsonObject } from "@risuai/protocol/json.ts";
 
 export type {
   NodePostgresAuditLogItem,
@@ -75,7 +76,7 @@ export interface TableContextMenuData {
   columnName?: string;
   columnInfo?: NodePostgresColumnInfo;
   cellValue?: unknown;
-  row?: Record<string, unknown>;
+  row?: JsonObject;
   tableName?: string;
 }
 

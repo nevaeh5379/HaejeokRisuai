@@ -1,6 +1,18 @@
 //TODO Files requiring code review
 import type { ISqlStorage } from "./sqlStorage.ts";
 
+/**
+ * Value stored for one driver configuration key. Mirrors the field types of
+ * {@link DriverConfigField}: text/secret/select inputs are strings, numeric
+ * inputs are numbers.
+ */
+export type DriverConfigValue = string | number | boolean;
+
+/** Raw driver configuration map keyed by {@link DriverConfigField.key}. */
+export interface DriverConfig {
+  [key: string]: DriverConfigValue | undefined;
+}
+
 /** Runtime platform supported by a storage driver. */
 export type DriverPlatform = "node" | "web" | "tauri" | "android";
 
@@ -57,9 +69,7 @@ export interface IStorageDriver {
    * @param config - Raw configuration map supplied by the user or environment.
    * @returns Validation status with optional error message.
    */
-  validateConfig?(
-    config: Record<string, unknown>,
-  ): { valid: boolean; error?: string };
+  validateConfig?(config: DriverConfig): { valid: boolean; error?: string };
 
   /**
    * Tests whether a connection can be established with the provided configuration.
@@ -67,9 +77,7 @@ export interface IStorageDriver {
    * @param config - Driver configuration parameters.
    * @returns Connection test outcome.
    */
-  testConnection(
-    config: Record<string, unknown>,
-  ): Promise<DriverConnectionTestResult>;
+  testConnection(config: DriverConfig): Promise<DriverConnectionTestResult>;
 
   /**
    * Instantiates an {@link ISqlStorage} backend using the provided configuration.
@@ -77,7 +85,7 @@ export interface IStorageDriver {
    * @param config - Driver configuration parameters.
    * @returns Configured {@link ISqlStorage} instance.
    */
-  createStorage(config: Record<string, unknown>): Promise<ISqlStorage>;
+  createStorage(config: DriverConfig): Promise<ISqlStorage>;
 }
 
 /**

@@ -5,6 +5,7 @@ import type {
   StreamingDisplayOptimizationMode,
 } from "@risuai/protocol/domain/database.ts";
 import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
+import type { JsonObject, JsonValue } from "@risuai/protocol/json.ts";
 import { safeStructuredClone } from "../../util/polyfill";
 import { presetTemplate } from "../presets/presetDefaults";
 import { SETTINGS_STORE_EXCLUDED_KEYS } from "../sql/sqlDeferredSettings";
@@ -32,7 +33,7 @@ import {
 
 export type SettingsInput = {
   [K in keyof DatabaseSettings]?: unknown;
-} & Record<string, unknown>;
+} & JsonObject;
 
 export type ValidatedSettingsDefaults = CoreValidatedDefaults &
   ContentValidatedDefaults &
@@ -48,15 +49,15 @@ export type NormalizedSettingsState = Partial<DatabaseSettings> &
 
 const NON_SETTINGS_KEYS = new Set<string>(SETTINGS_STORE_EXCLUDED_KEYS);
 
-function requireObject(input: unknown, label: string): Record<string, unknown> {
+function requireObject(input: unknown, label: string): JsonObject {
   if (input === null || typeof input !== "object" || Array.isArray(input)) {
     throw new TypeError(`${label} must be a non-array object`);
   }
 
-  return input as Record<string, unknown>;
+  return input as JsonObject;
 }
 
-function assertSettingsOwnership(input: Record<string, unknown>): void {
+function assertSettingsOwnership(input: JsonObject): void {
   for (const key of Object.keys(input)) {
     if (NON_SETTINGS_KEYS.has(key)) {
       throw new Error(`${key} is owned by another domain store`);
@@ -109,12 +110,12 @@ export type DatabaseInput = Omit<
   keyof LegacyDatabaseOverrides
 > &
   LegacyDatabaseOverrides &
-  Record<string, unknown>;
+  JsonObject;
 //TODO 이게 전부다 Database 객체에 포함되어야 하지 않았을까.... 
 type FullDatabase = Database &
   Partial<DatabaseSettings> & {
-    moduleFolders?: unknown[];
-    moduleSandboxGroups?: unknown[];
+    moduleFolders?: JsonValue[];
+    moduleSandboxGroups?: JsonValue[];
   };
 
 export type NormalizedDatabaseInput = DatabaseInput &
@@ -129,8 +130,8 @@ export type NormalizedDatabaseInput = DatabaseInput &
       | "enabledModules"
     >
   > & {
-    moduleFolders: unknown[];
-    moduleSandboxGroups: unknown[];
+    moduleFolders: JsonValue[];
+    moduleSandboxGroups: JsonValue[];
   };
 
 function normalizeLegacyPersonaMirrors(data: FullDatabase): void {
@@ -202,7 +203,7 @@ export function normalizeDatabaseDefaults(
 ): Database | NormalizedDatabaseInput {
   const data = input as FullDatabase;
   const settingsData = input as unknown as DatabaseSettings;
-  readLegacyPresetFields(input as Record<string, unknown>);
+  readLegacyPresetFields(input as JsonObject);
   normalizeCoreDatabaseSettings(settingsData);
   normalizeContentDatabaseSettings(data);
   normalizeProviderDatabaseSettings(settingsData);

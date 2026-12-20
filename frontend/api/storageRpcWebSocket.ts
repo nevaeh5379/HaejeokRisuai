@@ -26,6 +26,19 @@ export class StorageRpcWebSocketDisconnectedError extends Error {
 }
 
 /**
+ * A single wire-level storage RPC argument: any JSON-encodable value a caller
+ * may pass to a domain method. `undefined` arguments are encoded by the client
+ * as a `{ __type: "undefined" }` sentinel before being sent.
+ */
+export type StorageRpcWireArg =
+  | string
+  | number
+  | boolean
+  | null
+  | object
+  | undefined;
+
+/**
  * Minimal socket transport contract consumed by `RpcSqlStorage`.
  * `RpcSqlStorage`가 사용하는 최소 소켓 전송 계약입니다.
  */
@@ -38,7 +51,7 @@ export interface StorageRpcSocketTransport {
   call(
     domain: string,
     method: string,
-    encodedArgs: unknown[],
+    encodedArgs: StorageRpcWireArg[],
   ): Promise<StorageRpcSocketWirePayload>;
   /** Permanently closes the socket and cancels pending calls and reconnects. 소켓을 영구 종료하고 대기 호출과 재연결을 취소합니다. */
   close(): void;
@@ -166,7 +179,7 @@ export class StorageRpcWebSocketClient implements StorageRpcSocketTransport {
   call(
     domain: string,
     method: string,
-    encodedArgs: unknown[],
+    encodedArgs: StorageRpcWireArg[],
   ): Promise<StorageRpcSocketWirePayload> {
     if (!this.isReady() || !this.socket) {
       return Promise.reject(

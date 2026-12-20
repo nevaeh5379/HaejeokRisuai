@@ -61,6 +61,30 @@ export async function hashAuthorNote(content: string): Promise<string> {
     byte.toString(16).padStart(2, "0"),
   ).join("");
 }
+/** Unvalidated restore row exactly as it arrives from storage or a client. */
+interface RawAuthorNoteRestoreRow {
+  id?: string;
+  name?: string;
+  content?: string;
+  /** Trusted as-is: the parser validates every other field but the hash. */
+  contentHash: string;
+  updatedAt?: number;
+}
+
+/** Unvalidated author-note operation object exactly as it arrives. */
+interface RawAuthorNoteOperation {
+  id?: string;
+  type?: string;
+  name?: string;
+  content?: string;
+  expectedHash?: string | null;
+  force?: boolean;
+  script?: boolean;
+  clear?: boolean;
+  allowScriptWrite?: boolean;
+  rows?: RawAuthorNoteRestoreRow[];
+}
+
 export function parseAuthorNoteOperations(
   value: unknown,
 ): AuthorNoteOperation[] | undefined {
@@ -70,7 +94,7 @@ export function parseAuthorNoteOperations(
     if (!raw || typeof raw !== "object") {
       throw new Error("Invalid author note operation");
     }
-    const row = raw as Record<string, unknown>;
+    const row = raw as RawAuthorNoteOperation;
     if (row.type === "settings") {
       if (typeof row.allowScriptWrite !== "boolean") {
         throw new Error("Invalid author note setting");
@@ -93,6 +117,7 @@ export function parseAuthorNoteOperations(
           entry.id.length > 128 ||
           typeof entry.name !== "string" ||
           typeof entry.content !== "string" ||
+          typeof entry.updatedAt !== "number" ||
           !Number.isSafeInteger(entry.updatedAt) ||
           entry.updatedAt < 0 ||
           ids.has(entry.id)

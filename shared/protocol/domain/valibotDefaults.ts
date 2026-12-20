@@ -15,6 +15,8 @@ import {
   type ObjectEntries,
 } from "valibot";
 
+import type { JsonRecord } from "../json.ts";
+
 export function defaultString(value = "") {
   return fallback(string(), value);
 }
@@ -83,7 +85,7 @@ export function parseDefaults<const TEntries extends ObjectEntries>(
 export function mergeDefaults<const TEntries extends ObjectEntries>(
   entries: TEntries,
   input: unknown,
-): Record<string, unknown> & ParsedDefaults<TEntries> {
+): JsonRecord & ParsedDefaults<TEntries> {
   const source =
     input !== null && typeof input === "object" && !Array.isArray(input)
       ? input
@@ -91,5 +93,5 @@ export function mergeDefaults<const TEntries extends ObjectEntries>(
   return {
     ...source,
     ...parseDefaults(entries, source),
-  } as Record<string, unknown> & ParsedDefaults<TEntries>;
+  } as JsonRecord & ParsedDefaults<TEntries>;
 }

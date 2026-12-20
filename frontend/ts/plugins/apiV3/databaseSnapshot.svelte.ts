@@ -1,4 +1,8 @@
 import type { SnapshotOperation, SnapshotValue } from "./databaseTransfer";
+import type {
+  PluginDatabaseFields,
+  PluginDatabaseKey,
+} from "./host/databaseTypes";
 
 export const DATABASE_BATCH_OPERATIONS = 256;
 const DATABASE_BATCH_TEXT_UNITS = 64 * 1024;
@@ -128,7 +132,7 @@ export class DatabaseSnapshotTransfer {
 }
 
 export function prepareDatabaseSnapshot(
-  database: Record<string, unknown>,
+  database: Partial<PluginDatabaseFields>,
   allowedKeys: readonly string[],
   loadPlugins: () => Promise<unknown>,
   includeOnly: string[] | "all" = "all",
@@ -149,7 +153,7 @@ export function prepareDatabaseSnapshot(
               ? loadCharacters
               : key === "modules" && loadModules
                 ? loadModules
-                : () => database[key],
+                : () => database[key as PluginDatabaseKey],
         asynchronous:
           key === "plugins" ||
           (key === "characters" && Boolean(loadCharacters)) ||

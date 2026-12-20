@@ -1,5 +1,6 @@
 //TODO Files requiring code review
 import type {
+  DriverConfig,
   DriverConnectionTestResult,
   DriverPlatform,
   IStorageDriver,
@@ -50,7 +51,7 @@ export function createSqliteDriver(options: {
   platform: DriverPlatform;
   backendKind: SqlBackendKind;
   createExecutor: (
-    config: Record<string, unknown>,
+    config: DriverConfig,
   ) => Promise<ISqliteExecutor> | ISqliteExecutor;
 }): IStorageDriver {
   return {
@@ -60,7 +61,7 @@ export function createSqliteDriver(options: {
     },
 
     async testConnection(
-      config: Record<string, unknown>,
+      config: DriverConfig,
     ): Promise<DriverConnectionTestResult> {
       let executor: ISqliteExecutor | null = null;
       try {
@@ -77,7 +78,7 @@ export function createSqliteDriver(options: {
       }
     },
 
-    async createStorage(config: Record<string, unknown>) {
+    async createStorage(config: DriverConfig) {
       const executor = await options.createExecutor(config);
       const storage = new SqliteStorage(executor, options.backendKind);
       await storage.init();

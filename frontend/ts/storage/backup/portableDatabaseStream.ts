@@ -1,4 +1,5 @@
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
+import type { JsonObject } from "@risuai/protocol/json.ts";
 import { iterateStorageSyncSqlRecords } from "../runtime/storageSyncSource";
 import { stripLegacyBranchFields } from "@risuai/backup-core/portableBranches";
 import {
@@ -55,12 +56,12 @@ function increment(
   counts[type] = (counts[type] ?? 0) + 1;
 }
 
-function shallowCloneRecord(value: unknown): Record<string, unknown> {
+function shallowCloneRecord(value: unknown): JsonObject {
   if (!value || typeof value !== "object") {
     throw new Error("Streamed chat record data must be an object");
   }
 
-  return { ...(value as Record<string, unknown>) };
+  return { ...(value as JsonObject) };
 }
 
 /**
@@ -132,9 +133,7 @@ export async function exportPortableDatabaseStream(
             // Runtime chat documents carry activeBranchId from SQL hydration,
             // but the backup format keeps branch fields only in the graph.
             // stripLegacyBranchFields mutates, so clone before normalizing.
-            data: stripLegacyBranchFields(
-              shallowCloneRecord(record.data) as Record<string, unknown>,
-            ),
+            data: stripLegacyBranchFields(shallowCloneRecord(record.data)),
           }
         : record,
     );

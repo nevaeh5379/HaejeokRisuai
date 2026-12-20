@@ -10,6 +10,7 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import type { ModuleUpdate } from "@risuai/protocol/domain/module.ts";
 import { pickHashRand } from "src/ts/util/util";
+import type { JsonObject } from "@risuai/protocol/json.ts";
 import { batchStorageNotifications } from "src/ts/storage/sql/storageEvents.svelte";
 
 const moduleNotFound = (id: string): RPCToolCallContent[] => [
@@ -473,22 +474,46 @@ export class ModuleHandler extends MCPToolHandler {
       "customModuleToggle",
     ]);
 
-    const obj: any = {};
-    const fieldValues: Record<string, unknown> = {
-      name: module.name,
-      description: module.description,
-      id: module.id,
-      lowLevelAccess: module.lowLevelAccess,
-      backgroundEmbedding: module.backgroundEmbedding,
-      customModuleToggle: module.customModuleToggle,
-    };
+    const obj: {
+      name?: string;
+      description?: string;
+      id?: string;
+      enabled?: boolean;
+      lowLevelAccess?: boolean;
+      backgroundEmbedding?: string;
+      customModuleToggle?: string;
+    } = {};
     for (const field of targetFields) {
       if (!allowedFields.has(field)) continue;
 
-      if (field === "enabled") obj.enabled = enabledModules.has(module.id);
-      else {
-        const val = fieldValues[field];
-        if (val !== undefined) obj[field] = val;
+      switch (field) {
+        case "enabled":
+          obj.enabled = enabledModules.has(module.id);
+          break;
+        case "name":
+          obj.name = module.name;
+          break;
+        case "description":
+          obj.description = module.description;
+          break;
+        case "id":
+          obj.id = module.id;
+          break;
+        case "lowLevelAccess":
+          if (module.lowLevelAccess !== undefined) {
+            obj.lowLevelAccess = module.lowLevelAccess;
+          }
+          break;
+        case "backgroundEmbedding":
+          if (module.backgroundEmbedding !== undefined) {
+            obj.backgroundEmbedding = module.backgroundEmbedding;
+          }
+          break;
+        case "customModuleToggle":
+          if (module.customModuleToggle !== undefined) {
+            obj.customModuleToggle = module.customModuleToggle;
+          }
+          break;
       }
     }
 
@@ -500,7 +525,10 @@ export class ModuleHandler extends MCPToolHandler {
     ];
   }
 
-  async setModuleInfo(id: string, data: any): Promise<RPCToolCallContent[]> {
+  async setModuleInfo(
+    id: string,
+    data: JsonObject,
+  ): Promise<RPCToolCallContent[]> {
     const module = await readModule(id);
     if (!module || module.mcp) {
       return [

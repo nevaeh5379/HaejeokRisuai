@@ -13,6 +13,7 @@ import type {
 import { groupMessageRows } from "../../common/sqlStorageCommon.ts";
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
 import { rebuildMessage } from "../relationalCodec.ts";
+import type { JsonObject } from "../../../shared/protocol/json.ts";
 import type { PostgresDatabase } from "../type.ts";
 import { beginRevision, lockStorageRevision } from "./revision.ts";
 
@@ -278,17 +279,17 @@ export async function detachMessagesFromBranchGraph(
 async function hydrateMessagesForChats(
   trx: DbOrTrx,
   chatIds: readonly string[],
-  messageRows: readonly Record<string, unknown>[],
+  messageRows: readonly JsonObject[],
   mode: "full" | "generation" | "graph" = "full",
 ): Promise<Message[]> {
   const ids = messageRows.map((row) => String(row.id));
   if (ids.length === 0 || chatIds.length === 0) return [];
 
-  let attributes: Record<string, unknown>[] = [];
-  let generations: Record<string, unknown>[] = [];
-  let promptInfos: Record<string, unknown>[] = [];
-  let promptToggles: Record<string, unknown>[] = [];
-  let promptItems: Record<string, unknown>[] = [];
+  let attributes: JsonObject[] = [];
+  let generations: JsonObject[] = [];
+  let promptInfos: JsonObject[] = [];
+  let promptToggles: JsonObject[] = [];
+  let promptItems: JsonObject[] = [];
 
   if (mode === "graph") {
     generations = (await trx
@@ -296,7 +297,7 @@ async function hydrateMessagesForChats(
       .selectAll()
       .where("chat_id", "in", chatIds)
       .where("message_id", "in", ids)
-      .execute()) as unknown as Record<string, unknown>[];
+      .execute()) as unknown as JsonObject[];
   } else {
     attributes = (await trx
       .selectFrom("chat.message_attributes")
@@ -305,7 +306,7 @@ async function hydrateMessagesForChats(
       .where("message_id", "in", ids)
       .orderBy("message_id", "asc")
       .orderBy("key", "asc")
-      .execute()) as unknown as Record<string, unknown>[];
+      .execute()) as unknown as JsonObject[];
 
     if (mode !== "generation") {
       [generations, promptInfos, promptToggles, promptItems] = (await Promise.all([
@@ -338,10 +339,10 @@ async function hydrateMessagesForChats(
           .orderBy("position", "asc")
           .execute(),
       ])) as unknown as [
-        Record<string, unknown>[],
-        Record<string, unknown>[],
-        Record<string, unknown>[],
-        Record<string, unknown>[],
+        JsonObject[],
+        JsonObject[],
+        JsonObject[],
+        JsonObject[],
       ];
     }
   }
@@ -371,7 +372,7 @@ async function hydrateMessagesForChats(
 async function hydrateMessages(
   trx: DbOrTrx,
   chatId: string,
-  messageRows: readonly Record<string, unknown>[],
+  messageRows: readonly JsonObject[],
   mode: "full" | "generation" | "graph" = "full",
 ): Promise<Message[]> {
   return hydrateMessagesForChats(trx, [chatId], messageRows, mode);
@@ -402,7 +403,7 @@ export async function loadActiveBranchMessagesMany(
 
   await ensureChatBranchGraphs(trx, uniqueIds);
 
-  const messagesResult = await sql<Record<string, unknown>>`
+  const messagesResult = await sql<JsonObject>`
     WITH RECURSIVE branch_path(chat_id, message_id, depth) AS (
       SELECT active.chat_id, branches.head_message_id, 0
       FROM chat.active_branches active
@@ -493,7 +494,7 @@ export async function loadBranchPage(
     return { messages: [], offset, total, hasMore: offset > 0 };
   }
 
-  const messagesResult = await sql<Record<string, unknown>>`
+  const messagesResult = await sql<JsonObject>`
     WITH RECURSIVE branch_path(message_id, depth) AS (
       SELECT head_message_id, 0 FROM chat.branches WHERE chat_id = ${chatId} AND id = ${branchId}
       UNION ALL
@@ -587,7 +588,7 @@ export async function loadChatBranchGraph(
       .orderBy("branch.id", "asc")
       .execute();
 
-    const graphResult = await sql<Record<string, unknown>>`
+    const graphResult = await sql<JsonObject>`
       SELECT messages.*, links.parent_message_id, links.origin_branch_id
       FROM chat.message_branch_links links
       JOIN chat.messages messages
@@ -662,7 +663,7 @@ export async function loadChatBranchGraphPage(
       .executeTakeFirstOrThrow();
     const total = Number(countRow.total ?? 0);
 
-    const rowsResult = await sql<Record<string, unknown>>`
+    const rowsResult = await sql<JsonObject>`
       SELECT messages.*, links.parent_message_id, links.origin_branch_id
       FROM chat.message_branch_links links
       JOIN chat.messages messages

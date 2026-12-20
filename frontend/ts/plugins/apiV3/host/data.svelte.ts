@@ -1,6 +1,7 @@
 import {
   allowedDbKeys,
   type PluginDatabase,
+  type PluginDatabaseFields,
   type PluginDatabaseKey,
 } from "./databaseTypes";
 import { v4 } from "uuid";
@@ -19,6 +20,7 @@ import { changeUserPersona } from "src/ts/character/persona";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import type { RisuPlugin } from "@risuai/protocol/domain/legacy/plugin.ts";
 import type { RisuModule } from "@risuai/protocol/domain/legacy/module.ts";
+import type { RisuPersona } from "@risuai/protocol/domain/legacy/persona.ts";
 import type { Chat } from "@risuai/protocol/domain/legacy/chat.ts";
 import type {
   PluginMetadata,
@@ -393,10 +395,10 @@ async function readDatabaseKey(
   }
 }
 
-function requireArray(
+function requireArray<T>(
   value: unknown,
   key: PluginDatabaseKey,
-): asserts value is unknown[] {
+): asserts value is T[] {
   if (!Array.isArray(value)) {
     throw new TypeError(`Plugin database ${key} must be an array`);
   }
@@ -408,13 +410,13 @@ export async function getPluginDatabase(
   logger.debug("preparing plugin database snapshot");
   const sql = await getSqlStorage();
   const includeSet = includeOnly === "all" ? null : new Set(includeOnly);
-  const database: Record<string, unknown> = {};
+  const database: Partial<PluginDatabaseFields> = {};
   for (const key of allowedDbKeys) {
     if (includeSet && !includeSet.has(key)) continue;
     if (key === "characters" || key === "modules" || key === "plugins") {
       continue;
     }
-    database[key] = await readDatabaseKey(key, sql);
+    Object.assign(database, { [key]: await readDatabaseKey(key, sql) });
   }
   return prepareDatabaseSnapshot(
     database,
@@ -440,19 +442,19 @@ export async function setPluginDatabase(
       switch (key) {
         case "characters": {
           const characters = value.characters;
-          requireArray(characters, key);
+          requireArray<LegacyCharacter>(characters, key);
           await savePluginCharacters(characters);
           break;
         }
         case "modules": {
           const modules = value.modules;
-          requireArray(modules, key);
+          requireArray<RisuModule>(modules, key);
           await moduleCollectionSync.syncAll(modules);
           break;
         }
         case "enabledModules": {
           const modules = value.enabledModules;
-          requireArray(modules, key);
+          requireArray<string>(modules, key);
           if (!modules.every((id): id is string => typeof id === "string")) {
             throw new TypeError("Module IDs must be strings");
           }
@@ -461,7 +463,10 @@ export async function setPluginDatabase(
         }
         case "plugins": {
           if (lite) break;
-          requireArray(value.plugins, key);
+          requireArray<NonNullable<PluginDatabaseFields["plugins"]>>(
+            value.plugins,
+            key,
+          );
           await replacePluginRecords(
             await handlePluginInstallViaPlugin(value.plugins),
           );
@@ -469,7 +474,7 @@ export async function setPluginDatabase(
         }
         case "personas": {
           const personas = value.personas;
-          requireArray(personas, key);
+          requireArray<RisuPersona>(personas, key);
           await personaCollectionSync.syncAll(personas);
           break;
         }
@@ -646,8 +651,7 @@ export async function getPluginDatabaseView(): Promise<PluginDatabase> {
     if (key === "characters" || key === "modules" || key === "plugins") {
       continue;
     }
-    const record: Record<string, unknown> = view;
-    record[key] = await readDatabaseKey(key, sql);
+    Object.assign(view, { [key]: await readDatabaseKey(key, sql) });
   }
   return view;
 }

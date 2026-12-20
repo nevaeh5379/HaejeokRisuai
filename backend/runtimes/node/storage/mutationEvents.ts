@@ -1,4 +1,5 @@
 import type { RealtimeDatabaseChangeEvent } from "../../../../shared/protocol/src/realtimeEvents.ts";
+import type { JsonObject } from "../../../../shared/protocol/json.ts";
 import type { StorageRpcInvocation } from "../../../api/router.ts";
 
 /**
@@ -27,7 +28,7 @@ function fieldAt(
 ): unknown {
   const value = invocation.args[index];
   if (!value || typeof value !== "object") return undefined;
-  return (value as Record<string, unknown>)[field];
+  return (value as JsonObject)[field];
 }
 
 /**
@@ -69,7 +70,7 @@ const DESCRIBERS: Readonly<Record<string, MutationDescriber>> = {
     const created = call.result;
     const id =
       created && typeof created === "object"
-        ? (created as Record<string, unknown>).id
+        ? (created as JsonObject).id
         : undefined;
     return character(
       typeof id === "string" ? id : null,
@@ -81,7 +82,7 @@ const DESCRIBERS: Readonly<Record<string, MutationDescriber>> = {
     const created = call.result;
     const id =
       created && typeof created === "object"
-        ? (created as Record<string, unknown>).id
+        ? (created as JsonObject).id
         : undefined;
     return character(typeof id === "string" ? id : null, "group-create");
   },

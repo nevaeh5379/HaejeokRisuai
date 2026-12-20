@@ -35,6 +35,7 @@
         type DbVendor,
         type NodeBackupConfig,
         type NodeBackupProgressEvent,
+        type SqlVendorConnectionParams,
         type SqlVendorFormValues
     } from 'src/ts/storage/sql/nodeStorageTypes'
     import type { AssetStorageType, NodeS3ServerConfig, NodeStorageSummary } from '../types'
@@ -183,7 +184,7 @@
         }
     }
 
-    function buildBackupParams(vendor: DbVendor): Record<string, unknown> {
+    function buildBackupParams(vendor: DbVendor): SqlVendorConnectionParams {
         return buildSqlVendorParams(vendor, getBackupFormValues(vendor))
     }
 

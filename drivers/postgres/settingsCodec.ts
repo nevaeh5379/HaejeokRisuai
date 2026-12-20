@@ -9,6 +9,7 @@ import type {
   SettingValueRow,
   SettingValueType,
 } from "../common/relationalRows.ts";
+import type { JsonObject, JsonValue } from "../../shared/protocol/json.ts";
 import { canUseText } from "./jsonCodec.ts";
 
 /** Member columns of one `system.setting_values` row. */
@@ -28,8 +29,8 @@ type SettingDecodedValues = {
   "encoded-text": string;
   number: number;
   boolean: boolean;
-  array: unknown[];
-  object: Record<string, unknown>;
+  array: JsonValue[];
+  object: JsonObject;
 };
 
 /** Value of any stored kind, used where the row is not narrowed. */
@@ -204,7 +205,7 @@ function splitSetting(
       return;
     }
     if (current && typeof current === "object") {
-      const record = current as Record<string, unknown>;
+      const record = current as JsonObject;
       const currentKeys = Object.keys(record);
       for (let i = 0; i < currentKeys.length; i++) {
         const childKey = currentKeys[i];
@@ -261,7 +262,7 @@ function attachToParent(
   value: SettingDecodedValue,
 ): void {
   if (Array.isArray(parent)) {
-    (parent as unknown as Record<SettingMember, unknown>)[member] = value;
+    (parent as unknown as Record<SettingMember, JsonValue>)[member] = value;
   } else {
     Object.defineProperty(parent, member, {
       value,
@@ -275,7 +276,7 @@ function attachToParent(
 function rebuildSettings(
   settingRows: readonly SettingKeyRow[],
   valueRows: readonly SettingValueRow[],
-): Record<string, unknown> {
+): JsonObject {
   const rowsBySetting: Map<string, SettingValueRow[]> = new Map();
   for (const row of valueRows) {
     let rows = rowsBySetting.get(row.setting_key);
@@ -286,7 +287,7 @@ function rebuildSettings(
     rows.push(row);
   }
 
-  const database: Record<string, unknown> = {};
+  const database: JsonObject = {};
   for (const setting of settingRows) {
     const rows = rowsBySetting.get(setting.key) || [];
     rows.sort((left, right) => Number(left.node_id) - Number(right.node_id));

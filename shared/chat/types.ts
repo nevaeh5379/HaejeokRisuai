@@ -1,11 +1,11 @@
-export interface MultiModal {
+export type MultiModal = {
   type: "image" | "video" | "audio" | "signature";
   base64: string;
   height?: number;
   width?: number;
 }
 
-export interface OpenAIChat {
+export type OpenAIChat = {
   role: "system" | "user" | "assistant" | "function";
   content: string;
   memo?: string;

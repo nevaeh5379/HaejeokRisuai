@@ -1,7 +1,10 @@
 import type { IncomingMessage, Server } from "node:http";
 import type { Duplex } from "node:stream";
 import { WebSocketServer, type WebSocket } from "ws";
-import type { BackendApiRouter } from "../../../api/router.ts";
+import type {
+  BackendApiRouter,
+  StorageRpcDispatchResult,
+} from "../../../api/router.ts";
 import type { AuthService } from "../auth/authService.ts";
 import type { RealtimeEventHub } from "../http/realtimeEvents.ts";
 import type { ProxyService } from "../proxy/proxyService.ts";
@@ -261,7 +264,13 @@ export function attachWebSocketServer(
               });
               return;
             }
-            const results: unknown[] = [];
+            const results: Array<
+              | ({ ok: true } & Extract<
+                  StorageRpcDispatchResult,
+                  { ok: true }
+                >["body"])
+              | { ok: false; error: string; code: string; status: number }
+            > = [];
             for (const entry of frame.calls) {
               const call =
                 entry && typeof entry === "object"

@@ -496,7 +496,13 @@
     const data = characterQuery.data;
     if (!data || data.chaId !== chaId || data === lastHydratedCharacter) return;
     lastHydratedCharacter = data;
-    const next = structuredClone($state.snapshot(data));
+    // `Snapshot<CharacterConfigData>` exceeds TS's instantiation depth for the
+    // huge character config type, so the snapshot argument is widened and the
+    // result narrowed back. 거대 캐릭터 설정 타입에서는 Snapshot 인스턴스화
+    // 깊이 제한을 넘으므로 인자를 넓혔다가 다시 좁힙니다.
+    const next = structuredClone(
+        $state.snapshot(data as object) as CharacterConfigData,
+    );
     charConfig = next;
     lastCharConfigJson = snapshotCharConfig(next);
   });

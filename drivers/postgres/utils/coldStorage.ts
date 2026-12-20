@@ -4,6 +4,7 @@ import { sql, type Kysely, type Transaction } from "kysely";
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
 import { decodeJsonValue, encodeJsonValue } from "../jsonCodec.ts";
 import { splitMessage } from "../relationalCodec.ts";
+import type { JsonObject, JsonValue } from "../../../shared/protocol/json.ts";
 import type { PostgresDatabase } from "../type.ts";
 import { beginAuditRevision } from "./revision.ts";
 
@@ -170,10 +171,10 @@ export async function setColdStorageItem(
       value !== null &&
       typeof value === "object" &&
       !Array.isArray(value) &&
-      Array.isArray((value as Record<string, unknown>).message)
+      Array.isArray((value as JsonObject).message)
     ) {
-      const chatObj = value as Record<string, unknown>;
-      const messages = chatObj.message as unknown[];
+      const chatObj = value as JsonObject;
+      const messages = chatObj.message as JsonValue[];
       await sql`
         INSERT INTO cold.chats (archive_id, position, original_chat_id, name, note)
         VALUES (
@@ -188,7 +189,7 @@ export async function setColdStorageItem(
       for (let i = 0; i < messages.length; i++) {
         const msg = messages[i];
         if (!msg || typeof msg !== "object") continue;
-        const msgRec = msg as Record<string, unknown>;
+        const msgRec = msg as JsonObject;
         const msgId =
           typeof msgRec.chatId === "string" && msgRec.chatId.length > 0
             ? msgRec.chatId

@@ -8,6 +8,7 @@ import type {
   NodePostgresTokenUsage,
 } from "../../../shared/protocol/databaseApi.ts";
 import { createDbExplorerIdentifierValidator } from "../../common/sqlStorageCommon.ts";
+import type { JsonObject } from "../../../shared/protocol/json.ts";
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
 import type { PostgresDatabase } from "../type.ts";
 
@@ -214,7 +215,7 @@ export async function getExplorerTableData(
       ? options.search.trim().slice(0, 200)
       : "";
 
-  let rows: Record<string, unknown>[];
+  let rows: JsonObject[];
   let total: number;
 
   if (searchTerm.length > 0) {
@@ -224,7 +225,7 @@ export async function getExplorerTableData(
     );
     const whereExpr = sql`WHERE (${sql.join(conditions, sql` OR `)})`;
 
-    const rowResult = await sql<Record<string, unknown>>`
+    const rowResult = await sql<JsonObject>`
       SELECT ${selectList}
       FROM ${quotedTable}
       ${whereExpr}
@@ -240,7 +241,7 @@ export async function getExplorerTableData(
     `.execute(db);
     total = Number(countResult.rows[0]?.total ?? 0);
   } else {
-    const rowResult = await sql<Record<string, unknown>>`
+    const rowResult = await sql<JsonObject>`
       SELECT ${selectList}
       FROM ${quotedTable}
       ORDER BY ${sql.raw(`"${sortColumn}" ${sortOrder}`)} NULLS LAST

@@ -7,6 +7,7 @@ import type {
 } from "../../../shared/protocol/domain/module.ts";
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
 import { rebuildSettings, splitSetting } from "../settingsCodec.ts";
+import type { JsonObject, JsonValue } from "../../../shared/protocol/json.ts";
 import type { PostgresDatabase } from "../type.ts";
 import { beginRevision, lockStorageRevision } from "./revision.ts";
 
@@ -30,7 +31,7 @@ function normalizePagination(options: { offset: number; limit: number }): {
 function buildModuleFields(
   id: string,
   position: number,
-  raw: Record<string, unknown>,
+  raw: JsonObject,
 ): ModuleFields {
   return {
     ...(raw as unknown as ModuleFields),
@@ -44,7 +45,7 @@ function buildModuleFields(
 async function replaceModuleValuesInTrx(
   trx: Transaction<PostgresDatabase>,
   moduleId: string,
-  payload: Record<string, unknown>,
+  payload: JsonObject,
 ): Promise<void> {
   await trx
     .deleteFrom("system.module_values")
@@ -85,7 +86,7 @@ export async function upsertModuleInTrx(
   trx: Transaction<PostgresDatabase>,
   moduleId: string,
   position: number,
-  data: Record<string, unknown>,
+  data: JsonObject,
 ): Promise<void> {
   await trx
     .insertInto("system.module_records")
@@ -101,7 +102,7 @@ export async function upsertModuleInTrx(
     )
     .execute();
 
-  const payload: Record<string, unknown> = { ...data, id: moduleId };
+  const payload: JsonObject = { ...data, id: moduleId };
   delete payload.position;
   await replaceModuleValuesInTrx(trx, moduleId, payload);
 }
@@ -169,7 +170,7 @@ export async function readModule(
     [{ key: id }],
     valueRows as unknown as Parameters<typeof rebuildSettings>[1],
   );
-  const raw = (rebuilt[id] as Record<string, unknown> | undefined) ?? {};
+  const raw = (rebuilt[id] as JsonObject | undefined) ?? {};
   return buildModuleFields(record.module_id, Number(record.position), raw);
 }
 
@@ -230,7 +231,7 @@ export async function readManyModules(
   for (const id of uniqueIds) {
     const position = positionById.get(id);
     if (position === undefined) continue;
-    const raw = (rebuilt[id] as Record<string, unknown> | undefined) ?? {};
+    const raw = (rebuilt[id] as JsonObject | undefined) ?? {};
     result.push(buildModuleFields(id, position, raw));
   }
   return result;
@@ -256,14 +257,14 @@ export async function updateModule(
     await lockStorageRevision(trx);
 
     const existing = await readModule(trx, id);
-    const merged: Record<string, unknown> = { ...existing };
+    const merged: JsonObject = Object.assign({} as JsonObject, existing);
     delete merged.position;
     for (const [key, value] of Object.entries(patch)) {
       if (key === "id" || key === "position") continue;
       if (value === undefined) {
         delete merged[key];
       } else {
-        merged[key] = value;
+        merged[key] = value as JsonValue;
       }
     }
     merged.id = id;
@@ -459,14 +460,14 @@ export async function listModules<K extends keyof ModuleFields = never>(
     const full = buildModuleFields(
       r.module_id,
       Number(r.position),
-      (rebuilt[r.module_id] as Record<string, unknown> | undefined) ?? {},
+      (rebuilt[r.module_id] as JsonObject | undefined) ?? {},
     );
-    const out: Record<string, unknown> = {
+    const out: JsonObject = {
       id: full.id,
       position: full.position,
     };
     for (const k of keys) {
-      out[k as string] = full[k];
+      out[k as string] = full[k] as JsonValue;
     }
     return out as Pick<ModuleFields, K> & { id: string; position: number };
   });

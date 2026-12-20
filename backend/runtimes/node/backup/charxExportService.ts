@@ -10,9 +10,17 @@ import { streamZip } from "../util/zipStream.ts";
 import { streamResponse, type ByteSink } from "../http/streamResponse.ts";
 import { toServerError } from "../http/serverError.ts";
 
+/** One archive member prepared for ZIP streaming. ZIP 스트리밍을 위해 준비된 아카이브 멤버 하나입니다. */
+interface CharxZipEntry {
+  name: string;
+  size?: number;
+  source?: Uint8Array;
+  open?: () => Promise<{ source: Uint8Array; size: number }>;
+}
+
 /** Prepared export metadata used to build the response headers. 응답 헤더를 만드는 데 쓰는 준비된 내보내기 메타데이터입니다. */
 export interface PreparedCharxExport {
-  entries: unknown[];
+  entries: CharxZipEntry[];
   isJpeg: boolean;
   downloadName: string;
   preview?: {
@@ -267,7 +275,7 @@ export function createCharxExportService(
 
   async function writeArchive(
     sink: ByteSink,
-    entries: unknown[],
+    entries: CharxZipEntry[],
     initialOffset: number,
   ): Promise<void> {
     await streamZip(sink, entries, { initialOffset });

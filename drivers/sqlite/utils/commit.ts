@@ -1,5 +1,9 @@
 //TODO Files requiring code review
 import type { Database } from "../../../shared/protocol/domain/legacy/database.ts";
+import type {
+  JsonObject,
+  JsonValue,
+} from "../../../shared/protocol/json.ts";
 import type { SettingFields } from "../../../shared/protocol/domain/setting.ts";
 import {
   AuthorNoteError,
@@ -48,7 +52,7 @@ export async function exportDatabaseSnapshot(
     return { revision, database: null };
   }
 
-  const database: Record<string, unknown> = {};
+  const database: JsonObject = {};
 
   const settings = await db.query<{ key: string; value_json: string }>(
     "SELECT key, value_json FROM settings ORDER BY key ASC",
@@ -71,7 +75,7 @@ export async function exportDatabaseSnapshot(
   );
   if (presets.length > 0) {
     database.botPresets = presets.map((r) => ({
-      ...(JSON.parse(r.data_json) as Record<string, unknown>),
+      ...(JSON.parse(r.data_json) as JsonObject),
       id: r.preset_id,
     }));
   }
@@ -81,7 +85,7 @@ export async function exportDatabaseSnapshot(
   );
   if (modules.length > 0) {
     database.modules = modules.map((r) => ({
-      ...(JSON.parse(r.data_json) as Record<string, unknown>),
+      ...(JSON.parse(r.data_json) as JsonObject),
       id: r.module_id,
     }));
   }
@@ -102,13 +106,15 @@ export async function exportDatabaseSnapshot(
     );
     const scriptMap = new Map(scripts.map((s) => [s.plugin_id, s.script]));
     database.plugins = plugins.map((p) => ({
-      ...(JSON.parse(p.data_json) as Record<string, unknown>),
+      ...(JSON.parse(p.data_json) as JsonObject),
       id: p.plugin_id,
       name: p.name,
-      displayName: p.display_name ?? undefined,
-      version: p.api_version ?? undefined,
-      versionOfPlugin: p.plugin_version ?? undefined,
-      updateURL: p.update_url ?? undefined,
+      ...(p.display_name !== null ? { displayName: p.display_name } : {}),
+      ...(p.api_version !== null ? { version: p.api_version } : {}),
+      ...(p.plugin_version !== null
+        ? { versionOfPlugin: p.plugin_version }
+        : {}),
+      ...(p.update_url !== null ? { updateURL: p.update_url } : {}),
       enabled: Boolean(p.enabled),
       script: scriptMap.get(p.plugin_id) ?? "",
     }));
@@ -126,7 +132,7 @@ export async function exportDatabaseSnapshot(
     "SELECT chat_id, data_json FROM messages ORDER BY chat_id ASC, position ASC, id ASC",
   );
 
-  const msgsByChat = new Map<string, unknown[]>();
+  const msgsByChat = new Map<string, JsonValue[]>();
   for (const m of msgRows) {
     let arr = msgsByChat.get(m.chat_id);
     if (!arr) {
@@ -136,7 +142,7 @@ export async function exportDatabaseSnapshot(
     arr.push(JSON.parse(m.data_json));
   }
 
-  const chatsByChar = new Map<string, unknown[]>();
+  const chatsByChar = new Map<string, JsonValue[]>();
   for (const ch of chatRows) {
     let arr = chatsByChar.get(ch.character_id);
     if (!arr) {
@@ -144,14 +150,14 @@ export async function exportDatabaseSnapshot(
       chatsByChar.set(ch.character_id, arr);
     }
     arr.push({
-      ...(JSON.parse(ch.data_json) as Record<string, unknown>),
+      ...(JSON.parse(ch.data_json) as JsonObject),
       id: ch.id,
       message: msgsByChat.get(ch.id) ?? [],
     });
   }
 
   database.characters = charRows.map((c) => ({
-    ...(JSON.parse(c.data_json) as Record<string, unknown>),
+    ...(JSON.parse(c.data_json) as JsonObject),
     chaId: c.id,
     chats: chatsByChar.get(c.id) ?? [],
   }));
@@ -248,7 +254,7 @@ export async function commitChanges(
         );
       }
       for (const item of commit.presets.upserts) {
-        const dataObj = { ...(item.data as Record<string, unknown>) };
+        const dataObj = { ...(item.data as JsonObject) };
         delete dataObj.id;
         const serialized = JSON.stringify(dataObj);
         const hash = await hashAuthorNote(serialized);
@@ -296,8 +302,8 @@ export async function commitChanges(
         );
       }
       for (const item of commit.modules.upserts) {
-        const dataObj: Record<string, unknown> = {
-          ...(item.data as Record<string, unknown>),
+        const dataObj: JsonObject = {
+          ...(item.data as JsonObject),
           id: item.id,
         };
         await tx.execute(
@@ -328,7 +334,7 @@ export async function commitChanges(
         );
       }
       for (const item of commit.plugins.upserts) {
-        const p = item.data as Record<string, unknown>;
+        const p = item.data as JsonObject;
         await tx.execute(
           `INSERT INTO plugins (plugin_id, position, name, display_name, api_version, plugin_version, update_url, enabled, data_json, updated_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -481,7 +487,7 @@ export async function commitChanges(
       }
     }
     for (const ch of commit.characters) {
-      const data = ch.data as Record<string, unknown>;
+      const data = ch.data as JsonObject;
       const kind = data.type === "group" ? "group" : "character";
       await tx.execute(
         `INSERT INTO characters (id, position, kind, name, image, last_interaction_time, trash_time, data_json, updated_at)
@@ -512,10 +518,11 @@ export async function commitChanges(
       ]);
       const tags = Array.isArray(data.tags) ? data.tags : [];
       for (let i = 0; i < tags.length; i++) {
-        if (typeof tags[i] === "string") {
+        const tag = tags[i];
+        if (typeof tag === "string") {
           await tx.execute(
             "INSERT INTO character_tags (character_id, position, tag) VALUES (?, ?, ?)",
-            [ch.id, i, tags[i]],
+            [ch.id, i, tag],
           );
         }
       }
@@ -548,7 +555,7 @@ export async function commitChanges(
       }
     }
     for (const ch of commit.chats) {
-      const data = ch.data as Record<string, unknown>;
+      const data = ch.data as JsonObject;
       await tx.execute(
         `INSERT INTO chats (id, character_id, position, name, folder_id, last_message_time, data_json, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -591,7 +598,7 @@ export async function commitChanges(
         msg.chatId,
         msg.id,
         msg.position,
-        msg.data as Record<string, unknown>,
+        msg.data as JsonObject,
       );
     }
 
@@ -624,7 +631,7 @@ export async function replaceDatabase(
 ): Promise<boolean> {
   onProgress?.("Preparing SQLite database replacement...", 0);
 
-  const raw = database as unknown as Record<string, unknown>;
+  const raw = database as unknown as JsonObject;
   const skipKeys = new Set([
     "characters",
     "botPresets",
@@ -640,7 +647,7 @@ export async function replaceDatabase(
   const pcs = raw.pluginCustomStorage;
   const pluginStorageUpserts: SqlCommit["root"]["upserts"] = [];
   if (pcs && typeof pcs === "object" && !Array.isArray(pcs)) {
-    for (const [k, v] of Object.entries(pcs as Record<string, unknown>)) {
+    for (const [k, v] of Object.entries(pcs as JsonObject)) {
       if (v !== undefined) pluginStorageUpserts.push({ key: k, value: v });
     }
   }
@@ -648,7 +655,7 @@ export async function replaceDatabase(
   const presetUpserts: NonNullable<SqlCommit["presets"]>["upserts"] = (
     Array.isArray(raw.botPresets) ? raw.botPresets : []
   )
-    .filter((p): p is Record<string, unknown> => p !== null && typeof p === "object")
+    .filter((p): p is JsonObject => p !== null && typeof p === "object")
     .map((p, i) => ({
       id: typeof p.id === "string" && p.id ? p.id : crypto.randomUUID(),
       position: i,
@@ -658,7 +665,7 @@ export async function replaceDatabase(
   const moduleUpserts: NonNullable<SqlCommit["modules"]>["upserts"] = (
     Array.isArray(raw.modules) ? raw.modules : []
   )
-    .filter((m): m is Record<string, unknown> => m !== null && typeof m === "object")
+    .filter((m): m is JsonObject => m !== null && typeof m === "object")
     .map((m, i) => ({
       id: typeof m.id === "string" && m.id ? m.id : crypto.randomUUID(),
       position: i,
@@ -669,7 +676,7 @@ export async function replaceDatabase(
   const pluginScripts: NonNullable<SqlCommit["plugins"]>["scripts"] = [];
   for (const [i, p] of (Array.isArray(raw.plugins) ? raw.plugins : []).entries()) {
     if (!p || typeof p !== "object") continue;
-    const rec = p as Record<string, unknown>;
+    const rec = p as JsonObject;
     const id =
       typeof rec.id === "string" && rec.id
         ? rec.id
@@ -688,7 +695,7 @@ export async function replaceDatabase(
     Array.isArray(raw.characters) ? raw.characters : []
   ).entries()) {
     if (!c || typeof c !== "object") continue;
-    const charRec = c as Record<string, unknown>;
+    const charRec = c as JsonObject;
     const charId =
       typeof charRec.chaId === "string" && charRec.chaId
         ? charRec.chaId
@@ -698,7 +705,7 @@ export async function replaceDatabase(
 
     for (const [hi, ch] of (Array.isArray(chats) ? chats : []).entries()) {
       if (!ch || typeof ch !== "object") continue;
-      const chatRec = ch as Record<string, unknown>;
+      const chatRec = ch as JsonObject;
       const chatId =
         typeof chatRec.id === "string" && chatRec.id
           ? chatRec.id
@@ -713,7 +720,7 @@ export async function replaceDatabase(
 
       for (const [mi, m] of (Array.isArray(message) ? message : []).entries()) {
         if (!m || typeof m !== "object") continue;
-        const msgRec = m as Record<string, unknown>;
+        const msgRec = m as JsonObject;
         const msgId =
           typeof msgRec.chatId === "string" && msgRec.chatId
             ? msgRec.chatId

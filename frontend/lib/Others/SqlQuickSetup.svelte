@@ -12,6 +12,7 @@
         isSqlVendorParamsComplete,
         type DbVendor,
         type NodeSqlStorageRuntime,
+        type SqlVendorConnectionParams,
         type SqlVendorFormValues,
     } from 'src/ts/storage/sql/nodeStorageTypes'
     import { sqlConfiguredStore } from 'src/ts/core/stores.svelte'
@@ -73,7 +74,7 @@
         }
     }
 
-    function buildParams(vendor: DbVendor): Record<string, unknown> {
+    function buildParams(vendor: DbVendor): SqlVendorConnectionParams {
         return buildSqlVendorParams(vendor, getFormValues(vendor))
     }
 

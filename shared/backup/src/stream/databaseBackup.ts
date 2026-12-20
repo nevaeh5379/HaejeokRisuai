@@ -1,4 +1,5 @@
 import type { LegacyBackupSqlRecord } from "../legacyRecords.ts";
+import type { JsonObject } from "../../../protocol/json.ts";
 
 export const PREFIX = "database.stream/";
 export const MAX_FRAGMENT_RECORDS = 256;
@@ -49,7 +50,7 @@ function positiveInteger(value: unknown): value is number {
   return Number.isSafeInteger(value) && (value as number) > 0;
 }
 
-function object(value: unknown): value is Record<string, unknown> {
+function object(value: unknown): value is JsonObject {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
@@ -136,15 +137,16 @@ export const Fragment = {
     ) {
       return null;
     }
+    const records: unknown = batch.records;
     if (
-      !Array.isArray(batch.records) ||
-      batch.records.length === 0 ||
-      batch.records.length > MAX_FRAGMENT_RECORDS
+      !Array.isArray(records) ||
+      records.length === 0 ||
+      records.length > MAX_FRAGMENT_RECORDS
     ) {
       return null;
     }
     // Normalize legacy envelopes without duplicating the bounded record array.
-    return Fragment.create(batch.index, batch.records);
+    return Fragment.create(batch.index, records);
   },
 };
 

@@ -1,3 +1,5 @@
+import type { JsonObject } from "./json.ts";
+
 export type TokenizerEncoding = (typeof TOKENIZER_ENCODINGS)[number];
 
 export type VectorSearchMetric = (typeof VECTOR_SEARCH_METRICS)[number];
@@ -50,7 +52,8 @@ export interface LoreMatchBatchResponse {
 
 export interface LoreResolveRequest {
   messages: LoreMessage[];
-  entries: Array<Record<string, unknown>>;
+  /** Prepared lore entries as prepared by the client; crossed as a JSON wire body. */
+  entries: JsonObject[];
   username: string;
   charName: string;
 }

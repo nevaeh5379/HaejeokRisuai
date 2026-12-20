@@ -97,9 +97,11 @@ import type {
 } from "../../shared/storage/src/sqlStorage.ts";
 import protocolSettings from "../../shared/protocol/settings.ts";
 import type { FetchTransport } from "./transport.ts";
+import type { JsonObject, JsonValue } from "../../shared/protocol/json.ts";
 import {
   StorageRpcWebSocketDisconnectedError,
   type StorageRpcSocketTransport,
+  type StorageRpcWireArg,
 } from "./storageRpcWebSocket.ts";
 
 const HEAVY_SETTING_KEYS: ReadonlySet<string> = new Set<string>(
@@ -164,7 +166,7 @@ const UNBATCHED_ROOT_METHODS: ReadonlySet<string> = new Set([
 interface PendingHttpBatchItem {
   domain: string;
   method: string;
-  encodedArgs: unknown[];
+  encodedArgs: StorageRpcWireArg[];
   resolve: (value: unknown) => void;
   reject: (reason: unknown) => void;
 }
@@ -185,7 +187,7 @@ interface BatchRpcWireItem extends RpcWirePayload {
 interface RecordFieldCacheEntry {
   domainRoot: string;
   expiresAt: number;
-  fields: Map<string, unknown>;
+  fields: Map<string, JsonValue | undefined>;
 }
 
 interface CoalescedEntry {
@@ -210,12 +212,15 @@ export class RpcSqlStorage implements ISqlStorage {
   private readonly recentReads = new Map<string, CoalescedEntry>();
   private readonly recentMessageReads = new Map<string, CoalescedEntry>();
   private readonly recordFieldCache = new Map<string, RecordFieldCacheEntry>();
-  private readonly settingKeyCache = new Map<string, unknown>();
-  private readonly inFlightSettingKeys = new Map<string, Promise<unknown>>();
+  private readonly settingKeyCache = new Map<string, JsonValue | undefined>();
+  private readonly inFlightSettingKeys = new Map<
+    string,
+    Promise<JsonValue | undefined>
+  >();
   private pendingSettingKeys = new Set<string>();
   private pendingSettingResolvers: Array<{
     keys: readonly string[];
-    resolve: (result: Record<string, unknown>) => void;
+    resolve: (result: JsonObject) => void;
     reject: (reason: unknown) => void;
   }> = [];
   private settingBatchScheduled = false;
@@ -227,7 +232,7 @@ export class RpcSqlStorage implements ISqlStorage {
       fields: Set<string>;
       waiters: Array<{
         keys: readonly string[];
-        resolve: (result: Record<string, unknown>) => void;
+        resolve: (result: JsonObject) => void;
         reject: (reason: unknown) => void;
       }>;
     }
@@ -349,8 +354,8 @@ export class RpcSqlStorage implements ISqlStorage {
       return Promise.resolve({} as Partial<Pick<SettingFields, K>>);
     }
 
-    const result: Record<string, unknown> = {};
-    const inFlightEntries: Array<[string, Promise<unknown>]> = [];
+    const result: JsonObject = {};
+    const inFlightEntries: Array<[string, Promise<JsonValue | undefined>]> = [];
     const missing: string[] = [];
     for (const key of keys) {
       const k = key as string;
@@ -432,10 +437,10 @@ export class RpcSqlStorage implements ISqlStorage {
 
     const registeredPromises = new Map<string, Promise<unknown>>();
     try {
-      const combined: Record<string, unknown> = {};
+      const combined: JsonObject = {};
       for (let i = 0; i < keys.length; i += SETTING_BATCH_CHUNK_SIZE) {
         const chunk = keys.slice(i, i + SETTING_BATCH_CHUNK_SIZE);
-        const chunkPromise = this.executeRpc<Record<string, unknown>>(
+        const chunkPromise = this.executeRpc<JsonObject>(
           "setting",
           "getMany",
           [chunk],
@@ -509,7 +514,7 @@ export class RpcSqlStorage implements ISqlStorage {
     const batchKey = `${domain}:${id}`;
     const now = Date.now();
     const cachedEntry = this.recordFieldCache.get(batchKey);
-    const cachedResult: Record<string, unknown> = {};
+    const cachedResult: JsonObject = {};
     const missingKeys: string[] = [];
 
     if (cachedEntry && cachedEntry.expiresAt > now) {
@@ -576,7 +581,7 @@ export class RpcSqlStorage implements ISqlStorage {
     for (const batch of batches) {
       const mergedFields = [...batch.fields].sort();
       const cacheKey = `${batch.domain}:${batch.id}`;
-      void this.rpc<Record<string, unknown>>(batch.domain, "read", [
+      void this.rpc<JsonObject>(batch.domain, "read", [
         batch.id,
         ...mergedFields,
       ]).then(
@@ -592,7 +597,7 @@ export class RpcSqlStorage implements ISqlStorage {
               entry = {
                 domainRoot: batch.domain,
                 expiresAt: now + COALESCE_TTL_MS,
-                fields: new Map<string, unknown>(),
+                fields: new Map<string, JsonValue | undefined>(),
               };
               this.recordFieldCache.set(cacheKey, entry);
             } else {
@@ -606,7 +611,7 @@ export class RpcSqlStorage implements ISqlStorage {
             }
           }
           for (const waiter of batch.waiters) {
-            const sliced: Record<string, unknown> = {};
+            const sliced: JsonObject = {};
             if (fullRecord && typeof fullRecord === "object") {
               for (const key of waiter.keys) {
                 if (key in fullRecord) {
@@ -629,7 +634,7 @@ export class RpcSqlStorage implements ISqlStorage {
   private async rpc<T>(
     domain: string,
     method: string,
-    args: unknown[] = [],
+    args: StorageRpcWireArg[] = [],
   ): Promise<T> {
     const isRead = READ_RPC_METHODS.has(method);
     const domainRoot = domain.split(".")[0];
@@ -653,7 +658,7 @@ export class RpcSqlStorage implements ISqlStorage {
         this.invalidateReadCache("setting", args[0]);
       } else if (isRecordPatch) {
         const recordId = args[0] as string;
-        const patch = args[1] as Record<string, unknown>;
+        const patch = args[1] as JsonObject;
         this.invalidateDomainRpcReadsOnly(domainRoot);
         const entry = this.recordFieldCache.get(`${domain}:${recordId}`);
         if (entry) {
@@ -779,7 +784,7 @@ export class RpcSqlStorage implements ISqlStorage {
   private async executeSingleHttpRpc<T>(
     domain: string,
     method: string,
-    encodedArgs: unknown[],
+    encodedArgs: StorageRpcWireArg[],
   ): Promise<T> {
     // Relative path so every transport resolves it: the worker ignores the host
     // and the HTTP transport prefixes its base, which keeps the call same-origin
@@ -901,8 +906,8 @@ export class RpcSqlStorage implements ISqlStorage {
   private async executeRpc<T>(
     domain: string,
     method: string,
-    args: unknown[] = [],
-    preEncodedArgs?: unknown[],
+    args: StorageRpcWireArg[] = [],
+    preEncodedArgs?: StorageRpcWireArg[],
   ): Promise<T> {
     const encodedArgs =
       preEncodedArgs ??
@@ -1564,7 +1569,10 @@ export class RpcSqlStorage implements ISqlStorage {
     get: (key: string): Promise<PluginStorageValue> =>
       this.rpc("pluginCustomStorage", "get", [key]),
     set: (key: string, value: PluginStorageValue): Promise<void> =>
-      this.rpc("pluginCustomStorage", "set", [key, value]),
+      this.rpc("pluginCustomStorage", "set", [
+        key,
+        value as StorageRpcWireArg,
+      ]),
     delete: (key: string): Promise<void> =>
       this.rpc("pluginCustomStorage", "delete", [key]),
     clear: (): Promise<void> => this.rpc("pluginCustomStorage", "clear"),
@@ -1605,7 +1613,7 @@ export class RpcSqlStorage implements ISqlStorage {
     get: (key: string): Promise<unknown | null> =>
       this.rpc("coldStorage", "get", [key]),
     set: (key: string, value: unknown): Promise<void> =>
-      this.rpc("coldStorage", "set", [key, value]),
+      this.rpc("coldStorage", "set", [key, value as StorageRpcWireArg]),
     delete: (keys: readonly string[]): Promise<number> =>
       this.rpc("coldStorage", "delete", [keys]),
     prune: (retainedKeys: readonly string[]): Promise<number> =>

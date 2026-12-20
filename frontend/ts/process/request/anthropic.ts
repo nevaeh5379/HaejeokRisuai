@@ -9,6 +9,7 @@ import {
   textifyReadableStream,
 } from "src/ts/core/globalApi.svelte";
 import { LLMFlags, LLMFormat } from "src/ts/model/modellist";
+import type { JsonObject } from "@risuai/protocol/json.ts";
 import { resolveClaudeThinkingType } from "src/ts/model/types";
 import { registerClaudeObserver } from "src/ts/gui/observer.svelte";
 import { isNodeServer, isTauri } from "src/ts/core/platform";
@@ -978,7 +979,7 @@ async function requestClaudeHTTP(
 
   let nodeTransport: {
     format: LLMFormat;
-    payload: Record<string, unknown>;
+    payload: JsonObject;
   } | null = null;
   if (
     replacerURL === DEFAULT_ANTHROPIC_MESSAGES_URL &&

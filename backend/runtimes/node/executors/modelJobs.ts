@@ -18,6 +18,7 @@ import {
   type DurableModelJobRecord,
   type NormalizedCreateModelJobRequest,
 } from "../../../../shared/protocol/modelJobs.ts";
+import type { JsonObject, JsonValue } from "../../../../shared/protocol/json.ts";
 
 const DEFAULT_TIMEOUT_MS = 10 * 60 * 1000;
 const MAX_TIMEOUT_MS = 60 * 60 * 1000;
@@ -32,9 +33,12 @@ const TERMINAL = new Set<string>(MODEL_JOB_TERMINAL_STATUSES);
  * 호스트 서버가 제공해야 하는 최소 로거 계약입니다.
  */
 interface JobLogger {
-  error: (message: string, ...args: unknown[]) => void;
-  warn?: (message: string, ...args: unknown[]) => void;
+  error: (message: string, ...args: LogArg[]) => void;
+  warn?: (message: string, ...args: LogArg[]) => void;
 }
+
+/** Extra logger payload: JSON-safe values plus caught errors. 로거 추가 페이로드: JSON 안전 값과 캐치된 오류입니다. */
+type LogArg = JsonValue | Error;
 
 /**
  * Lifecycle phase emitted for the durable model-job realtime event.
@@ -144,9 +148,7 @@ export function normalizeHeaders(input: unknown): Record<string, string> {
     "transfer-encoding",
     "upgrade",
   ]);
-  for (const [rawKey, rawValue] of Object.entries(
-    input as Record<string, unknown>,
-  )) {
+  for (const [rawKey, rawValue] of Object.entries(input as JsonObject)) {
     if (typeof rawKey !== "string" || typeof rawValue !== "string") continue;
     const key = rawKey.toLowerCase();
     if (!blocked.has(key)) out[key] = rawValue;
@@ -271,7 +273,10 @@ export function createModelJobManager({
         await fsp.rename(tmp, metadataPath);
       })
       .catch((error: unknown) =>
-        logger.error("[model-jobs] metadata write failed", error),
+        logger.error(
+          "[model-jobs] metadata write failed",
+          error instanceof Error ? error : String(error),
+        ),
       );
     return writeChain;
   }
@@ -301,7 +306,10 @@ export function createModelJobManager({
       const publicJob = publicRecord(record);
       if (publicJob) onEvent(type, publicJob, context);
     } catch (error) {
-      logger.warn?.("[model-jobs] event listener failed", error);
+      logger.warn?.(
+        "[model-jobs] event listener failed",
+        error instanceof Error ? error : String(error),
+      );
     }
   }
 
@@ -491,7 +499,10 @@ export function createModelJobManager({
       bodyBuffer: request.body ? Buffer.from(request.body, "utf8") : undefined,
       timeoutMs: normalizeTimeout(request.timeoutMs),
     }).catch((error: unknown) =>
-      logger.error("[model-jobs] run failed", error),
+      logger.error(
+        "[model-jobs] run failed",
+        error instanceof Error ? error : String(error),
+      ),
     );
     return { jobId: id, runPromise };
   }

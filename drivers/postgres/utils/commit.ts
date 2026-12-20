@@ -34,6 +34,7 @@ import {
   splitChat,
 } from "../relationalCodec.ts";
 import { rebuildSettings } from "../settingsCodec.ts";
+import type { JsonObject, JsonValue } from "../../../shared/protocol/json.ts";
 import type { PostgresDatabase } from "../type.ts";
 import * as authorNoteUtils from "./authorNote.ts";
 import {
@@ -41,7 +42,7 @@ import {
   ensureChatBranchGraphs,
   linkIncomingMessagesToActiveBranches,
 } from "./branch.ts";
-import { rebuild as rebuildChat } from "./chat.ts";
+import { rebuildChatSnapshot } from "./chat.ts";
 import { upsertMessageInTransaction } from "./message.ts";
 import { reorderModulesInTrx, upsertModuleInTrx } from "./module.ts";
 import {
@@ -61,7 +62,7 @@ function scalarSettingValue(row: {
   text_val: string | null;
   num_val: number | null;
   bool_val: boolean | null;
-}): unknown {
+}): JsonValue {
   if (row.bool_val !== null && row.bool_val !== undefined) return row.bool_val;
   if (row.num_val !== null && row.num_val !== undefined) return row.num_val;
   if (row.text_val === null || row.text_val === undefined) return null;
@@ -355,7 +356,7 @@ export async function exportDatabaseSnapshot(
 
     const complexKeys = new Set(settingValueRows.map((r) => r.setting_key));
     const complexSettings = settingsRows.filter((r) => complexKeys.has(r.key));
-    const database: Record<string, unknown> = rebuildSettings(
+    const database: JsonObject = rebuildSettings(
       complexSettings.map((r) => ({ key: r.key })),
       settingValueRows as unknown as Parameters<typeof rebuildSettings>[1],
     );
@@ -368,15 +369,15 @@ export async function exportDatabaseSnapshot(
     if (pluginCustomStorageRows.length > 0) {
       database.pluginCustomStorage = Object.fromEntries(
         pluginCustomStorageRows.map((r) => [r.key, decodeJsonValue(r.value)]),
-      );
+      ) as JsonObject;
     }
 
     if (botPresetRows.length > 0) {
       database.botPresets = botPresetRows.map((row) => {
         const data = decodeJsonValue(row.data);
         return data && typeof data === "object" && !Array.isArray(data)
-          ? { ...(data as Record<string, unknown>), id: row.preset_id }
-          : { id: row.preset_id, name: row.name };
+          ? ({ ...(data as JsonObject), id: row.preset_id } as JsonObject)
+          : ({ id: row.preset_id, name: row.name } as JsonObject);
       });
     }
 
@@ -386,7 +387,7 @@ export async function exportDatabaseSnapshot(
         moduleValues as unknown as Parameters<typeof rebuildSettings>[1],
       );
       database.modules = moduleRecords.map((r) => ({
-        ...((rebuiltModules[r.module_id] as Record<string, unknown>) ?? {}),
+        ...((rebuiltModules[r.module_id] as JsonObject) ?? {}),
         id: r.module_id,
       }));
     }
@@ -501,9 +502,7 @@ export async function exportDatabaseSnapshot(
       chatRelations,
       messageRelations,
       rebuildCharacter,
-      rebuildChat: rebuildChat as unknown as Parameters<
-        typeof rebuildDatabaseGraph
-      >[0]["rebuildChat"],
+      rebuildChat: rebuildChatSnapshot,
       rebuildMessage,
     });
 
@@ -579,7 +578,7 @@ async function upsertCharacterInTrx(
     await insertBatchedInTrx(
       trx,
       "character.scripts",
-      split.scripts.map((r: Record<string, unknown>) => ({
+      split.scripts.map((r: JsonObject) => ({
         ...r,
         trigger_payload:
           r.trigger_payload === null || r.trigger_payload === undefined
@@ -594,7 +593,7 @@ async function upsertCharacterInTrx(
     await insertBatchedInTrx(
       trx,
       "character.lore_entries",
-      split.lore.map((r: Record<string, unknown>) => ({
+      split.lore.map((r: JsonObject) => ({
         ...r,
         cache_payload:
           r.cache_payload === null || r.cache_payload === undefined
@@ -702,7 +701,7 @@ async function upsertChatInTrx(
     await insertBatchedInTrx(
       trx,
       "chat.memory",
-      split.memory.map((r: Record<string, unknown>) => ({
+      split.memory.map((r: JsonObject) => ({
         ...r,
         payload: JSON.stringify(r.payload),
       })) as never,
@@ -712,7 +711,7 @@ async function upsertChatInTrx(
     await insertBatchedInTrx(
       trx,
       "chat.lore_entries",
-      split.lore.map((r: Record<string, unknown>) => ({
+      split.lore.map((r: JsonObject) => ({
         ...r,
         cache_payload:
           r.cache_payload === null || r.cache_payload === undefined
@@ -868,7 +867,7 @@ export async function commitChanges(
         );
 
         for (const item of commit.presets.upserts) {
-          const dataObj = { ...(item.data as Record<string, unknown>) };
+          const dataObj = { ...(item.data as JsonObject) };
           delete dataObj.id;
           const serialized = JSON.stringify(encodeJsonValue(dataObj));
           const contentHash = createHash("sha256")
@@ -981,7 +980,7 @@ export async function commitChanges(
             trx,
             item.id,
             pos,
-            item.data as Record<string, unknown>,
+            item.data as JsonObject,
           );
         }
       }
@@ -1003,7 +1002,7 @@ export async function commitChanges(
         const pluginMetas = commit.plugins.upserts.map(
           (item) =>
             ({
-              ...(item.data as Record<string, unknown>),
+              ...(item.data as JsonObject),
               id: item.id,
               position: item.position ?? 0,
             }) as unknown as PluginMetadata,
@@ -1330,7 +1329,7 @@ export async function replaceDatabase(
 ): Promise<boolean> {
   onProgress?.("Preparing PostgreSQL database replacement...", 0);
 
-  const raw = database as unknown as Record<string, unknown>;
+  const raw = database as unknown as JsonObject;
   const rootUpserts: SqlCommit["root"]["upserts"] = [];
   const skipRootKeys = new Set([
     "characters",
@@ -1353,7 +1352,7 @@ export async function replaceDatabase(
     !Array.isArray(pluginCustomStorage)
   ) {
     for (const [key, value] of Object.entries(
-      pluginCustomStorage as Record<string, unknown>,
+      pluginCustomStorage as JsonObject,
     )) {
       if (value !== undefined) pluginStorageUpserts.push({ key, value });
     }
@@ -1362,7 +1361,7 @@ export async function replaceDatabase(
   const botPresets = Array.isArray(raw.botPresets) ? raw.botPresets : [];
   const presetUpserts: NonNullable<SqlCommit["presets"]>["upserts"] = [];
   for (let i = 0; i < botPresets.length; i++) {
-    const preset = botPresets[i] as Record<string, unknown>;
+    const preset = botPresets[i] as JsonObject;
     if (!preset || typeof preset !== "object") continue;
     const id =
       typeof preset.id === "string" && preset.id.length > 0
@@ -1378,7 +1377,7 @@ export async function replaceDatabase(
   const modules = Array.isArray(raw.modules) ? raw.modules : [];
   const moduleUpserts: NonNullable<SqlCommit["modules"]>["upserts"] = [];
   for (let i = 0; i < modules.length; i++) {
-    const mod = modules[i] as Record<string, unknown>;
+    const mod = modules[i] as JsonObject;
     if (!mod || typeof mod !== "object") continue;
     const id =
       typeof mod.id === "string" && mod.id.length > 0 ? mod.id : randomUUID();
@@ -1389,7 +1388,7 @@ export async function replaceDatabase(
   const pluginUpserts: NonNullable<SqlCommit["plugins"]>["upserts"] = [];
   const pluginScripts: NonNullable<SqlCommit["plugins"]>["scripts"] = [];
   for (let i = 0; i < plugins.length; i++) {
-    const p = plugins[i] as Record<string, unknown>;
+    const p = plugins[i] as JsonObject;
     if (!p || typeof p !== "object") continue;
     const id =
       typeof p.id === "string" && p.id.length > 0
@@ -1410,7 +1409,7 @@ export async function replaceDatabase(
   const messageUpserts: SqlCommit["messages"] = [];
 
   for (let ci = 0; ci < characters.length; ci++) {
-    const charObj = characters[ci] as Record<string, unknown>;
+    const charObj = characters[ci] as JsonObject;
     if (!charObj || typeof charObj !== "object") continue;
     const charId =
       typeof charObj.chaId === "string" && charObj.chaId.length > 0
@@ -1421,7 +1420,7 @@ export async function replaceDatabase(
 
     const chatList = Array.isArray(chats) ? chats : [];
     for (let hi = 0; hi < chatList.length; hi++) {
-      const chatObj = chatList[hi] as Record<string, unknown>;
+      const chatObj = chatList[hi] as JsonObject;
       if (!chatObj || typeof chatObj !== "object") continue;
       const chatId =
         typeof chatObj.id === "string" && chatObj.id.length > 0
@@ -1437,7 +1436,7 @@ export async function replaceDatabase(
 
       const msgList = Array.isArray(message) ? message : [];
       for (let mi = 0; mi < msgList.length; mi++) {
-        const msgObj = msgList[mi] as Record<string, unknown>;
+        const msgObj = msgList[mi] as JsonObject;
         if (!msgObj || typeof msgObj !== "object") continue;
         const msgId =
           typeof msgObj.chatId === "string" && msgObj.chatId.length > 0

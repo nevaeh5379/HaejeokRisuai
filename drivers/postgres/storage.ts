@@ -10,6 +10,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Pool } from "pg";
 import type { Database } from "../../shared/protocol/domain/legacy/database.ts";
+import type { JsonObject, SqlBindValue } from "../../shared/protocol/json.ts";
 import type {
   SqlCommit,
   SqlCommitResult,
@@ -69,9 +70,9 @@ type PoolLike = {
   connect(): Promise<{
     query(
       text: string,
-      parameters: readonly unknown[],
+      parameters: readonly SqlBindValue[],
     ): Promise<{
-      rows: Record<string, unknown>[];
+      rows: JsonObject[];
       rowCount?: number | null;
       command?: string;
     }>;

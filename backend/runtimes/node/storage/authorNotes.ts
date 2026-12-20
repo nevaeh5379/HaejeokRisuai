@@ -1,4 +1,8 @@
 import { loadMssql, loadOracle } from "./../util/runtimeModules.ts";
+import type {
+  JsonObject,
+  SqlBindValue,
+} from "../../../../shared/protocol/json.ts";
 import * as notes from "../../../../shared/protocol/src/authorNoteSql.ts";
 import type { AuthorNoteSql } from "../../../../shared/protocol/src/authorNoteSql.ts";
 
@@ -7,7 +11,7 @@ function authorNoteDatabase(
   vendor: "postgres" | "oracle" | "azure",
   client?: any,
 ): AuthorNoteSql {
-  const run = async (sql: string, values: unknown[] = []) => {
+  const run = async (sql: string, values: SqlBindValue[] = []) => {
     let index = 0;
     const converted = sql.replace(/\?/g, () =>
       vendor === "postgres"
@@ -57,8 +61,8 @@ function authorNoteDatabase(
         NOTE_COMMIT_RESULT: { type: oracle.STRING },
       },
     });
-    return (result.rows ?? []).map((row: Record<string, unknown>) => {
-      const lowerRow: Record<string, unknown> = {};
+    return (result.rows ?? []).map((row: JsonObject) => {
+      const lowerRow: JsonObject = {};
       const keys = Object.keys(row);
       for (let i = 0; i < keys.length; i++) {
         const key = keys[i];

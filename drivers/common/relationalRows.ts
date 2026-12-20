@@ -2,10 +2,14 @@
 
 import type { loreBook } from "../../shared/protocol/domain/database.ts";
 import type { PluginMetadata } from "../../shared/protocol/domain/pluginTypes.ts";
+import type {
+  JsonObject,
+  JsonValue,
+} from "../../shared/protocol/json.ts";
 import { SETTING_RELATION_DEFINITIONS as RAW_SETTING_RELATION_DEFINITIONS } from "../postgres/settingRelations.ts";
 
 /** A single row as returned by any of the supported SQL drivers. */
-export type SqlStorageRow = Record<string, unknown>;
+export type SqlStorageRow = JsonObject;
 
 /** One projected setting relation table declared by the settings codec. */
 export type SettingRelationDefinition = {
@@ -45,8 +49,8 @@ export type PluginRecordRow = {
   enabled: boolean | null;
 };
 
-/** Row of `system.plugin_scripts`. */
-export type PluginScriptRow = { plugin_id: string; script: unknown };
+/** Row of `system.plugin_scripts`. Vendors store the script as plain text. */
+export type PluginScriptRow = { plugin_id: string; script: string };
 
 /** Row of `system.bot_presets` including the stored preset payload. */
 export type BotPresetDataRow = {
@@ -139,7 +143,7 @@ export type SettingValueRow = {
  * Attribute row of a character, chat, archive or message. The owner id column
  * is attached by the writer, so it is absent from the split output.
  */
-export type AttributeRow = { key: string; value: unknown };
+export type AttributeRow = { key: string; value: JsonValue };
 
 /** Row of `character.characters`; absent scalars stay unset for the writer. */
 export type CharacterCoreRow = {
@@ -182,7 +186,7 @@ export type CharacterCoreRow = {
 export type CharacterAttributeRow = {
   character_id: string;
   key: string;
-  value: unknown;
+  value: JsonValue;
 };
 
 /** Row of `character.tags`. */
@@ -253,7 +257,7 @@ export type CharacterScriptRow = {
   script_type: string | null;
   flag: string | null;
   able_flag: boolean | null;
-  trigger_payload: unknown;
+  trigger_payload: JsonValue;
 };
 
 /** Row of `character.sd_data`. */
@@ -294,7 +298,7 @@ export type LoreEntryColumns = {
   book_version: number | null;
   folder: string | null;
   // TODO 컬럼 분리할 것
-  cache_payload: loreBook["loreCache"] | null;
+  cache_payload: NonNullable<loreBook["loreCache"]> | null;
 };
 
 /** Row of `character.lore_entries`. */
@@ -334,7 +338,7 @@ export type ChatCoreRow = {
 export type ChatAttributeRow = {
   chat_id: string;
   key: string;
-  value: unknown;
+  value: JsonValue;
 };
 
 /** Row of `chat.suggestions`. */
@@ -373,7 +377,7 @@ export type ChatBookmarkRow = {
 export type ChatMemoryRow = {
   chat_id: string;
   memory_type: string;
-  payload: unknown;
+  payload: JsonValue;
 };
 
 /** Row of `chat.messages`; exactly one content column is populated. */
@@ -397,7 +401,7 @@ export type MessageAttributeRow = {
   chat_id: string;
   message_id: string;
   key: string;
-  value: unknown;
+  value: JsonValue;
 };
 
 /** Row of `chat.message_generation`. */
@@ -436,7 +440,7 @@ export type MessagePromptItemRow = {
   chat_id: string;
   message_id: string;
   position: number;
-  payload: unknown;
+  payload: JsonValue;
 };
 
 /** Rows produced by `splitCharacter`, one entry per character relation. */
@@ -755,7 +759,7 @@ export type SyncProgressEvent = {
 export type SyncProgressCallback = (event: SyncProgressEvent) => void;
 
 /** Options of `sync`; the legacy form passes the progress callback directly. */
-export type SyncOptions = Record<string, unknown>;
+export type SyncOptions = JsonObject;
 
 /**
  * Transaction context reused when the storage-sync importer already owns the
@@ -946,12 +950,12 @@ export type ColdStorageSummaryRow = {
  * be read afterwards.
  * 원시 `SELECT *` 결과를 해당 쿼리가 만드는 행 타입으로 좁힙니다.
  */
-export function asRows<TRow>(rows: readonly unknown[]): TRow[] {
+export function asRows<TRow>(rows: readonly JsonValue[]): TRow[] {
   return rows as TRow[];
 }
 
-/** Narrow an unknown value to a plain array, keeping the element type unknown. */
-export function asUnknownArray(value: unknown): unknown[] | null {
+/** Narrow an unknown value to a plain JSON array. */
+export function asUnknownArray(value: unknown): JsonValue[] | null {
   return Array.isArray(value) ? value : null;
 }
 

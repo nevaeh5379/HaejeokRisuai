@@ -102,7 +102,7 @@ export class ModuleCollectionSync extends LegacyCollectionSync<
     const patch: ModuleUpdate = {};
     for (const key of PLUGIN_MODULE_KEYS) {
       if (converted[key] !== undefined) {
-        (patch as Record<string, unknown>)[key] = converted[key];
+        Object.assign(patch, { [key]: converted[key] });
       }
     }
     await created.update(patch);

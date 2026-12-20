@@ -8,6 +8,7 @@ import {
   validateGroupChatUpdate,
 } from "../../../shared/protocol/domain/groupChat.ts";
 import type { CharacterTables, CharactersTable, GroupMembersTable } from "../../../shared/protocol/tables/character.ts";
+import type { JsonObject, JsonRecord, JsonValue } from "../../../shared/protocol/json.ts";
 import { decodeJsonValue, encodeJsonValue } from "../jsonCodec.ts";
 import {
   CHARACTER_RELATIONS,
@@ -105,11 +106,11 @@ function isGroupAttributeKey(key: keyof GroupChatFields): boolean {
 function decodeGroupReadRow<K extends keyof GroupChatFields>(
   row: Partial<Selectable<CharactersTable>> & { id: string; kind: string },
   keys: readonly K[],
-  attributes: Record<string, unknown>,
-  relations: Partial<Record<GroupSharedRelationKey, Record<string, unknown>[]>>,
+  attributes: JsonRecord,
+  relations: Partial<Record<GroupSharedRelationKey, JsonObject[]>>,
   members: Selectable<GroupMembersTable>[],
 ): Pick<GroupChatFields, K> {
-  const values: Partial<Record<keyof GroupChatFields, unknown>> = {};
+  const values: { [K in keyof GroupChatFields]?: unknown } = {};
   for (const key of keys) {
     let value: unknown = groupChatDefault(key);
     if (isGroupColumnKey(key)) {
@@ -170,8 +171,8 @@ export class GroupStorage implements ISqlStorageDomain<"group"> {
   private async readAttributesMany(
     ids: readonly string[],
     keys: readonly (keyof GroupChatFields)[],
-  ): Promise<Map<string, Record<string, unknown>>> {
-    const map = new Map<string, Record<string, unknown>>();
+  ): Promise<Map<string, JsonRecord>> {
+    const map = new Map<string, JsonRecord>();
     if (ids.length === 0 || keys.length === 0) return map;
     const rows = await this.ctx.db
       .selectFrom("character.attributes")
@@ -220,17 +221,17 @@ export class GroupStorage implements ISqlStorageDomain<"group"> {
     ids: readonly string[],
     keys: readonly GroupSharedRelationKey[],
   ): Promise<
-    Map<string, Partial<Record<GroupSharedRelationKey, Record<string, unknown>[]>>>
+    Map<string, Partial<Record<GroupSharedRelationKey, JsonObject[]>>>
   > {
     const result = new Map<
       string,
-      Partial<Record<GroupSharedRelationKey, Record<string, unknown>[]>>
+      Partial<Record<GroupSharedRelationKey, JsonObject[]>>
     >();
     if (ids.length === 0 || keys.length === 0) return result;
     const loaded = await Promise.all(
       keys.map(async (key) => {
         const rel = CHARACTER_RELATIONS[key];
-        let rows: Array<{ character_id: string } & Record<string, unknown>>;
+        let rows: Array<{ character_id: string } & JsonObject>;
         if (rel.table === "character.greetings") {
           rows = await this.ctx.db
             .selectFrom("character.greetings")
@@ -493,8 +494,8 @@ export class GroupStorage implements ISqlStorageDomain<"group"> {
       const value = patch[key];
       if (isGroupColumnKey(key)) {
         const col = GROUP_FIELD_COLUMNS[key];
-        (columnPatch as Record<string, unknown>)[col] =
-          value === undefined ? null : value;
+        (columnPatch as Record<string, JsonValue>)[col] =
+          (value === undefined ? null : value) as JsonValue;
       } else if (isGroupRelationKey(key)) {
         relationKeys.push(key);
       } else if (isGroupAttributeKey(key)) {

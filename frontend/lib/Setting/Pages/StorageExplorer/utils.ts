@@ -2,6 +2,7 @@ import { forageStorage } from "src/ts/core/globalApi.svelte";
 import { NodeStorage } from "src/ts/storage/files/nodeStorage";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import * as m from "src/paraglide/messages";
+import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import type {
   AssetUsageInfo,
   AssetUsageMap,
@@ -135,7 +136,7 @@ export async function runStorageAnalysis(
 
   // Detail fields are loaded in one batched statement instead of being kept
   // resident in memory.
-  const detailById = new Map<string, Record<string, unknown>>();
+  const detailById = new Map<string, Partial<CharacterFields>>();
   if (storage.character.readMany && characters.length > 0) {
     try {
       const details = await storage.character.readMany(
@@ -149,7 +150,7 @@ export async function runStorageAnalysis(
         ],
       );
       for (const detail of details) {
-        detailById.set(detail.chaId, detail as Record<string, unknown>);
+        detailById.set(detail.chaId, detail);
       }
     } catch {
       // Detail loading is best-effort; analysis continues with list metadata.

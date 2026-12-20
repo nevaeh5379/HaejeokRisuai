@@ -2,7 +2,7 @@ export type SnapshotValue = [0, unknown] | [1, number];
 export type SnapshotOperation =
   | ["object", number]
   | ["array", number, number]
-  | ["native" | "rootNative", number, unknown]
+  | ["native" | "rootNative", number, object]
   | ["stream", number, number]
   | ["set", number, string | number, SnapshotValue]
   | ["root", string, SnapshotValue];
@@ -10,9 +10,12 @@ export type SnapshotOperation =
 // Self-contained: this function is embedded in the sandbox's nonce script.
 // Keep all runtime dependencies inside it, including after production minification.
 export function createDatabaseSnapshotReceiver() {
-  const nodes = new Map<number, any>();
-  const waiting = new Map<number, { target: any; key: string | number }[]>();
-  let result: Record<string, unknown> = {};
+  const nodes = new Map<number, object>();
+  const waiting = new Map<
+    number,
+    { target: object; key: string | number }[]
+  >();
+  let result: object = {};
   const value = (encoded: SnapshotValue): unknown => {
     if (encoded[0] === 0) return encoded[1];
     if (!nodes.has(encoded[1])) {
@@ -21,21 +24,21 @@ export function createDatabaseSnapshotReceiver() {
     return nodes.get(encoded[1]);
   };
   const assign = (
-    target: any,
+    target: object,
     key: string | number,
     encoded: SnapshotValue,
   ) => {
     if (key === "__proto__") return;
     if (encoded[0] === 1 && !nodes.has(encoded[1])) {
       // Reserve the original property position while native leaves are in flight.
-      target[key] = undefined;
+      Reflect.set(target, key, undefined);
       let slots = waiting.get(encoded[1]);
       if (!slots) {
         slots = [];
         waiting.set(encoded[1], slots);
       }
       slots.push({ target, key });
-    } else target[key] = value(encoded);
+    } else Reflect.set(target, key, value(encoded));
   };
   return {
     apply(operations: SnapshotOperation[]) {
@@ -50,7 +53,7 @@ export function createDatabaseSnapshotReceiver() {
           case "native":
             nodes.set(operation[1], operation[2]);
             for (const slot of waiting.get(operation[1]) ?? []) {
-              slot.target[slot.key] = operation[2];
+              Reflect.set(slot.target, slot.key, operation[2]);
             }
             waiting.delete(operation[1]);
             break;

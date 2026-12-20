@@ -1,4 +1,5 @@
 import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
+import type { JsonObject, JsonValue } from "@risuai/protocol/json.ts";
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
 import type {
   DatabaseSettings,
@@ -85,10 +86,10 @@ export type CBSRegisterArg = {
   getUserName: (target?: ChatExecutionTarget) => string;
   getPersonaPrompt: (target?: ChatExecutionTarget) => string;
   risuChatParser: (text: string, arg: matcherArg) => string;
-  makeArray: (arr: unknown[]) => string;
+  makeArray: (arr: JsonValue[]) => string;
   safeStructuredClone: <T>(obj: T) => T;
-  parseArray: (str: string) => unknown[];
-  parseDict: (str: string) => { [key: string]: unknown };
+  parseArray: (str: string) => JsonValue[];
+  parseDict: (str: string) => JsonObject;
   getChatVar: (key: string, target?: ChatExecutionTarget) => string;
   setChatVar: (
     key: string,
@@ -131,7 +132,7 @@ export const defaultCBSRegisterArg: CBSRegisterArg = {
   getUserName: () => "placeholder_user",
   getPersonaPrompt: () => "placeholder_persona",
   risuChatParser: (text: string) => text,
-  makeArray: (arr: unknown[]) => JSON.stringify(arr),
+  makeArray: (arr: JsonValue[]) => JSON.stringify(arr),
   safeStructuredClone: safeStructuredClone,
   parseArray: (str: string) => {
     try {

@@ -68,6 +68,28 @@ export interface StorageRuntime {
   maskPostgresConnectionString(value: string): string;
 }
 
+/**
+ * Masked, response-safe view of the stored vendor connection params: secrets
+ * are replaced by presence booleans. Mirrors `SqlVendorConnectionParams` from
+ * shared/protocol/storageConfig.ts as a plain type alias so the response stays
+ * assignable to `Record<string, unknown>` API contracts. 저장된 벤더 연결
+ * 파라미터의 마스킹된 응답 안전 뷰이며, 비밀은 존재 여부 boolean으로 대체됩니다.
+ */
+type MaskedDbParams = {
+  connectionString?: string;
+  server?: string;
+  database?: string;
+  user?: string;
+  password?: string;
+  tnsAlias?: string;
+  walletPath?: string;
+  walletPassword?: string;
+  port?: number | string;
+  poolMax?: number | string;
+  hasPassword?: boolean;
+  hasWalletPassword?: boolean;
+};
+
 /** Shape returned by the generic database config endpoint. 범용 데이터베이스 설정 엔드포인트가 반환하는 형태입니다. */
 export interface DbConfigResponse {
   vendor: SqlVendor;
@@ -76,7 +98,7 @@ export interface DbConfigResponse {
   managedByEnvironment: boolean;
   revision: number | null;
   initialized: boolean;
-  params: Record<string, unknown>;
+  params: MaskedDbParams;
   storedVendor: SqlVendor | null;
   runtime: PrimaryStorageRuntime;
 }
@@ -345,8 +367,8 @@ export async function createStorageRuntime(
 
   function buildDbConfigResponse(): DbConfigResponse {
     const stored = readStoredDbConfig(savePath);
-    const params: Record<string, unknown> = stored.params ?? {};
-    const maskedParams: Record<string, unknown> = {};
+    const params: MaskedDbParams = stored.params ?? {};
+    const maskedParams: MaskedDbParams = {};
     const effectiveVendor = stored.vendor || dbVendor;
     if (effectiveVendor === "postgres") {
       const connectionString =

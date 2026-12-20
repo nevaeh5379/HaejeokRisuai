@@ -13,6 +13,7 @@
     } from '@lucide/svelte'
     import * as m from "src/paraglide/messages";import Button from 'src/lib/UI/GUI/Button.svelte'
     import SelectInput from 'src/lib/UI/GUI/SelectInput.svelte'
+    import type { JsonObject } from '@risuai/protocol/json.ts'
     import type {
         NodePostgresColumnInfo,
         NodePostgresTableData,
@@ -396,7 +397,7 @@
             columnName: column.name,
             columnInfo: column,
             cellValue: value,
-            row
+            row: row as JsonObject
         }
     }
 

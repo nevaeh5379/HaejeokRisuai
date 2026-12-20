@@ -1,16 +1,21 @@
 export type { ObjectInfo } from "../../../../shared/comfyui-workflow";
 import type { ObjectInfo } from "../../../../shared/comfyui-workflow";
+import type { JsonObject, JsonValue } from "@risuai/protocol/json.ts";
+
+type ComfyWorkflowInputs = {
+  [key: string]: JsonValue | undefined;
+};
 
 export type ApiWorkflow = Record<
   string,
   {
     class_type: string;
-    inputs: Record<string, unknown>;
+    inputs: ComfyWorkflowInputs;
     _meta?: { title?: string };
   }
 >;
 
-function record(value: unknown): value is Record<string, unknown> {
+function record(value: unknown): value is JsonObject {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
 

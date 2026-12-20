@@ -1,3 +1,4 @@
+import type { JsonValue } from "../json.ts";
 import type { DurableModelJobRecord, ModelJobStatus } from "../modelJobs.ts";
 import type { SqlCommitImpact } from "./sqlCommit.ts";
 
@@ -196,8 +197,9 @@ export type RealtimeEventFrame = {
   [K in RealtimeEventName]: { event: K; data: RealtimeEventMap[K] };
 }[RealtimeEventName];
 
-interface UnknownRecord {
-  readonly [key: string]: unknown;
+/** A parsed JSON object as it arrives on the realtime wire. */
+interface WireRecord {
+  readonly [key: string]: JsonValue;
 }
 
 /**
@@ -209,7 +211,7 @@ interface UnknownRecord {
  */
 type Writable<T> = { -readonly [K in keyof T]: T[K] };
 
-function isRecord(value: unknown): value is UnknownRecord {
+function isRecord(value: unknown): value is WireRecord {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
@@ -253,7 +255,7 @@ function readNonNegativeInteger(value: unknown): number | undefined {
  */
 function readStringArray(value: unknown): readonly string[] | undefined {
   if (!Array.isArray(value)) return undefined;
-  const entries: unknown[] = value as unknown[];
+  const entries: JsonValue[] = value;
   for (const entry of entries) {
     if (
       typeof entry !== "string" ||
@@ -282,6 +284,17 @@ function readIdOrNull(
   return undefined;
 }
 
+/**
+ * Membership test against a closed string union, accepting any wire value.
+ * 닫힌 문자열 유니온에 대한 소속 검사입니다. 임의의 와이어 값도 받습니다.
+ */
+function includesKnownState<T extends string>(
+  states: readonly T[],
+  value: unknown,
+): value is T {
+  return (states as readonly string[]).includes(value as string);
+}
+
 const GENERATION_LIFECYCLE_STATES: readonly GenerationLifecycleState[] = [
   "started",
   "finished",
@@ -292,7 +305,7 @@ const GENERATION_LIFECYCLE_STATES: readonly GenerationLifecycleState[] = [
 function isGenerationLifecycleState(
   value: unknown,
 ): value is GenerationLifecycleState {
-  return (GENERATION_LIFECYCLE_STATES as readonly unknown[]).includes(value);
+  return includesKnownState(GENERATION_LIFECYCLE_STATES, value);
 }
 
 const MODEL_JOB_STATUS_VALUES: readonly ModelJobStatus[] = [
@@ -315,7 +328,7 @@ const LOCAL_BACKUP_IMPORT_STAGES: readonly RealtimeLocalBackupImportStage[] = [
 ];
 
 function isModelJobStatus(value: unknown): value is ModelJobStatus {
-  return (MODEL_JOB_STATUS_VALUES as readonly unknown[]).includes(value);
+  return includesKnownState(MODEL_JOB_STATUS_VALUES, value);
 }
 
 // Length budgets mirror the server-side hub validation, so a malformed or

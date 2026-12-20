@@ -17,6 +17,7 @@
         type NodePostgresRevision,
         type NodePostgresServerConfig,
         type NodePostgresTokenUsage,
+        type SqlVendorConnectionParams,
         type SqlVendorFormValues,
     } from 'src/ts/storage/sql/nodeStorageTypes'
     import { encodeRisuSaveLegacy } from 'src/ts/storage/backup/risuSave'
@@ -151,7 +152,7 @@
         }
     }
 
-    function buildParams(vendor: DbVendor): Record<string, unknown> {
+    function buildParams(vendor: DbVendor): SqlVendorConnectionParams {
         const values: SqlVendorFormValues = {
             connectionString,
             server: azureHost,
@@ -263,7 +264,7 @@
         }
     }
 
-    function buildBackupParams(vendor: DbVendor): Record<string, unknown> {
+    function buildBackupParams(vendor: DbVendor): SqlVendorConnectionParams {
         return buildSqlVendorParams(vendor, getBackupFormValues(vendor))
     }
 

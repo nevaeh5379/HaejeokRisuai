@@ -66,7 +66,9 @@
     });
 
     const defaultSettingsState = { ...createPresetSettings() } as unknown as SettingsState;
-    let dbState = $state<SettingsState>(structuredClone($state.snapshot(defaultSettingsState)));
+    // `dbState` is only ever replaced wholesale (never mutated in place), so
+    // raw state is enough here. $dbState는 전체 교체만으로 사용하므로 raw면 충분함.
+    let dbState = $state.raw<SettingsState>(structuredClone(defaultSettingsState));
     let lastSettingsSnapshot = "";
 
     $effect(() => {
@@ -74,13 +76,21 @@
         if (!incoming) return;
         const serialized = JSON.stringify(incoming);
         if (serialized === lastSettingsSnapshot) return;
-        dbState = structuredClone($state.snapshot(incoming));
+        // `Snapshot<SettingsState>` exceeds TS's instantiation depth for the
+        // huge settings type, so the snapshot argument is widened and the
+        // result narrowed back. 거대 설정 타입では Snapshot 인스턴스화가 깊이
+        // 제한을 넘으므로 인자를 넓혔다가 다시 좁힙니다.
+        dbState = structuredClone(
+            $state.snapshot(incoming as object) as SettingsState,
+        );
         lastSettingsSnapshot = serialized;
     });
 
     $effect(() => {
         if (!settingsQuery.data) return;
-        const snapshot = $state.snapshot(dbState);
+        // Raw state already holds a plain value; snapshotting it is the
+        // identity and would re-trigger the same instantiation depth limit.
+        const snapshot = dbState;
         const serialized = JSON.stringify(snapshot);
         if (serialized === lastSettingsSnapshot) return;
         const previous = JSON.parse(lastSettingsSnapshot) as Record<string, unknown>;

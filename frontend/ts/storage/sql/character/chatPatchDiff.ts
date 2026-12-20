@@ -1,4 +1,5 @@
 import type { ChatFields, ChatUpdate } from "@risuai/protocol/domain/chat.ts";
+import type { JsonObject, JsonValue } from "@risuai/protocol/json.ts";
 import isEqual from "lodash/isEqual";
 
 const MUTABLE_CHAT_UPDATE_KEYS: readonly (keyof ChatFields)[] = [
@@ -27,11 +28,11 @@ const MUTABLE_CHAT_UPDATE_KEYS: readonly (keyof ChatFields)[] = [
   "activeBtwSessionId",
 ];
 
-function clonePlainValue(value: unknown): unknown {
-  if (value === null || typeof value !== "object") return value;
+function clonePlainValue(value: unknown): JsonValue {
+  if (value === null || typeof value !== "object") return value as JsonValue;
   if (Array.isArray(value)) return value.map(clonePlainValue);
-  const copy: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+  const copy: JsonObject = {};
+  for (const [k, v] of Object.entries(value as JsonObject)) {
     copy[k] = clonePlainValue(v);
   }
   return copy;
@@ -50,7 +51,7 @@ export function snapshotChatFields(
   chat: Partial<ChatFields> | null | undefined,
 ): Partial<ChatFields> {
   if (!chat) return {};
-  const snapshot: Record<string, unknown> = {};
+  const snapshot: JsonObject = {};
   for (const key of MUTABLE_CHAT_UPDATE_KEYS) {
     if (!Object.hasOwn(chat, key)) continue;
     const value = chat[key];
@@ -79,7 +80,7 @@ export function diffChatUpdate(
   after: Partial<ChatFields> | null | undefined,
 ): ChatUpdate | null {
   if (!after) return null;
-  const patch: Record<string, unknown> = {};
+  const patch: JsonObject = {};
   let hasChange = false;
 
   for (const key of MUTABLE_CHAT_UPDATE_KEYS) {
@@ -88,7 +89,7 @@ export function diffChatUpdate(
     if (nextValue === undefined) continue;
     const prevValue = before?.[key];
     if (isEqual(prevValue, nextValue)) continue;
-    patch[key] = nextValue;
+    patch[key] = nextValue as JsonValue;
     hasChange = true;
   }
 

@@ -2,6 +2,7 @@ import { Hono, type MiddlewareHandler } from "hono";
 import { ndjsonResponse } from "../../../http/streamResponse.ts";
 import { getRemoteAddress } from "../../../http/clientAddress.ts";
 import type { ISqlStorage } from "../../../../../../shared/storage/src/sqlStorage.ts";
+import type { JsonObject } from "../../../../../../shared/protocol/json.ts";
 import type {
   BackupParams,
   BackupVendor,
@@ -10,7 +11,8 @@ import type {
 
 export type { BackupParams, BackupVendor, MaskedBackupParams };
 
-type RawBackupParams = Record<string, unknown>;
+/** Raw vendor connection parameters straight off the JSON wire. JSON 와이어에서 받은 원시 벤더 연결 파라미터입니다. */
+type RawBackupParams = JsonObject;
 
 type BackupRequestBody = {
   vendor?: unknown;
@@ -465,7 +467,7 @@ export function registerBackupRoutes(
   async function streamFullBackupOperation(
     operation: (
       sendProgress: (event: BackupProgress) => Promise<void>,
-    ) => Promise<Record<string, unknown> | null>,
+    ) => Promise<JsonObject | null>,
     fallbackError: string,
     errorCode: string,
   ): Promise<Response> {
@@ -532,11 +534,7 @@ export function registerBackupRoutes(
         );
       }
       return await streamFullBackupOperation(
-        async (sendProgress) =>
-          (await restoreBackupToMainDatabase(sendProgress)) as Record<
-            string,
-            unknown
-          >,
+        async (sendProgress) => await restoreBackupToMainDatabase(sendProgress),
         "Backup restore to main failed",
         "backup_restore_failed",
       );

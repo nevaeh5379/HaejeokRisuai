@@ -14,14 +14,17 @@
 declare module "pg" {
   /** Result of one `pg` query. `pg` 쿼리 한 번의 결과입니다. */
   export interface QueryResult {
-    rows: Record<string, unknown>[];
+    rows: import("../../shared/protocol/json.ts").JsonObject[];
     rowCount?: number | null;
     command?: string;
   }
 
   /** Single pooled connection. 풀에서 대여한 연결 하나입니다. */
   export interface PoolClient {
-    query(text: string, values?: readonly unknown[]): Promise<QueryResult>;
+    query(
+      text: string,
+      values?: readonly import("../../shared/protocol/json.ts").SqlBindValue[],
+    ): Promise<QueryResult>;
     release(): void;
   }
 
@@ -38,7 +41,10 @@ declare module "pg" {
     constructor(options?: PoolOptions);
     readonly options?: object;
     connect(): Promise<PoolClient>;
-    query(text: string, values?: readonly unknown[]): Promise<QueryResult>;
+    query(
+      text: string,
+      values?: readonly import("../../shared/protocol/json.ts").SqlBindValue[],
+    ): Promise<QueryResult>;
     end(): Promise<void>;
   }
 
@@ -52,9 +58,13 @@ declare module "oracledb" {
   export interface OracleConnection {
     execute(
       sql: string,
-      binds?: readonly unknown[] | Record<string, unknown>,
-      options?: Record<string, unknown>,
-    ): Promise<{ rows?: unknown[][] }>;
+      binds?:
+        | readonly import("../../shared/protocol/json.ts").SqlBindValue[]
+        | import("../../shared/protocol/json.ts").JsonObject,
+      options?: import("../../shared/protocol/json.ts").JsonObject,
+    ): Promise<{
+      rows?: import("../../shared/protocol/json.ts").JsonValue[][];
+    }>;
     close(): Promise<void>;
   }
 

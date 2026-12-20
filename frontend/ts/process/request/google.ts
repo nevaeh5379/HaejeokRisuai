@@ -643,7 +643,7 @@ async function requestGoogle(
           {
             body,
             headers,
-            modelId: arg.modelInfo.internalID,
+            modelId: arg.modelInfo.internalID ?? "",
             apiKey: googleApiKey,
           },
           arg.abortSignal,

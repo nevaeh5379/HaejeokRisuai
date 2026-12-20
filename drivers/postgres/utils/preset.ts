@@ -5,6 +5,7 @@ import type {
   PresetUpdate,
 } from "../../../shared/protocol/domain/preset.ts";
 import type { PresetSettings } from "../../../shared/protocol/domain/presetSchema.ts";
+import type { JsonObject, JsonValue } from "../../../shared/protocol/json.ts";
 import {
   defaultAutoSuggestPrompt,
   defaultJailbreak,
@@ -409,11 +410,11 @@ export function buildInitialPresetRecord(name: string): {
   serializedData: string;
   contentHash: string;
 } {
-  const data: Record<string, unknown> = { name };
+  const data: JsonObject = { name };
   for (const key of PRESET_SETTING_KEY_LIST) {
     const value = PRESET_SETTING_DEFAULTS[key]();
     if (value !== undefined) {
-      data[key] = value;
+      data[key] = value as JsonValue;
     }
   }
 
@@ -451,7 +452,7 @@ export function applyPresetPatch(
   contentHash: string;
 } {
   const base = parseStoredObject(existingData);
-  const nextData: Record<string, unknown> = { ...base };
+  const nextData: JsonObject = { ...base };
   delete nextData.id;
 
   const columnUpdates: Partial<{
@@ -469,7 +470,7 @@ export function applyPresetPatch(
   }
 
   for (const [key, value] of patch.setEntries) {
-    nextData[key] = encodeJsonValue(value);
+    nextData[key] = encodeJsonValue(value) as JsonValue;
     if (key === "name" && typeof value === "string") {
       columnUpdates.name = canUseText(value) ? value : "";
     } else if (key === "image" && typeof value === "string") {
@@ -499,7 +500,7 @@ export function decodePresetRow<K extends keyof PresetFields>(
   keys: readonly K[],
 ): Pick<PresetFields, K> {
   const projectedData = parseStoredObject(row.__data);
-  const result: Record<string, unknown> = {};
+  const result: { [P in keyof PresetFields]?: unknown } = {};
 
   for (const key of keys) {
     result[key] = decodePresetField(row, projectedData, key);
@@ -518,7 +519,7 @@ export function decodePresetListRow<K extends keyof PresetFields>(
   keys: readonly K[],
 ): Pick<PresetFields, K> & { id: string; position: number } {
   const projectedData = parseStoredObject(row.__data);
-  const result: Record<string, unknown> = {
+  const result: { [P in keyof PresetFields]?: unknown } = {
     id: row.preset_id,
     position: Number(row.position),
   };
@@ -621,16 +622,16 @@ export async function clearActivePresetId(
     .execute();
 }
 
-function parseStoredObject(value: unknown): Record<string, unknown> {
+function parseStoredObject(value: unknown): JsonObject {
   if (typeof value === "string") {
     const parsed: unknown = JSON.parse(value);
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-      return parsed as Record<string, unknown>;
+      return parsed as JsonObject;
     }
     return {};
   }
   if (value && typeof value === "object" && !Array.isArray(value)) {
-    return value as Record<string, unknown>;
+    return value as JsonObject;
   }
   return {};
 }
@@ -653,7 +654,7 @@ function decodeDedicatedString(
 
 function decodePresetField(
   row: PresetQueryRow,
-  projectedData: Record<string, unknown>,
+  projectedData: JsonObject,
   key: keyof PresetFields,
 ): unknown {
   if (key === "id") return row.preset_id;

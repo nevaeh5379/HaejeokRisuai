@@ -30,6 +30,7 @@ import { runScripted } from "../lua";
 import { calcString, substituteCalcVars } from "../../cbs";
 import type { ChatVarTarget } from "../../parser/chatVar.svelte";
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
+import type { JsonObject } from "@risuai/protocol/json.ts";
 
 import type {
   additonalSysPrompt,
@@ -49,7 +50,7 @@ const TRIGGER_TYPES = new Set([
 
 function isTriggerScript(value: unknown): value is triggerscript {
   if (!value || typeof value !== "object") return false;
-  const candidate = value as Record<string, unknown>;
+  const candidate = value as JsonObject;
   return (
     typeof candidate.comment === "string" &&
     typeof candidate.type === "string" &&

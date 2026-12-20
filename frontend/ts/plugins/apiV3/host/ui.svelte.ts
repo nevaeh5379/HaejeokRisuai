@@ -10,6 +10,7 @@ import {
   type MenuDef,
 } from "src/ts/core/stores.svelte";
 import { v4 } from "uuid";
+import type { JsonObject } from "@risuai/protocol/json.ts";
 import { getLogger } from "@logtape/logtape";
 
 const logger = getLogger(["haejeok", "plugin", "api"]);
@@ -78,7 +79,7 @@ export function createPluginUi(
     },
     registerBodyIntercepter: async (
       callback: (
-        body: Record<string, unknown>,
+        body: JsonObject,
         type: string,
       ) => unknown | Promise<unknown>,
     ) => {

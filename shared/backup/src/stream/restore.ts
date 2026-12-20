@@ -1,5 +1,6 @@
 import { PortableDatabaseStreamCollector } from "./collector.ts";
 import { MANIFEST_NAME, Fragment, Manifest } from "./databaseBackup.ts";
+import type { JsonObject } from "../../../protocol/json.ts";
 
 export interface PortableDatabaseStreamFragmentSink {
   writeFragment(fragment: Fragment): Promise<void>;
@@ -82,10 +83,10 @@ export class PortableDatabaseStreamRestoreCoordinator<
     this.#requireCollector().addFragment(fragment);
   }
 
-  finishCollected(): Record<string, unknown> | null {
+  finishCollected(): JsonObject | null {
     if (this.#mode !== "collector") return null;
     const collector: PortableDatabaseStreamCollector = this.#requireCollector();
-    const database: Record<string, unknown> = collector.finish();
+    const database: JsonObject = collector.finish();
     this.#collector = null;
     return database;
   }

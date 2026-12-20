@@ -847,7 +847,7 @@ function validateStorageSyncSqlPlan(value: unknown): NodeStorageSyncSqlPlan {
   return plan as NodeStorageSyncSqlPlan;
 }
 
-function hasInvalidStorageSyncCounts(counts: Record<string, unknown>): boolean {
+function hasInvalidStorageSyncCounts(counts: Record<string, number>): boolean {
   for (const key in counts) {
     if (!isNonNegativeSafeInteger(counts[key])) return true;
   }
@@ -866,7 +866,7 @@ function validateStorageSyncSqlValidation(
     !result.counts ||
     typeof result.counts !== "object" ||
     Array.isArray(result.counts) ||
-    hasInvalidStorageSyncCounts(result.counts as Record<string, unknown>)
+    hasInvalidStorageSyncCounts(result.counts)
   ) {
     throw new NodeApiCompatibilityError(
       "The storage server returned an invalid storage sync SQL validation result.",

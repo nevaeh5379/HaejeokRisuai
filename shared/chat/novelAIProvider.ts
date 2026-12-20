@@ -16,7 +16,7 @@ export interface NovelAIGenerationSettings {
   cfg_scale?: number;
 }
 
-export interface NovelAILogitBiasEntry {
+export type NovelAILogitBiasEntry = {
   sequence: number[];
   bias: number;
   ensure_sequence_finish: false;
@@ -30,13 +30,43 @@ export interface NovelAIRequestOptions {
   temperature?: number;
   maxTokens?: number;
   settings: NovelAIGenerationSettings;
-  logitBiasExp?: readonly NovelAILogitBiasEntry[];
+  logitBiasExp?: NovelAILogitBiasEntry[];
 }
 
-export interface NovelAIRequestBody {
+export type NovelAIParameters = {
+  temperature?: number;
+  max_length?: number;
+  min_length: number;
+  top_k: number;
+  top_p: number;
+  top_a: number;
+  tail_free_sampling: number;
+  repetition_penalty: number;
+  repetition_penalty_range: number;
+  repetition_penalty_slope: number;
+  repetition_penalty_frequency: number;
+  repetition_penalty_presence: number;
+  generate_until_sentence: boolean;
+  use_cache: boolean;
+  use_string: boolean;
+  return_full_text: boolean;
+  prefix: string;
+  order: number[];
+  typical_p: number;
+  repetition_penalty_whitelist: number[];
+  stop_sequences: number[][];
+  bad_words_ids: number[][];
+  logit_bias_exp: NovelAILogitBiasEntry[];
+  mirostat_lr: number;
+  mirostat_tau: number;
+  cfg_scale: number;
+  cfg_uc: string;
+}
+
+export type NovelAIRequestBody = {
   input: string;
   model: "kayra-v1" | "clio-v1";
-  parameters: Record<string, unknown>;
+  parameters: NovelAIParameters;
 }
 ("use strict");
 
@@ -46,7 +76,7 @@ const NOVELAI_GENERATE_URLS: Readonly<Record<NovelAIVariant, string>> =
     clio: "https://api.novelai.net/ai/generate",
   });
 
-const NOVELAI_BAD_WORD_IDS: readonly (readonly number[])[] = [
+const NOVELAI_BAD_WORD_IDS: number[][] = [
   [60],
   [62],
   [544],
@@ -386,7 +416,7 @@ function buildNovelAIRequest(options: NovelAIRequestOptions): {
   const variant: NovelAIVariant =
     options.modelId === "novelai_kayra" ? "kayra" : "clio";
   const settings = options.settings;
-  const parameters: Record<string, unknown> = {
+  const parameters: NovelAIParameters = {
     temperature: options.temperature,
     max_length: options.maxTokens,
     min_length: 1,
@@ -406,7 +436,7 @@ function buildNovelAIRequest(options: NovelAIRequestOptions): {
     prefix: options.adventureMode ? "theme_textadventure" : "vanilla",
     order: [6, 2, 3, 0, 4, 1, 5, 8],
     typical_p: settings.typicalp,
-    repetition_penalty_whitelist: NOVELAI_REPETITION_PENALTY_WHITELIST,
+    repetition_penalty_whitelist: [...NOVELAI_REPETITION_PENALTY_WHITELIST],
     stop_sequences: [[49287], [49405]],
     bad_words_ids: NOVELAI_BAD_WORD_IDS,
     logit_bias_exp: options.logitBiasExp ?? [],

@@ -545,8 +545,8 @@ export async function loadChatDataForTarget(
   characterId: string,
   chatId: string,
 ): Promise<{
-  characterFields: Record<string, unknown> | null;
-  chatFields: Record<string, unknown> | null;
+  characterFields: CharacterFields | GroupChatFields | null;
+  chatFields: ChatFields | null;
   messages: Message[];
 } | null> {
   if (!hasSqlStorage()) return null;
@@ -575,8 +575,8 @@ export async function loadChatDataForTarget(
     }
   }
   return {
-    characterFields: characterFields as Record<string, unknown> | null,
-    chatFields: chatFields as Record<string, unknown> | null,
+    characterFields: characterFields as CharacterFields | GroupChatFields | null,
+    chatFields: chatFields as ChatFields | null,
     messages: restoredMessages,
   };
 }

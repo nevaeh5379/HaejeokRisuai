@@ -29,7 +29,7 @@ export type {
   NodePostgresBotChatStats,
 } from "@risuai/protocol/databaseApi.ts";
 
-import type { DbVendor } from "@risuai/protocol/storageConfig.ts";
+import type { DbVendor, SqlVendorConnectionParams } from "@risuai/protocol/storageConfig.ts";
 
 export type {
   DbVendor,
@@ -37,6 +37,7 @@ export type {
   NodePostgresServerConfigUpdate,
   NodeSqlStorageRuntime,
   NodeSqlStorageRuntimeError,
+  SqlVendorConnectionParams,
 } from "@risuai/protocol/storageConfig.ts";
 
 export type {
@@ -71,7 +72,7 @@ export interface SqlVendorFormValues {
 export function buildSqlVendorParams(
   vendor: DbVendor,
   values: SqlVendorFormValues,
-): Record<string, unknown> {
+): SqlVendorConnectionParams {
   if (vendor === "postgres") {
     return {
       connectionString: values.connectionString?.trim() || "",

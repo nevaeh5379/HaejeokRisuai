@@ -1,3 +1,5 @@
+import type { JsonObject, JsonValue } from "../../shared/protocol/json.ts";
+
 // Persisted tag values must remain compatible with previously stored data.
 const TEXT_TAG = "__risu_pg_text_utf16le_v1_8e81b0b9__";
 const OBJECT_ENTRIES_TAG = "__risu_pg_object_entries_v1_8e81b0b9__";
@@ -29,7 +31,7 @@ function decodeScript(script?: unknown): unknown {
 }
 
 function defineJsonProperty(
-  target: Record<string, unknown>,
+  target: JsonObject,
   key: string,
   value: unknown,
 ): void {
@@ -72,8 +74,8 @@ function encodeJsonValue(value?: unknown): unknown {
 
   if (!value || typeof value !== "object") return value;
 
-  const rec = value as Record<string, unknown>;
-  const keys: (keyof typeof rec)[] = Object.keys(rec);
+  const rec = value as JsonObject;
+  const keys: string[] = Object.keys(rec);
 
   const requiresEntriesWrapper = keys.some(
     (key) =>
@@ -81,7 +83,7 @@ function encodeJsonValue(value?: unknown): unknown {
   );
   if (requiresEntriesWrapper) return encodeObjectEntries(rec, keys);
 
-  let encoded: Record<string, unknown> | null = null;
+  let encoded: JsonObject | null = null;
 
   keys
     .map((key) => {
@@ -97,7 +99,7 @@ function encodeJsonValue(value?: unknown): unknown {
 }
 
 function encodeObjectEntries(
-  rec: Record<string, unknown>,
+  rec: JsonObject,
   keys: readonly string[],
 ) {
   const entries: Array<[string | TextWrapper, unknown]> = new Array(
@@ -112,7 +114,7 @@ function encodeObjectEntries(
   };
 }
 
-function decodeTextWrapper(value: Record<string, unknown>): string | null {
+function decodeTextWrapper(value: JsonObject): string | null {
   if (!Object.hasOwn(value, TEXT_TAG) || typeof value[TEXT_TAG] !== "string") {
     return null;
   }
@@ -137,7 +139,7 @@ function decodeJsonValue(value?: unknown): unknown {
 
   if (!value || typeof value !== "object") return value;
 
-  const rec = value as Record<string, unknown>;
+  const rec = value as JsonObject;
   const decodedText = decodeTextWrapper(rec);
   if (decodedText !== null) return decodedText;
 
@@ -154,8 +156,8 @@ function decodeJsonValue(value?: unknown): unknown {
     }
 
     if (onlyEntriesTag) {
-      const entries = rec[OBJECT_ENTRIES_TAG] as unknown[];
-      const decodedObject: Record<string, unknown> = {};
+      const entries = rec[OBJECT_ENTRIES_TAG] as JsonValue[];
+      const decodedObject: JsonObject = {};
       for (const element of entries) {
         const entry = element;
         if (!Array.isArray(entry) || entry.length !== 2) {
@@ -174,10 +176,10 @@ function decodeJsonValue(value?: unknown): unknown {
 }
 
 function decodeJsonObject(
-  value: Record<string, unknown>,
-): Record<string, unknown> {
+  value: JsonObject,
+): JsonObject {
   const keys = Object.keys(value);
-  let decoded: Record<string, unknown> | null = null;
+  let decoded: JsonObject | null = null;
   for (let index = 0; index < keys.length; index++) {
     const key = keys[index];
     const item = value[key];

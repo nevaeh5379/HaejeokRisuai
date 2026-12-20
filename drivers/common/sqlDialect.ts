@@ -13,11 +13,22 @@
  * keyed by canonical (PostgreSQL) column names.
  */
 
+import type { SqlBindValue, JsonObject, JsonValue } from "../../shared/protocol/json.ts";
 import type { SqlColumnSpec, SqlTableSpec } from "./sqlTables.ts";
 import { sqlTable, sqlTableColumns } from "./sqlTables.ts";
 
 /** A row as handed to a dialect; keys are canonical column names. */
-export type SqlRow = Record<string, unknown>;
+export type SqlRow = JsonObject;
+
+/**
+ * A value a dialect can write to any column kind: JSON for `json` columns,
+ * raw bytes for `binary` columns, a timestamp for `timestamp` columns.
+ * 방언이 모든 컬럼 종류에 기록할 수 있는 값: JSON, 원시 바이트, 타임스탬프.
+ */
+export type SqlWriteValue = JsonValue | Uint8Array | Date;
+
+/** A row as handed to a dialect write method; keys are canonical column names. */
+export type SqlWriteRow = { [key: string]: SqlWriteValue };
 
 /** One "delete rows whose position >= length" instruction. */
 export type PositionalPruneSpec = {
@@ -77,14 +88,14 @@ export function encodeJsonValue(value: unknown): string | null {
  */
 export interface SqlDialect {
   /** `INSERT` every row of a writable table. */
-  insertRows(table: string, rows: readonly SqlRow[]): Promise<void>;
+  insertRows(table: string, rows: readonly SqlWriteRow[]): Promise<void>;
   /** `INSERT … ON CONFLICT/MERGE` on the spec key. Falls back to insert. */
-  upsertRows(table: string, rows: readonly SqlRow[]): Promise<void>;
+  upsertRows(table: string, rows: readonly SqlWriteRow[]): Promise<void>;
   /** Deletes rows matched by the given key tuples. */
   deleteByKeys(
     table: string,
     keyColumns: readonly string[],
-    rows: readonly (readonly unknown[])[],
+    rows: readonly (readonly SqlBindValue[])[],
   ): Promise<void>;
   /** Deletes rows whose `position` is at or past the owner's declared length. */
   prunePositions(

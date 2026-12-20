@@ -25,6 +25,7 @@ import {
 } from "../storage/backup/risuSave";
 import { normalizeDatabaseDefaults } from "../storage/database/databaseDefaults";
 import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
+import type { JsonObject } from "@risuai/protocol/json.ts";
 
 import { relaunch } from "@tauri-apps/plugin-process";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
@@ -1317,7 +1318,7 @@ async function restoreLocalBackupSourceUnlocked(
       streamingRestoreFinished = true;
       reportLocalBackupRestoreProgress("branches", { percent: 99.5 });
     } else {
-      const collectedDatabase: Record<string, unknown> | null =
+      const collectedDatabase: JsonObject | null =
         streamRestore.finishCollected();
       if (collectedDatabase) {
         if (pendingDatabase || decodedDatabase) {

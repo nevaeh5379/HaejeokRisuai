@@ -1,3 +1,4 @@
+import type { JsonObject } from "@risuai/protocol/json.ts";
 import {
   batchStorageNotifications,
   onStorageChanged,
@@ -85,8 +86,8 @@ export function deepEqual(a: unknown, b: unknown): boolean {
     return true;
   }
 
-  const recA = a as Record<string, unknown>;
-  const recB = b as Record<string, unknown>;
+  const recA = a as JsonObject;
+  const recB = b as JsonObject;
   const keysA = Object.keys(recA);
   const keysB = Object.keys(recB);
 

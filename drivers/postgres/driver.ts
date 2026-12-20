@@ -1,6 +1,7 @@
 //TODO Files requiring code review
 import { Pool } from "pg";
 import type {
+  DriverConfig,
   DriverConnectionTestResult,
   IStorageDriver,
   StorageDriverManifest,
@@ -43,7 +44,7 @@ export const postgresDriverManifest: StorageDriverManifest = {
   },
 };
 
-function resolvePostgresConfig(config: Record<string, unknown>): {
+function resolvePostgresConfig(config: DriverConfig): {
   connectionString: string;
   poolMax: number;
 } {
@@ -70,7 +71,7 @@ export const postgresDriver: IStorageDriver = {
   },
 
   async testConnection(
-    config: Record<string, unknown>,
+    config: DriverConfig,
   ): Promise<DriverConnectionTestResult> {
     const { connectionString } = resolvePostgresConfig(config);
     if (!connectionString) {
@@ -94,7 +95,7 @@ export const postgresDriver: IStorageDriver = {
     }
   },
 
-  async createStorage(config: Record<string, unknown>) {
+  async createStorage(config: DriverConfig) {
     const { connectionString, poolMax } = resolvePostgresConfig(config);
     if (!connectionString) {
       throw new Error("PostgreSQL driver requires connectionString");

@@ -1,3 +1,5 @@
+import type { JsonValue } from "../protocol/json.ts";
+
 export interface OpenAIToolCallLike {
   id?: string;
   type?: string;
@@ -5,7 +7,16 @@ export interface OpenAIToolCallLike {
     name?: string;
     arguments?: string;
   };
-  [key: string]: unknown;
+}
+
+export interface OpenAIToolDefinition {
+  type: "function";
+  function: {
+    name: string;
+    description?: string;
+    /** JSON Schema for the tool parameters (arbitrary provider JSON). */
+    parameters?: JsonValue;
+  };
 }
 
 export interface OpenAIStreamingToolCallDelta {
@@ -382,7 +393,7 @@ function applyOpenAIPostParameterBodyPolicies<T extends Record<string, any>>(
     deepSeekThinkingToggle?: boolean;
     deepSeekThinkingType?: string;
     deepSeekReasoningEffort?: string;
-    toolDefinitions?: unknown[];
+    toolDefinitions?: OpenAIToolDefinition[];
     reverseProxyOobaMode?: boolean;
     reverseProxyOobaArgs?: object;
     removeLogitBiasForInlay?: boolean;

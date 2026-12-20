@@ -6,11 +6,12 @@ import * as fflate from "fflate";
 import { decodeRPack, encodeRPack } from "src/ts/rpack/rpack_js.js";
 
 import type { TranslatorPreset } from "../../../shared/protocol/domain/translatorPresets.ts";
+import type { JsonObject, JsonValue } from "@risuai/protocol/json.ts";
 
 export interface TranslatorPresetStateLike {
   translatorPrompt?: string;
   translatorMaxResponse?: number;
-  translatorPresets?: unknown[];
+  translatorPresets?: JsonValue[] | TranslatorPreset[];
   translatorPresetId?: number;
 }
 
@@ -26,7 +27,7 @@ export const translatorPresetFileExtension = "risutl";
 export const translatorPresetImportExtensions = [translatorPresetFileExtension];
 const translatorPresetEncryptionKey = "risutl";
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+function isRecord(value: unknown): value is JsonObject {
   return typeof value === "object" && value !== null;
 }
 
@@ -110,13 +111,14 @@ export function normalizeTranslatorPresetState<
       ? state.translatorPresets
       : [defaultPreset];
 
-  state.translatorPresets = sourcePresets.map((preset, index) => {
+  const normalizedPresets = sourcePresets.map((preset, index) => {
     const normalizedPreset = isRecord(preset) ? preset : {};
     return createTranslatorPreset(
       getNormalizedTranslatorPresetName(normalizedPreset.name, index),
       normalizedPreset,
     );
   });
+  state.translatorPresets = normalizedPresets;
 
   const requestedId =
     typeof state.translatorPresetId === "number" &&
@@ -126,7 +128,7 @@ export function normalizeTranslatorPresetState<
 
   state.translatorPresetId = Math.min(
     Math.max(requestedId, 0),
-    Math.max(state.translatorPresets.length - 1, 0),
+    Math.max(normalizedPresets.length - 1, 0),
   );
 
   return syncCurrentTranslatorPresetToLegacyFields(state);

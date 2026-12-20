@@ -1,4 +1,5 @@
 import { createPresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
+import type { JsonObject } from "@risuai/protocol/json.ts";
 import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 import { getHelpMessage } from "src/lang";
@@ -501,7 +502,7 @@ function collectVisible(
   }
 }
 
-type LocaleMessages = Record<string, unknown>;
+type LocaleMessages = JsonObject;
 
 let englishMessagesPromise: Promise<LocaleMessages> | null = null;
 

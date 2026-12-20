@@ -7,6 +7,7 @@ import type {
 } from "@risuai/protocol/domain/character.ts";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { pickHashRand } from "src/ts/util/util";
+import type { JsonObject } from "@risuai/protocol/json.ts";
 import {
   type MCPTool,
   MCPToolHandler,
@@ -575,7 +576,10 @@ export class CharacterHandler extends MCPToolHandler {
     ];
   }
 
-  async setCharacterInfo(id: string, data: any): Promise<RPCToolCallContent[]> {
+  async setCharacterInfo(
+    id: string,
+    data: JsonObject,
+  ): Promise<RPCToolCallContent[]> {
     const char: CharacterFields | groupChat | undefined = await getCharacter(id);
     if (!char) {
       return [
@@ -619,8 +623,7 @@ export class CharacterHandler extends MCPToolHandler {
     } as const;
 
     const patch: CharacterUpdate = {};
-    for (const field of Object.keys(data)) {
-      const value = (data as Record<string, unknown>)[field];
+    for (const [field, value] of Object.entries(data)) {
       if (fieldRemap[field as keyof typeof fieldRemap]) {
         const realField = fieldRemap[field as keyof typeof fieldRemap];
         Object.assign(patch, { [realField]: value });

@@ -15,6 +15,7 @@ import type {
 } from "../../shared/protocol/tables/character.ts";
 import type { ChatsTable } from "../../shared/protocol/tables/chat.ts";
 import type { LoreEntryColumns } from "../common/relationalRows.ts";
+import type { JsonObject, JsonRecord, JsonValue } from "../../shared/protocol/json.ts";
 import { decodeJsonValue, encodeJsonValue } from "./jsonCodec.ts";
 
 const CHARACTER_SCALARS: any = {
@@ -1103,12 +1104,13 @@ export function isCharacterAttributeKey(key: keyof CharacterFields): boolean {
   );
 }
 
-export type CharacterReadRow = Record<string, unknown> & {
+export interface CharacterReadRow {
   id: string;
   kind: string;
   __revision: string | number;
-  __attributes?: Record<string, unknown> | string | null;
-};
+  __attributes?: JsonRecord | string | null;
+  [column: string]: JsonValue | string | number | JsonRecord | Date | undefined;
+}
 
 /** Both read paths decode only the projection requested by the caller. */
 export function decodeCharacterReadRow<K extends keyof CharacterFields>(
@@ -1117,9 +1119,9 @@ export function decodeCharacterReadRow<K extends keyof CharacterFields>(
 ): Pick<CharacterFields, K> {
   const attributes =
     typeof row.__attributes === "string"
-      ? (JSON.parse(row.__attributes) as Record<string, unknown>)
+      ? (JSON.parse(row.__attributes) as JsonRecord)
       : (row.__attributes ?? {});
-  const values: Partial<Record<keyof CharacterFields, unknown>> = {};
+  const values: { [K in keyof CharacterFields]?: unknown } = {};
   for (const key of keys) {
     let value: unknown = characterDefault(key);
     const column = characterColumn(key);
@@ -1130,8 +1132,8 @@ export function decodeCharacterReadRow<K extends keyof CharacterFields>(
         : row[column];
     } else if (relation) {
       const raw = row[key];
-      const rows: Record<string, unknown>[] =
-        typeof raw === "string" ? JSON.parse(raw) : (raw ?? []);
+      const rows: JsonObject[] =
+        typeof raw === "string" ? JSON.parse(raw) : ((raw ?? []) as JsonObject[]);
       if (rows.length) {
         rows.sort((a, b) => Number(a.position) - Number(b.position));
         value = rebuildCharacter(row, { [relation.related]: rows })[key];
@@ -1151,11 +1153,11 @@ export function decodeCharacterReadRow<K extends keyof CharacterFields>(
 }
 
 export interface EncodedCharacterPatch {
-  columns: Record<string, unknown>;
+  columns: JsonObject;
   relations: Array<
     CharacterRelation & {
       key: keyof CharacterFields;
-      rows: Record<string, unknown>[];
+      rows: JsonObject[];
     }
   >;
   attributeKeys: (keyof CharacterFields)[];
@@ -1191,7 +1193,7 @@ export function encodeCharacterPatch(
     const column = characterColumn(key);
     const relation = characterRelation(key);
     if (column) {
-      result.columns[column] = value;
+      result.columns[column] = value as JsonValue;
     }
 
     if (relation) {

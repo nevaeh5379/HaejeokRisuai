@@ -1,4 +1,5 @@
 import { isColdStorageBackupData } from "./coldStorage.ts";
+import type { JsonObject } from "../../protocol/json.ts";
 import {
   getColdStorageBackupKey,
   getInlayBackupKey,
@@ -42,7 +43,7 @@ export interface BackupRestoreEntryHandlers {
   onAsset(assetPath: string, data: Uint8Array): Promise<void> | void;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+function isRecord(value: unknown): value is JsonObject {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 

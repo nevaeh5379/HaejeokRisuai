@@ -18,6 +18,7 @@ import {
   type IllustrationTarget,
 } from "../../../../shared/protocol/src/illustration.ts";
 import type { SettingFields } from "../../../../shared/protocol/domain/setting.ts";
+import type { JsonObject } from "../../../../shared/protocol/json.ts";
 import type { ISqlStorage } from "../../../../shared/storage/src/sqlStorage.ts";
 import type {
   SqlCommit,
@@ -797,7 +798,8 @@ export function createNodeIllustrationExecutor(deps: Dependencies) {
       app.post(route, async (c) => {
         try {
           const body = (await c.req.json().catch(() => undefined)) as
-            Record<string, unknown> | undefined;
+            | JsonObject
+            | undefined;
           const input = route.endsWith("/retry")
             ? { ...body, action: body?.action ?? "retry" }
             : body;

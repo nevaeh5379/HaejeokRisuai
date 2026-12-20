@@ -1,3 +1,4 @@
+import type { JsonObject } from "@risuai/protocol/json.ts";
 import { DEFAULT_SETTINGS, type LogExporterSettings } from "./types";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 
@@ -13,16 +14,16 @@ const GLOBAL_SETTINGS_KEY = "logExporterGlobalSettings";
 
 type CharacterSettingsMap = Record<string, Partial<LogExporterSettings>>;
 
-function parseRecord(raw: unknown): Record<string, unknown> {
+function parseRecord(raw: unknown): JsonObject {
   if (raw && typeof raw === "object" && !Array.isArray(raw)) {
-    return raw as Record<string, unknown>;
+    return raw as JsonObject;
   }
 
   if (typeof raw === "string") {
     try {
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-        return parsed as Record<string, unknown>;
+        return parsed as JsonObject;
       }
     } catch {
       // malformed JSON

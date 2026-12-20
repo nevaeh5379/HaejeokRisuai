@@ -1,3 +1,4 @@
+import type { JsonValue } from "@risuai/protocol/json.ts";
 import { createPluginServices } from "./host/services";
 import {
   getPluginDatabase,
@@ -786,12 +787,12 @@ export function getV3PluginInstance(name: string) {
 (
   globalThis as typeof globalThis & {
     __debugV3Plugin?: (
-      code: string | ((...args: unknown[]) => unknown),
+      code: string | ((...args: JsonValue[]) => unknown),
       pluginName?: string,
     ) => Promise<unknown>;
   }
 ).__debugV3Plugin = (
-  code: string | ((...args: unknown[]) => unknown),
+  code: string | ((...args: JsonValue[]) => unknown),
   pluginName: string = "",
 ) => {
   if (code instanceof Function) code = `(${code.toString()})()`;

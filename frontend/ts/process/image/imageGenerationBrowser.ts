@@ -75,11 +75,10 @@ export async function getImageGenerationSettings(): Promise<ImageGenerationSetti
         })()
       : Promise.resolve(null),
   ]);
-  const globalRecord: Record<string, unknown> = { ...globalSettings };
-  const presetRecord: Record<string, unknown> = activePreset
-    ? { ...activePreset.settings }
-    : {};
-  const result: Record<string, unknown> = {};
+  const globalRecord = globalSettings as Partial<ImageGenerationSettings>;
+  const presetRecord = (activePreset?.settings ??
+    {}) as Partial<ImageGenerationSettings>;
+  const result = {} as Partial<ImageGenerationSettings>;
   for (let i = 0; i < IMAGE_GENERATION_SETTING_KEYS.length; i++) {
     const key = IMAGE_GENERATION_SETTING_KEYS[i];
     const sourceValue =
@@ -90,9 +89,9 @@ export async function getImageGenerationSettings(): Promise<ImageGenerationSetti
         : presetKeys.includes(key)
           ? presetRecord[key]
           : globalRecord[key];
-    result[key] = safeStructuredClone(sourceValue);
+    Object.assign(result, { [key]: safeStructuredClone(sourceValue) });
   }
-  return result as unknown as ImageGenerationSettings;
+  return result as ImageGenerationSettings;
 }
 
 /**

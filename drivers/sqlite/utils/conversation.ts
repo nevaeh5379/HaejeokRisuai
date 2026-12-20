@@ -24,6 +24,7 @@ import type {
   ChatUpdate,
 } from "../../../shared/protocol/domain/chat.ts";
 import type { Message } from "../../../shared/protocol/domain/database.ts";
+import type { JsonObject, JsonValue } from "../../../shared/protocol/json.ts";
 import type { SqlCommitResult } from "../../../shared/protocol/src/sqlCommit.ts";
 import type {
   RecentChat,
@@ -213,7 +214,7 @@ export async function createCharacter(
   chaId?: string,
 ): Promise<string> {
   const id = chaId ?? crypto.randomUUID();
-  const payload: Record<string, unknown> = {
+  const payload: JsonObject = {
     chaId: id,
     type: "character",
     name,
@@ -260,22 +261,25 @@ function projectCharacterRow<K extends keyof CharacterFields>(
   },
   keys: readonly K[],
 ): Pick<CharacterFields, K> {
-  const data = JSON.parse(row.data_json) as Record<string, unknown>;
-  const full: Record<string, unknown> = {
+  const data = JSON.parse(row.data_json) as JsonObject;
+  const full: JsonObject = {
     ...data,
     chaId: row.id,
     type: row.kind,
     name: row.name,
     image: row.image ?? data.image,
   };
-  const out: Record<string, unknown> = {};
+  const out: JsonObject = {};
   for (const k of keys) {
     const raw = full[k as string];
-    let value: unknown = raw === undefined ? characterDefault(k) : raw;
+    let value: JsonValue | undefined =
+      raw === undefined
+        ? (characterDefault(k) as JsonValue | undefined)
+        : raw;
     if (k === "viewScreen" && value !== "emotion" && value !== "imggen") {
       value = "none";
     }
-    out[k as string] = value;
+    if (value !== undefined) out[k as string] = value;
   }
   return out as Pick<CharacterFields, K>;
 }
@@ -371,11 +375,11 @@ export async function updateCharacter(
     if (rows.length === 0) throw new Error(`Character not found: ${id}`);
 
     const prev = rows[0];
-    const data = JSON.parse(prev.data_json) as Record<string, unknown>;
+    const data = JSON.parse(prev.data_json) as JsonObject;
     for (const [k, v] of Object.entries(patch)) {
       if (k === "chaId" || k === "type") continue;
       if (v === undefined) delete data[k];
-      else data[k] = v;
+      else data[k] = v as JsonValue;
     }
 
     const name = typeof data.name === "string" ? data.name : prev.name;
@@ -400,10 +404,11 @@ export async function updateCharacter(
       await tx.execute("DELETE FROM character_tags WHERE character_id = ?", [id]);
       const tags = Array.isArray(data.tags) ? data.tags : [];
       for (let i = 0; i < tags.length; i++) {
-        if (typeof tags[i] === "string") {
+        const tag = tags[i];
+        if (typeof tag === "string") {
           await tx.execute(
             "INSERT INTO character_tags (character_id, position, tag) VALUES (?, ?, ?)",
-            [id, i, tags[i]],
+            [id, i, tag],
           );
         }
       }
@@ -463,7 +468,7 @@ export async function createGroup(
   chaId?: string,
 ): Promise<string> {
   const id = chaId ?? crypto.randomUUID();
-  const payload: Record<string, unknown> = {
+  const payload: JsonObject = {
     chaId: id,
     type: "group",
     name,
@@ -516,25 +521,26 @@ function projectGroupRow<K extends keyof GroupChatFields>(
   },
   keys: readonly K[],
 ): Pick<GroupChatFields, K> {
-  const data = JSON.parse(row.data_json) as Record<string, unknown>;
-  const full: Record<string, unknown> = {
+  const data = JSON.parse(row.data_json) as JsonObject;
+  const full: JsonObject = {
     ...data,
     chaId: row.id,
     type: "group",
     name: row.name,
     image: row.image ?? data.image,
   };
-  const out: Record<string, unknown> = {};
+  const out: JsonObject = {};
   for (const k of keys) {
     const raw = full[k as string];
-    let value: unknown = raw === undefined ? groupChatDefault(k) : raw;
+    let value: JsonValue | undefined =
+      raw === undefined ? groupChatDefault(k) : raw;
     if (
       k === "viewScreen" &&
       (typeof value !== "string" || !VALID_GROUP_VIEW_SCREENS.has(value))
     ) {
       value = "none";
     }
-    out[k as string] = value;
+    if (value !== undefined) out[k as string] = value;
   }
   return out as Pick<GroupChatFields, K>;
 }
@@ -633,7 +639,7 @@ export async function updateGroup(
     if (rows.length === 0) throw new Error(`Group chat not found: ${id}`);
 
     const prev = rows[0];
-    const data = JSON.parse(prev.data_json) as Record<string, unknown>;
+    const data = JSON.parse(prev.data_json) as JsonObject;
     for (const [k, v] of Object.entries(patch)) {
       if (k === "chaId" || k === "type") continue;
       if (v === undefined) delete data[k];
@@ -703,8 +709,8 @@ export async function readChat<K extends keyof ChatFields>(
   }>("SELECT * FROM chats WHERE id = ?", [id]);
   if (rows.length === 0) throw new Error(`Chat not found: ${id}`);
   const row = rows[0];
-  const data = JSON.parse(row.data_json) as Record<string, unknown>;
-  const full: Record<string, unknown> = {
+  const data = JSON.parse(row.data_json) as JsonObject;
+  const full: JsonObject = {
     ...data,
     id: row.id,
     position: Number(row.position),
@@ -714,7 +720,7 @@ export async function readChat<K extends keyof ChatFields>(
       ? { lastDate: Number(row.last_message_time) }
       : {}),
   };
-  const out: Record<string, unknown> = {};
+  const out: JsonObject = {};
   for (const k of keys) out[k as string] = full[k as string];
   return out as Pick<ChatFields, K>;
 }
@@ -751,8 +757,8 @@ export async function readManyChats<K extends keyof ChatFields>(
       data_json: string;
     }>(`SELECT * FROM chats WHERE id IN (${placeholders})`, chunk);
     for (const row of rows) {
-      const data = JSON.parse(row.data_json) as Record<string, unknown>;
-      const full: Record<string, unknown> = {
+      const data = JSON.parse(row.data_json) as JsonObject;
+      const full: JsonObject = {
         ...data,
         id: row.id,
         characterId: row.character_id,
@@ -763,7 +769,7 @@ export async function readManyChats<K extends keyof ChatFields>(
           ? { lastDate: Number(row.last_message_time) }
           : {}),
       };
-      const out: Record<string, unknown> = { id: row.id };
+      const out: JsonObject = { id: row.id };
       for (const k of keys) out[k as string] = full[k as string];
       byId.set(row.id, out as Pick<ChatFields, K> & { id: string });
     }
@@ -805,7 +811,7 @@ export async function updateChat(
     if (rows.length === 0) throw new Error(`Chat not found: ${id}`);
 
     const prev = rows[0];
-    const data = JSON.parse(prev.data_json) as Record<string, unknown>;
+    const data = JSON.parse(prev.data_json) as JsonObject;
     for (const [k, v] of Object.entries(patch)) {
       if (k === "id" || k === "position") continue;
       if (v === undefined || (k === "folderId" && v === null)) delete data[k];
@@ -1043,7 +1049,7 @@ function normalizeChatFolders(raw: unknown): ChatFolder[] {
   const folders: ChatFolder[] = [];
   for (const item of raw) {
     if (!item || typeof item !== "object") continue;
-    const entry = item as Record<string, unknown>;
+    const entry = item as JsonObject;
     if (typeof entry.id !== "string" || entry.id.length === 0) continue;
     folders.push({
       id: entry.id,
@@ -1072,7 +1078,7 @@ export async function listChatFolders(
     [characterId],
   );
   if (rows.length === 0) return [];
-  const data = JSON.parse(rows[0].data_json) as Record<string, unknown>;
+  const data = JSON.parse(rows[0].data_json) as JsonObject;
   return normalizeChatFolders(data.chatFolders);
 }
 
@@ -1114,7 +1120,7 @@ export async function createChatFolder(
     if (rows.length === 0) {
       throw new Error(`Character not found: ${characterId}`);
     }
-    const data = JSON.parse(rows[0].data_json) as Record<string, unknown>;
+    const data = JSON.parse(rows[0].data_json) as JsonObject;
     const folders = normalizeChatFolders(data.chatFolders);
     if (position !== undefined && position > folders.length) {
       throw new Error(`Invalid position: must not exceed ${folders.length}`);
@@ -1160,7 +1166,7 @@ export async function updateChatFolder(
     if (rows.length === 0) {
       throw new Error(`Chat folder not found: ${characterId}/${folderId}`);
     }
-    const data = JSON.parse(rows[0].data_json) as Record<string, unknown>;
+    const data = JSON.parse(rows[0].data_json) as JsonObject;
     const folders = normalizeChatFolders(data.chatFolders);
     const idx = folders.findIndex((f) => f.id === folderId);
     if (idx === -1) {
@@ -1201,10 +1207,7 @@ export async function updateChatFolder(
         [characterId, folderId],
       );
       for (const chatRow of affectedChats) {
-        const chatData = JSON.parse(chatRow.data_json) as Record<
-          string,
-          unknown
-        >;
+        const chatData = JSON.parse(chatRow.data_json) as JsonObject;
         chatData.folderId = patch.id;
         await tx.execute(
           "UPDATE chats SET folder_id = ?, data_json = ?, updated_at = ? WHERE id = ?",
@@ -1238,7 +1241,7 @@ export async function deleteChatFolder(
     if (rows.length === 0) {
       throw new Error(`Chat folder not found: ${characterId}/${folderId}`);
     }
-    const data = JSON.parse(rows[0].data_json) as Record<string, unknown>;
+    const data = JSON.parse(rows[0].data_json) as JsonObject;
     const folders = normalizeChatFolders(data.chatFolders);
     const idx = folders.findIndex((f) => f.id === folderId);
     if (idx === -1) {
@@ -1260,7 +1263,7 @@ export async function deleteChatFolder(
       [characterId, folderId],
     );
     for (const chatRow of affectedChats) {
-      const chatData = JSON.parse(chatRow.data_json) as Record<string, unknown>;
+      const chatData = JSON.parse(chatRow.data_json) as JsonObject;
       delete chatData.folderId;
       await tx.execute(
         "UPDATE chats SET folder_id = NULL, data_json = ?, updated_at = ? WHERE id = ?",
@@ -1299,7 +1302,7 @@ export async function moveChatFolder(
     if (rows.length === 0) {
       throw new Error(`Chat folder not found: ${characterId}/${folderId}`);
     }
-    const data = JSON.parse(rows[0].data_json) as Record<string, unknown>;
+    const data = JSON.parse(rows[0].data_json) as JsonObject;
     const folders = normalizeChatFolders(data.chatFolders);
     const idx = folders.findIndex((f) => f.id === folderId);
     if (idx === -1) {
@@ -1485,9 +1488,9 @@ export async function upsertMessageInTrx(
   chatId: string,
   messageId: string,
   position: number,
-  message: Record<string, unknown>,
+  message: JsonObject,
 ): Promise<void> {
-  const gen = message.generationInfo as Record<string, unknown> | undefined;
+  const gen = message.generationInfo as JsonObject | undefined;
   const contentText = typeof message.data === "string" ? message.data : null;
   const sentTime = typeof message.time === "number" ? message.time : null;
 
@@ -1620,7 +1623,7 @@ export async function saveMessage(
       chatId,
       messageId,
       message.position ?? 0,
-      message as unknown as Record<string, unknown>,
+      message as unknown as JsonObject,
     );
     return { revision: rev.storageRevision };
   });

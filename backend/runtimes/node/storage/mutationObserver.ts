@@ -131,7 +131,7 @@ export function createStorageMutationObserver(
         const commit = invocation.args[0];
         if (commit && typeof commit === "object") {
           notifyCommit(
-            commit as SqlCommit,
+            commit as unknown as SqlCommit,
             invocation.revision ?? 0,
             sourceClientId,
           );
