@@ -63,13 +63,13 @@ function viewAssetConfig(value: unknown): AssetConfigView {
 }
 
 /**
- * Resolves the legacy `s3Config || config || {}` selection chain.
- * 레거시 `s3Config || config || {}` 선택 체인을 해석합니다.
+ * Reads the active manager S3 config view.
+ * 활성 관리자의 S3 설정 뷰를 읽습니다.
  */
 function readManagedAssetConfig(
   manager: AssetStorageManager,
 ): AssetConfigView {
-  return viewAssetConfig(manager.s3Config || manager.config || {});
+  return viewAssetConfig(manager.s3Config);
 }
 
 /**
