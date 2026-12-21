@@ -4,7 +4,10 @@ import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
 import type { JsonObject } from "@risuai/protocol/json.ts";
 import { parseJsonObject, parseJsonValue } from "@risuai/protocol/jsonValue.ts";
 import { objectProperty } from "@risuai/protocol/objectProperty.ts";
-import { isPresetStoreSettingKey } from "../storage/sql/sqlDeferredSettings";
+import {
+  isPresetStoreSettingKey,
+  PRESET_STORE_SETTING_KEYS,
+} from "../storage/sql/sqlDeferredSettings";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 import { getMessageByKey } from "src/lang/dynamic";
 import { accessibilitySettingsItems } from "./accessibilitySettingsData";
@@ -37,17 +40,19 @@ function getSetting(
   key: SettingKey,
   ctx: SettingContext,
 ): RootSettingValue | undefined {
-  if (isPresetStoreSettingKey(key)) return ctx.preset[key];
+  const presetKey = PRESET_STORE_SETTING_KEYS.find((k) => k === key);
+  if (presetKey !== undefined) return ctx.preset[presetKey];
   return ctx.db[key];
 }
 
 /**
  * Reads a root setting value from an untrusted key string, walking the object
  * safely without type assertions.
- * 신뢰할 수 없는 키 문자열로 루트 설정 값을 safely 읽고, 타입 단언 없이 객체를 안전하게 순회합니다.
+ * 신뢰할 수 없는 키 문자열로 루트 설정 값을 안전하게 읽습니다.
  */
 function readSettingValue(key: string, ctx: SettingContext): unknown {
-  if (isPresetStoreSettingKey(key)) return ctx.preset[key];
+  const presetKey = PRESET_STORE_SETTING_KEYS.find((k) => k === key);
+  if (presetKey !== undefined) return ctx.preset[presetKey];
   return objectProperty(ctx.db, key);
 }
 
