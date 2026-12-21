@@ -48,12 +48,14 @@
   }
 
   function handleCategoryChange(event: Event) {
-    const target = event.target as HTMLSelectElement;
+    const target = event.currentTarget;
+    if (!(target instanceof HTMLSelectElement)) return;
     onUpdateSelectedCategory(target.value);
   }
 
   function handleBulkSelectInputChange(event: Event) {
-    const target = event.target as HTMLInputElement;
+    const target = event.currentTarget;
+    if (!(target instanceof HTMLInputElement)) return;
     onUpdateBulkSelectInput(target.value);
   }
 
@@ -66,7 +68,11 @@
 
 <!-- Bulk Edit Action Bar -->
 {#if bulkEditState.isEnabled}
-  <div class="sticky bottom-0 p-3 bg-zinc-800 border-t border-zinc-700 rounded-b-lg">
+  <div
+    class="sticky bottom-0 p-3 bg-zinc-800 border-t border-zinc-700 rounded-b-lg"
+    data-important-only={showImportantOnly}
+    data-category-filter={selectedCategoryFilter}
+  >
     <div class="flex items-center justify-between">
       <!-- Left Side: Resummarize Button -->
       <div class="flex items-center gap-2">
@@ -90,7 +96,7 @@
           value={bulkEditState.selectedCategory}
           onchange={handleCategoryChange}
         >
-          {#each categories as category}
+          {#each categories as category (category.id)}
             <option value={category.id}>{category.name}</option>
           {/each}
         </select>

@@ -22,6 +22,7 @@
     openMobileSettingsPage,
   } from "src/ts/core/stores.svelte";
   import type { SearchState, BulkEditState, CategoryManagerState, FilterState, UIState } from "./types";
+  import type { SerializableHypaV3Data } from "@risuai/protocol/domain/hypaV3Data.ts";
 
   /** Search state with a nullable input ref before the input mounts.
    * 입력 요소가 마운트되기 전 null 참조를 허용하는 검색 상태입니다. */
@@ -38,7 +39,7 @@
     categoryManagerState?: CategoryManagerState;
     filterState?: FilterState;
     uiState?: UIState;
-    hypaV3Data: any;
+    hypaV3Data: SerializableHypaV3Data;
     onResetData?: () => Promise<void>;
     onToggleBulkEditMode?: () => void;
     onOpenCategoryManager?: () => void;
@@ -128,7 +129,11 @@
   }
 </script>
 
-<div class="flex items-center justify-between mb-2 sm:mb-4">
+<div
+  class="flex items-center justify-between mb-2 sm:mb-4"
+  data-summary-count={hypaV3Data.summaries.length}
+  data-dropdown-open={uiState?.dropdownOpen ?? false}
+>
   <!-- Modal Title -->
   <h1 class="text-lg font-semibold sm:text-2xl text-zinc-300">
     {m.hypaV3Modal_titleLabel()}

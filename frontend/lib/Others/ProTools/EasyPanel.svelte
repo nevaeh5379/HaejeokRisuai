@@ -5,18 +5,13 @@
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
   import { PRESET_SETTING_KEYS, createPresetSettings, type PresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
   import * as m from "src/paraglide/messages";
-    import ClaudeThinkingSeparateParams from "src/lib/Setting/Pages/ClaudeThinkingSeparateParams.svelte";
     import SegmentedControl from "src/lib/UI/GUI/SegmentedControl.svelte";
-    import SliderInput from "src/lib/UI/GUI/SliderInput.svelte";
     import ModelList from "src/lib/UI/ModelList.svelte";
     import { easyPanelStore } from "src/ts/core/stores.svelte";
-    import Help from "../Help.svelte";
     import Button from "src/lib/UI/GUI/Button.svelte";
     import CheckInput from "src/lib/UI/GUI/CheckInput.svelte";
     import AllSeperateParameters from "../AllSeperateParameters.svelte";
-    import { onMount } from "svelte";
     import { XIcon } from "@lucide/svelte";
-    import TextInput from "src/lib/UI/GUI/TextInput.svelte";
     import CustomModelsSettings from "src/lib/Setting/Pages/Advanced/CustomModelsSettings.svelte";
 
     let selectedOption = $state('models');
@@ -74,7 +69,7 @@
             );
             return {
                 id: targetId,
-                name: raw.name ?? "",
+                name: raw.name,
                 image: raw.image ?? "",
                 settings: createPresetSettings(raw),
             };
@@ -109,11 +104,10 @@
         if (!settingsLoaded || snapshot !== lastSettingsSnapshot) {
             settingsLoaded = true;
             doNotChangeSeperateModels = data.doNotChangeSeperateModels;
-            epEnabled = data.epEnabled ?? false;
+            epEnabled = data.epEnabled;
             disableSeperateParameterChangeOnPresetChange =
-                data.disableSeperateParameterChangeOnPresetChange ?? false;
-            seperateParametersByModel =
-                data.seperateParametersByModel ?? false;
+                data.disableSeperateParameterChangeOnPresetChange;
+            seperateParametersByModel = data.seperateParametersByModel;
             lastSettingsSnapshot = snapshot;
         }
     });
@@ -195,14 +189,13 @@
     let hasEPRequirements = $derived.by(() => {
         return  seperateParametersEnabled &&
                 doNotChangeSeperateModels &&
-                seperateModels &&
                 epEnabled &&
                 disableSeperateParameterChangeOnPresetChange
     })
 
     function ensureParameterOverride(modelId: string) {
         if (!modelId) return;
-        if (!seperateParameters.overrides[modelId]) {
+        if (!Object.hasOwn(seperateParameters.overrides, modelId)) {
             seperateParameters = {
                 ...seperateParameters,
                 overrides: { ...seperateParameters.overrides, [modelId]: {} },
@@ -292,7 +285,7 @@
 
             {#if seperateParametersByModel}
 
-                <ModelList bind:value={parameterModelSelection} blankable excludesPrefix="plugin" onChange={(v) => {
+                <ModelList bind:value={parameterModelSelection} blankable excludesPrefix="plugin" onChange={(v: string) => {
                     ensureParameterOverride(v)
                 }}/>
 

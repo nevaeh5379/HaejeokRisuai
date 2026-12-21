@@ -35,9 +35,8 @@
 
     if (hasUncategorized) {
       return [uncategorized, ...savedCategories.filter(c => c.id !== "")];
-    } else {
-      return [uncategorized, ...savedCategories];
     }
+    return [uncategorized, ...savedCategories];
   })());
 
   function closeCategoryManager() {
@@ -111,11 +110,9 @@
     if (onCategoryFilter) {
       onCategoryFilter(categoryId);
     }
-    if (searchState) {
-      searchState.query = '';
-      searchState.results = [];
-      searchState.currentResultIndex = -1;
-    }
+    searchState.query = '';
+    searchState.results = [];
+    searchState.currentResultIndex = -1;
     closeCategoryManager();
   }
 </script>
@@ -161,7 +158,7 @@
           </div>
         </button>
 
-        {#each categories as category}
+        {#each categories as category (category.id)}
           {@const count = hypaV3Data?.summaries.filter(s => (s.categoryId || '') === category.id).length ?? 0}
           <div
             class="flex items-center gap-3 px-3 py-2.5 rounded transition-colors {categoryManagerState.selectedCategoryFilter === category.id

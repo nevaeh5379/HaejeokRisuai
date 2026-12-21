@@ -85,7 +85,22 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
     onToggleCollapse,
   }: Props = $props();
 
+  /**
+   * Widens chat memo identifiers to include legacy null markers for the first message.
+   * 첫 메시지에 대한 레거시 null 표식을 허용하도록 채팅 메모 식별자의 타입을 넓힙니다.
+   *
+   * @param targetSummary - Summary whose chat memos are read. / 채팅 메모를 읽을 요약입니다.
+   * @returns Chat memo identifiers, possibly including null. / null을 포함할 수 있는 채팅 메모 식별자 목록입니다.
+   */
+  function getSummaryChatMemos(
+    targetSummary: SerializableSummary,
+  ): (string | null)[] {
+    const memos: (string | null)[] = targetSummary.chatMemos;
+    return memos;
+  }
+
   const summary = $derived(hypaV3Data.summaries[summaryIndex]);
+  const chatMemos = $derived(getSummaryChatMemos(summary));
   const messagesQuery = createSqlQuery({
     domains: ["message"],
     query: async () => {
@@ -115,11 +130,12 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
   });
 
   $effect.pre(() => {
-    summary?.chatMemos?.length;
+    const chatMemoCount = chatMemos.length;
 
     untrack(() => {
-      summaryItemState.chatMemoRefs = new Array(summary.chatMemos.length).fill(
-        null
+      summaryItemState.chatMemoRefs = Array.from(
+        { length: chatMemoCount },
+        () => null
       );
 
       expandedMessageState = null;
@@ -169,13 +185,12 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
   }
 
   function isOrphan(): boolean {
-    for (const chatMemo of summary.chatMemos) {
+    for (const chatMemo of chatMemos) {
       if (chatMemo == null) {
-        // Check first message exists
-        if (!getFirstMessage()) return true;
-      } else {
-        if (messages.findIndex((m) => m.chatId === chatMemo) === -1)
-          return true;
+        continue;
+      }
+      if (messages.findIndex((m) => m.chatId === chatMemo) === -1) {
+        return true;
       }
     }
 
@@ -191,21 +206,21 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
 
     try {
       const resolvedMessages = await Promise.all(
-        summary.chatMemos.map((chatMemo) => getMessageFromChatMemo(chatMemo))
+        chatMemos.map((chatMemo) => getMessageFromChatMemo(chatMemo))
       );
-      const toSummarize: OpenAIChat[] = resolvedMessages
-        .filter((message): message is Message => message !== null)
-        .map((message) => ({
-          role: (message.role === "char"
-            ? "assistant"
-            : message.role) as OpenAIChat["role"],
+      const toSummarize: OpenAIChat[] = [];
+      for (const message of resolvedMessages) {
+        if (message === null) continue;
+        toSummarize.push({
+          role: message.role === "char" ? "assistant" : "user",
           content: message.data,
-        }));
+        });
+      }
 
       const summarizeResult = await summarize(toSummarize);
 
       rerolled = summarizeResult;
-    } catch (error) {
+    } catch {
       rerolled = "Reroll failed";
     } finally {
       isRerolling = false;
@@ -218,23 +233,20 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
     const shouldProcess = (await getCurrentHypaV3Preset()).settings
       .processRegexScript;
 
-    let msg: Message | null = null;
-    let msgIndex = -1;
-
     if (chatMemo == null) {
       const firstMessage = await getFirstMessage();
 
       if (!firstMessage) return null;
-      msg = { role: "char", data: firstMessage };
-    } else {
-      const currentMessages = messages;
-      msgIndex = currentMessages.findIndex((m) => m.chatId === chatMemo);
-      if (msgIndex === -1) return null;
-      const found = currentMessages[msgIndex];
-      if (!found) return null;
-      msg = found;
+      const firstMsg: Message = { role: "char", data: firstMessage };
+      return shouldProcess
+        ? await processRegexScript(firstMsg, -1)
+        : firstMsg;
     }
 
+    const currentMessages = messages;
+    const msgIndex = currentMessages.findIndex((m) => m.chatId === chatMemo);
+    if (msgIndex === -1) return null;
+    const msg = currentMessages.at(msgIndex);
     if (!msg) return null;
     return shouldProcess ? await processRegexScript(msg, msgIndex) : msg;
   }
@@ -367,11 +379,11 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
   }
 
   function isCollapsed(): boolean {
-    return uiState?.collapsedSummaries?.has(summaryIndex) ?? false;
+    return uiState?.collapsedSummaries.has(summaryIndex) ?? false;
   }
 
   function isSelected(): boolean {
-    return bulkEditState?.selectedSummaries?.has(summaryIndex) ?? false;
+    return bulkEditState?.selectedSummaries.has(summaryIndex) ?? false;
   }
 </script>
 
@@ -407,7 +419,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
 
       <!-- Individual Tags -->
       {#if summary.tags && summary.tags.length > 0}
-        {#each summary.tags as tag}
+        {#each summary.tags as tag, tagIndex (`${tagIndex}:${tag}`)}
           <button
             class="px-2 py-1 text-xs rounded-full bg-blue-600 hover:bg-blue-500 text-white transition-colors"
             onclick={() => onOpenTagManager?.(summaryIndex)}
@@ -467,8 +479,12 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
         class="p-2 transition-colors text-zinc-400 hover:text-zinc-200"
         tabindex="-1"
         use:handleDualAction={{
-          onMainAction: () => toggleTranslate(false),
-          onAlternativeAction: () => toggleTranslate(true),
+          onMainAction: () => {
+            void toggleTranslate(false);
+          },
+          onAlternativeAction: () => {
+            void toggleTranslate(true);
+          },
         }}
       >
         <LanguagesIcon class="w-4 h-4" />
@@ -560,8 +576,12 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
             class="p-2 transition-colors text-zinc-400 hover:text-zinc-200"
             tabindex="-1"
             use:handleDualAction={{
-              onMainAction: () => toggleTranslateRerolled(false),
-              onAlternativeAction: () => toggleTranslateRerolled(true),
+              onMainAction: () => {
+                void toggleTranslateRerolled(false);
+              },
+              onAlternativeAction: () => {
+                void toggleTranslateRerolled(true);
+              },
             }}
           >
             <LanguagesIcon class="w-4 h-4" />
@@ -631,7 +651,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
         {/if}
         <span>{m.hypaV3Modal_connectedMessageCountLabel().replace(
           "{0}",
-          summary.chatMemos.length.toString()
+          chatMemos.length.toString()
         )}</span>
       </button>
 
@@ -641,8 +661,12 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
           class="p-2 transition-colors text-zinc-400 hover:text-zinc-200"
           tabindex="-1"
           use:handleDualAction={{
-            onMainAction: () => toggleTranslateExpandedMessage(false),
-            onAlternativeAction: () => toggleTranslateExpandedMessage(true),
+            onMainAction: () => {
+              void toggleTranslateExpandedMessage(false);
+            },
+            onAlternativeAction: () => {
+              void toggleTranslateExpandedMessage(true);
+            },
           }}
         >
           <LanguagesIcon class="w-4 h-4" />
@@ -654,8 +678,8 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
   {#if !isCollapsed()}
     <!-- Connected Message IDs -->
     <div class="flex flex-wrap gap-2 mt-2 sm:mt-4">
-      {#key summary.chatMemos.length}
-        {#each summary.chatMemos as chatMemo, memoIndex (chatMemo)}
+      {#key chatMemos.length}
+        {#each chatMemos as chatMemo, memoIndex (`${memoIndex}:${chatMemo ?? "first"}`)}
           <button
             class="px-3 py-2 rounded-full text-xs text-zinc-200 hover:bg-zinc-700 transition-colors bg-zinc-900 {isMessageExpanded(
               chatMemo

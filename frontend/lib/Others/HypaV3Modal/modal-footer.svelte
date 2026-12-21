@@ -25,25 +25,82 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
   });
   const messages = $derived(messagesQuery.data ?? []);
 
+  /**
+   * Applies regex processing to a candidate message when enabled.
+   * 정규식 처리가 활성화된 경우 후보 메시지에 정규식 처리를 적용합니다.
+   *
+   * @param message - Candidate message, or null when none exists. / 후보 메시지 또는 없을 때 null.
+   * @param messageIndex - Index of the message used by regex processing. / 정규식 처리에 사용할 메시지 인덱스.
+   * @param shouldProcess - Whether regex processing is enabled. / 정규식 처리 활성화 여부.
+   * @returns Processed message or null. / 처리된 메시지 또는 null.
+   */
+  async function processTargetIfNeeded(
+    message: Message | null,
+    messageIndex: number,
+    shouldProcess: boolean,
+  ): Promise<Message | null> {
+    if (!message) return null;
+    return shouldProcess
+      ? await processRegexScript(message, messageIndex)
+      : message;
+  }
+
+  /**
+   * Finds the message immediately after the last summarized chat memo.
+   * 마지막으로 요약된 채팅 메모 바로 다음 메시지를 찾습니다.
+   *
+   * @param summaries - Summaries in the current HypaV3 data. / 현재 HypaV3 데이터의 요약 목록.
+   * @param messages - Messages in the active chat. / 활성 채팅의 메시지 목록.
+   * @returns Next target and index, or null when the anchor cannot be resolved. /
+   * 다음 대상과 인덱스, 기준 메시지를 찾을 수 없으면 null.
+   */
+  function findMessageAfterLastSummary(
+    summaries: SerializableHypaV3Data["summaries"],
+    messages: Message[],
+  ): { message: Message | null; index: number } | null {
+    const lastSummary = summaries.at(-1);
+    if (!lastSummary) return null;
+    const lastMessageIndex = messages.findIndex(
+      (message) => message.chatId === lastSummary.chatMemos.at(-1),
+    );
+    if (lastMessageIndex === -1) return null;
+    return {
+      message: messages.at(lastMessageIndex + 1) ?? null,
+      index: lastMessageIndex + 1,
+    };
+  }
+
+  /**
+   * Returns the display label for the next summarization target's chat id.
+   * 다음 요약 대상의 채팅 ID 표시 라벨을 반환합니다.
+   *
+   * @param message - Target message to derive the label from. / 라벨을 계산할 대상 메시지.
+   * @returns Display label for the chat id. / 채팅 ID 표시 라벨.
+   */
+  function getTargetChatIdLabel(message: Message): string {
+    if (message.chatId === "first") {
+      return m.hypaV3Modal_nextSummarizationFirstMessageLabel();
+    }
+    if (message.chatId == null) {
+      return m.hypaV3Modal_nextSummarizationNoMessageIdLabel();
+    }
+    return message.chatId;
+  }
+
   async function getNextSummarizationTarget(): Promise<Message | null> {
     const shouldProcess = (await getCurrentHypaV3Preset()).settings
       .processRegexScript;
 
-    // Summaries exist
-    if (hypaV3Data.summaries.length > 0) {
-      const lastSummary = hypaV3Data.summaries.at(-1);
-      if (!lastSummary) return null;
-      const lastMessageIndex = messages.findIndex(
-        (m) => m.chatId === lastSummary.chatMemos.at(-1)
+    const summaryTarget = findMessageAfterLastSummary(
+      hypaV3Data.summaries,
+      messages,
+    );
+    if (summaryTarget) {
+      return processTargetIfNeeded(
+        summaryTarget.message,
+        summaryTarget.index,
+        shouldProcess,
       );
-
-      if (lastMessageIndex !== -1) {
-        const next = messages[lastMessageIndex + 1] ?? null;
-
-        return next && shouldProcess
-          ? await processRegexScript(next, lastMessageIndex + 1)
-          : next;
-      }
     }
 
     // When no summaries exist OR couldn't find last connected message,
@@ -51,9 +108,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
     const firstMessage = await getFirstMessage();
 
     if (!firstMessage) {
-      const next = messages[0] ?? null;
-
-      return next && shouldProcess ? await processRegexScript(next, 0) : next;
+      return processTargetIfNeeded(messages.at(0) ?? null, 0, shouldProcess);
     }
 
     // Will summarize first message
@@ -67,12 +122,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
 <div class="mt-2 sm:mt-4">
   {#await getNextSummarizationTarget() then nextMessage}
     {#if nextMessage}
-      {@const chatId =
-        nextMessage.chatId === "first"
-          ? m.hypaV3Modal_nextSummarizationFirstMessageLabel()
-          : nextMessage.chatId == null
-            ? m.hypaV3Modal_nextSummarizationNoMessageIdLabel()
-            : nextMessage.chatId}
+      {@const chatId = getTargetChatIdLabel(nextMessage)}
       <div class="mb-2 text-sm sm:mb-4 text-zinc-400">
         {m.hypaV3Modal_nextSummarizationLabel().replace("{0}", chatId)}
       </div>

@@ -53,7 +53,7 @@
     update: (tags: string[]) => string[],
   ) {
     if (!hypaV3Data) return;
-    const summary = hypaV3Data.summaries[summaryIndex];
+    const summary = hypaV3Data.summaries.at(summaryIndex);
     if (!summary) return;
     const tags = update([...(summary.tags ?? [])]);
     const next: SerializableHypaV3Data = {
@@ -160,7 +160,7 @@
       <!-- Tag List -->
       <div class="space-y-2 max-h-60 overflow-y-auto">
         {#if currentSummary.tags && currentSummary.tags.length > 0}
-          {#each currentSummary.tags as tag, tagIndex}
+          {#each currentSummary.tags as tag, tagIndex (`${tagIndex}:${tag}`)}
             <div class="flex items-center gap-2 px-3 py-2 rounded-sm bg-zinc-800">
               {#if tagManagerState.editingTagIndex === tagIndex}
                 <input
