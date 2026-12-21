@@ -3,6 +3,10 @@ import type { JsonObject, JsonValue } from "./json.ts";
 function parseJsonArray<T>(value: readonly T[]): JsonValue[] | null {
   const result: JsonValue[] = [];
   for (const item of value) {
+    if (item === null) {
+      result.push(null);
+      continue;
+    }
     const parsed = parseJsonValue(item);
     if (parsed === null) return null;
     result.push(parsed);
@@ -13,6 +17,11 @@ function parseJsonArray<T>(value: readonly T[]): JsonValue[] | null {
 function parseJsonObjectValue(value: object): JsonObject | null {
   const result: JsonObject = {};
   for (const [key, item] of Object.entries(value)) {
+    if (item === undefined) continue;
+    if (item === null) {
+      result[key] = null;
+      continue;
+    }
     const parsed = parseJsonValue(item);
     if (parsed === null) return null;
     result[key] = parsed;
