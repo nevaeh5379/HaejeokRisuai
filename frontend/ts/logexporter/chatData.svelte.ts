@@ -1,3 +1,4 @@
+import DOMPurify from "dompurify";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { loadCharacterSnapshot } from "../plugins/legacyStorageBridge";
 import { get } from "svelte/store";
@@ -363,13 +364,16 @@ export async function collectLogData(
   };
 }
 
-/** Strips tags from parsed HTML for plain-text exports. */
+/**
+ * Strips tags from parsed HTML for plain-text exports.
+ * 일반 텍스트 내보내기를 위해 파싱된 HTML에서 태그를 제거함.
+ */
 export function htmlToText(html: string): string {
   try {
-    const container = document.createElement("div");
-    container.innerHTML = html;
-    container.querySelectorAll("button").forEach((b) => b.remove());
-    return container.textContent.trim();
+    const sanitized = DOMPurify.sanitize(html);
+    const doc = new DOMParser().parseFromString(sanitized, "text/html");
+    doc.body.querySelectorAll("button").forEach((b) => b.remove());
+    return doc.body.textContent.trim();
   } catch {
     return stripTagsManually(html);
   }
