@@ -32,7 +32,9 @@
 
     let customText = $derived(
         typeof item.options?.customText === 'function'
-            ? item.options.customText(localValue)
+            ? (typeof localValue === 'number'
+                ? item.options.customText(localValue)
+                : undefined)
             : item.options?.customText
     );
 </script>
