@@ -24,6 +24,7 @@ function parseJsonArrayShape(value: readonly JsonValue[]): JsonShape {
 function parseJsonObjectRecord(record: object): JsonShape {
   const result: JsonObject = {};
   for (const [key, item] of Object.entries(record)) {
+    if (item === undefined) continue;
     const parsed = parseJsonShapeInternal(item);
     if (parsed === INVALID_JSON_SHAPE) return INVALID_JSON_SHAPE;
     result[key] = parsed;
