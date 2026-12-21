@@ -1,9 +1,7 @@
 import { readNote } from "../../chat/authorNote";
 import { activeSelection } from "../../storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "../../storage/sql/sqlStorageFactory";
-import { get } from "svelte/store";
 import { displayController } from "../../chatRender";
-import { CharEmotion } from "../../character/stores.svelte";
 import {
   CHARACTER_KEYS,
   type CharacterFields,
@@ -15,6 +13,8 @@ import type {
 } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
+import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
+import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 
 import { downloadFile } from "../../core/globalApi.svelte";
 import { alertError, alertNormal } from "../../gui/alert";
@@ -25,24 +25,43 @@ import {
   type ChatVarTarget,
 } from "../../parser/chatVar.svelte";
 import {
-  assetRegex,
   type CbsConditions,
   risuChatParser as risuChatParserOrg,
   type simpleCharacterArgument,
 } from "../../parser/parser.svelte";
-import { getModuleAssets, getModuleRegexScripts } from "../modules/modules";
-import { HypaProcesser } from "../memory/hypamemory";
+import { getModuleRegexScripts } from "../modules/modules";
+import { parseCustomScriptArray } from "../modules/moduleParsing";
 import { runLuaEditTrigger } from "../lua";
 import { pluginV2 } from "../../plugins/plugins.svelte";
 import { runTrigger } from "./triggers";
 import { RegexCompileCache } from "./regexCompileCache";
+import {
+  executeScript,
+  parseScripts,
+  type ScriptMode,
+  type ScriptRunState,
+} from "./scriptExecution";
+import {
+  applyDynamicAssetStage,
+  clearBestMatchCache,
+  type ModuleRoom,
+} from "./scriptAssets";
 
-const dreg = /{{data}}/g;
-const randomness = /\|\|\|/g;
-const ALL_CHARACTER_READ_KEYS = [...CHARACTER_KEYS] as [
-  keyof CharacterFields,
-  ...(keyof CharacterFields)[],
-];
+export type { ScriptMode } from "./scriptExecution";
+
+type ScriptStorage = Awaited<ReturnType<typeof getSqlStorage>>;
+
+function makeReadKeys<K extends string>(
+  first: K,
+  rest: readonly K[],
+): [K, ...K[]] {
+  return [first, ...rest];
+}
+
+const ALL_CHARACTER_READ_KEYS = makeReadKeys<keyof CharacterFields>(
+  "type",
+  CHARACTER_KEYS,
+);
 const CHAT_READ_KEYS: [keyof ChatFields, ...(keyof ChatFields)[]] = [
   "id",
   "characterId",
@@ -74,15 +93,6 @@ const CHAT_READ_KEYS: [keyof ChatFields, ...(keyof ChatFields)[]] = [
   "activeBtwSessionId",
 ];
 
-export type ScriptMode =
-  "editinput" | "editoutput" | "editprocess" | "editdisplay";
-
-type pScript = {
-  script: customscript;
-  order: number;
-  actions: string[];
-};
-
 /**
  * Preloaded SQL context shared across repeated `processScript` / `processScriptFull`
  * calls within a single prompt build or streaming turn to avoid redundant RPC round-trips.
@@ -95,6 +105,60 @@ export interface ScriptExecutionContext {
   moduleChat?: Pick<ChatFields, "modules" | "bindedPersona">;
   presetRegex?: customscript[];
   moduleRegexScripts?: customscript[];
+}
+
+function loadSelectedNoteChat(
+  sql: ScriptStorage,
+  selectedChatId: string | undefined,
+  chatTarget: ChatExecutionTarget | undefined,
+) {
+  if (!selectedChatId) return Promise.resolve(undefined);
+  if (chatTarget && selectedChatId !== chatTarget.chatId) {
+    return Promise.resolve(undefined);
+  }
+  if (chatTarget?.authorNoteContent !== undefined) {
+    return Promise.resolve(undefined);
+  }
+  return sql.chat
+    .read(selectedChatId, "id", "note", "globalAuthorNoteId")
+    .catch(() => undefined);
+}
+
+function loadSelectedModuleCharacter(
+  sql: ScriptStorage,
+  selectedChaId: string | undefined,
+  selectedChatId: string | undefined,
+) {
+  if (!selectedChaId || !selectedChatId) return Promise.resolve(undefined);
+  return sql.character.read(selectedChaId, "modules").catch(() => undefined);
+}
+
+function loadSelectedModuleChat(
+  sql: ScriptStorage,
+  selectedChaId: string | undefined,
+  selectedChatId: string | undefined,
+) {
+  if (!selectedChaId || !selectedChatId) return Promise.resolve(undefined);
+  return sql.chat
+    .read(selectedChatId, "modules", "bindedPersona")
+    .catch(() => undefined);
+}
+
+async function resolveActivePresetId(
+  sql: ScriptStorage,
+  activePreset: Awaited<ReturnType<ScriptStorage["preset"]["active"]["get"]>>,
+): Promise<string | null> {
+  if (activePreset) return activePreset.id;
+  const list = await sql.preset.list({ offset: 0, limit: 1 });
+  const first = list.at(0);
+  return first ? first.id : null;
+}
+
+function resolveModuleRoomForScripts(
+  char: CharacterFields | character | groupChat | simpleCharacterArgument,
+  moduleCharacter: Pick<CharacterFields, "modules"> | undefined,
+) {
+  return moduleCharacter ?? (char.type === "simple" ? undefined : char);
 }
 
 /**
@@ -111,40 +175,26 @@ export async function prepareScriptExecutionContext(
   char: CharacterFields | character | groupChat | simpleCharacterArgument,
   chatTarget?: ChatExecutionTarget,
 ): Promise<ScriptExecutionContext> {
-  const selectedChaId = activeSelection.chaId;
-  const selectedChatId = activeSelection.chatId;
+  const selectedChaId = activeSelection.chaId ?? undefined;
+  const selectedChatId = activeSelection.chatId ?? undefined;
   const sql = await getSqlStorage();
 
-  const [noteChat, moduleCharacter, moduleChat, activePreset] = await Promise.all([
-    selectedChatId &&
-    (!chatTarget || selectedChatId === chatTarget.chatId) &&
-    chatTarget?.authorNoteContent === undefined
-      ? sql.chat
-          .read(selectedChatId, "id", "note", "globalAuthorNoteId")
-          .catch(() => undefined)
-      : Promise.resolve(undefined),
-    selectedChaId && selectedChatId
-      ? sql.character.read(selectedChaId, "modules").catch(() => undefined)
-      : Promise.resolve(undefined),
-    selectedChaId && selectedChatId
-      ? sql.chat
-          .read(selectedChatId, "modules", "bindedPersona")
-          .catch(() => undefined)
-      : Promise.resolve(undefined),
-    sql.preset.active.get().catch(() => null),
-  ]);
+  const [noteChat, moduleCharacter, moduleChat, activePreset] =
+    await Promise.all([
+      loadSelectedNoteChat(sql, selectedChatId, chatTarget),
+      loadSelectedModuleCharacter(sql, selectedChaId, selectedChatId),
+      loadSelectedModuleChat(sql, selectedChaId, selectedChatId),
+      sql.preset.active.get().catch(() => null),
+    ]);
 
-  const activePresetId =
-    activePreset?.id ??
-    (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ??
-    null;
-
-  const moduleRoom =
-    moduleCharacter ?? (char.type === "simple" ? undefined : char);
+  const activePresetId = await resolveActivePresetId(sql, activePreset);
+  const moduleRoom = resolveModuleRoomForScripts(char, moduleCharacter);
 
   const [authorNoteContent, presetFields, moduleRegexScripts] =
     await Promise.all([
-      noteChat ? readNote(noteChat) : Promise.resolve(chatTarget?.authorNoteContent),
+      noteChat
+        ? readNote(noteChat)
+        : Promise.resolve(chatTarget?.authorNoteContent),
       activePresetId
         ? sql.preset.read(activePresetId, "regex").catch(() => null)
         : Promise.resolve(null),
@@ -163,24 +213,27 @@ export async function prepareScriptExecutionContext(
 }
 
 export async function processScript(
-  char: CharacterFields | character | groupChat,
-  data: string,
-  mode: ScriptMode,
-  cbsConditions: CbsConditions = {},
-  chatTarget?: ChatExecutionTarget,
-  scriptContext?: ScriptExecutionContext,
-) {
-  return (
-    await processScriptFull(
-      char,
-      data,
-      mode,
-      -1,
-      cbsConditions,
-      chatTarget,
-      scriptContext,
-    )
-  ).data;
+  ...args: [
+    char: CharacterFields | character | groupChat,
+    data: string,
+    mode: ScriptMode,
+    cbsConditions?: CbsConditions,
+    chatTarget?: ChatExecutionTarget,
+    scriptContext?: ScriptExecutionContext,
+  ]
+): Promise<string> {
+  const [char, data, mode, cbsConditions = {}, chatTarget, scriptContext] =
+    args;
+  const result = await processScriptFull(
+    char,
+    data,
+    mode,
+    -1,
+    cbsConditions,
+    chatTarget,
+    scriptContext,
+  );
+  return result.data;
 }
 
 export async function exportRegex(s?: customscript[]) {
@@ -193,73 +246,106 @@ export async function exportRegex(s?: customscript[]) {
     }),
     "utf-8",
   );
-  downloadFile(`regexscript_export.json`, data);
+  void downloadFile(`regexscript_export.json`, data);
   alertNormal(m.successExport());
 }
 
-export async function importRegex(o?: customscript[]): Promise<customscript[]> {
-  o = o ?? [];
-  const filedata = (await selectSingleFile(["json"]))?.data;
-  if (!filedata) return o;
-
-  try {
-    const imported = JSON.parse(Buffer.from(filedata).toString("utf-8"));
-    if (imported.type === "regex" && imported.data) {
-      const datas: customscript[] = imported.data;
-      const script = o;
-      for (const data of datas) script.push(data);
-
-      return o;
-    } else alertError("File invaid or corrupted");
-  } catch (error) {
-    alertError(error);
-  }
-  return o;
+function appendScripts(target: customscript[], scripts: customscript[]) {
+  for (const script of scripts) target.push(script);
 }
 
-const bestMatchCache = new Map<string, string>();
+export async function importRegex(
+  scripts?: customscript[],
+): Promise<customscript[]> {
+  const target = scripts ?? [];
+  const filedata = (await selectSingleFile(["json"]))?.data;
+  if (!filedata) return target;
+
+  try {
+    const raw: unknown = JSON.parse(Buffer.from(filedata).toString("utf-8"));
+    const imported = parseJsonObject(raw);
+    if (imported === null) {
+      void alertError("File invaid or corrupted");
+      return target;
+    }
+    const type = objectProperty(imported, "type");
+    const data = objectProperty(imported, "data");
+    const parsed =
+      type === "regex" && data ? parseCustomScriptArray(data) : null;
+    if (parsed !== null) {
+      appendScripts(target, parsed);
+      return target;
+    }
+    void alertError("File invaid or corrupted");
+  } catch (error) {
+    void alertError(error);
+  }
+  return target;
+}
+
 let processScriptCache = new Map<string, string>();
 const SCRIPT_CACHE_MAX_ENTRIES = 128;
 const SCRIPT_CACHE_MAX_CHARS = 1024 * 1024;
 let processScriptCacheChars = 0;
 const compiledRegexCache = new RegexCompileCache(256);
 
-function generateScriptCacheKey(
-  scripts: customscript[],
-  data: string,
-  mode: ScriptMode,
-  chatID = -1,
-  cbsConditions: CbsConditions = {},
-  chatTarget?: ChatExecutionTarget,
-) {
-  if (
-    chatTarget?.authorNoteContent !== undefined &&
-    scripts.some(
-      (script) =>
-        script.type === mode &&
-        (script.flag?.includes("<cbs>") ||
-          script.ableFlag ||
-          /author_?note/i.test(script.in + script.out)),
-    )
-  ) {
-    return "";
+type ScriptCacheKeyInput = {
+  scripts: customscript[];
+  data: string;
+  mode: ScriptMode;
+  chatID: number;
+  cbsConditions: CbsConditions;
+  chatTarget?: ChatVarTarget;
+};
+
+function scriptUsesAuthorNote(script: customscript, mode: ScriptMode): boolean {
+  if (script.type !== mode) return false;
+  return Boolean(
+    script.flag?.includes("<cbs>") ||
+      script.ableFlag ||
+      /author_?note/i.test(script.in + script.out),
+  );
+}
+
+function hasAuthorNoteSensitiveScript(input: ScriptCacheKeyInput): boolean {
+  if (input.chatTarget?.authorNoteContent === undefined) return false;
+  for (const script of input.scripts) {
+    if (scriptUsesAuthorNote(script, input.mode)) return true;
   }
-  const targetKey = chatTarget
-    ? `${chatTarget.characterId}:${chatTarget.chatId}`
+  return false;
+}
+
+function scriptCacheHashSegment(
+  script: customscript,
+  input: ScriptCacheKeyInput,
+): string {
+  const inputText = script.flag?.includes("<cbs>")
+    ? risuChatParserOrg(script.in, {
+        chatID: input.chatID,
+        cbsConditions: input.cbsConditions,
+        chatTarget: input.chatTarget,
+      })
+    : script.in;
+  return `${inputText}|||${script.out}${input.chatID}|||${script.flag ?? ""}|||${script.ableFlag ? 1 : 0}`;
+}
+
+function generateScriptCacheKey(input: ScriptCacheKeyInput): string {
+  if (hasAuthorNoteSensitiveScript(input)) return "";
+  const targetKey = input.chatTarget
+    ? `${input.chatTarget.characterId}:${input.chatTarget.chatId}`
     : "selected";
   let hash =
-    data +
+    input.data +
     "|||" +
-    mode +
+    input.mode +
     "|||" +
     displayController.scriptCacheRevision +
     "|||" +
     targetKey +
     "|||";
-  for (const script of scripts) {
-    if (script.type !== mode) continue;
-
-    hash += `${script.flag?.includes("<cbs>") ? risuChatParser(script.in, { chatID: chatID, cbsConditions, chatTarget }) : script.in}|||${script.out}${chatID}|||${script.flag ?? ""}|||${script.ableFlag ? 1 : 0}`;
+  for (const script of input.scripts) {
+    if (script.type !== input.mode) continue;
+    hash += scriptCacheHashSegment(script, input);
   }
   return hash;
 }
@@ -276,7 +362,7 @@ function cacheScript(hash: string, result: string) {
     processScriptCacheChars > SCRIPT_CACHE_MAX_CHARS
   ) {
     const oldest = processScriptCache.keys().next().value;
-    if (!oldest) break;
+    if (oldest === undefined) break;
     const value = processScriptCache.get(oldest) ?? "";
     processScriptCacheChars -= oldest.length + value.length;
     processScriptCache.delete(oldest);
@@ -290,506 +376,420 @@ function getScriptCache(hash: string) {
 export function resetScriptCache() {
   processScriptCache = new Map();
   processScriptCacheChars = 0;
-  bestMatchCache.clear();
+  clearBestMatchCache();
   compiledRegexCache.clear();
 }
 
-export async function processScriptFull(
+type ProcessTargetInput = {
+  target?: ChatVarTarget;
+  sql: ScriptStorage;
+  selectedChaId?: string;
+  selectedChatId?: string;
+  scriptContext?: ScriptExecutionContext;
+};
+
+async function attachAuthorNoteTarget(
+  input: ProcessTargetInput & { selectedChatId: string },
+): Promise<ChatVarTarget> {
+  const authorNoteContent = input.scriptContext?.authorNoteContent;
+  if (authorNoteContent !== undefined) {
+    return {
+      characterId: input.selectedChaId ?? "",
+      chatId: input.selectedChatId,
+      ...input.target,
+      authorNoteContent,
+    };
+  }
+  const noteChat = await input.sql.chat.read(
+    input.selectedChatId,
+    "id",
+    "note",
+    "globalAuthorNoteId",
+  );
+  return {
+    characterId: input.selectedChaId ?? "",
+    chatId: noteChat.id,
+    ...input.target,
+    authorNoteContent: await readNote(noteChat),
+  };
+}
+
+function readDefaultVariablesForTarget(
+  char: object,
+): { defaultVariables: string } | undefined {
+  const value = objectProperty(char, "defaultVariables");
+  return typeof value === "string" ? { defaultVariables: value } : undefined;
+}
+
+function shouldLoadAuthorNote(
+  target: ChatVarTarget | undefined,
+  selectedChatId: string | undefined,
+): boolean {
+  if (!selectedChatId) return false;
+  if (target && selectedChatId !== target.chatId) return false;
+  return target?.authorNoteContent === undefined;
+}
+
+function resolveBaseTarget(
+  input: ProcessTargetInput,
+  target: ChatVarTarget | undefined,
+): ChatVarTarget | undefined {
+  if (target) return target;
+  if (!input.selectedChaId || !input.selectedChatId) return undefined;
+  return {
+    characterId: input.selectedChaId,
+    chatId: input.selectedChatId,
+  };
+}
+
+async function resolveProcessTarget(
   char: CharacterFields | character | groupChat | simpleCharacterArgument,
-  data: string,
+  input: ProcessTargetInput,
+): Promise<ChatVarTarget | undefined> {
+  let target = input.target;
+  const selectedChatId = input.selectedChatId;
+  if (selectedChatId && shouldLoadAuthorNote(target, selectedChatId)) {
+    target = await attachAuthorNoteTarget({
+      ...input,
+      selectedChatId,
+      target,
+    });
+  }
+  const base = resolveBaseTarget(input, target);
+  if (!base) return target;
+  return await loadChatVarTarget(base, {
+    character: readDefaultVariablesForTarget(char),
+  });
+}
+
+type ModuleSelections = {
+  character?: Pick<CharacterFields, "modules">;
+  chat?: Pick<ChatFields, "modules" | "bindedPersona">;
+};
+
+async function loadModuleSelections(
+  input: ProcessTargetInput,
+): Promise<ModuleSelections> {
+  if (input.scriptContext) {
+    return {
+      character: input.scriptContext.moduleCharacter,
+      chat: input.scriptContext.moduleChat,
+    };
+  }
+  if (!input.selectedChaId || !input.selectedChatId) return {};
+  const [moduleCharacter, moduleChat] = await Promise.all([
+    input.sql.character
+      .read(input.selectedChaId, "modules")
+      .catch(() => undefined),
+    input.sql.chat
+      .read(input.selectedChatId, "modules", "bindedPersona")
+      .catch(() => undefined),
+  ]);
+  return { character: moduleCharacter, chat: moduleChat };
+}
+
+type DisplayTriggerInput = {
+  sql: ScriptStorage;
+  selectedChaId: string;
+  selectedChatId: string;
+  chatTarget?: ChatVarTarget;
+  data: string;
+};
+
+async function runDisplayTrigger(input: DisplayTriggerInput): Promise<string> {
+  try {
+    const perf = performance.now();
+    const [displayCharacter, displayChatFields, displayMessages] =
+      await Promise.all([
+        input.sql.character.read(
+          input.selectedChaId,
+          ...ALL_CHARACTER_READ_KEYS,
+        ),
+        input.sql.chat.read(input.selectedChatId, ...CHAT_READ_KEYS),
+        input.sql.message.list(input.selectedChatId),
+      ]);
+    const displayChat = {
+      ...displayChatFields,
+      message: displayMessages,
+    };
+    const result = await runTrigger(displayCharacter, "display", {
+      chat: displayChat,
+      target: input.chatTarget,
+      displayMode: true,
+      displayData: input.data,
+    });
+    console.log("Trigger time", performance.now() - perf);
+    return result?.displayData ?? input.data;
+  } catch (error) {
+    console.error(error);
+    return input.data;
+  }
+}
+
+async function runPluginScripts(
   mode: ScriptMode,
-  chatID = -1,
-  cbsConditions: CbsConditions = {},
-  chatTarget?: ChatVarTarget,
-  scriptContext?: ScriptExecutionContext,
-) {
-  const selectedChaId = activeSelection.chaId;
-  const selectedChatId = activeSelection.chatId;
-  const sql = await getSqlStorage();
-  if (
-    selectedChatId &&
-    (!chatTarget || selectedChatId === chatTarget.chatId) &&
-    chatTarget?.authorNoteContent === undefined
-  ) {
-    if (scriptContext && scriptContext.authorNoteContent !== undefined) {
-      chatTarget = {
-        characterId: selectedChaId ?? "",
-        chatId: selectedChatId,
-        ...chatTarget,
-        authorNoteContent: scriptContext.authorNoteContent,
-      };
-    } else {
-      const noteChat = await sql.chat.read(
-        selectedChatId,
-        "id",
-        "note",
-        "globalAuthorNoteId",
-      );
-      const authorNoteContent = await readNote(noteChat);
-      chatTarget = {
-        characterId: selectedChaId ?? "",
-        chatId: noteChat.id,
-        ...chatTarget,
-        authorNoteContent,
-      };
-    }
+  data: string,
+): Promise<string> {
+  const plugins = pluginV2[mode];
+  if (plugins.size === 0) return data;
+  let result = data;
+  for (const plugin of plugins) {
+    const res = await plugin(result);
+    if (res !== null && res !== undefined) result = res;
   }
+  return result;
+}
 
-  const effectiveTargetBase: ChatVarTarget | undefined =
-    chatTarget ??
-    (selectedChaId && selectedChatId
-      ? { characterId: selectedChaId, chatId: selectedChatId }
-      : undefined);
-  if (effectiveTargetBase) {
-    const charWithDefaultVars =
-      "defaultVariables" in char && typeof char.defaultVariables === "string"
-        ? { defaultVariables: char.defaultVariables }
-        : undefined;
-    chatTarget = await loadChatVarTarget(effectiveTargetBase, {
-      character: charWithDefaultVars,
-    });
+async function loadPresetRegex(sql: ScriptStorage): Promise<customscript[]> {
+  const activePreset = await sql.preset.active.get();
+  let activePresetId: string | null = null;
+  if (activePreset) activePresetId = activePreset.id;
+  else {
+    const list = await sql.preset.list({ offset: 0, limit: 1 });
+    const first = list.at(0);
+    if (first) activePresetId = first.id;
   }
+  if (!activePresetId) return [];
+  const fields = await sql.preset.read(activePresetId, "regex");
+  return fields.regex;
+}
 
-  let emoChanged = false;
-  data = await runLuaEditTrigger(
-    char,
-    mode,
-    data,
-    { index: chatID },
-    chatTarget,
-  );
+type RegexScriptsInput = {
+  char: CharacterFields | character | groupChat | simpleCharacterArgument;
+  sql: ScriptStorage;
+  scriptContext?: ScriptExecutionContext;
+  moduleRoom:
+    | Pick<CharacterFields, "modules">
+    | character
+    | groupChat
+    | undefined;
+  selectedModuleChat?: Pick<ChatFields, "modules" | "bindedPersona">;
+};
 
-  let selectedModuleCharacter: Pick<CharacterFields, "modules"> | undefined =
-    scriptContext?.moduleCharacter;
-  let selectedModuleChat:
-    | Pick<ChatFields, "modules" | "bindedPersona">
-    | undefined = scriptContext?.moduleChat;
-  if (!scriptContext && selectedChaId && selectedChatId) {
-    try {
-      selectedModuleCharacter = await sql.character.read(
-        selectedChaId,
-        "modules",
-      );
-    } catch {
-      selectedModuleCharacter = undefined;
-    }
-    try {
-      selectedModuleChat = await sql.chat.read(
-        selectedChatId,
-        "modules",
-        "bindedPersona",
-      );
-    } catch {
-      selectedModuleChat = undefined;
-    }
-  }
-
-  if (mode === "editdisplay" && selectedChaId && selectedChatId) {
-    try {
-      const perf = performance.now();
-      const [displayCharacter, displayChatFields, displayMessages] =
-        await Promise.all([
-          sql.character.read(selectedChaId, ...ALL_CHARACTER_READ_KEYS),
-          sql.chat.read(selectedChatId, ...CHAT_READ_KEYS),
-          sql.message.list(selectedChatId),
-        ]);
-      const displayChat = {
-        ...displayChatFields,
-        message: displayMessages,
-      };
-      const d = await runTrigger(displayCharacter, "display", {
-        chat: displayChat,
-        target: chatTarget,
-        displayMode: true,
-        displayData: data,
-      });
-
-      data = d?.displayData ?? data;
-      console.log("Trigger time", performance.now() - perf);
-    } catch (e) {
-      console.error(e);
-    }
-  }
-
-  if (pluginV2[mode].size > 0) {
-    for (const plugin of pluginV2[mode]) {
-      const res = await plugin(data);
-      if (res !== null && res !== undefined) data = res;
-    }
-  }
-
-  data = risuChatParser(data, { chatID: chatID, cbsConditions, chatTarget });
-  const moduleRoom =
-    selectedModuleCharacter ?? (char.type === "simple" ? undefined : char);
+async function resolveRegexScripts(
+  input: RegexScriptsInput,
+): Promise<customscript[]> {
   let presetRegex: customscript[];
-  if (scriptContext?.presetRegex !== undefined) {
-    presetRegex = scriptContext.presetRegex;
+  if (input.scriptContext?.presetRegex !== undefined) {
+    presetRegex = input.scriptContext.presetRegex;
   } else {
-    const activePreset = await sql.preset.active.get();
-    const activePresetId =
-      activePreset?.id ??
-      (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ??
-      null;
-    const presetFields = activePresetId
-      ? await sql.preset.read(activePresetId, "regex")
-      : null;
-    presetRegex = presetFields?.regex ?? [];
+    presetRegex = await loadPresetRegex(input.sql);
   }
-  const moduleRegexScripts =
-    scriptContext?.moduleRegexScripts !== undefined
-      ? scriptContext.moduleRegexScripts
-      : selectedModuleChat
-        ? await getModuleRegexScripts(
-            moduleRoom,
-            undefined,
-            selectedModuleChat,
-          )
-        : [];
-  const scripts = presetRegex
-    .concat(char.customscript ?? [])
+  let moduleRegexScripts: customscript[];
+  if (input.scriptContext?.moduleRegexScripts !== undefined) {
+    moduleRegexScripts = input.scriptContext.moduleRegexScripts;
+  } else if (input.selectedModuleChat) {
+    moduleRegexScripts = await getModuleRegexScripts(
+      input.moduleRoom,
+      undefined,
+      input.selectedModuleChat,
+    );
+  } else {
+    moduleRegexScripts = [];
+  }
+  return presetRegex
+    .concat(input.char.customscript)
     .concat(moduleRegexScripts)
-    .filter((script): script is customscript => !!script);
-  const hash = generateScriptCacheKey(
-    scripts,
-    data,
-    mode,
-    chatID,
-    cbsConditions,
+    .filter((script) => Boolean(script));
+}
+
+type ProcessArguments = {
+  char: CharacterFields | character | groupChat | simpleCharacterArgument;
+  initialData: string;
+  mode: ScriptMode;
+  chatID: number;
+  cbsConditions: CbsConditions;
+  chatTarget?: ChatVarTarget;
+  scriptContext?: ScriptExecutionContext;
+};
+
+type ProcessSession = {
+  char: CharacterFields | character | groupChat | simpleCharacterArgument;
+  mode: ScriptMode;
+  chatID: number;
+  cbsConditions: CbsConditions;
+  sql: ScriptStorage;
+  selectedChaId?: string;
+  selectedChatId?: string;
+  chatTarget?: ChatVarTarget;
+  scriptContext?: ScriptExecutionContext;
+  targetInput: ProcessTargetInput;
+  selections: ModuleSelections;
+  data: string;
+};
+
+async function createProcessSession(
+  args: ProcessArguments,
+): Promise<ProcessSession> {
+  const selectedChaId = activeSelection.chaId ?? undefined;
+  const selectedChatId = activeSelection.chatId ?? undefined;
+  const sql = await getSqlStorage();
+  const targetInput: ProcessTargetInput = {
+    target: args.chatTarget,
+    sql,
+    selectedChaId,
+    selectedChatId,
+    scriptContext: args.scriptContext,
+  };
+  const chatTarget = await resolveProcessTarget(args.char, targetInput);
+  const selections = await loadModuleSelections(targetInput);
+  return {
+    char: args.char,
+    mode: args.mode,
+    chatID: args.chatID,
+    cbsConditions: args.cbsConditions,
+    sql,
+    selectedChaId,
+    selectedChatId,
     chatTarget,
+    scriptContext: args.scriptContext,
+    targetInput,
+    selections,
+    data: args.initialData,
+  };
+}
+
+async function prepareInitialData(session: ProcessSession): Promise<string> {
+  let data = await runLuaEditTrigger(
+    session.char,
+    session.mode,
+    session.data,
+    { index: session.chatID },
+    session.chatTarget,
   );
-  const cached = getScriptCache(hash);
-  if (cached) return { data: cached, emoChanged: false };
-
-  if (scripts.length === 0) {
-    cacheScript(hash, data);
-    return { data, emoChanged };
-  }
-  async function executeScript(pscript: pScript) {
-    const script = pscript.script;
-
-    if (script.in === "") return;
-
-    if (script.type === mode) {
-      const outScript2 = script.out.replaceAll("$n", "\n");
-      let outScript = outScript2.replace(dreg, "$&");
-      let flag = "g";
-      if (script.ableFlag) flag = script.flag || "g";
-
-      if (
-        outScript.startsWith("@@move_top") ||
-        outScript.startsWith("@@move_bottom") ||
-        pscript.actions.includes("move_top") ||
-        pscript.actions.includes("move_bottom")
-      ) {
-        flag = flag.replace("g", "");
-      } //temperary fix
-
-      if (outScript.endsWith(">") && !pscript.actions.includes("no_end_nl")) {
-        outScript += "\n";
-      }
-
-      //remove unsupported flag
-      flag = flag.trim().replace(/[^dgimsuvy]/g, "");
-
-      //remove repeated flags
-      flag = flag
-        .split("")
-        .filter((v, i, a) => a.indexOf(v) === i)
-        .join("");
-
-      if (flag.length === 0) flag = "u";
-
-      let input = script.in;
-      if (pscript.actions.includes("cbs")) {
-        input = risuChatParser(input, {
-          chatID: chatID,
-          cbsConditions,
-          chatTarget,
-        });
-      }
-
-      const reg = compiledRegexCache.get(input, flag);
-      if (outScript.startsWith("@@") || pscript.actions.length > 0) {
-        reg.lastIndex = 0;
-        if (reg.test(data)) {
-          reg.lastIndex = 0;
-          if (outScript.startsWith("@@emo ")) {
-            const emoName = script.out.substring(6).trim();
-            const charemotions = get(CharEmotion);
-            let tempEmotion = charemotions[char.chaId];
-            if (!tempEmotion) tempEmotion = [];
-
-            if (tempEmotion.length > 4) tempEmotion.splice(0, 1);
-
-            if (char.type !== "simple") {
-              for (const emo of char.emotionImages) {
-                if (emo[0] === emoName) {
-                  const emos: [string, string, number] = [
-                    emo[0],
-                    emo[1],
-                    Date.now(),
-                  ];
-                  tempEmotion.push(emos);
-                  charemotions[char.chaId] = tempEmotion;
-                  CharEmotion.set(charemotions);
-                  emoChanged = true;
-                  break;
-                }
-              }
-            }
-          } else if (
-            (outScript.startsWith("@@inject") ||
-              pscript.actions.includes("inject")) &&
-            chatID !== -1
-          ) {
-            if (selectedChatId) {
-              const messages = await sql.message.list(selectedChatId);
-              const message = messages[chatID];
-              if (message) {
-                await sql.message.save(selectedChatId, {
-                  ...message,
-                  data,
-                  position: chatID,
-                });
-              }
-            }
-            data = data.replace(reg, "");
-          } else if (
-            outScript.startsWith("@@move_top") ||
-            outScript.startsWith("@@move_bottom") ||
-            pscript.actions.includes("move_top") ||
-            pscript.actions.includes("move_bottom")
-          ) {
-            const isGlobal = flag.includes("g");
-            reg.lastIndex = 0;
-            const matchAll = isGlobal ? data.matchAll(reg) : [data.match(reg)];
-            reg.lastIndex = 0;
-            data = data.replace(reg, "");
-            for (const matched of matchAll) {
-              if (matched) {
-                const inData = matched[0];
-                const out = outScript
-                  .replace("@@move_top ", "")
-                  .replace("@@move_bottom ", "")
-                  .replace(/(?<!\$)\$[0-9]+/g, (v) => {
-                    const index = parseInt(v.substring(1));
-                    if (index < matched.length) return matched[index];
-
-                    return v;
-                  })
-                  .replace(/\$\&/g, inData)
-                  .replace(/(?<!\$)\$<([^>]+)>/g, (v) => {
-                    const groupName = parseInt(v.substring(2, v.length - 1));
-                    if (matched.groups && matched.groups[groupName]) {
-                      return matched.groups[groupName];
-                    }
-
-                    return v;
-                  });
-                if (
-                  outScript.startsWith("@@move_top") ||
-                  pscript.actions.includes("move_top")
-                ) {
-                  data = out + "\n" + data;
-                } else data = data + "\n" + out;
-              }
-            }
-          } else {
-            data = risuChatParser(data.replace(reg, outScript), {
-              chatID: chatID,
-              cbsConditions,
-              chatTarget,
-            });
-          }
-        } else if (
-          (outScript.startsWith("@@repeat_back") ||
-            pscript.actions.includes("repeat_back")) &&
-          chatID !== -1
-        ) {
-          const v = outScript.split(" ", 2)[1];
-          if (selectedChaId && selectedChatId) {
-            const [selchar, chat, messages] = await Promise.all([
-              sql.character.read(
-                selectedChaId,
-                "firstMessage",
-                "alternateGreetings",
-              ),
-              sql.chat.read(selectedChatId, "fmIndex"),
-              sql.message.list(selectedChatId),
-            ]);
-            if (messages[chatID]) {
-              const fmIndex = chat.fmIndex ?? -1;
-              let lastChat =
-                fmIndex === -1
-                  ? selchar.firstMessage
-                  : (selchar.alternateGreetings[fmIndex] ??
-                    selchar.firstMessage);
-              let pointer = chatID - 1;
-              while (pointer >= 0) {
-                if (messages[pointer]?.role === messages[chatID].role) {
-                  lastChat = messages[pointer].data;
-                  break;
-                }
-                pointer--;
-              }
-
-              reg.lastIndex = 0;
-              const r = lastChat.match(reg);
-              if (r) {
-                if (!v) data = data + r[0];
-                else if (r[0]) {
-                  switch (v) {
-                    case "end":
-                      data = data + r[0];
-                      break;
-                    case "start":
-                      data = r[0] + data;
-                      break;
-                    case "end_nl":
-                      data = data + "\n" + r[0];
-                      break;
-                    case "start_nl":
-                      data = r[0] + "\n" + data;
-                      break;
-                  }
-                }
-              }
-            }
-          }
-        }
-      } else {
-        reg.lastIndex = 0;
-        data = risuChatParser(data.replace(reg, outScript), {
-          chatID: chatID,
-          cbsConditions,
-          chatTarget,
-        });
-      }
-    }
-  }
-
-  const parsedScripts: pScript[] = [];
-  let orderChanged = false;
-  for (const script of scripts) {
-    if (script.ableFlag && script.flag?.includes("<")) {
-      const rregex = /<(.+?)>/g;
-      const scriptData = safeStructuredClone(script);
-      let order = 0;
-      const actions: string[] = [];
-      scriptData.flag = scriptData.flag?.replace(
-        rregex,
-        (v: string, p1: string) => {
-          const meta = p1.split(",").map((v) => v.trim());
-          for (const m of meta) {
-            if (m.startsWith("order ")) {
-              order = parseInt(m.substring(6));
-              orderChanged = true;
-            } else actions.push(m);
-          }
-
-          return "";
-        },
-      );
-      parsedScripts.push({
-        script: scriptData,
-        order,
-        actions,
-      });
-      continue;
-    }
-    parsedScripts.push({
-      script,
-      order: 0,
-      actions: [],
+  const { selectedChaId, selectedChatId, sql, chatTarget, mode } = session;
+  if (mode === "editdisplay" && selectedChaId && selectedChatId) {
+    data = await runDisplayTrigger({
+      sql,
+      selectedChaId,
+      selectedChatId,
+      chatTarget,
+      data,
     });
   }
+  data = await runPluginScripts(mode, data);
+  return risuChatParserOrg(data, {
+    chatID: session.chatID,
+    cbsConditions: session.cbsConditions,
+    chatTarget,
+  });
+}
 
-  if (orderChanged) parsedScripts.sort((a, b) => b.order - a.order); //sort by order
+function getModuleRoom(session: ProcessSession) {
+  return (
+    session.selections.character ??
+    (session.char.type === "simple" ? undefined : session.char)
+  );
+}
 
-  for (const script of parsedScripts) {
+async function executeScriptList(
+  scripts: customscript[],
+  runState: ScriptRunState,
+): Promise<void> {
+  for (const pscript of parseScripts(scripts)) {
     try {
-      await executeScript(script);
+      await executeScript(pscript, runState);
     } catch (error) {
       console.error(error);
     }
   }
-
-  const additionalAssets = char.additionalAssets;
-  if (
-    (char.type === "simple" || char.type === "character") &&
-    additionalAssets &&
-    additionalAssets.length > 0
-  ) {
-    const dynamicSettings = await sql.setting.getMany([
-      "dynamicAssets",
-      "dynamicAssetsEditDisplay",
-    ]);
-    if (dynamicSettings.dynamicAssets) {
-      if (
-        (!dynamicSettings.dynamicAssetsEditDisplay && mode === "editdisplay") ||
-        mode === "editinput" ||
-        mode === "editprocess"
-      ) {
-        cacheScript(hash, data);
-        return { data, emoChanged };
-      }
-      const assetNames = additionalAssets.map((v) => v[0]);
-
-      const moduleAssets = selectedModuleChat
-        ? await getModuleAssets(moduleRoom, undefined, selectedModuleChat)
-        : [];
-      if (moduleAssets.length > 0) {
-        for (const asset of moduleAssets) assetNames.push(asset[0]);
-      }
-
-      const assetNameSet = new Set(assetNames);
-      let processer: HypaProcesser | null = null;
-      const getAssetProcesser = async () => {
-        if (processer) return processer;
-        processer = new HypaProcesser(
-          "auto",
-          undefined,
-          char.chaId ? `dynamic-assets:${char.chaId}` : undefined,
-        );
-        const serverReady = await processer.prepareServerTextIndex(assetNames);
-        if (!serverReady) await processer.addText(assetNames);
-
-        return processer;
-      };
-      const matches = data.matchAll(assetRegex);
-
-      for (const match of matches) {
-        const type = match[1];
-        const assetName = match[2];
-        const cacheKey = char.chaId + "::" + assetName;
-        if (type !== "emotion" && type !== "source") {
-          if (bestMatchCache.has(cacheKey)) {
-            data = data.replaceAll(
-              match[0],
-              `{{${type}::${bestMatchCache.get(cacheKey)}}}`,
-            );
-          } else if (!assetNameSet.has(assetName)) {
-            const searched = await (
-              await getAssetProcesser()
-            ).similaritySearch(assetName, 1);
-            const bestMatch = searched[0];
-            if (bestMatch) {
-              data = data.replaceAll(match[0], `{{${type}::${bestMatch}}}`);
-              bestMatchCache.set(cacheKey, bestMatch);
-              if (bestMatchCache.size > 128) {
-                bestMatchCache.delete(bestMatchCache.keys().next().value!);
-              }
-            }
-          }
-        }
-      }
-    }
-  }
-
-  cacheScript(hash, data);
-
-  return { data, emoChanged };
 }
 
-const rgx = /(?:{{|<)(.+?)(?:}}|>)/gm;
+type ScriptStage = {
+  moduleRoom: ModuleRoom;
+  scripts: customscript[];
+  hash: string;
+};
+
+async function prepareScriptStage(
+  session: ProcessSession,
+): Promise<ScriptStage> {
+  const moduleRoom = getModuleRoom(session);
+  const scripts = await resolveRegexScripts({
+    char: session.char,
+    sql: session.sql,
+    scriptContext: session.scriptContext,
+    moduleRoom,
+    selectedModuleChat: session.selections.chat,
+  });
+  const hash = generateScriptCacheKey({
+    scripts,
+    data: session.data,
+    mode: session.mode,
+    chatID: session.chatID,
+    cbsConditions: session.cbsConditions,
+    chatTarget: session.chatTarget,
+  });
+  return { moduleRoom, scripts, hash };
+}
+
+function buildRunState(session: ProcessSession): ScriptRunState {
+  return {
+    char: session.char,
+    data: session.data,
+    mode: session.mode,
+    chatID: session.chatID,
+    cbsConditions: session.cbsConditions,
+    chatTarget: session.chatTarget,
+    selectedChaId: session.selectedChaId,
+    selectedChatId: session.selectedChatId,
+    sql: session.sql,
+    emoChanged: false,
+    compiledRegexCache,
+  };
+}
+
+export async function processScriptFull(
+  ...args: [
+    char: CharacterFields | character | groupChat | simpleCharacterArgument,
+    data: string,
+    mode: ScriptMode,
+    chatID?: number,
+    cbsConditions?: CbsConditions,
+    chatTarget?: ChatVarTarget,
+    scriptContext?: ScriptExecutionContext,
+  ]
+): Promise<{ data: string; emoChanged: boolean }> {
+  const [
+    char,
+    initialData,
+    mode,
+    chatID = -1,
+    cbsConditions = {},
+    inputChatTarget,
+    scriptContext,
+  ] = args;
+  const session = await createProcessSession({
+    char,
+    initialData,
+    mode,
+    chatID,
+    cbsConditions,
+    chatTarget: inputChatTarget,
+    scriptContext,
+  });
+  session.data = await prepareInitialData(session);
+
+  const stage = await prepareScriptStage(session);
+  const cached = getScriptCache(stage.hash);
+  if (cached) return { data: cached, emoChanged: false };
+  if (stage.scripts.length === 0) {
+    cacheScript(stage.hash, session.data);
+    return { data: session.data, emoChanged: false };
+  }
+
+  const runState = buildRunState(session);
+  await executeScriptList(stage.scripts, runState);
+  const processed = await applyDynamicAssetStage({
+    char: session.char,
+    state: runState,
+    mode: session.mode,
+    moduleRoom: stage.moduleRoom,
+    moduleChat: session.selections.chat,
+    sql: session.sql,
+  });
+  cacheScript(stage.hash, processed.data);
+  return { data: processed.data, emoChanged: runState.emoChanged };
+}
+
 export const risuChatParser = risuChatParserOrg;
