@@ -1,3 +1,4 @@
+import DOMPurify from "dompurify";
 import { get } from "svelte/store";
 import { z } from "zod";
 import { globalFetch } from "../core/globalApi.svelte";
@@ -862,7 +863,7 @@ async function translateNodeText(
   const newNode = document.createElement(
     node.nodeType === Node.TEXT_NODE ? "span" : node.nodeName,
   );
-  newNode.innerHTML = processedTranslated;
+  newNode.innerHTML = DOMPurify.sanitize(processedTranslated);
   node.parentNode?.replaceChild(newNode, node);
   applyMarkdownToNode(newNode);
 }
