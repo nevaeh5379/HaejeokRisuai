@@ -345,19 +345,24 @@ const ST_IGNORED_IDENTIFIERS = new Set([
   "worldInfoAfter",
 ]);
 
-const ST_FIXED_PROMPTS = new Map<string, () => PromptItem>([
-  [
-    "chatHistory",
-    () => ({
-      type: "chat",
-      rangeStart: 0,
-      rangeEnd: "end",
-    }),
-  ],
-  ["worldInfoBefore", () => ({ type: "lorebook" })],
-  ["charDescription", () => ({ type: "description" })],
-  ["personaDescription", () => ({ type: "persona" })],
-]);
+/**
+ * Maps fixed SillyTavern prompt identifiers to RisuAI prompt items.
+ * 고정 SillyTavern 프롬프트 식별자를 RisuAI 프롬프트 항목으로 매핑함.
+ */
+function stFixedPromptItem(key: string): PromptItem | null {
+  switch (key) {
+    case "chatHistory":
+      return { type: "chat", rangeStart: 0, rangeEnd: "end" };
+    case "worldInfoBefore":
+      return { type: "lorebook" };
+    case "charDescription":
+      return { type: "description" };
+    case "personaDescription":
+      return { type: "persona" };
+    default:
+      return null;
+  }
+}
 
 /**
  * Converts one SillyTavern prompt entry to a prompt template item.
@@ -369,8 +374,8 @@ function stPromptItem(
 ): PromptItem | null {
   const key = typeof identifier === "string" ? identifier : "";
   if (ST_IGNORED_IDENTIFIERS.has(key)) return null;
-  const fixed = ST_FIXED_PROMPTS.get(key);
-  if (fixed) return fixed();
+  const fixed = stFixedPromptItem(key);
+  if (fixed) return fixed;
   if (key === "main") return stPlainItem(prompt, "main");
   if (key === "jailbreak" || key === "nsfw") {
     return {
