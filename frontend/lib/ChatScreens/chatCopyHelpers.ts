@@ -1,3 +1,4 @@
+import DOMPurify from "dompurify";
 import { getFileSrc } from "src/ts/core/globalApi.svelte";
 import { getModelInfo } from "src/ts/model/modellist";
 import {
@@ -27,6 +28,22 @@ export interface CopyMessageOptions {
 }
 
 /**
+ * Escapes HTML special characters for safe interpolation into generated markup.
+ * 생성된 마크업에 안전하게 삽입하도록 HTML 특수 문자를 이스케이프함.
+ *
+ * @param text - Raw text to escape. 이스케이프할 원시 텍스트.
+ * @returns Escaped HTML text. 이스케이프된 HTML 텍스트.
+ */
+function escapeHtml(text: string): string {
+  return text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+/**
  * Checks whether a URL may be embedded into copied rich HTML.
  * 복사된 리치 HTML에 포함할 수 있는 URL인지 확인함.
  *
@@ -34,14 +51,17 @@ export interface CopyMessageOptions {
  * @returns True when the URL uses an allowed asset or web scheme. 허용된 자산 또는 웹 스킴이면 true.
  */
 function isAllowedAssetUrl(url: string): boolean {
-  return (
-    url.startsWith("http://asset.localhost") ||
-    url.startsWith("https://asset.localhost") ||
-    url.startsWith("https://sv.risuai") ||
-    url.startsWith("data:") ||
-    url.startsWith("http") ||
-    url.startsWith("/")
-  );
+  if (url.startsWith("/") && !url.startsWith("//")) return true;
+  try {
+    const parsed = new URL(url);
+    return (
+      parsed.protocol === "http:" ||
+      parsed.protocol === "https:" ||
+      parsed.protocol === "data:"
+    );
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -341,16 +361,16 @@ function buildRichCopyHtml(
 ): string {
   const rootStyle = root.style;
   const imageBlock = avatar.hasValidImage
-    ? `<img style="width: 80px; height: 80px; border-radius: 50%; border: 3px solid ${rootStyle.getPropertyValue("--risu-theme-darkborderc")}; margin-bottom: 0.75rem; object-fit: cover;" src="${avatar.iconDataUrl}" alt="profile">`
+    ? `<img style="width: 80px; height: 80px; border-radius: 50%; border: 3px solid ${rootStyle.getPropertyValue("--risu-theme-darkborderc")}; margin-bottom: 0.75rem; object-fit: cover;" src="${escapeHtml(avatar.iconDataUrl)}" alt="profile">`
     : "";
   const modelBlock = isUserMessage
     ? ""
-    : `<span style="display: inline-block; border-radius: 16px; font-size: 0.8rem; padding: 0.25rem 0.75rem; background: ${rootStyle.getPropertyValue("--risu-theme-darkbg")}; color: ${rootStyle.getPropertyValue("--risu-theme-textcolor")}; border: 1px solid ${rootStyle.getPropertyValue("--risu-theme-darkborderc")};">${avatar.modelInfo}</span>`;
+    : `<span style="display: inline-block; border-radius: 16px; font-size: 0.8rem; padding: 0.25rem 0.75rem; background: ${rootStyle.getPropertyValue("--risu-theme-darkbg")}; color: ${rootStyle.getPropertyValue("--risu-theme-textcolor")}; border: 1px solid ${rootStyle.getPropertyValue("--risu-theme-darkborderc")};">${escapeHtml(avatar.modelInfo)}</span>`;
   return `<div style="font-family: 'Segoe UI', Roboto, Arial, sans-serif; color: ${rootStyle.getPropertyValue("--risu-theme-textcolor")}; line-height: 1.6; max-width: 600px; margin: 1rem auto; background: ${rootStyle.getPropertyValue("--risu-theme-bgcolor")}; border-radius: 12px; box-shadow: 0px 4px 12px rgba(0,0,0,0.15); overflow: hidden;">
 <div style="padding: 20px;">
 <div style="display: flex; flex-direction: column; align-items: center; margin-bottom: 1rem; text-align: center;">
     ${imageBlock}
-    <h3 style="color: ${rootStyle.getPropertyValue("--risu-theme-textcolor")}; font-weight: 600; font-size: 1.5rem; margin: 0 0 0.5rem 0;">${avatar.displayName}</h3>
+    <h3 style="color: ${rootStyle.getPropertyValue("--risu-theme-textcolor")}; font-weight: 600; font-size: 1.5rem; margin: 0 0 0.5rem 0;">${escapeHtml(avatar.displayName)}</h3>
     ${modelBlock}
 </div>
 <div style="border-top: 1px solid ${rootStyle.getPropertyValue("--risu-theme-darkborderc")}; padding-top: 1rem;">
@@ -384,7 +404,8 @@ async function copyRichMessage(options: CopyMessageOptions): Promise<boolean> {
       options.cbsConditions,
       options.chatTarget,
     );
-    const doc = parser.parseFromString(markdown, "text/html");
+    const sanitizedMarkdown = DOMPurify.sanitize(markdown);
+    const doc = parser.parseFromString(sanitizedMarkdown, "text/html");
     applyThemeStyles(doc, root);
     await inlineDocumentImages(doc);
     const avatar = await resolveAvatarAndNames(options, fullCharacter);
