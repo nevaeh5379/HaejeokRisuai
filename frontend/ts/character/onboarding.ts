@@ -1,10 +1,12 @@
 import type { ChatExecutionTarget } from "../process/request/requestContracts";
 import { v4 } from "uuid";
+import * as v from "valibot";
 import type {
   CharacterOnboarding,
   groupChat,
   OnboardingQuestion,
 } from "@risuai/protocol/domain/database.ts";
+import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
 import { getChatVar, setChatVar } from "../parser/chatVar.svelte";
@@ -48,7 +50,7 @@ export function getActiveOnboarding(
     return onboarding.html?.trim() ? onboarding : null;
   }
 
-  return onboarding.questions?.length > 0 ? onboarding : null;
+  return onboarding.questions.length > 0 ? onboarding : null;
 }
 
 export function isOnboardingPending(
@@ -76,9 +78,16 @@ export function parseMultipleValue(value: string | undefined): string[] {
   if (!value) return [];
 
   try {
-    const parsed = JSON.parse(value);
-    if (Array.isArray(parsed)) return parsed.map((v) => String(v));
-  } catch {}
+    const parsed: unknown = JSON.parse(value);
+    if (Array.isArray(parsed)) {
+      const result: string[] = [];
+      for (const item of parsed) result.push(String(item));
+      return result;
+    }
+  } catch {
+    // Malformed JSON is treated as a single plain-text answer.
+    // 잘못된 JSON은 하나의 일반 텍스트 답변으로 취급됩니다.
+  }
   return [value];
 }
 
@@ -127,35 +136,69 @@ export function applyOnboardingAnswers(
   }
 }
 
+/** Coerces an unknown value to a string, empty when not a string.
+ * 문자열이 아닌 경우 빈 문자열이 되는 미지 값의 문자열 변환입니다. */
+function coerceString(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+/** Parses a raw value into an array of unknowns, empty when not an array.
+ * 배열이 아닌 경우 빈 배열이 되는 미지 값 배열 파싱입니다. */
+function toUnknownArray(value: unknown) {
+  const parsed = v.safeParse(v.array(v.unknown()), value);
+  return parsed.success ? parsed.output : [];
+}
+
+/** Coerces one raw onboarding question into a well-formed shape.
+ * 원시 온보딩 질문 하나를 올바른 형태로 변환합니다. */
+function normalizeOnboardingQuestion(q: object): OnboardingQuestion {
+  const typeValue = objectProperty(q, "type");
+  let questionType: OnboardingQuestion["type"] = "single";
+  if (typeValue === "multiple") questionType = "multiple";
+  else if (typeValue === "text") questionType = "text";
+
+  const optionsValue = toUnknownArray(objectProperty(q, "options"));
+  const normalizedOptions: { label: string; value: string }[] = [];
+  for (const o of optionsValue) {
+    if (!o || typeof o !== "object") continue;
+    normalizedOptions.push({
+      label: coerceString(objectProperty(o, "label")),
+      value: coerceString(objectProperty(o, "value")),
+    });
+  }
+
+  return {
+    id: coerceString(objectProperty(q, "id")) || v4(),
+    title: coerceString(objectProperty(q, "title")),
+    description: coerceString(objectProperty(q, "description")),
+    type: questionType,
+    varName: coerceString(objectProperty(q, "varName")),
+    required: objectProperty(q, "required") === true,
+    placeholder: coerceString(objectProperty(q, "placeholder")),
+    options: normalizedOptions,
+  };
+}
+
 /** Coerces onboarding data from an imported card into a well-formed shape, or undefined. */
 export function normalizeOnboarding(
   raw: unknown,
 ): CharacterOnboarding | undefined {
   if (!raw || typeof raw !== "object") return undefined;
 
-  const data = raw as Partial<CharacterOnboarding>;
-  const str = (v: unknown) => (typeof v === "string" ? v : "");
-  const questions = Array.isArray(data.questions) ? data.questions : [];
+  const questions = toUnknownArray(objectProperty(raw, "questions"));
+  const normalizedQuestions: OnboardingQuestion[] = [];
+  for (const q of questions) {
+    if (!q || typeof q !== "object") continue;
+    normalizedQuestions.push(normalizeOnboardingQuestion(q));
+  }
+
   return {
-    enabled: data.enabled === true,
-    mode: data.mode === "html" ? "html" : "form",
-    title: str(data.title),
-    description: str(data.description),
-    html: str(data.html),
-    floatingButton: data.floatingButton === true,
-    questions: questions
-      .filter((q) => q && typeof q === "object")
-      .map((q) => ({
-        id: str(q.id) || v4(),
-        title: str(q.title),
-        description: str(q.description),
-        type: q.type === "multiple" || q.type === "text" ? q.type : "single",
-        varName: str(q.varName),
-        required: q.required === true,
-        placeholder: str(q.placeholder),
-        options: (Array.isArray(q.options) ? q.options : [])
-          .filter((o) => o && typeof o === "object")
-          .map((o) => ({ label: str(o.label), value: str(o.value) })),
-      })),
+    enabled: objectProperty(raw, "enabled") === true,
+    mode: objectProperty(raw, "mode") === "html" ? "html" : "form",
+    title: coerceString(objectProperty(raw, "title")),
+    description: coerceString(objectProperty(raw, "description")),
+    html: coerceString(objectProperty(raw, "html")),
+    floatingButton: objectProperty(raw, "floatingButton") === true,
+    questions: normalizedQuestions,
   };
 }

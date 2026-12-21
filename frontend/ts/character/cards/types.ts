@@ -1,4 +1,5 @@
 import type {
+  charBookExtensions,
   customscript,
   triggerscript,
 } from "@risuai/protocol/domain/database.ts";
@@ -25,7 +26,7 @@ export type CharacterCardV2Risu = {
       risuai?: {
         emotions?: [string, string][];
         bias?: [string, number][];
-        viewScreen?: any;
+        viewScreen?: "emotion" | "none" | "imggen";
         customScripts?: customscript[];
         utilityBot?: boolean;
         sdData?: [string, string][];
@@ -72,14 +73,14 @@ export type CharacterBook = {
   scan_depth?: number; // agnai: "Memory: Chat History Depth"
   token_budget?: number; // agnai: "Memory: Context Limit"
   recursive_scanning?: boolean; // no agnai equivalent. whether entry content can trigger other entries
-  extensions: Record<string, any>;
+  extensions: charBookExtensions;
   entries: Array<charBookEntry>;
 };
 
 export interface charBookEntry {
   keys: Array<string>;
   content: string;
-  extensions: Record<string, any>;
+  extensions: charBookExtensions;
   enabled: boolean;
   insertion_order: number; // if two entries inserted, lower "insertion order" = inserted higher
 

@@ -115,7 +115,7 @@ export async function changeCharImage(
   const sql = await getSqlStorage();
   const fields = await sql.character.read(item.chaId, "image", "ccAssets");
   const assets = [...(fields.ccAssets ?? [])];
-  const chosen = assets[changeIndex];
+  const chosen = assets.at(changeIndex);
   if (!chosen) return;
 
   await dumpCharImage(charIndex);
@@ -123,8 +123,28 @@ export async function changeCharImage(
 }
 
 /**
- * Normalizes optional fields on a character object or updates the active
- * character's `lastInteraction` timestamp in SQL storage.
+ * Writes `lastInteraction` for the character at a list index, when present.
+ * 목록 인덱스의 캐릭터에 `lastInteraction`을 기록하며, 없으면 아무것도 하지 않습니다.
+ */
+async function updateInteractionByIndex(
+  index: number,
+  interactionTime: number | undefined,
+): Promise<void> {
+  if (interactionTime === undefined) return;
+  const item = await getCharacterListItemByIndex(index);
+  if (!item) return;
+
+  const sql = await getSqlStorage();
+  await sql.character.update(item.chaId, {
+    lastInteraction: interactionTime,
+  });
+}
+
+/**
+ * Updates the `lastInteraction` timestamp of a character addressed by list
+ * index or by object reference.
+ * 목록 인덱스 또는 객체 참조로 지정된 캐릭터의 `lastInteraction` 타임스탬프를
+ * 갱신합니다.
  */
 export async function characterFormatUpdate(
   indexOrCharacter: CharacterFormatTarget,
@@ -133,27 +153,47 @@ export async function characterFormatUpdate(
   },
 ): Promise<void> {
   if (typeof indexOrCharacter === "number") {
-    const item = await getCharacterListItemByIndex(indexOrCharacter);
-    if (!item) return;
-    if (options?.interactionTime !== undefined) {
-      const sql = await getSqlStorage();
-      await sql.character.update(item.chaId, {
-        lastInteraction: options.interactionTime,
-      });
-    }
+    await updateInteractionByIndex(indexOrCharacter, options?.interactionTime);
     return;
   }
 
   if (!indexOrCharacter || indexOrCharacter.type === "group") return;
-  indexOrCharacter.alternateGreetings ??= [];
-  indexOrCharacter.globalLore ??= [];
-  indexOrCharacter.customscript ??= [];
-  indexOrCharacter.triggerscript ??= [];
-  indexOrCharacter.emotionImages ??= [];
-  indexOrCharacter.bias ??= [];
   if (options?.interactionTime !== undefined) {
     indexOrCharacter.lastInteraction = options.interactionTime;
   }
+}
+
+/**
+ * Asks for double confirmation before a normal removal, false when declined.
+ * 일반 제거 전 이중 확인을 요청하며, 거부된 경우 false를 반환합니다.
+ */
+async function confirmCharRemoval(name: string): Promise<boolean> {
+  const conf = await alertConfirm(m.removeConfirm() + name);
+  if (!conf) return false;
+
+  const conf2 = await alertConfirm(m.removeConfirm2() + name);
+  return conf2;
+}
+
+/**
+ * Permanently deletes the character at `chaId` together with its chats.
+ * 캐릭터의 채팅과 함께 `chaId`의 캐릭터를 영구 삭제합니다.
+ */
+async function deleteCharacterPermanently(chaId: string): Promise<void> {
+  const sql = await getSqlStorage();
+  const chatCount = await sql.chat.count(chaId);
+  if (chatCount > 0) {
+    const chatRefs = await sql.chat.list(chaId, {
+      offset: 0,
+      limit: chatCount,
+    });
+    for (const ref of chatRefs) {
+      await sql.chat.delete(ref.id);
+    }
+  }
+
+  await sql.character.update(chaId, { trashTime: Date.now() });
+  chatTabsStore.pruneCharacter(chaId);
 }
 
 /**
@@ -164,13 +204,7 @@ export async function removeChar(
   name: string,
   type: "normal" | "permanent" | "permanentForce" = "normal",
 ): Promise<void> {
-  if (type !== "permanentForce") {
-    const conf = await alertConfirm(m.removeConfirm() + name);
-    if (!conf) return;
-
-    const conf2 = await alertConfirm(m.removeConfirm2() + name);
-    if (!conf2) return;
-  }
+  if (type !== "permanentForce" && !(await confirmCharRemoval(name))) return;
 
   const index =
     typeof identifier === "string"
@@ -179,22 +213,11 @@ export async function removeChar(
   const item = await getCharacterListItemByIndex(index);
   if (!item) return;
 
-  const sql = await getSqlStorage();
   if (type === "normal") {
+    const sql = await getSqlStorage();
     await sql.character.update(item.chaId, { trashTime: Date.now() });
   } else {
-    const chatCount = await sql.chat.count(item.chaId);
-    if (chatCount > 0) {
-      const chatRefs = await sql.chat.list(item.chaId, {
-        offset: 0,
-        limit: chatCount,
-      });
-      for (const ref of chatRefs) {
-        await sql.chat.delete(ref.id);
-      }
-    }
-    await sql.character.update(item.chaId, { trashTime: Date.now() });
-    chatTabsStore.pruneCharacter(item.chaId);
+    await deleteCharacterPermanently(item.chaId);
   }
 
   await checkCharOrder();
@@ -230,11 +253,11 @@ export async function changeChar(
   let chatId = arg.chatId;
   if (!chatId) {
     const chatOffset = Math.max(0, arg.chatIndex ?? 0);
-    const [chat] = await sql.chat.list(item.chaId, {
+    const chats = await sql.chat.list(item.chaId, {
       offset: chatOffset,
       limit: 1,
     });
-    chatId = chat?.id;
+    chatId = chats.at(0)?.id;
   }
 
   // Persist lastInteraction before switching activeSelection so newly mounted
@@ -243,7 +266,7 @@ export async function changeChar(
   selectCharacter(item.chaId, chatId);
   selectedCharID.set(index);
 
-  moduleUpdate(index);
+  void moduleUpdate(index);
 }
 
 /**
@@ -262,9 +285,9 @@ export async function duplicateCharacter(
   const cloned = safeStructuredClone(snapshot);
   cloned.name = `${cloned.name} (Copy)`;
   cloned.chaId = v4();
-  for (const chat of cloned.chats ?? []) {
+  for (const chat of cloned.chats) {
     chat.id = v4();
-    for (const msg of chat.message ?? []) {
+    for (const msg of chat.message) {
       msg.chatId = v4();
     }
   }

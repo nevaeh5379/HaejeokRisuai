@@ -1,3 +1,4 @@
+import { z } from "zod";
 import {
   alertError,
   alertRisuServiceTOS,
@@ -16,8 +17,84 @@ import {
   fetchRealmInfo,
   getHubResources,
 } from "./hubApi";
-import type { CharacterCardV3 } from "@risuai/ccardlib";
+import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
+
+/** Zod schema for one v3 lorebook entry. v3 loreBook 엔트리 하나의 Zod 스키마입니다. */
+const lorebookEntrySchema = z.object({
+  keys: z.array(z.string()),
+  content: z.string(),
+  extensions: z.record(z.string(), z.unknown()),
+  enabled: z.boolean(),
+  insertion_order: z.number(),
+  use_regex: z.boolean(),
+  case_sensitive: z.optional(z.boolean()),
+  name: z.optional(z.string()),
+  priority: z.optional(z.number()),
+  id: z.optional(z.number()),
+  comment: z.optional(z.string()),
+  selective: z.optional(z.boolean()),
+  secondary_keys: z.optional(z.array(z.string())),
+  position: z.optional(z.enum(["before_char", "after_char"])),
+  constant: z.optional(z.boolean()),
+});
+
+/** Zod schema for a v3 character card. v3 캐릭터 카드의 Zod 스키마입니다. */
+const characterCardV3Schema = z.object({
+  spec: z.literal("chara_card_v3"),
+  spec_version: z.literal("3.0"),
+  data: z.object({
+    name: z.string(),
+    description: z.string(),
+    tags: z.array(z.string()),
+    creator: z.string(),
+    character_version: z.string(),
+    mes_example: z.string(),
+    extensions: z.record(z.string(), z.unknown()),
+    system_prompt: z.string(),
+    post_history_instructions: z.string(),
+    first_mes: z.string(),
+    alternate_greetings: z.array(z.string()),
+    personality: z.string(),
+    scenario: z.string(),
+    creator_notes: z.string(),
+    character_book: z.optional(
+      z.object({
+        name: z.optional(z.string()),
+        description: z.optional(z.string()),
+        scan_depth: z.optional(z.number()),
+        token_budget: z.optional(z.number()),
+        recursive_scanning: z.optional(z.boolean()),
+        extensions: z.record(z.string(), z.unknown()),
+        entries: z.array(lorebookEntrySchema),
+      }),
+    ),
+    assets: z.optional(
+      z.array(
+        z.object({
+          type: z.string(),
+          uri: z.string(),
+          name: z.string(),
+          ext: z.string(),
+        }),
+      ),
+    ),
+    nickname: z.optional(z.string()),
+    creator_notes_multilingual: z.optional(
+      z.record(z.string(), z.string()),
+    ),
+    source: z.optional(z.array(z.string())),
+    group_only_greetings: z.array(z.string()),
+    creation_date: z.optional(z.number()),
+    modification_date: z.optional(z.number()),
+  }),
+});
+
+/** Zod schema for a hub JSON download response. 허브 JSON 다운로드 응답의 Zod 스키마입니다. */
+const hubDownloadSchema = z.object({
+  card: characterCardV3Schema,
+  img: z.string(),
+});
 
 export const getRealmInfo = async (realmPath: string) => {
   const url = new URL(location.href);
@@ -30,7 +107,7 @@ export const getRealmInfo = async (realmPath: string) => {
 
     showRealmInfoStore.set(realmInfo);
   } catch (error) {
-    alertError(error);
+    void alertError(error);
   }
 };
 
@@ -45,8 +122,8 @@ export async function shareRisuHub2(
   },
 ) {
   try {
-    char = safeStructuredClone(char);
-    char.license = arg.license;
+    const sharedChar = safeStructuredClone(char);
+    sharedChar.license = arg.license;
     const tagList = arg.tag.split(",");
 
     if (arg.nsfw) tagList.push("nsfw");
@@ -56,10 +133,10 @@ export async function shareRisuHub2(
     const tags = tagList.filter((v, i) => {
       return !!v && tagList.indexOf(v) === i;
     });
-    char.tags = tags;
+    sharedChar.tags = tags;
 
     const writer = new VirtualWriter();
-    await exportCharacterCard(char, "png", { writer: writer });
+    await exportCharacterCard(sharedChar, "png", { writer: writer });
     const dat =
       Buffer.from(writer.buf.buffer).toString("base64") + "&" + "rt.png";
 
@@ -68,7 +145,101 @@ export async function shareRisuHub2(
     );
     return;
   } catch (error) {
-    alertError(error);
+    void alertError(error);
+  }
+}
+
+/**
+ * Resolves the realm creator for a hub id, null when the lookup fails.
+ * 허브 ID의 작성자를 확인하며, 조회 실패 시 null을 반환합니다.
+ */
+async function resolveHubCreator(
+  id: string,
+  creator: string | undefined,
+): Promise<string | undefined | null> {
+  if (creator) return creator;
+  try {
+    const realmInfo = await fetchRealmInfo(id);
+    return realmInfo.creator;
+  } catch (error) {
+    void alertError(error);
+    return null;
+  }
+}
+
+/** True when the response carries a binary card payload.
+ * 응답이 바이너리 카드 페이로드를 담고 있으면 참입니다. */
+function isBinaryCardResponse(res: Response): boolean {
+  const contentType = res.headers.get("content-type");
+  return (
+    contentType === "image/png" ||
+    contentType === "application/zip" ||
+    contentType === "application/charx"
+  );
+}
+
+/**
+ * After an import, selects the newest character when configured to do so.
+ * 가져오기 후 설정에 따라 최신 캐릭터를 선택합니다.
+ */
+async function followCharacterImport(
+  sql: ISqlStorage,
+  forceRedirect?: boolean,
+): Promise<void> {
+  const count = await sql.character.count();
+  const goCharacterOnImport = await sql.setting.get("goCharacterOnImport");
+  if (count > 0 && (goCharacterOnImport || forceRedirect)) {
+    void changeChar(count - 1);
+  }
+}
+
+/**
+ * Imports a binary hub download into storage.
+ * 바이너리 허브 다운로드를 저장소에 가져옵니다.
+ */
+async function importBinaryHubCard(
+  res: Response,
+  forceRedirect?: boolean,
+): Promise<void> {
+  const contentType = res.headers.get("content-type");
+  const data = new Uint8Array(await res.arrayBuffer());
+  const sql = await getSqlStorage();
+  const lightningRealmImport = await sql.setting.get("lightningRealmImport");
+  const name = contentType === "image/png" ? "realm.png" : "realm.charx";
+  await importCharacterProcess({ name, data, lightningRealmImport });
+
+  await checkCharOrder();
+  await followCharacterImport(sql, forceRedirect);
+}
+
+/**
+ * Imports a JSON hub card response into storage.
+ * JSON 허브 카드 응답을 저장소에 가져옵니다.
+ */
+async function importJsonHubCard(
+  parsed: unknown,
+  id: string,
+  forceRedirect?: boolean,
+): Promise<void> {
+  const download = hubDownloadSchema.parse(parsed);
+  const data = download.card;
+  data.data.extensions.risuRealmImportId = id;
+
+  await importCharacterCardSpec(
+    data,
+    await getHubResources(download.img),
+    "hub",
+  );
+  await checkCharOrder();
+  const sql = await getSqlStorage();
+  const count = await sql.character.count();
+  const goCharacterOnImport = await sql.setting.get("goCharacterOnImport");
+  if (count > 0 && (goCharacterOnImport || forceRedirect)) {
+    void changeChar(count - 1);
+    alertStore.set({
+      type: "none",
+      msg: "",
+    });
   }
 }
 
@@ -80,17 +251,8 @@ export async function downloadRisuHub(
   } = {},
 ) {
   try {
-    let creator = arg.creator;
-    if (!creator) {
-      try {
-        const realmInfo = await fetchRealmInfo(id);
-        creator = realmInfo.creator;
-      } catch (error) {
-        alertError(error);
-        return;
-      }
-    }
-
+    const creator = await resolveHubCreator(id, arg.creator);
+    if (creator === null) return;
     if (!(await canAccessRealmCreator(creator))) return;
 
     if (!arg.forceRedirect) {
@@ -110,66 +272,20 @@ export async function downloadRisuHub(
       },
     );
     if (res.status !== 200) {
-      alertError(await res.text());
+      void alertError(await res.text());
       return;
     }
 
-    if (
-      res.headers.get("content-type") === "image/png" ||
-      res.headers.get("content-type") === "application/zip" ||
-      res.headers.get("content-type") === "application/charx"
-    ) {
-      const sql = await getSqlStorage();
-      const lightningRealmImport = await sql.setting.get(
-        "lightningRealmImport",
-      );
-      if (
-        res.headers.get("content-type") === "application/zip" ||
-        res.headers.get("content-type") === "application/charx"
-      ) {
-        await importCharacterProcess({
-          name: "realm.charx",
-          data: new Uint8Array(await res.arrayBuffer()),
-          lightningRealmImport,
-        });
-      } else {
-        await importCharacterProcess({
-          name: "realm.png",
-          data: new Uint8Array(await res.arrayBuffer()),
-          lightningRealmImport,
-        });
-      }
-
-      await checkCharOrder();
-      const count = await sql.character.count();
-      const goCharacterOnImport = await sql.setting.get("goCharacterOnImport");
-      if (count > 0 && (goCharacterOnImport || arg.forceRedirect)) {
-        void changeChar(count - 1);
-      }
+    if (isBinaryCardResponse(res)) {
+      await importBinaryHubCard(res, arg.forceRedirect);
       return;
     }
 
-    const result = await res.json();
-    const data: CharacterCardV3 = result.card;
-    const img: string = result.img;
-
-    data.data.extensions.risuRealmImportId = id;
-
-    await importCharacterCardSpec(data, await getHubResources(img), "hub");
-    await checkCharOrder();
-    const sql = await getSqlStorage();
-    const count = await sql.character.count();
-    const goCharacterOnImport = await sql.setting.get("goCharacterOnImport");
-    if (count > 0 && (goCharacterOnImport || arg.forceRedirect)) {
-      void changeChar(count - 1);
-      alertStore.set({
-        type: "none",
-        msg: "",
-      });
-    }
+    const parsed: unknown = await res.json();
+    await importJsonHubCard(parsed, id, arg.forceRedirect);
   } catch (error) {
     console.error(error);
     if (error instanceof Error) console.log(error.stack);
-    alertError("Error while importing");
+    void alertError("Error while importing");
   }
 }

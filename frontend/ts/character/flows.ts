@@ -30,7 +30,7 @@ export async function addCharacter(
     return;
   }
   reseter();
-  let newIndex = -1;
+  let newIndex: number;
   switch (r) {
     case "createfromScratch":
       newIndex = await createNewCharacter();

@@ -23,12 +23,12 @@ export async function findCharacterbyId(id: string): Promise<character> {
       "emotionImages",
     );
     const unknown = createBlankChar();
-    unknown.chaId = fields.chaId ?? id;
-    unknown.name = fields.name ?? "";
+    unknown.chaId = fields.chaId;
+    unknown.name = fields.name;
     unknown.image = fields.image ?? "";
-    unknown.firstMessage = fields.firstMessage ?? "";
-    unknown.viewScreen = fields.viewScreen ?? "none";
-    unknown.emotionImages = fields.emotionImages ?? [];
+    unknown.firstMessage = fields.firstMessage;
+    unknown.viewScreen = fields.viewScreen;
+    unknown.emotionImages = fields.emotionImages;
     return unknown;
   } catch {
     const unknown = createBlankChar();

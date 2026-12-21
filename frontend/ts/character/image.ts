@@ -3,6 +3,7 @@ import { forageStorage, getFileSrc } from "../core/globalApi.svelte";
 import { NodeStorage } from "../storage/files/nodeStorage";
 import { getMimeType } from "../media/mimeType";
 import { isCapacitor, isTauri } from "../core/platform";
+import { asBuffer } from "../util/util";
 import {
   getImageCacheLimit,
   type ImageCacheSettings,
@@ -143,29 +144,49 @@ class CharacterImageCache extends Map<string, string> {
   }
 
   private trim(): void {
-    const maxEntries = this.maxEntries;
-    const maxFullResolution = this.maxFullResolution;
     // Pinned entries are the currently rendered working set. They must not consume
     // the disposable full-resolution LRU budget, otherwise any newly loaded preview
     // can be inserted and immediately revoked while the UI is still using its URL.
-    let evictableFullResolutionCount = 0;
+    this.evictFullResolutionOverflow(this.maxFullResolution);
+    this.evictToEntryLimit(this.maxEntries);
+  }
+
+  /**
+   * Counts unpinned full-resolution entries eligible for eviction.
+   * 추방 대상인 고정되지 않은 전 해상도 항목 수를 셉니다.
+   */
+  private countEvictableFullResolution(): number {
+    let count = 0;
     for (const key of super.keys()) {
       if (this.isFullResolutionKey(key) && !this.isPinned(key)) {
-        evictableFullResolutionCount += 1;
+        count += 1;
       }
     }
+    return count;
+  }
 
+  /**
+   * Evicts full-resolution entries beyond the full-resolution budget.
+   * 전 해상도 예산을 초과하는 항목을 추방합니다.
+   */
+  private evictFullResolutionOverflow(maxFullResolution: number): void {
     // Evict items by iterating over keys directly to avoid O(n^2) time complexity
     // and massive garbage collection overhead that comes with spreading [...keys()] on every eviction.
-    if (evictableFullResolutionCount > maxFullResolution) {
-      for (const key of super.keys()) {
-        if (!this.isFullResolutionKey(key) || this.isPinned(key)) continue;
-        this.delete(key);
-        evictableFullResolutionCount -= 1;
-        if (evictableFullResolutionCount <= maxFullResolution) break;
-      }
+    let evictable = this.countEvictableFullResolution();
+    if (evictable <= maxFullResolution) return;
+    for (const key of super.keys()) {
+      if (!this.isFullResolutionKey(key) || this.isPinned(key)) continue;
+      this.delete(key);
+      evictable -= 1;
+      if (evictable <= maxFullResolution) break;
     }
+  }
 
+  /**
+   * Evicts unpinned entries until the total fits the entry budget.
+   * 전체 항목 수가 예산을 맞을 때까지 고정되지 않은 항목을 추방합니다.
+   */
+  private evictToEntryLimit(maxEntries: number): void {
     for (const key of super.keys()) {
       if (this.size <= maxEntries) break;
       if (!this.isPinned(key)) this.delete(key);
@@ -237,6 +258,52 @@ export async function preloadCharacterImage(loc: string): Promise<void> {
   return preload;
 }
 
+/**
+ * Formats a resolved image source for the requested display type.
+ * Resolve된 이미지 소스를 요청된 표시 타입에 맞게 포맷합니다.
+ */
+function formatResolvedImage(
+  source: string,
+  type: "plain" | "css" | "contain" | "lgcss",
+): string {
+  if (type === "plain") return source;
+  if (type === "css") {
+    return `background: url("${source}");background-size: cover;`;
+  }
+  if (type === "lgcss") {
+    return `background: url("${source}");background-size: cover;height: 10.66rem;`;
+  }
+  return `background: url("${source}");background-size: contain;background-repeat: no-repeat;background-position: center;`;
+}
+
+/**
+ * Returns the shared in-flight load promise for one image cache key.
+ * 이미지 캐시 키별 공유 중 로딩 프로미스를 반환합니다.
+ */
+function resolveCharacterImageLoad(
+  imageCacheKey: string,
+  loc: string,
+  options: { thumbnail?: boolean } | undefined,
+): Promise<string> {
+  const existing = characterImageLoads.get(imageCacheKey);
+  if (existing) return existing;
+
+  const imageLoad = getFileSrc(loc, {
+    ...options,
+    // Character images already live in persistent asset storage. Do not copy
+    // multi-megabyte avatars into Service Worker CacheStorage again during
+    // navigation; keep the decoded/object URL in the bounded memory cache.
+    transient: true,
+  });
+  characterImageLoads.set(imageCacheKey, imageLoad);
+  void imageLoad.finally(() => {
+    if (characterImageLoads.get(imageCacheKey) === imageLoad) {
+      characterImageLoads.delete(imageCacheKey);
+    }
+  });
+  return imageLoad;
+}
+
 export async function getCharImage(
   loc: string,
   type: "plain" | "css" | "contain" | "lgcss",
@@ -250,44 +317,13 @@ export async function getCharImage(
   if (!loc) return type === "css" ? "" : null;
 
   const imageCacheKey = options?.thumbnail ? `thumb_${loc}` : loc;
-  if (fullImageBlobCache.has(imageCacheKey)) {
-    const fileSource = fullImageBlobCache.get(imageCacheKey)!;
-    if (type === "plain") return fileSource;
-    if (type === "css") {
-      return `background: url("${fileSource}");background-size: cover;`;
-    }
-    if (type === "lgcss") {
-      return `background: url("${fileSource}");background-size: cover;height: 10.66rem;`;
-    }
-    return `background: url("${fileSource}");background-size: contain;background-repeat: no-repeat;background-position: center;`;
-  }
+  const cached = fullImageBlobCache.get(imageCacheKey);
+  if (cached !== undefined) return formatResolvedImage(cached, type);
 
-  let imageLoad = characterImageLoads.get(imageCacheKey);
-  if (!imageLoad) {
-    imageLoad = getFileSrc(loc, {
-      ...options,
-      // Character images already live in persistent asset storage. Do not copy
-      // multi-megabyte avatars into Service Worker CacheStorage again during
-      // navigation; keep the decoded/object URL in the bounded memory cache.
-      transient: true,
-    });
-    characterImageLoads.set(imageCacheKey, imageLoad);
-    void imageLoad.finally(() => {
-      if (characterImageLoads.get(imageCacheKey) === imageLoad) {
-        characterImageLoads.delete(imageCacheKey);
-      }
-    });
-  }
+  const imageLoad = resolveCharacterImageLoad(imageCacheKey, loc, options);
   const fileSource = await imageLoad;
   if (fileSource) fullImageBlobCache.set(imageCacheKey, fileSource);
-  if (type === "plain") return fileSource;
-  if (type === "css") {
-    return `background: url("${fileSource}");background-size: cover;`;
-  }
-  if (type === "lgcss") {
-    return `background: url("${fileSource}");background-size: cover;height: 10.66rem;`;
-  }
-  return `background: url("${fileSource}");background-size: contain;background-repeat: no-repeat;background-position: center;`;
+  return formatResolvedImage(fileSource, type);
 }
 
 export interface CharImageOptions {
@@ -350,155 +386,199 @@ export async function getAssetsBatch(
   return result;
 }
 
-export async function getCharImagesBatch(
-  locs: string[],
-  options: CharImageOptions = { size: "display" },
-): Promise<Map<string, string>> {
-  const result = new Map<string, string>();
-  if (!locs || locs.length === 0) return result;
-  const imageSettings = await readCharacterImageSettings();
-  fullImageBlobCache.configure(imageSettings);
-  if (imageSettings.hideAllImages) {
-    for (const loc of locs) result.set(loc, "/none.webp");
+/** Context shared by the batch image loading helpers.
+ * 배치 이미지 로딩 헬퍼들이 공유하는 컨텍스트입니다. */
+interface CharImageBatchContext {
+  locs: string[];
+  options: CharImageOptions;
+  result: Map<string, string>;
+}
 
-    return result;
-  }
+/** Records a missing asset as the placeholder image in cache and result.
+ * 없는 에셋을 캐시와 결과에 플레이스홀더 이미지로 기록합니다. */
+function markMissingAsset(
+  context: CharImageBatchContext,
+  loc: string,
+): void {
+  const cacheKey = getCharImageBatchCacheKey(loc, context.options);
+  fullImageBlobCache.set(cacheKey, "/none.webp");
+  context.result.set(loc, "/none.webp");
+}
 
-  const uncachedLocs: string[] = [];
-  for (const loc of locs) {
+/** Splits locs into cached results and the list still needing a fetch.
+ * locs를 캐시된 결과와 아직 조회가 필요한 목록으로 나눕니다. */
+function collectUncachedLocs(context: CharImageBatchContext): string[] {
+  const uncached: string[] = [];
+  for (const loc of context.locs) {
     if (!loc) continue;
-    const cacheKey = getCharImageBatchCacheKey(loc, options);
-    if (fullImageBlobCache.has(cacheKey)) {
-      result.set(loc, fullImageBlobCache.get(cacheKey)!);
-    } else uncachedLocs.push(loc);
+    const cacheKey = getCharImageBatchCacheKey(loc, context.options);
+    const cached = fullImageBlobCache.get(cacheKey);
+    if (cached !== undefined) context.result.set(loc, cached);
+    else uncached.push(loc);
   }
+  return uncached;
+}
 
-  if (uncachedLocs.length === 0) return result;
+/** True when the loc is already a directly usable URL.
+ * loc가 이미 직접 사용 가능한 URL이면 참입니다. */
+function isDirectImageLoc(loc: string): boolean {
+  return /^(https?:|data:|blob:|\/)/i.test(loc);
+}
 
-  const setMissing = (loc: string) => {
-    const cacheKey = getCharImageBatchCacheKey(loc, options);
-    fullImageBlobCache.set(cacheKey, "/none.webp");
-    result.set(loc, "/none.webp");
+/** Caches URL-like locs as-is and records them as resolved sources.
+ * URL 형태의 loc를 그대로 캐시하고 해석된 소스로 기록합니다. */
+function cacheDirectLocs(
+  locs: string[],
+  context: CharImageBatchContext,
+): void {
+  for (const loc of locs) {
+    const cacheKey = getCharImageBatchCacheKey(loc, context.options);
+    fullImageBlobCache.set(cacheKey, loc);
+    context.result.set(loc, loc);
+  }
+}
+
+/** Computes the default width for a bulk thumbnail request.
+ * 대량 썸네일 요청의 기본 너비를 계산합니다. */
+function bulkRequestWidth(options: CharImageOptions): number | undefined {
+  if (options.width !== undefined) return options.width;
+  if (options.size === "display") return 512;
+  if (options.size === "thumb" || options.thumbnail) return 128;
+  return undefined;
+}
+
+/** Computes the default height for a bulk thumbnail request.
+ * 대량 썸네일 요청의 기본 높이를 계산합니다. */
+function bulkRequestHeight(options: CharImageOptions): number | undefined {
+  if (options.height !== undefined) return options.height;
+  if (options.size === "display") return 768;
+  if (options.size === "thumb" || options.thumbnail) return 128;
+  return undefined;
+}
+
+/** Chooses the MIME type for a bulk-loaded image buffer.
+ * 대량 로딩된 이미지 버퍼의 MIME 타입을 선택합니다. */
+function bulkImageMime(options: CharImageOptions, loc: string): string {
+  if (options.size === "display" || options.size === "thumb") {
+    return "image/webp";
+  }
+  if (options.thumbnail) return "image/webp";
+  return getMimeType(loc);
+}
+
+/** Loads one NodeStorage bulk batch, recording misses on failure.
+ * NodeStorage 대량청크 하나를 로딩하며 실패 시 누락을 기록합니다. */
+async function loadNodeStorageImageBatch(
+  nodeStorage: NodeStorage,
+  batch: string[],
+  context: CharImageBatchContext,
+): Promise<void> {
+  const options = context.options;
+  const bulkOpts = {
+    size: options.size,
+    thumbnail: options.thumbnail,
+    width: bulkRequestWidth(options),
+    height: bulkRequestHeight(options),
   };
-
-  const remoteNativeNodeStorage =
-    forageStorage.realStorage instanceof NodeStorage &&
-    (isTauri || isCapacitor);
-
-  // Browser/Node-hosted NodeStorage can use the streaming bulk endpoint. Native
-  // remote profiles intentionally avoid it: Tauri/Capacitor HTTP transports do
-  // not share the WebView's streaming/CORS semantics, so getFileSrc() fetches
-  // bounded native HTTP responses and returns Blob URLs instead.
-  if (
-    forageStorage.realStorage instanceof NodeStorage &&
-    !remoteNativeNodeStorage
-  ) {
-    const nodeStorage = forageStorage.realStorage as NodeStorage;
-    try {
-      const directLocs = uncachedLocs.filter((loc) =>
-        /^(https?:|data:|blob:|\/)/i.test(loc),
-      );
-      const assetLocs = uncachedLocs.filter((loc) => !directLocs.includes(loc));
-
-      if (assetLocs.length > 0) {
-        const bulkOpts = {
-          size: options.size,
-          thumbnail: options.thumbnail,
-          width:
-            options.width ??
-            (options.size === "display"
-              ? 512
-              : options.size === "thumb" || options.thumbnail
-                ? 128
-                : undefined),
-          height:
-            options.height ??
-            (options.size === "display"
-              ? 768
-              : options.size === "thumb" || options.thumbnail
-                ? 128
-                : undefined),
-        };
-        for (
-          let offset = 0;
-          offset < assetLocs.length;
-          offset += NODE_IMAGE_BATCH_SIZE
-        ) {
-          const batch = assetLocs.slice(offset, offset + NODE_IMAGE_BATCH_SIZE);
-          try {
-            const itemsMap = await nodeStorage.getItems(
-              batch,
-              undefined,
-              bulkOpts,
-            );
-            for (const loc of batch) {
-              const buf = itemsMap.get(loc);
-              const cacheKey = getCharImageBatchCacheKey(loc, options);
-              if (buf && buf.length > 0) {
-                const mime =
-                  options.size === "display" ||
-                  options.size === "thumb" ||
-                  options.thumbnail
-                    ? "image/webp"
-                    : getMimeType(loc);
-                const blob = new Blob([buf as any], { type: mime });
-                const blobUrl = URL.createObjectURL(blob);
-                fullImageBlobCache.set(cacheKey, blobUrl);
-                result.set(loc, blobUrl);
-              } else setMissing(loc);
-            }
-          } catch (error) {
-            console.error("Failed to load character image batch", error);
-            for (const loc of batch) setMissing(loc);
-          }
-        }
+  try {
+    const itemsMap = await nodeStorage.getItems(batch, undefined, bulkOpts);
+    for (const loc of batch) {
+      const buf = itemsMap.get(loc);
+      const cacheKey = getCharImageBatchCacheKey(loc, options);
+      if (buf && buf.length > 0) {
+        const blob = new Blob([asBuffer(buf)], { type: bulkImageMime(options, loc) });
+        const blobUrl = URL.createObjectURL(blob);
+        fullImageBlobCache.set(cacheKey, blobUrl);
+        context.result.set(loc, blobUrl);
+      } else {
+        markMissingAsset(context, loc);
       }
-
-      for (const loc of directLocs) {
-        const src = loc;
-        const cacheKey = getCharImageBatchCacheKey(loc, options);
-        fullImageBlobCache.set(cacheKey, src);
-        result.set(loc, src);
-      }
-      return result;
-    } catch (e) {
-      console.error("Failed to batch load character images", e);
-      for (const loc of uncachedLocs) setMissing(loc);
-
-      return result;
     }
+  } catch (error) {
+    console.error("Failed to load character image batch", error);
+    for (const loc of batch) markMissingAsset(context, loc);
+  }
+}
+
+/** Loads uncached locs through the NodeStorage bulk endpoint.
+ * 캐시되지 않은 loc를 NodeStorage 대량 엔드포인트로 로딩합니다. */
+async function loadViaNodeStorageBulk(
+  nodeStorage: NodeStorage,
+  uncachedLocs: string[],
+  context: CharImageBatchContext,
+): Promise<void> {
+  const directLocs = uncachedLocs.filter((loc) => isDirectImageLoc(loc));
+  const assetLocs = uncachedLocs.filter(
+    (loc) => !directLocs.includes(loc),
+  );
+
+  for (
+    let offset = 0;
+    offset < assetLocs.length;
+    offset += NODE_IMAGE_BATCH_SIZE
+  ) {
+    const batch = assetLocs.slice(offset, offset + NODE_IMAGE_BATCH_SIZE);
+    await loadNodeStorageImageBatch(nodeStorage, batch, context);
   }
 
-  // Full-resolution Android assets now resolve to an app-owned WebView URL without
-  // native decode work or a per-image Capacitor bridge call. Only transformed
-  // thumbnail/display requests need bounded native workers.
-  let fallbackCursor = 0;
+  cacheDirectLocs(directLocs, context);
+}
+
+/** Builds the getFileSrc options for one fallback batch image.
+ * 폴백 배치 이미지 하나의 getFileSrc 옵션을 생성합니다. */
+function fallbackImageSrcOptions(options: CharImageOptions) {
+  return {
+    thumbnail: options.thumbnail === true || options.size === "thumb",
+    ...(options.size === "display" ? { display: true } : {}),
+    ...(options.width !== undefined ? { width: options.width } : {}),
+    ...(options.height !== undefined ? { height: options.height } : {}),
+    transient: true,
+  };
+}
+
+/** Chooses the fallback worker count for the given load scenario.
+ * 주어진 로딩 시나리오에 대한 폴백 워커 수를 선택합니다. */
+function computeFallbackWorkerCount(
+  remoteNative: boolean,
+  usesNativeTransform: boolean,
+  locCount: number,
+): number {
+  if (remoteNative) return Math.min(4, locCount);
+  if (usesNativeTransform) return Math.min(3, locCount);
+  return locCount;
+}
+
+/** Worker-pool fallback that loads each image through getFileSrc.
+ * getFileSrc로 각 이미지를 로딩하는 워커 풀 폴백입니다. */
+async function loadViaGetFileSrc(
+  uncachedLocs: string[],
+  context: CharImageBatchContext,
+  remoteNative: boolean,
+): Promise<void> {
+  const options = context.options;
+  let cursor = 0;
   const usesNativeTransform =
     isCapacitor &&
     (options.thumbnail === true ||
       options.size === "thumb" ||
       options.size === "display");
-  const fallbackWorkerCount = remoteNativeNodeStorage
-    ? Math.min(4, uncachedLocs.length)
-    : usesNativeTransform
-      ? Math.min(3, uncachedLocs.length)
-      : uncachedLocs.length;
+  const workerCount = computeFallbackWorkerCount(
+    remoteNative,
+    usesNativeTransform,
+    uncachedLocs.length,
+  );
+
   await Promise.all(
-    Array.from({ length: fallbackWorkerCount }, async () => {
-      while (fallbackCursor < uncachedLocs.length) {
-        const loc = uncachedLocs[fallbackCursor++];
+    Array.from({ length: workerCount }, async () => {
+      while (cursor < uncachedLocs.length) {
+        const loc = uncachedLocs[cursor];
+        cursor += 1;
         try {
-          const src = await getFileSrc(loc, {
-            thumbnail: options.thumbnail === true || options.size === "thumb",
-            ...(options.size === "display" ? { display: true } : {}),
-            ...(options.width !== undefined ? { width: options.width } : {}),
-            ...(options.height !== undefined ? { height: options.height } : {}),
-            transient: true,
-          });
+          const src = await getFileSrc(loc, fallbackImageSrcOptions(options));
           const cacheKey = getCharImageBatchCacheKey(loc, options);
           if (src) {
             fullImageBlobCache.set(cacheKey, src);
-            result.set(loc, src);
+            context.result.set(loc, src);
           }
         } catch (err) {
           console.error(err);
@@ -506,6 +586,70 @@ export async function getCharImagesBatch(
       }
     }),
   );
+}
+
+/** Runs the NodeStorage bulk path, returning true when it handled the locs.
+ * NodeStorage 대량 경로를 실행하며, 처리하면 참을 반환합니다. */
+async function tryNodeStorageBulkPath(
+  uncachedLocs: string[],
+  context: CharImageBatchContext,
+  remoteNative: boolean,
+): Promise<boolean> {
+  // Browser/Node-hosted NodeStorage can use the streaming bulk endpoint. Native
+  // remote profiles intentionally avoid it: Tauri/Capacitor HTTP transports do
+  // not share the WebView's streaming/CORS semantics, so getFileSrc() fetches
+  // bounded native HTTP responses and returns Blob URLs instead.
+  if (
+    !(forageStorage.realStorage instanceof NodeStorage) ||
+    remoteNative
+  ) {
+    return false;
+  }
+
+  try {
+    await loadViaNodeStorageBulk(
+      forageStorage.realStorage,
+      uncachedLocs,
+      context,
+    );
+  } catch (error) {
+    console.error("Failed to batch load character images", error);
+    for (const loc of uncachedLocs) markMissingAsset(context, loc);
+  }
+  return true;
+}
+
+export async function getCharImagesBatch(
+  locs: string[],
+  options: CharImageOptions = { size: "display" },
+): Promise<Map<string, string>> {
+  const result = new Map<string, string>();
+  if (locs.length === 0) return result;
+  const imageSettings = await readCharacterImageSettings();
+  fullImageBlobCache.configure(imageSettings);
+  const context: CharImageBatchContext = { locs, options, result };
+  if (imageSettings.hideAllImages) {
+    for (const loc of locs) result.set(loc, "/none.webp");
+    return result;
+  }
+
+  const uncachedLocs = collectUncachedLocs(context);
+  if (uncachedLocs.length === 0) return result;
+
+  const remoteNativeNodeStorage =
+    forageStorage.realStorage instanceof NodeStorage &&
+    (isTauri || isCapacitor);
+  const handledByNodeStorage = await tryNodeStorageBulkPath(
+    uncachedLocs,
+    context,
+    remoteNativeNodeStorage,
+  );
+  if (!handledByNodeStorage) {
+    // Full-resolution Android assets now resolve to an app-owned WebView URL without
+    // native decode work or a per-image Capacitor bridge call. Only transformed
+    // thumbnail/display requests need bounded native workers.
+    await loadViaGetFileSrc(uncachedLocs, context, remoteNativeNodeStorage);
+  }
 
   return result;
 }

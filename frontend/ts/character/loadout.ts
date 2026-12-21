@@ -3,34 +3,49 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { changeUserPersona } from "./persona";
 
 import { safeStructuredClone } from "../util/polyfill";
+import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import type { Loadout } from "../../../shared/protocol/domain/loadout.ts";
+
+/**
+ * Reads the display name of the active preset, falling back to the first
+ * listed preset.
+ * 활성 프리셋의 표시 이름을 읽으며, 없으면 첫 번째 프리셋을 사용합니다.
+ */
+async function readActivePresetName(sql: ISqlStorage): Promise<string | null> {
+  const active = await sql.preset.active.get();
+  if (active) return (await sql.preset.read(active.id, "name")).name;
+  const presets = await sql.preset.list({ offset: 0, limit: 1 });
+  const first = presets.at(0);
+  if (!first) return null;
+  return (await sql.preset.read(first.id, "name")).name;
+}
+
+/**
+ * Reads the active persona, falling back to the first listed persona
+ * summary.
+ * 활성 페르소나를 읽으며, 없으면 첫 번째 페르소나 요약을 사용합니다.
+ */
+async function readActivePersona(sql: ISqlStorage) {
+  const active = await sql.persona.active.get();
+  if (active) return await active.get();
+  const personas = await sql.persona.list(
+    { offset: 0, limit: 1 },
+    "name",
+    "icon",
+    "personaPrompt",
+    "note",
+    "largePortrait",
+  );
+  return personas.at(0) ?? null;
+}
 
 export async function makeLoadout(options: { name: string }): Promise<Loadout> {
   const sql = await getSqlStorage();
   const chaId = activeSelection.chaId;
-  const [character, preset, persona, settings] = await Promise.all([
+  const [character, presetName, persona, settings] = await Promise.all([
     chaId ? sql.character.read(chaId, "image") : Promise.resolve(null),
-    (async () => {
-      const active = await sql.preset.active.get();
-      const targetId =
-        active?.id ??
-        (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ??
-        null;
-      return targetId ? await sql.preset.read(targetId, "name") : null;
-    })(),
-    (async () => {
-      const active = await sql.persona.active.get();
-      return active
-        ? await active.get()
-        : (await sql.persona.list(
-            { offset: 0, limit: 1 },
-            "name",
-            "icon",
-            "personaPrompt",
-            "note",
-            "largePortrait",
-          ))[0] ?? null;
-    })(),
+    readActivePresetName(sql),
+    readActivePersona(sql),
     sql.setting.getMany(["enabledModules", "globalChatVariables"]),
   ]);
   const id = crypto.randomUUID();
@@ -46,7 +61,7 @@ export async function makeLoadout(options: { name: string }): Promise<Loadout> {
     characterIds: chaId ? [chaId] : [],
     modules: settings.enabledModules ?? [],
     globalVariables: settings.globalChatVariables ?? {},
-    presetName: preset?.name ?? "",
+    presetName: presetName ?? "",
     personaId: persona?.id ?? "",
     icons: icons,
   });
@@ -106,6 +121,7 @@ export async function saveCurrentLoadout(name: string) {
 
 export function exportLoadout(loadout: Loadout) {
   //TODO
+  void loadout;
 }
 
 export function importLoadout() {

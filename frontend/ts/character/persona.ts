@@ -7,6 +7,7 @@ import * as m from "src/paraglide/messages";
 import { reencodeImage } from "../process/files/inlays";
 import { PngChunk } from "../media/pngChunk";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
+import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
 
 export async function selectUserImg() {
   const selected = await selectSingleFile(["png"]);
@@ -42,12 +43,12 @@ export async function exportUserPersona() {
   const active = await storage.persona.active.get();
   const persona = active ? await active.get() : null;
   if (!persona) {
-    alertError("No active persona found");
+    void alertError("No active persona found");
     return;
   }
 
   if (!persona.name || !persona.personaPrompt) {
-    alertError("username or persona prompt is empty");
+    void alertError("username or persona prompt is empty");
     return;
   }
 
@@ -58,7 +59,7 @@ export async function exportUserPersona() {
     canvas.height = 256;
     const ctx = canvas.getContext("2d");
     if (!ctx) {
-      alertError("Canvas is not available");
+      void alertError("Canvas is not available");
       return;
     }
     ctx.fillStyle = "rgb(100, 116, 139)";
@@ -81,9 +82,10 @@ export async function exportUserPersona() {
 
   await sleep(10);
 
-  img = (await PngChunk.write(await reencodeImage(img), {
+  const written = await PngChunk.write(await reencodeImage(img), {
     persona: Buffer.from(JSON.stringify(card)).toString("base64"),
-  })) as Uint8Array;
+  });
+  if (written !== undefined) img = written;
 
   alertStore.set({
     type: "wait",
@@ -92,11 +94,68 @@ export async function exportUserPersona() {
 
   await sleep(10);
   await downloadFile(
-    `${persona.name.replace(/[<>:"/\\|?*\.\,]/g, "")}_export.png`,
+    `${persona.name.replace(/[<>:"/\\|?*.,]/g, "")}_export.png`,
     img,
   );
 
   alertNormal(m.successExport());
+}
+
+/**
+ * Extracts the base64 persona chunk value embedded in a PNG file.
+ * PNG 파일에 임베드된 base64 페르소나 청크 값을 추출합니다.
+ */
+async function readPersonaChunk(
+  data: Uint8Array,
+): Promise<string | undefined> {
+  const readGenerator = PngChunk.readGenerator(data);
+  let decoded: string | undefined;
+
+  for await (const chunk of readGenerator) {
+    if (!(chunk instanceof AppendableBuffer) && chunk.key === "persona") {
+      decoded = chunk.value;
+      break;
+    }
+  }
+
+  return decoded;
+}
+
+/**
+ * Persists a persona card parsed from decoded chunk data, alerting on
+ * invalid payloads.
+ * 디코드된 청크 데이터에서 파싱된 페르소나 카드를 저장하며, 잘못된 페이로드에
+ * 대해서는 알림을 표시합니다.
+ */
+async function savePersonaCard(
+  decoded: string,
+  imageData: Uint8Array,
+): Promise<void> {
+  const decodedJson: unknown = JSON.parse(
+    Buffer.from(decoded, "base64").toString("utf-8"),
+  );
+  const parsedCard = parseJsonObject(decodedJson);
+  const name = parsedCard?.name;
+  const personaPrompt = parsedCard?.personaPrompt;
+  const note = parsedCard?.note;
+  if (
+    typeof name !== "string" ||
+    name === "" ||
+    typeof personaPrompt !== "string" ||
+    personaPrompt === ""
+  ) {
+    void alertError(m.errors_noData());
+    return;
+  }
+
+  const storage = await getSqlStorage();
+  const created = await storage.persona.create(name);
+  await created.update({
+    icon: await saveImage(await reencodeImage(imageData)),
+    personaPrompt,
+    note: typeof note === "string" ? note : undefined,
+  });
+  alertNormal(m.successImport());
 }
 
 export async function importUserPersona() {
@@ -104,39 +163,14 @@ export async function importUserPersona() {
     const v = await selectSingleFile(["png"]);
     if (!v) return;
 
-    const readGenerator = PngChunk.readGenerator(v.data);
-    let decoded: string | undefined;
-
-    for await (const chunk of readGenerator) {
-      if (
-        chunk &&
-        !(chunk instanceof AppendableBuffer) &&
-        chunk.key === "persona"
-      ) {
-        decoded = chunk.value;
-        break;
-      }
-    }
-
+    const decoded = await readPersonaChunk(v.data);
     if (!decoded) {
-      alertError(m.errors_noData());
+      void alertError(m.errors_noData());
       return;
     }
-    const data: PersonaCard = JSON.parse(
-      Buffer.from(decoded, "base64").toString("utf-8"),
-    );
-    if (data.name && data.personaPrompt) {
-      const storage = await getSqlStorage();
-      const created = await storage.persona.create(data.name);
-      await created.update({
-        icon: await saveImage(await reencodeImage(v.data)),
-        personaPrompt: data.personaPrompt,
-        note: data.note,
-      });
-      alertNormal(m.successImport());
-    } else alertError(m.errors_noData());
+    await savePersonaCard(decoded, v.data);
   } catch (error) {
-    alertError(error);
+    void alertError(error);
     return;
   }
 }

@@ -33,7 +33,7 @@ export function convertModuleToPersona(m: RisuModule): RisuPersona {
   let personaPrompt = "";
   const remainingLores = [];
   for (const lore of m.lorebook || []) {
-    if (lore.content?.startsWith("@@indicator persona")) {
+    if (lore.content.startsWith("@@indicator persona")) {
       personaPrompt = lore.content.replace("@@indicator persona", "").trim();
     } else remainingLores.push(lore);
   }
