@@ -2,8 +2,8 @@ import type {
   AuthorNoteFields,
   AuthorNoteUpdate,
 } from "../../../shared/protocol/domain/authorNote.ts";
-import type { JsonObject } from "../../../shared/protocol/json.ts";
-import { projectFields } from "../relationalCodecCore.ts";
+import { projectFields, withProperty } from "../../common/fieldProjection.ts";
+import { authorNoteFieldsBase } from "../../common/projectionBases.ts";
 import {
   AuthorNoteError,
   EMPTY_AUTHOR_NOTE_HASH,
@@ -149,15 +149,19 @@ export function toAuthorNoteListItem<K extends AuthorNoteListKey>(
   },
   selection: AuthorNoteListSelection,
 ): Pick<AuthorNoteFields, K> & { id: string } {
-  const item: JsonObject = { id: row.id };
-  const keys: string[] = ["id"];
+  let item = withProperty(authorNoteFieldsBase(), "id", row.id);
+  const keys: Array<keyof AuthorNoteFields> = ["id"];
   if (selection.includeName) {
-    item.name = row.id === NO_AUTHOR_NOTE ? "" : (row.name ?? "");
+    item = withProperty(
+      item,
+      "name",
+      row.id === NO_AUTHOR_NOTE ? "" : (row.name ?? ""),
+    );
     keys.push("name");
   }
   if (selection.includeUpdatedAt) {
-    item.updatedAt = Number(row.updated_at);
+    item = withProperty(item, "updatedAt", Number(row.updated_at));
     keys.push("updatedAt");
   }
-  return projectFields<Pick<AuthorNoteFields, K> & { id: string }>(item, keys);
+  return projectFields(item, keys);
 }

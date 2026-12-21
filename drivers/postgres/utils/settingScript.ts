@@ -1,10 +1,10 @@
 import type { Kysely } from "kysely";
 import type { customscript } from "../../../shared/protocol/domain/database.ts";
-import { parse } from "valibot";
-import { jsonObjectSchema } from "../../common/valueSchema.ts";
+import { customScriptSchema } from "../../common/domainSchemas.ts";
+import { withProperty } from "../../common/fieldProjection.ts";
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
 import { asUnknownArray } from "../../common/relationalRows.ts";
-import type { JsonObject, JsonValue } from "../../../shared/protocol/json.ts";
+import type { JsonValue } from "../../../shared/protocol/json.ts";
 import type { PostgresDatabase } from "../type.ts";
 import { beginRevision, lockStorageRevision } from "./revision.ts";
 import {
@@ -23,7 +23,7 @@ function normalizeScripts(raw: unknown): customscript[] {
   const scripts: customscript[] = [];
   for (const entry of list) {
     if (entry === null || typeof entry !== "object") continue;
-    scripts.push(parse(jsonObjectSchema<customscript>(), entry));
+    scripts.push(customScriptSchema.parse(entry));
   }
   return scripts;
 }
@@ -113,17 +113,17 @@ export async function updateScript(
     );
     assertValidIndex(position, scripts.length, "script");
 
-    const updated: JsonObject = { ...scripts[position] };
+    let updated: customscript = { ...scripts[position] };
     const entries: Array<[string, JsonValue | undefined]> =
       Object.entries(patch);
     for (const [key, value] of entries) {
       if (value === undefined) {
-        delete updated[key];
+        Reflect.deleteProperty(updated, key);
       } else {
-        updated[key] = value;
+        updated = withProperty(updated, key, value);
       }
     }
-    scripts[position] = parse(jsonObjectSchema<customscript>(), updated);
+    scripts[position] = updated;
 
     const rev = await beginRevision(trx, "script:update");
     onRevision?.(rev);

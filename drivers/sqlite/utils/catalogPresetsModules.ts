@@ -18,6 +18,14 @@ import {
   parseJsonRecord,
   projectFields,
 } from "./catalogShared.ts";
+import {
+  emptyTypedObject,
+  withProperty,
+} from "../../common/fieldProjection.ts";
+import {
+  moduleFieldsBase,
+  presetFieldsBase,
+} from "../../common/projectionBases.ts";
 
 const ACTIVE_PRESET_KEY = "activeBotPresetId";
 
@@ -65,7 +73,7 @@ export async function readPreset<K extends keyof PresetFields>(
   if (rows.length === 0) throw new Error(`Preset not found: ${id}`);
   const row = rows[0];
   const data = parseJsonRecord(row.data_json);
-  const full: JsonObject = {
+  const raw: JsonObject = {
     ...data,
     id: row.preset_id,
     position: Number(row.position),
@@ -74,7 +82,12 @@ export async function readPreset<K extends keyof PresetFields>(
     apiType: row.api_type,
     aiModel: row.ai_model,
   };
-  return projectFields<Pick<PresetFields, K>>(full, keys);
+  let full = presetFieldsBase();
+  for (const key of keys) {
+    const name = String(key);
+    full = withProperty(full, name, raw[name]);
+  }
+  return projectFields(full, keys);
 }
 
 /**
@@ -276,7 +289,7 @@ export async function listPresets<K extends keyof PresetFields = never>(
   );
   return rows.map((row) => {
     const data = row.data_json ? parseJsonRecord(row.data_json) : {};
-    const full: JsonObject = {
+    const raw: JsonObject = {
       ...data,
       id: row.preset_id,
       position: Number(row.position),
@@ -285,14 +298,17 @@ export async function listPresets<K extends keyof PresetFields = never>(
       apiType: row.api_type,
       aiModel: row.ai_model,
     };
-    const out: JsonObject = {
-      id: row.preset_id,
-      position: Number(row.position),
-    };
-    for (const k of keys) out[k] = full[k];
-    return projectFields<
-      Pick<PresetFields, K> & { id: string; position: number }
-    >(out, [...keys, "id", "position"]);
+    let full = presetFieldsBase();
+    const projectKeys: Array<keyof PresetFields> = [
+      ...keys,
+      "id",
+      "position",
+    ];
+    for (const key of projectKeys) {
+      const name = String(key);
+      full = withProperty(full, name, raw[name]);
+    }
+    return projectFields(full, projectKeys);
   });
 }
 
@@ -418,13 +434,18 @@ export async function readModule(
   ]);
   if (rows.length === 0) throw new Error(`Module not found: ${id}`);
   const raw = parseJsonRecord(rows[0].data_json);
-  return projectFields<ModuleFields>({
+  const combined: JsonObject = {
     ...raw,
     id: rows[0].module_id,
     position: Number(rows[0].position),
     name: typeof raw.name === "string" ? raw.name : "",
     description: typeof raw.description === "string" ? raw.description : "",
-  }, Object.keys(raw));
+  };
+  let full = emptyTypedObject(moduleFieldsBase());
+  for (const key of Object.keys(raw)) {
+    full = withProperty(full, key, combined[key]);
+  }
+  return full;
 }
 
 /**
@@ -454,13 +475,18 @@ export async function readManyModules(
   const byId = new Map<string, ModuleFields>();
   for (const row of rows) {
     const raw = parseJsonRecord(row.data_json);
-    byId.set(row.module_id, projectFields<ModuleFields>({
+    const combined: JsonObject = {
       ...raw,
       id: row.module_id,
       position: Number(row.position),
       name: typeof raw.name === "string" ? raw.name : "",
       description: typeof raw.description === "string" ? raw.description : "",
-    }, Object.keys(raw)));
+    };
+    let full = emptyTypedObject(moduleFieldsBase());
+    for (const key of Object.keys(raw)) {
+      full = withProperty(full, key, combined[key]);
+    }
+    byId.set(row.module_id, full);
   }
   const result: ModuleFields[] = [];
   for (const id of uniqueIds) {
@@ -622,7 +648,7 @@ export async function listModules<K extends keyof ModuleFields = never>(
   );
   return rows.map((r) => {
     const data = r.data_json ? parseJsonRecord(r.data_json) : {};
-    const full: JsonObject = {
+    const raw: JsonObject = {
       ...data,
       id: r.module_id,
       position: Number(r.position),
@@ -630,14 +656,17 @@ export async function listModules<K extends keyof ModuleFields = never>(
       description:
         typeof data.description === "string" ? data.description : "",
     };
-    const out: JsonObject = {
-      id: r.module_id,
-      position: Number(r.position),
-    };
-    for (const k of keys) out[k] = full[k];
-    return projectFields<
-      Pick<ModuleFields, K> & { id: string; position: number }
-    >(out, [...keys, "id", "position"]);
+    let full = moduleFieldsBase();
+    const projectKeys: Array<keyof ModuleFields> = [
+      ...keys,
+      "id",
+      "position",
+    ];
+    for (const key of projectKeys) {
+      const name = String(key);
+      full = withProperty(full, name, raw[name]);
+    }
+    return projectFields(full, projectKeys);
   });
 }
 

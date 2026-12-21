@@ -11,9 +11,8 @@ import type {
   SqlCreateChatBranchInput,
   SqlMessagePage,
 } from "../../../shared/storage/src/sqlStorage.ts";
-import { parse } from "valibot";
 import { parseJsonObject } from "../../../shared/protocol/jsonValue.ts";
-import { jsonObjectSchema } from "../../common/valueSchema.ts";
+import { messageSchema } from "../../common/domainSchemas.ts";
 import { objectProperty } from "../../../shared/protocol/objectProperty.ts";
 import { StoragePayloadError } from "../../common/storageErrors.ts";
 import type { ISqliteExecutor } from "../adapters/executor.ts";
@@ -70,7 +69,7 @@ interface BranchRow {
 
 function parseMessage(value: string): Message {
   const parsed = parseJsonObject(JSON.parse(value));
-  return parse(jsonObjectSchema<Message>(), parsed);
+  return messageSchema.parse(parsed);
 }
 
 function mapBranch(row: BranchRow): SqlChatBranchSummary {

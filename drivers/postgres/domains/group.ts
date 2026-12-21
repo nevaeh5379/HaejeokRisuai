@@ -17,7 +17,9 @@ import {
   rebuildCharacter,
   type CharacterRelation,
 } from "../relationalCodec.ts";
-import { projectFields } from "../relationalCodecCore.ts";
+import { projectFields } from "../../common/fieldProjection.ts";
+import { withProperty } from "../../common/fieldProjection.ts";
+import { groupChatFieldsBase } from "../../common/projectionBases.ts";
 import { Relation } from "../patch/character/relation.ts";
 import type { Rows as CharacterRelationPatchRows } from "../patch/character/relation.ts";
 import type { PostgresDatabase } from "../type.ts";
@@ -200,7 +202,7 @@ function decodeGroupReadRow<K extends keyof GroupChatFields>(
   keys: readonly K[],
   loaded: GroupReadLoad,
 ): Pick<GroupChatFields, K> {
-  let values: JsonObject = {};
+  let values = groupChatFieldsBase();
   for (const key of keys) {
     let value: unknown = projectGroupKey(key, row, loaded);
     if (
@@ -211,9 +213,9 @@ function decodeGroupReadRow<K extends keyof GroupChatFields>(
     }
     if (key === "chaId") value = row.id;
     if (key === "type") value = "group";
-    values = setPropertyValue(values, key, value);
+    values = withProperty(values, String(key), value);
   }
-  return projectFields<Pick<GroupChatFields, K>>(values, keys);
+  return projectFields(values, keys);
 }
 
 /**

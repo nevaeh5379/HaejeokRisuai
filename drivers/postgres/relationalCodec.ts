@@ -14,6 +14,8 @@ import type {
 import { parseJsonObject } from "../../shared/protocol/jsonValue.ts";
 import { objectProperty } from "../../shared/protocol/objectProperty.ts";
 import { asUnknownArray } from "../common/relationalRows.ts";
+import { projectRuntimeFields } from "../common/fieldProjection.ts";
+import { characterFieldsBase } from "../common/projectionBases.ts";
 import {
   CHARACTER_KEYS,
   characterDefault,
@@ -39,7 +41,6 @@ import {
 import {
   parseJsonLoose,
   positionOf,
-  projectFields,
   jsonValue,
 } from "./relationalCodecCore.ts";
 
@@ -151,7 +152,7 @@ export function decodeCharacterReadRow<K extends keyof CharacterFields>(
     const value = decodeCharacterField(row, attributes, key);
     if (value !== undefined) full[key] = value;
   }
-  return projectFields<Pick<CharacterFields, K>>(full, keys);
+  return projectRuntimeFields(characterFieldsBase(), full, keys);
 }
 
 export interface EncodedCharacterPatch {

@@ -1,16 +1,13 @@
 import { createHash } from "node:crypto";
 import { sql, type Kysely, type Transaction } from "kysely";
-import { parse } from "valibot";
 import type {
   PresetFields,
   PresetUpdate,
 } from "../../../shared/protocol/domain/preset.ts";
 import type { PresetSettings } from "../../../shared/protocol/domain/presetSchema.ts";
-import type { JsonObject, JsonValue } from "../../../shared/protocol/json.ts";
-import {
-  decodedValueSchema,
-  jsonObjectSchema,
-} from "../../common/valueSchema.ts";
+import type { JsonObject } from "../../../shared/protocol/json.ts";
+import { projectFields, withProperty } from "../../common/fieldProjection.ts";
+import { presetFieldsBase } from "../../common/projectionBases.ts";
 import {
   defaultAutoSuggestPrompt,
   defaultJailbreak,
@@ -22,7 +19,7 @@ import {
   defaultOoba,
 } from "../../../shared/protocol/domain/providerDefaults.ts";
 import { LLM_FORMATS } from "../../../shared/protocol/modelFormat.ts";
-import { parseJsonObject } from "../../../shared/protocol/jsonValue.ts";
+import { parseJsonObject, parseJsonValue } from "../../../shared/protocol/jsonValue.ts";
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
 import {
   canUseText,
@@ -427,7 +424,7 @@ export function buildInitialPresetRecord(name: string): {
   for (const key of PRESET_SETTING_KEY_LIST) {
     const value = PRESET_SETTING_DEFAULTS[key]();
     if (value !== undefined) {
-      data[key] = parse(decodedValueSchema<JsonValue>(), value);
+      data[key] = parseJsonValue(value) ?? null;
     }
   }
 
@@ -507,10 +504,7 @@ export function applyPresetPatch(
   }
 
   for (const [key, value] of patch.setEntries) {
-    nextData[key] = parse(
-      decodedValueSchema<JsonValue>(),
-      encodeJsonValue(value),
-    );
+    nextData[key] = parseJsonValue(encodeJsonValue(value)) ?? null;
     applyPresetColumnUpdate(columnUpdates, key, value);
   }
 
@@ -532,13 +526,15 @@ export function decodePresetRow<K extends keyof PresetFields>(
   keys: readonly K[],
 ): Pick<PresetFields, K> {
   const projectedData = parseStoredObject(row.__data);
-  const result: { [P in keyof PresetFields]?: unknown } = {};
-
+  let result = presetFieldsBase();
   for (const key of keys) {
-    result[key] = decodePresetField(row, projectedData, key);
+    result = withProperty(
+      result,
+      String(key),
+      decodePresetField(row, projectedData, key),
+    );
   }
-
-  return parse(jsonObjectSchema<Pick<PresetFields, K>>(), result);
+  return projectFields(result, keys);
 }
 
 /**
@@ -551,20 +547,24 @@ export function decodePresetListRow<K extends keyof PresetFields>(
   keys: readonly K[],
 ): Pick<PresetFields, K> & { id: string; position: number } {
   const projectedData = parseStoredObject(row.__data);
-  const result: { [P in keyof PresetFields]?: unknown } = {
-    id: row.preset_id,
-    position: Number(row.position),
-  };
+  let result = withProperty(presetFieldsBase(), "id", row.preset_id);
+  result = withProperty(result, "position", Number(row.position));
 
   for (const key of keys) {
     if (key === "id" || key === "position") continue;
-    result[key] = decodePresetField(row, projectedData, key);
+    result = withProperty(
+      result,
+      String(key),
+      decodePresetField(row, projectedData, key),
+    );
   }
 
-  return parse(
-    jsonObjectSchema<Pick<PresetFields, K> & { id: string; position: number }>(),
-    result,
-  );
+  const projectKeys: Array<keyof PresetFields> = [
+    ...keys,
+    "id",
+    "position",
+  ];
+  return projectFields(result, projectKeys);
 }
 
 /**

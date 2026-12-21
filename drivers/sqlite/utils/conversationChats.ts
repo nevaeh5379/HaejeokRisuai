@@ -11,7 +11,8 @@ import { objectProperty } from "../../../shared/protocol/objectProperty.ts";
 import { StoragePayloadError } from "../../common/storageErrors.ts";
 import type { ISqliteExecutor } from "../adapters/executor.ts";
 import { beginSqliteRevision } from "./revision.ts";
-import { projectFields } from "./catalogShared.ts";
+import { projectRuntimeFields } from "../../common/fieldProjection.ts";
+import { chatFieldsBase } from "../../common/projectionBases.ts";
 
 // ── Chat Domain ──────────────────────────────────────────────────────────
 
@@ -67,10 +68,8 @@ function projectChatRow<K extends keyof ChatFields>(
   row: Parameters<typeof chatFullRow>[0],
   keys: readonly K[],
 ): Pick<ChatFields, K> {
-  const full = chatFullRow(row);
-  const out: JsonObject = {};
-  for (const key of keys) out[key] = full[key];
-  return projectFields<Pick<ChatFields, K>>(out, keys);
+  const raw = chatFullRow(row);
+  return projectRuntimeFields(chatFieldsBase(), raw, keys);
 }
 
 export async function readChat<K extends keyof ChatFields>(

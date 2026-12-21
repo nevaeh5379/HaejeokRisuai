@@ -3,12 +3,11 @@
 // the concrete JSON/SQL shapes the writers and readers need, throwing on
 // values the previous `any`-based codec would have handed to PostgreSQL.
 
-import { parse } from "valibot";
 import { decodeJsonValue, encodeJsonValue } from "./jsonCodec.ts";
 import { parseJsonObject, parseJsonValue } from "../../shared/protocol/jsonValue.ts";
 import { objectProperty } from "../../shared/protocol/objectProperty.ts";
 import { asUnknownArray } from "../common/relationalRows.ts";
-import { jsonObjectSchema } from "../common/valueSchema.ts";
+import { projectFields } from "../common/fieldProjection.ts";
 import type { JsonObject, JsonValue } from "../../shared/protocol/json.ts";
 
 /** Converts an arbitrary value into a stored JSON value (null when absent). */
@@ -27,15 +26,7 @@ export function parseJsonLoose(text: string): unknown {
   return parsed;
 }
 
-/** Projects the requested keys, copying absent keys as `undefined`. */
-export function projectFields<TValue>(
-  full: JsonObject,
-  keys: readonly string[],
-): TValue {
-  const out: JsonObject = {};
-  for (const key of keys) out[key] = full[key];
-  return parse(jsonObjectSchema<TValue>(), out);
-}
+export { projectFields };
 
 /** Deep-checks a value (including object keys) for NUL code points. */
 export function containsNul(

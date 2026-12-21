@@ -26,6 +26,8 @@ import {
   projectFields,
 } from "./catalogShared.ts";
 import { StoragePayloadError } from "../../common/storageErrors.ts";
+import { withProperty } from "../../common/fieldProjection.ts";
+import { authorNoteFieldsBase } from "../../common/projectionBases.ts";
 import type { ISqliteExecutor } from "../adapters/executor.ts";
 import { beginSqliteRevision, recordAuditEvent } from "./revision.ts";
 const UUID_REGEX =
@@ -261,15 +263,19 @@ export async function listAuthorNotes<K extends "name" | "updatedAt" = never>(
     [NO_AUTHOR_NOTE, limit, offset],
   );
   return rows.map((row) => {
-    const out: JsonObject = { id: row.id };
-    for (const k of keys) {
-      if (k === "name") out.name = row.name;
-      if (k === "updatedAt") out.updatedAt = Number(row.updated_at);
+    let full = withProperty(authorNoteFieldsBase(), "id", row.id);
+    const projectKeys: Array<keyof AuthorNoteFields> = ["id"];
+    for (const key of keys) {
+      if (key === "name") {
+        full = withProperty(full, "name", row.name);
+        projectKeys.push("name");
+      }
+      if (key === "updatedAt") {
+        full = withProperty(full, "updatedAt", Number(row.updated_at));
+        projectKeys.push("updatedAt");
+      }
     }
-    return projectFields<Pick<AuthorNoteFields, K> & { id: string }>(
-      out,
-      [...keys, "id"],
-    );
+    return projectFields(full, projectKeys);
   });
 }
 

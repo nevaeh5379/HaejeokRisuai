@@ -1,7 +1,5 @@
 import type { Kysely, Transaction } from "kysely";
-import { array, parse } from "valibot";
 import type { SqlDatabaseSnapshotResult } from "../../../shared/storage/src/sqlStorage.ts";
-import type { Database } from "../../../shared/protocol/domain/legacy/database.ts";
 import {
   createCharacterRelations,
   createChatRelations,
@@ -10,7 +8,10 @@ import {
   rebuildPluginRecords,
 } from "../../common/sqlStorageCommon.ts";
 import { parseJsonObject } from "../../../shared/protocol/jsonValue.ts";
-import { decodedValueSchema, jsonObjectSchema } from "../../common/valueSchema.ts";
+import { jsonValueSchema } from "../../common/domainSchemas.ts";
+import { withProperty } from "../../common/fieldProjection.ts";
+import { decodeDatabaseSnapshot } from "../../common/legacyDatabaseSnapshot.ts";
+import { sqlResultRowSchema } from "../../common/domainSchemas.ts";
 import { decodeJsonValue, decodeScript } from "../jsonCodec.ts";
 import { rebuildCharacter, rebuildMessage } from "../relationalCodec.ts";
 import { rebuildSettings } from "../settingsCodec.ts";
@@ -359,10 +360,7 @@ function writeSnapshotPlugins(
   if (rows.pluginCustomStorageRows.length > 0) {
     const storage: JsonObject = {};
     for (const r of rows.pluginCustomStorageRows) {
-      storage[r.key] = parse(
-        decodedValueSchema<JsonValue>(),
-        decodeJsonValue(r.value),
-      );
+      storage[r.key] = jsonValueSchema.parse(decodeJsonValue(r.value));
     }
     database.pluginCustomStorage = storage;
   }
@@ -413,8 +411,14 @@ type SnapshotGraphRows = {
 
 /** Rebuilds the relational graph sections of the snapshot database. */
 /** Bridges raw SQL rows into the JSON row shape the graph rebuild consumes. */
-function sqlRows<T>(rows: readonly T[]): JsonObject[] {
-  return parse(array(jsonObjectSchema<JsonObject>()), [...rows]);
+function sqlRows<T extends object>(rows: readonly T[]): JsonObject[] {
+  return sqlResultRowSchema.parse(rows).map((row) => {
+    let result: JsonObject = {};
+    for (const [key, value] of Object.entries(row)) {
+      result = withProperty(result, key, value);
+    }
+    return result;
+  });
 }
 
 function rebuildSnapshotGraph(
@@ -514,7 +518,7 @@ export async function exportDatabaseSnapshot(
 
     return {
       revision,
-      database: parse(jsonObjectSchema<Database>(), database),
+      database: decodeDatabaseSnapshot(database),
     };
   });
 }

@@ -14,17 +14,18 @@ import {
   projectSettings,
   SETTING_RELATION_DEFINITIONS,
 } from "../settingRelations.ts";
-import { parse } from "valibot";
+import { jsonValueSchema } from "../../common/domainSchemas.ts";
 import {
-  decodedValueSchema,
-  jsonObjectSchema,
-  keySchema,
-} from "../../common/valueSchema.ts";
+  emptyTypedObject,
+  withProperty,
+} from "../../common/fieldProjection.ts";
+import { promptFieldsBase } from "../../common/projectionBases.ts";
+import { settingKeySchema } from "../../common/settingKeys.ts";
 import {
   rebuildSettings,
   splitSetting,
 } from "../settingsCodec.ts";
-import type { JsonObject, JsonValue } from "../../../shared/protocol/json.ts";
+import type { JsonObject } from "../../../shared/protocol/json.ts";
 import { objectProperty } from "../../../shared/protocol/objectProperty.ts";
 import type { PostgresDatabase } from "../type.ts";
 import { beginRevision, lockStorageRevision } from "./revision.ts";
@@ -120,10 +121,7 @@ function collectScalarSettings(
       row.num_val !== null ||
       row.bool_val !== null
     ) {
-      result[row.key] = parse(
-        decodedValueSchema<JsonValue>(),
-        scalarSettingValue(row),
-      );
+      result[row.key] = jsonValueSchema.parse(scalarSettingValue(row));
     } else {
       complexKeys.push(row.key);
     }
@@ -163,6 +161,23 @@ async function loadComplexSettings(
 }
 
 /**
+ * Copies found settings into the typed partial result shape.
+ * 발견된 설정을 타입이 지정된 부분 결과 형태로 복사합니다.
+ *
+ * @param values - Decoded settings keyed by name. 이름별로 디코딩된 설정입니다.
+ * @returns A partial settings object carrying only found keys. 발견된 키만 담은 부분 설정 객체입니다.
+ */
+function toPartialSettings<K extends keyof SettingFields>(
+  values: JsonObject,
+): Partial<Pick<SettingFields, K>> {
+  let result: Partial<Pick<SettingFields, K>> = {};
+  for (const [key, value] of Object.entries(values)) {
+    result = withProperty(result, key, value);
+  }
+  return result;
+}
+
+/**
  * Batch-reads requested root settings; absent keys are omitted from the returned record.
  *
  * @param db - Database or transaction handle.
@@ -176,10 +191,7 @@ export async function readSettingsManyInTrx<K extends keyof SettingFields>(
   const result: JsonObject = {};
   const uniqueKeys = [...new Set(keys)];
   if (uniqueKeys.length === 0) {
-    return parse(
-      jsonObjectSchema<Partial<Pick<SettingFields, K>>>(),
-      result,
-    );
+    return toPartialSettings<K>(result);
   }
 
   const settingsRows = await db
@@ -190,10 +202,7 @@ export async function readSettingsManyInTrx<K extends keyof SettingFields>(
     .execute();
 
   if (settingsRows.length === 0) {
-    return parse(
-      jsonObjectSchema<Partial<Pick<SettingFields, K>>>(),
-      result,
-    );
+    return toPartialSettings<K>(result);
   }
 
   const complexKeys: string[] = [];
@@ -203,10 +212,7 @@ export async function readSettingsManyInTrx<K extends keyof SettingFields>(
     await loadComplexSettings(db, complexKeys, result);
   }
 
-  return parse(
-    jsonObjectSchema<Partial<Pick<SettingFields, K>>>(),
-    result,
-  );
+  return toPartialSettings<K>(result);
 }
 
 /** Writes the non-scalar value tree of one setting key in batches. */
@@ -280,10 +286,10 @@ async function writeSettingRelations(
  * @param key - Root setting key.
  * @param value - Value to persist, or `undefined` to delete the key.
  */
-export async function writeSettingInTrx<K extends keyof SettingFields>(
+export async function writeSettingInTrx(
   trx: Transaction<PostgresDatabase>,
-  key: K,
-  value: SettingFields[K] | undefined,
+  key: string,
+  value: unknown,
 ): Promise<void> {
   if (value === undefined) {
     await deleteSettingInTrx(trx, key);
@@ -336,9 +342,9 @@ export async function writeSettingInTrx<K extends keyof SettingFields>(
  * @param trx - Active database transaction.
  * @param key - Root setting key to delete.
  */
-export async function deleteSettingInTrx<K extends keyof SettingFields>(
+export async function deleteSettingInTrx(
   trx: Transaction<PostgresDatabase>,
-  key: K,
+  key: string,
 ): Promise<void> {
   await trx.deleteFrom("system.settings").where("key", "=", key).execute();
 }
@@ -357,7 +363,7 @@ export async function listSettingKeys(
     .select("key")
     .orderBy("key", "asc")
     .execute();
-  return rows.map((r) => parse(keySchema<keyof SettingFields>(), r.key));
+  return rows.map((r) => settingKeySchema.parse(r.key));
 }
 
 /**
@@ -412,13 +418,13 @@ export async function readPromptSettings(
   db: DbOrTrx,
 ): Promise<PromptFields> {
   const values = await readSettingsManyInTrx(db, PROMPT_SETTING_KEYS);
-  const result: { [P in keyof PromptFields]?: unknown } = {};
+  let result = emptyTypedObject(promptFieldsBase());
   for (const key of PROMPT_SETTING_KEYS) {
     if (values[key] !== undefined) {
-      result[key] = values[key];
+      result = withProperty(result, key, values[key]);
     }
   }
-  return parse(jsonObjectSchema<PromptFields>(), result);
+  return result;
 }
 
 /**

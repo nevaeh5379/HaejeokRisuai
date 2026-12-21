@@ -16,11 +16,10 @@ import {
 } from "../relationalCodec.ts";
 import { jsonValue } from "../relationalCodecCore.ts";
 import { decodeJsonValue } from "../jsonCodec.ts";
-import { parse } from "valibot";
-import {
-  decodedValueSchema,
-  jsonObjectSchema,
-} from "../../common/valueSchema.ts";
+import { z } from "zod";
+import { projectFields, withProperty } from "../../common/fieldProjection.ts";
+import { chatFieldsBase } from "../../common/projectionBases.ts";
+import { messageSchema } from "../../common/domainSchemas.ts";
 import { asUnknownArray } from "../../common/relationalRows.ts";
 import type {
   AttributeRow,
@@ -61,16 +60,85 @@ type ChatFieldReaders = {
  * @param key - Target chat attribute key. 조회할 채팅 속성 키입니다.
  * @returns Decoded attribute value or `undefined`. 디코딩된 속성 값 또는 `undefined`입니다.
  */
-function readAttribute<K extends keyof ChatFields>(
+const hypaV2DataSchema = z.looseObject({
+  lastMainChunkID: z.number(),
+  mainChunks: z.array(
+    z.looseObject({
+      id: z.number(),
+      text: z.string(),
+      chatMemos: z.array(z.string()),
+      lastChatMemo: z.string(),
+    }),
+  ),
+  chunks: z.array(
+    z.looseObject({
+      mainChunkID: z.number(),
+      text: z.string(),
+    }),
+  ),
+});
+
+const hypaV3DataSchema = z.looseObject({
+  summaries: z.array(
+    z.looseObject({
+      text: z.string(),
+      chatMemos: z.array(z.string()),
+      isImportant: z.boolean(),
+      categoryId: z.string().optional(),
+      tags: z.array(z.string()).optional(),
+    }),
+  ),
+});
+
+const btwSessionConfigSchema = z.looseObject({
+  promptPresetId: z.string().optional(),
+  moduleIds: z.array(z.string()),
+  toggleValues: z.record(z.string(), z.string()),
+  jailbreakToggle: z.boolean(),
+  pluginsEnabled: z.boolean(),
+});
+
+const btwSessionSchema = z.looseObject({
+  id: z.string(),
+  name: z.string(),
+  createdAt: z.number(),
+  updatedAt: z.number(),
+  baseMessageCount: z.number(),
+  messages: z.array(messageSchema),
+  config: btwSessionConfigSchema,
+});
+
+function readRawAttribute<K extends keyof ChatFields>(
   rows: readonly AttributeRow[] | undefined,
   key: K,
-): ChatFields[K] {
+): unknown {
   let match: AttributeRow | undefined;
   for (const row of rows ?? []) {
     if (row.key === key) match = row;
   }
-  const decoded = match ? decodeJsonValue(match.value) : undefined;
-  return parse(decodedValueSchema<ChatFields[K]>(), decoded);
+  return match ? decodeJsonValue(match.value) : undefined;
+}
+
+function readAttribute<K extends keyof ChatFields>(
+  rows: readonly AttributeRow[] | undefined,
+  key: K,
+  schema: z.ZodType<NonNullable<ChatFields[K]>>,
+): ChatFields[K] | undefined {
+  const decoded = readRawAttribute(rows, key);
+  if (decoded === undefined) return undefined;
+  return schema.parse(decoded);
+}
+
+function readRawMemory<K extends "hypaV2Data" | "hypaV3Data">(
+  rows: readonly ChatMemoryRow[] | undefined,
+  kind: K extends "hypaV2Data" ? "hypa-v2" : "hypa-v3",
+): unknown {
+  let match: ChatMemoryRow | undefined;
+  for (const item of rows ?? []) {
+    const resolvedKind = item.memory_type === "hypa-v2" ? "hypa-v2" : "hypa-v3";
+    if (resolvedKind === kind) match = item;
+  }
+  return match ? decodeJsonValue(match.payload) : undefined;
 }
 
 /**
@@ -79,19 +147,17 @@ function readAttribute<K extends keyof ChatFields>(
  *
  * @param rows - Memory rows loaded for the chat. 채팅에 대해 로드된 메모리 행 목록입니다.
  * @param kind - Memory type discriminator. 메모리 타입 구분자입니다.
+ * @param schema - Concrete schema of the stored payload. 저장된 페이로드의 구체 스키마입니다.
  * @returns Decoded memory payload or `undefined`. 디코딩된 메모리 페이로드 또는 `undefined`입니다.
  */
 function readMemory<K extends "hypaV2Data" | "hypaV3Data">(
   rows: readonly ChatMemoryRow[] | undefined,
   kind: K extends "hypaV2Data" ? "hypa-v2" : "hypa-v3",
-): ChatFields[K] {
-  let match: ChatMemoryRow | undefined;
-  for (const item of rows ?? []) {
-    const resolvedKind = item.memory_type === "hypa-v2" ? "hypa-v2" : "hypa-v3";
-    if (resolvedKind === kind) match = item;
-  }
-  const decoded = match ? decodeJsonValue(match.payload) : undefined;
-  return parse(decodedValueSchema<ChatFields[K]>(), decoded);
+  schema: z.ZodType<NonNullable<ChatFields[K]>>,
+): ChatFields[K] | undefined {
+  const decoded = readRawMemory<K>(rows, kind);
+  if (decoded === undefined) return undefined;
+  return schema.parse(decoded);
 }
 
 /** Reads one string field of a runtime row, undefined when absent. */
@@ -350,9 +416,9 @@ const CHAT_FIELD_READERS: ChatFieldReaders = {
   sdData: (row) => row.sd_data ?? undefined,
   supaMemoryData: (row) => row.supa_memory_data ?? undefined,
   hypaV2Data: (_row, related) =>
-    readMemory<"hypaV2Data">(related.memory, "hypa-v2"),
+    readMemory<"hypaV2Data">(related.memory, "hypa-v2", hypaV2DataSchema),
   hypaV3Data: (_row, related) =>
-    readMemory<"hypaV3Data">(related.memory, "hypa-v3"),
+    readMemory<"hypaV3Data">(related.memory, "hypa-v3", hypaV3DataSchema),
   lastMemory: (row) => row.last_memory ?? undefined,
   suggestMessages: (_row, related) => {
     const suggestions = related.suggestions ?? [];
@@ -389,17 +455,29 @@ const CHAT_FIELD_READERS: ChatFieldReaders = {
       : undefined;
   },
   globalAuthorNoteId: (_row, related) =>
-    readAttribute(related.attributes, "globalAuthorNoteId"),
+    readAttribute(related.attributes, "globalAuthorNoteId", z.string()),
   useLocallySetGlobalVariables: (_row, related) =>
-    readAttribute(related.attributes, "useLocallySetGlobalVariables"),
+    readAttribute(
+      related.attributes,
+      "useLocallySetGlobalVariables",
+      z.boolean(),
+    ),
   GLGlobalVariables: (_row, related) =>
-    readAttribute(related.attributes, "GLGlobalVariables"),
+    readAttribute(
+      related.attributes,
+      "GLGlobalVariables",
+      z.record(z.string(), z.string()),
+    ),
   onboardingDone: (_row, related) =>
-    readAttribute(related.attributes, "onboardingDone"),
+    readAttribute(related.attributes, "onboardingDone", z.boolean()),
   btwSessions: (_row, related) =>
-    readAttribute(related.attributes, "btwSessions"),
+    readAttribute(
+      related.attributes,
+      "btwSessions",
+      z.array(btwSessionSchema),
+    ),
   activeBtwSessionId: (_row, related) =>
-    readAttribute(related.attributes, "activeBtwSessionId"),
+    readAttribute(related.attributes, "activeBtwSessionId", z.string()),
 };
 
 /**
@@ -419,12 +497,16 @@ export function rebuild<K extends keyof ChatFields>(
   if (typeof row.id !== "string" || row.id.length === 0) {
     throw new Error("Chat row is missing its id");
   }
-  const result: { [key: string]: ChatFields[keyof ChatFields] } = {};
+  let result = chatFieldsBase();
   for (const key of keys) {
     const reader = CHAT_FIELD_READERS[key];
-    result[key] = structuredClone(reader(row, related));
+    result = withProperty(
+      result,
+      String(key),
+      structuredClone(reader(row, related)),
+    );
   }
-  return parse(jsonObjectSchema<Pick<ChatFields, K>>(), result);
+  return projectFields(result, keys);
 }
 
 /** Every chat field key, in reader order. */

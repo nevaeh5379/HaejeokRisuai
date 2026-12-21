@@ -22,8 +22,7 @@ import {
   StoragePayloadError,
   StorageRevisionConflictError,
 } from "../../common/storageErrors.ts";
-import { parse } from "valibot";
-import { jsonObjectSchema } from "../../common/valueSchema.ts";
+import { decodeDatabaseSnapshot } from "../../common/legacyDatabaseSnapshot.ts";
 import type { ISqliteExecutor } from "../adapters/executor.ts";
 import {
   detachMessageFromBranch,
@@ -205,7 +204,7 @@ export async function exportDatabaseSnapshot(
   for (const [key, value] of Object.entries(snapshotEntities)) {
     database[key] = value;
   }
-  return { revision, database: parse(jsonObjectSchema<Database>(), database) };
+  return { revision, database: decodeDatabaseSnapshot(database) };
 }
 
 async function writeRootAndPluginStorage(

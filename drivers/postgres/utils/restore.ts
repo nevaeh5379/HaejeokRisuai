@@ -10,8 +10,7 @@ import {
 } from "../../common/restoreApply.ts";
 import { RESTORE_APPLY_BATCH_RECORDS } from "../../common/restoreRecords.ts";
 import { StoragePayloadError } from "../../common/storageErrors.ts";
-import { parse } from "valibot";
-import { jsonObjectSchema } from "../../common/valueSchema.ts";
+import { restoreRecordSchema } from "../../common/domainSchemas.ts";
 import { decodeJsonValue, encodeJsonValue } from "../jsonCodec.ts";
 import type { PostgresDatabase } from "../type.ts";
 import type {
@@ -38,9 +37,8 @@ const RECORDS_TABLE = "system.restore_records" as const;
  * @returns The parsed record, or null when the shape does not match. 형태가 맞지 않으면 null입니다.
  */
 function parseRestoreRecord(value: unknown): RestoreRecord | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  if (!("type" in value) || typeof value.type !== "string") return null;
-  return parse(jsonObjectSchema<RestoreRecord>(), value);
+  const parsed = restoreRecordSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
 }
 
 /** Queue state read back with the remaining record count. 남은 레코드 수와 함께 읽은 큐 상태입니다. */

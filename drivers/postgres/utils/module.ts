@@ -6,9 +6,9 @@ import type {
   ModuleUpdate,
 } from "../../../shared/protocol/domain/module.ts";
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
-import { parse } from "valibot";
 import { rebuildSettings, splitSetting } from "../settingsCodec.ts";
-import { jsonObjectSchema } from "../../common/valueSchema.ts";
+import { projectFields, withProperty } from "../../common/fieldProjection.ts";
+import { moduleFieldsBase } from "../../common/projectionBases.ts";
 import type { JsonObject, JsonValue } from "../../../shared/protocol/json.ts";
 import { parseJsonObject } from "../../../shared/protocol/jsonValue.ts";
 import type { PostgresDatabase } from "../type.ts";
@@ -440,15 +440,16 @@ export async function listModules<K extends keyof ModuleFields = never>(
 
   const extraKeys = keys.filter((k) => k !== "id" && k !== "position");
   if (extraKeys.length === 0) {
-    return records.map((r) =>
-      parse(
-        jsonObjectSchema<Pick<ModuleFields, K> & {
-          id: string;
-          position: number;
-        }>(),
-        { id: r.module_id, position: Number(r.position) },
-      ),
-    );
+    return records.map((r) => {
+      let full = withProperty(moduleFieldsBase(), "id", r.module_id);
+      full = withProperty(full, "position", Number(r.position));
+      const projectKeys: Array<keyof ModuleFields> = [
+        ...keys,
+        "id",
+        "position",
+      ];
+      return projectFields(full, projectKeys);
+    });
   }
 
   const ids = records.map((r) => r.module_id);
@@ -465,20 +466,12 @@ export async function listModules<K extends keyof ModuleFields = never>(
       Number(r.position),
       parseJsonObject(rebuilt[r.module_id]) ?? {},
     );
-    const out: { [P in keyof ModuleFields]?: unknown } = {
-      id: full.id,
-      position: full.position,
-    };
-    for (const k of keys) {
-      out[k] = full[k];
-    }
-    return parse(
-      jsonObjectSchema<Pick<ModuleFields, K> & {
-        id: string;
-        position: number;
-      }>(),
-      out,
-    );
+    const projectKeys: Array<keyof ModuleFields> = [
+      ...keys,
+      "id",
+      "position",
+    ];
+    return projectFields(full, projectKeys);
   });
 }
 

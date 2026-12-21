@@ -9,8 +9,7 @@ import {
 } from "../../common/restoreApply.ts";
 import { RESTORE_APPLY_BATCH_RECORDS } from "../../common/restoreRecords.ts";
 import { StoragePayloadError } from "../../common/storageErrors.ts";
-import { parse } from "valibot";
-import { jsonObjectSchema } from "../../common/valueSchema.ts";
+import { restoreRecordSchema } from "../../common/domainSchemas.ts";
 import type {
   ISqlStorage,
   RestoreApplyProgress,
@@ -18,13 +17,11 @@ import type {
   RestoreRecord,
   RestoreStagingStatus,
 } from "../../../shared/storage/src/sqlStorage.ts";
-import { parseJsonObject } from "../../../shared/protocol/jsonValue.ts";
 import type { ISqliteExecutor } from "../adapters/executor.ts";
 
 function parseRestoreRecord(value: unknown): RestoreRecord | null {
-  const record = parseJsonObject(value);
-  if (!record || typeof record.type !== "string") return null;
-  return parse(jsonObjectSchema<RestoreRecord>(), record);
+  const parsed = restoreRecordSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
 }
 
 /** Queue state read back with the remaining record count. */

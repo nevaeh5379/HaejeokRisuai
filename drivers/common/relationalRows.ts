@@ -1,6 +1,5 @@
 
 
-import { parse } from "valibot";
 import type { loreBook } from "../../shared/protocol/domain/database.ts";
 import type { PluginMetadata } from "../../shared/protocol/domain/pluginTypes.ts";
 import type {
@@ -11,7 +10,7 @@ import {
   parseJsonObject,
   parseJsonValue,
 } from "../../shared/protocol/jsonValue.ts";
-import { jsonObjectSchema } from "./valueSchema.ts";
+import type { z } from "zod";
 import { SETTING_RELATION_DEFINITIONS as RAW_SETTING_RELATION_DEFINITIONS } from "../postgres/settingRelations.ts";
 
 /** A single row as returned by any of the supported SQL drivers. */
@@ -983,13 +982,18 @@ export type ColdStorageSummaryRow = {
 };
 
 /**
- * Narrow a raw `SELECT *` result list to the row shape its query produces.
- * The projection is fixed by the statement, so only the declared columns can
- * be read afterwards.
- * 원시 `SELECT *` 결과를 해당 쿼리가 만드는 행 타입으로 좁힙니다.
+ * Parses a raw `SELECT *` result list with the concrete row schema its query produces.
+ * 원시 `SELECT *` 결과 목록을 해당 쿼리가 만드는 구체적인 행 스키마로 파싱합니다.
+ *
+ * @param rows - Raw SQL rows. 원시 SQL 행 목록입니다.
+ * @param schema - Concrete schema of one row. 행 하나의 구체 스키마입니다.
+ * @returns Parsed typed rows. 파싱된 타입 행 목록입니다.
  */
-export function asRows<TRow>(rows: readonly JsonValue[]): TRow[] {
-  return rows.map((row) => parse(jsonObjectSchema<TRow>(), row));
+export function asRows<TRow>(
+  rows: readonly JsonValue[],
+  schema: z.ZodType<TRow>,
+): TRow[] {
+  return rows.map((row) => schema.parse(row));
 }
 
 /** Narrow an unknown value to a plain JSON array. */

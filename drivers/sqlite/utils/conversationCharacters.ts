@@ -21,7 +21,12 @@ import { parseJsonObject, parseJsonValue } from "../../../shared/protocol/jsonVa
 import { objectProperty } from "../../../shared/protocol/objectProperty.ts";
 import type { ISqliteExecutor } from "../adapters/executor.ts";
 import { beginSqliteRevision } from "./revision.ts";
-import { normalizePagination, projectFields } from "./catalogShared.ts";
+import { normalizePagination } from "./catalogShared.ts";
+import { projectRuntimeFields } from "../../common/fieldProjection.ts";
+import {
+  characterFieldsBase,
+  groupChatFieldsBase,
+} from "../../common/projectionBases.ts";
 
 // ── Character Domain ─────────────────────────────────────────────────────
 
@@ -257,7 +262,7 @@ function projectCharacterRow<K extends keyof CharacterFields>(
     }
     if (value !== undefined) out[k] = value;
   }
-  return projectFields<Pick<CharacterFields, K>>(out, keys);
+  return projectRuntimeFields(characterFieldsBase(), out, keys);
 }
 
 /**
@@ -550,7 +555,7 @@ function projectGroupRow<K extends keyof GroupChatFields>(
     }
     if (value !== undefined) out[k] = value;
   }
-  return projectFields<Pick<GroupChatFields, K>>(out, keys);
+  return projectRuntimeFields(groupChatFieldsBase(), out, keys);
 }
 
 /**

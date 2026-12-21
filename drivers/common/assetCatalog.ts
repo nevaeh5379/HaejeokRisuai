@@ -8,7 +8,7 @@ import type {
 } from "../../shared/storage/src/sqlStorage.ts";
 import type { AssetCatalogRow } from "./relationalRows.ts";
 import { StoragePayloadError } from "./storageErrors.ts";
-import { isArrayValue } from "./valueSchema.ts";
+import { isArrayValue } from "./valueGuards.ts";
 
 /** Largest byte size a catalog row may declare, matching the JS safe integer range. */
 const MAX_SAFE_SIZE = Number.MAX_SAFE_INTEGER;
