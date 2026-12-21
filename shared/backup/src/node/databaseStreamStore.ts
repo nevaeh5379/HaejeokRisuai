@@ -16,6 +16,8 @@ export const LOCAL_BACKUP_DATABASE_STREAM_TTL_MS = 60 * 60 * 1000;
 
 export const LOCAL_BACKUP_DATABASE_RECORD_TYPES = [
   "meta",
+  "author-note",
+  "author-note-settings",
   "setting",
   "plugin-storage",
   "plugin",
