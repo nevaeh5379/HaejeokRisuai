@@ -20,18 +20,18 @@ export default defineConfig({
   resolve: {
     alias: {
       src: resolve(process.cwd(), "frontend"),
+      frontend: resolve(process.cwd(), "frontend"),
       "@risuai/chat-core": resolve(process.cwd(), "shared/chat"),
       "@risuai/protocol": resolve(process.cwd(), "shared/protocol"),
+      "@risuai/backup-core": resolve(process.cwd(), "shared/backup/src"),
       "@risuai/storage-core": resolve(process.cwd(), "shared/storage/src"),
       "@risuai/storage-remote": resolve(
         process.cwd(),
         "frontend/api/remote/src",
       ),
-      "@risuai/storage-sqlite": resolve(
-        process.cwd(),
-        "packages/storage-sqlite/src",
-      ),
-      "@risuai/backup-core": resolve(process.cwd(), "shared/backup/src"),
+      "@risuai/shared": resolve(process.cwd(), "shared"),
+      "@risuai/drivers": resolve(process.cwd(), "drivers"),
+      "@risuai/backend": resolve(process.cwd(), "backend"),
     },
     conditions: ["browser"],
   },
