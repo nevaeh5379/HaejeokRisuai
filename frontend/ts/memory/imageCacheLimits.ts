@@ -30,9 +30,18 @@ export type ImageCacheSettings = Partial<Record<ImageCacheLimitKey, number>> & {
   lowSpecMode?: boolean;
 };
 
-export const IMAGE_CACHE_LIMIT_KEYS = Object.keys(
-  IMAGE_CACHE_LIMITS,
-) as ImageCacheLimitKey[];
+const IMAGE_CACHE_LIMIT_KEY_LIST = [
+  "assetCacheEntries",
+  "assetCacheSizeMB",
+  "thumbnailCacheEntries",
+  "thumbnailCacheSizeMB",
+  "characterImageCacheEntries",
+  "fullResolutionImageCacheEntries",
+  "chatParserCacheEntries",
+] as const satisfies readonly ImageCacheLimitKey[];
+
+export const IMAGE_CACHE_LIMIT_KEYS: readonly ImageCacheLimitKey[] =
+  IMAGE_CACHE_LIMIT_KEY_LIST;
 
 export function getImageCacheLimit(
   settings: ImageCacheSettings,
@@ -42,11 +51,8 @@ export function getImageCacheLimit(
   const value = settings[key];
   const limits = IMAGE_CACHE_LIMITS[key];
   if (typeof value !== "number" || !Number.isFinite(value) || value < 1) {
-    return settings.lowSpecMode
-      ? limits.lowSpec
-      : mobile
-        ? limits.mobile
-        : limits.standard;
+    if (settings.lowSpecMode) return limits.lowSpec;
+    return mobile ? limits.mobile : limits.standard;
   }
 
   return Math.min(limits.max, Math.floor(value));

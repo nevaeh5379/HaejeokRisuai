@@ -1,6 +1,7 @@
 import { getNodeServerProxyAuth } from "../storage/files/nodeStorage";
 import { getNodeClientSessionId } from "../network/nodeClientSession";
 import { isCapacitor, isNodeServer } from "../core/platform";
+import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 
 const SUBSCRIBED_ENDPOINT_KEY = "risuPushSubscribedEndpoint";
 
@@ -44,7 +45,33 @@ async function unsubscribeStale(endpoint: string): Promise<void> {
       headers: await pushAuthHeaders(),
       body: JSON.stringify({ endpoint }),
     });
-  } catch {}
+  } catch {
+    // Best-effort cleanup: the server garbage-collects stale endpoints anyway.
+  }
+}
+
+/**
+ * Ensures a Web Push subscription exists, fetching the VAPID key and
+ * subscribing when necessary. Returns null when the key is unavailable.
+ * Web Push 구독이 없으면 VAPID 키를 가져와 구독합니다. 키를 사용할 수 없으면 null을 반환합니다.
+ */
+async function ensurePushSubscription(
+  registration: ServiceWorkerRegistration,
+): Promise<PushSubscription | null> {
+  const existing = await currentSubscription();
+  if (existing) return existing;
+  const keyResponse = await fetch("/api/push/vapid-public-key", {
+    headers: await pushAuthHeaders(),
+  });
+  if (!keyResponse.ok) return null;
+  const keyData: unknown = await keyResponse.json();
+  if (typeof keyData !== "object" || keyData === null) return null;
+  const publicKey = objectProperty(keyData, "publicKey");
+  if (typeof publicKey !== "string" || !publicKey) return null;
+  return registration.pushManager.subscribe({
+    userVisibleOnly: true,
+    applicationServerKey: urlBase64ToUint8Array(publicKey),
+  });
 }
 
 /**
@@ -57,24 +84,15 @@ export async function subscribeChatResponsePush(): Promise<boolean> {
   if (!supportsWebPush() || Notification.permission !== "granted") return false;
   try {
     const registration = await navigator.serviceWorker.ready;
-    let subscription = await currentSubscription();
-    if (!subscription) {
-      const keyResponse = await fetch("/api/push/vapid-public-key", {
-        headers: await pushAuthHeaders(),
-      });
-      if (!keyResponse.ok) return false;
-      const { publicKey } = await keyResponse.json();
-      if (typeof publicKey !== "string" || !publicKey) return false;
-      subscription = await registration.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: urlBase64ToUint8Array(publicKey),
-      });
-    }
+    const subscription = await ensurePushSubscription(registration);
+    if (!subscription) return false;
     const json = subscription.toJSON();
     const endpoint = subscription.endpoint;
     try {
       localStorage.setItem(SUBSCRIBED_ENDPOINT_KEY, endpoint);
-    } catch {}
+    } catch {
+      // Local storage may be unavailable (private mode); the server record still works.
+    }
     const response = await fetch("/api/push/subscriptions", {
       method: "POST",
       headers: await pushAuthHeaders(),
@@ -99,8 +117,12 @@ export async function unsubscribeChatResponsePush(): Promise<void> {
     await subscription.unsubscribe();
     try {
       localStorage.removeItem(SUBSCRIBED_ENDPOINT_KEY);
-    } catch {}
-  } catch {}
+    } catch {
+      // Local storage may be unavailable; the server-side removal already succeeded.
+    }
+  } catch {
+    // Best-effort unsubscribe: failures must not break the caller.
+  }
 }
 
 /**
@@ -118,5 +140,7 @@ export async function syncChatResponsePush(): Promise<void> {
       headers: await pushAuthHeaders(),
       body: JSON.stringify(json),
     });
-  } catch {}
+  } catch {
+    // Best-effort re-sync; the next boot or send will retry.
+  }
 }

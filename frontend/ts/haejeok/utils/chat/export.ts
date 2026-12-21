@@ -109,11 +109,11 @@ interface ExportChatSource {
  * @param messages - Full message list for the chat.
  * @returns A chat record shaped for export payloads.
  */
-function assembleExportChat<T extends object>(
-  fields: T,
+function assembleExportChat(
+  fields: ChatFields,
   messages: Message[],
 ): ExportChat {
-  return { ...fields, message: messages } as unknown as ExportChat;
+  return { ...fields, message: messages };
 }
 
 /**
@@ -150,7 +150,7 @@ async function loadExportSource(chatId: string): Promise<ExportChatSource> {
 
 /** Strips characters that are invalid in file names across platforms. */
 function sanitizeExportFileName(name: string): string {
-  return name.replace(/[<>:"/\\|?*\.\,]/g, "");
+  return name.replace(/[<>:"/\\|?*.,]/g, "");
 }
 
 /**
@@ -160,12 +160,10 @@ function sanitizeExportFileName(name: string): string {
  * @returns The chat without branch bookkeeping fields.
  */
 function cleanChatForExport(chat: ExportChat): ExportChat {
-  const {
-    branch: _branch,
-    branchState: _branchState,
-    activeBranchId: _activeBranchId,
-    ...exported
-  } = chat;
+  const exported: ExportChat = { ...chat };
+  delete exported.branch;
+  delete exported.branchState;
+  delete exported.activeBranchId;
   return exported;
 }
 
@@ -304,7 +302,7 @@ function createHtmlMessageParser(
 ) {
   const { character } = source;
   const escapedName = character.name.replace(
-    /[-\/\\^$*+?.()|[\]{}]/g,
+    /[-/\\^$*+?.()|[\]{}]/g,
     "\\$&",
   );
   return async (value: string): Promise<string> => {
@@ -339,22 +337,19 @@ async function resolveMessageSpeaker(
 }
 
 /**
- * Exports one chat as a standalone HTML document.
- *
- * @param source - Loaded export source records.
- * @param options - Rendering knobs and progress hook.
- * @param date - ISO timestamp used in the file name.
+ * Renders every message row through the shared HTML parser pipeline,
+ * formatting each row with the provided template function.
+ * 모든 메시지 행을 공용 HTML 파이프라인으로 렌더링하고, 각 행을 제공된 템플릿
+ * 함수로 서식 지정합니다.
  */
-async function exportChatHtmlFile(
+async function renderChatRows(
   source: ExportChatSource,
   options: ChatExportOptions,
-  date: string,
-): Promise<void> {
+  formatRow: (name: string, parsedHtml: string) => string,
+): Promise<string> {
   const { chat, character } = source;
   const parse = createHtmlMessageParser(source, options);
-
-  let chatContentHTML = "";
-
+  let html = "";
   let i = 0;
   for (const v of chat.message) {
     options.onProgress?.(i++, chat.message.length);
@@ -363,18 +358,13 @@ async function exportChatHtmlFile(
       character.name,
       !!options.anonymous,
     );
-    chatContentHTML += `<div class="chat">
-                <h2>${name}</h2>
-                <div>${await parse(v.data)}</div>
-            </div>`;
+    html += formatRow(name, await parse(v.data));
   }
+  return html;
+}
 
-  const doc = `
-                <!DOCTYPE html>
-                <html>
-                    <head>
-                        <title>${character.name} Chat</title>
-                        <style>
+/** Static CSS block shared by the standalone chat HTML export. */
+const CHAT_HTML_STYLE = `
                             body{
                                 font-family: Arial, sans-serif;
                                 display: flex;
@@ -405,26 +395,69 @@ async function exportChatHtmlFile(
                                 margin-top: 0.5rem;
                                 break-word: break-all;
                             }
-                        </style>
+                        `;
+
+/**
+ * Builds the standalone HTML document around pre-rendered chat rows.
+ * 미리 렌더링된 채팅 행들을 감싸 독립형 HTML 문서를 생성합니다.
+ */
+async function buildChatHtmlDocument(
+  source: ExportChatSource,
+  options: ChatExportOptions,
+  chatContentHTML: string,
+): Promise<string> {
+  const { chat, character } = source;
+  const parse = createHtmlMessageParser(source, options);
+  const firstMessage = await parse(
+    chat.fmIndex === -1
+      ? character.firstMessage
+      : (character.alternateGreetings?.[chat.fmIndex ?? 0] ?? ""),
+  );
+  const embeddedChat = JSON.stringify(chat)
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+  return `
+                <!DOCTYPE html>
+                <html>
+                    <head>
+                        <title>${character.name} Chat</title>
+                        <style>${CHAT_HTML_STYLE}</style>
                     </head>
                     <body>
                         <div class="container">
                             <div class="chat">
                                 <h2>${character.name}</h2>
-                                <div>${await parse(
-    chat.fmIndex === -1
-      ? character.firstMessage
-      : (character.alternateGreetings?.[chat.fmIndex ?? 0] ?? ""),
-  )}</div>
+                                <div>${firstMessage}</div>
                             </div>
                             ${chatContentHTML}
                         </div>
-                        <div class="idat">${JSON.stringify(chat)
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")}</div>
+                        <div class="idat">${embeddedChat}</div>
                     </body>
             `;
+}
 
+/**
+ * Exports one chat as a standalone HTML document.
+ *
+ * @param source - Loaded export source records.
+ * @param options - Rendering knobs and progress hook.
+ * @param date - ISO timestamp used in the file name.
+ */
+async function exportChatHtmlFile(
+  source: ExportChatSource,
+  options: ChatExportOptions,
+  date: string,
+): Promise<void> {
+  const { character } = source;
+  const chatContentHTML = await renderChatRows(
+    source,
+    options,
+    (name, parsedHtml) => `<div class="chat">
+                <h2>${name}</h2>
+                <div>${parsedHtml}</div>
+            </div>`,
+  );
+  const doc = await buildChatHtmlDocument(source, options, chatContentHTML);
   const fileName =
     sanitizeExportFileName(`${character.name}_${date}_chat`) + ".html";
   if (!(await downloadFile(fileName, doc))) {
@@ -442,24 +475,16 @@ async function exportChatHtmlEmbed(
   source: ExportChatSource,
   options: ChatExportOptions,
 ): Promise<void> {
-  const { chat, character } = source;
+  const { character } = source;
   const parse = createHtmlMessageParser(source, options);
-
-  let chatContentHTML = "";
-
-  let i = 0;
-  for (const v of chat.message) {
-    options.onProgress?.(i++, chat.message.length);
-    const name = await resolveMessageSpeaker(
-      v,
-      character.name,
-      !!options.anonymous,
-    );
-    chatContentHTML += `<tr>
+  const chatContentHTML = await renderChatRows(
+    source,
+    options,
+    (name, parsedHtml) => `<tr>
                 <td>${name}</td>
-                <td>${await parse(v.data)}</td>
-            </tr>`;
-  }
+                <td>${parsedHtml}</td>
+            </tr>`,
+  );
 
   const template = `
                 <table>
@@ -548,7 +573,7 @@ export async function exportChatInteractive(chatId: string): Promise<void> {
       format === "html-embed" ? m.clipboardSuccess() : m.successExport(),
     );
   } catch (error) {
-    alert.error(error instanceof Error ? error : String(error));
+    void alert.error(error instanceof Error ? error : String(error));
   }
 }
 

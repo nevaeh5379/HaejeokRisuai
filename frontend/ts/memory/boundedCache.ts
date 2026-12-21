@@ -49,9 +49,10 @@ export class BoundedCache<K, V> {
   }
 
   clear(): void {
-    if (this.options.onEvict) {
+    const onEvict = this.options.onEvict;
+    if (onEvict) {
       this.values.forEach((item, key) => {
-        this.options.onEvict!(item.value, key);
+        onEvict(item.value, key);
       });
     }
 
@@ -72,9 +73,9 @@ export class BoundedCache<K, V> {
       this.values.size > maxEntries ||
       (maxWeight !== undefined && this.totalWeight > maxWeight)
     ) {
-      const oldest = this.values.keys().next().value as K | undefined;
-      if (oldest === undefined) break;
-      this.delete(oldest);
+      const oldest = this.values.keys().next();
+      if (oldest.done) break;
+      this.delete(oldest.value);
     }
   }
 }

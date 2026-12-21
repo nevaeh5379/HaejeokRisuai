@@ -54,18 +54,18 @@ function isLocalIPv6(host: string): boolean {
   return false;
 }
 
+const LOCAL_HOST_NAMES: ReadonlySet<string> = new Set([
+  "localhost",
+  "127.0.0.1",
+  "0.0.0.0",
+  "::1",
+]);
+
 export function isLocalNetworkHost(hostname: string): boolean {
   const host = normalizeHost(hostname);
   if (!host) return false;
 
-  if (
-    host === "localhost" ||
-    host === "127.0.0.1" ||
-    host === "0.0.0.0" ||
-    host === "::1"
-  ) {
-    return true;
-  }
+  if (LOCAL_HOST_NAMES.has(host)) return true;
 
   if (host.endsWith(".local")) return true;
 
