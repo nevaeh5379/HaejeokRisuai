@@ -28,7 +28,7 @@
         }} />
 
         <div class="peer-focus:block hidden hover:block flex-wrap">
-            {#each searchTagList(tags) as tag}
+            {#each searchTagList(tags) as tag (tag)}
                 <button class="text-textcolor2 text-sm p-2 border border-bgcolor" onclick={() => {
                     const splited = tags.split(',').map(e => e.trim())
                     splited[splited.length - 1] = tag
@@ -43,7 +43,7 @@
         <span class="text-textcolor2 text-sm">You can choose license for the downloaders to limit the usages of your card's prompt.</span>
         <SelectInput bind:value={license}>
             <OptionInput value="">None</OptionInput>
-            {#each Object.entries(CCLicenseData) as [ccl, data]}
+            {#each Object.entries(CCLicenseData) as [ccl, data] (ccl)}
                 <OptionInput value={ccl}>{data[2]} ({data[1]})</OptionInput>
             {/each}
         </SelectInput>
@@ -72,12 +72,12 @@
             const enNotes = creatorNotes.en
             const latin1 = /^[\x00-\xFF]*$/
             if(enNotes.length < 10){
-                alertError("English version of creator notes must be longer than 10 characters")
+                void alertError("English version of creator notes must be longer than 10 characters")
             }
             if(!latin1.test(enNotes)){
-                alertError("English version of creator notes must contain only Latin-1 characters")
+                void alertError("English version of creator notes must contain only Latin-1 characters")
             }
-            shareRisuHub2($state.snapshot(char) as character, {
+            void shareRisuHub2($state.snapshot(char), {
                 anon: privateMode,
                 nsfw: nsfwMode,
                 tag: tags,
@@ -111,11 +111,11 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
     import { parseMultilangString, searchTagList, sleep } from "src/ts/util/util";
     import MultiLangInput from "../GUI/MultiLangInput.svelte";
     interface Props {
-        close?: any;
+        close?: () => void;
         char: character;
         onclick?: (event: MouseEvent & {
             currentTarget: EventTarget & HTMLDivElement;
-        }) => any
+        }) => void
     }
 
     let { close = () => {}, char = $bindable(), onclick }: Props = $props();

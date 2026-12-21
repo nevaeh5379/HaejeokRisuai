@@ -5,7 +5,7 @@
   import { getHordeModels } from "src/ts/horde/getModels";
   import * as m from "src/paraglide/messages";
   import CheckInput from "../GUI/CheckInput.svelte";
-  import { getModelInfo, getModelList, LLMFlags, LLMProvider, ProviderNames, type LLMModel } from 'src/ts/model/modellist';
+  import { LLMFormat, LLMFlags, LLMProvider, LLMTokenizer, ProviderNames, getModelList, type LLMModel } from 'src/ts/model/modellist';
   import { modelFavoritesStore } from 'src/ts/model/modelFavorites.svelte';
   import { 
     SearchIcon, 
@@ -21,7 +21,8 @@
     RotateCcwIcon,
     ChevronDownIcon
   } from "@lucide/svelte";
-  import { ColorSchemeTypeStore, getCurrentlyColorScheme, isLight } from 'src/ts/gui/colorscheme';
+  import { isLight } from 'src/ts/gui/colorscheme';
+  import { SvelteMap, SvelteSet } from "svelte/reactivity";
 
   interface Props {
     value?: string;
@@ -32,7 +33,7 @@
 
   let { 
     value = $bindable(""), 
-    onChange = (v) => {}, 
+    onChange = () => {}, 
     blankable = false, 
     excludesPrefix
   }: Props = $props();
@@ -56,7 +57,7 @@
     ...settingsDefaults,
     ...(settingsQuery.data ?? {}),
   });
-  const customModels = $derived(settings.customModels ?? []);
+  const customModels = $derived(settings.customModels);
 
   function selectModel(modelId: string) {
     value = modelId;
@@ -80,16 +81,16 @@
           fullName: `Custom: ${cm.name || cm.id}`,
           provider: LLMProvider.AsIs,
           flags: [],
-          format: 0 as any,
+          format: LLMFormat.OpenAICompatible,
           parameters: [],
-          tokenizer: 0 as any,
+          tokenizer: LLMTokenizer.Unknown,
           recommended: true
         });
       }
     }
 
     // Deduplicate models by id
-    const seen = new Set<string>();
+    const seen = new SvelteSet<string>();
     return models.filter(m => {
       if (seen.has(m.id)) return false;
       seen.add(m.id);
@@ -103,11 +104,10 @@
   });
 
   function hasVision(model: LLMModel): boolean {
-    return model.flags?.includes(LLMFlags.hasImageInput) ?? false;
+    return model.flags.includes(LLMFlags.hasImageInput);
   }
 
   function hasThinking(model: LLMModel): boolean {
-    if (!model.flags) return false;
     return model.flags.includes(LLMFlags.claudeThinking) ||
       model.flags.includes(LLMFlags.geminiThinking) ||
       model.flags.includes(LLMFlags.deepSeekThinkingInput) ||
@@ -116,65 +116,100 @@
   }
 
   function hasStreaming(model: LLMModel): boolean {
-    return model.flags?.includes(LLMFlags.hasStreaming) ?? false;
+    return model.flags.includes(LLMFlags.hasStreaming);
   }
 
   function isCustomOrPlugin(model: LLMModel): boolean {
     return model.id.startsWith('custom') || model.id.startsWith('plugin') || model.provider === LLMProvider.AsIs;
   }
 
+  /**
+   * Checks whether a model matches the lowercased search query.
+   * 모델이 소문자로 변환된 검색어와 일치하는지 확인합니다.
+   *
+   * @param model - Model to inspect. 검사할 모델입니다.
+   * @param query - Lowercased search query. 소문자로 변환된 검색어입니다.
+   * @returns `true` when the model matches the query. 모델이 검색어와 일치하면 `true`입니다.
+   */
+  function matchesSearchQuery(model: LLMModel, query: string): boolean {
+    const providerName = (ProviderNames.get(model.provider) || '').toLowerCase();
+    return model.name.toLowerCase().includes(query) ||
+      (model.fullName?.toLowerCase().includes(query) ?? false) ||
+      model.id.toLowerCase().includes(query) ||
+      providerName.includes(query);
+  }
+
+  /**
+   * Filters models by the selected provider or special provider bucket.
+   * 선택한 공급자 또는 특수 공급자 버킷으로 모델을 필터링합니다.
+   *
+   * @param models - Models to filter. 필터링할 모델 목록입니다.
+   * @param provider - Selected provider filter value. 선택한 공급자 필터 값입니다.
+   * @returns Models matching the provider filter. 공급자 필터와 일치하는 모델 목록입니다.
+   */
+  function filterByProvider(models: LLMModel[], provider: string): LLMModel[] {
+    if (provider === 'all') return models;
+    if (provider === 'custom') return models.filter(m => m.id.startsWith('xcustom:::'));
+    if (provider === 'Plugins') {
+      return models.filter(m => m.id.startsWith('plugin') || ProviderNames.get(m.provider) === provider);
+    }
+    return models.filter(m => (ProviderNames.get(m.provider) || 'Unknown') === provider);
+  }
+
+  /**
+   * Filters models by the active category and preserves recent-model order.
+   * 활성 카테고리로 모델을 필터링하고 최근 모델 순서를 유지합니다.
+   *
+   * @param models - Models to filter. 필터링할 모델 목록입니다.
+   * @param category - Active category filter. 활성 카테고리 필터입니다.
+   * @returns Models matching the category. 카테고리와 일치하는 모델 목록입니다.
+   */
+  function filterByCategory(models: LLMModel[], category: string): LLMModel[] {
+    if (category === 'favorites') {
+      return models.filter(m => modelFavoritesStore.isFavorite(m.id));
+    }
+    if (category === 'recent') {
+      const recentIds = modelFavoritesStore.recent;
+      return models
+        .filter(m => recentIds.includes(m.id))
+        .sort((a, b) => recentIds.indexOf(a.id) - recentIds.indexOf(b.id));
+    }
+    if (category === 'recommended') {
+      return models.filter(m => m.recommended === true);
+    }
+    return models;
+  }
+
+  /**
+   * Filters models by the active capability tag.
+   * 활성 기능 태그로 모델을 필터링합니다.
+   *
+   * @param models - Models to filter. 필터링할 모델 목록입니다.
+   * @param tag - Active tag filter. 활성 태그 필터입니다.
+   * @returns Models matching the tag. 태그와 일치하는 모델 목록입니다.
+   */
+  function filterByTag(models: LLMModel[], tag: string): LLMModel[] {
+    if (tag === 'vision') return models.filter(hasVision);
+    if (tag === 'thinking') return models.filter(hasThinking);
+    if (tag === 'custom') return models.filter(isCustomOrPlugin);
+    return models;
+  }
+
   // Filtered models
   let displayedFilterResult = $derived.by(() => {
     let list = allRawModels.filter(m => !excludesPrefix || !m.id.startsWith(excludesPrefix));
 
-    // Search query filter
     const query = searchQuery.trim().toLowerCase();
     if (query) {
-      list = list.filter(m => {
-        const pName = ProviderNames.get(m.provider) || '';
-        return m.name.toLowerCase().includes(query) ||
-          (m.fullName && m.fullName.toLowerCase().includes(query)) ||
-          m.id.toLowerCase().includes(query) ||
-          pName.toLowerCase().includes(query);
-      });
+      list = list.filter(m => matchesSearchQuery(m, query));
     }
 
-    // Category filter
-    if (activeCategory === 'favorites') {
-      list = list.filter(m => modelFavoritesStore.isFavorite(m.id));
-    } else if (activeCategory === 'recent') {
-      const recentIds = modelFavoritesStore.recent;
-      list = list
-        .filter(m => recentIds.includes(m.id))
-        .sort((a, b) => recentIds.indexOf(a.id) - recentIds.indexOf(b.id));
-    } else if (activeCategory === 'recommended') {
-      list = list.filter(m => m.recommended);
-    }
+    list = filterByCategory(list, activeCategory);
+    list = filterByProvider(list, selectedProvider);
+    list = filterByTag(list, activeTag);
 
-    // Provider filter
-    if (selectedProvider !== 'all') {
-      if (selectedProvider === 'custom') {
-        list = list.filter(m => m.id.startsWith('xcustom:::'));
-      } else {
-        list = list.filter(m => {
-          const pName = ProviderNames.get(m.provider) || 'Unknown';
-          return pName === selectedProvider || (selectedProvider === 'Plugins' && m.id.startsWith('plugin'));
-        });
-      }
-    }
-
-    // Tag filter
-    if (activeTag === 'vision') {
-      list = list.filter(m => hasVision(m));
-    } else if (activeTag === 'thinking') {
-      list = list.filter(m => hasThinking(m));
-    } else if (activeTag === 'custom') {
-      list = list.filter(m => isCustomOrPlugin(m));
-    }
-
-    // Unrecommended filter
     if (!showUnrecommended && !query && activeCategory === 'all' && activeTag === 'all' && selectedProvider === 'all') {
-      list = list.filter(m => m.recommended || m.id.startsWith('pluginmodel:::'));
+      list = list.filter(m => m.recommended === true || m.id.startsWith('pluginmodel:::'));
     }
 
     // Custom models are separated out of the regular provider flow
@@ -198,7 +233,7 @@
   }
 
   let displayedModelGroups = $derived.by(() => {
-    const groups = new Map<string, LLMModel[]>();
+    const groups = new SvelteMap<string, LLMModel[]>();
     for (const model of displayedModels) {
       const provider = getProviderDisplayName(model);
       const models = groups.get(provider);
@@ -282,7 +317,7 @@
             class="appearance-none pl-2.5 pr-6 py-1.5 rounded-lg border border-darkborderc bg-darkbutton/70 text-textcolor text-xs font-medium focus:outline-none cursor-pointer"
           >
             <option value="all">{m.providerNames() || "All Providers"}</option>
-            {#each providerGroups as group}
+            {#each providerGroups as group, index (group.providerName + "-" + index)}
               {#if group.providerName !== '@as-is'}
                 <option value={group.providerName}>{group.providerName} ({group.models.length})</option>
               {/if}
@@ -357,7 +392,7 @@
               </div>
             </button>
 
-            {#each hordeModels as hm}
+            {#each hordeModels as hm (hm.name)}
               <button 
                 class="w-full p-2.5 rounded-xl border text-left transition-all flex flex-col justify-between gap-1.5 {value === 'horde:::' + hm.name ? 'border-selected bg-selected/20 ring-1 ring-selected/70 shadow-xs' : 'border-darkborderc/60 bg-darkbg/30 hover:bg-darkbutton hover:border-textcolor/30'}"
                 onclick={() => { selectModel('horde:::' + hm.name); }}
@@ -369,7 +404,7 @@
                   </div>
                 </div>
                 <div class="flex items-center justify-between text-[10px] text-textcolor2/70 pt-1.5 border-t border-darkborderc/30 mt-auto">
-                  <span class="truncate">Workers: {hm.count ?? 1} | Perf: {hm.performance?.toFixed(1) ?? '1.0'}</span>
+                  <span class="truncate">Workers: {hm.count} | Perf: {hm.performance.toFixed(1)}</span>
                   {#if value === 'horde:::' + hm.name}
                     <span class="text-textcolor font-bold flex items-center gap-1 text-[10px] shrink-0">
                       <CheckIcon size={11} /> Selected
@@ -422,7 +457,7 @@
       {:else}
         <!-- Desktop: group by provider and keep each model row intentionally compact. -->
         <div class="hidden md:flex flex-col gap-4">
-          {#each displayedModelGroups as group}
+          {#each displayedModelGroups as group (group.provider)}
             <section class="min-w-0">
               <div class="mb-1.5 flex items-center gap-2 px-0.5">
                 {#if group.provider === (m.customModels() || "Custom Models")}
@@ -437,7 +472,7 @@
               </div>
 
               <div class="grid grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-1.5">
-                {#each group.models as model}
+                {#each group.models as model (model.id)}
                   {@const isSelected = value === model.id}
                   {@const isFav = modelFavoritesStore.isFavorite(model.id)}
                   <div
@@ -504,7 +539,7 @@
 
         <!-- Mobile: keep the richer cards where provider labels are still useful context. -->
         <div class="grid grid-cols-1 gap-2 md:hidden">
-          {#each displayedModels as model}
+          {#each displayedModels as model (model.id)}
             {@const isSelected = value === model.id}
             {@const isFav = modelFavoritesStore.isFavorite(model.id)}
             <div

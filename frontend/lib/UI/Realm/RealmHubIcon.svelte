@@ -9,7 +9,7 @@
     import { parseMultilangString } from "src/ts/util/util";
 
     interface Props {
-        onClick?: any;
+        onClick?: () => void;
         chara: hubType;
     }
 
@@ -28,6 +28,13 @@
         ...settingsDefaults,
         ...(settingsQuery.data ?? {}),
     });
+    const description = $derived.by(() => {
+        const entries = Object.entries(parseMultilangString(chara.desc));
+        const preferred = entries.find(([code]) => code === settings.language)?.[1];
+        const english = entries.find(([code]) => code === "en")?.[1];
+        const fallback = entries.find(([code]) => code === "xx")?.[1];
+        return preferred ?? english ?? fallback ?? "";
+    });
 
 </script>
 
@@ -43,9 +50,9 @@
     {/if}
     <div class="flex flex-col grow min-w-0">
         <span class="text-textcolor text-lg min-w-0 max-w-full text-ellipsis whitespace-nowrap overflow-hidden text-start">{chara.name}</span>
-        <span class="text-textcolor2 text-xs min-w-0 max-w-full text-ellipsis wrap-break-word max-h-8 whitespace-nowrap overflow-hidden text-start">{parseMultilangString(chara.desc)[settings.language] ?? parseMultilangString(chara.desc).en ?? parseMultilangString(chara.desc).xx}</span>
+        <span class="text-textcolor2 text-xs min-w-0 max-w-full text-ellipsis wrap-break-word max-h-8 whitespace-nowrap overflow-hidden text-start">{description}</span>
         <div class="flex flex-wrap">
-            {#each chara.tags as tag, i}
+            {#each chara.tags as tag, i (tag + "-" + i)}
                 {#if i < 4}
                     <div class="text-xs p-1 text-blue-400">{tag}</div>
                 {:else if i === 4}
@@ -56,22 +63,22 @@
         <div class="grow"></div>
         <div class="flex flex-wrap w-full flex-row-reverse gap-1">
             {#if chara.hasEmotion}
-                <div class="text-textcolor2 hover:text-green-500 transition-colors" role="button" tabindex="0" onclick={((e) => {
+                <div class="text-textcolor2 hover:text-green-500 transition-colors" role="button" tabindex="0" onclick={(e) => {
                     e.stopPropagation()
                     alertNormal("This character includes emotion images")
-                })} onkeydown={(e) => {}}><SmileIcon /></div>
+                }} onkeydown={() => {}}><SmileIcon /></div>
             {/if}
             {#if chara.hasAsset}
-                <div class="text-textcolor2 hover:text-green-500 transition-colors" role="button" tabindex="0" onclick={((e) => {
+                <div class="text-textcolor2 hover:text-green-500 transition-colors" role="button" tabindex="0" onclick={(e) => {
                     e.stopPropagation()
                     alertNormal("This character includes additional assets")
-                })} onkeydown={(e) => {}}><ImageIcon /></div>
+                }} onkeydown={() => {}}><ImageIcon /></div>
             {/if}
             {#if chara.hasLore}
-                <div class="text-textcolor2 hover:text-green-500 transition-colors" role="button" tabindex="0" onclick={((e) => {
+                <div class="text-textcolor2 hover:text-green-500 transition-colors" role="button" tabindex="0" onclick={(e) => {
                     e.stopPropagation()
                     alertNormal("This character includes lorebook")
-                })} onkeydown={(e) => {}}><BookIcon /></div>
+                }} onkeydown={() => {}}><BookIcon /></div>
             {/if}
         </div>
     </div>

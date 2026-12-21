@@ -9,6 +9,7 @@
     import { MobileGUI } from "src/ts/core/stores.svelte";
     import RealmPopUp from "./RealmPopUp.svelte";
     import RealmBlockedCreators from "./RealmBlockedCreators.svelte";
+    import { rawHtml } from "../GUI/htmlAction";
 
     let openedData:null|hubType = $state(null)
 
@@ -22,6 +23,10 @@
     let blockedCreatorsOpen = $state(false)
     let nsfw = $state(false)
 
+    /**
+     * Fetches the current Realm hub page using the active filters.
+     * 활성 필터를 사용해 현재 Realm 허브 페이지를 불러옵니다.
+     */
     async function getHub(){
         charas = await getRisuHub({
             search: search,
@@ -31,6 +36,12 @@
         })
     }
 
+    /**
+     * Toggles or selects a sort mode and reloads the first page.
+     * 정렬 모드를 토글하거나 선택하고 첫 페이지를 다시 불러옵니다.
+     *
+     * @param type - Sort mode selected by the user. 사용자가 선택한 정렬 모드입니다.
+     */
     function changeSort(type:string) {
         if(sort === type){
             sort = 'recommended'
@@ -38,10 +49,25 @@
             sort = type
         }
         page = 0
-        return getHub()
+        void getHub()
     }
 
-    getHub()
+    /**
+     * Resolves the localized label for the current sort mode.
+     * 현재 정렬 모드의 번역된 라벨을 반환합니다.
+     *
+     * @param sortValue - Active sort mode. 활성 정렬 모드입니다.
+     * @returns Localized sort label. 번역된 정렬 라벨입니다.
+     */
+    function getSortLabel(sortValue: string): string {
+        if (sortValue === 'recommended') return m.recommended()
+        if (sortValue === '') return m.recent()
+        if (sortValue === 'trending') return m.trending()
+        if (sortValue === 'downloads') return m.downloads()
+        return m.random()
+    }
+
+    void getHub()
 
 
 
@@ -61,14 +87,14 @@
                     sort = ''
                 }
                 page = 0
-                getHub()
+                void getHub()
             }}
                 class="flex justify-center border-y border-darkborderc items-center text-textcolor p-3 peer-focus:border-textcolor hover:bg-blue-500 hover:text-white transition-colors"
         >
             <SearchIcon />
         </button>
         <button
-            onclick={(e) => {
+            onclick={() => {
                 menuOpen = true
             }}
                 class="peer-focus:border-textcolor mr-2 flex border-y border-r border-darkborderc justify-center items-center text-textcolor p-3 rounded-r-md hover:bg-blue-500 hover:text-white transition-colors"
@@ -82,7 +108,7 @@
     <div class="p-2 flex mb-3 overflow-x-auto rounded-lg border-darkborderc border gap-2">
         <button onclick={() => {
             nsfw = !nsfw
-            getHub()
+            void getHub()
         }}>
             {nsfw ? 'NSFW' : 'SFW'}
         </button>
@@ -102,15 +128,9 @@
                     sort = ''
                     break
             }
-            getHub()
+            void getHub()
         }}>
-            {
-                sort === 'recommended' ? m.recommended() :
-                sort === '' ? m.recent() : 
-                sort === 'trending' ? m.trending() :
-                sort === 'downloads' ? m.downloads() :
-                m.random()
-            }
+            {getSortLabel(sort)}
         </button>
     </div>
 </div>
@@ -118,7 +138,7 @@
     <div class="w-full p-1 flex mb-3 overflow-x-auto sm:justify-center">
         <button class="bg-darkbg p-2 rounded-lg ml-2 flex justify-center items-center hover:bg-selected transition-shadow" class:ring-3={nsfw} onclick={() => {
             nsfw = !nsfw
-            getHub()
+            void getHub()
         }}>
             NSFW
         </button>
@@ -145,10 +165,10 @@
         </button>
     </div>
 {/if}
-{@html hubAdditionalHTML}
+<div class="contents" use:rawHtml={hubAdditionalHTML}></div>
 <div class="w-full flex gap-4 p-2 flex-wrap justify-center">
     {#key charas}
-        {#each charas as chara}
+        {#each charas as chara (chara.id)}
             <RisuHubIcon onClick={() =>{openedData = chara}} chara={chara} />
         {/each}
     {/key}
@@ -159,7 +179,7 @@
             <button class="bg-darkbg h-14 w-14 min-w-14 rounded-lg flex justify-center items-center hover:ring-3 transition-shadow" onclick={() => {
                 if(page > 0){
                     page -= 1
-                    getHub()
+                    void getHub()
                 }
             }}>
                 <ArrowLeft />
@@ -169,7 +189,7 @@
             </button>
             <button class="bg-darkbg h-14 w-14 min-w-14 rounded-lg ml-2 flex justify-center items-center hover:ring-3 transition-shadow" onclick={() => {
                 page += 1
-                getHub()
+                void getHub()
             }}>
                 <ArrowRight />
             </button>
@@ -218,13 +238,13 @@
                     const url = new URL(input)
                     const id = url.searchParams.get("realm") ?? url.searchParams.get("code") ?? input.split("/").at(-1)
                     if(id){
-                        downloadRisuHub(id)
+                        void downloadRisuHub(id)
                         return
                     }
                 }
                 const id = input.split("?").at(-1)
                 if (id) {
-                    downloadRisuHub(id)
+                    void downloadRisuHub(id)
                 }
 
             })}>Import Character from URL or ID</button>

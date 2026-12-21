@@ -56,7 +56,7 @@
                         return
                     }
                     openedData = null
-                    getRealmInfo(original)
+                    void getRealmInfo(original)
                 }}>Forked</button>
             {/if}
             <div class="flex justify-start gap-4 mt-4">
@@ -72,7 +72,7 @@
             <RealmLicense license={openedData.license}/>
 
             <div class="flex justify-start gap-2  mt-2">
-                {#each openedData.tags as tag, i}
+                {#each openedData.tags as tag, i (tag + "-" + i)}
                     <div class="text-xs p-1 text-blue-400">{tag}</div>
                 {/each}
             </div>
@@ -83,19 +83,19 @@
                 
                 <div class="border-l-selected border-l ml-1 mr-1"></div>
                 {#if openedData.hasEmotion}
-                    <button class="text-textcolor2 hover:text-green-500 transition-colors" onclick={((e) => {
+                    <button class="text-textcolor2 hover:text-green-500 transition-colors" onclick={() => {
                         alertNormal("This character includes emotion images")
-                    })}><SmileIcon /></button>
+                    }}><SmileIcon /></button>
                 {/if}
                 {#if openedData.hasAsset}
-                    <button class="text-textcolor2 hover:text-green-500 transition-colors" onclick={((e) => {
+                    <button class="text-textcolor2 hover:text-green-500 transition-colors" onclick={() => {
                         alertNormal("This character includes additional Assets")
-                    })}><ImageIcon /></button>
+                    }}><ImageIcon /></button>
                 {/if}
                 {#if openedData.hasLore}
-                    <button class="text-textcolor2 hover:text-green-500 transition-colors" onclick={((e) => {
+                    <button class="text-textcolor2 hover:text-green-500 transition-colors" onclick={() => {
                         alertNormal("This character includes lorebook")
-                    })}><BookIcon /></button>
+                    }}><BookIcon /></button>
                 {/if}
             </div>
 
@@ -171,7 +171,7 @@
                 if(!data){
                     return
                 }
-                downloadRisuHub(data.id, { creator: data.creator })
+                void downloadRisuHub(data.id, { creator: data.creator })
                 openedData = null
             }}>
                 Chat
