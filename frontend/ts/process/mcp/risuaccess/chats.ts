@@ -6,6 +6,117 @@ import {
 import type { MCPToolCallContext } from "../mcp";
 import type { Message } from "@risuai/protocol/domain/database.ts";
 import { getSqlStorage } from "../../../storage/sql/sqlStorageFactory";
+import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
+import { objectProperty } from "@risuai/protocol/objectProperty.ts";
+import type { JsonObject } from "@risuai/protocol/json.ts";
+
+function readString(obj: JsonObject, key: string): string | undefined {
+  const value = objectProperty(obj, key);
+  return typeof value === "string" ? value : undefined;
+}
+
+function readNumber(obj: JsonObject, key: string): number | undefined {
+  const value = objectProperty(obj, key);
+  return typeof value === "number" ? value : undefined;
+}
+
+type LookupResult =
+  | { ok: true; id: string; name: string }
+  | { ok: false; text: string };
+
+async function lookupCharacter(
+  storage: Awaited<ReturnType<typeof getSqlStorage>>,
+  lookupKey: string,
+  originalId: string,
+): Promise<LookupResult> {
+  try {
+    const char = await storage.character.read(lookupKey, "name", "type");
+    const rawType: unknown = char.type;
+    if (rawType === "group") {
+      return {
+        ok: false,
+        text: `Error: The id pointed to a group chat, not a character.`,
+      };
+    }
+    return { ok: true, id: lookupKey, name: char.name };
+  } catch {
+    const matches = await storage.character.searchByName(lookupKey, 10);
+    const exactMatch = matches.find((entry) => entry.name === lookupKey);
+    if (!exactMatch) {
+      return {
+        ok: false,
+        text: `Error: Character with ID ${originalId} not found.`,
+      };
+    }
+    if (exactMatch.kind === "group") {
+      return {
+        ok: false,
+        text: `Error: The id pointed to a group chat, not a character.`,
+      };
+    }
+    return { ok: true, id: exactMatch.id, name: exactMatch.name };
+  }
+}
+
+async function resolveChatId(
+  storage: Awaited<ReturnType<typeof getSqlStorage>>,
+  characterId: string,
+  context?: MCPToolCallContext,
+): Promise<string | undefined> {
+  let chatId =
+    context?.chatTarget?.characterId === characterId
+      ? context.chatTarget.chatId
+      : undefined;
+
+  if (!chatId) {
+    const chats = await storage.chat.list(characterId, {
+      offset: 0,
+      limit: 1,
+    });
+    const chat = chats.at(0);
+    chatId = chat?.id;
+  }
+  return chatId;
+}
+
+async function loadMessages(
+  storage: Awaited<ReturnType<typeof getSqlStorage>>,
+  chatId: string,
+  offset: number,
+  count: number,
+): Promise<Message[]> {
+  if (offset === 0) {
+    const page = await storage.message.page(chatId, undefined, count);
+    return page.messages;
+  }
+  const meta = await storage.message.page(chatId, undefined, 1);
+  const before = meta.total - offset;
+  if (before > 0) {
+    const page = await storage.message.page(chatId, before, count);
+    return page.messages;
+  }
+  return [];
+}
+
+function resolveLookupKey(
+  id: string,
+  context?: MCPToolCallContext,
+): string {
+  if (id) return id;
+  if (context?.chatTarget?.characterId) return context.chatTarget.characterId;
+  if (context?.currentChar?.chaId) return context.currentChar.chaId;
+  return "";
+}
+
+function formatHistoryEntry(
+  entry: Message,
+  characterName: string,
+): RPCToolCallContent {
+  return {
+    type: "text",
+    text: `${entry.role === "char" ? characterName : "User"}: ${entry.data}`,
+  };
+}
 
 export class ChatHandler extends MCPToolHandler {
   getTools(): MCPTool[] {
@@ -42,14 +153,15 @@ export class ChatHandler extends MCPToolHandler {
 
   async handle(
     toolName: string,
-    args: any,
+    args: unknown,
     context?: MCPToolCallContext,
   ): Promise<RPCToolCallContent[] | null> {
     if (toolName === "risu-get-chat-history") {
+      const obj = parseJsonObject(args) ?? {};
       return await this.getChatHistory(
-        args.id,
-        args.count,
-        args.offset,
+        readString(obj, "id") ?? "",
+        readNumber(obj, "count"),
+        readNumber(obj, "offset"),
         context,
       );
     }
@@ -73,8 +185,7 @@ export class ChatHandler extends MCPToolHandler {
     context?: MCPToolCallContext,
   ): Promise<RPCToolCallContent[]> {
     const storage = await getSqlStorage();
-    const lookupKey =
-      id || context?.chatTarget?.characterId || context?.currentChar?.chaId || "";
+    const lookupKey = resolveLookupKey(id, context);
 
     if (!lookupKey) {
       return [
@@ -85,90 +196,37 @@ export class ChatHandler extends MCPToolHandler {
       ];
     }
 
-    let characterId: string | undefined;
-    let characterName: string | undefined;
-
-    try {
-      const char = await storage.character.read(lookupKey, "name", "type");
-      if ((char.type as string) === "group") {
-        return [
-          {
-            type: "text",
-            text: `Error: The id pointed to a group chat, not a character.`,
-          },
-        ];
-      }
-      characterId = lookupKey;
-      characterName = char.name;
-    } catch {
-      const matches = await storage.character.searchByName(lookupKey, 10);
-      const exactMatch = matches.find((entry) => entry.name === lookupKey);
-      if (!exactMatch) {
-        return [
-          {
-            type: "text",
-            text: `Error: Character with ID ${id} not found.`,
-          },
-        ];
-      }
-      if (exactMatch.kind === "group") {
-        return [
-          {
-            type: "text",
-            text: `Error: The id pointed to a group chat, not a character.`,
-          },
-        ];
-      }
-      characterId = exactMatch.id;
-      characterName = exactMatch.name;
+    const character = await lookupCharacter(storage, lookupKey, id);
+    if (!character.ok) {
+      return [{ type: "text", text: character.text }];
     }
 
-    if (count > 100) count = 100;
-    if (count < 1) count = 1;
-    if (offset < 0) offset = 0;
-
-    let chatId =
-      context?.chatTarget?.characterId === characterId
-        ? context.chatTarget.chatId
-        : undefined;
-
-    if (!chatId) {
-      const [chat] = await storage.chat.list(characterId, {
-        offset: 0,
-        limit: 1,
-      });
-      chatId = chat?.id;
-    }
+    const limitedCount = Math.min(Math.max(count, 1), 100);
+    const safeOffset = Math.max(offset, 0);
+    const chatId = await resolveChatId(storage, character.id, context);
 
     if (!chatId) {
       return [
         {
           type: "text",
-          text: `Error: No chat found for character ${characterName}.`,
+          text: `Error: No chat found for character ${character.name}.`,
         },
       ];
     }
 
-    let messages: Message[] = [];
-    if (offset === 0) {
-      const page = await storage.message.page(chatId, undefined, count);
-      messages = page.messages;
-    } else {
-      const meta = await storage.message.page(chatId, undefined, 1);
-      const before = meta.total - offset;
-      if (before > 0) {
-        const page = await storage.message.page(chatId, before, count);
-        messages = page.messages;
-      }
-    }
+    const messages = await loadMessages(
+      storage,
+      chatId,
+      safeOffset,
+      limitedCount,
+    );
 
     // storage.message.page returns chronological order; reverse for newest-first output.
     const history = [...messages].reverse();
 
-    const ordered = history.map((entry) => ({
-      type: "text",
-      text: `${entry.role === "char" ? characterName : "User"}: ${entry.data}`,
-    }));
+    const ordered = history.map((entry) =>
+      formatHistoryEntry(entry, character.name),
+    );
 
     return [
       {

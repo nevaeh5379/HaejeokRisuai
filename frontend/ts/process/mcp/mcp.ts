@@ -1,6 +1,6 @@
 import {
   MCPClient,
-  type JsonRPC,
+  type MCPServerInfo,
   type MCPTool,
   type RPCToolCallContent,
 } from "./mcplib";
@@ -15,11 +15,11 @@ import { alertError, alertInput, alertNormal } from "src/ts/gui/alert";
 import { v4 } from "uuid";
 import type { MCPClientLike } from "./internalmcp";
 import localforage from "localforage";
-import { isTauri } from "src/ts/core/platform";
-import { sleep } from "src/ts/util/util";
 import { registeredCustomPluginMCPs } from "./pluginmcp";
 import { Mutex } from "../../util/mutex";
 import type { ChatExecutionTarget } from "../request/requestContracts";
+import type { JsonValue } from "@risuai/protocol/json.ts";
+import { resolveStdioMcp } from "./mcpStdio";
 
 export type MCPToolWithURL = MCPTool & {
   mcpURL: string;
@@ -30,11 +30,171 @@ export type MCPToolCallContext = {
   chatTarget?: ChatExecutionTarget;
 };
 
-export const MCPs: Record<string, MCPClient | MCPClientLike> = {};
-export const callOnlyMCPs: Record<string, MCPClient | MCPClientLike> = {};
+type MCPClientEntry = MCPClient | MCPClientLike;
+
+export const MCPs: Record<string, MCPClientEntry | undefined> = {};
+export const callOnlyMCPs: Record<string, MCPClientEntry | undefined> = {};
 const callOnlyMCPUrls = ["internal:risuai"];
 
 const mcpInitializationMutex = new Mutex();
+
+const MCP_IMPORT_OPTIONS: [string, string][] = [
+  ["internal:aiaccess", "LLM Call Client (internal:aiaccess)"],
+  ["internal:risuai", "Risu Access Client (internal:risuai)"],
+  ["internal:fs", "File System Client (internal:fs)"],
+  ["internal:googlesearch", "Google Search Client (internal:googlesearch)"],
+  ["internal:dice", "Dice Tool Client (internal:dice)"],
+  ["internal:graphmem", "Graph Memory Client (internal:graphmem)"],
+  ["https://mcp.paypal.com/sse", "PayPal MCP (https://mcp.paypal.com/sse)"],
+  ["https://mcp.linear.app/sse", "Linear MCP (https://mcp.linear.app/sse)"],
+  [
+    "https://rag-mcp-2.whatsmcp.workers.dev/sse",
+    "OneContext MCP (https://rag-mcp-2.whatsmcp.workers.dev/sse)",
+  ],
+  [
+    "https://browser.mcp.cloudflare.com/sse",
+    "Cloudflare Browser MCP (https://browser.mcp.cloudflare.com/sse)",
+  ],
+  [
+    "https://mcp.deepwiki.com/mcp",
+    "DeepWiki MCP (https://mcp.deepwiki.com/mcp)",
+  ],
+];
+
+async function createInternalClient(
+  mcp: string,
+): Promise<MCPClientEntry | null> {
+  switch (mcp) {
+    case "internal:fs": {
+      const { FileSystemClient } = await import("./filesystemclient");
+      return new FileSystemClient();
+    }
+    case "internal:risuai": {
+      const { RisuAccessClient } = await import("./risuaccess");
+      return new RisuAccessClient();
+    }
+    case "internal:aiaccess": {
+      const { AIAccessClient } = await import("./aiaccess");
+      return new AIAccessClient();
+    }
+    case "internal:googlesearch": {
+      const { GoogleSearchClient } = await import("./googlesearchclient");
+      return new GoogleSearchClient();
+    }
+    case "internal:graphmem": {
+      const { GraphMemClient } = await import("./graphmem");
+      return new GraphMemClient();
+    }
+    case "internal:dice": {
+      const { DiceClient } = await import("./dice");
+      return new DiceClient();
+    }
+    default:
+      return null;
+  }
+}
+
+function createRefreshTokenCallbacks(mcp: string): {
+  registerRefresh: typeof MCPClient.prototype.registerRefreshToken;
+  getRefresh: typeof MCPClient.prototype.getRefreshToken;
+} {
+  const registerRefresh: typeof MCPClient.prototype.registerRefreshToken = (
+    arg,
+  ) => {
+    void (async () => {
+      const sql = await getSqlStorage();
+      const authRefreshes = (await sql.setting.get("authRefreshes")) ?? [];
+      await sql.setting.set("authRefreshes", [
+        ...authRefreshes,
+        { url: mcp, ...arg },
+      ]);
+    })().catch((error) => {
+      console.error(`MCP: Failed to store refresh token for ${mcp}:`, error);
+    });
+  };
+
+  const getRefresh: typeof MCPClient.prototype.getRefreshToken = async () => {
+    const sql = await getSqlStorage();
+    const authRefreshes = (await sql.setting.get("authRefreshes")) ?? [];
+    const refresh = authRefreshes.find((r) => r.url === mcp);
+    if (!refresh) {
+      throw new Error(`No refresh token stored for MCP ${mcp}`);
+    }
+    return refresh;
+  };
+
+  return { registerRefresh, getRefresh };
+}
+
+async function initializeHttpMcp(mcp: string, mcpUrl: string): Promise<void> {
+  const { registerRefresh, getRefresh } = createRefreshTokenCallbacks(mcp);
+  try {
+    if (!mcpUrl.startsWith("https://") && !mcpUrl.startsWith("http://")) {
+      throw new Error("Invalid MCP URL");
+    }
+
+    const mcpClient = new MCPClient(mcpUrl);
+    mcpClient.registerRefreshToken = registerRefresh;
+    mcpClient.getRefreshToken = getRefresh;
+    await mcpClient.checkHandshake();
+    MCPs[mcp] = mcpClient;
+  } catch (error) {
+    console.error(`MCP: Failed to initialize MCP at ${mcp}:`, error);
+  }
+}
+
+async function initializeInternalMcp(mcp: string): Promise<boolean> {
+  if (!mcp.startsWith("internal:")) return false;
+  const client = await createInternalClient(mcp);
+  if (!client) throw new Error(`Unknown internal MCP: ${mcp}`);
+  MCPs[mcp] = client;
+  await client.checkHandshake();
+  return true;
+}
+
+async function initializePluginMcp(mcp: string): Promise<boolean> {
+  if (!mcp.startsWith("plugin:")) return false;
+  const customMCP = registeredCustomPluginMCPs.get(mcp);
+  if (!customMCP) return false;
+  MCPs[mcp] = customMCP;
+  await customMCP.checkHandshake();
+  return true;
+}
+
+async function initializeStdioMcp(mcp: string): Promise<string | null> {
+  if (!mcp.startsWith("stdio:")) return mcp;
+  try {
+    const outcome = await resolveStdioMcp(mcp);
+    if (outcome.kind === "url") return outcome.url;
+    await outcome.client.checkHandshake();
+    MCPs[mcp] = outcome.client;
+    return null;
+  } catch (error) {
+    throw new Error(`Failed to parse MCP JSON: ${error}`, { cause: error });
+  }
+}
+
+async function initializeOneMcp(mcp: string): Promise<void> {
+  if (MCPs[mcp]) return;
+  if (await initializeInternalMcp(mcp)) return;
+  if (await initializePluginMcp(mcp)) return;
+  const mcpUrl = await initializeStdioMcp(mcp);
+  if (mcpUrl === null) return;
+  await initializeHttpMcp(mcp, mcpUrl);
+}
+
+function appendCallOnlyUrls(
+  mcpUrls: string[],
+): string[] {
+  const missing: string[] = [];
+  for (const mcp of callOnlyMCPUrls) {
+    if (!mcpUrls.includes(mcp)) {
+      mcpUrls.push(mcp);
+      missing.push(mcp);
+    }
+  }
+  return missing;
+}
 
 async function initializeMCPsUnlocked(
   additionalMCPs?: string[],
@@ -48,196 +208,15 @@ async function initializeMCPsUnlocked(
   }
 
   const visibleMCPUrls = [...mcpUrls];
-  const callOnlyMCPUrlsThatIsNotInDefault: string[] = [];
-  for (const mcp of callOnlyMCPUrls) {
-    if (!mcpUrls.includes(mcp)) {
-      mcpUrls.push(mcp);
-      callOnlyMCPUrlsThatIsNotInDefault.push(mcp);
-    }
-  }
+  const callOnlyMCPUrlsThatIsNotInDefault = appendCallOnlyUrls(mcpUrls);
 
   for (const mcp of mcpUrls) {
-    if (!MCPs[mcp]) {
-      let mcpUrl = mcp;
-
-      if (mcp.startsWith("internal:")) {
-        switch (mcp) {
-          case "internal:fs": {
-            const { FileSystemClient } = await import("./filesystemclient");
-            MCPs[mcp] = new FileSystemClient();
-            break;
-          }
-          case "internal:risuai": {
-            const { RisuAccessClient } = await import("./risuaccess");
-            MCPs[mcp] = new RisuAccessClient();
-            break;
-          }
-          case "internal:aiaccess": {
-            const { AIAccessClient } = await import("./aiaccess");
-            MCPs[mcp] = new AIAccessClient();
-            break;
-          }
-          case "internal:googlesearch": {
-            const { GoogleSearchClient } = await import("./googlesearchclient");
-            MCPs[mcp] = new GoogleSearchClient();
-            break;
-          }
-          case "internal:graphmem": {
-            const { GraphMemClient } = await import("./graphmem");
-            MCPs[mcp] = new GraphMemClient();
-            break;
-          }
-          case "internal:dice": {
-            const { DiceClient } = await import("./dice");
-            MCPs[mcp] = new DiceClient();
-            break;
-          }
-        }
-
-        await MCPs[mcp].checkHandshake();
-        continue;
-      }
-
-      if (mcp.startsWith("plugin:")) {
-        const customMCP = registeredCustomPluginMCPs.get(mcp);
-        if (customMCP) {
-          MCPs[mcp] = customMCP;
-          await MCPs[mcp].checkHandshake();
-          continue;
-        }
-      }
-      if (mcp.startsWith("stdio:")) {
-        const MCPJSON = mcp.slice("stdio:".length);
-        try {
-          const MCPData = JSON.parse(MCPJSON);
-          if (MCPData.url) mcpUrl = MCPData.url;
-          else if (MCPData.command && MCPData.args) {
-            const command = MCPData.command as string;
-            const args: string[] = Array.isArray(MCPData.args)
-              ? MCPData.args
-              : [MCPData.args];
-            const env: Record<string, string> = MCPData.env || {};
-
-            if (!isTauri) {
-              throw new Error("stdio MCPs are only supported in Local Version");
-            }
-
-            const { Command } = await import("@tauri-apps/plugin-shell");
-            const listeners = new Set<
-              (message: JsonRPC) => void | Promise<void>
-            >();
-            const cmd = Command.create(command, args, {
-              env: env,
-            });
-            let gotPong = false;
-            const pingIds: string[] = [];
-            cmd.stdout.on("data", (line) => {
-              console.log("MCP JSON:", line);
-              try {
-                const data = JSON.parse(line);
-                if (pingIds.includes(data.id)) {
-                  gotPong = true;
-                  return;
-                }
-                for (const listener of listeners) listener(data);
-              } catch (error) {
-                console.error("Failed to parse MCP JSON:", error);
-              }
-            });
-            const child = await cmd.spawn();
-
-            const client = new MCPClient(mcp);
-            client.customTransport = {
-              send: async (data) => {
-                console.log("Sending data to MCP:", data);
-                await child.write(JSON.stringify(data));
-              },
-              addListener: (callback) => {
-                listeners.add(callback);
-              },
-              removeListener: (callback) => {
-                listeners.delete(callback);
-              },
-            };
-
-            client.onDestroy = () => {
-              child.kill();
-              for (const listener of listeners) {
-                client.customTransport?.removeListener(listener);
-              }
-            };
-
-            //ping-pong before handshake, ensure MCP is ready
-            for (let i = 0; i < 10; i++) {
-              const pingId = v4();
-              pingIds.push(pingId);
-              console.log("Sending ping to MCP:", pingId);
-              await child.write(
-                JSON.stringify({
-                  jsonrpc: "2.0",
-                  id: pingId,
-                  method: "ping",
-                }),
-              );
-              await sleep(1000);
-              if (gotPong) break;
-            }
-
-            if (!gotPong) throw new Error("MCP did not respond");
-
-            await client.checkHandshake();
-            MCPs[mcp] = client;
-            continue;
-          } else throw new Error("MCP JSON does not contain a valid URL");
-        } catch (error) {
-          throw new Error(`Failed to parse MCP JSON: ${error}`);
-        }
-      }
-
-      const registerRefresh: typeof MCPClient.prototype.registerRefreshToken = (
-        arg,
-      ) => {
-        void (async () => {
-          const sql = await getSqlStorage();
-          const authRefreshes = (await sql.setting.get("authRefreshes")) ?? [];
-          await sql.setting.set("authRefreshes", [
-            ...authRefreshes,
-            { url: mcp, ...arg },
-          ]);
-        })().catch((error) => {
-          console.error(`MCP: Failed to store refresh token for ${mcp}:`, error);
-        });
-      };
-
-      const getRefresh: typeof MCPClient.prototype.getRefreshToken =
-        async () => {
-          const sql = await getSqlStorage();
-          const authRefreshes = (await sql.setting.get("authRefreshes")) ?? [];
-          const refresh = authRefreshes.find((r) => r.url === mcp);
-          if (!refresh) {
-            throw new Error(`No refresh token stored for MCP ${mcp}`);
-          }
-          return refresh;
-        };
-
-      try {
-        if (!mcpUrl.startsWith("https://") && !mcpUrl.startsWith("http://")) {
-          throw new Error("Invalid MCP URL");
-        }
-
-        const mcpClient = new MCPClient(mcpUrl);
-        mcpClient.registerRefreshToken = registerRefresh;
-        mcpClient.getRefreshToken = getRefresh;
-        await mcpClient.checkHandshake();
-        MCPs[mcp] = mcpClient;
-      } catch (error) {
-        console.error(`MCP: Failed to initialize MCP at ${mcp}:`, error);
-      }
-    }
+    await initializeOneMcp(mcp);
   }
 
   for (const mcp of callOnlyMCPUrlsThatIsNotInDefault) {
-    if (MCPs[mcp]) callOnlyMCPs[mcp] = MCPs[mcp];
+    const client = MCPs[mcp];
+    if (client) callOnlyMCPs[mcp] = client;
   }
 
   return visibleMCPUrls;
@@ -259,8 +238,9 @@ export async function getMCPTools(
   const mcpUrls = await initializeMCPs(additionalMCPs, character);
   const tools: MCPToolWithURL[] = [];
   for (const key of mcpUrls) {
-    if (!MCPs[key]) continue;
-    const t = (await MCPs[key].getToolList()).map((tool) => {
+    const client = MCPs[key];
+    if (!client) continue;
+    const t = (await client.getToolList()).map((tool) => {
       return {
         ...tool,
         mcpURL: key,
@@ -274,15 +254,18 @@ export async function getMCPTools(
 
 export async function getMCPMeta(additionalMCPs?: string[]) {
   const mcpUrls = await initializeMCPs(additionalMCPs);
-  const meta: Record<string, typeof MCPClient.prototype.serverInfo> = {};
-  for (const key of mcpUrls) if (MCPs[key]) meta[key] = MCPs[key].serverInfo;
+  const meta: Record<string, MCPServerInfo | undefined> = {};
+  for (const key of mcpUrls) {
+    const client = MCPs[key];
+    if (client) meta[key] = client.serverInfo;
+  }
 
   return meta;
 }
 
 export async function callMCPTool(
   methodName: string,
-  args: any,
+  args: unknown,
   mcpURL?: string,
   context?: MCPToolCallContext,
 ): Promise<RPCToolCallContent[]> {
@@ -318,49 +301,73 @@ export async function getTools(character?: character | groupChat) {
 //Currently just a wrapper for callMCPTool, but can be extended later for more than MCPs
 export async function callTool(
   methodName: string,
-  args: any,
+  args: unknown,
   mcpURL?: string,
   context?: MCPToolCallContext,
 ) {
   return await callMCPTool(methodName, args, mcpURL, context);
 }
 
+function isValidMcpImportInput(x: string): boolean {
+  return (
+    x.startsWith("http://localhost") ||
+    x.startsWith("http://127") ||
+    x.startsWith("https:") ||
+    x.startsWith("internal:") ||
+    x.startsWith("stdio:") ||
+    x.startsWith("plugin:")
+  );
+}
+
+function createMCPInstalledModule(url: string, meta: MCPServerInfo): RisuModule {
+  return {
+    name: meta.serverInfo.name,
+    description: "MCP from " + url,
+    mcp: {
+      url: url,
+    },
+    id: v4(),
+    lorebook: [
+      {
+        comment: "MCP Info",
+        content: `@@mcp\n\n<MCP Info>Name:${meta.serverInfo.name}\nVersion:${meta.serverInfo.version}\nInst:${meta.instructions ?? "None"}</MCP Info>`,
+        key: "",
+        alwaysActive: true,
+        secondkey: "",
+        insertorder: 0,
+        mode: "normal",
+        selective: false,
+      },
+    ],
+  };
+}
+
+async function installImportedMcpModule(
+  installedModule: RisuModule,
+): Promise<void> {
+  const sql = await getSqlStorage();
+  await batchStorageNotifications(async () => {
+    const created = await sql.module.create(
+      installedModule.name || "Untitled Module",
+    );
+    const { id: _ignoredId, ...patch } = installedModule;
+    void _ignoredId;
+    await created.update(patch);
+    const currentOrder = (await sql.setting.get("moduleOrder")) ?? [];
+    if (!currentOrder.includes(created.id)) {
+      await sql.setting.set("moduleOrder", [...currentOrder, created.id]);
+    }
+  });
+}
+
 export async function importMCPModule() {
   const x = await alertInput(
     "Please enter the URL of the MCP module to import:",
-    [
-      ["internal:aiaccess", "LLM Call Client (internal:aiaccess)"],
-      ["internal:risuai", "Risu Access Client (internal:risuai)"],
-      ["internal:fs", "File System Client (internal:fs)"],
-      ["internal:googlesearch", "Google Search Client (internal:googlesearch)"],
-      ["internal:dice", "Dice Tool Client (internal:dice)"],
-      ["internal:graphmem", "Graph Memory Client (internal:graphmem)"],
-      ["https://mcp.paypal.com/sse", "PayPal MCP (https://mcp.paypal.com/sse)"],
-      ["https://mcp.linear.app/sse", "Linear MCP (https://mcp.linear.app/sse)"],
-      [
-        "https://rag-mcp-2.whatsmcp.workers.dev/sse",
-        "OneContext MCP (https://rag-mcp-2.whatsmcp.workers.dev/sse)",
-      ],
-      [
-        "https://browser.mcp.cloudflare.com/sse",
-        "Cloudflare Browser MCP (https://browser.mcp.cloudflare.com/sse)",
-      ],
-      [
-        "https://mcp.deepwiki.com/mcp",
-        "DeepWiki MCP (https://mcp.deepwiki.com/mcp)",
-      ],
-    ],
+    MCP_IMPORT_OPTIONS,
   );
 
-  if (
-    !x.startsWith("http://localhost") &&
-    !x.startsWith("http://127") &&
-    !x.startsWith("https:") &&
-    !x.startsWith("internal:") &&
-    !x.startsWith("stdio:") &&
-    !x.startsWith("plugin:")
-  ) {
-    alertError("Invalid URL");
+  if (!isValidMcpImportInput(x)) {
+    void alertError("Invalid URL");
     return;
   }
   try {
@@ -368,49 +375,16 @@ export async function importMCPModule() {
     console.log(metas);
     const meta = metas[x];
     if (!meta) {
-      alertError("MCP module not found or invalid URL");
+      void alertError("MCP module not found or invalid URL");
       return;
     }
-    const installedModule: RisuModule = {
-      name: meta.serverInfo.name,
-      description: "MCP from " + x,
-      mcp: {
-        url: x,
-      },
-      id: v4(),
-      lorebook: [
-        {
-          comment: "MCP Info",
-          content: `@@mcp\n\n<MCP Info>Name:${meta.serverInfo.name}\nVersion:${meta.serverInfo.version}\nInst:${meta.instructions ?? "None"}</MCP Info>`,
-          key: "",
-          alwaysActive: true,
-          secondkey: "",
-          insertorder: 0,
-          mode: "normal",
-          selective: false,
-        },
-      ],
-    };
-    const sql = await getSqlStorage();
-    await batchStorageNotifications(async () => {
-      const created = await sql.module.create(
-        installedModule.name || "Untitled Module",
-      );
-      const { id: _ignoredId, ...patch } = installedModule;
-      await created.update(patch);
-      const currentOrder = (await sql.setting.get("moduleOrder")) ?? [];
-      if (!currentOrder.includes(created.id)) {
-        await sql.setting.set("moduleOrder", [
-          ...currentOrder,
-          created.id,
-        ]);
-      }
-    });
+    const installedModule = createMCPInstalledModule(x, meta);
+    await installImportedMcpModule(installedModule);
     alertNormal(
       `MCP module imported successfully!\nName: ${meta.serverInfo.name}`,
     );
   } catch (error) {
-    alertError(error);
+    void alertError(error);
   }
 }
 
@@ -418,7 +392,7 @@ export type toolCallData = {
   call: {
     id: string;
     name: string;
-    arg: any;
+    arg: JsonValue;
   };
   response: RPCToolCallContent[];
 };
@@ -437,16 +411,16 @@ export async function encodeToolCall(call: toolCallData) {
 export async function decodeToolCall(
   text: string,
 ): Promise<toolCallData | undefined> {
-  text = text.trim();
-  if (text.startsWith("<tool_call>")) {
-    text = text.slice("<tool_call>".length).trim();
+  let value = text.trim();
+  if (value.startsWith("<tool_call>")) {
+    value = value.slice("<tool_call>".length).trim();
   }
 
-  if (text.endsWith("</tool_call>")) {
-    text = text.slice(0, -"</tool_call>".length).trim();
+  if (value.endsWith("</tool_call>")) {
+    value = value.slice(0, -"</tool_call>".length).trim();
   }
 
-  const [callId, callName] = text.split("\uf100");
+  const [callId] = value.split("\uf100");
   if (!callId) return undefined;
 
   const call = await inst.getItem<toolCallData>(callId);

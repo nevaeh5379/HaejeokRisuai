@@ -1,13 +1,5 @@
 import * as m from "src/paraglide/messages";
-import {
-  alertClear,
-  alertConfirm,
-  alertError,
-  alertModuleSelect,
-  alertNormal,
-  alertStore,
-  alertWait,
-} from "../../gui/alert";
+import { alertModuleSelect, alertNormal } from "../../gui/alert";
 import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
 import type {
@@ -17,475 +9,41 @@ import type {
   triggerscript,
 } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
+import { objectProperty } from "@risuai/protocol/objectProperty.ts";
+import { checkPersonaBinded } from "../../util/util";
+import {
+  HideIconStore,
+  moduleBackgroundEmbedding,
+} from "../../core/stores.svelte";
+import { displayController } from "../../chatRender";
+import { activeSelection } from "../../storage/sql/activeSelection.svelte";
+import { getSqlStorage } from "../../storage/sql/sqlStorageFactory";
+import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
+import { safeStructuredClone } from "../../util/polyfill";
+import type {
+  RisuModule,
+  ResolvedModuleSandbox,
+} from "../../../../shared/protocol/domain/modules.ts";
+import { parseTriggerScriptValue, readJsonStringArray } from "./moduleParsing";
+import {
+  listModuleCatalog,
+  loadModuleById,
+  loadModulesByIds,
+  loadPersonaById,
+} from "./moduleStorage";
+
+export {
+  exportModule,
+  exportModuleLegacy,
+  readModule,
+  importModule,
+} from "./moduleFile";
 
 type ModuleCharacter =
   | Pick<CharacterFields, "modules">
   | character
   | groupChat;
 type ModuleChat = Pick<ChatFields, "modules" | "bindedPersona">;
-
-import {
-  AppendableBuffer,
-  downloadFile,
-  forageStorage,
-  readImage,
-  saveAsset,
-  VirtualWriter,
-} from "../../core/globalApi.svelte";
-import { checkPersonaBinded, selectSingleFile, sleep } from "../../util/util";
-import { v4 } from "uuid";
-import { convertExternalLorebook } from "../lorebook/lorebook.svelte";
-import { compressImage } from "../../media";
-import { decodeRPack, encodeRPack } from "../../rpack/rpack_js";
-import {
-  HideIconStore,
-  moduleBackgroundEmbedding,
-} from "../../core/stores.svelte";
-import { displayController } from "../../chatRender";
-import { get } from "svelte/store";
-import {
-  convertCharacterToModule,
-  convertModuleToCharacter,
-} from "../../character/convert";
-import { exportCharacterCard } from "../../character/cards/export";
-import { importCharacterProcess } from "../../character/cards/import";
-import { activeSelection } from "../../storage/sql/activeSelection.svelte";
-import { getSqlStorage } from "../../storage/sql/sqlStorageFactory";
-import { batchStorageNotifications } from "../../storage/sql/storageEvents.svelte";
-import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
-
-import type {
-  MCPModule,
-  RisuModule,
-  ModuleFolder,
-  ModuleSandboxMember,
-  ModuleSandboxGroup,
-  ResolvedModuleSandboxMember,
-  ResolvedModuleSandbox,
-} from "../../../../shared/protocol/domain/modules.ts";
-
-const MODULE_CATALOG_KEYS = [
-  "name",
-  "description",
-  "namespace",
-  "folderId",
-  "hideIcon",
-  "icon",
-  "mcp",
-  "subModel",
-  "lowLevelAccess",
-  "subModelRequestRules",
-] as const;
-
-async function listModuleCatalog(storage?: ISqlStorage) {
-  const sql = storage ?? (await getSqlStorage());
-  const total = await sql.module.count();
-  if (total === 0) return [];
-  const rows = await sql.module.list(
-    { offset: 0, limit: total },
-    ...MODULE_CATALOG_KEYS,
-  );
-  return rows.map((row) => ({
-    id: row.id,
-    name: row.name,
-    description: row.description,
-    namespace: row.namespace,
-    folderId: row.folderId,
-    hideIcon: row.hideIcon,
-    icon: row.icon,
-    mcp: row.mcp,
-    subModel: row.subModel,
-    lowLevelAccess: row.lowLevelAccess,
-    subModelRequestRules: row.subModelRequestRules,
-  }));
-}
-
-async function loadModuleById(
-  id: string,
-  storage?: ISqlStorage,
-): Promise<RisuModule | null> {
-  const sql = storage ?? (await getSqlStorage());
-  try {
-    const { position: _position, ...module } = await sql.module.read(id);
-    return module;
-  } catch {
-    return null;
-  }
-}
-
-async function loadModulesByIds(
-  ids: readonly string[],
-  storage?: ISqlStorage,
-): Promise<RisuModule[]> {
-  const uniqueIds = [...new Set(ids.filter(Boolean))];
-  if (uniqueIds.length === 0) return [];
-  const sql = storage ?? (await getSqlStorage());
-  const rows = await sql.module.readMany(uniqueIds);
-  return rows.map(({ position: _position, ...module }) => module);
-}
-
-async function installModule(
-  module: RisuModule,
-  storage?: ISqlStorage,
-): Promise<string> {
-  const sql = storage ?? (await getSqlStorage());
-  return batchStorageNotifications(async () => {
-    const created = await sql.module.create(module.name || "Untitled Module");
-    const { id: _ignoredId, ...patch } = module;
-    await created.update(patch);
-    const currentOrder = (await sql.setting.get("moduleOrder")) ?? [];
-    if (!currentOrder.includes(created.id)) {
-      await sql.setting.set("moduleOrder", [...currentOrder, created.id]);
-    }
-    return created.id;
-  });
-}
-
-async function loadPersonaById(id: string, storage?: ISqlStorage) {
-  const sql = storage ?? (await getSqlStorage());
-  try {
-    return await sql.persona.read(id);
-  } catch {
-    return null;
-  }
-}
-export async function exportModule(
-  module: RisuModule,
-  arg: {
-    alertEnd?: boolean;
-  } = {},
-) {
-  const alertEnd = arg.alertEnd ?? true;
-  if (module.id) {
-    module = (await loadModuleById(module.id)) ?? module;
-  }
-
-  const char = convertModuleToCharacter(module);
-  if (!char.image) {
-    const res = await fetch("/none.webp");
-    const data = new Uint8Array(await res.arrayBuffer());
-    char.image = await saveAsset(data);
-    char.extentions ??= {};
-    char.extentions["moduleNoneImage"] = true;
-  }
-  await exportCharacterCard(char, "charx", {
-    spec: "v3",
-    filenameBase: `${module.name}.module`,
-    showSuccessAlert: false,
-  });
-  if (alertEnd) alertNormal(m.successExport());
-}
-
-export async function exportModuleLegacy(
-  module: RisuModule,
-  arg: {
-    alertEnd?: boolean;
-    saveData?: boolean;
-  } = {},
-) {
-  const alertEnd = arg.alertEnd ?? true;
-  const saveData = arg.saveData ?? true;
-  if (module.id) {
-    module = (await loadModuleById(module.id)) ?? module;
-  }
-  const apb = new AppendableBuffer();
-  const writeLength = (len: number) => {
-    const lenbuf = Buffer.alloc(4);
-    lenbuf.writeUInt32LE(len, 0);
-    apb.append(lenbuf);
-  };
-  const writeByte = (byte: number) => {
-    //byte is 0-255
-    const buf = Buffer.alloc(1);
-    buf.writeUInt8(byte, 0);
-    apb.append(buf);
-  };
-
-  const assets = module.assets ?? [];
-  module = safeStructuredClone(module);
-  module.assets ??= [];
-  module.assets = module.assets.map((asset) => {
-    return [asset[0], "", asset[2]] as [string, string, string];
-  });
-
-  const mainbuf = await encodeRPack(
-    Buffer.from(
-      JSON.stringify(
-        {
-          module: module,
-          type: "risuModule",
-        },
-        null,
-        2,
-      ),
-      "utf-8",
-    ),
-  );
-
-  writeByte(111); //magic number
-  writeByte(0); //version
-  writeLength(mainbuf.length);
-  apb.append(mainbuf);
-
-  for (let i = 0; i < assets.length; i++) {
-    const asset = assets[i];
-    writeByte(1); //mark as asset
-    alertStore.set({
-      type: "wait",
-      msg: `Loading... (Adding Assets ${i} / ${assets.length})`,
-    });
-    let rData = await readImage(asset[1]);
-    if (!rData) rData = new Uint8Array(0); //blank buffer
-
-    const encoded = await encodeRPack(Buffer.from(await compressImage(rData)));
-    writeLength(encoded.length);
-    apb.append(encoded);
-  }
-
-  writeByte(0); //end of file
-
-  if (saveData) await downloadFile(module.name + ".risum", apb.buffer);
-
-  if (alertEnd) alertNormal(m.successExport());
-
-  return apb.buffer;
-}
-
-export async function readModule(buf: Buffer): Promise<RisuModule | undefined> {
-  let pos = 0;
-
-  const readLength = () => {
-    const len = buf.readUInt32LE(pos);
-    pos += 4;
-    return len;
-  };
-  const readByte = () => {
-    const byte = buf.readUInt8(pos);
-    pos += 1;
-    return byte;
-  };
-  const readData = (len: number) => {
-    const data = buf.subarray(pos, pos + len);
-    pos += len;
-    return data;
-  };
-
-  if (readByte() !== 111) {
-    console.error("Invalid magic number");
-    alertError(m.errors_noData());
-    return;
-  }
-  if (readByte() !== 0) {
-    //Version check
-    console.error("Invalid version");
-    alertError(m.errors_noData());
-    return;
-  }
-
-  const mainLen = readLength();
-  const mainData = readData(mainLen);
-  const main: {
-    type: "risuModule";
-    module: RisuModule;
-  } = JSON.parse(Buffer.from(await decodeRPack(mainData)).toString());
-
-  if (main.type !== "risuModule") {
-    console.error("Invalid module type");
-    alertError(m.errors_noData());
-    return;
-  }
-
-  const module = main.module;
-
-  const maxConcurrentAssetSaves = 10;
-  const retryDelayMs = 5000;
-  const maxRetries = 3;
-  const totalAssets = module.assets?.length ?? 0;
-  let completed = 0;
-
-  type AssetTask = {
-    index: number;
-    data: Uint8Array;
-  };
-
-  const runAssetTasks = async (tasks: AssetTask[]) => {
-    if (tasks.length === 0) return [];
-
-    const inFlight = new Set<Promise<void>>();
-    const failed: AssetTask[] = [];
-    const runTask = (task: AssetTask) => {
-      const promise = (async () => {
-        try {
-          const decoded = await decodeRPack(task.data);
-          if (!module.assets?.[task.index]) {
-            throw new Error(`Missing asset metadata for index ${task.index}`);
-          }
-
-          module.assets[task.index][1] = await saveAsset(decoded);
-          completed += 1;
-        } catch (error) {
-          failed.push(task);
-        } finally {
-          alertWait(`Loading... (Adding Assets ${completed} / ${totalAssets})`);
-        }
-      })();
-      inFlight.add(promise);
-      promise.finally(() => inFlight.delete(promise));
-    };
-
-    for (const task of tasks) {
-      while (inFlight.size >= maxConcurrentAssetSaves) {
-        await Promise.race(inFlight);
-      }
-
-      runTask(task);
-    }
-
-    await Promise.all(inFlight);
-    return failed;
-  };
-
-  const tasks: AssetTask[] = [];
-  let i = 0;
-  while (true) {
-    const mark = readByte();
-    if (mark === 0) break;
-
-    if (mark !== 1) {
-      alertError(m.errors_noData());
-      return;
-    }
-    const len = readLength();
-    const data = readData(len);
-    tasks.push({
-      index: i,
-      data,
-    });
-    i++;
-  }
-
-  try {
-    let failed = await runAssetTasks(tasks);
-    let retryCount = 0;
-    while (failed.length > 0 && retryCount < maxRetries) {
-      await sleep(retryDelayMs);
-      retryCount += 1;
-      failed = await runAssetTasks(failed);
-    }
-    if (failed.length > 0) {
-      throw new Error(`Failed to save ${failed.length} assets`);
-    }
-  } finally {
-    alertClear();
-  }
-
-  module.id = v4();
-  return module;
-}
-
-export async function importModule() {
-  const f = await selectSingleFile(["json", "lorebook", "risum", "charx"]);
-  if (!f) return;
-
-  const fileData = f.data;
-  if (f.name.endsWith(".charx")) {
-    try {
-      const buf = Buffer.from(fileData);
-      const char = await importCharacterProcess({
-        name: f.name,
-        data: buf,
-        returnCharacter: true,
-      });
-      if (!char || typeof char === "number") {
-        alertError(m.errors_noData());
-        return;
-      }
-      const module = convertCharacterToModule(char);
-      await installModule(module);
-    } catch (error) {
-      console.error(error);
-      alertError(m.errors_noData());
-    }
-    alertNormal(m.successImport());
-    return;
-  }
-  if (f.name.endsWith(".risum")) {
-    try {
-      const buf = Buffer.from(fileData);
-      const module = await readModule(buf);
-      if (!module) {
-        alertError(m.errors_noData());
-        return;
-      }
-      await installModule(module);
-    } catch (error) {
-      console.error(error);
-      alertError(m.errors_noData());
-    }
-    return;
-  }
-  try {
-    const importData = JSON.parse(Buffer.from(fileData).toString());
-    if (importData.type === "risuModule") {
-      if (!importData.name || !importData.id) {
-        alertError(m.errors_noData());
-        return;
-      }
-      importData.id = v4();
-
-      if (importData.lowLevelAccess) {
-        const conf = await alertConfirm(m.lowLevelAccessConfirm());
-        if (!conf) return false;
-      }
-      await installModule(importData);
-      return;
-    }
-    // importData.type === 'risu' in conflict with HypaV3 preset exports
-    // difference: record vs. array
-    if (
-      importData.type === "risu" &&
-      importData.data &&
-      Array.isArray(importData.data)
-    ) {
-      const lores: loreBook[] = importData.data;
-      const importModule = {
-        name: importData.name || "Imported Lorebook",
-        description: importData.description || "Converted from risu lorebook",
-        lorebook: lores,
-        id: v4(),
-      };
-      await installModule(importModule);
-      return;
-    }
-    if (importData.entries) {
-      const lores: loreBook[] = convertExternalLorebook(importData.entries);
-      const importModule = {
-        name: importData.name || "Imported Lorebook",
-        description:
-          importData.description || "Converted from external lorebook",
-        lorebook: lores,
-        id: v4(),
-      };
-      await installModule(importModule);
-      return;
-    }
-    if (importData.type === "regex" && importData.data) {
-      const regexs: customscript[] = importData.data;
-      const importModule = {
-        name: importData.name || "Imported Regex",
-        description: importData.description || "Converted from risu regex",
-        regex: regexs,
-        id: v4(),
-      };
-      await installModule(importModule);
-      return;
-    }
-  } catch (error) {
-    console.error(error);
-  }
-
-  alertNormal(m.errors_noData());
-}
 
 async function getModuleById(id: string) {
   const module = await loadModuleById(id);
@@ -522,52 +80,85 @@ function deduplicateModuleById(modules: RisuModule[]) {
   return newModules;
 }
 
+function resolveCurrentChat(
+  character: ModuleCharacter | undefined,
+  chat: ModuleChat | undefined,
+): ModuleChat | undefined {
+  if (chat) return chat;
+  if (!character || !("chats" in character)) return undefined;
+  const rawChat = character.chats.at(character.chatPage);
+  if (!rawChat) return undefined;
+  const modulesValue = objectProperty(rawChat, "modules");
+  const bindedValue = objectProperty(rawChat, "bindedPersona");
+  return {
+    modules: readJsonStringArray(modulesValue),
+    bindedPersona: typeof bindedValue === "string" ? bindedValue : undefined,
+  };
+}
+
+async function readPresetIntegration(
+  sql: ISqlStorage,
+): Promise<string | null> {
+  const active = await sql.preset.active.get();
+  if (active) {
+    return (await active.get("moduleIntergration")).moduleIntergration;
+  }
+  const first = await sql.preset.list({ offset: 0, limit: 1 });
+  const firstPreset = first.at(0);
+  if (!firstPreset) return null;
+  return (
+    await sql.preset.read(firstPreset.id, "moduleIntergration")
+  ).moduleIntergration;
+}
+
+type ModuleIdSources = {
+  enabledModules: string[] | undefined;
+  currentChat: ModuleChat | undefined;
+  character: ModuleCharacter | undefined;
+  persona: { embeddedModule?: RisuModule } | null;
+  presetIntegration: string | null;
+};
+
+function collectModuleIds(sources: ModuleIdSources): string[] {
+  const {
+    enabledModules,
+    currentChat,
+    character,
+    persona,
+    presetIntegration,
+  } = sources;
+  let ids = enabledModules ?? [];
+  if (currentChat) ids = ids.concat(currentChat.modules ?? []);
+  if (character && character.modules) ids = ids.concat(character.modules);
+  if (persona && persona.embeddedModule) {
+    ids = ids.concat([persona.embeddedModule.id]);
+  }
+  if (presetIntegration) {
+    ids = ids.concat(presetIntegration.split(",").map((s) => s.trim()));
+  }
+  return ids;
+}
+
 async function getModulesForCharacter(
   character: ModuleCharacter | undefined,
   chat?: ModuleChat,
 ) {
   const sql = await getSqlStorage();
-  let currentChat: ModuleChat | undefined = chat;
-  if (!currentChat && character && "chats" in character) {
-    const rawChat = character.chats?.[character.chatPage];
-    if (rawChat) {
-      currentChat = {
-        modules: "modules" in rawChat ? rawChat.modules : undefined,
-        bindedPersona:
-          "bindedPersona" in rawChat ? rawChat.bindedPersona : undefined,
-      };
-    }
-  }
+  const currentChat = resolveCurrentChat(character, chat);
   const persona = currentChat?.bindedPersona
     ? await loadPersonaById(currentChat.bindedPersona, sql)
     : null;
-  const [enabledModules, presetFields] = await Promise.all([
+  const [enabledModules, presetIntegration] = await Promise.all([
     sql.setting.get("enabledModules"),
-    (async () => {
-      const active = await sql.preset.active.get();
-      if (active) {
-        return await active.get("moduleIntergration");
-      }
-      const first = await sql.preset.list({ offset: 0, limit: 1 });
-      if (first.length === 0) return null;
-      return await sql.preset.read(first[0].id, "moduleIntergration");
-    })(),
+    readPresetIntegration(sql),
   ]);
-  let ids = enabledModules ?? [];
-  if (currentChat) ids = ids.concat(currentChat.modules ?? []);
-
-  if (character && character.modules) ids = ids.concat(character.modules);
-
-  if (persona && persona.embeddedModule) {
-    ids = ids.concat([persona.embeddedModule.id]);
-  }
-
-  if (presetFields?.moduleIntergration) {
-    const intList = presetFields.moduleIntergration
-      .split(",")
-      .map((s) => s.trim());
-    ids = ids.concat(intList);
-  }
+  const ids = collectModuleIds({
+    enabledModules,
+    currentChat,
+    character,
+    persona,
+    presetIntegration,
+  });
   return getModuleByIds(ids);
 }
 
@@ -686,7 +277,7 @@ export async function getModuleLorebooksWithSource(
   const modules = await getModules(character, overrideIds, chat);
   const lorebooks: ModuleLorebookSource[] = [];
   for (const module of modules) {
-    if (!module?.lorebook) continue;
+    if (!module.lorebook) continue;
 
     for (const lorebook of module.lorebook) {
       lorebooks.push({ lorebook, sourceModuleId: module.id });
@@ -713,25 +304,204 @@ export async function getModuleAssets(
   const modules = await getModules(character, overrideIds, chat);
   let assets: [string, string, string][] = [];
   for (const module of modules) {
-    if (!module) continue;
-
     if (module.assets) assets = assets.concat(module.assets);
   }
   return assets;
 }
 
 function normalizeModuleTrigger(value: unknown): triggerscript | null {
-  if (typeof value === "string") {
-    try {
-      value = JSON.parse(value);
-    } catch {
-      return null;
+  return parseTriggerScriptValue(value);
+}
+
+async function resolveSandboxes(
+  modules: RisuModule[],
+  overrideIds: string[] | undefined,
+): Promise<ResolvedModuleSandbox[]> {
+  if (overrideIds !== undefined) return [];
+  const activeIds = new Set(modules.map((module) => module.id));
+  return (await getModuleSandboxes())
+    .map((group) => ({
+      ...group,
+      members: group.members.filter((member) =>
+        activeIds.has(member.moduleId),
+      ),
+    }))
+    .filter((group) => group.members.length > 0);
+}
+
+function getBundledModuleIds(
+  sandboxes: ResolvedModuleSandbox[],
+): Set<string> {
+  return new Set(
+    sandboxes.flatMap((group) =>
+      group.members.filter((m) => !m.dependency).map((m) => m.moduleId),
+    ),
+  );
+}
+
+function getSharedLoreModuleIds(
+  modules: RisuModule[],
+  bundledIds: Set<string>,
+): string[] {
+  return modules
+    .filter((module) => !bundledIds.has(module.id) && module.lorebook?.length)
+    .map((module) => module.id);
+}
+
+function getSandboxOwnerModuleIds(
+  modules: RisuModule[],
+  moduleId: string,
+): string[] {
+  return modules
+    .filter(
+      (candidate) =>
+        candidate.id !== moduleId &&
+        Boolean(candidate.subModel) &&
+        candidate.subModelRequestRules?.some(
+          (rule) => rule.enabled && rule.sourceModuleId === moduleId,
+        ),
+    )
+    .map((candidate) => candidate.id);
+}
+
+type SharedTriggerContext = {
+  enableModuleSubModel: boolean;
+  bundled: boolean;
+  sharedLoreIds: string[];
+  sandboxOwnerModuleIds: string[];
+};
+
+function buildSharedTriggers(
+  module: RisuModule,
+  context: SharedTriggerContext,
+): triggerscript[] {
+  if (!module.trigger) return [];
+  return module.trigger.flatMap((value) => {
+    const trigger = normalizeModuleTrigger(value);
+    if (!trigger) return [];
+    trigger.sourceModuleId = module.id;
+    trigger.lowLevelAccess = module.lowLevelAccess;
+    if (context.enableModuleSubModel && module.subModel) {
+      trigger.subModel = module.subModel;
+    }
+    if (context.sandboxOwnerModuleIds.length > 0) {
+      trigger.sandboxOwnerModuleIds = context.sandboxOwnerModuleIds;
+    }
+    if (context.bundled) {
+      trigger.sandboxModuleIds = [module.id, ...context.sharedLoreIds];
+    }
+    return [trigger];
+  });
+}
+
+type SharedEnvironmentContext = {
+  modules: RisuModule[];
+  options: { onePerModule?: boolean } | undefined;
+  bundledIds: Set<string>;
+  sharedLoreIds: string[];
+  enableModuleSubModel: boolean;
+};
+
+function collectSharedEnvironmentTriggers(
+  context: SharedEnvironmentContext,
+): triggerscript[] {
+  const {
+    modules,
+    options,
+    bundledIds,
+    sharedLoreIds,
+    enableModuleSubModel,
+  } = context;
+  let triggers: triggerscript[] = [];
+  for (const module of modules) {
+    if (!module.trigger) continue;
+    const bundled = bundledIds.has(module.id);
+    if (bundled && (options?.onePerModule || sharedLoreIds.length === 0)) {
+      continue;
+    }
+    const sandboxOwnerModuleIds = enableModuleSubModel
+      ? getSandboxOwnerModuleIds(modules, module.id)
+      : [];
+    triggers = triggers.concat(
+      buildSharedTriggers(module, {
+        enableModuleSubModel,
+        bundled,
+        sharedLoreIds,
+        sandboxOwnerModuleIds,
+      }),
+    );
+  }
+  return triggers;
+}
+
+function mergeSandboxModuleIds(
+  triggers: triggerscript[],
+  sandboxModuleIds: string[],
+): void {
+  for (const trigger of triggers) {
+    trigger.sandboxModuleIds = [
+      ...new Set([...(trigger.sandboxModuleIds ?? []), ...sandboxModuleIds]),
+    ];
+  }
+}
+
+function buildSandboxMemberTriggers(
+  member: ResolvedModuleSandbox["members"][number],
+  group: ResolvedModuleSandbox,
+  sandboxModuleIds: string[],
+): triggerscript[] {
+  if (!member.module.trigger) return [];
+  return member.module.trigger.flatMap((value) => {
+    const trigger = normalizeModuleTrigger(value);
+    if (!trigger) return [];
+    return [
+      {
+        ...trigger,
+        sourceModuleId: member.module.id,
+        lowLevelAccess: member.module.lowLevelAccess,
+        subModel: group.subModel,
+        sandboxGroupId: group.id,
+        sandboxGroupName: group.name,
+        sandboxInstanceId: member.instanceId,
+        sandboxModuleIds,
+      },
+    ];
+  });
+}
+
+function collectSandboxTriggers(
+  sandboxes: ResolvedModuleSandbox[],
+  sharedLoreIds: string[],
+  onePerModule: boolean | undefined,
+): triggerscript[] {
+  let triggers: triggerscript[] = [];
+  const emitted = new Map<string, triggerscript[]>();
+  for (const group of sandboxes) {
+    const sandboxModuleIds = [
+      ...new Set([
+        ...group.members.map((member) => member.moduleId),
+        ...sharedLoreIds,
+      ]),
+    ];
+    for (const member of group.members) {
+      if (!member.module.trigger || member.dependency) continue;
+      const previous = onePerModule
+        ? emitted.get(member.moduleId)
+        : undefined;
+      if (previous) {
+        mergeSandboxModuleIds(previous, sandboxModuleIds);
+        continue;
+      }
+      const memberTriggers = buildSandboxMemberTriggers(
+        member,
+        group,
+        sandboxModuleIds,
+      );
+      emitted.set(member.moduleId, memberTriggers);
+      triggers = triggers.concat(memberTriggers);
     }
   }
-
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-
-  return { ...(value as triggerscript) };
+  return triggers;
 }
 
 export async function getModuleTriggers(
@@ -749,125 +519,30 @@ export async function getModuleTriggers(
 ): Promise<triggerscript[]> {
   const modules = await getModules(character, overrideIds, chat);
   const enableModuleSubModel =
-    (await (await getSqlStorage()).setting.get("enableModuleSubModel")) ??
-    false;
+    (await (await getSqlStorage()).setting.get("enableModuleSubModel")) ?? false;
   // A bundle runs a member only while that module is enabled for the chat.
   // Dependency members only lend their lorebooks to the bundle.
-  const activeIds = new Set(modules.map((module) => module.id));
-  const sandboxes =
-    overrideIds === undefined
-      ? (await getModuleSandboxes())
-          .map((group) => ({
-            ...group,
-            members: group.members.filter((member) =>
-              activeIds.has(member.moduleId),
-            ),
-          }))
-          .filter((group) => group.members.length > 0)
-      : [];
-  const bundledIds = new Set(
-    sandboxes.flatMap((group) =>
-      group.members.filter((m) => !m.dependency).map((m) => m.moduleId),
-    ),
-  );
+  const sandboxes = await resolveSandboxes(modules, overrideIds);
+  const bundledIds = getBundledModuleIds(sandboxes);
   // A bundled module also runs once in the shared environment, where it sees
   // only the modules that are not bundled, so it can still serve them.
-  const sharedLoreIds = modules
-    .filter((module) => !bundledIds.has(module.id) && module.lorebook?.length)
-    .map((module) => module.id);
-  let triggers: triggerscript[] = [];
-  for (const module of modules) {
-    if (!module?.trigger) {
-      continue;
-    }
-    const bundled = bundledIds.has(module.id);
-    if (bundled && (options?.onePerModule || sharedLoreIds.length === 0)) {
-      continue;
-    }
-    const sandboxOwnerModuleIds = enableModuleSubModel
-      ? modules
-          .filter(
-            (candidate) =>
-              candidate.id !== module.id &&
-              Boolean(candidate.subModel) &&
-              candidate.subModelRequestRules?.some(
-                (rule) => rule.enabled && rule.sourceModuleId === module.id,
-              ),
-          )
-          .map((candidate) => candidate.id)
-      : [];
-    triggers = triggers.concat(
-      module.trigger.flatMap((value) => {
-        const trigger = normalizeModuleTrigger(value);
-        if (!trigger) return [];
-        trigger.sourceModuleId = module.id;
-        trigger.lowLevelAccess = module.lowLevelAccess;
-        if (enableModuleSubModel && module.subModel) {
-          trigger.subModel = module.subModel;
-        }
+  const sharedLoreIds = getSharedLoreModuleIds(modules, bundledIds);
 
-        if (sandboxOwnerModuleIds.length > 0) {
-          trigger.sandboxOwnerModuleIds = sandboxOwnerModuleIds;
-        }
-        if (bundled) {
-          trigger.sandboxModuleIds = [module.id, ...sharedLoreIds];
-        }
-        return [trigger];
-      }),
-    );
-  }
-
+  const sharedTriggers = collectSharedEnvironmentTriggers({
+    modules,
+    options,
+    bundledIds,
+    sharedLoreIds,
+    enableModuleSubModel,
+  });
   // First-class groups intentionally do not flatten into getModules(). A
   // definition can appear in multiple groups and must execute once per group.
-  const emitted = new Map<string, triggerscript[]>();
-  for (const group of sandboxes) {
-    // Bundles also read the lorebooks of the unbundled modules.
-    const sandboxModuleIds = [
-      ...new Set([
-        ...group.members.map((member) => member.moduleId),
-        ...sharedLoreIds,
-      ]),
-    ];
-    for (const member of group.members) {
-      if (!member.module.trigger || member.dependency) continue;
-      const previous = options?.onePerModule
-        ? emitted.get(member.moduleId)
-        : undefined;
-      if (previous) {
-        for (const trigger of previous) {
-          trigger.sandboxModuleIds = [
-            ...new Set([
-              ...(trigger.sandboxModuleIds ?? []),
-              ...sandboxModuleIds,
-            ]),
-          ];
-        }
-        continue;
-      }
-      const memberTriggers: triggerscript[] = member.module.trigger.flatMap(
-        (value) => {
-          const trigger = normalizeModuleTrigger(value);
-          if (!trigger) return [];
-          return [
-            {
-              ...trigger,
-              sourceModuleId: member.module.id,
-              lowLevelAccess: member.module.lowLevelAccess,
-              subModel: group.subModel,
-              sandboxGroupId: group.id,
-              sandboxGroupName: group.name,
-              sandboxInstanceId: member.instanceId,
-              sandboxModuleIds,
-            },
-          ];
-        },
-      );
-      emitted.set(member.moduleId, memberTriggers);
-      triggers = triggers.concat(memberTriggers);
-    }
-  }
-
-  return triggers;
+  const sandboxTriggers = collectSandboxTriggers(
+    sandboxes,
+    sharedLoreIds,
+    options?.onePerModule,
+  );
+  return [...sharedTriggers, ...sandboxTriggers];
 }
 
 export async function getModuleRegexScripts(
@@ -878,8 +553,6 @@ export async function getModuleRegexScripts(
   const modules = await getModules(character, overrideIds, chat);
   let customscripts: customscript[] = [];
   for (const module of modules) {
-    if (!module) continue;
-
     if (module.regex) customscripts = customscripts.concat(module.regex);
   }
   return customscripts;
@@ -892,8 +565,6 @@ export async function getModuleToggles(
   const modules = await getModules(character, overrideIds);
   let costomModuleToggles: string = "";
   for (const module of modules) {
-    if (!module) continue;
-
     if (module.customModuleToggle) {
       costomModuleToggles += "\n" + module.customModuleToggle + "\n";
     }
@@ -906,10 +577,34 @@ export async function getModuleMcps(
   overrideIds?: string[],
 ) {
   const modules = await getModules(character, overrideIds);
+  const urls: string[] = [];
+  for (const module of modules) {
+    const url = module.mcp?.url;
+    if (typeof url === "string" && url) urls.push(url);
+  }
+  return urls;
+}
 
-  return modules
-    .map((v) => v.mcp?.url)
-    .filter((v): v is string => Boolean(v));
+function appendModuleToCharacter(
+  currentChar: {
+    globalLore: loreBook[];
+    customscript: customscript[];
+    triggerscript: triggerscript[];
+  },
+  module: RisuModule,
+): void {
+  if (module.lorebook) {
+    for (const lore of module.lorebook) currentChar.globalLore.push(lore);
+  }
+  if (module.regex) {
+    for (const regex of module.regex) currentChar.customscript.push(regex);
+  }
+  if (module.trigger) {
+    for (const value of module.trigger) {
+      const trigger = normalizeModuleTrigger(value);
+      if (trigger) currentChar.triggerscript.push(trigger);
+    }
+  }
 }
 
 export async function applyModule() {
@@ -930,24 +625,7 @@ export async function applyModule() {
     "triggerscript",
   );
 
-  currentChar.globalLore ??= [];
-  currentChar.customscript ??= [];
-  currentChar.triggerscript ??= [];
-
-  if (module.lorebook) {
-    for (const lore of module.lorebook) currentChar.globalLore.push(lore);
-  }
-
-  if (module.regex) {
-    for (const regex of module.regex) currentChar.customscript.push(regex);
-  }
-
-  if (module.trigger) {
-    for (const value of module.trigger) {
-      const trigger = normalizeModuleTrigger(value);
-      if (trigger) currentChar.triggerscript.push(trigger);
-    }
-  }
+  appendModuleToCharacter(currentChar, module);
 
   await sql.character.update(chaId, {
     globalLore: currentChar.globalLore,
@@ -994,8 +672,6 @@ export async function moduleUpdate(
   let moduleHideIcon = false;
   let backgroundEmbedding = "";
   m.forEach((module) => {
-    if (!module) return;
-
     if (module.hideIcon) moduleHideIcon = true;
 
     if (module.backgroundEmbedding) {

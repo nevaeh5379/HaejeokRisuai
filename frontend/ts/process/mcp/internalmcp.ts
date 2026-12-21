@@ -1,31 +1,27 @@
 //Although these are TECHNICALLY not MCPs, but for the users, we will stick to that name
 
-import type { MCPTool, RPCToolCallContent } from "./mcplib";
+import type { JsonObject } from "@risuai/protocol/json.ts";
+import type {
+  MCPServerInfo,
+  MCPTool,
+  RPCToolCallContent,
+} from "./mcplib";
 
 //template for MCPClient-like classes that can be used in the MCP system
 //Original MCPClient is located in src/ts/process/mcp/mcplib.ts
 
 export class MCPClientLike {
   url: string;
-  serverInfo: {
-    protocolVersion: string;
-    capabilities: {
-      [key: string]: any;
-    };
-    serverInfo: {
-      name: string;
-      version: string;
-    };
-    instructions?: string;
-  };
+  serverInfo: MCPServerInfo;
 
   constructor(url: string) {
     this.url = url;
+    const capabilities: JsonObject = {
+      tools: {},
+    };
     this.serverInfo = {
       protocolVersion: "2025-03-26",
-      capabilities: {
-        tools: {},
-      },
+      capabilities,
       serverInfo: {
         name: "Internal Tool",
         version: "1.0.0",
@@ -33,25 +29,27 @@ export class MCPClientLike {
     };
   }
 
-  async checkHandshake() {
-    return this.serverInfo;
+  checkHandshake(): Promise<MCPServerInfo> {
+    return Promise.resolve(this.serverInfo);
   }
 
-  async getToolList(): Promise<MCPTool[]> {
-    return [];
+  getToolList(): Promise<MCPTool[]> {
+    return Promise.resolve([]);
   }
 
-  async callTool(
+  callTool(
     toolName: string,
-    args: any,
-    _context?: unknown,
+    args: unknown,
+    context?: unknown,
   ): Promise<RPCToolCallContent[]> {
-    return [
+    void args;
+    void context;
+    return Promise.resolve([
       {
         type: "text",
         text: `Tool ${toolName} not implemented`,
       },
-    ];
+    ]);
   }
 
   destroy() {

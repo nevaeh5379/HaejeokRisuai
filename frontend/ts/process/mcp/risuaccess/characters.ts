@@ -1,19 +1,246 @@
 import * as m from "src/paraglide/messages";
 import { alertConfirm } from "src/ts/gui/alert";
-import type { groupChat, loreBook } from "@risuai/protocol/domain/database.ts";
+import type {
+  customscript,
+  groupChat,
+  loreBook,
+  triggerscript,
+} from "@risuai/protocol/domain/database.ts";
+import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 import type {
   CharacterFields,
   CharacterUpdate,
 } from "@risuai/protocol/domain/character.ts";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-import { pickHashRand } from "src/ts/util/util";
-import type { JsonObject } from "@risuai/protocol/json.ts";
+import type { JsonObject, JsonValue } from "@risuai/protocol/json.ts";
 import {
   type MCPTool,
   MCPToolHandler,
   type RPCToolCallContent,
 } from "../mcplib";
 import { getCharacter } from "./utils";
+import { CHARACTER_TOOLS } from "./characterTools";
+import {
+  parseArgsObject,
+  readBooleanField,
+  readNumberField,
+  readObjectField,
+  readStringArrayField,
+  readStringField,
+} from "./toolArgs";
+import {
+  characterAssetName,
+  characterLorebookName,
+  characterRegexScriptName,
+  clampPagination,
+  coerceStringArrayValue,
+  coerceStringValue,
+  getReadCharacterFieldKey,
+  getWriteCharacterFieldKey,
+} from "./characterHelpers";
+
+type SetCharacterLorebookOptions = {
+  content?: string;
+  keys?: string[];
+  newName?: string;
+  alwaysActive?: boolean;
+};
+
+type SetCharacterRegexScriptOptions = {
+  newName?: string;
+  regexIn?: string;
+  regexOut?: string;
+  type?: string;
+  flag?: string;
+  ableFlag?: boolean;
+};
+
+type CharacterLookupResult =
+  | { ok: true; char: CharacterFields }
+  | { ok: false; content: RPCToolCallContent[] };
+
+function characterNotFound(id: string): RPCToolCallContent[] {
+  return [
+    {
+      type: "text",
+      text: `Error: Character with ID ${id} not found.`,
+    },
+  ];
+}
+
+function groupChatError(): RPCToolCallContent[] {
+  return [
+    {
+      type: "text",
+      text: `Error: The id pointed to a group chat, not a character.`,
+    },
+  ];
+}
+
+type SetCharacterLorebookArgs =
+  | [options: SetCharacterLorebookOptions]
+  | [content?: string, keys?: string[], newName?: string, alwaysActive?: boolean];
+
+type SetCharacterRegexScriptArgs =
+  | [options: SetCharacterRegexScriptOptions]
+  | [
+      newName?: string,
+      regexIn?: string,
+      regexOut?: string,
+      type?: string,
+      flag?: string,
+      ableFlag?: boolean,
+    ];
+
+function normalizeCharacterLorebookArgs(
+  args: SetCharacterLorebookArgs,
+): SetCharacterLorebookOptions {
+  const [first, second, third, fourth] = args;
+  if (first && typeof first === "object") return first;
+  let keys: string[] | undefined;
+  if (Array.isArray(second)) {
+    keys = [];
+    for (const item of second) {
+      if (typeof item === "string") keys.push(item);
+    }
+  }
+  return {
+    content: typeof first === "string" ? first : undefined,
+    keys: keys,
+    newName: typeof third === "string" ? third : undefined,
+    alwaysActive: typeof fourth === "boolean" ? fourth : undefined,
+  };
+}
+
+function normalizeCharacterRegexScriptArgs(
+  args: SetCharacterRegexScriptArgs,
+): SetCharacterRegexScriptOptions {
+  const [first, second, third, fourth, fifth, sixth] = args;
+  if (first && typeof first === "object") return first;
+  return {
+    newName: typeof first === "string" ? first : undefined,
+    regexIn: typeof second === "string" ? second : undefined,
+    regexOut: typeof third === "string" ? third : undefined,
+    type: typeof fourth === "string" ? fourth : undefined,
+    flag: typeof fifth === "string" ? fifth : undefined,
+    ableFlag: typeof sixth === "boolean" ? sixth : undefined,
+  };
+}
+
+function getCustomScripts(char: CharacterFields): customscript[] {
+  const value = objectProperty(char, "customscript");
+  if (Array.isArray(value)) return char.customscript;
+  char.customscript = [];
+  return char.customscript;
+}
+
+function getTriggerScripts(
+  char: CharacterFields,
+): triggerscript[] | undefined {
+  const value = objectProperty(char, "triggerscript");
+  return Array.isArray(value) ? char.triggerscript : undefined;
+}
+
+function getFirstTriggerEffect(char: CharacterFields) {
+  const trigger = getTriggerScripts(char)?.at(0);
+  if (!trigger) return undefined;
+  const effects = objectProperty(trigger, "effect");
+  return Array.isArray(effects) ? trigger.effect.at(0) : undefined;
+}
+
+function buildCharacterPatch(data: JsonObject): CharacterUpdate {
+  const patch: CharacterUpdate = {};
+  for (const [field, value] of Object.entries(data)) {
+    const key = getWriteCharacterFieldKey(field);
+    switch (key) {
+      case "name":
+        patch.name = coerceStringValue(value);
+        break;
+      case "firstMessage":
+        patch.firstMessage = coerceStringValue(value);
+        break;
+      case "desc":
+        patch.desc = coerceStringValue(value);
+        break;
+      case "replaceGlobalNote":
+        patch.replaceGlobalNote = coerceStringValue(value);
+        break;
+      case "alternateGreetings":
+        patch.alternateGreetings = coerceStringArrayValue(value);
+        break;
+      case "backgroundHTML":
+        patch.backgroundHTML = coerceStringValue(value);
+        break;
+      default:
+        break;
+    }
+  }
+  return patch;
+}
+
+function createCharacterLorebookEntry(
+  name: string,
+  options: SetCharacterLorebookOptions,
+): loreBook {
+  return {
+    key: options.alwaysActive ? "" : options.keys?.join(",") || "",
+    content: options.content || "",
+    comment: options.newName || name,
+    alwaysActive: options.alwaysActive || false,
+    secondkey: "",
+    selective: false,
+    insertorder: 100,
+    mode: "normal",
+  };
+}
+
+function updateCharacterLorebookEntry(
+  entry: loreBook,
+  options: SetCharacterLorebookOptions,
+): void {
+  if (options.content !== undefined) entry.content = options.content;
+  if (options.keys !== undefined) {
+    entry.key = options.alwaysActive ? "" : options.keys.join(",");
+  }
+  if (options.newName !== undefined) entry.comment = options.newName;
+  if (options.alwaysActive !== undefined) {
+    entry.alwaysActive = options.alwaysActive;
+    if (options.alwaysActive) entry.key = "";
+  }
+}
+
+function createCharacterRegexScript(
+  name: string,
+  options: SetCharacterRegexScriptOptions,
+): { comment: string; in: string; out: string; type: string; flag: string; ableFlag: boolean } {
+  return {
+    comment: options.newName || name,
+    in: options.regexIn || "",
+    out: options.regexOut || "",
+    type: options.type || "editdisplay",
+    flag: options.flag || "",
+    ableFlag: options.ableFlag !== undefined ? options.ableFlag : true,
+  };
+}
+
+function updateCharacterRegexScript(
+  script: {
+    comment: string;
+    in: string;
+    out: string;
+    type: string;
+    flag?: string;
+    ableFlag?: boolean;
+  },
+  options: SetCharacterRegexScriptOptions,
+): void {
+  if (options.newName !== undefined) script.comment = options.newName;
+  if (options.regexIn !== undefined) script.in = options.regexIn;
+  if (options.regexOut !== undefined) script.out = options.regexOut;
+  if (options.type !== undefined) script.type = options.type;
+  if (options.flag !== undefined) script.flag = options.flag;
+  if (options.ableFlag !== undefined) script.ableFlag = options.ableFlag;
+}
 
 export class CharacterHandler extends MCPToolHandler {
   private promptAccess(tool: string, action: string) {
@@ -25,442 +252,141 @@ export class CharacterHandler extends MCPToolHandler {
   }
 
   getTools(): MCPTool[] {
-    return [
-      {
-        description: "Get basic information about a Risuai character.",
-        inputSchema: {
-          properties: {
-            fields: {
-              description: "Specific fields to include in the result.",
-              items: {
-                enum: [
-                  "alternateGreetings",
-                  "backgroundEmbedding",
-                  "description",
-                  "greeting",
-                  "id",
-                  "name",
-                  "replaceGlobalNote",
-                ],
-                type: "string",
-              },
-              type: "array",
-            },
-            id: {
-              description:
-                "The ID or name of the character. Use an empty string for the currently selected character.",
-              type: "string",
-            },
+    return [...CHARACTER_TOOLS];
+  }
+
+  private async checkAccess(
+    tool: string,
+    action: string,
+  ): Promise<RPCToolCallContent[] | null> {
+    if (await this.promptAccess(tool, action)) return null;
+    return [{ type: "text", text: "Access denied by user." }];
+  }
+
+  private async getCharacterOrError(
+    id: string,
+  ): Promise<CharacterLookupResult> {
+    const char: CharacterFields | groupChat | undefined = await getCharacter(id);
+    if (!char) return { ok: false, content: characterNotFound(id) };
+    if (char.type === "group") return { ok: false, content: groupChatError() };
+    return { ok: true, char };
+  }
+
+  private getQueryToolHandlers(): Record<
+    string,
+    ((args: JsonObject) => Promise<RPCToolCallContent[]>) | undefined
+  > {
+    return {
+      "risu-get-character-info": (args) =>
+        this.getCharacterInfo(
+          readStringField(args, "id") ?? "",
+          readStringArrayField(args.fields) ?? [],
+        ),
+      "risu-list-character-lorebooks": (args) =>
+        this.getCharacterLorebooks(
+          readStringField(args, "id") ?? "",
+          readNumberField(args, "count"),
+          readNumberField(args, "offset"),
+        ),
+      "risu-get-character-lorebook": (args) =>
+        this.getCharacterLorebook(
+          readStringField(args, "id") ?? "",
+          readStringArrayField(args.names) ?? [],
+        ),
+      "risu-get-character-regex-scripts": (args) =>
+        this.getCharacterRegexScripts(readStringField(args, "id") ?? ""),
+      "risu-get-character-additional-assets": (args) =>
+        this.getCharacterAdditionalAssets(readStringField(args, "id") ?? ""),
+      "risu-get-character-lua-script": (args) =>
+        this.getCharacterLuaScript(readStringField(args, "id") ?? ""),
+      "risu-list-characters": (args) =>
+        this.listCharacters(
+          readNumberField(args, "count"),
+          readNumberField(args, "offset"),
+        ),
+    };
+  }
+
+  private getMutationToolHandlers(): Record<
+    string,
+    ((args: JsonObject) => Promise<RPCToolCallContent[]>) | undefined
+  > {
+    return {
+      "risu-set-character-info": (args) =>
+        this.setCharacterInfo(
+          readStringField(args, "id") ?? "",
+          readObjectField(args, "data") ?? {},
+        ),
+      "risu-set-character-lorebook": (args) =>
+        this.setCharacterLorebook(
+          readStringField(args, "id") ?? "",
+          readStringField(args, "name") ?? "",
+          {
+            content: readStringField(args, "content"),
+            keys: readStringArrayField(args.keys),
+            newName: readStringField(args, "newName"),
+            alwaysActive: readBooleanField(args, "alwaysActive"),
           },
-          required: ["id"],
-          type: "object",
-        },
-        name: "risu-get-character-info",
-      },
-      {
-        description: "List the lorebooks of a Risuai character.",
-        inputSchema: {
-          properties: {
-            count: {
-              default: 100,
-              description: "The maximum number of lorebooks to return.",
-              type: "integer",
-            },
-            id: {
-              description:
-                "The ID or name of the character. Use an empty string for the currently selected character.",
-              type: "string",
-            },
-            offset: {
-              description: "The number of lorebooks to skip for pagination.",
-              type: "integer",
-            },
+        ),
+      "risu-delete-character-lorebook": (args) =>
+        this.deleteCharacterLorebook(
+          readStringField(args, "id") ?? "",
+          readStringField(args, "name") ?? "",
+        ),
+      "risu-set-character-regex-scripts": (args) =>
+        this.setCharacterRegexScripts(
+          readStringField(args, "id") ?? "",
+          readStringField(args, "name") ?? "",
+          {
+            newName: readStringField(args, "newName"),
+            regexIn: readStringField(args, "in"),
+            regexOut: readStringField(args, "out"),
+            type: readStringField(args, "type"),
+            flag: readStringField(args, "flag"),
+            ableFlag: readBooleanField(args, "ableFlag"),
           },
-          required: ["id"],
-          type: "object",
-        },
-        name: "risu-list-character-lorebooks",
-      },
-      {
-        description:
-          "Get lorebooks with specific names from a Risuai character.",
-        inputSchema: {
-          properties: {
-            id: {
-              description:
-                "The ID or name of the character. Use an empty string for the currently selected character.",
-              type: "string",
-            },
-            names: {
-              description: "The names of the lorebooks to retrieve.",
-              items: { type: "string" },
-              type: "array",
-            },
-          },
-          required: ["id", "names"],
-          type: "object",
-        },
-        name: "risu-get-character-lorebook",
-      },
-      {
-        description: "Set basic information about a Risuai character.",
-        inputSchema: {
-          properties: {
-            data: {
-              description: "A map of fields to their new values.",
-              properties: {
-                alternateGreetings: {
-                  items: { type: "string" },
-                  type: "array",
-                },
-                backgroundEmbedding: { type: "string" },
-                description: { type: "string" },
-                greeting: { type: "string" },
-                name: { type: "string" },
-                replaceGlobalNote: { type: "string" },
-              },
-              type: "object",
-            },
-            id: {
-              description:
-                "The ID or name of the character. Use an empty string for the currently selected character.",
-              type: "string",
-            },
-          },
-          required: ["data", "id"],
-          type: "object",
-        },
-        name: "risu-set-character-info",
-      },
-      {
-        description:
-          "Update an existing lorebook of a Risuai character, or create a new one if it does not exist.",
-        inputSchema: {
-          properties: {
-            alwaysActive: {
-              default: false,
-              description:
-                "If true, the lorebook is always active regardless of keywords.",
-              type: "boolean",
-            },
-            content: {
-              description: "The text content to be inserted into the context.",
-              type: "string",
-            },
-            id: {
-              description:
-                "The ID or name of the character. Use an empty string for the currently selected character.",
-              type: "string",
-            },
-            keys: {
-              description: "An array of keywords that activate this lorebook.",
-              items: { type: "string" },
-              type: "array",
-            },
-            name: {
-              description: "The name of the lorebook to update.",
-              type: "string",
-            },
-            newName: {
-              description: "Optional new name for the lorebook.",
-              type: "string",
-            },
-          },
-          required: ["id", "name"],
-          type: "object",
-        },
-        name: "risu-set-character-lorebook",
-      },
-      {
-        description: "Delete a lorebook from a Risuai character.",
-        inputSchema: {
-          properties: {
-            id: {
-              description:
-                "The ID or name of the character. Use an empty string for the currently selected character.",
-              type: "string",
-            },
-            name: {
-              description: "The name of the lorebook to delete.",
-              type: "string",
-            },
-          },
-          required: ["id", "name"],
-          type: "object",
-        },
-        name: "risu-delete-character-lorebook",
-      },
-      {
-        description: "Get regex scripts from a Risuai character.",
-        inputSchema: {
-          properties: {
-            id: {
-              description:
-                "The ID or name of the character. Use an empty string for the currently selected character.",
-              type: "string",
-            },
-          },
-          required: ["id"],
-          type: "object",
-        },
-        name: "risu-get-character-regex-scripts",
-      },
-      {
-        description:
-          "Update an existing regex script in a Risuai character, or create a new one if it does not exist.",
-        inputSchema: {
-          properties: {
-            ableFlag: {
-              default: false,
-              description: 'Set to true to use the custom "flag" string.',
-              type: "boolean",
-            },
-            flag: {
-              description:
-                'Regex flags (e.g., "g", "i", "m") used when "ableFlag" is true.',
-              type: "string",
-            },
-            id: {
-              description:
-                "The ID or name of the character. Use an empty string for the currently selected character.",
-              type: "string",
-            },
-            in: {
-              description: "The regex pattern to match.",
-              type: "string",
-            },
-            name: {
-              description: "The name of the script to update.",
-              type: "string",
-            },
-            newName: {
-              description: "Optional new name for the script.",
-              type: "string",
-            },
-            out: {
-              description: "The string to replace matches with.",
-              type: "string",
-            },
-            type: {
-              description: "The hook where the regex is applied.",
-              enum: ["editdisplay", "editinput", "editoutput", "editprocess"],
-              type: "string",
-            },
-          },
-          required: ["id", "name"],
-          type: "object",
-        },
-        name: "risu-set-character-regex-scripts",
-      },
-      {
-        description: "Delete a regex script from a Risuai character.",
-        inputSchema: {
-          properties: {
-            id: {
-              description:
-                "The ID or name of the character. Use an empty string for the currently selected character.",
-              type: "string",
-            },
-            name: {
-              description: "The name of the regex script to delete.",
-              type: "string",
-            },
-          },
-          required: ["id", "name"],
-          type: "object",
-        },
-        name: "risu-delete-character-regex-scripts",
-      },
-      {
-        description: "Get additional assets from a Risuai character.",
-        inputSchema: {
-          properties: {
-            id: {
-              description:
-                "The ID or name of the character. Use an empty string for the currently selected character.",
-              type: "string",
-            },
-          },
-          required: ["id"],
-          type: "object",
-        },
-        name: "risu-get-character-additional-assets",
-      },
-      {
-        description: "Get the Lua script from a Risuai character trigger.",
-        inputSchema: {
-          properties: {
-            id: {
-              description:
-                "The ID or name of the character. Use an empty string for the currently selected character.",
-              type: "string",
-            },
-          },
-          required: ["id"],
-          type: "object",
-        },
-        name: "risu-get-character-lua-script",
-      },
-      {
-        description: "Update the Lua script of a Risuai character.",
-        inputSchema: {
-          properties: {
-            code: {
-              description: "The new Lua code.",
-              type: "string",
-            },
-            id: {
-              description:
-                "The ID or name of the character. Use an empty string for the currently selected character.",
-              type: "string",
-            },
-          },
-          required: ["code", "id"],
-          type: "object",
-        },
-        name: "risu-set-character-lua-script",
-      },
-      {
-        description: "Delete an additional asset from a Risuai character.",
-        inputSchema: {
-          properties: {
-            assetName: {
-              description: "The name of the asset to delete.",
-              type: "string",
-            },
-            id: {
-              description:
-                "The ID or name of the character. Use an empty string for the currently selected character.",
-              type: "string",
-            },
-          },
-          required: ["assetName", "id"],
-          type: "object",
-        },
-        name: "risu-delete-character-additional-assets",
-      },
-      {
-        description: "List all Risuai characters.",
-        inputSchema: {
-          properties: {
-            count: {
-              default: 100,
-              description: "The maximum number of characters to return.",
-              type: "integer",
-            },
-            offset: {
-              description: "The number of characters to skip for pagination.",
-              type: "integer",
-            },
-          },
-          required: [],
-          type: "object",
-        },
-        name: "risu-list-characters",
-      },
-    ];
+        ),
+      "risu-delete-character-regex-scripts": (args) =>
+        this.deleteCharacterRegexScripts(
+          readStringField(args, "id") ?? "",
+          readStringField(args, "name") ?? "",
+        ),
+      "risu-set-character-lua-script": (args) =>
+        this.setCharacterLuaScript(
+          readStringField(args, "id") ?? "",
+          readStringField(args, "code") ?? "",
+        ),
+      "risu-delete-character-additional-assets": (args) =>
+        this.deleteCharacterAdditionalAssets(
+          readStringField(args, "id") ?? "",
+          readStringField(args, "assetName") ?? "",
+        ),
+    };
   }
 
   async handle(
     toolName: string,
-    args: any,
+    args: unknown,
   ): Promise<RPCToolCallContent[] | null> {
-    switch (toolName) {
-      case "risu-get-character-info":
-        return await this.getCharacterInfo(args.id, args.fields);
-      case "risu-list-character-lorebooks":
-        return await this.getCharacterLorebooks(
-          args.id,
-          args.count,
-          args.offset,
-        );
-      case "risu-get-character-lorebook":
-        return await this.getCharacterLorebook(args.id, args.names);
-      case "risu-set-character-info":
-        return await this.setCharacterInfo(args.id, args.data);
-      case "risu-set-character-lorebook":
-        return await this.setCharacterLorebook(
-          args.id,
-          args.name,
-          args.content,
-          args.keys,
-          args.newName,
-          args.alwaysActive,
-        );
-      case "risu-delete-character-lorebook":
-        return await this.deleteCharacterLorebook(args.id, args.name);
-      case "risu-get-character-regex-scripts":
-        return await this.getCharacterRegexScripts(args.id);
-      case "risu-set-character-regex-scripts":
-        return await this.setCharacterRegexScripts(
-          args.id,
-          args.name,
-          args.newName,
-          args.in,
-          args.out,
-          args.type,
-          args.flag,
-          args.ableFlag,
-        );
-      case "risu-delete-character-regex-scripts":
-        return await this.deleteCharacterRegexScripts(args.id, args.name);
-      case "risu-get-character-additional-assets":
-        return await this.getCharacterAdditionalAssets(args.id);
-      case "risu-get-character-lua-script":
-        return await this.getCharacterLuaScript(args.id);
-      case "risu-set-character-lua-script":
-        return await this.setCharacterLuaScript(args.id, args.code);
-      case "risu-delete-character-additional-assets":
-        return await this.deleteCharacterAdditionalAssets(
-          args.id,
-          args.assetName,
-        );
-      case "risu-list-characters":
-        return await this.listCharacters(args.count, args.offset);
-    }
-    return null;
+    const handler =
+      this.getQueryToolHandlers()[toolName] ??
+      this.getMutationToolHandlers()[toolName];
+    if (!handler) return null;
+    return await handler(parseArgsObject(args));
   }
 
   async getCharacterInfo(
     id: string,
     fields: string[],
   ): Promise<RPCToolCallContent[]> {
-    const char: CharacterFields | groupChat | undefined = await getCharacter(id);
-    if (!char) {
-      return [
-        {
-          type: "text",
-          text: `Error: Character with ID ${id} not found.`,
-        },
-      ];
-    }
-
-    if (char.type === "group") {
-      return [
-        {
-          type: "text",
-          text: `Error: The id pointed to a group chat, not a character.`,
-        },
-      ];
-    }
-
-    const response: Record<string, any> = {};
-
-    const fieldRemap = {
-      name: "name",
-      greeting: "firstMessage",
-      description: "desc",
-      id: "chaId",
-      replaceGlobalNote: "replaceGlobalNote",
-      alternateGreetings: "alternateGreetings",
-      backgroundEmbedding: "backgroundHTML",
-    } as const;
+    const result = await this.getCharacterOrError(id);
+    if (!result.ok) return result.content;
+    const char = result.char;
+    const response: { [key: string]: JsonValue | undefined } = {};
 
     for (const field of fields) {
-      if (fieldRemap[field as keyof typeof fieldRemap]) {
-        const realField = fieldRemap[field as keyof typeof fieldRemap];
-        response[field] = char[realField];
-      } else {
+      const realField = getReadCharacterFieldKey(field);
+      if (!realField) {
         return [
           {
             type: "text",
@@ -468,6 +394,7 @@ export class CharacterHandler extends MCPToolHandler {
           },
         ];
       }
+      response[field] = char[realField];
     }
 
     return [
@@ -483,35 +410,20 @@ export class CharacterHandler extends MCPToolHandler {
     count: number = 100,
     offset: number = 0,
   ): Promise<RPCToolCallContent[]> {
-    const char: CharacterFields | groupChat | undefined = await getCharacter(id);
-    if (!char) {
-      return [
-        {
-          type: "text",
-          text: `Error: Character with ID ${id} not found.`,
-        },
-      ];
-    }
+    const result = await this.getCharacterOrError(id);
+    if (!result.ok) return result.content;
+    const char = result.char;
 
-    if (char.type === "group") {
-      return [
-        {
-          type: "text",
-          text: `Error: The id pointed to a group chat, not a character.`,
-        },
-      ];
-    }
-
-    if (count > 100) count = 100;
-    if (count < 1) count = 1;
-    if (offset < 0) offset = 0;
-
-    const lorebook = char.globalLore.slice(offset, offset + count);
+    const page = clampPagination(count, offset);
+    const lorebook = char.globalLore.slice(
+      page.offset,
+      page.offset + page.count,
+    );
     const organized = lorebook.map((entry) => {
       return {
         alwaysActive: entry.alwaysActive,
         keys: entry.key,
-        name: entry.comment || "Unnamed " + pickHashRand(5515, entry.content),
+        name: characterLorebookName(entry),
       };
     });
 
@@ -527,31 +439,13 @@ export class CharacterHandler extends MCPToolHandler {
     id: string,
     entryNames: string[],
   ): Promise<RPCToolCallContent[]> {
-    const char: CharacterFields | groupChat | undefined = await getCharacter(id);
-    if (!char) {
-      return [
-        {
-          type: "text",
-          text: `Error: Character with ID ${id} not found.`,
-        },
-      ];
-    }
+    const result = await this.getCharacterOrError(id);
+    if (!result.ok) return result.content;
+    const char = result.char;
 
-    if (char.type === "group") {
-      return [
-        {
-          type: "text",
-          text: `Error: The id pointed to a group chat, not a character.`,
-        },
-      ];
-    }
-
-    const entries = char.globalLore.filter((entry) => {
-      const displayName =
-        entry.comment || "Unnamed " + pickHashRand(5515, entry.content);
-      return entryNames.includes(displayName);
-    });
-
+    const entries = char.globalLore.filter((entry) =>
+      entryNames.includes(characterLorebookName(entry)),
+    );
     if (entries.length === 0) {
       return [
         {
@@ -561,17 +455,17 @@ export class CharacterHandler extends MCPToolHandler {
       ];
     }
 
-    const result = entries.map((entry) => ({
+    const mapped = entries.map((entry) => ({
       alwaysActive: entry.alwaysActive,
       content: entry.content,
       keys: entry.key,
-      name: entry.comment || "Unnamed " + pickHashRand(5515, entry.content),
+      name: characterLorebookName(entry),
     }));
 
     return [
       {
         type: "text",
-        text: JSON.stringify(result),
+        text: JSON.stringify(mapped),
       },
     ];
   }
@@ -580,68 +474,32 @@ export class CharacterHandler extends MCPToolHandler {
     id: string,
     data: JsonObject,
   ): Promise<RPCToolCallContent[]> {
-    const char: CharacterFields | groupChat | undefined = await getCharacter(id);
-    if (!char) {
+    const result = await this.getCharacterOrError(id);
+    if (!result.ok) return result.content;
+    const char = result.char;
+
+    const denied = await this.checkAccess(
+      "risu-set-character-info",
+      `modify character (${char.name}) information`,
+    );
+    if (denied) return denied;
+
+    const invalidField = Object.keys(data).find(
+      (field) => !getWriteCharacterFieldKey(field),
+    );
+    if (invalidField) {
       return [
         {
           type: "text",
-          text: `Error: Character with ID ${id} not found.`,
+          text: `Error: Field ${invalidField} does not exist on character ${char.chaId} or it isn't allowed to be modified.`,
         },
       ];
     }
 
-    if (char.type === "group") {
-      return [
-        {
-          type: "text",
-          text: `Error: The id pointed to a group chat, not a character.`,
-        },
-      ];
-    }
-
-    if (
-      !(await this.promptAccess(
-        "risu-set-character-info",
-        `modify character (${char.name}) information`,
-      ))
-    ) {
-      return [
-        {
-          type: "text",
-          text: "Access denied by user.",
-        },
-      ];
-    }
-
-    const fieldRemap = {
-      name: "name",
-      greeting: "firstMessage",
-      description: "desc",
-      replaceGlobalNote: "replaceGlobalNote",
-      alternateGreetings: "alternateGreetings",
-      backgroundEmbedding: "backgroundHTML",
-    } as const;
-
-    const patch: CharacterUpdate = {};
-    for (const [field, value] of Object.entries(data)) {
-      if (fieldRemap[field as keyof typeof fieldRemap]) {
-        const realField = fieldRemap[field as keyof typeof fieldRemap];
-        Object.assign(patch, { [realField]: value });
-      } else {
-        return [
-          {
-            type: "text",
-            text: `Error: Field ${field} does not exist on character ${char.chaId} or it isn't allowed to be modified.`,
-          },
-        ];
-      }
-    }
-
+    const patch = buildCharacterPatch(data);
     const sql = await getSqlStorage();
     await sql.character.update(char.chaId, patch);
-    const updatedName =
-      typeof patch.name === "string" ? patch.name : char.name;
-
+    const updatedName = typeof patch.name === "string" ? patch.name : char.name;
     return [
       {
         type: "text",
@@ -653,89 +511,39 @@ export class CharacterHandler extends MCPToolHandler {
   async setCharacterLorebook(
     id: string,
     name: string,
-    content?: string,
-    keys?: string[],
-    newName?: string,
-    alwaysActive?: boolean,
+    ...args: SetCharacterLorebookArgs
   ): Promise<RPCToolCallContent[]> {
-    const char: CharacterFields | groupChat | undefined = await getCharacter(id);
-    if (!char) {
-      return [
-        {
-          type: "text",
-          text: `Error: Character with ID ${id} not found.`,
-        },
-      ];
-    }
+    const options = normalizeCharacterLorebookArgs(args);
+    const result = await this.getCharacterOrError(id);
+    if (!result.ok) return result.content;
+    const char = result.char;
 
-    if (char.type === "group") {
-      return [
-        {
-          type: "text",
-          text: `Error: The id pointed to a group chat, not a character.`,
-        },
-      ];
-    }
+    const denied = await this.checkAccess(
+      "risu-set-character-lorebook",
+      `add/modify character (${char.name}) global lorebook (${name})`,
+    );
+    if (denied) return denied;
 
-    if (
-      !(await this.promptAccess(
-        "risu-set-character-lorebook",
-        `add/modify character (${char.name}) global lorebook (${name})`,
-      ))
-    ) {
-      return [
-        {
-          type: "text",
-          text: "Access denied by user.",
-        },
-      ];
-    }
-
-    const entryIndex = char.globalLore.findIndex((entry) => {
-      const displayName =
-        entry.comment || "Unnamed " + pickHashRand(5515, entry.content);
-      return displayName === name;
-    });
+    const lorebook = char.globalLore;
+    const entryIndex = lorebook.findIndex(
+      (entry) => characterLorebookName(entry) === name,
+    );
     if (entryIndex === -1) {
-      const newEntry: loreBook = {
-        key: alwaysActive ? "" : keys?.join(",") || "",
-        content: content || "",
-        comment: newName || name,
-        alwaysActive: alwaysActive || false,
-        secondkey: "",
-        selective: false,
-        insertorder: 100,
-        mode: "normal",
-      };
-      char.globalLore.push(newEntry);
+      lorebook.push(createCharacterLorebookEntry(name, options));
       const sql = await getSqlStorage();
-      await sql.character.update(char.chaId, {
-        globalLore: char.globalLore,
-      });
+      await sql.character.update(char.chaId, { globalLore: lorebook });
+      const addedName = options.newName || name;
       return [
         {
           type: "text",
-          text: `Successfully added lorebook entry "${newName || name}" to character ${char.name || char.chaId}`,
+          text: `Successfully added lorebook entry "${addedName}" to character ${char.name || char.chaId}`,
         },
       ];
     }
 
-    const entry = char.globalLore[entryIndex];
-
-    if (content !== undefined) entry.content = content;
-
-    if (keys !== undefined) entry.key = alwaysActive ? "" : keys.join(",");
-
-    if (newName !== undefined) entry.comment = newName;
-
-    if (alwaysActive !== undefined) {
-      entry.alwaysActive = alwaysActive;
-      if (alwaysActive) entry.key = "";
-    }
-
+    updateCharacterLorebookEntry(lorebook[entryIndex], options);
     const sql = await getSqlStorage();
-    await sql.character.update(char.chaId, { globalLore: char.globalLore });
-
+    await sql.character.update(char.chaId, { globalLore: lorebook });
     return [
       {
         type: "text",
@@ -748,44 +556,19 @@ export class CharacterHandler extends MCPToolHandler {
     id: string,
     name: string,
   ): Promise<RPCToolCallContent[]> {
-    const char: CharacterFields | groupChat | undefined = await getCharacter(id);
-    if (!char) {
-      return [
-        {
-          type: "text",
-          text: `Error: Character with ID ${id} not found.`,
-        },
-      ];
-    }
+    const result = await this.getCharacterOrError(id);
+    if (!result.ok) return result.content;
+    const char = result.char;
 
-    if (char.type === "group") {
-      return [
-        {
-          type: "text",
-          text: `Error: The id pointed to a group chat, not a character.`,
-        },
-      ];
-    }
+    const denied = await this.checkAccess(
+      "risu-delete-character-lorebook",
+      `delete character (${char.name}) global lorebook (${name})`,
+    );
+    if (denied) return denied;
 
-    if (
-      !(await this.promptAccess(
-        "risu-delete-character-lorebook",
-        `delete character (${char.name}) global lorebook (${name})`,
-      ))
-    ) {
-      return [
-        {
-          type: "text",
-          text: "Access denied by user.",
-        },
-      ];
-    }
-
-    const entryIndex = char.globalLore.findIndex((entry) => {
-      const displayName =
-        entry.comment || "Unnamed " + pickHashRand(5515, entry.content);
-      return displayName === name;
-    });
+    const entryIndex = char.globalLore.findIndex(
+      (entry) => characterLorebookName(entry) === name,
+    );
     if (entryIndex === -1) {
       return [
         {
@@ -798,7 +581,6 @@ export class CharacterHandler extends MCPToolHandler {
     char.globalLore.splice(entryIndex, 1);
     const sql = await getSqlStorage();
     await sql.character.update(char.chaId, { globalLore: char.globalLore });
-
     return [
       {
         type: "text",
@@ -808,30 +590,13 @@ export class CharacterHandler extends MCPToolHandler {
   }
 
   async getCharacterRegexScripts(id: string): Promise<RPCToolCallContent[]> {
-    const char: CharacterFields | groupChat | undefined = await getCharacter(id);
-    if (!char) {
-      return [
-        {
-          type: "text",
-          text: `Error: Character with ID ${id} not found.`,
-        },
-      ];
-    }
+    const result = await this.getCharacterOrError(id);
+    if (!result.ok) return result.content;
+    const char = result.char;
 
-    if (char.type === "group") {
-      return [
-        {
-          type: "text",
-          text: `Error: The id pointed to a group chat, not a character.`,
-        },
-      ];
-    }
-
-    const organized = (char.customscript || []).map((script) => {
+    const organized = getCustomScripts(char).map((script) => {
       return {
-        comment:
-          script.comment ||
-          "Unnamed " + pickHashRand(5515, script.in + script.out),
+        comment: characterRegexScriptName(script),
         in: script.in,
         out: script.out,
         type: script.type,
@@ -851,89 +616,41 @@ export class CharacterHandler extends MCPToolHandler {
   async setCharacterRegexScripts(
     id: string,
     name: string,
-    newName?: string,
-    regexIn?: string,
-    regexOut?: string,
-    type?: string,
-    flag?: string,
-    ableFlag?: boolean,
+    ...args: SetCharacterRegexScriptArgs
   ): Promise<RPCToolCallContent[]> {
-    const char: CharacterFields | groupChat | undefined = await getCharacter(id);
-    if (!char) {
-      return [
-        {
-          type: "text",
-          text: `Error: Character with ID ${id} not found.`,
-        },
-      ];
-    }
+    const options = normalizeCharacterRegexScriptArgs(args);
+    const result = await this.getCharacterOrError(id);
+    if (!result.ok) return result.content;
+    const char = result.char;
 
-    if (char.type === "group") {
-      return [
-        {
-          type: "text",
-          text: `Error: The id pointed to a group chat, not a character.`,
-        },
-      ];
-    }
+    const denied = await this.checkAccess(
+      "risu-set-character-regex-scripts",
+      `add/modify character (${char.name}) regex script (${name})`,
+    );
+    if (denied) return denied;
 
-    if (
-      !(await this.promptAccess(
-        "risu-set-character-regex-scripts",
-        `add/modify character (${char.name}) regex script (${name})`,
-      ))
-    ) {
-      return [
-        {
-          type: "text",
-          text: "Access denied by user.",
-        },
-      ];
-    }
-
-    if (!char.customscript) char.customscript = [];
-
-    const scriptIndex = char.customscript.findIndex((script) => {
-      const displayName =
-        script.comment ||
-        "Unnamed " + pickHashRand(5515, script.in + script.out);
-      return displayName === name;
-    });
+    const scripts = getCustomScripts(char);
+    const scriptIndex = scripts.findIndex(
+      (script) => characterRegexScriptName(script) === name,
+    );
     if (scriptIndex === -1) {
-      const newScript = {
-        comment: newName || name,
-        in: regexIn || "",
-        out: regexOut || "",
-        type: type || "editdisplay",
-        flag: flag || "",
-        ableFlag: ableFlag !== undefined ? ableFlag : true,
-      };
-
-      char.customscript.push(newScript);
+      scripts.push(createCharacterRegexScript(name, options));
       const sql = await getSqlStorage();
-      await sql.character.update(char.chaId, {
-        customscript: char.customscript,
-      });
+      await sql.character.update(char.chaId, { customscript: scripts });
+      const addedName = options.newName || name;
       return [
         {
           type: "text",
-          text: `Successfully added regex script "${newName || name}" to character ${char.name || char.chaId}`,
+          text: `Successfully added regex script "${addedName}" to character ${char.name || char.chaId}`,
         },
       ];
     }
 
-    const script = char.customscript[scriptIndex];
-
-    if (newName !== undefined) script.comment = newName;
-    if (regexIn !== undefined) script.in = regexIn;
-    if (regexOut !== undefined) script.out = regexOut;
-    if (type !== undefined) script.type = type;
-    if (flag !== undefined) script.flag = flag;
-    if (ableFlag !== undefined) script.ableFlag = ableFlag;
+    const script = scripts[scriptIndex];
+    updateCharacterRegexScript(script, options);
 
     const sql = await getSqlStorage();
-    await sql.character.update(char.chaId, { customscript: char.customscript });
-
+    await sql.character.update(char.chaId, { customscript: scripts });
     return [
       {
         type: "text",
@@ -946,47 +663,20 @@ export class CharacterHandler extends MCPToolHandler {
     id: string,
     name: string,
   ): Promise<RPCToolCallContent[]> {
-    const char: CharacterFields | groupChat | undefined = await getCharacter(id);
-    if (!char) {
-      return [
-        {
-          type: "text",
-          text: `Error: Character with ID ${id} not found.`,
-        },
-      ];
-    }
+    const result = await this.getCharacterOrError(id);
+    if (!result.ok) return result.content;
+    const char = result.char;
 
-    if (char.type === "group") {
-      return [
-        {
-          type: "text",
-          text: `Error: The id pointed to a group chat, not a character.`,
-        },
-      ];
-    }
+    const denied = await this.checkAccess(
+      "risu-delete-character-regex-scripts",
+      `delete character (${char.name}) regex script (${name})`,
+    );
+    if (denied) return denied;
 
-    if (
-      !(await this.promptAccess(
-        "risu-delete-character-regex-scripts",
-        `delete character (${char.name}) regex script (${name})`,
-      ))
-    ) {
-      return [
-        {
-          type: "text",
-          text: "Access denied by user.",
-        },
-      ];
-    }
-
-    if (!char.customscript) char.customscript = [];
-
-    const scriptIndex = char.customscript.findIndex((script) => {
-      const displayName =
-        script.comment ||
-        "Unnamed " + pickHashRand(5515, script.in + script.out);
-      return displayName === name;
-    });
+    const scripts = getCustomScripts(char);
+    const scriptIndex = scripts.findIndex(
+      (script) => characterRegexScriptName(script) === name,
+    );
     if (scriptIndex === -1) {
       return [
         {
@@ -996,10 +686,9 @@ export class CharacterHandler extends MCPToolHandler {
       ];
     }
 
-    char.customscript.splice(scriptIndex, 1);
+    scripts.splice(scriptIndex, 1);
     const sql = await getSqlStorage();
-    await sql.character.update(char.chaId, { customscript: char.customscript });
-
+    await sql.character.update(char.chaId, { customscript: scripts });
     return [
       {
         type: "text",
@@ -1011,27 +700,12 @@ export class CharacterHandler extends MCPToolHandler {
   async getCharacterAdditionalAssets(
     id: string,
   ): Promise<RPCToolCallContent[]> {
-    const char: CharacterFields | groupChat | undefined = await getCharacter(id);
-    if (!char) {
-      return [
-        {
-          type: "text",
-          text: `Error: Character with ID ${id} not found.`,
-        },
-      ];
-    }
-
-    if (char.type === "group") {
-      return [
-        {
-          type: "text",
-          text: `Error: The id pointed to a group chat, not a character.`,
-        },
-      ];
-    }
+    const result = await this.getCharacterOrError(id);
+    if (!result.ok) return result.content;
+    const char = result.char;
 
     const assets = (char.additionalAssets || []).map((asset) => ({
-      name: asset[0] || "Unnamed " + pickHashRand(5515, asset[1] + asset[2]),
+      name: characterAssetName(asset),
       path: asset[1],
       ext: asset[2],
     }));
@@ -1048,46 +722,20 @@ export class CharacterHandler extends MCPToolHandler {
     id: string,
     assetName: string,
   ): Promise<RPCToolCallContent[]> {
-    const char: CharacterFields | groupChat | undefined = await getCharacter(id);
-    if (!char) {
-      return [
-        {
-          type: "text",
-          text: `Error: Character with ID ${id} not found.`,
-        },
-      ];
-    }
+    const result = await this.getCharacterOrError(id);
+    if (!result.ok) return result.content;
+    const char = result.char;
 
-    if (char.type === "group") {
-      return [
-        {
-          type: "text",
-          text: `Error: The id pointed to a group chat, not a character.`,
-        },
-      ];
-    }
+    const denied = await this.checkAccess(
+      "risu-delete-character-additional-assets",
+      `delete character (${char.name}) additional asset (${assetName})`,
+    );
+    if (denied) return denied;
 
-    if (
-      !(await this.promptAccess(
-        "risu-delete-character-additional-assets",
-        `delete character (${char.name}) additional asset (${assetName})`,
-      ))
-    ) {
-      return [
-        {
-          type: "text",
-          text: "Access denied by user.",
-        },
-      ];
-    }
-
-    if (!char.additionalAssets) char.additionalAssets = [];
-
-    const assetIndex = char.additionalAssets.findIndex((asset) => {
-      const displayName =
-        asset[0] || "Unnamed " + pickHashRand(5515, asset[1] + asset[2]);
-      return displayName === assetName;
-    });
+    const assets = char.additionalAssets ?? [];
+    const assetIndex = assets.findIndex(
+      (asset) => characterAssetName(asset) === assetName,
+    );
     if (assetIndex === -1) {
       return [
         {
@@ -1097,12 +745,9 @@ export class CharacterHandler extends MCPToolHandler {
       ];
     }
 
-    char.additionalAssets.splice(assetIndex, 1);
+    assets.splice(assetIndex, 1);
     const sql = await getSqlStorage();
-    await sql.character.update(char.chaId, {
-      additionalAssets: char.additionalAssets,
-    });
-
+    await sql.character.update(char.chaId, { additionalAssets: assets });
     return [
       {
         type: "text",
@@ -1112,34 +757,19 @@ export class CharacterHandler extends MCPToolHandler {
   }
 
   async getCharacterLuaScript(id: string): Promise<RPCToolCallContent[]> {
-    const char: CharacterFields | groupChat | undefined = await getCharacter(id);
-    if (!char) {
-      return [
-        {
-          type: "text",
-          text: `Error: Character with ID ${id} not found.`,
-        },
-      ];
-    }
+    const result = await this.getCharacterOrError(id);
+    if (!result.ok) return result.content;
+    const char = result.char;
 
-    if (char.type === "group") {
-      return [
-        {
-          type: "text",
-          text: `Error: The id pointed to a group chat, not a character.`,
-        },
-      ];
-    }
-
-    const firstTrigger = char.triggerscript?.[0];
+    const firstEffect = getFirstTriggerEffect(char);
     if (
-      firstTrigger?.effect?.[0]?.type === "triggerlua" &&
-      firstTrigger.effect[0].code.trim().length > 0
+      firstEffect?.type === "triggerlua" &&
+      firstEffect.code.trim().length > 0
     ) {
       return [
         {
           type: "text",
-          text: firstTrigger.effect[0].code,
+          text: firstEffect.code,
         },
       ];
     }
@@ -1156,46 +786,22 @@ export class CharacterHandler extends MCPToolHandler {
     id: string,
     code: string,
   ): Promise<RPCToolCallContent[]> {
-    const char: CharacterFields | groupChat | undefined = await getCharacter(id);
-    if (!char) {
-      return [
-        {
-          type: "text",
-          text: `Error: Character with ID ${id} not found.`,
-        },
-      ];
-    }
+    const result = await this.getCharacterOrError(id);
+    if (!result.ok) return result.content;
+    const char = result.char;
 
-    if (char.type === "group") {
-      return [
-        {
-          type: "text",
-          text: `Error: The id pointed to a group chat, not a character.`,
-        },
-      ];
-    }
+    const denied = await this.checkAccess(
+      "risu-set-character-lua-script",
+      `modify character (${char.name}) lua script`,
+    );
+    if (denied) return denied;
 
-    if (
-      !(await this.promptAccess(
-        "risu-set-character-lua-script",
-        `modify character (${char.name}) lua script`,
-      ))
-    ) {
-      return [
-        {
-          type: "text",
-          text: "Access denied by user.",
-        },
-      ];
-    }
-
-    const firstTrigger = char.triggerscript?.[0];
-    const firstEffect = firstTrigger?.effect?.[0];
+    const firstEffect = getFirstTriggerEffect(char);
     if (firstEffect?.type === "triggerlua") {
       firstEffect.code = code;
       const sql = await getSqlStorage();
       await sql.character.update(char.chaId, {
-        triggerscript: char.triggerscript,
+        triggerscript: getTriggerScripts(char),
       });
       return [
         {
@@ -1217,13 +823,10 @@ export class CharacterHandler extends MCPToolHandler {
     count: number = 100,
     offset: number = 0,
   ): Promise<RPCToolCallContent[]> {
-    if (count > 100) count = 100;
-    if (count < 1) count = 1;
-    if (offset < 0) offset = 0;
-
+    const page = clampPagination(count, offset);
     const sql = await getSqlStorage();
     const characters = (
-      await sql.character.list({ offset, limit: count })
+      await sql.character.list({ offset: page.offset, limit: page.count })
     ).map((char) => ({
       id: char.chaId,
       name: char.name || "Unnamed",

@@ -1,0 +1,235 @@
+import { v4 } from "uuid";
+import { fetchNative, openURL } from "../../core/globalApi.svelte";
+import { alertInput } from "../../gui/alert";
+import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
+import { objectProperty } from "@risuai/protocol/objectProperty.ts";
+import type { MCPClient } from "./mcplib";
+
+const SHARED_TEXT_ENCODER = new TextEncoder();
+
+type DiscoveryUrls = {
+  authorization_endpoint: string;
+  token_endpoint: string;
+  registration_endpoint: string;
+};
+
+function readStringField(value: unknown, key: string): string | undefined {
+  const obj = parseJsonObject(value);
+  if (!obj) return undefined;
+  const field = objectProperty(obj, key);
+  return typeof field === "string" ? field : undefined;
+}
+
+async function tryRefreshToken(client: MCPClient): Promise<boolean> {
+  const getRefreshToken = client.getRefreshToken;
+  if (!getRefreshToken) return false;
+  const refreshTokenData = await getRefreshToken();
+  const tokenResponse = await fetchNative(refreshTokenData.tokenUrl, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/x-www-form-urlencoded",
+    },
+    body: new URLSearchParams({
+      grant_type: "refresh_token",
+      refresh_token: refreshTokenData.refreshToken,
+      client_id: refreshTokenData.clientId,
+      client_secret: refreshTokenData.clientSecret,
+    }).toString(),
+  });
+  if (tokenResponse.status === 200) return false;
+  const raw: unknown = await tokenResponse.json();
+  const accessToken = readStringField(raw, "access_token");
+  client.accessToken = accessToken ?? null;
+  return true;
+}
+
+async function discoverUrls(discoveryUrl: URL): Promise<DiscoveryUrls> {
+  const oauthResponse = await fetchNative(discoveryUrl.toString(), {
+    method: "GET",
+    headers: {
+      Accept: "application/json",
+    },
+  });
+
+  const defaults: DiscoveryUrls = {
+    authorization_endpoint: discoveryUrl.origin + "/authorize",
+    token_endpoint: discoveryUrl.origin + "/token",
+    registration_endpoint: discoveryUrl.origin + "/register",
+  };
+  if (oauthResponse.status !== 200) return defaults;
+  const raw: unknown = await oauthResponse.json();
+  return {
+    authorization_endpoint:
+      readStringField(raw, "authorization_endpoint") ??
+      defaults.authorization_endpoint,
+    token_endpoint:
+      readStringField(raw, "token_endpoint") ?? defaults.token_endpoint,
+    registration_endpoint:
+      readStringField(raw, "registration_endpoint") ??
+      defaults.registration_endpoint,
+  };
+}
+
+async function registerClient(
+  registrationEndpoint: string,
+  redirectURL: string,
+): Promise<{ clientId: string; clientSecret: string }> {
+  const registerResponse = await fetchNative(registrationEndpoint, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    },
+    body: JSON.stringify({
+      client_name: "RS-MCP-CLIENT",
+      redirect_uris: [redirectURL],
+      response_types: ["code"],
+      grant_types: ["authorization_code"],
+      token_endpoint_auth_method: "client_secret_basic",
+    }),
+  });
+  if (registerResponse.status !== 201) {
+    throw new Error("Failed to register client with OAuth server");
+  }
+  const raw: unknown = await registerResponse.json();
+  const clientId = readStringField(raw, "client_id");
+  const clientSecret = readStringField(raw, "client_secret");
+  if (!clientId || !clientSecret) {
+    throw new Error("Failed to register client with OAuth server");
+  }
+  return { clientId, clientSecret };
+}
+
+async function buildAuthorizationUrl(
+  discoveryURLS: DiscoveryUrls,
+  clientId: string,
+  redirectURL: string,
+): Promise<{ authUrl: URL; codeVerifier: string }> {
+  const codeVerifier = (v4() + v4()).replace(/-/g, "");
+  const sha256 = await crypto.subtle.digest(
+    "SHA-256",
+    SHARED_TEXT_ENCODER.encode(codeVerifier),
+  );
+  const codeChallenge = Buffer.from(sha256)
+    .toString("base64")
+    .replace(/=/g, "")
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_");
+
+  const authUrl = new URL(discoveryURLS.authorization_endpoint);
+  authUrl.searchParams.set("client_id", clientId);
+  authUrl.searchParams.set("response_type", "code");
+  authUrl.searchParams.set("redirect_uri", redirectURL);
+  authUrl.searchParams.set("scope", "");
+  authUrl.searchParams.set("state", v4());
+  authUrl.searchParams.set("code_challenge", codeChallenge);
+  authUrl.searchParams.set("code_challenge_method", "S256");
+  return { authUrl, codeVerifier };
+}
+
+async function requestAuthorizationCode(): Promise<string> {
+  const code = await alertInput("Input Authorization Code");
+  const authHelperResponse = await fetchNative(
+    "https://account.sionyw.com/oauthhelper/api",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        code: code,
+      }),
+      headers: {
+        Accept: "application/json",
+      },
+    },
+  );
+
+  const raw: unknown = await authHelperResponse.json();
+  const helperObj = parseJsonObject(raw);
+  if (!helperObj || objectProperty(helperObj, "success") !== true) {
+    throw new Error("Failed to get authorization code from helper");
+  }
+  const payloadObj = parseJsonObject(objectProperty(helperObj, "payload"));
+  const payloadCode = payloadObj
+    ? objectProperty(payloadObj, "code")
+    : undefined;
+  return typeof payloadCode === "string" ? payloadCode : "";
+}
+
+type TokenExchangeContext = {
+  client: MCPClient;
+  discoveryURLS: DiscoveryUrls;
+  clientId: string;
+  clientSecret: string;
+  redirectURL: string;
+  codeVerifier: string;
+};
+
+async function exchangeAuthorizationCode(
+  context: TokenExchangeContext,
+): Promise<void> {
+  const {
+    client,
+    discoveryURLS,
+    clientId,
+    clientSecret,
+    redirectURL,
+    codeVerifier,
+  } = context;
+  const code = await requestAuthorizationCode();
+  const tokenResponse = await fetchNative(discoveryURLS.token_endpoint, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/x-www-form-urlencoded",
+    },
+    body: new URLSearchParams({
+      grant_type: "authorization_code",
+      code: code,
+      redirect_uri: redirectURL,
+      client_id: clientId,
+      client_secret: clientSecret,
+      code_verifier: codeVerifier,
+    }).toString(),
+  });
+
+  if (tokenResponse.status !== 200) {
+    throw new Error("Failed to exchange authorization code for access token");
+  }
+
+  const raw: unknown = await tokenResponse.json();
+  const refreshToken = readStringField(raw, "refresh_token") ?? "";
+  if (client.registerRefreshToken) {
+    client.registerRefreshToken({
+      clientId,
+      clientSecret,
+      refreshToken,
+      tokenUrl: discoveryURLS.token_endpoint,
+    });
+  }
+  client.accessToken = readStringField(raw, "access_token") ?? null;
+}
+
+export async function performOAuthLogin(client: MCPClient): Promise<void> {
+  if (await tryRefreshToken(client)) return;
+
+  const OauthDiscovery = new URL(client.url);
+  OauthDiscovery.pathname = "/.well-known/oauth-authorization-server";
+  const discoveryURLS = await discoverUrls(OauthDiscovery);
+  const redirectURL = "https://account.sionyw.com/oauthhelper";
+  const { clientId, clientSecret } = await registerClient(
+    discoveryURLS.registration_endpoint,
+    redirectURL,
+  );
+  const { authUrl, codeVerifier } = await buildAuthorizationUrl(
+    discoveryURLS,
+    clientId,
+    redirectURL,
+  );
+  openURL(authUrl.toString());
+  await exchangeAuthorizationCode({
+    client,
+    discoveryURLS,
+    clientId,
+    clientSecret,
+    redirectURL,
+    codeVerifier,
+  });
+}

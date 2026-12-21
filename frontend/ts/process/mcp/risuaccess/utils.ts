@@ -9,14 +9,30 @@ import {
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 
-const CHARACTER_READ_KEYS = [...CHARACTER_KEYS] as [
-  keyof CharacterFields,
-  ...(keyof CharacterFields)[],
-];
-const GROUP_READ_KEYS = [...GROUP_CHAT_KEYS] as [
-  keyof GroupChatFields,
-  ...(keyof GroupChatFields)[],
-];
+const [FIRST_CHARACTER_KEY, ...REST_CHARACTER_KEYS] = CHARACTER_KEYS;
+const [FIRST_GROUP_KEY, ...REST_GROUP_KEYS] = GROUP_CHAT_KEYS;
+
+async function readAllCharacterFields(
+  sql: Awaited<ReturnType<typeof getSqlStorage>>,
+  targetId: string,
+): Promise<CharacterFields | undefined> {
+  return await sql.character.read(
+    targetId,
+    FIRST_CHARACTER_KEY,
+    ...REST_CHARACTER_KEYS,
+  );
+}
+
+async function readAllGroupFields(
+  sql: Awaited<ReturnType<typeof getSqlStorage>>,
+  targetId: string,
+): Promise<GroupChatFields | undefined> {
+  return await sql.group.read(
+    targetId,
+    FIRST_GROUP_KEY,
+    ...REST_GROUP_KEYS,
+  );
+}
 
 /**
  * Loads a character or group by ID/name, or the active selection when ID is empty.
@@ -32,11 +48,11 @@ export async function getCharacter(
   let targetId: string | undefined;
 
   if (!id) {
-    targetId = activeSelection.chaId ?? undefined;
+    targetId = activeSelection.chaId || undefined;
   } else {
     try {
       const fields = await sql.character.read(id, "chaId");
-      targetId = fields.chaId ?? id;
+      targetId = fields.chaId;
     } catch {
       const matches = await sql.character.searchByName(id, 100);
       targetId = matches.find((item) => item.name === id)?.id;
@@ -45,12 +61,13 @@ export async function getCharacter(
 
   if (!targetId) return undefined;
   try {
-    const fields = await sql.character.read(targetId, ...CHARACTER_READ_KEYS);
+    const fields = await readAllCharacterFields(sql, targetId);
     return fields;
   } catch {
     try {
-      const fields = await sql.group.read(targetId, ...GROUP_READ_KEYS);
-      return fields as unknown as groupChat;
+      const fields = await readAllGroupFields(sql, targetId);
+      if (!fields) return undefined;
+      return { ...fields, chats: [], chatFolders: [], chatPage: 0 };
     } catch {
       return undefined;
     }

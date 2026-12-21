@@ -1,5 +1,7 @@
 import { MCPClientLike } from "./internalmcp";
-import type { RPCToolCallContent } from "./mcplib";
+import type { MCPTool, RPCToolCallContent } from "./mcplib";
+import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
+import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 
 export class DiceClient extends MCPClientLike {
   constructor() {
@@ -9,8 +11,9 @@ export class DiceClient extends MCPClientLike {
     this.serverInfo.instructions =
       "A tool to roll dice in various formats. like '2d6+3' or 'd20'.";
   }
-  async getToolList() {
-    return [
+
+  getToolList(): Promise<MCPTool[]> {
+    return Promise.resolve([
       {
         name: "rollDice",
         description: "Roll dice based on the given notation.",
@@ -25,20 +28,30 @@ export class DiceClient extends MCPClientLike {
           required: ["notation"],
         },
       },
-    ];
+    ]);
   }
-  async callTool(toolName: string, args: any): Promise<RPCToolCallContent[]> {
+
+  callTool(
+    toolName: string,
+    args: unknown,
+  ): Promise<RPCToolCallContent[]> {
     if (toolName === "rollDice") {
-      const notation: string = args.notation;
-      const result = rollDice(notation);
-      return [
+      const parsedArgs = parseJsonObject(args);
+      const notationValue = parsedArgs
+        ? objectProperty(parsedArgs, "notation")
+        : undefined;
+      if (typeof notationValue !== "string") {
+        return Promise.reject(new Error("Invalid dice notation"));
+      }
+      const result = rollDice(notationValue);
+      return Promise.resolve([
         {
           type: "text",
-          text: `Rolled ${notation}: ${result.total} (Details: ${result.details})`,
+          text: `Rolled ${notationValue}: ${result.total} (Details: ${result.details})`,
         },
-      ];
+      ]);
     }
-    throw new Error(`Unknown tool: ${toolName}`);
+    return Promise.reject(new Error(`Unknown tool: ${toolName}`));
   }
 }
 

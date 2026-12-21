@@ -2,6 +2,32 @@ import { requestChatData } from "../request/chatRequestOrchestrator";
 import { MCPClientLike } from "./internalmcp";
 import type { MCPToolCallContext } from "./mcp";
 import type { MCPTool, RPCToolCallContent } from "./mcplib";
+import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
+import { objectProperty } from "@risuai/protocol/objectProperty.ts";
+
+type ChatMessageInput = {
+  role: string;
+  content: string;
+};
+
+function parseMessageInput(value: unknown): ChatMessageInput | null {
+  if (!value || typeof value !== "object") return null;
+  const role = objectProperty(value, "role");
+  const content = objectProperty(value, "content");
+  if (typeof role !== "string" || typeof content !== "string") return null;
+  return { role, content };
+}
+
+function parseMessagesInput(value: unknown): ChatMessageInput[] | null {
+  if (!Array.isArray(value)) return null;
+  const result: ChatMessageInput[] = [];
+  for (const item of value) {
+    const parsed = parseMessageInput(item);
+    if (!parsed) return null;
+    result.push(parsed);
+  }
+  return result;
+}
 
 export class AIAccessClient extends MCPClientLike {
   private directoryHandle: FileSystemDirectoryHandle | null = null;
@@ -13,8 +39,9 @@ export class AIAccessClient extends MCPClientLike {
     this.serverInfo.instructions =
       "Client for accessing AI services and tools.";
   }
-  async getToolList(): Promise<MCPTool[]> {
-    return [
+
+  getToolList(): Promise<MCPTool[]> {
+    return Promise.resolve([
       {
         name: "runLLM",
         description:
@@ -51,17 +78,22 @@ export class AIAccessClient extends MCPClientLike {
           required: ["model", "messages"],
         },
       },
-    ];
+    ]);
   }
 
   async callTool(
     methodName: string,
-    args: any,
+    args: unknown,
     context?: MCPToolCallContext,
   ): Promise<RPCToolCallContent[]> {
     if (methodName === "runLLM") {
-      const { model, messages } = args;
-      if (!model || !messages || !Array.isArray(messages)) {
+      const parsedArgs = parseJsonObject(args);
+      const modelValue = parsedArgs ? objectProperty(parsedArgs, "model") : undefined;
+      const messagesValue = parsedArgs
+        ? objectProperty(parsedArgs, "messages")
+        : undefined;
+      const messages = parseMessagesInput(messagesValue);
+      if (!modelValue || !messages || !Array.isArray(messagesValue)) {
         return [
           {
             type: "text",
@@ -72,15 +104,12 @@ export class AIAccessClient extends MCPClientLike {
 
       const r = await requestChatData(
         {
-          formated: messages.map((msg: any) => ({
-            role: msg.role,
-            content: msg.content,
-          })),
+          formated: messages,
           bias: {},
           currentChar: context?.currentChar,
           triggerTarget: context?.chatTarget,
         },
-        model === "lite" ? "otherAx" : "model",
+        modelValue === "lite" ? "otherAx" : "model",
       );
 
       return [

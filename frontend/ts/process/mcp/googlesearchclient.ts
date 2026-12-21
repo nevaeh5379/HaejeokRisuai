@@ -3,6 +3,14 @@ import type { MCPTool, RPCToolCallContent } from "./mcplib";
 import { fetchNative } from "../../core/globalApi.svelte";
 import { alertInput } from "../../gui/alert";
 import localforage from "localforage";
+import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
+import { objectProperty } from "@risuai/protocol/objectProperty.ts";
+import type { JsonObject } from "@risuai/protocol/json.ts";
+import { getGoogleSearchTools } from "./googlesearchTools";
+
+type ImageSize = ImageSearchArgs["imageSize"];
+type ImageType = ImageSearchArgs["imageType"];
+type ImageColorType = ImageSearchArgs["imageColorType"];
 
 interface WebSearchArgs {
   query: string;
@@ -29,6 +37,147 @@ interface ImageSearchArgs {
 interface GoogleSearchCredentials {
   apiKey: string;
   searchEngineId: string;
+}
+
+function readString(obj: JsonObject, key: string): string | undefined {
+  const value = objectProperty(obj, key);
+  return typeof value === "string" ? value : undefined;
+}
+
+function readNumber(obj: JsonObject, key: string): number | undefined {
+  const value = objectProperty(obj, key);
+  return typeof value === "number" ? value : undefined;
+}
+
+function parseSafe(value: string | undefined): "active" | "off" | undefined {
+  if (value === "active" || value === "off") return value;
+  return undefined;
+}
+
+function parseWebSearchArgs(args: unknown): WebSearchArgs {
+  const obj = parseJsonObject(args) ?? {};
+  return {
+    query: readString(obj, "query") ?? "",
+    num: readNumber(obj, "num"),
+    start: readNumber(obj, "start"),
+    dateRestrict: readString(obj, "dateRestrict"),
+    siteSearch: readString(obj, "siteSearch"),
+    fileType: readString(obj, "fileType"),
+    language: readString(obj, "language"),
+    safe: parseSafe(readString(obj, "safe")),
+  };
+}
+
+function parseImageSize(value: string | undefined): ImageSize {
+  if (value === "huge") return value;
+  if (value === "icon") return value;
+  if (value === "large") return value;
+  if (value === "medium") return value;
+  if (value === "small") return value;
+  if (value === "xlarge") return value;
+  if (value === "xxlarge") return value;
+  return undefined;
+}
+
+function parseImageType(value: string | undefined): ImageType {
+  if (value === "clipart") return value;
+  if (value === "face") return value;
+  if (value === "lineart") return value;
+  if (value === "stock") return value;
+  if (value === "photo") return value;
+  if (value === "animated") return value;
+  return undefined;
+}
+
+function parseImageColorType(value: string | undefined): ImageColorType {
+  if (value === "color") return value;
+  if (value === "gray") return value;
+  if (value === "mono") return value;
+  if (value === "trans") return value;
+  return undefined;
+}
+
+function parseImageSearchArgs(args: unknown): ImageSearchArgs {
+  const obj = parseJsonObject(args) ?? {};
+  return {
+    query: readString(obj, "query") ?? "",
+    num: readNumber(obj, "num"),
+    start: readNumber(obj, "start"),
+    imageSize: parseImageSize(readString(obj, "imageSize")),
+    imageType: parseImageType(readString(obj, "imageType")),
+    imageColorType: parseImageColorType(readString(obj, "imageColorType")),
+    safe: parseSafe(readString(obj, "safe")),
+  };
+}
+
+function readStringValue(value: unknown): string | undefined {
+  return typeof value === "string" ? value : undefined;
+}
+
+function readNumberValue(value: unknown): number | undefined {
+  return typeof value === "number" ? value : undefined;
+}
+
+function buildBaseResultItem(
+  item: JsonObject,
+  position: number,
+): { [key: string]: string | number | undefined } {
+  const title = objectProperty(item, "title");
+  const snippet = objectProperty(item, "snippet");
+  return {
+    position,
+    title: title || "No title",
+    link: readStringValue(objectProperty(item, "link")),
+    displayLink: readStringValue(objectProperty(item, "displayLink")),
+    snippet: snippet || "No snippet available",
+  };
+}
+
+function buildImageFields(
+  item: JsonObject,
+): { [key: string]: string | number | undefined } {
+  const imageObj = parseJsonObject(objectProperty(item, "image"));
+  if (!imageObj) return {};
+  return {
+    thumbnail: readStringValue(objectProperty(imageObj, "thumbnailLink")),
+    contextLink: readStringValue(objectProperty(imageObj, "contextLink")),
+    width: readNumberValue(objectProperty(imageObj, "width")),
+    height: readNumberValue(objectProperty(imageObj, "height")),
+    size: readNumberValue(objectProperty(imageObj, "byteSize")),
+  };
+}
+
+function buildResultItem(
+  itemValue: unknown,
+  position: number,
+  image: boolean,
+): { [key: string]: string | number | undefined } {
+  const item = parseJsonObject(itemValue) ?? {};
+  const base = buildBaseResultItem(item, position);
+  if (!image) return base;
+  return { ...base, ...buildImageFields(item) };
+}
+
+function extractSearchInfo(data: JsonObject): {
+  totalResults: unknown;
+  searchTime: unknown;
+  items: unknown;
+} {
+  const info = parseJsonObject(objectProperty(data, "searchInformation"));
+  return {
+    totalResults: info ? objectProperty(info, "totalResults") : undefined,
+    searchTime: info ? objectProperty(info, "searchTime") : undefined,
+    items: objectProperty(data, "items"),
+  };
+}
+
+function getSearchValidationError(
+  query: string,
+): RPCToolCallContent[] | null {
+  if (!query || !query.trim()) {
+    return [{ type: "text", text: "Search query cannot be empty." }];
+  }
+  return null;
 }
 
 export class GoogleSearchClient extends MCPClientLike {
@@ -97,140 +246,20 @@ export class GoogleSearchClient extends MCPClientLike {
     this.SEARCH_ENGINE_ID = credentials.searchEngineId;
   }
 
-  async getToolList(): Promise<MCPTool[]> {
-    return [
-      {
-        name: "google_search",
-        description:
-          "Search the web using Google Custom Search API. Returns web page results with titles, links, and snippets.",
-        inputSchema: {
-          type: "object",
-          properties: {
-            query: {
-              type: "string",
-              description: "The search query to execute",
-            },
-            num: {
-              type: "integer",
-              description:
-                "Number of search results to return (1-10, default: 10)",
-              minimum: 1,
-              maximum: 10,
-              default: 10,
-            },
-            start: {
-              type: "integer",
-              description:
-                "The index of the first result to return (default: 1)",
-              minimum: 1,
-              default: 1,
-            },
-            dateRestrict: {
-              type: "string",
-              description:
-                "Restrict results to a specific time period (e.g., 'd1' for past day, 'w1' for past week)",
-            },
-            siteSearch: {
-              type: "string",
-              description:
-                "Restrict search to a specific site (e.g., 'reddit.com')",
-            },
-            fileType: {
-              type: "string",
-              description:
-                "Restrict search to specific file types (e.g., 'pdf', 'doc')",
-            },
-            language: {
-              type: "string",
-              description:
-                "Language code for search results (e.g., 'en', 'es')",
-            },
-            safe: {
-              type: "string",
-              description: "SafeSearch setting",
-              enum: ["active", "off"],
-              default: "active",
-            },
-          },
-          required: ["query"],
-        },
-      },
-      {
-        name: "google_search_images",
-        description:
-          "Search for images using Google Custom Search API. Returns image results with thumbnails, dimensions, and context.",
-        inputSchema: {
-          type: "object",
-          properties: {
-            query: {
-              type: "string",
-              description: "The image search query to execute",
-            },
-            num: {
-              type: "integer",
-              description:
-                "Number of image results to return (1-10, default: 10)",
-              minimum: 1,
-              maximum: 10,
-              default: 10,
-            },
-            start: {
-              type: "integer",
-              description:
-                "The index of the first result to return (default: 1)",
-              minimum: 1,
-              default: 1,
-            },
-            imageSize: {
-              type: "string",
-              description: "Size of images to search for",
-              enum: [
-                "huge",
-                "icon",
-                "large",
-                "medium",
-                "small",
-                "xlarge",
-                "xxlarge",
-              ],
-            },
-            imageType: {
-              type: "string",
-              description: "Type of images to search for",
-              enum: [
-                "clipart",
-                "face",
-                "lineart",
-                "stock",
-                "photo",
-                "animated",
-              ],
-            },
-            imageColorType: {
-              type: "string",
-              description: "Color type of images",
-              enum: ["color", "gray", "mono", "trans"],
-            },
-            safe: {
-              type: "string",
-              description: "SafeSearch setting",
-              enum: ["active", "off"],
-              default: "active",
-            },
-          },
-          required: ["query"],
-        },
-      },
-    ];
+  getToolList(): Promise<MCPTool[]> {
+    return Promise.resolve(getGoogleSearchTools());
   }
 
-  async callTool(toolName: string, args: any): Promise<RPCToolCallContent[]> {
+  async callTool(
+    toolName: string,
+    args: unknown,
+  ): Promise<RPCToolCallContent[]> {
     try {
       switch (toolName) {
         case "google_search":
-          return await this.performWebSearch(args);
+          return await this.performWebSearch(parseWebSearchArgs(args));
         case "google_search_images":
-          return await this.performImageSearch(args);
+          return await this.performImageSearch(parseImageSearchArgs(args));
         default:
           return [{ type: "text", text: `Unknown tool: ${toolName}` }];
       }
@@ -255,6 +284,86 @@ export class GoogleSearchClient extends MCPClientLike {
     return `${baseUrl}?${params.toString()}`;
   }
 
+  private async requestSearch(
+    url: string,
+  ): Promise<
+    | { ok: true; data: JsonObject; status: number }
+    | { ok: false; status: number; errorText: string }
+  > {
+    const response = await fetchNative(url, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+    });
+    if (!response.ok) {
+      const errorText = await response.text();
+      return { ok: false, status: response.status, errorText };
+    }
+    const raw: unknown = await response.json();
+    return { ok: true, data: parseJsonObject(raw) ?? {}, status: response.status };
+  }
+
+  private buildSearchSummary(
+    query: string,
+    data: JsonObject,
+    image: boolean,
+    start: number,
+  ): { text: string; empty: boolean } {
+    const { totalResults, searchTime, items } = extractSearchInfo(data);
+    if (!Array.isArray(items) || items.length === 0) {
+      return { text: "", empty: true };
+    }
+    const results = items.map((item, index) =>
+      buildResultItem(item, start + index, image),
+    );
+    return {
+      empty: false,
+      text: JSON.stringify(
+        {
+          query,
+          totalResults: totalResults || "unknown",
+          searchTime: searchTime || "unknown",
+          resultsCount: results.length,
+          results,
+        },
+        null,
+        2,
+      ),
+    };
+  }
+
+  private buildExtraParams(
+    common: {
+      num: number;
+      start: number;
+      safe: "active" | "off";
+    },
+    extras: Record<string, string | undefined>,
+    fixed?: Record<string, string>,
+  ): Record<string, string> {
+    const extraParams: Record<string, string> = {
+      num: common.num.toString(),
+      start: common.start.toString(),
+      safe: common.safe,
+      ...fixed,
+    };
+    for (const [key, value] of Object.entries(extras)) {
+      if (value) extraParams[key] = value;
+    }
+    return extraParams;
+  }
+
+  private getSearchConfigError(): RPCToolCallContent[] | null {
+    if (!this.API_KEY || !this.SEARCH_ENGINE_ID) {
+      return [
+        {
+          type: "text",
+          text: "Google Custom Search API key and Search Engine ID must be configured.",
+        },
+      ];
+    }
+    return null;
+  }
+
   private async performWebSearch(
     args: WebSearchArgs,
   ): Promise<RPCToolCallContent[]> {
@@ -269,49 +378,33 @@ export class GoogleSearchClient extends MCPClientLike {
       safe = "active",
     } = args;
 
-    if (!query || !query.trim()) {
-      return [{ type: "text", text: "Search query cannot be empty." }];
-    }
-
-    if (!this.API_KEY || !this.SEARCH_ENGINE_ID) {
-      return [
-        {
-          type: "text",
-          text: "Google Custom Search API key and Search Engine ID must be configured.",
-        },
-      ];
-    }
+    const validationError = getSearchValidationError(query);
+    if (validationError) return validationError;
+    const configError = this.getSearchConfigError();
+    if (configError) return configError;
 
     try {
-      const extraParams: Record<string, string> = {
-        num: num.toString(),
-        start: start.toString(),
-        safe: safe,
-      };
-
-      if (dateRestrict) extraParams.dateRestrict = dateRestrict;
-      if (siteSearch) extraParams.siteSearch = siteSearch;
-      if (fileType) extraParams.fileType = fileType;
-      if (language) extraParams.hl = language;
-
+      const extraParams = this.buildExtraParams(
+        { num, start, safe },
+        {
+          dateRestrict,
+          siteSearch,
+          fileType,
+          hl: language,
+        },
+      );
       const url = this.buildSearchUrl(query, extraParams);
-      const response = await fetchNative(url, {
-        method: "GET",
-        headers: { Accept: "application/json" },
-      });
-
+      const response = await this.requestSearch(url);
       if (!response.ok) {
-        const errorText = await response.text();
         return [
           {
             type: "text",
-            text: `Search API error (${response.status}): ${errorText}`,
+            text: `Search API error (${response.status}): ${response.errorText}`,
           },
         ];
       }
-
-      const data = await response.json();
-      if (!data.items || data.items.length === 0) {
+      const summary = this.buildSearchSummary(query, response.data, false, start);
+      if (summary.empty) {
         return [
           {
             type: "text",
@@ -319,24 +412,7 @@ export class GoogleSearchClient extends MCPClientLike {
           },
         ];
       }
-
-      const results = data.items.map((item: any, index: number) => ({
-        position: start + index,
-        title: item.title || "No title",
-        link: item.link,
-        snippet: item.snippet || "No snippet available",
-        displayLink: item.displayLink,
-      }));
-
-      const summary = {
-        query: query,
-        totalResults: data.searchInformation?.totalResults || "unknown",
-        searchTime: data.searchInformation?.searchTime || "unknown",
-        resultsCount: results.length,
-        results: results,
-      };
-
-      return [{ type: "text", text: JSON.stringify(summary, null, 2) }];
+      return [{ type: "text", text: summary.text }];
     } catch (error: unknown) {
       const errorMessage =
         error instanceof Error ? error.message : "Unknown error occurred";
@@ -357,49 +433,33 @@ export class GoogleSearchClient extends MCPClientLike {
       safe = "active",
     } = args;
 
-    if (!query || !query.trim()) {
-      return [{ type: "text", text: "Search query cannot be empty." }];
-    }
-
-    if (!this.API_KEY || !this.SEARCH_ENGINE_ID) {
-      return [
-        {
-          type: "text",
-          text: "Google Custom Search API key and Search Engine ID must be configured.",
-        },
-      ];
-    }
+    const validationError = getSearchValidationError(query);
+    if (validationError) return validationError;
+    const configError = this.getSearchConfigError();
+    if (configError) return configError;
 
     try {
-      const extraParams: Record<string, string> = {
-        num: num.toString(),
-        start: start.toString(),
-        searchType: "image",
-        safe: safe,
-      };
-
-      if (imageSize) extraParams.imgSize = imageSize;
-      if (imageType) extraParams.imgType = imageType;
-      if (imageColorType) extraParams.imgColorType = imageColorType;
-
+      const extraParams = this.buildExtraParams(
+        { num, start, safe },
+        {
+          imgSize: imageSize,
+          imgType: imageType,
+          imgColorType: imageColorType,
+        },
+        { searchType: "image" },
+      );
       const url = this.buildSearchUrl(query, extraParams);
-      const response = await fetchNative(url, {
-        method: "GET",
-        headers: { Accept: "application/json" },
-      });
-
+      const response = await this.requestSearch(url);
       if (!response.ok) {
-        const errorText = await response.text();
         return [
           {
             type: "text",
-            text: `Image search API error (${response.status}): ${errorText}`,
+            text: `Image search API error (${response.status}): ${response.errorText}`,
           },
         ];
       }
-
-      const data = await response.json();
-      if (!data.items || data.items.length === 0) {
+      const summary = this.buildSearchSummary(query, response.data, true, start);
+      if (summary.empty) {
         return [
           {
             type: "text",
@@ -407,29 +467,7 @@ export class GoogleSearchClient extends MCPClientLike {
           },
         ];
       }
-
-      const results = data.items.map((item: any, index: number) => ({
-        position: start + index,
-        title: item.title || "No title",
-        link: item.link,
-        displayLink: item.displayLink,
-        thumbnail: item.image?.thumbnailLink,
-        contextLink: item.image?.contextLink,
-        width: item.image?.width,
-        height: item.image?.height,
-        size: item.image?.byteSize,
-        snippet: item.snippet || "No snippet available",
-      }));
-
-      const summary = {
-        query: query,
-        totalResults: data.searchInformation?.totalResults || "unknown",
-        searchTime: data.searchInformation?.searchTime || "unknown",
-        resultsCount: results.length,
-        results: results,
-      };
-
-      return [{ type: "text", text: JSON.stringify(summary, null, 2) }];
+      return [{ type: "text", text: summary.text }];
     } catch (error: unknown) {
       const errorMessage =
         error instanceof Error ? error.message : "Unknown error occurred";

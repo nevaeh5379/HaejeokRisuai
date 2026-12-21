@@ -2,12 +2,52 @@ import { getChatVar, setChatVar } from "src/ts/parser/chatVar.svelte";
 import { MCPClientLike } from "./internalmcp";
 import type { MCPTool, RPCToolCallContent } from "./mcplib";
 import { HypaProcesser } from "../memory/hypamemory";
+import { parseJsonObject, parseJsonValue } from "@risuai/protocol/jsonValue.ts";
+import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 
 type GraphIndex = {
   name: string;
   summary: string;
   connections: string[];
 };
+
+function parseStringArray(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const result: string[] = [];
+  for (const item of value) {
+    if (typeof item === "string") result.push(item);
+  }
+  return result;
+}
+
+function parseGraphIndex(value: unknown): GraphIndex | null {
+  const obj = parseJsonObject(value);
+  if (!obj) return null;
+  const name = objectProperty(obj, "name");
+  const summary = objectProperty(obj, "summary");
+  if (typeof name !== "string" || typeof summary !== "string") return null;
+  return {
+    name,
+    summary,
+    connections: parseStringArray(objectProperty(obj, "connections")),
+  };
+}
+
+function loadGraph(): GraphIndex[] {
+  try {
+    const raw: unknown = JSON.parse(getChatVar("graphmem_graph"));
+    const parsed = parseJsonValue(raw);
+    if (!Array.isArray(parsed)) return [];
+    const graph: GraphIndex[] = [];
+    for (const item of parsed) {
+      const entry = parseGraphIndex(item);
+      if (entry) graph.push(entry);
+    }
+    return graph;
+  } catch {
+    return [];
+  }
+}
 
 export class GraphMemClient extends MCPClientLike {
   constructor() {
@@ -17,8 +57,8 @@ export class GraphMemClient extends MCPClientLike {
     this.serverInfo.instructions = "Memory management using graph database.";
   }
 
-  async getToolList(): Promise<MCPTool[]> {
-    return [
+  getToolList(): Promise<MCPTool[]> {
+    return Promise.resolve([
       {
         name: "writeMemory",
         description: "Write a memory entry to the graph database.",
@@ -67,10 +107,13 @@ export class GraphMemClient extends MCPClientLike {
           required: ["query"],
         },
       },
-    ];
+    ]);
   }
 
-  async callTool(toolName: string, args: any): Promise<RPCToolCallContent[]> {
+  async callTool(
+    toolName: string,
+    args: unknown,
+  ): Promise<RPCToolCallContent[]> {
     try {
       switch (toolName) {
         case "writeMemory": {
@@ -89,54 +132,55 @@ export class GraphMemClient extends MCPClientLike {
     }
   }
 
-  private async handleWriteMemory(args: any): Promise<RPCToolCallContent[]> {
-    const {
-      name,
-      summary,
-      connections = [],
-    }: {
-      name: string;
-      summary: string;
-      connections: string[];
-    } = args;
+  private handleWriteMemory(args: unknown): Promise<RPCToolCallContent[]> {
+    const parsedArgs = parseJsonObject(args);
+    const nameValue = parsedArgs
+      ? objectProperty(parsedArgs, "name")
+      : undefined;
+    const summaryValue = parsedArgs
+      ? objectProperty(parsedArgs, "summary")
+      : undefined;
+    const connectionsValue = parsedArgs
+      ? objectProperty(parsedArgs, "connections")
+      : undefined;
+    const name = typeof nameValue === "string" ? nameValue : String(nameValue);
+    const summary =
+      typeof summaryValue === "string" ? summaryValue : String(summaryValue);
+    const connections =
+      connectionsValue === undefined ? [] : parseStringArray(connectionsValue);
 
-    let graph: GraphIndex[] = [];
-
-    try {
-      graph = JSON.parse(getChatVar("graphmem_graph")) as GraphIndex[];
-    } catch (error) {}
-
+    const graph = loadGraph();
     graph.push({ name, summary, connections });
 
     setChatVar("graphmem_graph", JSON.stringify(graph));
-    return [
+    return Promise.resolve([
       { type: "text", text: `Memory entry "${name}" written successfully.` },
-    ];
+    ]);
   }
 
-  private async handleReadMemory(args: any): Promise<RPCToolCallContent[]> {
-    const {
-      query,
-      search_depth = 2,
-    }: {
-      query: string[];
-      search_depth?: number;
-      threshold?: number;
-    } = args;
+  private async handleReadMemory(
+    args: unknown,
+  ): Promise<RPCToolCallContent[]> {
+    const parsedArgs = parseJsonObject(args);
+    const queryValue = parsedArgs
+      ? objectProperty(parsedArgs, "query")
+      : undefined;
+    const depthValue = parsedArgs
+      ? objectProperty(parsedArgs, "search_depth")
+      : undefined;
+    let searchDepth = 2;
+    if (typeof depthValue === "number") searchDepth = depthValue;
+    else if (depthValue !== undefined) searchDepth = Number(depthValue);
 
-    let graph: GraphIndex[] = [];
+    const graph = loadGraph();
 
-    try {
-      graph = JSON.parse(getChatVar("graphmem_graph")) as GraphIndex[];
-    } catch (error) {}
-
-    if (!Array.isArray(query) || query.length === 0) {
+    if (!Array.isArray(queryValue) || queryValue.length === 0) {
       return [
         { type: "text", text: `Query must be a non-empty array of strings.` },
       ];
     }
 
-    if (!Array.isArray(graph) || graph.length === 0) {
+    if (graph.length === 0) {
       return [
         {
           type: "text",
@@ -145,6 +189,7 @@ export class GraphMemClient extends MCPClientLike {
       ];
     }
 
+    const query = parseStringArray(queryValue);
     const processer = new HypaProcesser();
     await processer.embedDocuments(graph.map((g) => g.name));
 
@@ -152,27 +197,56 @@ export class GraphMemClient extends MCPClientLike {
       queryTerm: string;
       entries: GraphIndex[];
     }[] = [];
-    for (let i = 0; i < query.length; i++) {
-      let currentEntries: GraphIndex[] = [];
-      let toSearch: string[] = [query[i]];
-      for (let depth = 0; depth < search_depth; depth++) {
-        const newEntries: GraphIndex[] = [];
-        for (const searchTerm of toSearch) {
-          const searched = await processer.similaritySearch(searchTerm);
-          for (const entry of searched) {
-            const found = graph.find((g) => g.name === entry);
-            if (found && !currentEntries.includes(found)) {
-              newEntries.push(found);
-            }
-          }
-        }
-        currentEntries = currentEntries.concat(newEntries);
-        toSearch = newEntries.flatMap((e) => e.connections);
-      }
-
-      results.push({ queryTerm: query[i], entries: currentEntries });
+    for (const queryTerm of query) {
+      const entries = await this.collectEntries(
+        processer,
+        graph,
+        queryTerm,
+        searchDepth,
+      );
+      results.push({ queryTerm, entries });
     }
 
     return [{ type: "text", text: JSON.stringify(results, null, 2) }];
+  }
+
+  private async collectEntries(
+    processer: HypaProcesser,
+    graph: GraphIndex[],
+    queryTerm: string,
+    searchDepth: number,
+  ): Promise<GraphIndex[]> {
+    let currentEntries: GraphIndex[] = [];
+    let toSearch: string[] = [queryTerm];
+    for (let depth = 0; depth < searchDepth; depth++) {
+      const newEntries = await this.searchTerms(
+        processer,
+        graph,
+        toSearch,
+        currentEntries,
+      );
+      currentEntries = currentEntries.concat(newEntries);
+      toSearch = newEntries.flatMap((e) => e.connections);
+    }
+    return currentEntries;
+  }
+
+  private async searchTerms(
+    processer: HypaProcesser,
+    graph: GraphIndex[],
+    searchTerms: string[],
+    currentEntries: GraphIndex[],
+  ): Promise<GraphIndex[]> {
+    const newEntries: GraphIndex[] = [];
+    for (const searchTerm of searchTerms) {
+      const searched = await processer.similaritySearch(searchTerm);
+      for (const entry of searched) {
+        const found = graph.find((g) => g.name === entry);
+        if (found && !currentEntries.includes(found)) {
+          newEntries.push(found);
+        }
+      }
+    }
+    return newEntries;
   }
 }

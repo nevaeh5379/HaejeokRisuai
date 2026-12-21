@@ -19,73 +19,85 @@ export interface ModuleRuleDecision {
   model?: string;
 }
 
+function extractPhrases(rule: ModuleRequestRule): string[] | null {
+  if (rule.enabled !== true || !Array.isArray(rule.phrases)) return null;
+  if (rule.phrases.some((p) => typeof p !== "string")) return null;
+  const phrases = rule.phrases
+    .map((phrase) => phrase.trim())
+    .filter((phrase) => phrase.length > 0);
+  return phrases.length > 0 ? phrases : null;
+}
+
+function getCandidateStart(
+  rule: ModuleRequestRule,
+  messages: readonly RuleMessage[],
+): number | null {
+  if (
+    rule.lastMessages !== undefined &&
+    (!Number.isSafeInteger(rule.lastMessages) || rule.lastMessages < 1)
+  ) {
+    return null;
+  }
+  return rule.lastMessages === undefined
+    ? 0
+    : Math.max(0, messages.length - rule.lastMessages);
+}
+
+function getCandidateMessages(
+  rule: ModuleRequestRule,
+  messages: readonly RuleMessage[],
+  start: number,
+): RuleMessage[] {
+  return messages
+    .slice(start)
+    .filter((m) => !rule.role || m.role === rule.role);
+}
+
+function matchesAllRequest(
+  phrases: string[],
+  candidateMessages: readonly RuleMessage[],
+): boolean {
+  if (!candidateMessages.length) return false;
+  const allContent = candidateMessages
+    .map((m) => (typeof m.content === "string" ? m.content : ""))
+    .join("\n");
+  return phrases.every((phrase) => allContent.includes(phrase));
+}
+
+function matchesInSingleMessage(
+  phrases: string[],
+  candidateMessages: readonly RuleMessage[],
+  mode: "all" | "any",
+): boolean {
+  return candidateMessages.some((message) => {
+    if (typeof message.content !== "string") return false;
+    if (mode === "all") {
+      return phrases.every((phrase) => message.content.includes(phrase));
+    }
+    return phrases.some((phrase) => message.content.includes(phrase));
+  });
+}
+
 export function matchesModuleRequestRule(
   rule: ModuleRequestRule,
   messages: readonly RuleMessage[],
   sourceModuleId?: string,
 ): boolean {
   // Module imports are untrusted: malformed/empty conditions must never match all.
-  if (!rule || rule.enabled !== true || !Array.isArray(rule.phrases)) {
-    return false;
-  }
   if (rule.sourceModuleId && rule.sourceModuleId !== sourceModuleId) {
     return false;
   }
-  if (rule.phrases.some((p) => typeof p !== "string")) return false;
-  const phrases = rule.phrases
-    .map((phrase) => phrase.trim())
-    .filter((phrase) => phrase.length > 0);
-  if (!phrases.length) return false;
-  if (
-    rule.lastMessages !== undefined &&
-    (!Number.isSafeInteger(rule.lastMessages) || rule.lastMessages < 1)
-  ) {
-    return false;
-  }
-  const start =
-    rule.lastMessages === undefined
-      ? 0
-      : Math.max(0, messages.length - rule.lastMessages);
-
+  const phrases = extractPhrases(rule);
+  if (!phrases) return false;
+  const start = getCandidateStart(rule, messages);
+  if (start === null) return false;
+  const candidateMessages = getCandidateMessages(rule, messages, start);
   const mode = rule.matchMode ?? "any";
 
   if (mode === "all_request") {
-    const candidateMessages = messages
-      .slice(start)
-      .filter((m) => !rule.role || m.role === rule.role);
-    if (!candidateMessages.length) return false;
-    const allContent = candidateMessages
-      .map((m) => (typeof m.content === "string" ? m.content : ""))
-      .join("\n");
-    return phrases.every((phrase) => allContent.includes(phrase));
+    return matchesAllRequest(phrases, candidateMessages);
   }
-
-  if (mode === "all") {
-    for (let i = start; i < messages.length; i++) {
-      const message = messages[i];
-      if (rule.role && message.role !== rule.role) continue;
-      if (
-        typeof message.content === "string" &&
-        phrases.every((phrase) => message.content.includes(phrase))
-      ) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  // Default mode ("any"): match if any phrase is present in any candidate message
-  for (let i = start; i < messages.length; i++) {
-    const message = messages[i];
-    if (rule.role && message.role !== rule.role) continue;
-    if (
-      typeof message.content === "string" &&
-      phrases.some((phrase) => message.content.includes(phrase))
-    ) {
-      return true;
-    }
-  }
-  return false;
+  return matchesInSingleMessage(phrases, candidateMessages, mode);
 }
 
 export function getRuleMatchScore(
@@ -118,33 +130,32 @@ export function getRuleMatchScore(
   return maxMatchedLength;
 }
 
-export function resolveModuleRequestRules(
-  modules: readonly RuleModule[],
+function getModuleMatchScore(
+  module: RuleModule,
   messages: readonly RuleMessage[],
   sourceModuleId?: string,
-): ModuleRuleDecision {
-  const matched = new Map<string, { module: RuleModule; score: number }>();
-  for (const module of modules) {
-    if (module.subModel && Array.isArray(module.subModelRequestRules)) {
-      let maxScore = -1;
-      for (const rule of module.subModelRequestRules) {
-        // If user mistakenly configured the module itself as source, treat as any caller
-        const effectiveRule =
-          rule.sourceModuleId === module.id
-            ? { ...rule, sourceModuleId: undefined }
-            : rule;
-        if (matchesModuleRequestRule(effectiveRule, messages, sourceModuleId)) {
-          const score = getRuleMatchScore(effectiveRule, messages);
-          if (score > maxScore) maxScore = score;
-        }
-      }
-      if (maxScore >= 0) matched.set(module.id, { module, score: maxScore });
+): number {
+  if (!module.subModel || !Array.isArray(module.subModelRequestRules)) {
+    return -1;
+  }
+  let maxScore = -1;
+  for (const rule of module.subModelRequestRules) {
+    // If user mistakenly configured the module itself as source, treat as any caller
+    const effectiveRule =
+      rule.sourceModuleId === module.id
+        ? { ...rule, sourceModuleId: undefined }
+        : rule;
+    if (matchesModuleRequestRule(effectiveRule, messages, sourceModuleId)) {
+      const score = getRuleMatchScore(effectiveRule, messages);
+      if (score > maxScore) maxScore = score;
     }
   }
+  return maxScore;
+}
 
-  const allMatches: { module: RuleModule; score: number }[] = [];
-  for (const match of matched.values()) allMatches.push(match);
-
+function buildDecision(
+  allMatches: { module: RuleModule; score: number }[],
+): ModuleRuleDecision {
   if (allMatches.length === 0) return { status: "unmatched", modules: [] };
 
   if (allMatches.length === 1) {
@@ -160,7 +171,6 @@ export function resolveModuleRequestRules(
   // Conflict resolution: prefer more specific (longer) match
   const maxScore = Math.max(...allMatches.map((m) => m.score));
   const bestMatches = allMatches.filter((m) => m.score === maxScore);
-
   if (bestMatches.length === 1) {
     return {
       status: "matched",
@@ -179,4 +189,20 @@ export function resolveModuleRequestRules(
     })),
     model: undefined,
   };
+}
+
+export function resolveModuleRequestRules(
+  modules: readonly RuleModule[],
+  messages: readonly RuleMessage[],
+  sourceModuleId?: string,
+): ModuleRuleDecision {
+  const matched = new Map<string, { module: RuleModule; score: number }>();
+  for (const module of modules) {
+    const maxScore = getModuleMatchScore(module, messages, sourceModuleId);
+    if (maxScore >= 0) matched.set(module.id, { module, score: maxScore });
+  }
+
+  const allMatches: { module: RuleModule; score: number }[] = [];
+  for (const match of matched.values()) allMatches.push(match);
+  return buildDecision(allMatches);
 }
