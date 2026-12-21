@@ -43,7 +43,7 @@
     }
 
     $effect.pre(() => {
-        processSrc(src)
+        void processSrc(src)
     });
 
 
@@ -110,13 +110,13 @@
     }
 </style>
 
-{#if currentSrc && currentSrc.length > 0}
+{#if currentSrc.length > 0}
     <div class="image-container"
         class:img-waifu={classType === 'waifu'}
         class:img-risu={classType === 'risu'}
         class:img-mobile={classType === 'mobile'}>
         {#if !showOldImage}
-            {#each currentSrc as img, i}
+            {#each currentSrc as img, i (i)}
                 {#if styleType === 'normal'}
                     <img
                         src={img}
@@ -138,9 +138,9 @@
             {/each}
         {:else}
             {#if oldStyleType === 'normal'}
-                {#each oldSrc as img2, i}
+                {#each oldSrc as img2, i (i)}
                     <img
-                        src={oldSrc[i]}
+                        src={img2}
                         alt="img"
                         class="old-image"
                         onanimationend={handleTransitionEnd}
@@ -150,10 +150,10 @@
                 {/each}
             {:else if oldStyleType === 'emp'}
                 
-                {#each oldSrc as img2, i}
+                {#each oldSrc as img2, i (i)}
                     {#if i <= 1}
                         <img
-                            src={oldSrc[i]}
+                            src={img2}
                             alt="img"
                             class="old-image"
                             onanimationend={handleTransitionEnd}
@@ -165,9 +165,9 @@
                 {/each}
             {/if}
             {#if styleType === 'normal'}
-                {#each currentSrc as img3, i}
+                {#each currentSrc as img3, i (i)}
                     <img
-                        src={currentSrc[i]}
+                        src={img3}
                         alt="img"
                         class="new-image"
                         style:width={`${100 / currentSrc.length}%`}
@@ -176,10 +176,10 @@
                 {/each}
             {:else if styleType === 'emp'}
 
-                {#each currentSrc as img3, i}
+                {#each currentSrc as img3, i (i)}
                     {#if i <= 1}
                         <img
-                            src={currentSrc[i]}
+                            src={img3}
                             alt="img"
                             class="new-image"
                             style:width={`${80 - (i*10)}%`}

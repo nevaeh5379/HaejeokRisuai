@@ -1,12 +1,15 @@
 <script module lang="ts">
     import type { TauriChatDragPayload } from 'src/ts/desktop/tauriChatWindows';
 
-    let tauriChatTabDrag: {
+    /** Persisted state of an in-flight Tauri chat tab drag. 진행 중인 Tauri 채팅 탭 드래그의 상태입니다. */
+    export interface TauriChatTabDragState {
         payload: TauriChatDragPayload;
         sourceGroupId: string;
         dropped: boolean;
         transferred: boolean;
-    } | null = null;
+    }
+
+    let tauriChatTabDrag: TauriChatTabDragState | null = null;
     let lastWorkspaceSnapshotKey = '';
 </script>
 
@@ -50,11 +53,33 @@
         navigateToChatTab,
         type ChatTab,
     } from 'src/ts/chat/chatTabs.svelte';
+    import { windowsChatPaneSurface } from './chatTabsPaneSurface';
 
     interface Props {
         groupId: string;
         reserveSidebarSpace?: boolean;
         allowSplit?: boolean;
+    }
+
+    /** Mutable state of an in-flight pointer tab drag. 진행 중인 포인터 탭 드래그의 가변 상태입니다. */
+    interface TabDragState {
+        tabId: string;
+        sourceGroupId: string;
+        pointerId: number;
+        pointerType: string;
+        startX: number;
+        startY: number;
+        x: number;
+        y: number;
+        source: HTMLElement;
+        active: boolean;
+        targetGroupId?: string;
+        targetIndex?: number;
+        ghost?: HTMLElement;
+        marker?: HTMLElement | null;
+        holdTimer?: ReturnType<typeof setTimeout>;
+        previousUserSelect?: string;
+        detaching?: boolean;
     }
 
     let { groupId, reserveSidebarSpace = false, allowSplit = false }: Props = $props();
@@ -90,7 +115,7 @@
     });
     let activeCharacterName = $derived(activeNamesQuery.data?.characterName ?? "");
     let activeChatName = $derived(activeNamesQuery.data?.chatName ?? "");
-    let showTabs = $derived(appSettings.showChatTabs ?? true);
+    let showTabs = $derived(appSettings.showChatTabs);
     let groupTabs = $derived(chatTabsStore.tabsForGroup(groupId));
     let windowsPaneSurfaceLayoutKey = $derived(
         `${chatTabsStore.getGroup(groupId)?.activeTabId ?? ''}:${groupTabs.map((tab) => tab.id).join(',')}:${reserveSidebarSpace}:${$MobileGUI}`,
@@ -106,142 +131,12 @@
         currentWorkspaceWindowId !== 'main' && isFirstWorkspaceGroup,
     );
     let contextMenu = $state<{ tabId: string; x: number; y: number } | null>(null);
-    let drag: {
-        tabId: string;
-        sourceGroupId: string;
-        pointerId: number;
-        pointerType: string;
-        startX: number;
-        startY: number;
-        x: number;
-        y: number;
-        source: HTMLElement;
-        active: boolean;
-        targetGroupId?: string;
-        targetIndex?: number;
-        ghost?: HTMLElement;
-        marker?: HTMLElement;
-        holdTimer?: ReturnType<typeof setTimeout>;
-        previousUserSelect?: string;
-        detaching?: boolean;
-    } | null = null;
+    let drag: TabDragState | null = null;
     let suppressClickTabId: string | null = null;
     let detachedDropActive = $state(false);
     let nativeDragMarker: HTMLElement | undefined;
     let dockPreviewTimer: ReturnType<typeof setInterval> | null = null;
     let dockPreviewUpdatePromise: Promise<void> | null = null;
-    function windowsChatPaneSurface(node: SVGSVGElement, _layoutKey: string) {
-        const pane = node.closest<HTMLElement>('.default-chat-pane');
-        const shape = node.querySelector<SVGPathElement>('[data-chat-pane-shape]');
-        if (!pane || !shape) return;
-
-        let updateFrame: number | null = null;
-        let observedTab: HTMLElement | null = null;
-        let observedScreen: HTMLElement | null = null;
-
-        const observer = new ResizeObserver(() => scheduleUpdate());
-
-        const observeElement = (
-            current: HTMLElement | null,
-            next: HTMLElement | null,
-        ) => {
-            if (current === next) return current;
-            if (current) observer.unobserve(current);
-            if (next) observer.observe(next);
-            return next;
-        };
-
-        const update = () => {
-            updateFrame = null;
-            const activeTab = pane.querySelector<HTMLElement>(
-                '.rs-chat-tab[data-active="true"]',
-            );
-            const chatScreen = pane.querySelector<HTMLElement>(
-                ':scope > .default-chat-screen',
-            );
-
-            observedTab = observeElement(observedTab, activeTab);
-            observedScreen = observeElement(observedScreen, chatScreen);
-            if (!activeTab || !chatScreen) {
-                shape.removeAttribute('d');
-                return;
-            }
-
-            const paneRect = pane.getBoundingClientRect();
-            const tabRect = activeTab.getBoundingClientRect();
-            const screenRect = chatScreen.getBoundingClientRect();
-            const pixelRatio = window.devicePixelRatio || 1;
-            const snap = (value: number) =>
-                Math.round(value * pixelRatio) / pixelRatio;
-
-            const paneWidth = Math.max(1, snap(paneRect.width));
-            const paneHeight = Math.max(1, snap(paneRect.height));
-            const bodyLeft = snap(screenRect.left - paneRect.left);
-            const bodyRight = snap(screenRect.right - paneRect.left);
-            const bodyTop = snap(screenRect.top - paneRect.top);
-            const bodyBottom = snap(screenRect.bottom - paneRect.top);
-            const bodyRadius = Math.min(
-                10,
-                (bodyRight - bodyLeft) / 2,
-                (bodyBottom - bodyTop) / 2,
-            );
-
-            const shoulderWidth = 8;
-            const shoulderControl = 4.42;
-            const tabTopRadius = 10;
-            const tabLeft = snap(tabRect.left - paneRect.left);
-            const tabRight = snap(tabRect.right - paneRect.left);
-            const tabTop = snap(tabRect.top - paneRect.top);
-            const shoulderTop = bodyTop - shoulderWidth;
-            const shoulderLeft = tabLeft - shoulderWidth;
-            const shoulderRight = tabRight + shoulderWidth;
-            const topLeft = tabLeft + tabTopRadius;
-            const topRight = tabRight - tabTopRadius;
-
-            node.setAttribute('viewBox', `0 0 ${paneWidth} ${paneHeight}`);
-            shape.setAttribute('d', [
-                `M ${shoulderLeft} ${bodyTop}`,
-                `C ${shoulderLeft + shoulderControl} ${bodyTop} ${tabLeft} ${bodyTop - shoulderControl} ${tabLeft} ${shoulderTop}`,
-                `V ${tabTop + tabTopRadius}`,
-                `Q ${tabLeft} ${tabTop} ${topLeft} ${tabTop}`,
-                `H ${topRight}`,
-                `Q ${tabRight} ${tabTop} ${tabRight} ${tabTop + tabTopRadius}`,
-                `V ${shoulderTop}`,
-                `C ${tabRight} ${bodyTop - shoulderControl} ${shoulderRight - shoulderControl} ${bodyTop} ${shoulderRight} ${bodyTop}`,
-                `H ${bodyRight - bodyRadius}`,
-                `Q ${bodyRight} ${bodyTop} ${bodyRight} ${bodyTop + bodyRadius}`,
-                `V ${bodyBottom - bodyRadius}`,
-                `Q ${bodyRight} ${bodyBottom} ${bodyRight - bodyRadius} ${bodyBottom}`,
-                `H ${bodyLeft + bodyRadius}`,
-                `Q ${bodyLeft} ${bodyBottom} ${bodyLeft} ${bodyBottom - bodyRadius}`,
-                `V ${bodyTop + bodyRadius}`,
-                `Q ${bodyLeft} ${bodyTop} ${bodyLeft + bodyRadius} ${bodyTop}`,
-                `H ${shoulderLeft}`,
-                'Z',
-            ].join(' '));
-        };
-
-        const scheduleUpdate = () => {
-            if (updateFrame !== null) return;
-            updateFrame = requestAnimationFrame(update);
-        };
-
-        const tabList = pane.querySelector<HTMLElement>('[data-chat-tab-list]');
-        observer.observe(pane);
-        tabList?.addEventListener('scroll', scheduleUpdate, { passive: true });
-        scheduleUpdate();
-
-        return {
-            update() {
-                scheduleUpdate();
-            },
-            destroy() {
-                observer.disconnect();
-                tabList?.removeEventListener('scroll', scheduleUpdate);
-                if (updateFrame !== null) cancelAnimationFrame(updateFrame);
-            },
-        };
-    }
 
     onDestroy(() => {
         clearTabDrag();
@@ -317,7 +212,7 @@
             );
         } catch (error) {
             console.error("[ChatTabs] Failed to open Tauri chat window", error);
-            alertError(error);
+            void alertError(error);
         }
     }
 
@@ -344,7 +239,11 @@
 
     function startTabDrag(event: PointerEvent, tab: ChatTab) {
         if (isTauri && event.pointerType === 'mouse') return;
-        if (event.button !== 0 || (event.target as HTMLElement).closest('[data-tab-close]')) return;
+        if (event.button !== 0) return;
+        const target = event.target;
+        if (target instanceof Element && target.closest('[data-tab-close]')) return;
+        if (!(event.currentTarget instanceof HTMLElement)) return;
+        const source = event.currentTarget;
         clearTabDrag();
         drag = {
             tabId: tab.id,
@@ -355,7 +254,7 @@
             startY: event.clientY,
             x: event.clientX,
             y: event.clientY,
-            source: event.currentTarget as HTMLElement,
+            source,
             active: false,
         };
         if (event.pointerType !== 'mouse') {
@@ -369,12 +268,14 @@
         contextMenu = null;
         drag.source.classList.add('chat-tab-chosen');
         try {
-            drag.source.setPointerCapture?.(drag.pointerId);
+            drag.source.setPointerCapture(drag.pointerId);
         } catch {
             // The pointer may have been cancelled between the hold timer and activation.
         }
         const rect = drag.source.getBoundingClientRect();
-        const ghost = drag.source.cloneNode(true) as HTMLElement;
+        const cloned = drag.source.cloneNode(true);
+        if (!(cloned instanceof HTMLElement)) return;
+        const ghost = cloned;
         ghost.removeAttribute('id');
         ghost.classList.add('chat-tab-dragging');
         ghost.style.position = 'fixed';
@@ -409,27 +310,65 @@
         updateTabDropTarget();
     }
 
+    /**
+     * Moves the drag ghost to the cursor and clears the previous drop marker
+     * and target from the drag state.
+     *
+     * 드래그 고스트를 커서로 옮기고 이전 드롭 마커와 대상 상태를 정리합니다.
+     *
+     * @param activeDrag - Current drag state. 현재 드래그 상태입니다.
+     */
+    function moveGhostAndClearDropTarget(activeDrag: TabDragState) {
+        activeDrag.ghost?.style.setProperty('transform', `translate(${activeDrag.x + 12}px, ${activeDrag.y + 12}px)`);
+        activeDrag.marker?.classList.remove('chat-tab-drop-before');
+        activeDrag.marker = undefined;
+        activeDrag.targetGroupId = undefined;
+        activeDrag.targetIndex = undefined;
+    }
+
     function updateTabDropTarget() {
         if (!drag?.active) return;
-        drag.ghost?.style.setProperty('transform', `translate(${drag.x + 12}px, ${drag.y + 12}px)`);
-        drag.marker?.classList.remove('chat-tab-drop-before');
-        drag.marker = undefined;
-        drag.targetGroupId = undefined;
-        drag.targetIndex = undefined;
+        const activeDrag = drag;
+        moveGhostAndClearDropTarget(activeDrag);
 
-        const pointed = document.elementFromPoint(drag.x, drag.y) as HTMLElement | null;
-        const list = pointed?.closest<HTMLElement>('[data-chat-tab-list]');
+        const pointed = document.elementFromPoint(activeDrag.x, activeDrag.y);
+        const list = pointed instanceof Element ? pointed.closest<HTMLElement>('[data-chat-tab-list]') : null;
         const targetGroupId = list?.dataset.groupId;
         if (!list || !targetGroupId) return;
         const tabs = Array.from(list.querySelectorAll<HTMLElement>('[data-chat-tab-id]'))
-            .filter((item) => item.dataset.chatTabId !== drag!.tabId);
-        let targetIndex = tabs.findIndex((item) => drag!.x < item.getBoundingClientRect().left + item.offsetWidth / 2);
+            .filter((item) => item.dataset.chatTabId !== activeDrag.tabId);
+        let targetIndex = tabs.findIndex((item) => activeDrag.x < item.getBoundingClientRect().left + item.offsetWidth / 2);
         if (targetIndex < 0) targetIndex = tabs.length;
-        const marker = tabs[targetIndex] ?? list.querySelector<HTMLElement>('[data-tab-add]');
+        const marker = targetIndex < tabs.length ? tabs[targetIndex] : list.querySelector<HTMLElement>('[data-tab-add]');
         marker?.classList.add('chat-tab-drop-before');
-        drag.marker = marker ?? undefined;
-        drag.targetGroupId = targetGroupId;
-        drag.targetIndex = targetIndex;
+        activeDrag.marker = marker;
+        activeDrag.targetGroupId = targetGroupId;
+        activeDrag.targetIndex = targetIndex;
+    }
+
+    /**
+     * Opens the dragged tab in a new Tauri window, detaches it from the
+     * current store and navigates when the active tab changed.
+     *
+     * 드래그된 탭을 새 Tauri 창에서 열고 현재 저장소에서 분리하며, 활성 탭이
+     * 바뀌면 이동합니다.
+     *
+     * @param tab - Tab being detached. 분리할 탭입니다.
+     */
+    async function detachTabToNewWindow(tab: ChatTab) {
+        const label = getTabLabel(tab);
+        await openChatInNewTauriWindow(
+            tab,
+            `${label.characterName} · ${label.chatName}`,
+            label,
+        );
+        const result = chatTabsStore.detach(tab.id);
+        clearTabDrag();
+        if (result.becameEmpty) {
+            selectedCharID.set(-1);
+        } else if (result.activeChanged && result.activeTab) {
+            await navigateToChatTab(result.activeTab.id);
+        }
     }
 
     async function detachDraggedTab() {
@@ -450,26 +389,68 @@
             clearTabDrag();
             return;
         }
-        const label = getTabLabel(tab);
         try {
-            await openChatInNewTauriWindow(
-                tab,
-                `${label.characterName} · ${label.chatName}`,
-                label,
-            );
-            const result = chatTabsStore.detach(tab.id);
-            clearTabDrag();
-            if (result.becameEmpty) {
-                selectedCharID.set(-1);
-            } else if (result.activeChanged && result.activeTab) {
-                await navigateToChatTab(result.activeTab.id);
-            }
+            await detachTabToNewWindow(tab);
         } catch (error) {
             activeDrag.detaching = false;
             console.error('[ChatTabs] Failed to detach Tauri chat tab', error);
             clearTabDrag();
-            alertError(error);
+            void alertError(error);
         }
+    }
+
+    /**
+     * Reports whether a completed Tauri drag lacks an in-group drop target
+     * and may detach into another window.
+     *
+     * 완료된 Tauri 드래그에 그룹 내 드롭 대상이 없고 다른 창으로 분리할 수
+     * 있는지 보고합니다.
+     *
+     * @param activeDrag - Current drag state. 현재 드래그 상태입니다.
+     * @param completed - Whether the drag became active. 드래그가 활성되었는지 여부입니다.
+     * @returns Whether an outside-window detach may run. 창 밖 분리가 진행될 수 있으면 true입니다.
+     */
+    function canDetachTauriTab(activeDrag: TabDragState, completed: boolean): boolean {
+        return completed && isTauri && !activeDrag.detaching && (!activeDrag.targetGroupId || activeDrag.targetIndex === undefined);
+    }
+
+    /**
+     * Checks whether the Tauri cursor left the window after a targetless
+     * drag and detaches the tab in that case. Returns true when the drag was
+     * handled and the caller should stop.
+     *
+     * 대상 없는 드래그 후 Tauri 커서가 창 밖으로 나갔는지 확인하고, 그 경우
+     * 탭을 분리합니다. 드래그가 처리되어 호출 측이 멈춰야 하면 true를 반환합니다.
+     *
+     * @returns Whether the drag was handled. 드래그가 처리되었는지 여부입니다.
+     */
+    async function tryDetachTauriTabOutsideWindow(): Promise<boolean> {
+        try {
+            if (await isCurrentTauriCursorOutsideWindow()) {
+                await detachDraggedTab();
+                setTimeout(() => { suppressClickTabId = null; }, 0);
+                return true;
+            }
+        } catch (error) {
+            console.error('[ChatTabs] Failed to inspect Tauri tab drop position', error);
+        }
+        return false;
+    }
+
+    /**
+     * Moves the dropped tab into its target group and navigates when the
+     * group changed.
+     *
+     * 드롭된 탭을 대상 그룹으로 이동하고 그룹이 바뀌면 이동합니다.
+     *
+     * @param tabId - Dropped tab id. 드롭된 탭 id입니다.
+     * @param sourceGroupId - Group the drag started from. 드래그 시작 그룹입니다.
+     * @param targetGroupId - Group under the cursor. 커서 아래의 그룹입니다.
+     * @param targetIndex - Insertion index. 삽입 인덱스입니다.
+     */
+    async function moveDroppedTab(tabId: string, sourceGroupId: string, targetGroupId: string, targetIndex: number) {
+        const moved = chatTabsStore.moveTab(tabId, targetGroupId, targetIndex);
+        if (moved && sourceGroupId !== targetGroupId) await navigateToChatTab(moved.id);
     }
 
     async function stopTabDrag(event: PointerEvent) {
@@ -479,28 +460,14 @@
         const { tabId, sourceGroupId, targetGroupId, targetIndex } = activeDrag;
         if (completed) suppressClickTabId = tabId;
 
-        if (
-            completed &&
-            isTauri &&
-            !activeDrag.detaching &&
-            (!targetGroupId || targetIndex === undefined)
-        ) {
-            try {
-                if (await isCurrentTauriCursorOutsideWindow()) {
-                    await detachDraggedTab();
-                    setTimeout(() => { suppressClickTabId = null; }, 0);
-                    return;
-                }
-            } catch (error) {
-                console.error('[ChatTabs] Failed to inspect Tauri tab drop position', error);
-            }
+        if (canDetachTauriTab(activeDrag, completed)) {
+            if (await tryDetachTauriTabOutsideWindow()) return;
         }
 
         clearTabDrag();
         if (completed) setTimeout(() => { suppressClickTabId = null; }, 0);
         if (!completed || !targetGroupId || targetIndex === undefined) return;
-        const moved = chatTabsStore.moveTab(tabId, targetGroupId, targetIndex);
-        if (moved && sourceGroupId !== targetGroupId) await navigateToChatTab(moved.id);
+        await moveDroppedTab(tabId, sourceGroupId, targetGroupId, targetIndex);
     }
 
     function clearTabDrag() {
@@ -585,7 +552,9 @@
         event.dataTransfer.setData(TAURI_CHAT_DRAG_MIME, serialized);
         publishActiveTauriChatDragPayload(payload);
         startTauriDockPreview(payload);
-        (event.currentTarget as HTMLElement).classList.add('chat-tab-chosen');
+        if (event.currentTarget instanceof HTMLElement) {
+            event.currentTarget.classList.add('chat-tab-chosen');
+        }
 
     }
 
@@ -606,15 +575,68 @@
             (item) => clientX < item.getBoundingClientRect().left + item.offsetWidth / 2,
         );
         if (targetIndex < 0) targetIndex = tabs.length;
-        const marker = tabs[targetIndex] ?? list.querySelector<HTMLElement>('[data-tab-add]');
+        const marker = targetIndex < tabs.length ? tabs[targetIndex] : list.querySelector<HTMLElement>('[data-tab-add]');
         marker?.classList.add('chat-tab-drop-before');
         nativeDragMarker = marker ?? undefined;
         return targetIndex;
     }
 
+    /**
+     * Resolves where a released Tauri drag ends — transfer to the window
+     * under the cursor, move the current window, or open a new workspace
+     * window with the tab — and runs the matching operation.
+     *
+     * 놓여진 Tauri 드래그의 끝(커서 아래 창으로 이관, 현재 창 이동, 새 작업
+     * 창에서 탭 열기)을 판단하고 해당 작업을 실행합니다.
+     *
+     * @param state - Drag state being resolved. 판단 중인 드래그 상태입니다.
+     * @param tab - Tab being dragged. 드래그 중인 탭입니다.
+     */
+    async function resolveTauriMainTabDrop(state: TauriChatTabDragState, tab: ChatTab) {
+        if (state.dropped || state.transferred) return;
+        if (!(await isCurrentTauriCursorOutsideWindow())) return;
+
+        const targetWindowId = await findTauriWorkspaceWindowUnderCursor(
+            state.payload.sourceWindowId,
+        );
+        const action = resolveTauriOutsideTabDropAction(
+            state.payload.sourceWindowId,
+            chatTabsStore.tabs.length,
+            targetWindowId,
+        );
+        if (action === 'transfer' && targetWindowId) {
+            const accepted = await requestTauriChatTabTransferToWindow(
+                state.payload,
+                targetWindowId,
+            );
+            if (accepted) {
+                state.transferred = true;
+                await completeCurrentTauriTabTransfer(state.payload);
+            }
+            return;
+        }
+        if (action === 'move-current-window') {
+            await moveCurrentTauriWorkspaceWindowToCursor();
+            return;
+        }
+
+        const label = getTabLabel(tab);
+        const created = await moveTabToNewTauriWorkspaceWindow(
+            tab,
+            `${label.characterName} · ${label.chatName}`,
+            label,
+        );
+        if (created) {
+            state.transferred = true;
+            await completeCurrentTauriTabTransfer(state.payload);
+        }
+    }
+
     async function endTauriMainTabDrag(event: DragEvent, tab: ChatTab) {
         const state = tauriChatTabDrag;
-        (event.currentTarget as HTMLElement).classList.remove('chat-tab-chosen');
+        if (event.currentTarget instanceof HTMLElement) {
+            event.currentTarget.classList.remove('chat-tab-chosen');
+        }
         clearNativeTabDropMarker();
         if (!state || state.payload.tab.id !== tab.id) return;
         tauriChatTabDrag = null;
@@ -622,46 +644,10 @@
         dockPreviewTimer = null;
 
         try {
-            if (state.dropped || state.transferred) return;
-            if (!(await isCurrentTauriCursorOutsideWindow())) return;
-
-            const targetWindowId = await findTauriWorkspaceWindowUnderCursor(
-                state.payload.sourceWindowId,
-            );
-            const action = resolveTauriOutsideTabDropAction(
-                state.payload.sourceWindowId,
-                chatTabsStore.tabs.length,
-                targetWindowId,
-            );
-            if (action === 'transfer' && targetWindowId) {
-                const accepted = await requestTauriChatTabTransferToWindow(
-                    state.payload,
-                    targetWindowId,
-                );
-                if (accepted) {
-                    state.transferred = true;
-                    await completeCurrentTauriTabTransfer(state.payload);
-                }
-                return;
-            }
-            if (action === 'move-current-window') {
-                await moveCurrentTauriWorkspaceWindowToCursor();
-                return;
-            }
-
-            const label = getTabLabel(tab);
-            const created = await moveTabToNewTauriWorkspaceWindow(
-                tab,
-                `${label.characterName} · ${label.chatName}`,
-                label,
-            );
-            if (created) {
-                state.transferred = true;
-                await completeCurrentTauriTabTransfer(state.payload);
-            }
+            await resolveTauriMainTabDrop(state, tab);
         } catch (error) {
             console.error('[ChatTabs] Failed to detach Tauri workspace tab', error);
-            alertError(error);
+            void alertError(error);
         } finally {
             if (dockPreviewUpdatePromise) await dockPreviewUpdatePromise;
             await clearTauriChatDockPreview(state.payload);
@@ -675,17 +661,39 @@
         event.preventDefault();
         event.stopPropagation();
         if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+        if (!(event.currentTarget instanceof HTMLElement)) return;
         const sourceTabId = tauriChatTabDrag?.payload.tab.id;
-        updateNativeTabDropTarget(event.currentTarget as HTMLElement, event.clientX, sourceTabId);
+        updateNativeTabDropTarget(event.currentTarget, event.clientX, sourceTabId);
         detachedDropActive = !tauriChatTabDrag;
     }
 
     function leaveTabListDrag(event: DragEvent) {
-        const list = event.currentTarget as HTMLElement;
-        const next = event.relatedTarget as Node | null;
-        if (next && list.contains(next)) return;
+        const list = event.currentTarget;
+        const next = event.relatedTarget;
+        if (next instanceof Node && list instanceof HTMLElement && list.contains(next)) return;
         clearNativeTabDropMarker();
         detachedDropActive = false;
+    }
+
+    /**
+     * Moves a locally dragged tab into this group and navigates when the
+     * source group differs.
+     *
+     * 로컬에서 드래그된 탭을 이 그룹으로 이동하고 시작 그룹이 다르면 이동합니다.
+     *
+     * @param localState - Local drag state. 로컬 드래그 상태입니다.
+     * @param targetIndex - Insertion index. 삽입 인덱스입니다.
+     */
+    async function moveLocalDropTab(localState: TauriChatTabDragState, targetIndex: number) {
+        const moved = chatTabsStore.moveTab(
+            localState.payload.tab.id,
+            groupId,
+            targetIndex,
+        );
+        localState.dropped = Boolean(moved);
+        if (moved && localState.sourceGroupId !== groupId) {
+            await navigateToChatTab(moved.id);
+        }
     }
 
     async function dropTabList(event: DragEvent) {
@@ -696,23 +704,16 @@
         const localState = tauriChatTabDrag;
         const payload = readWorkspaceDragPayload(event.dataTransfer);
         const sourceTabId = localState?.payload.tab.id ?? payload?.tab.id;
+        if (!(event.currentTarget instanceof HTMLElement)) return;
         const targetIndex = updateNativeTabDropTarget(
-            event.currentTarget as HTMLElement,
+            event.currentTarget,
             event.clientX,
             sourceTabId,
         );
         clearNativeTabDropMarker();
 
         if (localState) {
-            const moved = chatTabsStore.moveTab(
-                localState.payload.tab.id,
-                groupId,
-                targetIndex,
-            );
-            localState.dropped = Boolean(moved);
-            if (moved && localState.sourceGroupId !== groupId) {
-                await navigateToChatTab(moved.id);
-            }
+            await moveLocalDropTab(localState, targetIndex);
             return;
         }
 

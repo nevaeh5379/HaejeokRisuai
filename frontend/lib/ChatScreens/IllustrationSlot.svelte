@@ -84,7 +84,9 @@
   let error = $state("");
   let imageError = $state("");
   let busy = $derived(!appSettings.useChatIllustrations || working || (item && isIllustrationBusy(item.status)));
-  let selectedImageId = $state<string>();
+  let images = $derived([...new Set([...(item?.imageIds ?? []), ...(item?.imageId ? [item.imageId] : [])])]);
+  let latestImageId = $derived(item?.imageId);
+  let selectedImageId = $derived(latestImageId);
   let imageUrl = $state("");
   let imageWidth = $state<number>();
   let imageHeight = $state<number>();
@@ -101,15 +103,13 @@
     if (activeImageUrl) URL.revokeObjectURL(activeImageUrl);
     activeImageUrl = "";
   });
-  let images = $derived([...new Set([...(item?.imageIds ?? []), ...(item?.imageId ? [item.imageId] : [])])]);
   let imageIndex = $derived(Math.max(0, images.indexOf(selectedImageId ?? item?.imageId ?? "")));
   let displayedImageId = $derived(images[imageIndex]);
   let displayedTags = $derived(item ? illustrationImageTags(item, displayedImageId) : undefined);
-  let latestImageId = $derived(item?.imageId);
-  $effect(() => { selectedImageId = latestImageId; });
   $effect(() => {
     const id = hideImages ? undefined : displayedImageId;
     let cancelled = false;
+    const isCancelled = () => cancelled;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     imageError = "";
     // Keep the current image and its dimensions while the next asset is read.
@@ -119,21 +119,24 @@
       imageHeight = undefined;
     }
     if (id) {
+      const scheduleRetry = (caught: unknown, attempt: number) => {
+        if (attempt < 3) retryTimer = setTimeout(() => { void load(attempt + 1); }, 250 * 2 ** attempt);
+        else imageError = formatError(describeIllustrationError(caught, "save"));
+      };
       const load = async (attempt = 0) => {
         try {
           const { getInlayAssetBlob } = await import("src/ts/process/files/inlays");
-          if (cancelled) return;
+          if (isCancelled()) return;
           const asset = await getInlayAssetBlob(id);
-          if (cancelled) return;
+          if (isCancelled()) return;
           if (!(asset?.data instanceof Blob)) throw new Error("Illustration image is not available yet");
           imageError = "";
           imageWidth = asset.width || undefined;
           imageHeight = asset.height || undefined;
           void replaceImageUrl(URL.createObjectURL(asset.data));
         } catch (caught) {
-          if (cancelled) return;
-          if (attempt < 3) retryTimer = setTimeout(() => { void load(attempt + 1); }, 250 * 2 ** attempt);
-          else imageError = formatError(describeIllustrationError(caught, "save"));
+          if (isCancelled()) return;
+          scheduleRetry(caught, attempt);
         }
       };
       void load();
@@ -171,6 +174,12 @@
     let stopped = false;
     let recovering = false;
     /**
+     * Reads the disposal flag of the owning onMount callback.
+     *
+     * 호스트 onMount 콜백의 해제 플래그를 읽습니다.
+     */
+    const isStopped = () => stopped;
+    /**
      * Polls a visible busy slot for progress or interruption without starting new generation.
      *
      * 한국어: 보이는 처리 중 삽화의 진행·중단 상태를 조회하며 새 생성 요청은 시작하지 않는 함수.
@@ -180,16 +189,16 @@
      * 한국어: 지연 로딩 전후 해제 여부를 확인해 사라진 화면의 삽화 갱신을 방지.
      */
     const recover = async () => {
-      if (stopped || recovering || !item || !isIllustrationBusy(item.status)) return;
+      if (isStopped() || recovering || !item || !isIllustrationBusy(item.status)) return;
       recovering = true;
       try {
         const { recoverIllustration } = await import("src/ts/process/illustration/illustrationApp");
-        if (!stopped) {
+        if (!isStopped()) {
           await recoverIllustration(target);
-          if (!stopped) error = "";
+          if (!isStopped()) error = "";
         }
       } catch (caught) {
-        if (!stopped) error = formatError(describeIllustrationError(caught, "status"));
+        if (!isStopped()) error = formatError(describeIllustrationError(caught, "status"));
       } finally {
         recovering = false;
       }
@@ -212,9 +221,9 @@
             <img src={imageUrl} width={imageWidth} height={imageHeight} alt={m.illustration_title()} class="h-auto max-w-full" loading="eager" decoding="async" onerror={() => {
               imageError = formatError(describeIllustrationError(new Error("Illustration image could not be decoded"), "save"));
             }} onload={(event) => {
-              const image = event.currentTarget as HTMLImageElement;
-              imageWidth = image.naturalWidth || undefined;
-              imageHeight = image.naturalHeight || undefined;
+              if (!(event.currentTarget instanceof HTMLImageElement)) return;
+              imageWidth = event.currentTarget.naturalWidth || undefined;
+              imageHeight = event.currentTarget.naturalHeight || undefined;
             }} />
           </button>
         {/if}

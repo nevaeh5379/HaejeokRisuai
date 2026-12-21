@@ -6,7 +6,7 @@
     interface Props {
         value: string;
         className?: string;
-        onInput?: any;
+        onInput?: () => void;
     }
 
     let { value = $bindable(), className = "", onInput = () => {} }: Props = $props();
@@ -22,13 +22,13 @@
      */
     const parseForEdit = (raw: string): { [code: string]: string } => {
         const next = parseMultilangString(raw);
-        if (next["en"] === undefined) {
+        if (!Object.hasOwn(next, "en")) {
             next["en"] = next["xx"] ?? "";
             delete next["xx"];
         }
         return next;
     };
-    let valueObject: {[code:string]:string} = $state(parseForEdit(value))
+    let valueObject: {[code:string]:string} = $derived(parseForEdit(value))
     const updateValue = () => {
         for(let lang in valueObject){
             if(valueObject[lang] === "" && lang !== selectedLang && lang!=="en" ){
@@ -41,16 +41,13 @@
         if(valueObject.en === ""){
             valueObject.en = ' '
         }
-        valueObject = valueObject // force update
+        valueObject = { ...valueObject } // force update
         value = encodeMultilangString(valueObject)
     }
-    $effect.pre(() => {
-        valueObject = parseForEdit(value)
-    });
 </script>
 
 <div class="flex flex-wrap max-w-fit p-1 gap-2">
-    {#each Object.keys(valueObject) as lang}
+    {#each Object.keys(valueObject) as lang (lang)}
         {#if lang !== 'xx'}
             <button class="bg-bgcolor py-2 rounded-lg px-4" class:ring-1={selectedLang === lang} onclick={() => {
                 selectedLang = lang
@@ -62,7 +59,7 @@
 </div>
 {#if addingLang}
     <div class="m-1 p-1 g-2 flex max-w-fit rounded-md border-t-bgcolor flex-wrap gap-1">
-        {#each languageCodes as lang}
+        {#each languageCodes as lang (lang)}
             {#if toLangName(lang) !== lang}
                 <button class="bg-bgcolor py-2 rounded-lg px-4 text-nowrap" onclick={() => {
                     valueObject[lang] = ""

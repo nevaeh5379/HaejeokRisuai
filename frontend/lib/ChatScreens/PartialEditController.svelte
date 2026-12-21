@@ -1,5 +1,4 @@
 <script lang="ts">
-    import { CheckIcon, XIcon } from '@lucide/svelte';
     import { createEventDispatcher, onDestroy } from 'svelte';
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
@@ -10,13 +9,24 @@
         findAllOriginalRangesFromText,
         replaceRange,
         EDITABLE_BLOCK_SELECTORS,
-        type RangeResult,
         type RangeResultWithContext
     } from 'src/ts/parser/partialEdit';
+    import {
+        createButton,
+        createMatchingState,
+        hasTextContent,
+        isMouseInButtonZone,
+        matchingOptionsFor,
+        type MatchingMode,
+        type MatchingState,
+    } from './partialEditHelpers';
+    import PartialEditMatchSelectionModal from './PartialEditMatchSelectionModal.svelte';
+    import PartialEditMatchFailedModal from './PartialEditMatchFailedModal.svelte';
+    import PartialEditDeleteConfirmModal from './PartialEditDeleteConfirmModal.svelte';
+    import PartialEditEditModal from './PartialEditEditModal.svelte';
 
     interface Props {
         messageData: string;
-        chatIndex: number;
         bodyRoot: HTMLElement | null;
         blockEditEnabled?: boolean;
         dragEditEnabled?: boolean;
@@ -26,7 +36,6 @@
 
     let {
         messageData = $bindable(''),
-        chatIndex,
         bodyRoot,
         blockEditEnabled = false,
         dragEditEnabled = false,
@@ -57,43 +66,16 @@
 
     let isEditing = $state(false);
     let editText = $state('');
-    let textareaRef: HTMLTextAreaElement | null = $state(null);
+    let editModal: { focusTextarea: () => void } | null = null;
 
     let isConfirmingDelete = $state(false);
 
-    // Unified matching state: tracks both edit and delete operations
-    type MatchingMode = 'edit' | 'delete' | null;
-    type PartialEditTarget = 'original' | 'translation';
-    type MatchingState = {
-        mode: MatchingMode;
-        targetElement: HTMLElement | null;
-        originalHTML: string;
-        foundMatches: RangeResultWithContext[];
-        selectedRange: RangeResult | null;
-        sourceType: PartialEditTarget;
-        sourceData: string;
-        translationKey: string | null;
-    };
-
-    function createMatchingState(): MatchingState {
-        return {
-            mode: null,
-            targetElement: null,
-            originalHTML: '',
-            foundMatches: [],
-            selectedRange: null,
-            sourceType: 'original',
-            sourceData: messageData,
-            translationKey: null,
-        };
-    }
-
-    let matchingState = $state<MatchingState>(createMatchingState());
+    let matchingState = $state<MatchingState>(createMatchingState(messageData));
     let matchingRequestId = 0;
 
     function resetMatchingState() {
         matchingRequestId += 1;
-        matchingState = createMatchingState();
+        matchingState = createMatchingState(messageData);
     }
 
     let showMatchFailedModal = $state(false);
@@ -112,63 +94,6 @@
     let isBlockActive = $derived(blockEditEnabled && isInViewport);
     let isDragActive = $derived(dragEditEnabled && isInViewport);
 
-    // Check if element has text content (excluding buttons)
-    function hasTextContent(el: HTMLElement): boolean {
-        const clone = el.cloneNode(true) as HTMLElement;
-        clone.querySelectorAll('button').forEach(btn => btn.remove());
-        return !!clone.textContent?.trim();
-    }
-
-    // Create edit/delete button pair
-    function createButton(
-        className: string,
-        onEdit: () => void,
-        onDelete: () => void,
-        onMouseLeave?: (e: MouseEvent) => void,
-    ): HTMLDivElement {
-        const wrapper = document.createElement('div');
-        wrapper.className = className;
-        wrapper.innerHTML = `
-            <button type="button" class="partial-edit-btn partial-edit-btn-edit">
-                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/>
-                    <path d="m15 5 4 4"/>
-                </svg>
-            </button>
-            <button type="button" class="partial-edit-btn partial-edit-btn-delete">
-                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M3 6h18"/>
-                    <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/>
-                    <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>
-                    <line x1="10" y1="11" x2="10" y2="17"/>
-                    <line x1="14" y1="11" x2="14" y2="17"/>
-                </svg>
-            </button>
-        `;
-
-        const editBtn = wrapper.querySelector('.partial-edit-btn-edit')!;
-        editBtn.setAttribute('title', m.partialEdit_editButtonTooltip());
-        editBtn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            e.preventDefault();
-            onEdit();
-        });
-
-        const deleteBtn = wrapper.querySelector('.partial-edit-btn-delete')!;
-        deleteBtn.setAttribute('title', m.partialEdit_deleteButtonTooltip());
-        deleteBtn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            e.preventDefault();
-            onDelete();
-        });
-
-        if (onMouseLeave) {
-            wrapper.addEventListener('mouseleave', onMouseLeave);
-        }
-
-        return wrapper;
-    }
-
     // Show/hide block edit button
     function showBlockButton(block: HTMLElement) {
         if (currentHoveredBlock === block && blockButtonWrapper?.style.display === 'block') return;
@@ -181,8 +106,8 @@
                 startBlockEdit,
                 startBlockDelete,
                 (e: MouseEvent) => {
-                    const relatedTarget = e.relatedTarget as HTMLElement | null;
-                    if (!relatedTarget || !currentHoveredBlock?.contains(relatedTarget)) {
+                    const relatedTarget = e.relatedTarget;
+                    if (!(relatedTarget instanceof HTMLElement) || !currentHoveredBlock?.contains(relatedTarget)) {
                         hideBlockButton();
                     }
                 },
@@ -247,6 +172,24 @@
         return await getTranslationEditContext();
     }
 
+    /**
+     * Builds the matching state for the resolved translation source, falling
+     * back to the original message data.
+     *
+     * 해석된 번역 소스에 대해 매칭 상태를 만들며, 원문 메시지 데이터를
+     * 대체값으로 사용합니다.
+     *
+     * @param translationContext - Resolved translation context, if any. 해석된 번역 컨텍스트(있는 경우)입니다.
+     * @returns Matching state bound to the source. 소스에 바인딩된 매칭 상태입니다.
+     */
+    function createSourceMatchingState(translationContext: { key: string; data: string } | null): MatchingState {
+        const nextState = createMatchingState(messageData);
+        nextState.sourceType = translationContext ? 'translation' : 'original';
+        nextState.sourceData = translationContext?.data ?? messageData;
+        nextState.translationKey = translationContext?.key ?? null;
+        return nextState;
+    }
+
     async function findAndProcessMatches(
         mode: MatchingMode,
         elementOrText: HTMLElement | string,
@@ -257,27 +200,20 @@
         const requestId = ++matchingRequestId;
 
         // Set matching options based on mode
-        const options = mode === 'edit' 
-            ? { extendToEOL: false, snapStartToPrevEOL: false }
-            : { extendToEOL: true, snapStartToPrevEOL: true };
+        const options = matchingOptionsFor(mode);
 
         const translationContext = await getTranslationContextIfNeeded();
         if (requestId !== matchingRequestId) return;
 
-        const sourceType: PartialEditTarget = translationContext ? 'translation' : 'original';
-        const sourceData = translationContext?.data ?? messageData;
-        const nextState = createMatchingState();
-        nextState.sourceType = sourceType;
-        nextState.sourceData = sourceData;
-        nextState.translationKey = translationContext?.key ?? null;
+        const nextState = createSourceMatchingState(translationContext);
 
         // Determine if matching from HTML element or text
         if (typeof elementOrText === 'string') {
-            nextState.foundMatches = findAllOriginalRangesFromText(sourceData, elementOrText, options);
+            nextState.foundMatches = findAllOriginalRangesFromText(nextState.sourceData, elementOrText, options);
         } else {
             nextState.targetElement = elementOrText;
             nextState.originalHTML = elementOrText.innerHTML;
-            nextState.foundMatches = findAllOriginalRangesFromHtml(sourceData, elementOrText, options);
+            nextState.foundMatches = findAllOriginalRangesFromHtml(nextState.sourceData, elementOrText, options);
         }
 
         matchingState = nextState;
@@ -287,6 +223,24 @@
             return;
         }
 
+        resolveSingleMatch(mode, nextState, proceedCallback);
+
+        hideBlockButton();
+        hideDragButton();
+    }
+
+    /**
+     * Proceeds automatically when a single unambiguous match exists and
+     * otherwise opens the selection list for the current mode.
+     *
+     * 명확한 단일 매치가 있으면 자동으로 진행되고, 그 외에는 현재 모드의
+     * 선택 목록을 엽니다.
+     *
+     * @param mode - Edit or delete mode. 편집 또는 삭제 모드입니다.
+     * @param nextState - Matching state with found matches. 찾은 매치가 있는 매칭 상태입니다.
+     * @param proceedCallback - Callback for the chosen match. 선택된 매치의 콜백입니다.
+     */
+    function resolveSingleMatch(mode: MatchingMode, nextState: MatchingState, proceedCallback: (match: RangeResultWithContext) => void) {
         // Filter high-confidence matches
         const highConfidenceMatches = nextState.foundMatches.filter(m => m.confidence >= 0.95);
 
@@ -297,31 +251,28 @@
         } else {
             matchingState.mode = mode;
         }
-
-        hideBlockButton();
-        hideDragButton();
     }
 
     // Start block edit/delete
     function startBlockEdit() {
         if (!currentHoveredBlock) return;
-        findAndProcessMatches('edit', currentHoveredBlock, proceedWithEdit);
+        void findAndProcessMatches('edit', currentHoveredBlock, proceedWithEdit);
     }
 
     function startBlockDelete() {
         if (!currentHoveredBlock) return;
-        findAndProcessMatches('delete', currentHoveredBlock, proceedWithDelete);
+        void findAndProcessMatches('delete', currentHoveredBlock, proceedWithDelete);
     }
 
     // Start drag edit/delete
     function startDragEdit() {
         if (!currentDragSelectedText) return;
-        findAndProcessMatches('edit', currentDragSelectedText, proceedWithEdit);
+        void findAndProcessMatches('edit', currentDragSelectedText, proceedWithEdit);
     }
 
     function startDragDelete() {
         if (!currentDragSelectedText) return;
-        findAndProcessMatches('delete', currentDragSelectedText, proceedWithDelete);
+        void findAndProcessMatches('delete', currentDragSelectedText, proceedWithDelete);
     }
 
     // Proceed with edit/delete after match found
@@ -333,23 +284,13 @@
 
         // Focus textarea on next tick
         setTimeout(() => {
-            const textarea = textareaRef;
-            if (textarea) {
-                textarea.focus();
-                adjustHeight();
-                setTimeout(() => {
-                    const buttonsEl = textarea.closest('.partial-edit-modal')?.querySelector('.partial-edit-buttons');
-                    if (buttonsEl) {
-                        (buttonsEl as HTMLElement).scrollIntoView({ behavior: 'instant', block: 'nearest' });
-                    }
-                }, 200);
-            }
+            editModal?.focusTextarea();
         }, 10);
     }
 
     // Select match from list
     function selectMatchAtIndex(index: number) {
-        const match = matchingState.foundMatches[index];
+        const match = matchingState.foundMatches.at(index);
         if (!match) return;
 
         if (matchingState.mode === 'edit') {
@@ -430,39 +371,12 @@
         resetMatchingState();
     }
 
-    function handleKeydown(e: KeyboardEvent) {
-        if (e.key === 'Escape') {
-            handleCancel();
-        } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-            handleSave();
-        }
-    }
-
-    // Auto-adjust textarea height
-    function adjustHeight() {
-        if (textareaRef) {
-            textareaRef.style.height = 'auto';
-            textareaRef.style.height = Math.max(60, textareaRef.scrollHeight) + 'px';
-        }
-    }
-
     // Check if mouse is over block button
     function isMouseOnBlockButton(mouseX: number, mouseY: number): boolean {
         if (!blockButtonWrapper || blockButtonWrapper.style.display === 'none') return false;
         const rect = blockButtonWrapper.getBoundingClientRect();
         return mouseX >= rect.left && mouseX <= rect.right &&
                mouseY >= rect.top && mouseY <= rect.bottom;
-    }
-
-    // Check if mouse is in extended button zone above block
-    function isMouseInButtonZone(mouseX: number, mouseY: number, block: HTMLElement): boolean {
-        const rect = block.getBoundingClientRect();
-        const buttonHeight = 32;
-        const gap = 4;
-        const extendedTop = rect.top - buttonHeight - gap - 8;
-        
-        return mouseX >= rect.left && mouseX <= rect.right &&
-               mouseY >= extendedTop && mouseY < rect.top;
     }
 
     // Viewport detection (enable block/drag edit when in view)
@@ -527,7 +441,7 @@
 
                 const elementAtPoint = document.elementFromPoint(lastMouseX, lastMouseY);
                 if (elementAtPoint) {
-                    const block = elementAtPoint.closest(SELECTOR) as HTMLElement | null;
+                    const block = elementAtPoint.closest<HTMLElement>(SELECTOR);
                     if (block && block !== bodyRoot && bodyRoot.contains(block) && hasTextContent(block)) {
                         showBlockButton(block);
                         return;
@@ -542,9 +456,9 @@
         const handleLeave = (e: MouseEvent) => {
             if (isEditing) return;
             
-            const relatedTarget = e.relatedTarget as HTMLElement | null;
+            const relatedTarget = e.relatedTarget;
             
-            if (relatedTarget && blockButtonWrapper?.contains(relatedTarget)) {
+            if (relatedTarget instanceof HTMLElement && blockButtonWrapper?.contains(relatedTarget)) {
                 return;
             }
             
@@ -592,8 +506,8 @@
                 // Check if selection is within bodyRoot
                 const range = sel.getRangeAt(0);
                 const ancestor = range.commonAncestorContainer;
-                const ancestorEl = ancestor.nodeType === Node.ELEMENT_NODE
-                    ? ancestor as HTMLElement
+                const ancestorEl = ancestor instanceof Element
+                    ? ancestor
                     : ancestor.parentElement;
 
                 if (!ancestorEl || !bodyRoot.contains(ancestorEl)) {
@@ -628,7 +542,8 @@
 
         const handleMouseDown = (e: MouseEvent) => {
             if (isEditing || isConfirmingDelete || matchingState.mode) return;
-            if (dragButtonWrapper && dragButtonWrapper.contains(e.target as Node)) return;
+            const target = e.target;
+            if (dragButtonWrapper && target instanceof Node && dragButtonWrapper.contains(target)) return;
             hideDragButton();
         };
 
@@ -658,179 +573,51 @@
     });
 </script>
 
-{#snippet MatchSelectionModal(mode: MatchingMode, matches: RangeResultWithContext[], title: string)}
-    <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <!-- svelte-ignore a11y_click_events_have_key_events -->
-    <div class="partial-edit-overlay" onclick={(e) => { if (e.target === e.currentTarget) cancelMatchSelection(); }}>
-        <div class="partial-match-selection-modal">
-            <div class="match-selection-header">
-                <span class="match-selection-title">{title}</span>
-                <span class="match-count">{matches.length} {m.partialEdit_matchesFound()}</span>
-            </div>
-            <div class="match-list">
-                {#each matches as match, i}
-                    <!-- svelte-ignore a11y_no_static_element_interactions -->
-                    <!-- svelte-ignore a11y_click_events_have_key_events -->
-                    <div class="match-item" onclick={() => selectMatchAtIndex(i)}>
-                        <div class="match-meta">
-                            <span class="match-line">{m.partialEdit_lineNumber({ line: match.lineNumber })}</span>
-                            <span class="match-confidence" class:high-confidence={match.confidence >= 0.95} class:medium-confidence={match.confidence >= 0.7 && match.confidence < 0.95} class:low-confidence={match.confidence < 0.7}>
-                                {(match.confidence * 100).toFixed(0)}%
-                            </span>
-                            <span class="match-method">{match.method}</span>
-                        </div>
-                        {#if match.contextBefore}
-                            <div class="match-context-before">{match.contextBefore}</div>
-                        {/if}
-                        <div class="match-text">
-                            {matchingState.sourceData.slice(match.start, match.end).slice(0, 150)}{matchingState.sourceData.slice(match.start, match.end).length > 150 ? '...' : ''}
-                        </div>
-                        {#if match.contextAfter}
-                            <div class="match-context-after">{match.contextAfter}</div>
-                        {/if}
-                    </div>
-                {/each}
-            </div>
-            <div class="partial-edit-buttons">
-                <button
-                    type="button"
-                    class="partial-edit-cancel-btn"
-                    onclick={cancelMatchSelection}
-                >
-                    <XIcon size={14} />
-                    <span>{m.cancel()}</span>
-                </button>
-            </div>
-        </div>
-    </div>
-{/snippet}
-
 <!-- Match failed modal -->
 {#if showMatchFailedModal}
-    <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <!-- svelte-ignore a11y_click_events_have_key_events -->
-    <div class="partial-edit-overlay" onclick={(e) => { if (e.target === e.currentTarget) showMatchFailedModal = false; }}>
-        <div class="partial-match-failed-modal">
-            <div class="partial-match-failed-header">
-                <span class="partial-match-failed-title">{m.partialEdit_matchFailedTitle()}</span>
-            </div>
-            <p class="partial-match-failed-message">{m.partialEdit_matchFailedMessage()}</p>
-            <div class="partial-edit-buttons">
-                <button
-                    type="button"
-                    class="partial-edit-save-btn"
-                    onclick={() => showMatchFailedModal = false}
-                >
-                    <CheckIcon size={14} />
-                    <span>{m.confirm()}</span>
-                </button>
-            </div>
-        </div>
-    </div>
+    <PartialEditMatchFailedModal onConfirm={() => showMatchFailedModal = false} />
 {/if}
 
 <!-- Delete confirmation modal -->
 {#if isConfirmingDelete}
-    <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <!-- svelte-ignore a11y_click_events_have_key_events -->
-    <div class="partial-edit-overlay" onclick={(e) => { if (e.target === e.currentTarget) handleCancelDelete(); }}>
-        <div class="partial-delete-modal">
-            <div class="partial-delete-header">
-                <span class="partial-delete-title">{m.partialEdit_deleteModalTitle()}</span>
-                {#if matchingState.selectedRange}
-                    <div class="partial-match-meta">
-                        <span class="partial-match-hint">
-                            {m.partialEdit_matchFound({ method: matchingState.selectedRange.method })}
-                        </span>
-                        <span class="partial-match-confidence" class:low-confidence={matchingState.selectedRange.confidence < 0.7}>
-                            {(matchingState.selectedRange.confidence * 100).toFixed(0)}%
-                        </span>
-                    </div>
-                {/if}
-            </div>
-            <p class="partial-delete-message">{m.partialEdit_deleteConfirmMessage()}</p>
-            <div class="partial-delete-preview">
-                {matchingState.selectedRange ? matchingState.sourceData.slice(matchingState.selectedRange.start, matchingState.selectedRange.end).slice(0, 200) : ''}{matchingState.selectedRange && matchingState.sourceData.slice(matchingState.selectedRange.start, matchingState.selectedRange.end).length > 200 ? '...' : ''}
-            </div>
-            <div class="partial-edit-buttons">
-                <button
-                    type="button"
-                    class="partial-delete-confirm-btn"
-                    onclick={handleConfirmDelete}
-                >
-                    <CheckIcon size={14} />
-                    <span>{m.partialEdit_deleteYes()}</span>
-                </button>
-                <button
-                    type="button"
-                    class="partial-edit-cancel-btn"
-                    onclick={handleCancelDelete}
-                >
-                    <XIcon size={14} />
-                    <span>{m.partialEdit_deleteNo()}</span>
-                </button>
-            </div>
-        </div>
-    </div>
+    <PartialEditDeleteConfirmModal
+        selectedRange={matchingState.selectedRange}
+        sourceData={matchingState.sourceData}
+        onConfirm={handleConfirmDelete}
+        onCancel={handleCancelDelete}
+    />
 {/if}
 
 <!-- Match selection modal (shared for edit/delete) -->
 {#if matchingState.mode === 'edit'}
-    {@render MatchSelectionModal('edit', matchingState.foundMatches, m.partialEdit_selectMatch())}
+    <PartialEditMatchSelectionModal
+        matches={matchingState.foundMatches}
+        title={m.partialEdit_selectMatch()}
+        sourceData={matchingState.sourceData}
+        onSelect={selectMatchAtIndex}
+        onCancel={cancelMatchSelection}
+    />
 {:else if matchingState.mode === 'delete'}
-    {@render MatchSelectionModal('delete', matchingState.foundMatches, m.partialEdit_selectDeleteMatch())}
+    <PartialEditMatchSelectionModal
+        matches={matchingState.foundMatches}
+        title={m.partialEdit_selectDeleteMatch()}
+        sourceData={matchingState.sourceData}
+        onSelect={selectMatchAtIndex}
+        onCancel={cancelMatchSelection}
+    />
 {/if}
 
 <!-- Edit modal (shown only during edit) -->
 {#if isEditing}
-    <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <!-- svelte-ignore a11y_click_events_have_key_events -->
-    <div class="partial-edit-overlay" onclick={(e) => { if (e.target === e.currentTarget) handleCancel(); }}>
-        <div class="partial-edit-modal">
-            <div class="partial-edit-header">
-                <span class="partial-edit-title">{m.partialEdit_editModalTitle()}</span>
-                {#if matchingState.selectedRange}
-                    <div class="partial-match-meta">
-                        <span class="partial-match-hint">
-                            {m.partialEdit_matchFound({ method: matchingState.selectedRange.method })}
-                        </span>
-                        <span class="partial-match-confidence" class:low-confidence={matchingState.selectedRange.confidence < 0.7}>
-                            {(matchingState.selectedRange.confidence * 100).toFixed(0)}%
-                        </span>
-                    </div>
-                {/if}
-            </div>
-            <textarea
-                bind:this={textareaRef}
-                bind:value={editText}
-                class="partial-edit-textarea"
-                onkeydown={handleKeydown}
-                oninput={adjustHeight}
-                style:font-size="{0.875 * (appSettings.zoomsize / 100)}rem"
-                style:line-height="{(appSettings.lineHeight ?? 1.25) * (appSettings.zoomsize / 100)}rem"
-            ></textarea>
-            <div class="partial-edit-buttons">
-                <button
-                    type="button"
-                    class="partial-edit-save-btn"
-                    onclick={handleSave}
-                    title="{m.partialEdit_saveShortcut()}"
-                >
-                    <CheckIcon size={14} />
-                    <span>{m.partialEdit_save()}</span>
-                </button>
-                <button
-                    type="button"
-                    class="partial-edit-cancel-btn"
-                    onclick={handleCancel}
-                    title="{m.partialEdit_cancelShortcut()}"
-                >
-                    <XIcon size={14} />
-                    <span>{m.partialEdit_cancel()}</span>
-                </button>
-            </div>
-        </div>
-    </div>
+    <PartialEditEditModal
+        bind:this={editModal}
+        bind:editText={editText}
+        selectedRange={matchingState.selectedRange}
+        lineHeight={appSettings.lineHeight}
+        zoomsize={appSettings.zoomsize}
+        onSave={handleSave}
+        onCancel={handleCancel}
+    />
 {/if}
 
 <style>
@@ -866,100 +653,7 @@
         color: #ef4444;
     }
 
-    .partial-match-failed-modal {
-        background: var(--risu-theme-bgcolor, #fff);
-        border-radius: 12px;
-        padding: 20px;
-        width: 50vw;
-        max-width: 500px;
-        min-width: 320px;
-        display: flex;
-        flex-direction: column;
-        gap: 16px;
-        box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
-    }
-
-    .partial-match-failed-header {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-    }
-
-    .partial-match-failed-title {
-        font-weight: 600;
-        font-size: 16px;
-        color: var(--risu-theme-textcolor, #000);
-    }
-
-    .partial-match-failed-message {
-        font-size: 14px;
-        color: var(--risu-theme-textcolor, #000);
-        margin: 0;
-        line-height: 1.5;
-    }
-
-    .partial-delete-modal {
-        background: var(--risu-theme-bgcolor, #fff);
-        border-radius: 12px;
-        padding: 20px;
-        width: 50vw;
-        max-width: 1600px;
-        min-width: 400px;
-        display: flex;
-        flex-direction: column;
-        gap: 12px;
-        box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
-    }
-
-    .partial-delete-header {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-    }
-
-    .partial-delete-title {
-        font-weight: 600;
-        font-size: 16px;
-        color: var(--risu-theme-textcolor, #000);
-    }
-
-    .partial-delete-message {
-        font-size: 14px;
-        color: var(--risu-theme-textcolor, #000);
-        margin: 0;
-    }
-
-    .partial-delete-preview {
-        padding: 12px;
-        background: var(--risu-theme-darkbg, #f5f5f5);
-        border-radius: 8px;
-        font-size: 13px;
-        color: var(--risu-theme-textcolor, #000);
-        max-height: 100px;
-        overflow: hidden;
-        text-overflow: ellipsis;
-    }
-
-    .partial-delete-confirm-btn {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        padding: 8px 16px;
-        border: none;
-        border-radius: 6px;
-        font-size: 14px;
-        font-weight: 500;
-        cursor: pointer;
-        transition: all 0.15s ease;
-        background: #ef4444;
-        color: white;
-    }
-
-    .partial-delete-confirm-btn:hover {
-        background: #dc2626;
-    }
-
-    .partial-edit-overlay {
+    :global(.partial-edit-overlay) {
         position: fixed;
         top: 0;
         left: 0;
@@ -972,84 +666,14 @@
         z-index: 10000;
     }
 
-    .partial-edit-modal {
-        background: var(--risu-theme-bgcolor, #fff);
-        border-radius: 12px;
-        padding: 20px;
-        width: 50vw;
-        max-width: 1600px;
-        min-width: 400px;
-        max-height: 80vh;
-        display: flex;
-        flex-direction: column;
-        gap: 12px;
-        box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
-    }
-
-    .partial-edit-header {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-    }
-
-    .partial-edit-title {
-        font-weight: 600;
-        font-size: 16px;
-        color: var(--risu-theme-textcolor, #000);
-    }
-
-    .partial-match-meta {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-    }
-
-    .partial-match-hint {
-        font-size: 12px;
-        color: var(--risu-theme-textcolor, #000);
-    }
-
-    .partial-match-confidence {
-        font-size: 11px;
-        font-weight: 600;
-        padding: 2px 6px;
-        border-radius: 4px;
-        background: #10b981;
-        color: white;
-    }
-
-    .partial-match-confidence.low-confidence {
-        background: #f59e0b;
-    }
-
-    .partial-edit-textarea {
-        width: 100%;
-        min-height: 120px;
-        max-height: 50vh;
-        padding: 12px;
-        border: 1px solid var(--risu-theme-darkborderc, #ddd);
-        border-radius: 8px;
-        background: var(--risu-theme-darkbg, #f5f5f5);
-        color: var(--risu-theme-textcolor, #000);
-        font-family: inherit;
-        resize: vertical;
-        box-sizing: border-box;
-    }
-
-    .partial-edit-textarea:focus {
-        outline: none;
-        border-color: #3b82f6;
-        box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.15);
-    }
-
-    .partial-edit-buttons {
+    :global(.partial-edit-buttons) {
         display: flex;
         gap: 8px;
         justify-content: flex-end;
     }
 
-    .partial-edit-save-btn,
-    .partial-edit-cancel-btn {
+    :global(.partial-edit-save-btn),
+    :global(.partial-edit-cancel-btn) {
         display: flex;
         align-items: center;
         gap: 6px;
@@ -1062,158 +686,45 @@
         transition: all 0.15s ease;
     }
 
-    .partial-edit-save-btn {
+    :global(.partial-edit-save-btn) {
         background: #3b82f6;
         color: white;
     }
 
-    .partial-edit-save-btn:hover {
+    :global(.partial-edit-save-btn:hover) {
         background: #2563eb;
     }
 
-    .partial-edit-cancel-btn {
+    :global(.partial-edit-cancel-btn) {
         background: #6b7280;
         color: white;
     }
 
-    .partial-edit-cancel-btn:hover {
+    :global(.partial-edit-cancel-btn:hover) {
         background: #4b5563;
     }
 
-    /* Match Selection Modal */
-    .partial-match-selection-modal {
-        background: var(--risu-theme-bgcolor, #fff);
-        border-radius: 12px;
-        padding: 20px;
-        width: 50vw;
-        max-width: 1200px;
-        min-width: 400px;
-        max-height: 80vh;
-        display: flex;
-        flex-direction: column;
-        gap: 16px;
-        box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
-    }
-
-    .match-selection-header {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        padding-bottom: 12px;
-        border-bottom: 1px solid var(--risu-theme-darkborderc, #ddd);
-    }
-
-    .match-selection-title {
-        font-weight: 600;
-        font-size: 16px;
-        color: var(--risu-theme-textcolor, #000);
-    }
-
-    .match-count {
-        font-size: 13px;
-        font-weight: 500;
-        padding: 4px 10px;
-        border-radius: 12px;
-        background: var(--risu-theme-darkbg, #f5f5f5);
-        color: var(--risu-theme-textcolor, #000);
-    }
-
-    .match-list {
-        display: flex;
-        flex-direction: column;
-        gap: 12px;
-        overflow-y: auto;
-        max-height: calc(80vh - 160px);
-        padding: 4px;
-    }
-
-    .match-item {
-        display: flex;
-        flex-direction: column;
-        gap: 8px;
-        padding: 16px;
-        border: 1px solid var(--risu-theme-darkborderc, #ddd);
-        border-radius: 8px;
-        background: var(--risu-theme-darkbg, #f9f9f9);
-        cursor: pointer;
-        transition: all 0.15s ease;
-    }
-
-    .match-item:hover {
-        background: var(--risu-theme-bgcolor, #fff);
-        border-color: #3b82f6;
-        box-shadow: 0 2px 8px rgba(59, 130, 246, 0.2);
-        transform: translateY(-1px);
-    }
-
-    .match-meta {
+    :global(.partial-match-meta) {
         display: flex;
         align-items: center;
         gap: 8px;
-        flex-wrap: wrap;
     }
 
-    .match-line {
+    :global(.partial-match-hint) {
         font-size: 12px;
-        font-weight: 500;
         color: var(--risu-theme-textcolor, #000);
-        background: var(--risu-theme-bgcolor, #fff);
-        padding: 2px 8px;
-        border-radius: 4px;
     }
 
-    .match-confidence {
+    :global(.partial-match-confidence) {
         font-size: 11px;
         font-weight: 600;
-        padding: 3px 8px;
+        padding: 2px 6px;
         border-radius: 4px;
+        background: #10b981;
         color: white;
     }
 
-    .match-confidence.high-confidence {
-        background: #10b981;
-    }
-
-    .match-confidence.medium-confidence {
-        background: #3b82f6;
-    }
-
-    .match-confidence.low-confidence {
+    :global(.partial-match-confidence.low-confidence) {
         background: #f59e0b;
-    }
-
-    .match-method {
-        font-size: 11px;
-        font-weight: 500;
-        padding: 2px 6px;
-        border-radius: 4px;
-        background: var(--risu-theme-bgcolor, #fff);
-        color: var(--risu-theme-textcolor, #000);
-        font-family: monospace;
-    }
-
-    .match-context-before,
-    .match-context-after {
-        font-size: 12px;
-        color: var(--risu-theme-textcolor, #000);
-        padding: 8px 12px;
-        background: var(--risu-theme-bgcolor, #fff);
-        border-radius: 6px;
-        border-left: 3px solid var(--risu-theme-darkborderc, #ddd);
-        line-height: 1.5;
-        font-style: italic;
-        white-space: pre-line;
-    }
-
-    .match-text {
-        font-size: 13px;
-        color: var(--risu-theme-textcolor, #000);
-        padding: 10px 12px;
-        background: var(--risu-theme-bgcolor, #fff);
-        border-radius: 6px;
-        border-left: 3px solid #3b82f6;
-        line-height: 1.5;
-        font-weight: 500;
-        white-space: pre-line;
     }
 </style>

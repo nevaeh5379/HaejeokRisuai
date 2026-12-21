@@ -20,6 +20,18 @@
         if (value === null) return '– t/s'
         return `${Math.round(value).toLocaleString()} t/s`
     }
+
+    /**
+     * Picks the localized status label for the generation toast.
+     * 생성 토스트의 번역된 상태 라벨을 고릅니다.
+     *
+     * @returns Error, complete or generating label in the active locale. 현재 로케일의 오류·완료·생성 중 라벨입니다.
+     */
+    function statusLabel() {
+        if (failed) return m.error()
+        if (complete) return m.generationStatsComplete()
+        return m.generationStatsGenerating()
+    }
 </script>
 
 <aside
@@ -30,7 +42,7 @@
 >
     <div class="truncate font-medium" {title}>{title}</div>
     <div class="mt-1 text-textcolor2" class:text-draculared={failed}>
-        {failed ? m.error() : complete ? m.generationStatsComplete() : m.generationStatsGenerating()}
+        {statusLabel()}
         · {tokens === null ? '…' : tokens.toLocaleString()} {m.tokens()}
     </div>
     <div class="mt-0.5 whitespace-nowrap text-textcolor/90">

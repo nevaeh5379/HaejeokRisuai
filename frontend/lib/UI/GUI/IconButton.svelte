@@ -15,7 +15,7 @@
 </script>
 
 <button class={"flex items-center hover:text-blue-500 transition-colors" + (className ? " " + className : "")} id={id} onclick={onclick}>
-    {@render children?.()}
+    {@render children()}
 
     {#if name}
         <span class="ml-1">{name}</span>

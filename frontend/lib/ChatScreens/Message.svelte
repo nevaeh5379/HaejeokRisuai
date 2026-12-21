@@ -27,7 +27,33 @@
         message: string;
     }
 
-    const props: Props = $props();
+    export const props: Props = $props();
+
+    /**
+     * Snapshot of every received prop, kept for the pending rewrite and for
+     * debugging the stub without rendering any markup.
+     *
+     * 대기 중인 재작성과 마크업을 렌더링하지 않는 스텁 디버깅을 위해
+     * 수신한 모든 prop의 스냅샷을 보관합니다.
+     */
+    export const propsSnapshot = $derived({
+        characterIcon: props.characterIcon,
+        characterName: props.characterName,
+        characterIconType: props.characterIconType,
+        onCopy: props.onCopy,
+        onBookmark: props.onBookmark,
+        onRegenerate: props.onRegenerate,
+        onDegenerate: props.onDegenerate,
+        onRemove: props.onRemove,
+        onDisableButtonClick: props.onDisableButtonClick,
+        onCutButtonClick: props.onCutButtonClick,
+        pagesString: props.pagesString,
+        isTranslation: props.isTranslation,
+        isBookmarked: props.isBookmarked,
+        isComment: props.isComment,
+        isDisabled: props.isDisabled,
+        message: props.message,
+    });
 
 </script>
 

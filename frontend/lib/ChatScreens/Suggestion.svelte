@@ -4,12 +4,15 @@ import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
 import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
-import { CHARACTER_KEYS, type CharacterFields } from "@risuai/protocol/domain/character.ts";
+import { CHARACTER_READ_KEYS } from "./characterReadKeys";
+import { safeHtml } from "../Playground/PlaygroundSafeHtml";
 import { requestChatData } from "src/ts/process/request/chatRequestOrchestrator";
+import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
+import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
     import type { OpenAIChat } from "@risuai/chat-core/types.ts";
     import { activeGenerationChatIds } from "../../ts/process/chat/runtimeState";
-import type { Message, groupChat } from "@risuai/protocol/domain/database.ts";
-import type { character } from "@risuai/protocol/domain/legacy/character.ts";
+import type { Message } from "@risuai/protocol/domain/database.ts";
+import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
     import { selectedCharID } from "../../ts/core/stores.svelte";
     import { isTauri } from 'src/ts/core/platform';
     import { translate } from "src/ts/translator/translator";
@@ -22,8 +25,8 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
     import {defaultAutoSuggestPrompt} from "@risuai/protocol/domain/defaultPrompts.ts";
 
     interface Props {
-        send: () => any;
-        messageInput: (string:string) => any;
+        send: () => void;
+        messageInput: (value: string) => void;
     }
 
     let { send, messageInput }: Props = $props();
@@ -39,12 +42,12 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
     const appSettings = $derived({ ...settingsDefaults, ...(settingsQuery.data ?? {}) });
     const suggestionsQuery = createSqlQuery({
         domains: ["chat", "message"],
-        query: async () => {
+        query: async (): Promise<{ chatId: string | null; suggestMessages: string[] }> => {
             const chatId = activeSelection.chatId;
             if (!chatId) {
                 return {
-                    chatId: null as string | null,
-                    suggestMessages: [] as string[],
+                    chatId: null,
+                    suggestMessages: [],
                 };
             }
             const sql = await getSqlStorage();
@@ -82,8 +85,174 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
         return Boolean(currentChatId && $activeGenerationChatIds.has(currentChatId))
     }
 
+    /**
+     * Resolves the auto-suggest prompt fields from the active preset, falling
+     * back to the first stored preset when none is active.
+     *
+     * 활성 프리셋에서 자동 제안 프롬프트 필드를 조회하며, 활성 프리셋이 없으면
+     * 최초 저장 프리셋으로 대체합니다.
+     *
+     * @param sql - SQL storage handle to query. 조회에 사용할 SQL 저장소 핸들입니다.
+     * @returns Prompt fields plus the preset id, or `null` when storage is empty. 프롬프트 필드와 프리셋 id, 저장소가 비어 있으면 `null`입니다.
+     */
+    async function loadSuggestPreset(sql: ISqlStorage) {
+        const active = await sql.preset.active.get();
+        if (active) {
+            return {
+                ...(await active.get("autoSuggestPrompt", "subModel")),
+                id: active.id,
+            };
+        }
+        const first = await sql.preset.list({ offset: 0, limit: 1 });
+        if (first.length === 0) return null;
+        return {
+            ...(await sql.preset.read(first[0].id, "autoSuggestPrompt", "subModel")),
+            id: first[0].id,
+        };
+    }
+
+    /**
+     * Resolves the auto-suggest prompt and submodel from the preset fields,
+     * falling back to the built-in defaults when the preset is empty.
+     *
+     * 프리셋 필드에서 자동 제안 프롬프트와 서브모델을 조회하며, 프리셋이 비어
+     * 있으면 기본값으로 대체합니다.
+     *
+     * @param preset - Resolved preset fields, if any. 조회된 프리셋 필드(있는 경우)입니다.
+     * @returns Prompt text and submodel to use. 사용할 프롬프트 텍스트와 서브모델입니다.
+     */
+    function pickSuggestPresetFields(preset: { autoSuggestPrompt: string; subModel: string; id: string } | null): { autoSuggestPrompt: string; subModel: string } {
+        return {
+            autoSuggestPrompt: preset?.autoSuggestPrompt && preset.autoSuggestPrompt.length > 0
+                ? preset.autoSuggestPrompt
+                : defaultAutoSuggestPrompt,
+            subModel: preset?.subModel ?? "",
+        }
+    }
+
+    /**
+     * Builds the OpenAI chat body for the auto-suggestion request: a system
+     * prompt plus recent history, switched to per-message turns for local
+     * submodels.
+     *
+     * 자동 제안 요청용 OpenAI 채팅 본문을 만듭니다: 시스템 프롬프트와 최근
+     * 이력이며, 로컬 서브모델에서는 메시지별 턴 방식으로 전환합니다.
+     *
+     * @param options - Prompt text, character name, history, submodel and target. 프롬프트 텍스트, 캐릭터 이름, 이력, 서브모델, 대상 옵션입니다.
+     * @returns The chat body to send. 전송할 채팅 본문입니다.
+     */
+    async function buildSuggestionPromptBody(options: {
+        autoSuggestPrompt: string;
+        charName: string;
+        lastMessages: Message[];
+        subModel: string;
+        requestTarget: ChatExecutionTarget;
+    }): Promise<OpenAIChat[]> {
+        const { autoSuggestPrompt, charName, lastMessages, subModel, requestTarget } = options
+        const userName = await getUserName(requestTarget)
+        const systemMessage: OpenAIChat = {
+            role:'system',
+            content: await replacePlaceholders(autoSuggestPrompt, charName, requestTarget)
+        }
+        if(subModel === "textgen_webui" || subModel === 'mancer' || subModel.startsWith('local_')){
+            return [
+                systemMessage,
+                ...lastMessages.map(({ role, data }) => ({
+                    role: role === "user" ? "user" as const : "assistant" as const,
+                    content: data,
+                })),
+            ]
+        }
+        return [
+            systemMessage,
+            { role: 'user', content: lastMessages.map(b=>(b.role==='char'? charName : userName)+":"+b.data).reduce((a,b)=>a+','+b) }
+        ]
+    }
+
+    /**
+     * Logs a suggestion failure when it belongs to the latest request and was
+     * not aborted by the user.
+     *
+     * 최신 요청에 속하고 사용자가 중단하지 않은 제안 실패를 기록합니다.
+     *
+     * @param error - The rejection value to log. 기록할 거부 값입니다.
+     * @param signal - Abort signal of the request, if any. 요청의 중단 신호(있는 경우)입니다.
+     * @param requestId - Id of the request that failed. 실패한 요청의 id입니다.
+     */
+    function logStaleSuggestionError(error: unknown, signal: AbortSignal | undefined, requestId: number): void {
+        if(!signal?.aborted && suggestionRequestId === requestId){
+            console.error(error)
+        }
+    }
+
+    /**
+     * Sends the suggestion request and applies its result only while it is
+     * still the latest request for the current character and chat.
+     *
+     * 제안 요청을 전송하고, 현재 캐릭터·채팅에 대해 여전히 최신 요청인 경우에만
+     * 결과를 적용합니다.
+     *
+     * @param options - Storage handle, target, request id, character fields and body. 저장소 핸들, 대상, 요청 id, 캐릭터 필드, 본문 옵션입니다.
+     */
+    function runSuggestionChain(options: {
+        sql: ISqlStorage;
+        chatId: string;
+        requestCharId: number;
+        charFields: CharacterFields;
+        promptbody: OpenAIChat[];
+        requestId: number;
+        signal: AbortSignal | undefined;
+        requestTarget: ChatExecutionTarget;
+    }): void {
+        const { sql, chatId, requestCharId, charFields, promptbody, requestId, signal, requestTarget } = options
+        void requestChatData({
+            formated: promptbody,
+            bias: {},
+            currentChar : charFields,
+            triggerTarget: requestTarget,
+        }, 'submodel', signal).then(async rq2=>{
+            const stillCurrentRequest = suggestionRequestId === requestId && $selectedCharID === requestCharId && activeSelection.chatId === chatId
+            if(rq2.type !== 'fail' && rq2.type !== 'streaming' && rq2.type !== 'multiline' && progress && stillCurrentRequest){
+                const suggestMessagesNew = rq2.result.split('\n').filter(msg => msg.startsWith('-')).map(msg => msg.replace('-','').trim())
+                await sql.chat.update(chatId, { suggestMessages: suggestMessagesNew });
+                suggestMessages = suggestMessagesNew
+            }
+        }).catch(error => {
+            logStaleSuggestionError(error, signal, requestId)
+        }).finally(() => {
+            if(suggestionRequestId === requestId){
+                progress = false
+                abortController = undefined
+            }
+        })
+    }
+
+    /**
+     * Registers the request state (id, abort controller, progress) and hands
+     * it to the suggestion chain.
+     *
+     * 요청 상태(id, 중단 컨트롤러, 진행 중)를 등록하고 제안 체인에 넘깁니다.
+     *
+     * @param options - Storage handle, target, character id, fields and body. 저장소 핸들, 대상, 캐릭터 id, 필드, 본문 옵션입니다.
+     */
+    function submitSuggestionRequest(options: {
+        sql: ISqlStorage;
+        requestCharId: number;
+        charFields: CharacterFields;
+        promptbody: OpenAIChat[];
+        requestTarget: ChatExecutionTarget;
+    }): void {
+        const requestId = suggestionRequestId + 1
+        const requestController = isTauri ? undefined : new AbortController()
+        suggestionRequestId = requestId
+        abortController = requestController
+        progress = true
+        progressChatId = options.requestTarget.chatId
+        runSuggestionChain({ ...options, requestId, signal: requestController?.signal })
+    }
+
     const requestSuggestions = async () => {
-        if(isCurrentChatGenerating() || $selectedCharID <= -1 || (suggestMessages && suggestMessages.length > 0) || progress){
+        if(isCurrentChatGenerating() || $selectedCharID <= -1 || suggestMessages.length > 0 || progress){
             return
         }
 
@@ -95,111 +264,45 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
         }
         const sql = await getSqlStorage();
         const [charFields, allMessages, preset] = await Promise.all([
-            sql.character.read(
-                chaId,
-                ...(CHARACTER_KEYS as [keyof CharacterFields, ...(keyof CharacterFields)[]]),
-            ),
+            sql.character.read(chaId, ...CHARACTER_READ_KEYS),
             sql.message.list(chatId),
-            (async () => {
-                const active = await sql.preset.active.get();
-                if (active) {
-                    return {
-                        ...(await active.get("autoSuggestPrompt", "subModel")),
-                        id: active.id,
-                    };
-                }
-                const first = await sql.preset.list({ offset: 0, limit: 1 });
-                if (first.length === 0) return null;
-                return {
-                    ...(await sql.preset.read(first[0].id, "autoSuggestPrompt", "subModel")),
-                    id: first[0].id,
-                };
-            })(),
+            loadSuggestPreset(sql),
         ]);
-        const currentChar = charFields as unknown as character | groupChat | undefined
-        if(!currentChar){
-            return
-        }
         const requestTarget = {
             characterId: chaId,
             chatId,
         }
-        let messages:Message[] = [...allMessages];
-        let lastMessages:Message[] = messages.slice(Math.max(messages.length - 10, 0));
-        if(lastMessages.length === 0)
-            return
-        const autoSuggestPrompt = preset?.autoSuggestPrompt && preset.autoSuggestPrompt.length > 0
-            ? preset.autoSuggestPrompt
-            : defaultAutoSuggestPrompt
-        const userName = await getUserName(requestTarget)
-        let promptbody:OpenAIChat[] = [
-            {
-                role:'system',
-                content: await replacePlaceholders(autoSuggestPrompt, currentChar.name, requestTarget)
-            },
-            {
-                role: 'user',
-                content: lastMessages.map(b=>(b.role==='char'? currentChar.name : userName)+":"+b.data).reduce((a,b)=>a+','+b)
-            }
-        ]
-
-        const subModel = preset?.subModel ?? ""
-        if(subModel === "textgen_webui" || subModel === 'mancer' || subModel.startsWith('local_')){
-            promptbody = [
-                {
-                    role: 'system',
-                    content: await replacePlaceholders(autoSuggestPrompt, currentChar.name, requestTarget)
-                },
-                ...lastMessages.map(({ role, data }) => ({
-                    role: role === "user" ? "user" as const : "assistant" as const,
-                    content: data,
-                })),
-            ]
-        }
-
-        const requestId = suggestionRequestId + 1
-        const requestController = isTauri ? undefined : new AbortController()
-        suggestionRequestId = requestId
-        abortController = requestController
-        progress = true
-        progressChatId = chatId
-
-        requestChatData({
-            formated: promptbody,
-            bias: {},
-            currentChar : currentChar as character,
-            triggerTarget: requestTarget,
-        }, 'submodel', requestController?.signal).then(async rq2=>{
-            const stillCurrentRequest = suggestionRequestId === requestId && $selectedCharID === requestCharId && activeSelection.chatId === chatId
-            if(rq2.type !== 'fail' && rq2.type !== 'streaming' && rq2.type !== 'multiline' && progress && stillCurrentRequest){
-                var suggestMessagesNew = rq2.result.split('\n').filter(msg => msg.startsWith('-')).map(msg => msg.replace('-','').trim())
-                await sql.chat.update(chatId, { suggestMessages: suggestMessagesNew });
-                suggestMessages = suggestMessagesNew
-            }
-        }).catch(error => {
-            if(!requestController?.signal.aborted && suggestionRequestId === requestId){
-                console.error(error)
-            }
-        }).finally(() => {
-            if(suggestionRequestId === requestId){
-                progress = false
-                abortController = undefined
-            }
+        const lastMessages:Message[] = allMessages.slice(Math.max(allMessages.length - 10, 0));
+        if(lastMessages.length === 0) return
+        const { autoSuggestPrompt, subModel } = pickSuggestPresetFields(preset)
+        const promptbody = await buildSuggestionPromptBody({
+            autoSuggestPrompt,
+            charName: charFields.name,
+            lastMessages,
+            subModel,
+            requestTarget,
+        })
+        submitSuggestionRequest({
+            sql,
+            requestCharId,
+            charFields,
+            promptbody,
+            requestTarget,
         })
     }
 
-    const unsub = activeGenerationChatIds.subscribe(async (activeChatIds) => {
+    const unsub = activeGenerationChatIds.subscribe((activeChatIds) => {
         const currentChatId = activeSelection.chatId
         if(currentChatId && activeChatIds.has(currentChatId)) {
             cancelSuggestionRequest()
             suggestMessages = []
             return
         }
-        await requestSuggestions()
+        void requestSuggestions()
     })
 
     const translateSuggest = async (toggle: boolean, messages: string[]) => {
-        if(toggle && messages && messages.length > 0) {
+        if(toggle && messages.length > 0) {
             suggestMessagesTranslated = []
             for(let i = 0; i < suggestMessages.length; i++){
                 let msg = suggestMessages[i]
@@ -214,7 +317,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
         unsub()
     })
 
-    $effect.pre(() => {translateSuggest(toggleTranslate, suggestMessages)});
+    $effect.pre(() => {void translateSuggest(toggleTranslate, suggestMessages)});
     void progressChatId;
 </script>
 
@@ -241,7 +344,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
         <div class="flex mr-2 mb-2">
             <button class="bg-textcolor2 hover:bg-darkbutton font-bold py-2 px-4 rounded-sm text-textcolor"
                 onclick={() => {
-                    alertConfirm(m.askReRollAutoSuggestions()).then((result) => {
+                    void alertConfirm(m.askReRollAutoSuggestions()).then((result) => {
                         if(result) {
                             suggestMessages = []
                             cancelSuggestionRequest()
@@ -253,15 +356,15 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
                 <RefreshCcwIcon/>
             </button>
         </div>
-        {#each suggestMessages??[] as suggest, i}
+        {#each suggestMessages as suggest, i (i)}
             <div class="flex mr-2 mb-2">
                 <button class="bg-textcolor2 hover:bg-darkbutton text-textcolor font-bold py-2 px-4 rounded-sm" onclick={() => {
                     suggestMessages = []
                     messageInput(suggest)
                     send()
                 }}>
-                {#await ParseMarkdown((appSettings.translator !== '' && toggleTranslate && suggestMessagesTranslated && suggestMessagesTranslated.length > 0) ? suggestMessagesTranslated[i]??suggest : suggest) then md}
-                    {@html md}
+                {#await ParseMarkdown((appSettings.translator !== '' && toggleTranslate && suggestMessagesTranslated.length > 0) ? suggestMessagesTranslated[i]??suggest : suggest) then md}
+                    <span class="contents" use:safeHtml={md}></span>
                 {/await}
                 </button>
                 <button class="bg-textcolor2 hover:bg-darkbutton text-textcolor font-bold py-2 px-4 rounded-sm ml-1" onclick={() => {

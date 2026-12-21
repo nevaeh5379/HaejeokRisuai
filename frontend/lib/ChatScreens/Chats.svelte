@@ -60,7 +60,7 @@
     targetChatIndex?: number;
   } = $props();
 
-  let chatBody: HTMLDivElement;
+  let chatBody: HTMLDivElement | null;
   const renderer = new ChatListRenderer();
 
   onDestroy(() => {
@@ -177,7 +177,7 @@
       renderer.clear();
     }
     const wasAtBottom = checkIfAtBottom();
-    renderer.sync({
+    void renderer.sync({
       messages,
       currentUsername,
       userIcon,

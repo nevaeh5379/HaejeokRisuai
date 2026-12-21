@@ -69,11 +69,11 @@
 {/if}
 
 <script lang="ts">
-  import { getCurrentlyColorScheme, isLight } from "src/ts/gui/colorscheme";
+  import { isLight } from "src/ts/gui/colorscheme";
 
     type FormEventHandler<T extends EventTarget> = (event: Event & {
         currentTarget: EventTarget & T;
-    }) => any
+    }) => void
 
     interface Props {
         size?: 'sm'|'md'|'lg'|'xl';

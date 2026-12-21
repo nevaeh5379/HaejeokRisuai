@@ -16,20 +16,14 @@
     let assetFilePath:string[] = $state([])
 
     $effect.pre(() => {
-        if(currentCharacter.type ==='character'){
-            if(currentCharacter.additionalAssets){
-                for(let i = 0; i < currentCharacter.additionalAssets.length; i++){
-                    // console.log('check content type ...', currentCharacter.additionalAssets[i][0], currentCharacter.additionalAssets[i][1]);
-                    if(currentCharacter.additionalAssets[i].length > 2 && currentCharacter.additionalAssets[i][2]) {
-                        assetFileExtensions[i] = currentCharacter.additionalAssets[i][2]
-                    } else {
-                        assetFileExtensions[i] = currentCharacter.additionalAssets[i][1].split('.').pop() ?? ''
-                    }
-                    getFileSrc(currentCharacter.additionalAssets[i][1]).then((filePath) => {
-                        assetFilePath[i] = filePath
-                    })
-                }
-            }
+        if (currentCharacter.type !== 'character') return;
+        const assets = currentCharacter.additionalAssets;
+        if (!assets) return;
+        for (let i = 0; i < assets.length; i++) {
+            assetFileExtensions[i] = assets[i][2] ? assets[i][2] : (assets[i][1].split('.').pop() ?? '');
+            void getFileSrc(assets[i][1]).then((filePath) => {
+                assetFilePath[i] = filePath
+            })
         }
     });
 </script>
@@ -59,13 +53,12 @@
         <PlusIcon />
     </button>
     {#if currentCharacter.additionalAssets}
-        {#each currentCharacter.additionalAssets as additionalAsset, i}
+        {#each currentCharacter.additionalAssets as additionalAsset, i (i)}
                 <button onclick={()=>{
                     onSelect(additionalAsset)
                 }}>
                     {#if assetFilePath[i]}
                         {#if ['mp4', 'webm', 'mkv', 'mov', 'avi'].includes(assetFileExtensions[i])}
-                            <!-- svelte-ignore a11y_media_has_caption -->
                             <video class="w-16 h-16 m-1 rounded-md"><source src={assetFilePath[i]} type={getMimeType(assetFileExtensions[i])}></video>
                         {:else if ['mp3', 'wav', 'ogg', 'flac', 'aac'].includes(assetFileExtensions[i])}
                             <div class='w-16 h-16 m-1 rounded-md bg-slate-500 flex flex-col justify-center items-center'>

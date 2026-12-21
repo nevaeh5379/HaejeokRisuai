@@ -1,94 +1,52 @@
 <script lang="ts">
-  import {
-    ArrowLeft,
-    ArrowLeftRightIcon,
-    ArrowRight,
-    BookmarkIcon,
-    BotIcon,
-    CopyIcon,
-    DownloadIcon,
-    FileText,
-    PowerOff,
-    GitBranch,
-    HamburgerIcon,
-    LanguagesIcon,
-    MenuIcon,
-    PencilIcon,
-    RefreshCcwIcon,
-    SplitIcon,
-    TrashIcon,
-    UserIcon,
-    Volume2Icon,
-    Scissors,
-  } from "@lucide/svelte";
-  import {
-    aiLawApplies,
-    changeChatTo,
-    foldChatToMessage,
-    getFileSrc,
-  } from "src/ts/core/globalApi.svelte";
+  import { ArrowLeftRightIcon, PencilIcon } from "@lucide/svelte";
+  import { aiLawApplies } from "src/ts/core/globalApi.svelte";
   import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
-  import { ColorSchemeTypeStore } from "src/ts/gui/colorscheme";
-  import { longpress } from "src/ts/gui/longtouch";
-  import { getModelInfo } from "src/ts/model/modellist";
   import { risuChatParser } from "src/ts/process/scripts/scripts";
-  import {
-    CurrentTriggerIdStore,
-    popupStore,
-  } from "src/ts/core/stores.svelte";
   import { displayController } from "src/ts/chatRender";
-  import {
-    diffChatUpdate,
-    snapshotChatFields,
-  } from "src/ts/storage/sql/character/chatPatchDiff";
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
   import { getChatScreenContext } from "./chatScreenContext.svelte";
   import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
   import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
-  import { CHARACTER_KEYS, type CharacterFields } from "@risuai/protocol/domain/character.ts";
-  import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
-  import {
-    deleteChatMessage,
-    deleteChatMessages,
-    saveChatMessage,
-    commitChatMessages,
-  } from "src/ts/storage/sql/messagePersistence";
-  import { ConnectionOpenStore } from "src/ts/sync/multiuserState";
-  import { capitalize, getUserIcon, getUserName, sleep } from "src/ts/util/util";
-  import { onDestroy, onMount } from "svelte";
-  import { type Unsubscriber } from "svelte/store";
-  import { v4 as uuidv4, v4 } from "uuid";
+  import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
   import * as m from "src/paraglide/messages";
-  import {
-    alertClear,
-    alertConfirm,
-    alertInput,
-    alertNormal,
-    alertRequestData,
-    alertWait,
-  } from "../../ts/gui/alert";
   import {
     ParseMarkdown,
     type CbsConditions,
     type simpleCharacterArgument,
   } from "../../ts/parser/parser.svelte";
+  import { HideIconStore } from "../../ts/core/stores.svelte";
   import type {
     Message,
     MessageGenerationInfo,
     StreamingDisplayOptimizationMode,
   } from "@risuai/protocol/domain/database.ts";
-  import { HideIconStore } from "../../ts/core/stores.svelte";
-  import AutoresizeArea from "../UI/GUI/TextAreaResizable.svelte";
-  import ChatBody from "./ChatBody.svelte";
-  import PopupButton from "../UI/PopupButton.svelte";
-  import PartialEditController from "./PartialEditController.svelte";
-  import { preLoadChat } from "../../ts/process/coldstorage/coldstorage.svelte";
-  import {
-    openLogExporterFrom,
-    openLogExporterSingle,
-  } from "src/ts/logexporter/index";
-  import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
   import { illustrationDisplayLayout } from "src/ts/process/illustration/illustrationDisplay";
+  import {
+    CHARACTER_RENDER_KEYS,
+    CHAT_RENDER_KEYS,
+    CHAT_SETTINGS_KEYS,
+    branchFromMessage,
+    getMaxWidth,
+    mergeChatSettings,
+    removeMessageAt,
+    saveEditedMessage as persistEditedMessage,
+    toggleBookmark as toggleBookmarkAt,
+    toggleMessageDisabled,
+    toggleMessagesAboveDisabled,
+    toggleMessageRole,
+    type ChatAppSettings,
+  } from "./chatHelpers";
+  import { copyMessage } from "./chatCopyHelpers";
+  import {
+    handleButtonTriggerWithin as handleButtonTrigger,
+    handleFormTriggerWithin as handleFormTrigger,
+  } from "./chatTriggerHelpers";
+  import ChatMessageBody from "./ChatMessageBody.svelte";
+  import ChatIconButtons from "./ChatIconButtons.svelte";
+  import ChatGenInfo from "./ChatGenInfo.svelte";
+  import ChatSenderIcon from "./ChatSenderIcon.svelte";
+  import ChatHtmlRenderer from "./ChatHtmlRenderer.svelte";
 
   let translating = $state(false);
   let editMode = $state(false);
@@ -99,7 +57,7 @@
   let editTranslationText = $state("");
   let editTranslationKey: string | null = null;
   let chatBodyRevision = $state(0);
-  let bodyRoot: HTMLElement | null = $state(null);
+
   interface Props {
     message?: string;
     name?: string;
@@ -129,7 +87,8 @@
     chatTarget?: ChatExecutionTarget;
   }
 
-  let { message = $bindable(""),
+  let {
+    message = $bindable(""),
     name = "",
     largePortrait = false,
     isLastMemory,
@@ -157,94 +116,16 @@
     chatTarget,
   }: Props = $props();
 
-  const settingsKeys = [
-    "askRemoval",
-    "instantRemove",
-    "translatorType",
-    "translateBeforeHTMLFormatting",
-    "legacyTranslation",
-    "chatLimitSize",
-    "requestInfoInsideChat",
-    "clickToEdit",
-    "zoomsize",
-    "lineHeight",
-    "enableBlockPartialEdit",
-    "enableDragPartialEdit",
-    "useChatCopy",
-    "translator",
-    "swipe",
-    "showFirstMessagePages",
-    "enableBookmark",
-    "iconsize",
-    "memoryLimitThickness",
-    "theme",
-    "guiHTML",
-    "roundIcons",
-  ] as const;
-  const settingsDefaults = {
-    askRemoval: true,
-    instantRemove: false,
-    translatorType: "none",
-    translateBeforeHTMLFormatting: false,
-    legacyTranslation: false,
-    chatLimitSize: 1,
-    clickToEdit: false,
-    zoomsize: 100,
-    lineHeight: 1.25,
-    enableBlockPartialEdit: false,
-    enableDragPartialEdit: false,
-    useChatCopy: false,
-    translator: "",
-    swipe: false,
-    showFirstMessagePages: false,
-    iconsize: 100,
-    theme: "default",
-    guiHTML: "",
-    roundIcons: false,
-  };
   const settingsQuery = createSqlQuery({
     query: async () => {
-      trackSettingKeys(settingsKeys);
+      trackSettingKeys(CHAT_SETTINGS_KEYS);
       const sql = await getSqlStorage();
-      return sql.setting.getMany(settingsKeys);
+      return sql.setting.getMany(CHAT_SETTINGS_KEYS);
     },
   });
-  const appSettings = $derived({
-    ...settingsDefaults,
-    ...(settingsQuery.data ?? {}),
-  });
-  const CHARACTER_RENDER_KEYS = ["type", "image", "ttsMode", "name"] as const;
-  const CHAT_RENDER_KEYS = ["id", "bookmarks"] as const;
-  const CHAT_READ_KEYS: [keyof ChatFields, ...(keyof ChatFields)[]] = [
-    "id",
-    "characterId",
-    "position",
-    "lastDate",
-    "activeBranchId",
-    "note",
-    "globalAuthorNoteId",
-    "name",
-    "localLore",
-    "sdData",
-    "supaMemoryData",
-    "hypaV2Data",
-    "lastMemory",
-    "suggestMessages",
-    "isStreaming",
-    "activeStreamingDisplayOptimizationMode",
-    "scriptstate",
-    "modules",
-    "bindedPersona",
-    "fmIndex",
-    "hypaV3Data",
-    "folderId",
-    "bookmarks",
-    "useLocallySetGlobalVariables",
-    "GLGlobalVariables",
-    "onboardingDone",
-    "btwSessions",
-    "activeBtwSessionId",
-  ];
+  let appSettings: ChatAppSettings = $derived(
+    mergeChatSettings(settingsQuery.data),
+  );
   const sharedChatScreen = getChatScreenContext();
   const characterQuery = sharedChatScreen
     ? null
@@ -275,15 +156,13 @@
     sharedChatScreen ? sharedChatScreen.chat : (chatQuery?.data ?? null),
   );
 
-  let rawChatTarget = $derived.by(() => {
-    if (chatTarget) return chatTarget;
-    const chatId = activeSelection.chatId;
-    const chaId = activeSelection.chaId;
-    return chaId && chatId ? { characterId: chaId, chatId } : undefined;
-  });
-  let chatTargetKey = $derived(JSON.stringify(rawChatTarget ?? null));
-  let effectiveChatTarget: ChatExecutionTarget | undefined = $derived(
-    JSON.parse(chatTargetKey) ?? undefined,
+  let effectiveChatTarget: ChatExecutionTarget | undefined = $derived.by(
+    () => {
+      if (chatTarget) return chatTarget;
+      const chatId = activeSelection.chatId;
+      const chaId = activeSelection.chaId;
+      return chaId && chatId ? { characterId: chaId, chatId } : undefined;
+    },
   );
 
   let msgDisplay = $state("");
@@ -298,67 +177,35 @@
   let translationEditControlDisabled = $derived(
     editMode || loadingTranslationEdit,
   );
-
   let renderedGenerationInfo = $derived(
     sourceMessage?.generationInfo ?? messageGenerationInfo,
   );
 
+  /**
+   * Updates the live streaming display inputs from the chat renderer.
+   * 채팅 렌더러에서 실시간 스트리밍 표시 입력을 갱신합니다.
+   *
+   * @param state - New streaming display state. 새 스트리밍 표시 상태입니다.
+   */
   export function updateStreamingDisplay(state: {
     isOptimizedStreamingMessage: boolean;
     streamingOptimizationMode: StreamingDisplayOptimizationMode;
     rawStreamingText: string;
-  }) {
+  }): void {
     isOptimizedStreamingMessage = state.isOptimizedStreamingMessage;
     streamingOptimizationMode = state.streamingOptimizationMode;
     rawStreamingText = state.rawStreamingText;
   }
 
   /**
-   * Loads the full active-branch message history for the active chat on demand.
-   * 필요할 때 활성 채팅의 전체 활성 브랜치 메시지 이력을 불러옵니다.
+   * Rerolls or restores the message at the currently displayed index.
+   * 현재 표시된 인덱스의 메시지를 리롤하거나 되돌립니다.
    *
-   * @returns Ordered full message list, or an empty array when no chat is active. 전체 메시지 목록이며, 활성 채팅이 없으면 빈 배열입니다.
+   * @param direction - Direction of the reroll action. 리롤 동작 방향입니다.
    */
-  async function loadFullMessages(): Promise<Message[]> {
-    const chatId = activeSelection.chatId;
-    if (!chatId) return [];
-    await preLoadChat({ full: true });
-    const sql = await getSqlStorage();
-    return sql.message.list(chatId, { mode: "full" });
-  }
-
-  /**
-   * Reads all persisted fields for the active chat.
-   * 활성 채팅의 모든 영속 필드를 읽습니다.
-   *
-   * @returns Full chat fields, or null when no chat is active. 전체 채팅 필드이며, 활성 채팅이 없으면 null입니다.
-   */
-  async function loadFullChat(): Promise<ChatFields | null> {
-    const chatId = activeSelection.chatId;
-    if (!chatId) return null;
-    const sql = await getSqlStorage();
-    return sql.chat.read(chatId, ...CHAT_READ_KEYS);
-  }
-
-  /**
-   * Reads all fields for the active character.
-   * 활성 캐릭터의 모든 필드를 읽습니다.
-   *
-   * @returns Full character fields, or null when no character is active. 전체 캐릭터 필드이며, 활성 캐릭터가 없으면 null입니다.
-   */
-  async function loadFullCharacter(): Promise<CharacterFields | null> {
-    const chaId = activeSelection.chaId;
-    if (!chaId) return null;
-    const sql = await getSqlStorage();
-    return sql.character.read(
-      chaId,
-      ...(CHARACTER_KEYS as [keyof CharacterFields, ...(keyof CharacterFields)[]]),
-    );
-  }
-
-  async function rerollAtCurrentMessage(direction: "previous" | "next") {
-    // Reroll is keyed by the visible message ID. Expanding a paged chat to
-    // its full history here made the button block for seconds on Android.
+  async function rerollAtCurrentMessage(
+    direction: "previous" | "next",
+  ): Promise<void> {
     const targetIndex = idx;
     if (direction === "previous") {
       await unReroll(targetIndex);
@@ -367,119 +214,60 @@
     }
   }
 
-  async function rm(e: MouseEvent, rec?: boolean) {
-    const targetIndex = idx;
-    if (targetIndex < 0) return;
-    const [currentChat, messages] = await Promise.all([
-      loadFullChat(),
-      loadFullMessages(),
-    ]);
-    if (!currentChat) return;
-
-    if (e.shiftKey) {
-      const deletedIds = messages
-        .slice(targetIndex)
-        .map((m) => m.chatId)
-        .filter(Boolean) as string[];
-      if (currentChat.id && deletedIds.length > 0) {
-        await deleteChatMessages(currentChat.id, deletedIds);
-      }
-      return;
-    }
-
-    const rm = appSettings.askRemoval
-      ? await alertConfirm(m.removeChat())
-      : true;
-    if (rm) {
-      if (appSettings.instantRemove || rec) {
-        const r = await alertConfirm(m.instantRemoveConfirm());
-        if (!r) {
-          const deletedIds = messages
-            .slice(targetIndex)
-            .map((m) => m.chatId)
-            .filter(Boolean) as string[];
-          if (currentChat.id && deletedIds.length > 0) {
-            await deleteChatMessages(currentChat.id, deletedIds);
-          }
-        } else {
-          const targetMessage = messages[targetIndex];
-          if (currentChat.id && targetMessage?.chatId) {
-            await deleteChatMessage(currentChat.id, targetMessage.chatId);
-          }
-        }
-      } else {
-        const targetMessage = messages[targetIndex];
-        if (currentChat.id && targetMessage?.chatId) {
-          await deleteChatMessage(currentChat.id, targetMessage.chatId);
-        }
-      }
-    }
+  /**
+   * Removes the current message after optional confirmation.
+   * 선택적 확인 후 현재 메시지를 제거합니다.
+   *
+   * @param event - Mouse event carrying modifier keys. 보조 키를 포함한 마우스 이벤트입니다.
+   * @param recursive - Whether long-press recursive removal was requested. 길게 누르기 연속 제거 요청 여부입니다.
+   */
+  async function removeMessage(
+    event: MouseEvent,
+    recursive?: boolean,
+  ): Promise<void> {
+    await removeMessageAt(idx, event.shiftKey, recursive, appSettings);
   }
 
-  async function saveEditedMessage(newData: string, createBranch = false) {
-    const targetIndex = idx;
-    if (targetIndex < 0) return;
-    const [currentChat, messages] = await Promise.all([
-      loadFullChat(),
-      loadFullMessages(),
-    ]);
-    const currentMessage = messages[targetIndex];
-    if (!currentChat || !currentMessage || currentMessage.data === newData)
-      return;
-
-    if (createBranch) {
-      const chatId = currentChat.id;
-      if (!chatId) return;
-      const storage = await getSqlStorage();
-      const branches = await storage.branch.list(chatId);
-      const parentBranchId =
-        currentChat.activeBranchId ??
-        branches.find((branch) => branch.reason === "root")?.id;
-      const forkMessageId = messages[targetIndex - 1]?.chatId;
-      const branch = await storage.branch.create({
-        id: v4(),
-        chatId,
-        parentBranchId,
-        forkMessageId,
-        reason: "manual",
-        createdAt: Date.now(),
-      });
-      const editedMessage = {
-        ...$state.snapshot(currentMessage),
-        chatId: v4(),
-        data: newData,
-      };
-      if (activeSelection.chatId) {
-        const sql = await getSqlStorage();
-        await sql.chat.update(activeSelection.chatId, { activeBranchId: branch.id });
-      }
-      messages.splice(
-        targetIndex,
-        messages.length - targetIndex,
-        editedMessage,
-      );
-      await saveChatMessage(chatId, editedMessage);
-      return;
-    }
-
-    currentMessage.data = newData;
-    if (currentChat.id) {
-      await saveChatMessage(currentChat.id, currentMessage);
-    }
+  /**
+   * Saves the edited message through SQL persistence.
+   * SQL 영속화를 통해 편집된 메시지를 저장합니다.
+   *
+   * @param newData - New message body. 새 메시지 본문입니다.
+   * @param createBranch - Whether to fork a branch before saving. 저장 전 브랜치 분기 여부입니다.
+   */
+  async function saveEditedMessage(
+    newData: string,
+    createBranch = false,
+  ): Promise<void> {
+    await persistEditedMessage(
+      idx,
+      newData,
+      createBranch,
+      (snapshotSource) => $state.snapshot(snapshotSource),
+    );
   }
 
-  async function edit(createBranch = false) {
+  /**
+   * Saves edits using the current message text.
+   * 현재 메시지 본문을 사용해 편집을 저장합니다.
+   *
+   * @param createBranch - Whether to fork a branch before saving. 저장 전 브랜치 분기 여부입니다.
+   */
+  async function edit(createBranch = false): Promise<void> {
     await saveEditedMessage(message, createBranch);
   }
 
-  function startOriginalEdit() {
+  /** Enters original message editing mode. */
+  /** 원문 메시지 편집 모드로 들어갑니다. */
+  function startOriginalEdit(): void {
     if (originalEditControlDisabled) return;
     editMode = true;
   }
 
-  function toggleOriginalEdit() {
+  /** Toggles original message editing mode. */
+  /** 원문 메시지 편집 모드를 토글합니다. */
+  function toggleOriginalEdit(): void {
     if (originalEditControlDisabled) return;
-
     if (editMode) {
       editMode = false;
       void edit(false);
@@ -488,104 +276,127 @@
     }
   }
 
-  function toggleTranslation() {
+  /** Exits editing mode and saves the message as a new branch. */
+  /** 편집 모드를 종료하고 메시지를 새 브랜치로 저장합니다. */
+  function editAsBranch(): void {
+    editMode = false;
+    void edit(true);
+  }
+
+  /** Toggles the translated view. */
+  /** 번역 보기를 토글합니다. */
+  function toggleTranslation(): void {
     if (translationViewControlsDisabled) return;
     translated = !translated;
   }
 
-  function requestRetranslation() {
+  /** Requests translation to rerun for the message. */
+  /** 메시지 번역을 다시 실행하도록 요청합니다. */
+  function requestRetranslation(): void {
     if (translationViewControlsDisabled) return;
     retranslate = true;
   }
 
+  /**
+   * Handles partial edits produced by the partial edit controller.
+   * 부분 편집 컨트롤러가 생성한 부분 편집을 처리합니다.
+   *
+   * @param event - Custom save event with edit payload. 편집 페이로드가 담긴 사용자 지정 저장 이벤트입니다.
+   */
   async function handlePartialEditSave(
-    e: CustomEvent<{
+    event: CustomEvent<{
       newData: string;
       target: "original" | "translation";
       translationKey?: string;
     }>,
-  ) {
+  ): Promise<void> {
     if (idx < 0) return;
-
-    if (e.detail.target === "translation") {
-      if (!e.detail.translationKey) return;
-
-      await updateTranslationCache(e.detail.translationKey, e.detail.newData);
+    if (event.detail.target === "translation") {
+      if (!event.detail.translationKey) return;
+      await updateTranslationCache(
+        event.detail.translationKey,
+        event.detail.newData,
+      );
       return;
     }
-
-    message = e.detail.newData;
-    await saveEditedMessage(e.detail.newData, false);
-    displaya(e.detail.newData);
+    message = event.detail.newData;
+    await saveEditedMessage(event.detail.newData, false);
+    displaya(event.detail.newData);
   }
 
-  async function updateTranslationCache(key: string, data: string) {
+  /**
+   * Writes a translation into the LLM translation cache and refreshes display.
+   * 번역을 LLM 번역 캐시에 기록하고 화면을 새로고침합니다.
+   *
+   * @param key - Translation cache key. 번역 캐시 키입니다.
+   * @param data - Translated text data. 번역된 텍스트 데이터입니다.
+   */
+  async function updateTranslationCache(
+    key: string,
+    data: string,
+  ): Promise<void> {
     const { setLLMCache } = await import("../../ts/translator/translator");
     await setLLMCache(key, data);
     editTranslationText = data;
     chatBodyRevision += 1;
   }
 
-  async function getTranslationPartialEditContext() {
-    if (!translated || appSettings.translatorType !== "llm") {
-      return null;
-    }
-
+  /**
+   * Loads cached translation data for partial translation editing.
+   * 부분 번역 편집을 위해 캐시된 번역 데이터를 불러옵니다.
+   *
+   * @returns Cache key and translation data, or null when unavailable. 캐시 키와 번역 데이터 또는 사용 불가 시 null입니다.
+   */
+  async function getTranslationPartialEditContext(): Promise<{
+    key: string;
+    data: string;
+  } | null> {
+    if (!translated || appSettings.translatorType !== "llm") return null;
     const key = await getTranslationCacheKey();
-    if (!key) {
-      return null;
-    }
+    if (!key) return null;
     const { getLLMCache } = await import("../../ts/translator/translator");
     const data = await getLLMCache(key);
-    if (data === null) {
-      return null;
-    }
-
-    return { key, data };
+    return data === null ? null : { key, data };
   }
 
+  /**
+   * Builds CBS conditions for the current message.
+   * 현재 메시지에 대한 CBS 조건을 구성합니다.
+   *
+   * @returns CBS condition object. CBS 조건 객체입니다.
+   */
   function getCbsCondition(): CbsConditions {
-    try {
-      const cbsConditions: CbsConditions = {
-        firstmsg: firstMessage ?? false,
-        chatRole: sourceMessage?.role ?? role ?? undefined,
-      };
-      return cbsConditions;
-    } catch (e) {
-      return {
-        firstmsg: firstMessage ?? false,
-        chatRole: undefined,
-      };
-    }
+    return {
+      firstmsg: firstMessage,
+      chatRole: sourceMessage?.role ?? (role ?? undefined),
+    };
   }
 
+  /**
+   * Computes the translation cache key for the rendered message.
+   * 렌더링된 메시지의 번역 캐시 키를 계산합니다.
+   *
+   * @returns Translation cache key. 번역 캐시 키입니다.
+   */
   async function getTranslationCacheKey(): Promise<string> {
     if (appSettings.translateBeforeHTMLFormatting) {
       return msgDisplay;
     }
-    if (!appSettings.legacyTranslation) {
-      return await ParseMarkdown(
-        msgDisplay,
-        character,
-        "pretranslate",
-        scriptIdx,
-        getCbsCondition(),
-        effectiveChatTarget,
-      );
-    }
+    const mode = appSettings.legacyTranslation ? "notrim" : "pretranslate";
     return await ParseMarkdown(
       msgDisplay,
       character,
-      "notrim",
+      mode,
       scriptIdx,
       getCbsCondition(),
       effectiveChatTarget,
     );
   }
 
-  async function loadTranslationForEdit() {
+  /** Loads cached translation text into the translation editor. */
+  /** 캐시된 번역 텍스트를 번역 편집기로 불러옵니다. */
+  async function loadTranslationForEdit(): Promise<void> {
     if (translationViewControlsDisabled) return;
-
     loadingTranslationEdit = true;
     try {
       const key = await getTranslationCacheKey();
@@ -602,16 +413,23 @@
     }
   }
 
-  async function saveTranslationEdit() {
+  /** Saves translation editor contents to the translation cache. */
+  /** 번역 편집기 내용을 번역 캐시에 저장합니다. */
+  async function saveTranslationEdit(): Promise<void> {
     if (editTranslationKey === null) return;
-
     await updateTranslationCache(editTranslationKey, editTranslationText);
     editTranslationKey = null;
     editTranslationMode = false;
   }
 
-  function displaya(message: string) {
-    msgDisplay = risuChatParser(message, {
+  /**
+   * Renders a message string into displayed parser output.
+   * 메시지 문자열을 표시용 파서 출력으로 렌더링합니다.
+   *
+   * @param sourceMessageText - Message text to render. 렌더링할 메시지 텍스트입니다.
+   */
+  function displaya(sourceMessageText: string): void {
+    msgDisplay = risuChatParser(sourceMessageText, {
       chara: name,
       chatID: scriptIdx,
       rmVar: true,
@@ -621,20 +439,26 @@
     });
   }
 
-  const setStatusMessage = (message: string, timeout: number = 0) => {
-    statusMessage = message;
+  /**
+   * Sets a transient status message shown beside message buttons.
+   * 메시지 버튼 옆에 표시할 일시적 상태 메시지를 설정합니다.
+   *
+   * @param statusText - Message text to show. 표시할 메시지 텍스트입니다.
+   * @param timeout - Auto-clear delay in milliseconds; zero keeps it. 자동 지우기 지연 밀리초이며 0이면 유지합니다.
+   */
+  function setStatusMessage(statusText: string, timeout = 0): void {
+    statusMessage = statusText;
     if (timeout === 0) return;
     setTimeout(() => {
       statusMessage = "";
     }, timeout);
-  };
+  }
 
   let blankMessage = $derived(
     ((message === "{{none}}" || message === "{{blank}}" || message === "") &&
       idx === -1) ||
       isComment,
   );
-  // Keep CBS/display scripts and translation independent of generated image tokens.
   let displayMessage = $derived(
     isOptimizedStreamingMessage
       ? rawStreamingText
@@ -644,31 +468,39 @@
   let renderRawStreaming = $derived(
     isOptimizedStreamingMessage && streamingOptimizationMode === "strong",
   );
-  let displayContextKey = $derived(
-    JSON.stringify([name, scriptIdx, firstMessage, chatTargetKey]),
-  );
+  let displayContext = $derived({
+    author: name,
+    index: scriptIdx,
+    first: firstMessage,
+    target: effectiveChatTarget,
+  });
 
   $effect.pre(() => {
     void displayController.revision;
     if (renderRawStreaming) return;
-    // Read only stable display inputs here, while preserving the parser's
-    // own reactive dependencies on script variables and settings.
-    const [author, index, first, targetKey] = JSON.parse(displayContextKey);
+    const context = displayContext;
     msgDisplay = risuChatParser(displayMessage, {
-      chara: author,
-      chatID: index,
+      chara: context.author,
+      chatID: context.index,
       rmVar: true,
       visualize: true,
-      cbsConditions: { firstmsg: Boolean(first), chatRole: undefined },
-      chatTarget: JSON.parse(targetKey) ?? undefined,
+      cbsConditions: { firstmsg: Boolean(context.first), chatRole: undefined },
+      chatTarget: context.target,
     });
   });
 
-  function RenderGUIHtml(html: string) {
+  /**
+   * Renders custom GUI HTML through the CBS parser.
+   * CBS 파서를 통해 사용자 지정 GUI HTML을 렌더링합니다.
+   *
+   * @param html - Raw GUI HTML template. 원본 GUI HTML 템플릿입니다.
+   * @returns Parsed HTML body element. 파싱된 HTML 본문 요소입니다.
+   */
+  function RenderGUIHtml(html: string): Element {
     try {
       const parser = new DOMParser();
       const doc = parser.parseFromString(
-        risuChatParser(html ?? "", {
+        risuChatParser(html, {
           chatID: scriptIdx,
           cbsConditions: getCbsCondition(),
           chatTarget: effectiveChatTarget,
@@ -676,162 +508,29 @@
         "text/html",
       );
       return doc.body;
-    } catch (error) {
-      const placeholder = document.createElement("div");
-      return placeholder;
+    } catch {
+      return document.createElement("div");
     }
   }
 
-  function getSafeExternalHref(dom: HTMLElement): string {
-    const href = dom.getAttribute("href");
-    return href && href.startsWith("https") ? href : "";
+  /**
+   * Handles captured click events that may trigger scripts inside a message.
+   * 메시지 내부 스크립트를 트리거할 수 있는 캡처된 클릭 이벤트를 처리합니다.
+   *
+   * @param event - Captured UI event. 캡처된 UI 이벤트입니다.
+   */
+  async function handleButtonTriggerWithin(event: UIEvent): Promise<void> {
+    await handleButtonTrigger(event, hideButtons, Boolean(activeCharacter));
   }
 
-  async function handleButtonTriggerWithin(event: UIEvent) {
-    if (hideButtons) return;
-    const target = event.target as HTMLElement;
-    const origin = target.closest("[risu-trigger], [risu-btn]");
-    if (!origin) {
-      return;
-    }
-
-    const character = activeCharacter;
-    if (!character) {
-      return;
-    }
-
-    const [currentChar, currentChat, messages] = await Promise.all([
-      loadFullCharacter(),
-      loadFullChat(),
-      loadFullMessages(),
-    ]);
-    if (!currentChar || (currentChar as { type?: string }).type === "group" || !currentChat) {
-      return;
-    }
-
-    const triggerName = origin.getAttribute("risu-trigger");
-    const triggerId = origin.getAttribute("risu-id");
-    const btnEvent = origin.getAttribute("risu-btn");
-    const executionTarget = {
-      characterId: activeSelection.chaId!,
-      chatId: activeSelection.chatId!,
-    };
-
-    const beforeChat = snapshotChatFields(currentChat);
-    const triggerResult = triggerName
-      ? await import("src/ts/process/scripts/triggers").then(({ runTrigger }) =>
-          runTrigger(currentChar, "manual", {
-            chat: { ...currentChat, message: messages },
-            target: executionTarget,
-            manualName: triggerName,
-            triggerId: triggerId || undefined,
-          }),
-        )
-      : btnEvent
-        ? await import("src/ts/process/lua").then(({ runLuaInteractionTrigger }) =>
-            runLuaInteractionTrigger(
-              "button",
-              currentChar,
-              btnEvent,
-              undefined,
-              executionTarget,
-            ),
-          )
-        : null;
-
-    if (triggerResult?.chat) {
-      const previousIds = messages
-        .map((m) => m.chatId)
-        .filter((id): id is string => Boolean(id));
-      const replacedMessages = triggerResult.chat.message;
-      if (Array.isArray(replacedMessages)) {
-        await commitChatMessages(currentChat.id, replacedMessages, previousIds);
-      }
-      const chatPatch = diffChatUpdate(beforeChat, triggerResult.chat);
-      if (chatPatch) {
-        const chatId = activeSelection.chatId;
-        if (chatId) {
-          const sql = await getSqlStorage();
-          await sql.chat.update(chatId, chatPatch);
-        }
-      }
-      displayController.reload();
-    }
-
-    if (triggerName && triggerId) {
-      setTimeout(() => {
-        CurrentTriggerIdStore.set(null);
-      }, 100); // Small delay to allow display mode to complete
-    }
-  }
-
-  async function handleFormTriggerWithin(event: SubmitEvent) {
-    // Regardless of attribute presence, prevent undesirable site exits via form submission
-    event.preventDefault();
-
-    if (hideButtons) return;
-
-    const target = event.target as HTMLFormElement;
-    const formEvent = target.getAttribute("risu-form");
-
-    if (!formEvent) {
-      return;
-    }
-
-    const [currentChar, currentChat, messages] = await Promise.all([
-      loadFullCharacter(),
-      loadFullChat(),
-      loadFullMessages(),
-    ]);
-    if (!currentChar || (currentChar as { type?: string }).type === "group" || !currentChat) {
-      return;
-    }
-
-    const data: Record<string, FormDataEntryValue | FormDataEntryValue[]> =
-      Object.create(null);
-    for (const [key, value] of new FormData(target, event.submitter)) {
-      if (Object.hasOwn(data, key)) {
-        if (Array.isArray(data[key])) {
-          data[key].push(value);
-        } else {
-          data[key] = [data[key], value];
-        }
-      } else {
-        data[key] = value;
-      }
-    }
-
-    const beforeChat = snapshotChatFields(currentChat);
-    const { runLuaInteractionTrigger } = await import("src/ts/process/lua");
-    const triggerResult = await runLuaInteractionTrigger(
-      "form",
-      currentChar,
-      formEvent,
-      { data },
-      {
-        characterId: currentChar.chaId,
-        chatId: activeSelection.chatId!,
-      },
-    );
-
-    if (triggerResult?.chat) {
-      const previousIds = messages
-        .map((m) => m.chatId)
-        .filter((id): id is string => Boolean(id));
-      const replacedMessages = triggerResult.chat.message;
-      if (Array.isArray(replacedMessages)) {
-        await commitChatMessages(currentChat.id, replacedMessages, previousIds);
-      }
-      const chatPatch = diffChatUpdate(beforeChat, triggerResult.chat);
-      if (chatPatch) {
-        const chatId = activeSelection.chatId;
-        if (chatId) {
-          const sql = await getSqlStorage();
-          await sql.chat.update(chatId, chatPatch);
-        }
-      }
-      displayController.reload();
-    }
+  /**
+   * Handles captured form submissions inside a message.
+   * 메시지 내부의 캡처된 폼 제출을 처리합니다.
+   *
+   * @param event - Captured submit event. 캡처된 제출 이벤트입니다.
+   */
+  async function handleFormTriggerWithin(event: SubmitEvent): Promise<void> {
+    await handleFormTrigger(event, hideButtons);
   }
 
   let isBookmarked = $derived(
@@ -840,1189 +539,167 @@
     ) ?? false,
   );
 
-  async function toggleBookmark() {
-    const [chat, messages] = await Promise.all([
-      loadFullChat(),
-      loadFullMessages(),
-    ]);
-    const message = messages[idx];
-
-    if (!chat || !message) return;
-
-    let messageId = message.chatId;
-    const messageContent = message.data;
-
-    if (!messageId) {
-      messageId = uuidv4();
-      message.chatId = messageId;
-      if (chat.id) {
-        void saveChatMessage(chat.id, message);
-      }
-    }
-
-    const bookmarks = chat.bookmarks ? [...chat.bookmarks] : [];
-    const bookmarkIndex = bookmarks.findIndex(
-      (bookmark) => bookmark.messageId === messageId,
-    );
-
-    if (bookmarkIndex > -1) {
-      bookmarks.splice(bookmarkIndex, 1);
-    } else {
-      const msgSender = message.role === "user" ? await getUserName() : name;
-      const newName = await alertInput(
-        m.bookmarkAskNameOrDefault(),
-        [],
-        "",
-      );
-
-      if (newName && newName.trim() !== "") {
-        bookmarks.push({ messageId, name: newName });
-      } else {
-        let defaultName;
-
-        const blacklist = [
-          "!",
-          "@",
-          "#",
-          "$",
-          "%",
-          "^",
-          "&",
-          "*",
-          "(",
-          ")",
-          "_",
-          "+",
-          "-",
-          "=",
-          "[",
-          "]",
-          "{",
-          "}",
-          "|",
-          ";",
-          ":",
-          '"',
-          "'",
-          ",",
-          ".",
-          "<",
-          ">",
-          "/",
-          "?",
-        ];
-        let lines = messageContent.split("\n");
-        lines = lines.splice(Math.floor(lines.length * 0.5));
-        for (const line of lines) {
-          if (line && !blacklist.some((char) => line.startsWith(char))) {
-            defaultName = line.trim().slice(0, 50) + "...";
-            break;
-          }
-        }
-        if (!defaultName) {
-          defaultName = messageContent.slice(0, 50) + "...";
-        }
-        bookmarks.push({ messageId, name: msgSender + "| " + defaultName });
-      }
-    }
-
-    const chatId = activeSelection.chatId;
-    if (chatId) {
-      const sql = await getSqlStorage();
-      await sql.chat.update(chatId, { bookmarks });
-    }
+  /** Toggles a bookmark for the current message. */
+  /** 현재 메시지의 북마크를 토글합니다. */
+  async function handleToggleBookmark(): Promise<void> {
+    await toggleBookmarkAt(idx, name);
   }
 
-  function getMaxWidth(): string {
-    switch (appSettings.chatLimitSize) {
-      //Unlimited
-      case -1:
-        return "100%";
+  /** Creates a branch after the current message. */
+  /** 현재 메시지 뒤에 브랜치를 생성합니다. */
+  async function handleBranch(): Promise<void> {
+    await branchFromMessage(idx);
+  }
 
-      //Small
-      case 0:
-        return "600px";
+  /** Toggles disabled state for the current message. */
+  /** 현재 메시지의 비활성화 상태를 토글합니다. */
+  async function handleToggleDisabled(): Promise<void> {
+    await toggleMessageDisabled(idx);
+  }
 
-      //Normal
-      case 1:
-        return "800px";
+  /** Toggles all-above disabled state for the current message. */
+  /** 현재 메시지의 위쪽 전체 비활성화 상태를 토글합니다. */
+  async function handleToggleAboveDisabled(): Promise<void> {
+    await toggleMessagesAboveDisabled(idx);
+  }
 
-      //Huge
-      case 2:
-        return "1200px";
+  /** Toggles the user/character role of the current message. */
+  /** 현재 메시지의 사용자/캐릭터 역할을 토글합니다. */
+  async function handleToggleRole(): Promise<void> {
+    await toggleMessageRole(idx);
+  }
 
-      default:
-        return "100%";
-    }
+  /** Copies the current message as rich HTML or plain text. */
+  /** 현재 메시지를 리치 HTML 또는 일반 텍스트로 복사합니다. */
+  async function handleCopy(): Promise<void> {
+    const copyText = renderRawStreaming
+      ? risuChatParser(rawStreamingText, {
+          chara: name,
+          chatID: scriptIdx,
+          rmVar: true,
+          visualize: true,
+          cbsConditions: getCbsCondition(),
+          chatTarget: effectiveChatTarget,
+        })
+      : msgDisplay;
+    await copyMessage({
+      copyText,
+      activeCharacter,
+      scriptIdx,
+      cbsConditions: getCbsCondition(),
+      chatTarget: effectiveChatTarget,
+      role: role ?? "",
+      name,
+      generationInfo: renderedGenerationInfo,
+      onCopiedStatus: (statusText) => setStatusMessage(statusText),
+    });
   }
 </script>
 
-{#snippet genInfo()}
-  {#if !hideButtons}
-    <div class="flex flex-col items-end">
-      {#if renderedGenerationInfo && (appSettings.requestInfoInsideChat || aiLawApplies())}
-        <button
-          class="text-sm p-1 text-textcolor2 border-darkborderc float-end mr-2 my-1
-                    hover:ring-darkbutton hover:ring-3 rounded-md hover:text-textcolor transition-all flex justify-center items-center"
-          onclick={() => {
-            const currentGenerationInfo = renderedGenerationInfo;
-            if (!currentGenerationInfo) return;
-
-            alertRequestData({
-              genInfo: currentGenerationInfo,
-              idx: idx,
-            });
-          }}
-        >
-          <BotIcon size={20} />
-          <span class="ml-1">
-            {capitalize(getModelInfo(renderedGenerationInfo.model ?? "").shortName ?? "")}
-          </span>
-        </button>
-      {/if}
-      {#if appSettings.translatorType === "llm" && translated}
-        <button
-          class="text-sm p-1 text-textcolor2 border-darkborderc float-end mr-2 my-1
-                            hover:ring-darkbutton hover:ring-3 rounded-md hover:text-textcolor transition-all flex justify-center items-center"
-          onclick={() => {
-            requestRetranslation();
-          }}
-        >
-          <RefreshCcwIcon size={20} />
-          <span class="ml-1">
-            {m.retranslate()}
-          </span>
-        </button>
-        <button
-          class={"text-sm p-1 border-darkborderc float-end mr-2 my-1 rounded-md transition-all flex justify-center items-center " +
-            (editTranslationMode
-              ? "text-blue-400 hover:ring-darkbutton hover:ring-3 hover:text-textcolor"
-              : translationEditControlDisabled
-                ? "text-textcolor2 opacity-50 cursor-not-allowed"
-                : "text-textcolor2 hover:ring-darkbutton hover:ring-3 hover:text-textcolor")}
-          disabled={translationEditControlDisabled}
-          onclick={() => {
-            if (editTranslationMode) {
-              saveTranslationEdit();
-            } else {
-              loadTranslationForEdit();
-            }
-          }}
-        >
-          <PencilIcon size={20} />
-          <span class="ml-1">
-            {editTranslationMode
-              ? m.editTranslationSave()
-              : m.editTranslation()}
-          </span>
-        </button>
-      {/if}
-    </div>
-  {/if}
+{#snippet textBox()}
+  <ChatMessageBody
+    bind:message
+    bind:editMode
+    bind:editTranslationText
+    bind:translated
+    bind:translating
+    bind:retranslate
+    {name}
+    {character}
+    {firstMessage}
+    {scriptIdx}
+    {idx}
+    {totalLength}
+    {msgDisplay}
+    role={role ?? null}
+    {isComment}
+    {blankMessage}
+    {hideButtons}
+    {editTranslationMode}
+    {isOptimizedStreamingMessage}
+    {renderRawStreaming}
+    {rawStreamingText}
+    {sourceMessage}
+    {effectiveChatTarget}
+    {renderedGenerationInfo}
+    settings={appSettings}
+    {partialEditEnabled}
+    {chatBodyRevision}
+    onStartOriginalEdit={startOriginalEdit}
+    onSaveTranslationEdit={saveTranslationEdit}
+    onPartialEditSave={handlePartialEditSave}
+    getTranslationEditContext={getTranslationPartialEditContext}
+  />
 {/snippet}
 
-{#snippet textBox()}
-  {#if editTranslationMode}
-    <AutoresizeArea
-      bind:value={editTranslationText}
-      handleLongPress={() => {
-        saveTranslationEdit();
-      }}
-    />
-  {/if}
-  {#if editMode}
-    <AutoresizeArea
-      bind:value={message}
-      handleLongPress={() => {
-        editMode = false;
-      }}
-    />
-  {:else if isComment}
-    <div class="w-full flex justify-center text-textcolor2 italic mb-12">
-      {#if msgDisplay.startsWith("{{specialcomment")}
-        {@const parts = msgDisplay.split("::")}
-        {@const type = parts[1]}
-
-        {#if type === "branchedfrom"}
-          {#if hideButtons}
-            <span class="text-blue-500">
-              <GitBranch size={20} class="inline-block mr-1" />
-              {m.branchedText().replace("{}", parts[3] ?? "")}
-            </span>
-          {:else}
-            <button
-              class="text-blue-500 hover:underline"
-              onclick={() => {
-                console.log(parts);
-                changeChatTo(parts[2] ?? "");
-                foldChatToMessage(parts[4]);
-              }}
-            >
-              <GitBranch size={20} class="inline-block mr-1" />
-              {m.branchedText().replace("{}", parts[3] ?? "")}
-            </button>
-          {/if}
-        {/if}
-      {:else}
-        {msgDisplay}
-      {/if}
-    </div>
-  {:else if blankMessage}
-    <div class="w-full flex justify-center text-textcolor2 italic mb-12">
-      {m.noMessage()}
-    </div>
-  {:else}
-    {@const chatReloadPointer = displayController.revision}
-    {@const totalLengthPointer = idx > totalLength - 6 ? totalLength : 0}
-    <!-- svelte-ignore a11y_click_events_have_key_events -->
-    <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <span
-      class="text chat-width chattext prose minw-0"
-      class:hidden={editTranslationMode}
-      class:prose-invert={$ColorSchemeTypeStore === "dark"}
-      bind:this={bodyRoot}
-      onclick={() => {
-        if (
-          !hideButtons &&
-          appSettings.clickToEdit &&
-          idx > -1 &&
-          !isOptimizedStreamingMessage
-        ) {
-          startOriginalEdit();
-        }
-      }}
-      style:font-size="{0.875 * (appSettings.zoomsize / 100)}rem"
-      style:line-height="{(appSettings.lineHeight ?? 1.25) *
-        (appSettings.zoomsize / 100)}rem"
-    >
-      {#key `${totalLengthPointer}|${chatReloadPointer}`}
-        <ChatBody
-          {character}
-          {firstMessage}
-          idx={scriptIdx}
-          {msgDisplay}
-          {name}
-          {bodyRoot}
-          renderRevision={chatBodyRevision}
-          modelShortName={renderedGenerationInfo
-            ? getModelInfo(renderedGenerationInfo?.model ?? "").shortName ?? ""
-            : ""}
-          role={role ?? null}
-          bind:translated
-          bind:translating
-          bind:retranslate
-          {renderRawStreaming}
-          {rawStreamingText}
-          sourceMessage={sourceMessage}
-          chatTarget={effectiveChatTarget}
-        />
-      {/key}
-    </span>
-    {#if !hideButtons && idx >= 0 && !editMode && !editTranslationMode && !isOptimizedStreamingMessage && partialEditEnabled && (appSettings.enableBlockPartialEdit || appSettings.enableDragPartialEdit)}
-      <PartialEditController
-        messageData={message}
-        chatIndex={idx}
-        {bodyRoot}
-        blockEditEnabled={appSettings.enableBlockPartialEdit}
-        dragEditEnabled={appSettings.enableDragPartialEdit}
-        translatedView={translated}
-        getTranslationEditContext={getTranslationPartialEditContext}
-        on:save={handlePartialEditSave}
-      />
-    {/if}
-  {/if}
+{#snippet genInfo()}
+  <ChatGenInfo
+    {hideButtons}
+    {renderedGenerationInfo}
+    showRequestInfo={Boolean(appSettings.requestInfoInsideChat || aiLawApplies())}
+    {idx}
+    translatorType={appSettings.translatorType}
+    {translated}
+    {editTranslationMode}
+    {translationEditControlDisabled}
+    onRequestRetranslation={requestRetranslation}
+    onSaveTranslationEdit={saveTranslationEdit}
+    onLoadTranslationForEdit={loadTranslationForEdit}
+  />
 {/snippet}
 
 {#snippet iconButtons(options: { applyTextColors?: boolean } = {})}
-  {#if !hideButtons}
-    <div
-      class="grow flex items-center justify-end"
-      class:text-textcolor2={options?.applyTextColors !== false}
-    >
-      {#if isComment}
-        <button
-          class="flex items-center hover:text-blue-500 transition-colors button-icon-remove"
-          onclick={async (e) => {
-            await rm(e, true);
-          }}
-        >
-          <TrashIcon size={20} />
-        </button>
-      {:else}
-        <span class="text-xs">{statusMessage}</span>
-        <div class="flex items-center ml-2 gap-2">
-          {@render translationButton()}
-          {#if window.innerWidth >= 640}
-            {@render majorIconButtonsBody(false)}
-            {#if activeCharacter}
-              <PopupButton>
-                {@render minorIconButtonsBody(true)}
-              </PopupButton>
-            {/if}
-          {:else}
-            {#if activeCharacter}
-              <PopupButton>
-                {@render majorIconButtonsBody(true)}
-                {@render minorIconButtonsBody(true)}
-              </PopupButton>
-            {:else}
-              {@render majorIconButtonsBody(false)}
-            {/if}
-          {/if}
-          {@render rerolls()}
-        </div>
-      {/if}
-    </div>
-  {/if}
-{/snippet}
-
-{#snippet majorIconButtonsBody(showNames: boolean)}
-  {#if appSettings.useChatCopy && !blankMessage}
-    <button
-      class="flex items-center hover:text-blue-500 transition-colors button-icon-copy"
-      onclick={async () => {
-        const copyText = renderRawStreaming
-          ? risuChatParser(rawStreamingText, {
-              chara: name,
-              chatID: scriptIdx,
-              rmVar: true,
-              visualize: true,
-              cbsConditions: getCbsCondition(),
-              chatTarget: effectiveChatTarget,
-            })
-          : msgDisplay;
-        if (window.navigator.clipboard.write) {
-          try {
-            alertWait(m.loading());
-            const fullCharacter = await loadFullCharacter();
-            const root = document.querySelector(":root") as HTMLElement;
-
-            const parser = new DOMParser();
-            const doc = parser.parseFromString(
-              await ParseMarkdown(
-                copyText,
-                fullCharacter,
-                "normal",
-                scriptIdx,
-                getCbsCondition(),
-                effectiveChatTarget,
-              ),
-              "text/html",
-            );
-
-            doc.querySelectorAll("mark").forEach((el) => {
-              const d = el.getAttribute("risu-mark");
-              if (d === "quote1" || d === "quote2") {
-                const newEle = document.createElement("div");
-                newEle.textContent = el.textContent;
-                newEle.setAttribute(
-                  "style",
-                  `background: transparent; color: ${root.style.getPropertyValue(
-                    "--FontColorQuote" + d.slice(-1),
-                  )};`,
-                );
-                el.replaceWith(newEle);
-                return;
-              }
-            });
-            doc.querySelectorAll("p").forEach((el) => {
-              el.setAttribute(
-                "style",
-                `color: ${root.style.getPropertyValue("--FontColorStandard")};`,
-              );
-            });
-            doc.querySelectorAll("em").forEach((el) => {
-              el.setAttribute(
-                "style",
-                `font-style: italic; color: ${root.style.getPropertyValue("--FontColorItalic")};`,
-              );
-            });
-            doc.querySelectorAll("strong").forEach((el) => {
-              el.setAttribute(
-                "style",
-                `font-weight: bold; color: ${root.style.getPropertyValue("--FontColorBold")};`,
-              );
-            });
-            doc.querySelectorAll("em strong").forEach((el) => {
-              el.setAttribute(
-                "style",
-                `font-weight: bold; font-style: italic; color: ${root.style.getPropertyValue("--FontColorItalicBold")};`,
-              );
-            });
-            doc.querySelectorAll("strong em").forEach((el) => {
-              el.setAttribute(
-                "style",
-                `font-weight: bold; font-style: italic; color: ${root.style.getPropertyValue("--FontColorItalicBold")};`,
-              );
-            });
-
-            const imgs = doc.querySelectorAll("img");
-            for (const img of imgs) {
-              img.setAttribute("alt", "from Risuai");
-              const url = img.getAttribute("src");
-
-              img.setAttribute(
-                "style",
-                `
-                        max-width: 100%;
-                        margin: 10px 0;
-                        border-radius: 8px;
-                        box-shadow: rgba(0,0,0,0.1) 0px 2px 8px;
-                        display: block;
-                        margin-left: auto;
-                        margin-right: auto;
-                    `,
-              );
-
-              if (
-                url &&
-                (url.startsWith("http://asset.localhost") ||
-                  url.startsWith("https://asset.localhost") ||
-                  url.startsWith("https://sv.risuai") ||
-                  url.startsWith("data:") ||
-                  url.startsWith("http") ||
-                  url.startsWith("/"))
-              ) {
-                try {
-                  let fetchUrl = url;
-                  if (url.startsWith("/")) {
-                    fetchUrl = window.location.origin + url;
-                  }
-
-                  const data = await fetch(fetchUrl);
-                  if (data.ok) {
-                    const canvas = document.createElement("canvas");
-                    const ctx = canvas.getContext("2d");
-                    if (!ctx) throw new Error("Could not get 2D canvas context");
-                    const imgElement = new Image();
-                    imgElement.crossOrigin = "anonymous";
-                    imgElement.src = await data.blob().then(
-                      (b) =>
-                        new Promise((resolve, reject) => {
-                          const reader = new FileReader();
-                          reader.onload = () =>
-                            resolve(reader.result as string);
-                          reader.onerror = reject;
-                          reader.readAsDataURL(b);
-                        }),
-                    );
-                    await new Promise((resolve) => {
-                      imgElement.onload = resolve;
-                    });
-                    canvas.width = imgElement.width;
-                    canvas.height = imgElement.height;
-                    ctx.drawImage(imgElement, 0, 0);
-                    const dataURL = canvas.toDataURL("image/jpeg", 0.6);
-                    img.setAttribute("src", dataURL);
-                  }
-                } catch (error) {
-                  console.error("Image error:", error);
-                }
-              }
-            }
-
-            let iconDataUrl = "";
-            let hasValidImage = false;
-
-            try {
-              const iconImage =
-                (await getFileSrc(fullCharacter?.image ?? activeCharacter?.image ?? "", {
-                  thumbnail: true,
-                })) ?? "";
-
-              if (
-                iconImage &&
-                (iconImage.startsWith("http://asset.localhost") ||
-                  iconImage.startsWith("https://asset.localhost") ||
-                  iconImage.startsWith("https://sv.risuai") ||
-                  iconImage.startsWith("data:") ||
-                  iconImage.startsWith("http") ||
-                  iconImage.startsWith("/"))
-              ) {
-                if (iconImage.startsWith("data:")) {
-                  iconDataUrl = iconImage;
-                  hasValidImage = true;
-                } else {
-                  const data = await fetch(iconImage);
-                  if (data.ok) {
-                    const canvas = document.createElement("canvas");
-                    const ctx = canvas.getContext("2d");
-                    if (!ctx) throw new Error("Could not get 2D canvas context");
-                    const img = new Image();
-                    img.crossOrigin = "anonymous";
-                    img.src = await data.blob().then(
-                      (b) =>
-                        new Promise((resolve, reject) => {
-                          const reader = new FileReader();
-                          reader.onload = () =>
-                            resolve(reader.result as string);
-                          reader.onerror = reject;
-                          reader.readAsDataURL(b);
-                        }),
-                    );
-                    await new Promise((resolve, reject) => {
-                      img.onload = () => {
-                        canvas.width = img.width;
-                        canvas.height = img.height;
-                        ctx.drawImage(img, 0, 0);
-                        iconDataUrl = canvas.toDataURL("image/jpeg", 0.9);
-                        hasValidImage = true;
-                        resolve(true);
-                      };
-                      img.onerror = () => {
-                        hasValidImage = false;
-                        resolve(false);
-                      };
-                    });
-                  }
-                }
-              }
-            } catch (error) {
-              console.error("Icon error:", error);
-              hasValidImage = false;
-            }
-
-            const isUserMessage = role === "user";
-            const displayName = isUserMessage ? await getUserName() : name;
-            const modelInfo = renderedGenerationInfo
-              ? capitalize(getModelInfo(renderedGenerationInfo.model ?? "").shortName ?? "")
-              : isUserMessage
-                ? "User"
-                : "AI";
-
-            let finalIconDataUrl = iconDataUrl;
-            let finalHasValidImage = hasValidImage;
-
-            if (isUserMessage) {
-              finalHasValidImage = false;
-              const userIcon = await getUserIcon();
-              if (userIcon) {
-                try {
-                  const userIconSrc = await getFileSrc(userIcon);
-                  if (
-                    userIconSrc &&
-                    (userIconSrc.startsWith("http://asset.localhost") ||
-                      userIconSrc.startsWith("https://asset.localhost") ||
-                      userIconSrc.startsWith("https://sv.risuai") ||
-                      userIconSrc.startsWith("data:") ||
-                      userIconSrc.startsWith("http") ||
-                      userIconSrc.startsWith("/"))
-                  ) {
-                    if (userIconSrc.startsWith("data:")) {
-                      finalIconDataUrl = userIconSrc;
-                      finalHasValidImage = true;
-                    } else {
-                      const data = await fetch(userIconSrc);
-                      if (data.ok) {
-                        const canvas = document.createElement("canvas");
-                        const ctx = canvas.getContext("2d");
-                        if (!ctx) throw new Error("Could not get 2D canvas context");
-                        const img = new Image();
-                        img.crossOrigin = "anonymous";
-                        img.src = await data.blob().then(
-                          (b) =>
-                            new Promise((resolve, reject) => {
-                              const reader = new FileReader();
-                              reader.onload = () =>
-                                resolve(reader.result as string);
-                              reader.onerror = reject;
-                              reader.readAsDataURL(b);
-                            }),
-                        );
-                        await new Promise((resolve, reject) => {
-                          img.onload = () => {
-                            canvas.width = img.width;
-                            canvas.height = img.height;
-                            ctx.drawImage(img, 0, 0);
-                            finalIconDataUrl = canvas.toDataURL(
-                              "image/jpeg",
-                              0.9,
-                            );
-                            finalHasValidImage = true;
-                            resolve(true);
-                          };
-                          img.onerror = () => {
-                            finalHasValidImage = false;
-                            resolve(false);
-                          };
-                        });
-                      }
-                    }
-                  }
-                } catch (error) {
-                  console.error("User icon error:", error);
-                  finalHasValidImage = false;
-                }
-              }
-            }
-
-            const html = `<div style="font-family: 'Segoe UI', Roboto, Arial, sans-serif; color: ${root.style.getPropertyValue("--risu-theme-textcolor")}; line-height: 1.6; max-width: 600px; margin: 1rem auto; background: ${root.style.getPropertyValue("--risu-theme-bgcolor")}; border-radius: 12px; box-shadow: 0px 4px 12px rgba(0,0,0,0.15); overflow: hidden;">
-<div style="padding: 20px;">
-<div style="display: flex; flex-direction: column; align-items: center; margin-bottom: 1rem; text-align: center;">
-    ${finalHasValidImage ? `<img style="width: 80px; height: 80px; border-radius: 50%; border: 3px solid ${root.style.getPropertyValue("--risu-theme-darkborderc")}; margin-bottom: 0.75rem; object-fit: cover;" src="${finalIconDataUrl}" alt="profile">` : ""}
-    <h3 style="color: ${root.style.getPropertyValue("--risu-theme-textcolor")}; font-weight: 600; font-size: 1.5rem; margin: 0 0 0.5rem 0;">${displayName}</h3>
-    ${!isUserMessage ? `<span style="display: inline-block; border-radius: 16px; font-size: 0.8rem; padding: 0.25rem 0.75rem; background: ${root.style.getPropertyValue("--risu-theme-darkbg")}; color: ${root.style.getPropertyValue("--risu-theme-textcolor")}; border: 1px solid ${root.style.getPropertyValue("--risu-theme-darkborderc")};">${modelInfo}</span>` : ""}
-</div>
-<div style="border-top: 1px solid ${root.style.getPropertyValue("--risu-theme-darkborderc")}; padding-top: 1rem;">
-    ${doc.body.innerHTML}
-</div>
-<div style="text-align: center; margin-top: 1rem; padding-top: 0.75rem; border-top: 1px solid ${root.style.getPropertyValue("--risu-theme-darkborderc")};">
-    <span style="font-size: 0.75rem; color: ${root.style.getPropertyValue("--risu-theme-textcolor2")}; opacity: 0.7;">From Risuai</span>
-</div>
-</div>
-</div>`;
-
-            await window.navigator.clipboard.write([
-              new ClipboardItem({
-                "text/plain": new Blob([copyText], { type: "text/plain" }),
-                "text/html": new Blob([html], { type: "text/html" }),
-              }),
-            ]);
-            alertNormal(m.copied());
-            return;
-          } catch (e) {
-            alertClear();
-            window.navigator.clipboard.writeText(copyText).then(() => {
-              setStatusMessage(m.copied());
-            });
-          }
-        }
-        window.navigator.clipboard.writeText(copyText).then(() => {
-          setStatusMessage(m.copied());
-        });
-      }}
-    >
-      <CopyIcon size={20} />
-      {#if showNames}
-        <span class="ml-1">{m.copy()}</span>
-      {/if}
-    </button>
-  {/if}
-  {#if (idx > -1 || (firstMessage && !blankMessage)) && !renderRawStreaming}
-    <button
-      class="flex items-center hover:text-blue-500 transition-colors button-icon-export-from"
-      onclick={() => {
-        openLogExporterFrom(idx);
-      }}
-      title="이 메시지부터 로그 내보내기"
-    >
-      <DownloadIcon size={20} />
-      {#if showNames}
-        <span class="ml-1">여기서부터</span>
-      {/if}
-    </button>
-    <button
-      class="flex items-center hover:text-blue-500 transition-colors button-icon-export-single"
-      onclick={() => {
-        openLogExporterSingle(idx);
-      }}
-      title="이 메시지만 내보내기"
-    >
-      <FileText size={20} />
-      {#if showNames}
-        <span class="ml-1">이 메시지만</span>
-      {/if}
-    </button>
-  {/if}
-  {#if idx > -1}
-    {#if activeCharacter && (activeCharacter as { type?: string }).type !== "group" && activeCharacter.ttsMode !== "none" && activeCharacter.ttsMode}
-      <button
-        class="flex items-center hover:text-blue-500 transition-colors button-icon-tts"
-        onclick={async () => {
-          const { sayTTS } = await import("src/ts/process/tts/tts");
-          return sayTTS(
-            null,
-            isOptimizedStreamingMessage ? rawStreamingText : message,
-          );
-        }}
-      >
-        <Volume2Icon size={20} />
-        {#if showNames}
-          <span class="ml-1">TTS</span>
-        {/if}
-      </button>
-    {/if}
-    {#if !$ConnectionOpenStore}
-      <button
-        class="flex items-center hover:text-blue-500 transition-colors button-icon-remove"
-        onclick={(e) => rm(e, false)}
-        use:longpress={(e) => rm(e, true)}
-      >
-        <TrashIcon size={20} />
-
-        {#if showNames}
-          <span class="ml-1">{m.remove()}</span>
-        {/if}
-      </button>
-    {/if}
-  {/if}
-{/snippet}
-
-{#snippet translationButton(showNames = false)}
-  {#if appSettings.translator !== "" && !blankMessage && !isOptimizedStreamingMessage}
-    <button
-      class={"flex items-center cursor-pointer hover:text-blue-500 transition-colors button-icon-translate " +
-        (translated ? "text-blue-400" : "")}
-      class:translating
-      disabled={translationViewControlsDisabled}
-      onclick={toggleTranslation}
-    >
-      <LanguagesIcon />
-      {#if showNames}
-        <span class="ml-1">{m.translate()}</span>
-      {/if}
-    </button>
-  {/if}
-  {#if idx > -1 && !isOptimizedStreamingMessage}
-    <button
-      title={m.edit()}
-      class={"flex items-center hover:text-blue-500 transition-colors button-icon-edit " +
-        (editMode ? "text-blue-400" : "")}
-      disabled={originalEditControlDisabled}
-      onclick={toggleOriginalEdit}
-    >
-      <PencilIcon size={20} />
-
-      {#if showNames}
-        <span class="ml-1">{m.edit()}</span>
-      {/if}
-    </button>
-    {#if editMode}
-      <button
-        title={`${m.edit()} (${m.branch()})`}
-        class="flex items-center hover:text-blue-500 transition-colors button-icon-edit-branch"
-        onclick={() => {
-          editMode = false;
-          void edit(true);
-        }}
-      >
-        <GitBranch size={20} />
-        {#if showNames}
-          <span class="ml-1">{m.edit()} ({m.branch()})</span>
-        {/if}
-      </button>
-    {/if}
-  {/if}
-{/snippet}
-
-{#snippet rerolls()}
-  {#if rerollIcon || altGreeting}
-    {#if appSettings.swipe || altGreeting}
-      <button
-        class="flex items-center hover:text-blue-500 transition-colors button-icon-unreroll"
-        class:dyna-icon={rerollIcon === "dynamic"}
-        onclick={() => rerollAtCurrentMessage("previous")}
-      >
-        <ArrowLeft size={22} />
-      </button>
-      {#if firstMessage && appSettings.swipe && appSettings.showFirstMessagePages}
-        <span class="flex items-center text-xs text-textcolor2">
-          {currentPage}/{totalPages}
-        </span>
-      {/if}
-      <button
-        class="flex items-center hover:text-blue-500 transition-colors button-icon-reroll"
-        class:dyna-icon={rerollIcon === "dynamic"}
-        onclick={() => rerollAtCurrentMessage("next")}
-      >
-        <ArrowRight size={22} />
-      </button>
-    {:else}
-      <button
-        class="flex items-center hover:text-blue-500 transition-colors button-icon-reroll"
-        class:dyna-icon={rerollIcon === "dynamic"}
-        onclick={() => rerollAtCurrentMessage("next")}
-      >
-        <RefreshCcwIcon size={20} />
-      </button>
-    {/if}
-  {/if}
-{/snippet}
-
-{#snippet minorIconButtonsBody(showNames: boolean)}
-  {#if appSettings.enableBookmark}
-    <button
-      class="flex items-center hover:text-blue-500 transition-colors button-icon-bookmark {isBookmarked
-        ? 'text-yellow-400'
-        : ''}"
-      onclick={async () => {
-        await sleep(1);
-        toggleBookmark();
-      }}
-    >
-      <BookmarkIcon size={20} />
-      {#if showNames}
-        <span class="ml-1">{m.bookmark()}</span>
-      {/if}
-    </button>
-  {/if}
-
-  <button
-    class="flex items-center hover:text-blue-500 transition-colors"
-    onclick={async () => {
-      await sleep(1);
-      const targetIndex = idx;
-      if (targetIndex < 0) return;
-      const [currentChat, messages] = await Promise.all([
-        loadFullChat(),
-        loadFullMessages(),
-      ]);
-      if (!currentChat?.id)
-        throw new Error("Cannot branch a message without a persistent chat id");
-      const currentMessage = messages[targetIndex];
-      if (!currentMessage?.chatId)
-        throw new Error(
-          "Cannot branch a message without a persistent message id",
-        );
-      const storage = await getSqlStorage();
-      const branches = await storage.branch.list(currentChat.id);
-      const parentBranchId =
-        currentChat.activeBranchId ??
-        branches.find((branch) => branch.reason === "root")?.id;
-      const branch = await storage.branch.create({
-        id: v4(),
-        chatId: currentChat.id,
-        parentBranchId,
-        forkMessageId: currentMessage.chatId,
-        reason: "manual",
-        createdAt: Date.now(),
-      });
-      const chatId = activeSelection.chatId;
-      if (chatId) {
-        const sql = await getSqlStorage();
-        await sql.chat.update(chatId, { activeBranchId: branch.id });
-      }
-      messages.splice(targetIndex + 1);
-    }}
-  >
-    <SplitIcon size={20} />
-    {#if showNames}
-      <span class="ml-1">{m.branch()}</span>
-    {/if}
-  </button>
-
-  <button
-    class="flex items-center hover:text-blue-500 transition-colors"
-    onclick={async () => {
-      await sleep(1);
-      const [currentChat, messages] = await Promise.all([
-        loadFullChat(),
-        loadFullMessages(),
-      ]);
-      const currentMessage = messages[idx];
-      if (currentChat && currentMessage) {
-        currentMessage.disabled = !currentMessage.disabled;
-        if (currentChat.id) {
-          void saveChatMessage(currentChat.id, currentMessage);
-        }
-      }
-    }}
-  >
-    <PowerOff size={20} />
-    {#if showNames}
-      <span class="ml-1">{m.disableMessage()}</span>
-    {/if}
-  </button>
-
-  <button
-    class="flex items-center hover:text-blue-500 transition-colors"
-    onclick={async () => {
-      await sleep(1);
-      const [currentChat, messages] = await Promise.all([
-        loadFullChat(),
-        loadFullMessages(),
-      ]);
-      const currentMessage = messages[idx];
-      if (currentChat && currentMessage) {
-        currentMessage.disabled =
-          currentMessage.disabled === "allBefore" ? false : "allBefore";
-        if (currentChat.id) {
-          void saveChatMessage(currentChat.id, currentMessage);
-        }
-      }
-    }}
-  >
-    <Scissors size={20} />
-    {#if showNames}
-      <span class="ml-1">{m.disableAbove()}</span>
-    {/if}
-  </button>
+  <ChatIconButtons
+    {hideButtons}
+    {isComment}
+    {statusMessage}
+    translator={appSettings.translator}
+    {blankMessage}
+    {isOptimizedStreamingMessage}
+    {renderRawStreaming}
+    {translated}
+    {translating}
+    {translationViewControlsDisabled}
+    {editMode}
+    {originalEditControlDisabled}
+    useChatCopy={appSettings.useChatCopy}
+    enableBookmark={Boolean(appSettings.enableBookmark)}
+    swipe={appSettings.swipe}
+    showFirstMessagePages={appSettings.showFirstMessagePages}
+    {activeCharacter}
+    {isBookmarked}
+    {rerollIcon}
+    {altGreeting}
+    {firstMessage}
+    {currentPage}
+    {totalPages}
+    {idx}
+    ttsText={isOptimizedStreamingMessage ? rawStreamingText : message}
+    applyTextColors={options.applyTextColors ?? true}
+    onRemove={removeMessage}
+    onCopy={handleCopy}
+    onToggleTranslation={toggleTranslation}
+    onToggleOriginalEdit={toggleOriginalEdit}
+    onEditBranch={editAsBranch}
+    onReroll={rerollAtCurrentMessage}
+    onToggleBookmark={handleToggleBookmark}
+    onBranch={handleBranch}
+    onToggleDisabled={handleToggleDisabled}
+    onToggleAboveDisabled={handleToggleAboveDisabled}
+  />
 {/snippet}
 
 {#snippet senderIcon(options: { rounded?: boolean; styleFix?: string } = {})}
-  {#if !blankMessage && !$HideIconStore}
-    {#if activeSelection.chaId === "§playground"}
-      <div
-        class="rs-chat-avatar shadow-lg border-textcolor2 border flex justify-center items-center text-textcolor2"
-        style={options?.styleFix ??
-          `height:${(appSettings.iconsize * 3.5) / 100}rem;width:${(appSettings.iconsize * 3.5) / 100}rem;min-width:${(appSettings.iconsize * 3.5) / 100}rem`}
-        class:rounded-md={options?.rounded}
-        class:rounded-full={options?.rounded}
-      >
-        {#if name === "assistant"}
-          <BotIcon />
-        {:else}
-          <UserIcon />
-        {/if}
-      </div>
-    {:else}
-      {#await img}
-        <div
-          class="rs-chat-avatar shadow-lg bg-textcolor2"
-          style={options?.styleFix ??
-            `height:${(appSettings.iconsize * 3.5) / 100}rem;width:${(appSettings.iconsize * 3.5) / 100}rem;min-width:${(appSettings.iconsize * 3.5) / 100}rem`}
-          class:rounded-md={!options?.rounded}
-          class:rounded-full={options?.rounded}
-        ></div>
-      {:then m}
-        {#if largePortrait && !options?.rounded}
-          <div
-            class="rs-chat-avatar shadow-lg bg-textcolor2"
-            style={m +
-              (options?.styleFix ??
-                `height:${(appSettings.iconsize * 3.5) / 100 / 0.75}rem;width:${(appSettings.iconsize * 3.5) / 100}rem;min-width:${(appSettings.iconsize * 3.5) / 100}rem`)}
-            class:rounded-md={!options?.rounded}
-            class:rounded-full={options?.rounded}
-          ></div>
-        {:else}
-          <div
-            class="rs-chat-avatar shadow-lg bg-textcolor2"
-            style={m +
-              (options?.styleFix ??
-                `height:${(appSettings.iconsize * 3.5) / 100}rem;width:${(appSettings.iconsize * 3.5) / 100}rem;min-width:${(appSettings.iconsize * 3.5) / 100}rem`)}
-            class:rounded-md={!options?.rounded}
-            class:rounded-full={options?.rounded}
-          ></div>
-        {/if}
-      {/await}
-    {/if}
-  {/if}
-{/snippet}
-
-{#snippet renderGuiHtmlPart(dom: HTMLElement)}
-  {#if dom.tagName === "IMG"}
-    <img
-      class={dom.getAttribute("class") ?? ""}
-      alt=""
-      style={dom.getAttribute("style") ?? ""}
-    />
-  {:else if dom.tagName === "A"}
-    <a
-      target="_blank"
-      rel="noreferrer"
-      href={getSafeExternalHref(dom)}
-      class={dom.getAttribute("class") ?? ""}
-      style={dom.getAttribute("style") ?? ""}
-    >
-      {@render renderChilds(dom)}
-    </a>
-  {:else if dom.tagName === "SPAN"}
-    <span
-      class={dom.getAttribute("class") ?? ""}
-      style={dom.getAttribute("style") ?? ""}
-    >
-      {@render renderChilds(dom)}
-    </span>
-  {:else if dom.tagName === "DIV"}
-    <div
-      class={dom.getAttribute("class") ?? ""}
-      style={dom.getAttribute("style") ?? ""}
-    >
-      {@render renderChilds(dom)}
-    </div>
-  {:else if dom.tagName === "P"}
-    <p
-      class={dom.getAttribute("class") ?? ""}
-      style={dom.getAttribute("style") ?? ""}
-    >
-      {@render renderChilds(dom)}
-    </p>
-  {:else if dom.tagName === "H1"}
-    <h1
-      class={dom.getAttribute("class") ?? ""}
-      style={dom.getAttribute("style") ?? ""}
-    >
-      {@render renderChilds(dom)}
-    </h1>
-  {:else if dom.tagName === "H2"}
-    <h2
-      class={dom.getAttribute("class") ?? ""}
-      style={dom.getAttribute("style") ?? ""}
-    >
-      {@render renderChilds(dom)}
-    </h2>
-  {:else if dom.tagName === "H3"}
-    <h3
-      class={dom.getAttribute("class") ?? ""}
-      style={dom.getAttribute("style") ?? ""}
-    >
-      {@render renderChilds(dom)}
-    </h3>
-  {:else if dom.tagName === "H4"}
-    <h4
-      class={dom.getAttribute("class") ?? ""}
-      style={dom.getAttribute("style") ?? ""}
-    >
-      {@render renderChilds(dom)}
-    </h4>
-  {:else if dom.tagName === "H5"}
-    <h5
-      class={dom.getAttribute("class") ?? ""}
-      style={dom.getAttribute("style") ?? ""}
-    >
-      {@render renderChilds(dom)}
-    </h5>
-  {:else if dom.tagName === "H6"}
-    <h6
-      class={dom.getAttribute("class") ?? ""}
-      style={dom.getAttribute("style") ?? ""}
-    >
-      {@render renderChilds(dom)}
-    </h6>
-  {:else if dom.tagName === "UL"}
-    <ul
-      class={dom.getAttribute("class") ?? ""}
-      style={dom.getAttribute("style") ?? ""}
-    >
-      {@render renderChilds(dom)}
-    </ul>
-  {:else if dom.tagName === "OL"}
-    <ol
-      class={dom.getAttribute("class") ?? ""}
-      style={dom.getAttribute("style") ?? ""}
-    >
-      {@render renderChilds(dom)}
-    </ol>
-  {:else if dom.tagName === "LI"}
-    <li
-      class={dom.getAttribute("class") ?? ""}
-      style={dom.getAttribute("style") ?? ""}
-    >
-      {@render renderChilds(dom)}
-    </li>
-  {:else if dom.tagName === "TABLE"}
-    <table
-      class={dom.getAttribute("class") ?? ""}
-      style={dom.getAttribute("style") ?? ""}
-    >
-      {@render renderChilds(dom)}
-    </table>
-  {:else if dom.tagName === "TR"}
-    <tr
-      class={dom.getAttribute("class") ?? ""}
-      style={dom.getAttribute("style") ?? ""}
-    >
-      {@render renderChilds(dom)}
-    </tr>
-  {:else if dom.tagName === "TD"}
-    <td
-      class={dom.getAttribute("class") ?? ""}
-      style={dom.getAttribute("style") ?? ""}
-    >
-      {@render renderChilds(dom)}
-    </td>
-  {:else if dom.tagName === "TH"}
-    <th
-      class={dom.getAttribute("class") ?? ""}
-      style={dom.getAttribute("style") ?? ""}
-    >
-      {@render renderChilds(dom)}
-    </th>
-  {:else if dom.tagName === "HR"}
-    <hr
-      class={dom.getAttribute("class") ?? ""}
-      style={dom.getAttribute("style") ?? ""}
-    />
-  {:else if dom.tagName === "BR"}
-    <br
-      class={dom.getAttribute("class") ?? ""}
-      style={dom.getAttribute("style") ?? ""}
-    />
-  {:else if dom.tagName === "CODE"}
-    <code
-      class={dom.getAttribute("class") ?? ""}
-      style={dom.getAttribute("style") ?? ""}
-    >
-      {@render renderChilds(dom)}
-    </code>
-  {:else if dom.tagName === "PRE"}
-    <pre
-      class={dom.getAttribute("class") ?? ""}
-      style={dom.getAttribute("style") ?? ""}>
-            {@render renderChilds(dom)}
-        </pre>
-  {:else if dom.tagName === "BLOCKQUOTE"}
-    <blockquote
-      class={dom.getAttribute("class") ?? ""}
-      style={dom.getAttribute("style") ?? ""}
-    >
-      {@render renderChilds(dom)}
-    </blockquote>
-  {:else if dom.tagName === "EM"}
-    <em
-      class={dom.getAttribute("class") ?? ""}
-      style={dom.getAttribute("style") ?? ""}
-    >
-      {@render renderChilds(dom)}
-    </em>
-  {:else if dom.tagName === "STRONG"}
-    <strong
-      class={dom.getAttribute("class") ?? ""}
-      style={dom.getAttribute("style") ?? ""}
-    >
-      {@render renderChilds(dom)}
-    </strong>
-  {:else if dom.tagName === "U"}
-    <u
-      class={dom.getAttribute("class") ?? ""}
-      style={dom.getAttribute("style") ?? ""}
-    >
-      {@render renderChilds(dom)}
-    </u>
-  {:else if dom.tagName === "DEL"}
-    <del
-      class={dom.getAttribute("class") ?? ""}
-      style={dom.getAttribute("style") ?? ""}
-    >
-      {@render renderChilds(dom)}
-    </del>
-  {:else if dom.tagName === "BUTTON"}
-    <button
-      class={dom.getAttribute("class") ?? ""}
-      style={dom.getAttribute("style") ?? ""}
-    >
-      {@render renderChilds(dom)}
-    </button>
-  {:else if dom.tagName === "RISUTEXTBOX"}
-    {@render textBox()}
-  {:else if dom.tagName === "RISUICON"}
-    {@render senderIcon()}
-  {:else if dom.tagName === "RISUBUTTONS"}
-    {@render iconButtons()}
-  {:else if dom.tagName === "RISUGENINFO"}
-    {@render genInfo()}
-  {:else if dom.tagName === "STYLE"}
-    <svelte:element this={"style"}>
-      {dom.innerHTML}
-    </svelte:element>
-  {:else}
-    <div
-      class={dom.getAttribute("class") ?? ""}
-      style={dom.getAttribute("style") ?? ""}
-    >
-      {@render renderChilds(dom)}
-    </div>
-  {/if}
-{/snippet}
-
-{#snippet renderChilds(dom: HTMLElement)}
-  {#each dom.childNodes as node}
-    {#if node.nodeType === Node.TEXT_NODE}
-      {node.textContent}
-    {:else if node.nodeType === Node.ELEMENT_NODE}
-      {@render renderGuiHtmlPart(node as HTMLElement)}
-    {/if}
-  {/each}
+  <ChatSenderIcon
+    {blankMessage}
+    playground={activeSelection.chaId === "§playground"}
+    {img}
+    {largePortrait}
+    iconsize={appSettings.iconsize}
+    {name}
+    rounded={options.rounded}
+    styleFix={options.styleFix}
+  />
 {/snippet}
 
 {#if disabled === true}
@@ -2040,7 +717,7 @@
 >
   <div
     class="text-textcolor mt-1 ml-4 mr-4 mb-1 p-2 bg-transparent grow border-t-gray-900 border-opacity/30 border-transparent flexium items-start"
-    style:max-width={getMaxWidth()}
+    style:max-width={getMaxWidth(appSettings.chatLimitSize)}
   >
     {#if appSettings.theme === "mobilechat" && !blankMessage}
       <div
@@ -2130,13 +807,14 @@
               <div class="grow flex flex-col">
                 <textarea
                   class="grow h-138 sm:h-96 overflow-y-auto bg-darkbg/50 text-textcolor border border-darkborderc rounded-lg p-3 mb-2 resize-none message-edit-area focus:outline-hidden focus:border-borderc"
-                  bind:value={message}></textarea>
+                  bind:value={message}
+                ></textarea>
                 <div class="flex justify-end gap-2">
                   <button
                     class="text-sm px-3 py-1.5 text-textcolor2 border border-darkborderc hover:bg-darkbutton rounded-md hover:text-textcolor transition-all flex items-center gap-1"
                     onclick={() => {
                       editMode = false;
-                      edit();
+                      void edit();
                     }}
                   >
                     <PencilIcon size={16} />
@@ -2163,7 +841,13 @@
         </div>
       </div>
     {:else if appSettings.theme === "customHTML" && !blankMessage}
-      {@render renderGuiHtmlPart(RenderGUIHtml(appSettings.guiHTML))}
+      <ChatHtmlRenderer
+        dom={RenderGUIHtml(appSettings.guiHTML)}
+        {textBox}
+        {senderIcon}
+        {iconButtons}
+        {genInfo}
+      />
     {:else}
       {@render senderIcon({ rounded: appSettings.roundIcons })}
       <span class="flex flex-col ml-4 w-full max-w-full min-w-0 text-black">
@@ -2178,20 +862,8 @@
               {#if !hideButtons}
                 <button
                   class="ml-2 text-textcolor2 hover:text-textcolor"
-                  onclick={async () => {
-                    const [currentChat, messages] = await Promise.all([
-                      loadFullChat(),
-                      loadFullMessages(),
-                    ]);
-                    const currentMessage = messages[idx];
-                    if (currentChat && currentMessage) {
-                      currentMessage.role =
-                        currentMessage.role === "char" ? "user" : "char";
-                      if (currentChat.id) {
-                        void saveChatMessage(currentChat.id, currentMessage);
-                      }
-                    }
-                    displayController.reload();
+                  onclick={() => {
+                    void handleToggleRole();
                   }}
                 >
                   <ArrowLeftRightIcon size="18" />

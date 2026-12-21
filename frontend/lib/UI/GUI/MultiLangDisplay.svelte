@@ -5,6 +5,7 @@
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+    import { rawHtml } from "./htmlAction";
 
     interface Props {
         value: string;
@@ -30,15 +31,12 @@
     let userLang = $derived(settings.language)
 
     let defaultLang = $derived.by(() => {
-        if(valueObject[userLang] !== undefined) return userLang
-        if(valueObject["en"] !== undefined) return "en"
+        if(Object.hasOwn(valueObject, userLang)) return userLang
+        if(Object.hasOwn(valueObject, "en")) return "en"
         return "xx"
     })
 
-    let selectedLang = $state("")
-    $effect.pre(() => {
-        selectedLang = defaultLang
-    });
+    let selectedLang = $derived(defaultLang);
 
     let sortedLangs = $derived.by(() => {
         const keys = Object.keys(valueObject)
@@ -57,14 +55,14 @@
             {#if sortedLangs.priority !== 'xx' || Object.keys(valueObject).length === 1}
                 <button class="bg-bgcolor py-2 rounded-lg px-4" class:ring-1={selectedLang === sortedLangs.priority} onclick={((e) => {
                     e.stopPropagation()
-                    selectedLang = sortedLangs.priority ?? ''
+                    selectedLang = sortedLangs.priority
                 })}>{toLangName(sortedLangs.priority)}</button>
             {/if}
             {#if sortedLangs.rest.length > 0}
                 <div class="border-l border-l-selected h-6"></div>
             {/if}
         {/if}
-        {#each sortedLangs.rest as lang}
+        {#each sortedLangs.rest as lang (lang)}
             {#if lang !== 'xx' || Object.keys(valueObject).length === 1}
                 <button class="bg-bgcolor py-2 rounded-lg px-4" class:ring-1={selectedLang === lang} onclick={((e) => {
                     e.stopPropagation()
@@ -76,7 +74,7 @@
     {#if markdown}
         <div class="ml-2 max-w-full wrap-break-word text chat chattext prose" class:prose-invert={$ColorSchemeTypeStore === 'dark'}>
             {#await ParseMarkdown(valueObject[selectedLang]) then md} 
-                {@html md}
+                <div class="contents" use:rawHtml={md}></div>
             {/await}
         </div>
     {:else}

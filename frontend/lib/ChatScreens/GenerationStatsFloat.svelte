@@ -47,7 +47,7 @@
         getChatGenerationStats($chatGenerationStats, selectedChar, selectedChat)
     )
 
-    let position = $derived(appSettings.generationStatsPosition ?? 'bottom-right')
+    let position = $derived(appSettings.generationStatsPosition)
 
     let positionClass = $derived.by(() => {
         switch (position) {

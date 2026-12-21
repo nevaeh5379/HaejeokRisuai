@@ -23,10 +23,10 @@
     let previousScrollHeight = 0;
     interface Props {
         value?: string;
-        handleLongPress?: any;
+        handleLongPress?: (event: MouseEvent) => void;
     }
 
-  let { value = $bindable(''), handleLongPress = (e:MouseEvent) => {} }: Props = $props();
+  let { value = $bindable(''), handleLongPress = () => {} }: Props = $props();
 
     function resize() {
         if (!textarea) return;
@@ -54,5 +54,5 @@
     bind:value={value}
     class="rounded-md p-2 text-textcolor bg-transparent resize-none overflow-y-hidden border border-darkborderc w-full message-edit-area"
     style:font-size="{0.875 * (settings.zoomsize / 100)}rem"
-    style:line-height="{(settings.lineHeight ?? 1.25) * (settings.zoomsize / 100)}rem"
+    style:line-height="{settings.lineHeight * (settings.zoomsize / 100)}rem"
 ></textarea>

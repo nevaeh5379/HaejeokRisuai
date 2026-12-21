@@ -1,37 +1,54 @@
-<script>
+<script lang="ts">
     import { ViewBoxsize } from '../../ts/core/stores.svelte';
     import { CharEmotion } from '../../ts/character/stores.svelte';
     import { onMount } from 'svelte';
     import TransitionImage from './TransitionImage.svelte';
     import { getEmotion } from '../../ts/character/emotion';
 
-    let box = $state();
+    let box = $state<HTMLDivElement>();
     let isResizing = false;
-    let initialWidth;
-    let initialHeight;
-    let initialX;
-    let initialY;
+    let initialWidth = 0;
+    let initialHeight = 0;
+    let initialX = 0;
+    let initialY = 0;
 
-    function handleStart(event) {
+    /**
+     * Reads the pointer coordinates from a mouse or touch event.
+     *
+     * 마우스 또는 터치 이벤트에서 포인터 좌표를 읽습니다.
+     *
+     * @param event - Mouse or touch event to read. 좌표를 읽을 마우스/터치 이벤트입니다.
+     * @returns Client coordinates of the pointer. 포인터의 클라이언트 좌표입니다.
+     */
+    function pointerCoords(event: MouseEvent | TouchEvent): { x: number; y: number } {
+        if ('touches' in event) {
+            const touch = event.touches[0];
+            return { x: touch.clientX, y: touch.clientY };
+        }
+        return { x: event.clientX, y: event.clientY };
+    }
+
+    function handleStart(event: MouseEvent | TouchEvent) {
+        if (!box) return;
         isResizing = true;
         initialWidth = box.clientWidth;
         initialHeight = box.clientHeight;
-        initialX = event.clientX || event.touches[0].clientX;
-        initialY = event.clientY || event.touches[0].clientY;
+        const coords = pointerCoords(event);
+        initialX = coords.x;
+        initialY = coords.y;
     }
 
     function handleEnd() {
         isResizing = false;
     }
 
-    function handleMove(event) {
+    function handleMove(event: MouseEvent | TouchEvent) {
         if (!isResizing) return;
         event.preventDefault();
 
-        const clientX = event.clientX || event.touches[0].clientX;
-        const clientY = event.clientY || event.touches[0].clientY;
-        const deltaX = initialX - clientX;
-        const deltaY = clientY - initialY;
+        const coords = pointerCoords(event);
+        const deltaX = initialX - coords.x;
+        const deltaY = coords.y - initialY;
 
         const newWidth = Math.min(initialWidth + deltaX, window.innerWidth * 0.8);
         const newHeight = Math.min(initialHeight + deltaY, window.innerHeight * 0.8);

@@ -29,7 +29,7 @@
         children?: import('svelte').Snippet;
         onchange?: (event: Event & {
             currentTarget: EventTarget & HTMLSelectElement;
-        }) => any;
+        }) => void;
         disabled?: boolean;
     }
 

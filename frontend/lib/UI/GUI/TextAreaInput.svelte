@@ -71,7 +71,7 @@ bind:this={textareaInput}
                 onchange(e)
             }}
             onkeydown={async (e) => {
-                const popupHotkey = settings.hotkeys?.find(hk => hk.action === 'popupEditor')
+                const popupHotkey = settings.hotkeys.find(hk => hk.action === 'popupEditor')
                 if(
                     (e.ctrlKey || e.shiftKey || e.altKey)    
                     && popupHotkey
@@ -84,7 +84,7 @@ bind:this={textareaInput}
                     popUpEditorStore.open = true
 
                     //lazy wait
-                    while(popUpEditorStore.open){
+                    while(isPopupEditorOpen()){
                         await sleep(100)
                     }
 
@@ -123,7 +123,7 @@ bind:this={textareaInput}
         }}
         role="textbox"
         tabindex="0"
-        oninput={(e) => {
+        oninput={() => {
             autoComplete()
         }}
         onchange={(e) => {
@@ -131,19 +131,17 @@ bind:this={textareaInput}
         }}
         bind:this={inputDom}
         translate="no"
-    >{value ?? ''}</div>
+    >{value}</div>
 {/if}
     <div class="hidden absolute z-100 bg-bgcolor border border-darkborderc p-2 flex-col" bind:this={autoCompleteDom}>
-        {#each autocompleteContents as content, i}
+        {#each autocompleteContents as content, i (content)}
             <button class="w-full text-left py-1 px-2 bg-bgcolor" class:text-blue-500={selectingAutoComplete === i} onclick={() => {
                 insertContent(content)
             }}>{content}</button>
         {/each}
     </div>
     {#if settings.resizeTextarea}
-    <div id="resize-handle" class="resize-handle  absolute -right-3 -bottom-3 w-10 h-10 pt-2 pl-2 pb-4 pr-4 z-1000 cursor-ns-resize touch-none [&>svg]:size-full" style:color="var(--risu-theme-darkborderc)" role="separator" bind:this={resizeHandle} onpointerdown={startResize}>
-        {@html resizeIcon}
-    </div>
+    <div id="resize-handle" class="resize-handle  absolute -right-3 -bottom-3 w-10 h-10 pt-2 pl-2 pb-4 pr-4 z-1000 cursor-ns-resize touch-none [&>svg]:size-full" style:color="var(--risu-theme-darkborderc)" role="separator" bind:this={resizeHandle} onpointerdown={startResize} use:rawHtml={resizeIcon}></div>
     {/if}
 </div>
 <script lang="ts">
@@ -159,6 +157,7 @@ bind:this={textareaInput}
     import { isMobile } from 'src/ts/core/platform'
     import { hotkeyMatches } from 'src/ts/gui/hotkey';
   import resizeIcon from 'src/etc/resizeIcon.svg?raw'
+    import { rawHtml } from './htmlAction';
     interface Props {
         size?: 'xs'|'sm'|'md'|'lg'|'xl'|'default';
         autocomplete?: 'on'|'off';
@@ -167,7 +166,7 @@ bind:this={textareaInput}
         id?: string;
         padding?: boolean;
         margin?: "none"|"top"|"bottom"|"both";
-        onInput?: any;
+        onInput?: () => void;
         fullwidth?: boolean;
         height?: '20'|'24'|'28'|'32'|'36'|'full'|'default';
         className?: string;
@@ -214,12 +213,42 @@ bind:this={textareaInput}
     let highlightId = highlight ? getNewHighlightId() : 0
     let inpa = $state(0)
     let highlightDom = $state<HTMLDivElement>()
-    let optiValue = $state(value)
     let autoCompleteDom = $state<HTMLDivElement>()
     let autocompleteContents:string[] = $state([])
     let inputDom = $state<HTMLDivElement>()
     let textareaInput = $state<HTMLDivElement>()
     let resizeHandle = $state<HTMLDivElement>()
+
+    /**
+     * Reads the popup editor open flag without control-flow narrowing.
+     * 제어 흐름 좁히기 없이 팝업 편집기 열림 플래그를 읽습니다.
+     *
+     * @returns Whether the popup editor is currently open. 팝업 편집기가 현재 열려 있는지 여부입니다.
+     */
+    function isPopupEditorOpen(): boolean {
+        return popUpEditorStore.open
+    }
+
+    /**
+     * Finds autocomplete candidates from the current selection prefix.
+     * 현재 선택 영역 접두사에서 자동완성 후보를 찾습니다.
+     *
+     * @param range - Current DOM selection range. 현재 DOM 선택 범위입니다.
+     * @returns Matching candidates, or null when no query is active. 일치 후보 또는 활성 쿼리가 없으면 null입니다.
+     */
+    function findAutoCompleteCandidates(range: Range): string[] | null {
+        const qValue = (range.startContainer).textContent ?? ''
+        const splited = qValue.substring(0, range.startOffset).split('{{')
+        if(splited.length === 1){
+            return null
+        }
+        const qText = splited.pop() ?? ''
+        const filtered = AllCBS.filter((cb) => cb.startsWith(qText))
+        if(filtered.length === 0){
+            return null
+        }
+        return filtered.slice(0, 10)
+    }
 
     const autoComplete = () => {
         if(isMobile){
@@ -233,23 +262,12 @@ bind:this={textareaInput}
         }
 
         const range = sel.getRangeAt(0)
-
-        if(range){
-            const qValue = (range.startContainer).textContent ?? ''
-            const splited = qValue.substring(0, range.startOffset).split('{{')
-            if(splited.length === 1){
-                hideAutoComplete()
-                return
-            }
-            const qText = splited.pop() ?? ''
-            let filtered = AllCBS.filter((cb) => cb.startsWith(qText))
-            if(filtered.length === 0){
-                hideAutoComplete()
-                return
-            }
-            filtered = filtered.slice(0, 10)
-            autocompleteContents = filtered
+        const candidates = findAutoCompleteCandidates(range)
+        if(candidates === null){
+            hideAutoComplete()
+            return
         }
+        autocompleteContents = candidates
 
         if(!highlightDom || !autoCompleteDom){
             return
@@ -267,40 +285,56 @@ bind:this={textareaInput}
         autoCompleteDom.style.display = 'flex'
     }
 
-    const insertContent = (insertContent:string, type:'autoComplete'|'paste' = 'autoComplete') => {
-        console.log(insertContent)
+    /**
+     * Formats an autocomplete token for insertion into the editor.
+     * 편집기에 삽입할 자동완성 토큰의 형식을 지정합니다.
+     *
+     * @param content - Selected autocomplete token. 선택된 자동완성 토큰입니다.
+     * @returns Token wrapped for CBS insertion. CBS 삽입용으로 감싼 토큰입니다.
+     */
+    function formatAutoCompleteInsertion(content: string): string {
+        if(content.endsWith(':')){
+            return `{{${content}:`
+        }
+        if(content.startsWith('#')){
+            return `{{${content} `
+        }
+        return `{{${content}}}`
+    }
+
+    const insertContent = (contentToInsert:string, type:'autoComplete'|'paste' = 'autoComplete') => {
+        console.log(contentToInsert)
         const sel = window.getSelection()
         if(sel){
             const range = sel.getRangeAt(0)
-            let content = (range.startContainer).textContent ?? ''
+            const content = (range.startContainer).textContent ?? ''
             let contentStart = content.substring(0, range.startOffset)
-            let contentEnd = content.substring(range.startOffset)
+            const contentEnd = content.substring(range.startOffset)
+            let insertedContent = contentToInsert
             if(type === 'autoComplete'){
                 contentStart = contentStart.substring(0, contentStart.lastIndexOf('{{'))
-                if(insertContent.endsWith(':')){
-                    insertContent = `{{${insertContent}:`
-                }
-                else if(insertContent.startsWith('#')){
-                    insertContent = `{{${insertContent} `
-                }
-                else{
-                    insertContent = `{{${insertContent}}}`
-                }
+                insertedContent = formatAutoCompleteInsertion(contentToInsert)
             }
 
-            const cons = contentStart + insertContent + contentEnd
+            const cons = contentStart + insertedContent + contentEnd
             range.startContainer.textContent = cons
             hideAutoComplete()
 
             try {
-                sel.collapse(range.startContainer, contentStart.length + insertContent.length)                
-            } catch (error) {}
+                sel.collapse(range.startContainer, contentStart.length + insertedContent.length)
+            } catch {
+                // Selection collapse is best-effort after replacing content.
+                // 내용 교체 후 선택 영역 접기는 최선 노력 방식입니다.
+            }
             //invoke onInput
             
             try {
                 inputDom?.dispatchEvent(new Event('input'))
                 inputDom?.dispatchEvent(new Event('change'))
-            } catch (error) {}
+            } catch {
+                // Synthetic input/change dispatch is best-effort.
+                // 합성 input/change 이벤트 전달은 최선 노력 방식입니다.
+            }
         }
     }
 
@@ -358,38 +392,37 @@ bind:this={textareaInput}
     }
 
     function insertTextAtSelection(txt:string) {
-
-        txt = txt.replace(/\r/g, '')
+        const textToInsert = txt.replace(/\r/g, '')
 
         const div = inputDom;
         if (!div) return;
         const sel = window.getSelection();
         if (!sel) return;
-        const text = div.textContent ?? '';
+        const text = div.textContent;
         const before = Math.min(sel.focusOffset, sel.anchorOffset);
         const after = Math.max(sel.focusOffset, sel.anchorOffset);
         let afterStr = text.substring(after);
         if (afterStr == "") afterStr = "\n";
-        div.textContent = text.substring(0, before) + txt + afterStr;
+        div.textContent = text.substring(0, before) + textToInsert + afterStr;
         sel.removeAllRanges();
         const range = document.createRange();
-        const textNode = div.childNodes[0];
+        const textNode = div.firstChild;
         if (textNode) {
-            range.setStart(textNode, before + txt.length);
-            range.setEnd(textNode, before + txt.length);
+            range.setStart(textNode, before + textToInsert.length);
+            range.setEnd(textNode, before + textToInsert.length);
             sel.addRange(range);
         }
         try {
             div.dispatchEvent(new Event('input'))
             div.dispatchEvent(new Event('change'))
-        } catch (error) {}
+        } catch {
+            // Synthetic input/change dispatch is best-effort.
+            // 합성 input/change 이벤트 전달은 최선 노력 방식입니다.
+        }
     }
         
     $effect.pre(() => {
-        optiValue = value
-    });
-    $effect.pre(() => {
-        highlightChange(value, highlightId)
+        void highlightChange(value, highlightId)
     });
 
     function startResize(event: PointerEvent) {

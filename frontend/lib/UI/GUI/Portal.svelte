@@ -1,24 +1,24 @@
 <script lang="ts">
-	import { getAllContexts, mount, unmount } from "svelte";
+	import { getAllContexts, mount, unmount, type Snippet } from "svelte";
 	import PortalConsumer from "./PortalConsumer.svelte";
 
     interface Props {
         target?: HTMLElement;
-        children: any;
+        children: Snippet;
     }
 
 	const { target: target = document.body, children }:Props = $props();
 	
 	const context = getAllContexts();
 
-	let instance: Record<string, unknown> | undefined;
+	let instance: ReturnType<typeof mount> | undefined;
 
 	$effect(() => {
 		instance = mount(PortalConsumer, { target, props: { children }, context })
 
 		return () =>  {
 			if (instance) {
-				unmount(instance);
+				void unmount(instance);
 				instance = undefined;
 			}
 		}

@@ -2,7 +2,7 @@
 
     interface Props {
         check?: boolean;
-        onChange?: (check:boolean) => any,
+        onChange?: (check:boolean) => void,
         margin?: boolean;
         name?: string;
         hiddenName?: boolean;
@@ -14,7 +14,7 @@
 
     let {
         check = $bindable(),
-        onChange = (check:boolean) => {},
+        onChange = () => {},
         margin = true,
         name = '',
         hiddenName = false,

@@ -37,7 +37,7 @@
         fullh?: boolean;
         onChange?: (event: Event & {
             currentTarget: EventTarget & HTMLInputElement;
-        }) => any;
+        }) => void;
         className?: string;
         disabled?: boolean;
         placeholder?: string;

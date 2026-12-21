@@ -34,11 +34,11 @@
             return;
         }
         const buttons = containerRef.querySelectorAll<HTMLButtonElement>('[data-segment-btn]');
-        const activeBtn = buttons[activeIndex];
-        if (!activeBtn) {
+        if (activeIndex >= buttons.length) {
             indicatorStyle = '';
             return;
         }
+        const activeBtn = buttons[activeIndex];
         const containerRect = containerRef.getBoundingClientRect();
         const btnRect = activeBtn.getBoundingClientRect();
         const x = btnRect.left - containerRect.left;
@@ -49,7 +49,7 @@
     // Re-calculate indicator when activeIndex changes or on mount
     $effect(() => {
         void activeIndex;
-        tick().then(() => {
+        void tick().then(() => {
             updateIndicator();
             if (!mounted) {
                 requestAnimationFrame(() => {

@@ -1,16 +1,14 @@
 <script lang="ts">
-	import { getAllContexts, mount, onMount, unmount } from "svelte";
+	import { getAllContexts, mount, onMount, unmount, type Snippet } from "svelte";
 	import PortalConsumer from "./PortalConsumer.svelte";
     
 interface Props {
         target?: HTMLElement;
-        children: any;
+        children: Snippet;
         root?: HTMLElement
-        idx?: number
     }
 
-	const { target: target = document.body, children, root, idx }:Props = $props();
-    let paddingEle = null
+	const { target: target = document.body, children, root }:Props = $props();
 	const context = getAllContexts();
 
 	let instance: ReturnType<typeof mount> | null = null;
@@ -43,12 +41,15 @@ interface Props {
         if(seen){
             try {
             instance = mount(PortalConsumer, { target, props: { children }, context })                
-            } catch (error) {}
+            } catch {
+                // Portal mounting is best-effort; ignore mount failures.
+                // 포털 마운트는 최선 노력 방식이므로 마운트 실패를 무시합니다.
+            }
         }
 
 		return () =>  {
             if(instance){
-                unmount(instance);
+                void unmount(instance);
             }
 		}
 	});

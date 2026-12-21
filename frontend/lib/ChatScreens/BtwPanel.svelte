@@ -9,6 +9,7 @@
     X,
   } from "@lucide/svelte";
   import { tick } from "svelte";
+  import { SvelteSet } from "svelte/reactivity";
 import type { BtwSession } from "@risuai/protocol/domain/database.ts";
   import { getCharImage } from "../../ts/character/image";
   import { createSimpleCharacter } from "../../ts/character/convert";
@@ -35,7 +36,7 @@ import type { BtwSession } from "@risuai/protocol/domain/database.ts";
   import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-  import { CHARACTER_KEYS, type CharacterFields } from "@risuai/protocol/domain/character.ts";
+  import { CHARACTER_READ_KEYS } from "./characterReadKeys";
   import ChatMessage from "./Chat.svelte";
 
   let input = $state("");
@@ -78,10 +79,7 @@ import type { BtwSession } from "@risuai/protocol/domain/database.ts";
       const chaId = activeSelection.chaId;
       if (!chaId) return null;
       const sql = await getSqlStorage();
-      return sql.character.read(
-        chaId,
-        ...(CHARACTER_KEYS as [keyof CharacterFields, ...(keyof CharacterFields)[]]),
-      );
+      return sql.character.read(chaId, ...CHARACTER_READ_KEYS);
     },
   });
   let simpleCharacter = $derived.by(() => {
@@ -133,7 +131,7 @@ import type { BtwSession } from "@risuai/protocol/domain/database.ts";
         : [];
       const summaries = rows.map((row) => ({
         id: row.id,
-        name: row.name ?? "",
+        name: row.name,
       }));
       const active = await sql.preset.active.get();
       let activeId = active?.id ?? "";
@@ -176,6 +174,15 @@ import type { BtwSession } from "@risuai/protocol/domain/database.ts";
     ),
   );
 
+  /**
+   * Reads the id of the currently active BTW session, if any.
+   *
+   * 활성 BTW 세션이 있으면 그 id를 읽습니다. 없으면 undefined입니다.
+   */
+  function currentActiveBtwSessionId(): string | undefined {
+    return activeSession?.id;
+  }
+
   $effect(() => {
     const session = activeSession;
     if (!session || !chat) {
@@ -185,7 +192,7 @@ import type { BtwSession } from "@risuai/protocol/domain/database.ts";
     const id = session.id;
     void syncBtwToggleValues(characterIndex, chat, session).then(
       (definitions) => {
-        if (activeSession?.id === id) toggleDefinitions = definitions;
+        if (currentActiveBtwSessionId() === id) toggleDefinitions = definitions;
       },
     );
   });
@@ -195,7 +202,7 @@ import type { BtwSession } from "@risuai/protocol/domain/database.ts";
     const lastMessage = session?.messages.at(-1);
     const messageCount = session?.messages.length;
     void messageCount;
-    lastMessage?.data;
+    void lastMessage?.data;
     void tick().then(() => {
       if (messagesElement) messagesElement.scrollTop = messagesElement.scrollHeight;
     });
@@ -235,7 +242,7 @@ import type { BtwSession } from "@risuai/protocol/domain/database.ts";
   }
 
   function toggleModule(session: BtwSession, moduleId: string) {
-    const ids = new Set(session.config.moduleIds);
+    const ids = new SvelteSet(session.config.moduleIds);
     if (ids.has(moduleId)) ids.delete(moduleId);
     else ids.add(moduleId);
     setConfig(session, { moduleIds: [...ids] });
@@ -267,7 +274,7 @@ import type { BtwSession } from "@risuai/protocol/domain/database.ts";
 </script>
 
 <svelte:window
-  onkeydown={(event) => {
+  onkeydown={(event: KeyboardEvent) => {
     if (event.key === "Escape" && settingsOpen) settingsOpen = false;
   }}
 />
@@ -449,7 +456,7 @@ import type { BtwSession } from "@risuai/protocol/domain/database.ts";
                           toggleValue(activeSession, toggle, event.currentTarget.value)}
                       >
                         <option value=""></option>
-                        {#each toggle.options ?? [] as option, optionIndex}
+                        {#each toggle.options as option, optionIndex (optionIndex)}
                           <option value={optionIndex.toString()}>{option}</option>
                         {/each}
                       </select>

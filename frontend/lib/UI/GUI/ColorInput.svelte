@@ -12,7 +12,7 @@
     let acceptsInput = false;
 
     onMount(() => {
-        tick().then(() => {
+        void tick().then(() => {
             acceptsInput = true;
         });
     });

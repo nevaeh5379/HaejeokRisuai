@@ -149,7 +149,7 @@
         const el = document.activeElement;
         if (!el) return false;
         const tag = el.tagName;
-        return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (el as HTMLElement).isContentEditable;
+        return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (el instanceof HTMLElement && el.isContentEditable);
     }
 
     function startJump() {
@@ -276,6 +276,47 @@
     }
 
     // ---- spawning ----
+    /**
+     * Counts down the obstacle and cloud spawn timers and spawns entities when
+     * they expire, tightening the obstacle gap as speed ramps up.
+     *
+     * 장애물과 구름 스폰 타이머를 감소시키고 만료 시 엔티티를 스폰하며,
+     * 속도가 올라갈수록 장애물 간격을 좁힙니다.
+     *
+     * @param dt - Elapsed seconds since the last frame. 이전 프레임 이후 경과 초입니다.
+     */
+    function updateSpawns(dt: number) {
+        spawnTimer -= dt;
+        if (spawnTimer <= 0) {
+            spawnObstacle();
+            const minGap = 0.55;
+            const ramp = 1.2 - ((speed - BASE_SPEED) / (MAX_SPEED - BASE_SPEED)) * 0.5;
+            spawnTimer = Math.max(ramp, minGap) * (0.8 + Math.random() * 0.5);
+        }
+        cloudTimer -= dt;
+        if (cloudTimer <= 0) {
+            spawnCloud();
+            cloudTimer = 2.5 + Math.random() * 3;
+        }
+    }
+
+    /**
+     * Scrolls obstacles and clouds left, advances the bird wing timer and
+     * drops entities that left the screen.
+     *
+     * 장애물과 구름을 왼쪽으로 스크롤하고 새 날개 타이머를 진행시키며,
+     * 화면 밖으로 나간 엔티티를 제거합니다.
+     *
+     * @param dt - Elapsed seconds since the last frame. 이전 프레임 이후 경과 초입니다.
+     */
+    function moveEntities(dt: number) {
+        for (const ob of obstacles) ob.x -= speed * dt;
+        for (const c of clouds) c.x -= speed * 0.25 * c.s * dt;
+        if (obstacles.some((o) => o.type === 'bird')) birdFrameTimer += dt;
+        obstacles = obstacles.filter((o) => o.x + o.w > -10);
+        clouds = clouds.filter((c) => c.x > -60);
+    }
+
     function spawnObstacle() {
         const canBird = scoreInternal >= BIRD_UNLOCK;
         if (canBird && Math.random() < 0.3) {
@@ -345,25 +386,10 @@
         score = Math.floor(scoreInternal);
 
         // spawns
-        spawnTimer -= dt;
-        if (spawnTimer <= 0) {
-            spawnObstacle();
-            const minGap = 0.55;
-            const ramp = 1.2 - ((speed - BASE_SPEED) / (MAX_SPEED - BASE_SPEED)) * 0.5;
-            spawnTimer = Math.max(ramp, minGap) * (0.8 + Math.random() * 0.5);
-        }
-        cloudTimer -= dt;
-        if (cloudTimer <= 0) {
-            spawnCloud();
-            cloudTimer = 2.5 + Math.random() * 3;
-        }
+        updateSpawns(dt);
 
         // movement
-        for (const ob of obstacles) ob.x -= speed * dt;
-        for (const c of clouds) c.x -= speed * 0.25 * c.s * dt;
-        if (obstacles.some((o) => o.type === 'bird')) birdFrameTimer += dt;
-        obstacles = obstacles.filter((o) => o.x + o.w > -10);
-        clouds = clouds.filter((c) => c.x > -60);
+        moveEntities(dt);
 
         // collision
         for (const ob of obstacles) {
@@ -378,6 +404,85 @@
     }
 
     // ---- drawing ----
+    /**
+     * Draws the night star field with parallax scrolling tied to distance.
+     * 이동 거리와 연동된 패럴랙스 스크롤로 밤하늘의 별을 그립니다.
+     *
+     * @param ctx - Canvas context to draw on. 그릴 캔버스 컨텍스트입니다.
+     * @param night - Night opacity in `[0, 1]`. `[0, 1]` 범위의 밤 불투명도입니다.
+     * @param W - Logical canvas width. 논리적 캔버스 너비입니다.
+     * @param fgDim - Dimmed foreground color. 어두운 전경 색상입니다.
+     */
+    function drawStars(ctx: CanvasRenderingContext2D, night: number, W: number, fgDim: string) {
+        ctx.globalAlpha = night;
+        ctx.fillStyle = fgDim;
+        for (let i = 0; i < 12; i++) {
+            const sx = ((i * 137.5 + distance * 0.08) % (W + 40)) - 20;
+            const sy = 10 + ((i * 53) % 40);
+            ctx.fillRect(sx, sy, 2, 2);
+        }
+        ctx.globalAlpha = 1;
+    }
+
+    /**
+     * Draws the scrolling cloud layer at a fixed low opacity.
+     * 고정된 낮은 불투명도로 스크롤되는 구름 레이어를 그립니다.
+     *
+     * @param ctx - Canvas context to draw on. 그릴 캔버스 컨텍스트입니다.
+     * @param fgDim - Dimmed foreground color. 어두운 전경 색상입니다.
+     */
+    function drawClouds(ctx: CanvasRenderingContext2D, fgDim: string) {
+        ctx.globalAlpha = 0.35;
+        ctx.fillStyle = fgDim;
+        for (const c of clouds) {
+            const s = c.s;
+            ctx.fillRect(c.x, c.y, 26 * s, 8 * s);
+            ctx.fillRect(c.x + 8 * s, c.y - 6 * s, 12 * s, 8 * s);
+        }
+        ctx.globalAlpha = 1;
+    }
+
+    /**
+     * Draws the crescent moon at night; nothing is drawn during the day.
+     * 밤에는 초승달을 그리고 낮에는 아무것도 그리지 않습니다.
+     *
+     * @param ctx - Canvas context to draw on. 그릴 캔버스 컨텍스트입니다.
+     * @param night - Night opacity in `[0, 1]`. `[0, 1]` 범위의 밤 불투명도입니다.
+     * @param W - Logical canvas width. 논리적 캔버스 너비입니다.
+     * @param colors - Foreground and background colors. 전경 및 배경 색상입니다.
+     */
+    function drawMoon(ctx: CanvasRenderingContext2D, night: number, W: number, colors: { fg: string; bg: string }) {
+        if (night <= 0.1) return;
+        ctx.fillStyle = colors.fg;
+        ctx.globalAlpha = night;
+        ctx.beginPath();
+        ctx.arc(W - 42, 24, 10, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = colors.bg;
+        ctx.beginPath();
+        ctx.arc(W - 37, 21, 9, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+    }
+
+    /**
+     * Draws the ground line and its scrolling bumps.
+     * 지면 선과 스크롤되는 요철을 그립니다.
+     *
+     * @param ctx - Canvas context to draw on. 그릴 캔버스 컨텍스트입니다.
+     * @param groundY - Ground line height. 지면 선의 높이입니다.
+     * @param W - Logical canvas width. 논리적 캔버스 너비입니다.
+     * @param fg - Foreground color. 전경 색상입니다.
+     */
+    function drawGround(ctx: CanvasRenderingContext2D, groundY: number, W: number, fg: string) {
+        ctx.fillStyle = fg;
+        ctx.fillRect(0, groundY, W, 2);
+        ctx.globalAlpha = 0.4;
+        const bumpOffset = distance % 24;
+        for (let x = -bumpOffset; x < W; x += 24) ctx.fillRect(x, groundY + 5, 8, 1);
+        ctx.globalAlpha = 1;
+    }
+
     function draw() {
         if (!canvas || cssWidth <= 0) return;
         const ctx = canvas.getContext('2d');
@@ -404,53 +509,21 @@
         ctx.fillRect(0, 0, W, H);
 
         // stars at night
-        if (night > 0.15) {
-            ctx.globalAlpha = night;
-            ctx.fillStyle = fgDim;
-            for (let i = 0; i < 12; i++) {
-                const sx = ((i * 137.5 + distance * 0.08) % (W + 40)) - 20;
-                const sy = 10 + ((i * 53) % 40);
-                ctx.fillRect(sx, sy, 2, 2);
-            }
-            ctx.globalAlpha = 1;
-        }
+        if (night > 0.15) drawStars(ctx, night, W, fgDim);
 
         // clouds
-        ctx.globalAlpha = 0.35;
-        ctx.fillStyle = fgDim;
-        for (const c of clouds) {
-            const s = c.s;
-            ctx.fillRect(c.x, c.y, 26 * s, 8 * s);
-            ctx.fillRect(c.x + 8 * s, c.y - 6 * s, 12 * s, 8 * s);
-        }
-        ctx.globalAlpha = 1;
+        drawClouds(ctx, fgDim);
 
         // moon at night / sun at day
-        ctx.fillStyle = fg;
-        if (night > 0.1) {
-            ctx.globalAlpha = night;
-            ctx.beginPath();
-            ctx.arc(W - 42, 24, 10, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.fillStyle = bg;
-            ctx.beginPath();
-            ctx.arc(W - 37, 21, 9, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.globalAlpha = 1;
-        }
+        drawMoon(ctx, night, W, { fg, bg });
 
         // ground line + scrolling bumps
-        ctx.fillStyle = fg;
-        ctx.fillRect(0, groundY, W, 2);
-        ctx.globalAlpha = 0.4;
-        const bumpOffset = distance % 24;
-        for (let x = -bumpOffset; x < W; x += 24) ctx.fillRect(x, groundY + 5, 8, 1);
-        ctx.globalAlpha = 1;
+        drawGround(ctx, groundY, W, fg);
 
         // obstacles
         ctx.fillStyle = fg;
         for (const ob of obstacles) {
-            if (ob.type === 'cactus') drawCactus(ctx, ob.x, groundY, ob.w, ob.h);
+            if (ob.type === 'cactus') drawCactus(ctx, ob.x, groundY, ob);
             else drawBird(ctx, ob.x, groundY - ob.y - ob.h, Math.floor(birdFrameTimer / 0.2) % 2);
         }
 
@@ -458,7 +531,18 @@
         drawDino(ctx, groundY, fg, bg);
     }
 
-    function drawCactus(ctx: CanvasRenderingContext2D, x: number, groundY: number, w: number, h: number) {
+    /**
+     * Draws one cactus with optional arms once it is tall enough.
+     * 충분히 큰 선인장에는 팔을 선택적으로 그려 붙입니다.
+     *
+     * @param ctx - Canvas context to draw on. 그릴 캔버스 컨텍스트입니다.
+     * @param x - Left edge of the cactus. 선인장의 왼쪽 끝입니다.
+     * @param groundY - Ground line height. 지면 선의 높이입니다.
+     * @param ob - Obstacle dimensions (`w`, `h`). 장애물 치수(`w`, `h`)입니다.
+     */
+    function drawCactus(ctx: CanvasRenderingContext2D, x: number, groundY: number, ob: { w: number; h: number }) {
+        const w = ob.w;
+        const h = ob.h;
         ctx.fillRect(x, groundY - h, w, h);
         const armW = 4;
         if (h > 26) {

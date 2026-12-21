@@ -1,296 +1,125 @@
 <script lang="ts">
-  import Suggestion from "./Suggestion.svelte";
   import {
-    CameraIcon,
-    DatabaseIcon,
-    DicesIcon,
-    ExternalLinkIcon,
-    FileText,
-    GlobeIcon,
-    ImagePlusIcon,
-    LanguagesIcon,
-    Laugh,
-    MenuIcon,
-    MicOffIcon,
-    PackageIcon,
-    Plus,
-    RefreshCcwIcon,
-    ReplyIcon,
-    Send,
-    StepForwardIcon,
-    XIcon,
-    BrainIcon,
-    ArrowDown,
-    ArrowUp,
-    SparkleIcon,
-    CompassIcon,
     ChevronRightIcon,
+    CompassIcon,
   } from "@lucide/svelte";
-  import { isTauriWindows } from "src/ts/core/platform";
+  import { tick, untrack } from "svelte";
+  import { get } from "svelte/store";
   import {
     selectedCharID,
     PlaygroundStore,
-    hypaV3ModalOpen,
     ScrollToMessageStore,
-    additionalChatMenu,
     additionalFloatingActionButtons,
-    easyPanelStore,
     chatPanelStore,
     startupPhase,
-    onboardingModalStore,
   } from "../../ts/core/stores.svelte";
-  import { createSimpleCharacter } from "../../ts/character/convert";
-  import { tick, untrack } from "svelte";
-  import { get } from "svelte/store";
-  import Chat from "./Chat.svelte";
-  import type { Message } from "@risuai/protocol/domain/database.ts";
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
   import { setChatScreenContext } from "./chatScreenContext.svelte";
   import { syncActiveParserRoom } from "src/ts/parser/parser.svelte";
   import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
-  import {
-    diffChatUpdate,
-    snapshotChatFields,
-  } from "src/ts/storage/sql/character/chatPatchDiff";
-  import {
-    saveChatMessage,
-    commitChatMessages,
-  } from "src/ts/storage/sql/messagePersistence";
+  import { saveChatMessage } from "src/ts/storage/sql/messagePersistence";
   import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
-  import {
-    CHARACTER_KEYS,
-    type CharacterFields,
-    type CharacterUpdate,
-  } from "@risuai/protocol/domain/character.ts";
-  import type {
-    ChatFields,
-    ExactChatUpdate,
-  } from "@risuai/protocol/domain/chat.ts";
-  import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
-  import { getCharImage } from "../../ts/character/image";
   import {
     activeGenerationChatIds,
     chatProcessStages,
     getChatProcessStage,
   } from "../../ts/process/chat/runtimeState";
-  import { sleep } from "../../ts/util/util";
-  import * as m from "src/paraglide/messages";
-  import {
-    alertError,
-    alertNormal,
-    alertWait,
-    showHypaV2Alert,
-  } from "../../ts/gui/alert";
-  import { processScript } from "src/ts/process/scripts/scripts";
-  import CreatorQuote from "./CreatorQuote.svelte";
-  import LiquidMergeSpinner from "../UI/LiquidMergeSpinner.svelte";
-  import MainMenu from "../UI/MainMenu.svelte";
-  import AssetInput from "./AssetInput.svelte";
   import {
     aiLawApplies,
     chatFoldedState,
     chatFoldedStateMessageIndex,
-    downloadFile,
   } from "src/ts/core/globalApi.svelte";
-  import { resolveRerollTarget } from "src/ts/chat/chatReroll";
-  import { v4 } from "uuid";
-  import { getInlayAsset } from "src/ts/process/files/inlays";
   import { ConnectionOpenStore } from "src/ts/sync/multiuserState";
+  import { compactChatMessages } from "src/ts/storage/sql/chatMemoryControl";
   import {
     coldStorageHeader,
     preLoadChat,
   } from "src/ts/process/coldstorage/coldstorage.svelte";
-  import Chats from "./Chats.svelte";
-  import ChatTabs from "./ChatTabs.svelte";
   import { chatTabsStore, navigateToChatTab } from "src/ts/chat/chatTabs.svelte";
-  import Button from "../UI/GUI/Button.svelte";
-  import PluginDefinedIcon from "../Others/PluginDefinedIcon.svelte";
   import {
     getAdditionalChatLoadPages,
     getInitialChatLoadPages,
   } from "src/ts/chat/chatLoadPages";
-  import { getMimeType } from "src/ts/media";
-  import { compactChatMessages } from "src/ts/storage/sql/chatMemoryControl";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-  import { openLogExporter } from "src/ts/logexporter/index";
-  import LogExporterModal from "src/lib/LogExporter/LogExporterModal.svelte";
-  import GenerationStatsFloat from "./GenerationStatsFloat.svelte";
-  import {
-    androidComposerPrefill,
-    clearAndroidComposerPrefill,
-  } from "src/ts/android/androidNativeEntryState";
-  import { triggerAndroidHaptic } from "src/ts/android/androidNativeIntegration";
+  import { getCharImage } from "../../ts/character/image";
+  import { createSimpleCharacter } from "../../ts/character/convert";
+  import { sleep } from "../../ts/util/util";
+  import { getActiveOnboarding, isOnboardingPending } from "src/ts/character/onboarding";
   import {
     getNextFirstMessageIndex,
     getPreviousFirstMessageIndex,
     getSelectedFirstMessage,
     normalizeFirstMessageIndex,
   } from "src/ts/chat/firstMessageSelection";
+  import * as m from "src/paraglide/messages";
+  import Chat from "./Chat.svelte";
+  import CreatorQuote from "./CreatorQuote.svelte";
+  import MainMenu from "../UI/MainMenu.svelte";
+  import Chats from "./Chats.svelte";
+  import ChatTabs from "./ChatTabs.svelte";
+  import Button from "../UI/GUI/Button.svelte";
+  import PluginDefinedIcon from "../Others/PluginDefinedIcon.svelte";
+  import LogExporterModal from "src/lib/LogExporter/LogExporterModal.svelte";
+  import GenerationStatsFloat from "./GenerationStatsFloat.svelte";
+  import ChatPluginPanel from "./ChatPluginPanel.svelte";
+  import DefaultChatComposer from "./DefaultChatComposer.svelte";
+  import DefaultChatMenu from "./DefaultChatMenu.svelte";
+  import DefaultChatNewMessageButton from "./DefaultChatNewMessageButton.svelte";
+  import { isGroupCharacterLike } from "./chatHelpers";
+  import {
+    DEFAULT_CHAT_SETTINGS_KEYS,
+    getEdgeFadeGradient,
+    loadActivePersona,
+    mergeDefaultChatSettings,
+    openActiveOnboarding,
+    readActiveCharacter,
+    readActiveChat,
+    readActivePreset,
+    readActivePresetId,
+    readUserPersona,
+    updateActiveCharacter,
+    updateActiveChat,
+    type DefaultChatSettings,
+  } from "./defaultChatScreenHelpers";
+  import {
+    createChatAbortRegistry,
+    prepareSendPayload,
+    sendChatMainWithRegistry,
+    abortChatWithRegistry,
+    takeChatScreenshot,
+  } from "./defaultChatScreenSendHelpers";
+  import {
+    rerollConversation,
+    unRerollConversation,
+  } from "./defaultChatScreenRerollHelpers";
+  import {
+    handleChatScroll,
+    scrollChatToBeginning,
+    scrollChatToBottom,
+    scrollChatToMessage,
+  } from "./defaultChatScreenScrollHelpers";
 
-  async function updateActiveCharacter(
-    patch: CharacterUpdate,
-    storage?: ISqlStorage,
-  ) {
-    const chaId = activeSelection.chaId;
-    if (!chaId) return;
-    const sql = storage ?? (await getSqlStorage());
-    await sql.character.update(chaId, patch);
+  interface ChatsInstance {
+    scrollToLatestMessage: () => void;
   }
 
-  async function updateActiveChat<T extends ExactChatUpdate<T>>(
-    patch: T,
-    storage?: ISqlStorage,
-  ) {
-    const chatId = activeSelection.chatId;
-    if (!chatId) return;
-    const sql = storage ?? (await getSqlStorage());
-    await sql.chat.update(chatId, patch);
-  }
-
-  async function loadActivePersona(storage?: ISqlStorage) {
-    const sql = storage ?? (await getSqlStorage());
-    const active = await sql.persona.active.get();
-    if (active) return active.get();
-    const first = await sql.persona.list(
-      { offset: 0, limit: 1 },
-      "name",
-      "icon",
-      "personaPrompt",
-      "note",
-      "largePortrait",
-    );
-    return first[0] ?? null;
-  }
-
-  async function loadPersonaById(id: string, storage?: ISqlStorage) {
-    const sql = storage ?? (await getSqlStorage());
-    try {
-      return await sql.persona.read(id);
-    } catch {
-      return null;
-    }
-  }
-
-  async function openOnboarding() {
-    const chaId = activeSelection.chaId;
-    const chatId = activeSelection.chatId;
-    if (!chaId || !chatId) return;
-    const target = { characterId: chaId, chatId };
-    await preLoadChat();
-    messagesQuery.refresh();
-    onboardingModalStore.target = target;
-    onboardingModalStore.open = true;
-  }
-
-  import { getActiveOnboarding, isOnboardingPending } from "src/ts/character/onboarding";
-
-  const CHAT_READ_KEYS: [keyof ChatFields, ...(keyof ChatFields)[]] = [
-    "id",
-    "characterId",
-    "position",
-    "lastDate",
-    "activeBranchId",
-    "note",
-    "globalAuthorNoteId",
-    "name",
-    "localLore",
-    "sdData",
-    "supaMemoryData",
-    "hypaV2Data",
-    "lastMemory",
-    "suggestMessages",
-    "isStreaming",
-    "activeStreamingDisplayOptimizationMode",
-    "scriptstate",
-    "modules",
-    "bindedPersona",
-    "fmIndex",
-    "hypaV3Data",
-    "folderId",
-    "bookmarks",
-    "useLocallySetGlobalVariables",
-    "GLGlobalVariables",
-    "onboardingDone",
-    "btwSessions",
-    "activeBtwSessionId",
-  ];
-
-  const chatSettingsKeys = [
-    "lowSpecMode",
-    "chatEdgeFadeSize",
-    "chatEdgeFadeCurve",
-    "useSayNothing",
-    "useAutoTranslateInput",
-    "newMessageButtonStyle",
-    "showChatTabs",
-    "chatEdgeFade",
-    "fixedChatTextarea",
-    "chatEdgeFadeFromBottom",
-    "fixedChatTextareaBottomCover",
-    "useChatSticker",
-    "sendWithEnter",
-    "useLiquidLoadingSpinner",
-    "waitingMinigame",
-    "useAutoSuggestions",
-    "showMenuChatList",
-    "enableRisuaiProTools",
-    "showMenuHypaMemoryModal",
-    "supaModelType",
-    "hypav2",
-    "hypaV3",
-    "translator",
-    "sideMenuRerollButton",
-    "chatLoadInitialPages",
-    "chatLoadAdditionalPages",
-  ] as const;
-  const chatSettingsDefaults = {
-    useSayNothing: false,
-    useAutoTranslateInput: false,
-    showChatTabs: true,
-    fixedChatTextarea: false,
-    useChatSticker: false,
-    sendWithEnter: false,
-    useAutoSuggestions: false,
-    showMenuHypaMemoryModal: false,
-    supaModelType: "none",
-    hypav2: false,
-    hypaV3: false,
-    translator: "",
-  };
   const settingsQuery = createSqlQuery({
     query: async () => {
-      trackSettingKeys(chatSettingsKeys);
+      trackSettingKeys(DEFAULT_CHAT_SETTINGS_KEYS);
       const sql = await getSqlStorage();
-      return sql.setting.getMany(chatSettingsKeys);
+      return sql.setting.getMany(DEFAULT_CHAT_SETTINGS_KEYS);
     },
   });
-  const appSettings = $derived({
-    ...chatSettingsDefaults,
-    ...(settingsQuery.data ?? {}),
-  });
+  let appSettings: DefaultChatSettings = $derived(
+    mergeDefaultChatSettings(settingsQuery.data),
+  );
   const activeCharacterQuery = createSqlQuery({
     domains: ["character"],
-    query: async () => {
-      const chaId = activeSelection.chaId;
-      if (!chaId) return null;
-      const sql = await getSqlStorage();
-      return sql.character.read(
-        chaId,
-        ...(CHARACTER_KEYS as [
-          keyof CharacterFields,
-          ...(keyof CharacterFields)[],
-        ]),
-      );
-    },
+    query: readActiveCharacter,
   });
   const activeChatQuery = createSqlQuery({
     domains: ["chat"],
-    query: async () => {
-      const chatId = activeSelection.chatId;
-      if (!chatId) return null;
-      const sql = await getSqlStorage();
-      return sql.chat.read(chatId, ...CHAT_READ_KEYS);
-    },
+    query: readActiveChat,
   });
   setChatScreenContext({
     get character() {
@@ -321,21 +150,7 @@
   });
   const activePresetQuery = createSqlQuery({
     domains: ["preset"],
-    query: async () => {
-      const sql = await getSqlStorage();
-      const active = await sql.preset.active.get();
-      const targetId =
-        active?.id ??
-        (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ??
-        null;
-      if (!targetId) return null;
-      const fields = await sql.preset.read(
-        targetId,
-        "subModel",
-        "autoSuggestClean",
-      );
-      return { ...fields, id: targetId };
-    },
+    query: readActivePreset,
   });
   const activePreset = $derived({
     subModel: activePresetQuery.data?.subModel ?? "",
@@ -343,47 +158,16 @@
   });
   const presetMetaQuery = createSqlQuery({
     domains: ["preset"],
-    query: async () => {
-      const sql = await getSqlStorage();
-      const active = await sql.preset.active.get();
-      return active?.id ?? null;
-    },
+    query: readActivePresetId,
   });
   const userPersonaQuery = createSqlQuery({
     domains: ["persona", "chat"],
-    query: async () => {
-      const chatId = activeSelection.chatId;
-      const sql = await getSqlStorage();
-      const chat = chatId ? await sql.chat.read(chatId, "bindedPersona") : null;
-      const binded = chat?.bindedPersona
-        ? await loadPersonaById(chat.bindedPersona, sql)
-        : null;
-      const persona = binded ?? (await loadActivePersona(sql));
-      return {
-        currentUsername: persona?.name ?? "User",
-        userIconPortrait: persona?.largePortrait ?? false,
-        userIcon: persona?.icon ?? "",
-      };
-    },
+    query: readUserPersona,
   });
 
   let lowSpecMode = $derived(appSettings.lowSpecMode === true);
-
   const loadPlaygroundMenu = () =>
-    import("../Playground/PlaygroundMenu.svelte").then((m) => m.default);
-
-  const loadDinoGame = () =>
-    import("./WaitingDinoGame.svelte").then((m) => m.default);
-  let minigameDismissed = $state(false);
-  let minigameWasGenerating = false;
-  let minigameActive = $state(false);
-  let minigameShouldBeFrozen = $state(false);
-  let dinoGameInstance:
-    | {
-        freezeGame?: (message?: string) => void;
-        resetGame?: () => void;
-      }
-    | undefined = $state();
+    import("../Playground/PlaygroundMenu.svelte").then((module) => module.default);
 
   interface Props {
     openModuleList?: boolean;
@@ -403,68 +187,10 @@
   let loadPagesChatPage = -1;
   let loadPagesChatId: string | null = null;
   let autoMode = $state(false);
-  let doingChatInputTranslate = false;
-  let toggleStickers: boolean = $state(false);
   let fileInput: string[] = $state([]);
   let showNewMessageButton = $state(false);
-  let chatsInstance: any = $state();
+  let chatsInstance: ChatsInstance | undefined = $state();
   let chatScrollContainer: HTMLDivElement | undefined = $state();
-  const getEdgeFadeGradient = (
-    direction: "to bottom" | "to top",
-    curve: string,
-  ) => {
-    if (curve === "linear") {
-      return (
-        `linear-gradient(${direction}, ` +
-        `var(--color-bgcolor) 0%, ` +
-        `color-mix(in srgb, var(--color-bgcolor) 80%, transparent) 20%, ` +
-        `color-mix(in srgb, var(--color-bgcolor) 60%, transparent) 40%, ` +
-        `color-mix(in srgb, var(--color-bgcolor) 40%, transparent) 60%, ` +
-        `color-mix(in srgb, var(--color-bgcolor) 20%, transparent) 80%, ` +
-        `color-mix(in srgb, var(--color-bgcolor) 0%, transparent) 100%)`
-      );
-    }
-    if (curve === "ease-out") {
-      return (
-        `linear-gradient(${direction}, ` +
-        `var(--color-bgcolor) 0%, ` +
-        `color-mix(in srgb, var(--color-bgcolor) 95%, transparent) 15%, ` +
-        `color-mix(in srgb, var(--color-bgcolor) 85%, transparent) 30%, ` +
-        `color-mix(in srgb, var(--color-bgcolor) 70%, transparent) 48%, ` +
-        `color-mix(in srgb, var(--color-bgcolor) 50%, transparent) 65%, ` +
-        `color-mix(in srgb, var(--color-bgcolor) 30%, transparent) 80%, ` +
-        `color-mix(in srgb, var(--color-bgcolor) 12%, transparent) 92%, ` +
-        `color-mix(in srgb, var(--color-bgcolor) 0%, transparent) 100%)`
-      );
-    }
-    if (curve === "buffered") {
-      return (
-        `linear-gradient(${direction}, ` +
-        `var(--color-bgcolor) 0%, ` +
-        `var(--color-bgcolor) 12%, ` +
-        `color-mix(in srgb, var(--color-bgcolor) 96%, transparent) 22%, ` +
-        `color-mix(in srgb, var(--color-bgcolor) 85%, transparent) 35%, ` +
-        `color-mix(in srgb, var(--color-bgcolor) 68%, transparent) 50%, ` +
-        `color-mix(in srgb, var(--color-bgcolor) 48%, transparent) 65%, ` +
-        `color-mix(in srgb, var(--color-bgcolor) 28%, transparent) 78%, ` +
-        `color-mix(in srgb, var(--color-bgcolor) 12%, transparent) 89%, ` +
-        `color-mix(in srgb, var(--color-bgcolor) 0%, transparent) 100%)`
-      );
-    }
-    return (
-      `linear-gradient(${direction}, ` +
-      `var(--color-bgcolor) 0%, ` +
-      `color-mix(in srgb, var(--color-bgcolor) 98%, transparent) 8%, ` +
-      `color-mix(in srgb, var(--color-bgcolor) 93%, transparent) 17%, ` +
-      `color-mix(in srgb, var(--color-bgcolor) 82%, transparent) 28%, ` +
-      `color-mix(in srgb, var(--color-bgcolor) 65%, transparent) 40%, ` +
-      `color-mix(in srgb, var(--color-bgcolor) 45%, transparent) 53%, ` +
-      `color-mix(in srgb, var(--color-bgcolor) 25%, transparent) 67%, ` +
-      `color-mix(in srgb, var(--color-bgcolor) 9%, transparent) 81%, ` +
-      `color-mix(in srgb, var(--color-bgcolor) 2%, transparent) 92%, ` +
-      `color-mix(in srgb, var(--color-bgcolor) 0%, transparent) 100%)`
-    );
-  };
   let edgeFadeSize = $derived(appSettings.chatEdgeFadeSize ?? 48);
   let edgeFadeCurve = $derived(appSettings.chatEdgeFadeCurve ?? "cosine");
   let topFadeStyle = $derived(
@@ -474,9 +200,9 @@
     `height: ${edgeFadeSize}px; background: ${getEdgeFadeGradient("to top", edgeFadeCurve)};`,
   );
   let isScrollingToMessage = $state(false);
-  let loadingOlderMessages = $state(false);
   let readingFromBeginning = $state(false);
   let draftTabId: string | null = null;
+  const abortRegistry = createChatAbortRegistry();
   let {
     openModuleList = $bindable(false),
     openChatList = $bindable(false),
@@ -505,19 +231,15 @@
   let isFocusedPane = $derived(chatTabsStore.focusedGroupId === paneGroupId);
 
   $effect(() => {
-    // The "loading chat data" fallback must only ever be a transient
-    // hydration state. If the selection or the active tab points at a
-    // missing character/chat for more than a grace period, that is an
-    // invariant violation — log it so deadlocks surface in diagnostics
-    // without spamming during navigation frames.
-    if (selectedCharacterIndex < 0 && !paneTab) return; // main-menu state, not a gate
+    if (selectedCharacterIndex < 0 && !paneTab) return;
     if (
       selectedCharacterIndex >= 0 &&
       currentCharacter &&
       selectedChatIndex >= 0 &&
       currentChatSession
-    )
-      return; // healthy
+    ) {
+      return;
+    }
     const stalePaneTab = paneTab
       ? { characterId: paneTab.characterId, chatId: paneTab.chatId }
       : null;
@@ -535,244 +257,183 @@
     return () => clearTimeout(timer);
   });
 
-  $effect(() => {
-    // new generation session begins → show the minigame again
-    if (currentChatGenerating && !minigameWasGenerating) {
-      minigameDismissed = false;
-      minigameShouldBeFrozen = false;
-      if (minigameActive) {
-        dinoGameInstance?.resetGame?.();
-      }
-      minigameActive = true;
-    }
-    // generation finished → freeze the running game; keep it mounted for manual close
-    if (!currentChatGenerating && minigameWasGenerating) {
-      minigameShouldBeFrozen = true;
-    }
-    minigameWasGenerating = currentChatGenerating;
-  });
+  /**
+   * Saves the current composer fields into a previous tab draft.
+   * 현재 작성기 필드를 이전 탭 초안에 저장합니다.
+   *
+   * @param tabId - Previous tab identifier. 이전 탭 식별자입니다.
+   */
+  function saveDraftForTab(tabId: string): void {
+    const previousDraft = untrack(() => ({
+      messageInput,
+      messageInputTranslate,
+      fileInput: [...fileInput],
+    }));
+    chatTabsStore.saveDraft(
+      tabId,
+      previousDraft.messageInput,
+      previousDraft.messageInputTranslate,
+      previousDraft.fileInput,
+    );
+  }
 
-  $effect(() => {
-    if (minigameShouldBeFrozen) {
-      dinoGameInstance?.freezeGame?.();
-    }
-  });
-
-  $effect(() => {
-    const activeTabId = chatTabsStore.getGroup(paneGroupId)?.activeTabId;
-    if (!activeTabId || activeTabId === draftTabId) return;
-
-    if (draftTabId) {
-      const previousDraft = untrack(() => ({
-        messageInput,
-        messageInputTranslate,
-        fileInput: [...fileInput],
-      }));
-      chatTabsStore.saveDraft(
-        draftTabId,
-        previousDraft.messageInput,
-        previousDraft.messageInputTranslate,
-        previousDraft.fileInput,
-      );
-    }
-
+  /**
+   * Restores composer fields from the selected tab draft.
+   * 선택한 탭 초안에서 작성기 필드를 복원합니다.
+   *
+   * @param tabId - Target tab identifier. 대상 탭 식별자입니다.
+   */
+  function restoreDraftForTab(tabId: string): void {
     const nextTab = untrack(() =>
-      chatTabsStore.tabs.find((tab) => tab.id === activeTabId),
+      chatTabsStore.tabs.find((tab) => tab.id === tabId),
     );
     messageInput = nextTab?.draft ?? "";
     messageInputTranslate = nextTab?.translatedDraft ?? "";
     fileInput = [...(nextTab?.fileInput ?? [])];
-    draftTabId = activeTabId;
-    void tick().then(() => updateInputSizeAll());
+    draftTabId = tabId;
+  }
+
+  $effect(() => {
+    const activeTabId = chatTabsStore.getGroup(paneGroupId)?.activeTabId;
+    if (!activeTabId || activeTabId === draftTabId) return;
+    if (draftTabId) saveDraftForTab(draftTabId);
+    restoreDraftForTab(activeTabId);
   });
 
   $effect(() => {
     const characterId = selectedCharacterIndex;
     const chatPage = selectedChatIndex;
     if (
-      characterId !== loadPagesCharacterId ||
-      chatPage !== loadPagesChatPage
+      characterId === loadPagesCharacterId &&
+      chatPage === loadPagesChatPage
     ) {
-      if (readingFromBeginning && loadPagesChatId) {
-        compactChatMessages(loadPagesChatId);
-      }
-      loadPagesCharacterId = characterId;
-      loadPagesChatPage = chatPage;
-      loadPagesChatId = activeSelection.chatId;
-      loadPages = getInitialChatLoadPages(appSettings);
-      readingFromBeginning = false;
+      return;
     }
+    if (readingFromBeginning && loadPagesChatId) {
+      compactChatMessages(loadPagesChatId);
+    }
+    loadPagesCharacterId = characterId;
+    loadPagesChatPage = chatPage;
+    loadPagesChatId = activeSelection.chatId;
+    loadPages = getInitialChatLoadPages(appSettings);
+    readingFromBeginning = false;
   });
 
-  async function scrollToBottom() {
-    const shouldCompactHistory = readingFromBeginning;
-    readingFromBeginning = false;
-    if (shouldCompactHistory && activeSelection.chatId) {
-      compactChatMessages(activeSelection.chatId);
-    }
-    await tick();
-    chatsInstance?.scrollToLatestMessage();
-  }
-
-  async function scrollToBeginning() {
-    if (isScrollingToMessage) return;
-    const chatId = activeSelection.chatId;
-    if (!chatId) return;
-
-    isScrollingToMessage = true;
-    openMenu = false;
-    readingFromBeginning = true;
-    loadPages = getInitialChatLoadPages(appSettings);
-    showNewMessageButton = false;
-    try {
-      await preLoadChat({ full: true });
-      messagesQuery.refresh();
-
-      showNewMessageButton = false;
-      await tick();
-
-      const chatContainer = chatScrollContainer;
-      if (!chatContainer) return;
-
-      const images = Array.from(chatContainer.querySelectorAll("img"));
-      if (images.some((img) => !img.complete)) {
-        await Promise.race([
-          Promise.all(
-            images.map((img) =>
-              img.complete
-                ? Promise.resolve()
-                : new Promise<void>((resolve) => {
-                    img.addEventListener("load", () => resolve(), {
-                      once: true,
-                    });
-                    img.addEventListener("error", () => resolve(), {
-                      once: true,
-                    });
-                  }),
-            ),
-          ),
-          sleep(1500),
-        ]);
-      }
-
-      await tick();
-      await new Promise<void>((resolve) =>
-        requestAnimationFrame(() => resolve()),
-      );
-      chatContainer.scrollTop = Math.min(
-        0,
-        chatContainer.clientHeight - chatContainer.scrollHeight,
-      );
-      await new Promise<void>((resolve) =>
-        requestAnimationFrame(() => resolve()),
-      );
-      chatContainer.scrollTop = Math.min(
-        0,
-        chatContainer.clientHeight - chatContainer.scrollHeight,
-      );
-    } finally {
-      isScrollingToMessage = false;
-    }
-  }
-
-  async function loadOlderMessages() {
-    if (loadingOlderMessages) return;
-    const chatId = activeSelection.chatId;
-    if (!chatId) return;
-
-    loadingOlderMessages = true;
-    try {
-      loadPages += getAdditionalChatLoadPages(appSettings);
-    } finally {
-      loadingOlderMessages = false;
-    }
-  }
   $effect(() => {
     if (isFocusedPane && ScrollToMessageStore.value !== -1) {
       const index = ScrollToMessageStore.value;
       ScrollToMessageStore.value = -1;
-      scrollToMessage(index);
+      void scrollToMessage(index);
     }
   });
 
-  async function scrollToMessage(index: number) {
-    // Forces the loading of past messages not rendered on the screen
-    isScrollingToMessage = true;
-    try {
-      if (readingFromBeginning) {
-        readingFromBeginning = false;
-        await tick();
-      }
-      const totalMessages = currentChat.length;
-      const neededLoadPages = totalMessages - index + 5;
-
-      if (loadPages < neededLoadPages) {
-        loadPages = neededLoadPages;
-        await tick();
-      }
-
-      let element: Element | null = null;
-      // Poll for element existence (max 5 seconds)
-      for (let i = 0; i < 50; i++) {
-        element = document.querySelector(`[data-chat-index="${index}"]`);
-        if (element) break;
-        await sleep(100);
-      }
-
-      const preIndex = Math.max(0, index - 3);
-      const preElement = document.querySelector(
-        `[data-chat-index="${preIndex}"]`,
-      );
-      if (preElement) {
-        preElement.scrollIntoView({ behavior: "instant", block: "start" });
-      } else {
-        element?.scrollIntoView({ behavior: "instant", block: "start" });
-      }
-      await sleep(50);
-
-      if (element) {
-        // Wait for images to load to prevent layout shift
-        const chatContainer = document.querySelector(".default-chat-screen");
-        if (chatContainer) {
-          const images = Array.from(chatContainer.querySelectorAll("img"));
-          const promises = images.map((img) => {
-            if (img.complete) return Promise.resolve();
-            return new Promise((resolve) => {
-              img.onload = () => resolve(null);
-              img.onerror = () => resolve(null);
-            });
-          });
-          // Wait for all images or timeout after 4 seconds
-          await Promise.race([Promise.all(promises), sleep(4000)]);
-        }
-
-        element.scrollIntoView({ behavior: "instant", block: "start" });
-
-        // Small delay and scroll again to ensure position is correct after any final layout adjustments
-        await sleep(50);
-        element.scrollIntoView({ behavior: "instant", block: "start" });
-
-        element.classList.add("ring-2", "ring-blue-500");
-        setTimeout(() => {
-          element.classList.remove("ring-2", "ring-blue-500");
-        }, 2000);
-      }
-    } finally {
-      isScrollingToMessage = false;
-    }
+  /** Scrolls the chat viewport to the latest message. */
+  /** 채팅 뷰포트를 최신 메시지로 스크롤합니다. */
+  async function scrollToBottom(): Promise<void> {
+    await scrollChatToBottom({
+      readingFromBeginning,
+      activeChatId: activeSelection.chatId,
+      setReadingFromBeginning: (value) => {
+        readingFromBeginning = value;
+      },
+      scrollToLatest: () => chatsInstance?.scrollToLatestMessage(),
+    });
   }
 
-  async function send() {
-    return sendMain(false);
-  }
-  async function sendContinue() {
-    return sendMain(true);
+  /** Loads full history and scrolls the chat viewport to the beginning. */
+  /** 전체 이력을 불러오고 채팅 뷰포트를 맨 처음으로 스크롤합니다. */
+  async function scrollToBeginning(): Promise<void> {
+    await scrollChatToBeginning({
+      isScrollingToMessage,
+      activeChatId: activeSelection.chatId,
+      setScrollingToMessage: (value) => {
+        isScrollingToMessage = value;
+      },
+      closeMenu: () => {
+        openMenu = false;
+      },
+      setReadingFromBeginning: (value) => {
+        readingFromBeginning = value;
+      },
+      setLoadPages: (value) => {
+        loadPages = value;
+      },
+      initialLoadPages: getInitialChatLoadPages(appSettings),
+      setShowNewMessageButton: (value) => {
+        showNewMessageButton = value;
+      },
+      refreshMessages: messagesQuery.refresh,
+      getScrollContainer: () => chatScrollContainer,
+    });
   }
 
-  async function sendMain(continueResponse: boolean) {
-    if (currentChatGenerating) {
-      return;
-    }
+  /**
+   * Scrolls to a message index and highlights it temporarily.
+   * 메시지 인덱스로 스크롤하고 일시적으로 강조합니다.
+   *
+   * @param index - Message index to reveal. 표시할 메시지 인덱스입니다.
+   */
+  async function scrollToMessage(index: number): Promise<void> {
+    await scrollChatToMessage(index, {
+      currentChatLength: currentChat.length,
+      loadPages,
+      readingFromBeginning,
+      setLoadPages: (value) => {
+        loadPages = value;
+      },
+      setReadingFromBeginning: (value) => {
+        readingFromBeginning = value;
+      },
+      setScrollingToMessage: (value) => {
+        isScrollingToMessage = value;
+      },
+    });
+  }
+
+  /**
+   * Handles scroll events for chat pagination.
+   * 채팅 페이지네이션을 위해 스크롤 이벤트를 처리합니다.
+   *
+   * @param event - Scroll event. 스크롤 이벤트입니다.
+   */
+  function handleScrollEvent(event: Event): void {
+    const container = event.currentTarget;
+    if (!(container instanceof HTMLElement)) return;
+    void handleChatScroll(container, {
+      readingFromBeginning,
+      currentChatLength: currentChat.length,
+      loadPages,
+      additionalLoadPages: getAdditionalChatLoadPages(appSettings),
+      fixedChatTextarea: Boolean(appSettings.fixedChatTextarea),
+      setLoadPages: (value) => {
+        loadPages = value;
+      },
+      setShowNewMessageButton: (value) => {
+        showNewMessageButton = value;
+      },
+    });
+  }
+
+  /** Sends the current composer input. */
+  /** 현재 작성기 입력을 전송합니다. */
+  async function send(): Promise<void> {
+    await sendMain(false);
+  }
+
+  /** Sends a continue-response request. */
+  /** 이어쓰기 응답 요청을 전송합니다. */
+  async function sendContinue(): Promise<void> {
+    await sendMain(true);
+  }
+
+  /**
+   * Prepares and sends the current composer message.
+   * 현재 작성기 메시지를 준비하고 전송합니다.
+   *
+   * @param continueResponse - Whether to request a continuation. 이어쓰기 요청 여부입니다.
+   */
+  async function sendMain(continueResponse: boolean): Promise<void> {
+    if (currentChatGenerating) return;
     if (readingFromBeginning) {
       readingFromBeginning = false;
       await tick();
@@ -781,327 +442,54 @@
     await preLoadChat({ full: true });
     messagesQuery.refresh();
     const activeChat = currentChatSession;
-    if (!activeChat?.id) return;
+    if (!activeChat) return;
     const activePersonaName = (await loadActivePersona())?.name ?? "User";
-    let messages = [...currentChat];
-    let appendedUserMessage: Message | undefined;
-
-    if (messageInput.startsWith("/")) {
-      const { processMultiCommand } = await import("src/ts/process/chat/command");
-      const commandProcessed = await processMultiCommand(messageInput, {
-        characterIndex: selectedCharacterIndex,
-        chatIndex: selectedChatIndex,
-      });
-      if (commandProcessed !== false) {
-        messageInput = "";
-        if (activeChat.id) void compactChatMessages(activeChat.id);
-        return;
-      }
-    }
-
-    if (fileInput.length > 0) {
-      for (const file of fileInput) {
-        messageInput += `{{inlayed::${file}}}`;
-      }
-      fileInput = [];
-    }
-
-    void triggerAndroidHaptic("confirm");
-
-    if (messageInput === "") {
-      if ((currentCharacter as { type?: string } | null)?.type !== "group") {
-        if (
-          messages.length === 0 ||
-          messages[messages.length - 1].role !== "user"
-        ) {
-          if (appSettings.useSayNothing) {
-            appendedUserMessage = {
-              role: "user",
-              data: "*says nothing*",
-              name: $ConnectionOpenStore ? activePersonaName : undefined,
-            };
-            messages.push(appendedUserMessage);
-          }
-        }
-      }
-    } else {
-      const char = currentCharacter;
-      if (char?.type === "character") {
-        const executionTarget = {
-          characterId: char.chaId,
-          chatId: activeSelection.chatId!,
-        };
-        const { runTrigger } = await import("src/ts/process/scripts/triggers");
-        const beforeChat = snapshotChatFields(activeChat);
-        const triggerResult = await runTrigger(char, "input", {
-          chat: { ...activeChat, message: messages },
-          target: executionTarget,
-        });
-        if (triggerResult) {
-          const previousIds = messages
-            .map((m) => m.chatId)
-            .filter((id): id is string => Boolean(id));
-          const replacedMessages = triggerResult.chat.message;
-          messages = replacedMessages;
-          await commitChatMessages(
-            activeChat.id,
-            replacedMessages,
-            previousIds,
-          );
-          messagesQuery.refresh();
-          const chatPatch = diffChatUpdate(beforeChat, triggerResult.chat);
-          if (chatPatch) {
-            void updateActiveChat(chatPatch);
-          }
-        }
-
-        appendedUserMessage = {
-          role: "user",
-          data: await processScript(
-            char,
-            messageInput,
-            "editinput",
-            {},
-            executionTarget,
-          ),
-          time: Date.now(),
-          name: $ConnectionOpenStore ? activePersonaName : undefined,
-        };
-        messages.push(appendedUserMessage);
-      } else {
-        appendedUserMessage = {
-          role: "user",
-          data: messageInput,
-          time: Date.now(),
-          name: $ConnectionOpenStore ? activePersonaName : undefined,
-        };
-        messages.push(appendedUserMessage);
-      }
-    }
-    messageInput = "";
+    const result = await prepareSendPayload({
+      messageInput,
+      fileInput,
+      currentChat,
+      currentCharacter,
+      activeChat,
+      selectedCharacterIndex,
+      selectedChatIndex,
+      activePersonaName,
+      useSayNothing: appSettings.useSayNothing,
+      connectionOpen: $ConnectionOpenStore,
+      refreshMessages: messagesQuery.refresh,
+    });
+    messageInput = result.messageInput;
+    if (result.handledCommand) return;
     messageInputTranslate = "";
-    if (activeChat.id && appendedUserMessage) {
-      // Persist before generation because request setup, cancellation, or
-      // provider errors can return before the normal completion commit.
-      await saveChatMessage(activeChat.id, appendedUserMessage);
+    fileInput = result.fileInput;
+    if (result.appendedUserMessage) {
+      await saveChatMessage(activeChat.id, result.appendedUserMessage);
     }
     await sleep(10);
-    updateInputSizeAll();
     await sendChatMain(continueResponse);
   }
 
-  async function persistBranchSwitch(
-    chatId: string,
-    branchId: string,
-    _msgs: Message[],
-  ) {
-    const storage = await getSqlStorage();
-    await storage.branch.activate(chatId, branchId);
-    void updateActiveChat({ activeBranchId: branchId });
-    messagesQuery.refresh();
-    return true;
-  }
-
-  async function createRerollBranch(
-    chatId: string,
-    branchMessageIndex: number,
-    parentBranchId: string,
-    msgs: Message[],
-  ) {
-    const storage = await getSqlStorage();
-    const forkMessage = msgs[branchMessageIndex];
-    if (!forkMessage?.chatId)
-      throw new Error(
-        "Cannot reroll a message without a persistent message id",
-      );
-    const branch = await storage.branch.create({
-      id: v4(),
-      chatId,
-      parentBranchId,
-      forkMessageId: forkMessage.chatId,
-      reason: "reroll",
-      createdAt: Date.now(),
+  /**
+   * Runs chat generation using the pane abort registry.
+   * 패널 중단 레지스트리를 사용해 채팅 생성을 실행합니다.
+   *
+   * @param continued - Whether this is a continue response request. 이어쓰기 요청 여부입니다.
+   * @returns True when generation was cancelled or aborted. 생성이 취소되거나 중단되면 true입니다.
+   */
+  async function sendChatMain(continued = false): Promise<boolean> {
+    return await sendChatMainWithRegistry(abortRegistry, continued, () => {
+      messageInput = "";
     });
-    void updateActiveChat({ activeBranchId: branch.id });
-    msgs.splice(branchMessageIndex + 1);
-    messagesQuery.refresh();
-    return branch;
   }
 
-  async function resolveRerollAlternatives(
-    chatId: string | undefined,
-    branchMessageIndex: number,
-    msgs: Message[],
-  ) {
-    if (!chatId) return null;
-    const storage = await getSqlStorage();
-    const branches = await storage.branch.list(chatId);
-    const forkMessageId = msgs[branchMessageIndex]?.chatId;
-    const activeId =
-      currentChatSession?.activeBranchId ??
-      branches.find((branch) => branch.reason === "root")?.id;
-    const active = branches.find((branch) => branch.id === activeId);
-    if (!activeId || !active) return null;
-    const sameFork =
-      active.reason === "reroll" &&
-      (!active.forkMessageId ||
-        !forkMessageId ||
-        active.forkMessageId === forkMessageId);
-    const parentBranchId = sameFork
-      ? (active.parentBranchId ?? active.id)
-      : active.id;
-    const siblings = branches
-      .filter(
-        (branch) =>
-          branch.reason === "reroll" &&
-          branch.parentBranchId === parentBranchId &&
-          (!forkMessageId ||
-            !branch.forkMessageId ||
-            branch.forkMessageId === forkMessageId),
-      )
-      .sort((a, b) => a.createdAt - b.createdAt);
-    const branchIds = [
-      parentBranchId,
-      ...siblings
-        .map((branch) => branch.id)
-        .filter((id) => id !== parentBranchId),
-    ];
-    return {
-      parentBranchId,
-      branchIds,
-      currentIndex: Math.max(0, branchIds.indexOf(activeId)),
-    };
+  /** Aborts the active chat generation. */
+  /** 활성 채팅 생성을 중단합니다. */
+  async function abortChat(): Promise<void> {
+    await abortChatWithRegistry(abortRegistry, currentChatSession?.id);
   }
 
-  async function reroll(targetMessageIndex?: number) {
-    if (currentChatGenerating) return;
-
-    const activeChat = currentChatSession;
-    if (!activeChat || currentChat.length === 0) return;
-
-    const msgs = [...currentChat];
-    const target = resolveRerollTarget(msgs, targetMessageIndex);
-    if (!target) return;
-    const { branchMessageIndex, responseMessageIndex } = target;
-
-    const alternatives = await resolveRerollAlternatives(
-      activeChat.id,
-      branchMessageIndex,
-      msgs,
-    );
-    if (!alternatives) return;
-    if (alternatives.currentIndex < alternatives.branchIds.length - 1) {
-      await persistBranchSwitch(
-        activeChat.id,
-        alternatives.branchIds[alternatives.currentIndex + 1],
-        msgs,
-      );
-      return;
-    }
-
-    const sourceResponse =
-      responseMessageIndex === null
-        ? undefined
-        : $state.snapshot(msgs[responseMessageIndex]);
-    const genId = sourceResponse?.generationInfo?.generationId;
-    if (genId) {
-      const { Prereroll } = await import("src/ts/process/chat/prereroll");
-      const preroll = Prereroll(genId);
-      if (preroll && sourceResponse) {
-        await createRerollBranch(
-          activeChat.id,
-          branchMessageIndex,
-          alternatives.parentBranchId,
-          msgs,
-        );
-        const rerolledMessage = {
-          ...sourceResponse,
-          data: preroll,
-          chatId: v4(),
-        };
-        msgs.push(rerolledMessage);
-        await saveChatMessage(activeChat.id, rerolledMessage);
-        messagesQuery.refresh();
-        return;
-      }
-    }
-
-    openMenu = false;
-    await createRerollBranch(
-      activeChat.id,
-      branchMessageIndex,
-      alternatives.parentBranchId,
-      msgs,
-    );
-    await sendChatMain(false);
-  }
-
-  async function unReroll(targetMessageIndex?: number) {
-    if (currentChatGenerating) return;
-
-    const activeChat = currentChatSession;
-    if (!activeChat) return;
-    const msgs = [...currentChat];
-    const target = resolveRerollTarget(msgs, targetMessageIndex);
-    if (!target) return;
-
-    const alternatives = await resolveRerollAlternatives(
-      activeChat.id,
-      target.branchMessageIndex,
-      msgs,
-    );
-    if (!alternatives || alternatives.currentIndex <= 0) return;
-    await persistBranchSwitch(
-      activeChat.id,
-      alternatives.branchIds[alternatives.currentIndex - 1],
-      msgs,
-    );
-  }
-
-  const abortControllers = new Map<string, AbortController>();
-
-  async function sendChatMain(continued: boolean = false) {
-    const chaId = activeSelection.chaId;
-    const chatId = activeSelection.chatId;
-    if (!chaId || !chatId) return true;
-    messageInput = "";
-    const controller = new AbortController();
-    abortControllers.set(chatId, controller);
-    let completed = false;
-    try {
-      const { sendChat } = await import("../../ts/process/index.svelte");
-      completed = await sendChat(-1, {
-        signal: controller.signal,
-        continue: continued,
-        targetCharacterId: chaId,
-        targetChatId: chatId,
-      });
-    } catch (error) {
-      console.error(error);
-      alertError(error);
-    } finally {
-      if (abortControllers.get(chatId) === controller) {
-        abortControllers.delete(chatId);
-      }
-    }
-    compactChatMessages(chatId);
-    return !completed || controller.signal.aborted;
-  }
-
-  async function abortChat() {
-    const chatId = currentChatSession?.id;
-    if (!chatId) return;
-    const controller = abortControllers.get(chatId);
-    if (controller) {
-      controller.abort();
-      return;
-    }
-    const { cancelNodeChatGeneration } =
-      await import("../../ts/process/realtime/nodeRealtimeSync");
-    await cancelNodeChatGeneration(chatId);
-  }
-
-  async function runAutoMode() {
+  /** Runs auto mode until cancelled or the selection changes. */
+  /** 취소되거나 선택이 변경될 때까지 자동 모드를 실행합니다. */
+  async function runAutoMode(): Promise<void> {
     if (autoMode) {
       autoMode = false;
       return;
@@ -1116,261 +504,154 @@
     }
   }
 
-  let { userIconPortrait, currentUsername, userIcon } = $derived.by(() => {
-    const data = userPersonaQuery.data;
-    return {
-      currentUsername: data?.currentUsername ?? "User",
-      userIconPortrait: data?.userIconPortrait ?? false,
-      userIcon: data?.userIcon ?? "",
-    };
-  });
-
-  let inputHeight = $state("44px");
-  // Numeric button height for sizing the liquid spinner (inputHeight is a
-  // "44px"-style string that grows with the textarea content). The drops
-  // travel ±53px (+blur) within the 140px box during the split phase, so
-  // drawing at only 80% of the button height keeps them clear of the
-  // button's top/bottom borders.
-  let spinnerSize = $derived(Math.floor((parseInt(inputHeight) || 44) * 0.8));
-  let inputEle: HTMLTextAreaElement | undefined = $state();
-  let inputTranslateHeight = $state("44px");
-  let inputTranslateEle: HTMLTextAreaElement | undefined = $state();
-  let lastNativePrefillId = 0;
-
-  $effect(() => {
-    const prefill = $androidComposerPrefill;
-    if (!prefill || prefill.id === lastNativePrefillId || !isFocusedPane)
-      return;
-    if (!currentCharacter?.chaId || !currentChatSession?.id) return;
-    if (prefill.characterId && prefill.characterId !== currentCharacter.chaId)
-      return;
-    if (prefill.chatId && prefill.chatId !== currentChatSession.id) return;
-
-    const incoming = prefill.text.trim();
-    lastNativePrefillId = prefill.id;
-    clearAndroidComposerPrefill(prefill.id);
-    if (!incoming) return;
-    messageInput = messageInput.trim()
-      ? `${messageInput}\n${incoming}`
-      : incoming;
-    void tick().then(() => {
-      updateInputSizeAll();
-      inputEle?.focus();
-    });
-  });
-
-  function updateInputSizeAll() {
-    updateInputSize();
-    updateInputTranslateSize();
-  }
-
-  function updateInputTranslateSize() {
-    if (inputTranslateEle) {
-      inputTranslateEle.style.height = "0";
-      inputTranslateHeight = inputTranslateEle.scrollHeight + "px";
-      inputTranslateEle.style.height = inputTranslateHeight;
-    }
-  }
-  function updateInputSize() {
-    if (inputEle) {
-      inputEle.style.height = "0";
-      inputHeight = inputEle.scrollHeight + "px";
-      inputEle.style.height = inputHeight;
-    }
-  }
-
-  $effect.pre(() => {
-    updateInputSizeAll();
-  });
-
-  $effect(() => {
-    updateInputSizeAll();
-  });
-
-  async function updateInputTransateMessage(reverse: boolean) {
-    if (!appSettings.useAutoTranslateInput) {
-      return;
-    }
-    const { isExpTranslator, translate } =
-      await import("../../ts/translator/translator");
-    if (await isExpTranslator()) {
-      if (!reverse) {
-        messageInputTranslate = "";
-        return;
-      }
-      if (messageInputTranslate === "") {
-        messageInput = "";
-        return;
-      }
-      const lastMessageInputTranslate = messageInputTranslate;
-      await sleep(1500);
-      if (lastMessageInputTranslate === messageInputTranslate) {
-        translate(reverse ? messageInputTranslate : messageInput, reverse).then(
-          (translatedMessage) => {
-            if (translatedMessage) {
-              if (reverse) messageInput = translatedMessage;
-              else messageInputTranslate = translatedMessage;
-            }
-          },
-        );
-      }
-      return;
-    }
-    if (reverse && messageInputTranslate === "") {
-      messageInput = "";
-      return;
-    }
-    if (!reverse && messageInput === "") {
-      messageInputTranslate = "";
-      return;
-    }
-    translate(reverse ? messageInputTranslate : messageInput, reverse).then(
-      (translatedMessage) => {
-        if (translatedMessage) {
-          if (reverse) messageInput = translatedMessage;
-          else messageInputTranslate = translatedMessage;
-        }
+  /**
+   * Rerolls the current chat or switches to the next branch.
+   * 현재 채팅을 리롤하거나 다음 브랜치로 전환합니다.
+   *
+   * @param targetMessageIndex - Optional target message index. 선택적 대상 메시지 인덱스입니다.
+   */
+  async function reroll(targetMessageIndex?: number): Promise<void> {
+    if (currentChatGenerating || !currentChatSession) return;
+    await rerollConversation({
+      activeChat: currentChatSession,
+      messages: currentChat,
+      targetMessageIndex,
+      activeBranchId: currentChatSession.activeBranchId,
+      refreshMessages: messagesQuery.refresh,
+      closeMenu: () => {
+        openMenu = false;
       },
-    );
+      sendChatMain: () => sendChatMain(false),
+      snapshotMessage: (message) => $state.snapshot(message),
+    });
   }
 
-  async function screenShot() {
-    try {
-      loadPages = Infinity;
-      const html2canvas = await import("html-to-image");
-      const chats = document.querySelectorAll(
-        ".default-chat-screen .risu-chat",
-      );
-      alertWait("Taking screenShot...");
-      let canvases: HTMLCanvasElement[] = [];
+  /**
+   * Switches to the previous reroll branch.
+   * 이전 리롤 브랜치로 전환합니다.
+   *
+   * @param targetMessageIndex - Optional target message index. 선택적 대상 메시지 인덱스입니다.
+   */
+  async function unReroll(targetMessageIndex?: number): Promise<void> {
+    if (currentChatGenerating || !currentChatSession) return;
+    await unRerollConversation({
+      activeChat: currentChatSession,
+      messages: currentChat,
+      targetMessageIndex,
+      activeBranchId: currentChatSession.activeBranchId,
+      refreshMessages: messagesQuery.refresh,
+      closeMenu: () => {
+        openMenu = false;
+      },
+      sendChatMain: () => sendChatMain(),
+      snapshotMessage: (message) => $state.snapshot(message),
+    });
+  }
 
-      for (const chat of chats) {
-        const cnv = await html2canvas.toCanvas(chat as HTMLElement);
-        alertWait(
-          "Taking screenShot... " + canvases.length + "/" + chats.length,
-        );
-        canvases.push(cnv);
+  /** Opens onboarding for the active chat. */
+  /** 활성 채팅의 온보딩을 엽니다. */
+  async function openOnboarding(): Promise<void> {
+    await openActiveOnboarding(messagesQuery.refresh);
+  }
+
+  /**
+   * Advances or rewinds the first-message greeting selection.
+   * 첫 메시지 인사말 선택을 앞이나 뒤로 이동합니다.
+   *
+   * @param direction - Greeting navigation direction. 인사말 이동 방향입니다.
+   */
+  function rerollFirstMessage(direction: "previous" | "next"): void {
+    const character = currentCharacter;
+    const chat = currentChatSession;
+    if (!character || !chat || isGroupCharacterLike(character)) return;
+    const greetingCount = character.alternateGreetings.length;
+    const fmIndex =
+      direction === "next"
+        ? getNextFirstMessageIndex(chat.fmIndex, greetingCount)
+        : getPreviousFirstMessageIndex(chat.fmIndex, greetingCount);
+    void updateActiveChat({ fmIndex });
+  }
+
+  /** Removes creator quotes from the active character. */
+  /** 활성 캐릭터에서 제작자 인용을 제거합니다. */
+  function handleCreatorQuoteRemove(): void {
+    const character = currentCharacter;
+    if (character && !isGroupCharacterLike(character)) {
+      void updateActiveCharacter({ removedQuotes: true });
+    }
+  }
+
+  /**
+   * Persists one boolean chat setting and refreshes settings data.
+   * 불리언 채팅 설정 하나를 저장하고 설정 데이터를 새로고침합니다.
+   *
+   * @param key - Setting key to update. 갱신할 설정 키입니다.
+   * @param value - New boolean value. 새 불리언 값입니다.
+   */
+  async function handleSetBooleanSetting(
+    key: "useAutoTranslateInput" | "useAutoSuggestions",
+    value: boolean,
+  ): Promise<void> {
+    const sql = await getSqlStorage();
+    await sql.setting.set(key, value);
+    settingsQuery.refresh();
+  }
+
+  /** Posts the current input as chat files. */
+  /** 현재 입력을 채팅 파일로 게시합니다. */
+  async function handlePostChatFile(): Promise<void> {
+    const { postChatFile } =
+      await import("src/ts/process/files/multisend");
+    const results = await postChatFile(messageInput);
+    if (!results) return;
+    for (const result of results) {
+      if (result.type === "asset") {
+        fileInput.push(result.data);
+      } else if (result.type === "text") {
+        messageInput += `{{file::${result.name}::${result.data}}}`;
       }
+    }
+  }
 
-      canvases.reverse();
+  /** Captures and downloads a screenshot of the chat. */
+  /** 채팅 스크린샷을 캡처하고 다운로드합니다. */
+  function handleScreenshot(): void {
+    void takeChatScreenshot({
+      setLoadPages: (value) => {
+        loadPages = value;
+      },
+      initialLoadPages: getInitialChatLoadPages(appSettings),
+    });
+  }
 
-      alertWait("Merging images...");
+  /** Retries loading the active preset metadata. */
+  /** 활성 프리셋 메타데이터 로드를 재시도합니다. */
+  function handleRetryStartup(): void {
+    presetMetaQuery.refresh();
+    if (presetMetaQuery.error && presetMetaQuery.data) {
+      $startupPhase = "chat-ready";
+    }
+  }
 
-      let mergedCanvas = document.createElement("canvas");
-      mergedCanvas.width = 0;
-      mergedCanvas.height = 0;
-      let mergedCtx = mergedCanvas.getContext("2d");
-      if (!mergedCtx) throw new Error("Failed to get canvas context");
-
-      let totalHeight = 0;
-      let maxWidth = 0;
-      for (let i = 0; i < canvases.length; i++) {
-        let canvas = canvases[i];
-        totalHeight += canvas.height;
-        maxWidth = Math.max(maxWidth, canvas.width);
-
-        mergedCanvas.width = maxWidth;
-        mergedCanvas.height = totalHeight;
-      }
-
-      mergedCtx.fillStyle = "var(--risu-theme-bgcolor)";
-      mergedCtx.fillRect(0, 0, maxWidth, totalHeight);
-      let indh = 0;
-      for (let i = 0; i < canvases.length; i++) {
-        let canvas = canvases[i];
-        indh += canvas.height;
-        mergedCtx.drawImage(canvas, 0, indh - canvas.height);
-        canvases[i].remove();
-      }
-
-      if (mergedCanvas) {
-        const pngData = mergedCanvas.toDataURL("png").split(",").at(-1);
-        if (pngData) {
-          await downloadFile(
-            `chat-${v4()}.png`,
-            Buffer.from(pngData, "base64"),
-          );
-        }
-        mergedCanvas.remove();
-      }
-      alertNormal(m.screenshotSaved());
-      loadPages = getInitialChatLoadPages(appSettings);
-    } catch (error) {
-      console.error(error);
-      alertError("Error while taking screenshot");
+  /** Focuses this chat pane and navigates to its active tab. */
+  /** 이 채팅 패널에 포커스하고 활성 탭으로 이동합니다. */
+  function handlePanePointerDown(): void {
+    const activeTab = chatTabsStore.activeTabForGroup(paneGroupId);
+    if (chatTabsStore.focusedGroupId !== paneGroupId) {
+      chatTabsStore.focusGroup(paneGroupId);
+      if (activeTab) void navigateToChatTab(activeTab.id);
     }
   }
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div
-  class="w-full h-full relative"
-  style={customStyle}
-  onclick={() => {
-    openMenu = false;
-  }}
->
+<div class="w-full h-full relative" style={customStyle} onclick={() => { openMenu = false; }}>
   {#if showNewMessageButton}
-    {#if appSettings.newMessageButtonStyle === "bottom-center" || !appSettings.newMessageButtonStyle}
-      <button
-        class="absolute bottom-16 left-1/2 -translate-x-1/2 bg-blue-500 text-white px-4 py-2 rounded-full shadow-lg z-50 flex items-center gap-2 hover:bg-blue-600 transition-colors"
-        onclick={scrollToBottom}
-      >
-        <ArrowDown size={16} />
-        <span>{m.newMessage()}</span>
-      </button>
-    {/if}
-
-    {#if appSettings.newMessageButtonStyle === "bottom-right"}
-      <button
-        class="absolute bottom-20 right-4 bg-blue-500 text-white px-4 py-2 rounded-full shadow-lg z-50 flex items-center gap-2 hover:bg-blue-600 transition-colors"
-        onclick={scrollToBottom}
-      >
-        <ArrowDown size={16} />
-        <span>{m.newMessage()}</span>
-      </button>
-    {/if}
-
-    {#if appSettings.newMessageButtonStyle === "bottom-left"}
-      <button
-        class="absolute bottom-20 left-4 bg-blue-500 text-white px-4 py-2 rounded-full shadow-lg z-50 flex items-center gap-2 hover:bg-blue-600 transition-colors"
-        onclick={scrollToBottom}
-      >
-        <ArrowDown size={16} />
-        <span>{m.newMessage()}</span>
-      </button>
-    {/if}
-
-    {#if appSettings.newMessageButtonStyle === "floating-circle"}
-      <button
-        class="absolute bottom-36 right-4 bg-blue-500 text-white w-12 h-12 rounded-full shadow-lg z-50 flex items-center justify-center hover:bg-blue-600 transition-colors"
-        onclick={scrollToBottom}
-        title="4. 원형 (우하단)"
-      >
-        <ArrowDown size={20} />
-      </button>
-    {/if}
-
-    {#if appSettings.newMessageButtonStyle === "right-center"}
-      <button
-        class="absolute top-1/2 right-2 -translate-y-1/2 bg-blue-500 text-white px-2 py-3 rounded-l-lg shadow-lg z-50 flex flex-col items-center gap-1 hover:bg-blue-600 transition-colors"
-        onclick={scrollToBottom}
-      >
-        <ArrowDown size={14} />
-        <span class="text-xs writing-mode-vertical">{m.newMessage()}</span>
-      </button>
-    {/if}
-
-    {#if appSettings.newMessageButtonStyle === "top-bar"}
-      <button
-        class="absolute top-2 left-1/2 -translate-x-1/2 bg-blue-500 text-white px-6 py-1.5 rounded-full shadow-lg z-50 flex items-center gap-2 hover:bg-blue-600 transition-colors text-sm"
-        onclick={scrollToBottom}
-      >
-        <ArrowDown size={14} />
-        <span>{m.newMessage()}</span>
-      </button>
-    {/if}
+    <DefaultChatNewMessageButton
+      styleName={appSettings.newMessageButtonStyle}
+      onScroll={scrollToBottom}
+    />
   {/if}
   {#if isScrollingToMessage}
     <div
@@ -1396,14 +677,8 @@
   {:else}
     <div
       class="default-chat-pane relative h-full w-full min-h-0 flex flex-col"
-      class:has-chat-tabs={showTabBar && (appSettings.showChatTabs ?? true)}
-      onpointerdowncapture={() => {
-        const activeTab = chatTabsStore.activeTabForGroup(paneGroupId);
-        if (chatTabsStore.focusedGroupId !== paneGroupId) {
-          chatTabsStore.focusGroup(paneGroupId);
-          if (activeTab) void navigateToChatTab(activeTab.id);
-        }
-      }}
+      class:has-chat-tabs={showTabBar && appSettings.showChatTabs}
+      onpointerdowncapture={handlePanePointerDown}
     >
       <div class="rs-linux-csd-header-spacer shrink-0" aria-hidden="true"></div>
       {#if showTabBar}
@@ -1413,7 +688,7 @@
         <div
           class="pointer-events-none absolute left-0 right-0 z-20 rs-chat-edge-fade-top"
           class:top-0={!showTabBar || appSettings.showChatTabs === false}
-          class:top-10={showTabBar && (appSettings.showChatTabs ?? true)}
+          class:top-10={showTabBar && appSettings.showChatTabs}
           style={topFadeStyle}
           aria-hidden="true"
         ></div>
@@ -1428,404 +703,45 @@
       <div
         bind:this={chatScrollContainer}
         class="grow min-h-0 w-full flex flex-col-reverse overflow-y-auto relative default-chat-screen"
-        onscroll={async (e) => {
-          const chatTarget = e.target as HTMLElement;
-          const scrolledFromTop =
-            chatTarget.scrollHeight -
-            chatTarget.clientHeight +
-            chatTarget.scrollTop;
-          const reachedPaginationEdge = readingFromBeginning
-            ? Math.abs(chatTarget.scrollTop) < 100
-            : scrolledFromTop < 100;
-          if (reachedPaginationEdge) {
-            if (currentChat.length > loadPages) {
-              const anchorIndex = readingFromBeginning
-                ? Math.min(currentChat.length - 1, Math.max(0, loadPages - 1))
-                : -1;
-              const anchorElement =
-                anchorIndex >= 0
-                  ? (chatTarget.querySelector(
-                      `[data-chat-index="${anchorIndex}"]`,
-                    ) as HTMLElement | null)
-                  : null;
-              const anchorTop = anchorElement?.getBoundingClientRect().top;
-
-              loadPages += getAdditionalChatLoadPages(appSettings);
-
-              if (
-                readingFromBeginning &&
-                anchorElement &&
-                anchorTop !== undefined
-              ) {
-                await tick();
-                const newAnchorTop = anchorElement.getBoundingClientRect().top;
-                chatTarget.scrollTop += newAnchorTop - anchorTop;
-              }
-            } else if (
-              !readingFromBeginning &&
-              currentChat.length > loadPages
-            ) {
-              await loadOlderMessages();
-            }
-          }
-          const chatsContainer =
-            appSettings.fixedChatTextarea && chatTarget.children[1]
-              ? chatTarget.children[1]
-              : chatTarget.children[0];
-          const lastEl = chatsContainer?.firstElementChild;
-          const isAtBottom = lastEl
-            ? lastEl.getBoundingClientRect().top <=
-              chatTarget.getBoundingClientRect().bottom + 100
-            : true;
-          if (isAtBottom) {
-            showNewMessageButton = false;
-          }
-        }}
+        onscroll={handleScrollEvent}
       >
-        <div
-          class="{appSettings.fixedChatTextarea
-            ? 'sticky relative pt-2 pb-2 right-0 bottom-0'
-            : 'mt-2 mb-2'} flex items-stretch w-full rs-chat-input-area-container"
-          style={appSettings.fixedChatTextarea ? "z-index:29;" : ""}
-        >
-          {#if appSettings.fixedChatTextarea && appSettings.fixedChatTextareaBottomCover}
-            <div
-              class="pointer-events-none absolute left-0 right-0 bottom-0 bg-bgcolor"
-              style="height: max(0.5rem, var(--risu-safe-area-inset-bottom, 0.5rem));"
-              aria-hidden="true"
-            ></div>
-          {/if}
-          {#if appSettings.chatEdgeFade && appSettings.fixedChatTextarea && !appSettings.chatEdgeFadeFromBottom}
-            <div
-              class="pointer-events-none absolute left-0 right-0"
-              style="bottom: calc(100% - 0.5rem); {bottomFadeStyle}"
-              aria-hidden="true"
-            ></div>
-          {/if}
-          <div class="flex items-stretch w-full rs-chat-input-row">
-            {#if appSettings.useChatSticker && (currentCharacter as { type?: string }).type !== "group"}
-              <div
-                onclick={() => {
-                  toggleStickers = !toggleStickers;
-                }}
-                class={"ml-4 bg-textcolor2 flex justify-center items-center  w-12 h-12 rounded-md hover:bg-blue-500 transition-colors rs-chat-sticker-btn " +
-                  (toggleStickers ? "text-green-500" : "text-textcolor")}
-              >
-                <Laugh />
-              </div>
-            {/if}
-
-            <div class="contents rs-chat-composer">
-              <textarea
-                class="peer text-input-area focus:border-textcolor transition-colors outline-hidden text-textcolor p-2 min-w-0 border border-r-0 bg-bgcolor rounded-md rounded-r-none input-text text-xl grow ml-4 border-darkborderc resize-none overflow-y-hidden overflow-x-hidden max-w-full placeholder:text-sm rs-chat-textarea"
-                data-testid="chat-input"
-                bind:value={messageInput}
-                bind:this={inputEle}
-                onkeydown={(e) => {
-                  if (e.key.toLocaleLowerCase() === "enter" && !e.isComposing) {
-                    if (appSettings.sendWithEnter && !e.shiftKey) {
-                      send();
-                      e.preventDefault();
-                    } else if (!appSettings.sendWithEnter && e.shiftKey) {
-                      send();
-                      e.preventDefault();
-                    }
-                  }
-                  if (e.key.toLocaleLowerCase() === "m" && e.ctrlKey) {
-                    reroll();
-                    e.preventDefault();
-                  }
-                }}
-                onpaste={(e) => {
-                  const items = e.clipboardData?.items;
-                  if (!items) {
-                    return;
-                  }
-                  let canceled = false;
-
-                  for (const item of items) {
-                    if (item.kind === "file" && item.type.startsWith("image")) {
-                      if (!canceled) {
-                        e.preventDefault();
-                        canceled = true;
-                      }
-                      const file = item.getAsFile();
-                      if (file) {
-                        const reader = new FileReader();
-                        reader.onload = async (e) => {
-                          const buf = e.target?.result as ArrayBuffer;
-                          const uint8 = new Uint8Array(buf);
-                          const { postChatFile } =
-                            await import("src/ts/process/files/multisend");
-                          const results = await postChatFile({
-                            name: file.name,
-                            data: uint8,
-                          });
-                          if (!results) return;
-                          for (const res of results) {
-                            if (res?.type === "asset") {
-                              fileInput.push(res.data);
-                            }
-                            if (res?.type === "text") {
-                              messageInput += `{{file::${res.name}::${res.data}}}`;
-                            }
-                          }
-                          updateInputSizeAll();
-                        };
-                        reader.readAsArrayBuffer(file);
-                      }
-                    }
-                  }
-                }}
-                oninput={() => {
-                  updateInputSizeAll();
-                  updateInputTransateMessage(false);
-                }}
-                style:height={inputHeight}></textarea>
-
-              {#if currentChatGenerating || doingChatInputTranslate}
-                <button
-                  aria-labelledby="cancel"
-                  class="peer-focus:border-textcolor bg-bgcolor flex justify-center border-y border-darkborderc items-center text-textcolor p-3 hover:bg-blue-500 hover:text-white transition-colors rs-chat-cancel-btn"
-                  onclick={abortChat}
-                  style:height={inputHeight}
-                >
-                  {#if appSettings.useLiquidLoadingSpinner}
-                    <LiquidMergeSpinner
-                      size={spinnerSize}
-                      stage={currentChatProcessStage}
-                      {autoMode}
-                    />
-                  {:else}
-                    <div
-                      class="loadmove chat-process-stage-{currentChatProcessStage}"
-                      class:autoload={autoMode}
-                    ></div>
-                  {/if}
-                </button>
-              {:else if $startupPhase !== "chat-ready"}
-                <button
-                  onclick={async () => {
-                    presetMetaQuery.refresh();
-                    if (presetMetaQuery.error) {
-                      if (presetMetaQuery.data) $startupPhase = "chat-ready";
-                    }
-                  }}
-                  disabled={!presetMetaQuery.error}
-                  title={presetMetaQuery.error?.message ??
-                    "Chat runtime is loading"}
-                  class="bg-bgcolor flex justify-center border-y border-darkborderc items-center text-textcolor2 px-3 text-xs rs-chat-loading-btn"
-                  style:height={inputHeight}
-                >
-                  {presetMetaQuery.error ? "Retry" : "Loading…"}
-                </button>
-              {:else}
-                <button
-                  onclick={send}
-                  class="bg-bgcolor flex justify-center border-y border-darkborderc items-center text-textcolor p-3 peer-focus:border-textcolor hover:bg-blue-500 hover:text-white transition-colors button-icon-send rs-chat-send-btn"
-                  style:height={inputHeight}
-                >
-                  <Send />
-                </button>
-              {/if}
-              {#if activeSelection.chaId !== "§playground"}
-                <button
-                  onclick={(e) => {
-                    openMenu = !openMenu;
-                    e.stopPropagation();
-                  }}
-                  class="peer-focus:border-textcolor bg-bgcolor mr-2 flex border-y border-r border-darkborderc justify-center items-center text-textcolor p-3 rounded-r-md hover:bg-blue-500 hover:text-white transition-colors rs-chat-menu-btn"
-                  style:height={inputHeight}
-                >
-                  <MenuIcon />
-                </button>
-              {:else}
-                <div
-                  onclick={(e) => {
-                    const chatId = activeSelection.chatId;
-                    if (chatId) {
-                      void saveChatMessage(chatId, {
-                        role: "char",
-                        data: "",
-                        chatId: v4(),
-                      });
-                    }
-                  }}
-                  class="peer-focus:border-textcolor bg-bgcolor mr-2 flex border-y border-r border-darkborderc justify-center items-center text-textcolor p-3 rounded-r-md hover:bg-blue-500 hover:text-white transition-colors rs-chat-menu-btn"
-                  style:height={inputHeight}
-                >
-                  <Plus />
-                </div>
-              {/if}
-            </div>
-          </div>
-        </div>
-        {#if minigameActive && appSettings.waitingMinigame !== false && !minigameDismissed}
-          {#await loadDinoGame() then DinoGame}
-            <div
-              class="relative shrink-0 mx-4 my-1 rounded-md overflow-hidden border border-darkborderc bg-bgcolor"
-              style={appSettings.fixedChatTextarea ? "z-index:29;" : ""}
-            >
-              <button
-                class="absolute right-1 top-1 z-10 p-1 bg-darkbg text-textcolor rounded-md transition-colors hover:text-draculared focus:text-draculared"
-                aria-label="Close minigame"
-                onclick={() => {
-                  minigameDismissed = true;
-                  minigameActive = false;
-                  dinoGameInstance = undefined;
-                }}
-              >
-                <XIcon size={16} />
-              </button>
-              <DinoGame bind:this={dinoGameInstance} />
-            </div>
-          {/await}
-        {/if}
-        {#if appSettings.useAutoTranslateInput && activeSelection.chaId !== "§playground"}
-          <div class="flex items-center mt-2 mb-2">
-            <label for="messageInputTranslate" class="text-textcolor ml-4">
-              <LanguagesIcon />
-            </label>
-            <textarea
-              id="messageInputTranslate"
-              class="text-textcolor rounded-md p-2 min-w-0 bg-bgcolor input-text text-xl grow ml-4 mr-2 border-darkbutton resize-none focus:bg-selected overflow-y-hidden overflow-x-hidden max-w-full"
-              bind:value={messageInputTranslate}
-              bind:this={inputTranslateEle}
-              onkeydown={(e) => {
-                if (e.key.toLocaleLowerCase() === "enter" && !e.shiftKey) {
-                  if (appSettings.sendWithEnter) {
-                    send();
-                    e.preventDefault();
-                  }
-                }
-                if (e.key.toLocaleLowerCase() === "m" && e.ctrlKey) {
-                  reroll();
-                  e.preventDefault();
-                }
-              }}
-              oninput={() => {
-                updateInputSizeAll();
-                updateInputTransateMessage(true);
-              }}
-              placeholder={m.enterMessageForTranslateToEnglish()}
-              style:height={inputTranslateHeight}></textarea>
-          </div>
-        {/if}
-
-        {#if fileInput.length > 0}
-          <div
-            class="flex items-center ml-4 flex-wrap p-2 m-2 border-darkborderc border rounded-md bg-bgcolor"
-          >
-            {#each fileInput as file, i}
-              {#await getInlayAsset(file) then inlayAsset}
-                {#if inlayAsset}
-                  <div class="relative">
-                    {#if inlayAsset.type === "image"}
-                      <img
-                        src={inlayAsset.data}
-                        alt="Inlay"
-                        class="max-w-48 max-h-48 border border-darkborderc"
-                      />
-                    {:else if inlayAsset.type === "video"}
-                      <video
-                        controls
-                        class="max-w-48 max-h-48 border border-darkborderc"
-                      >
-                        <source
-                          src={inlayAsset.data}
-                          type={inlayAsset.name
-                            ? getMimeType(inlayAsset.name)
-                            : "video/mp4"}
-                        />
-                        <track kind="captions" />
-                        Your browser does not support the video tag.
-                      </video>
-                    {:else if inlayAsset.type === "audio"}
-                      <audio
-                        controls
-                        class="max-w-48 max-h-24 border border-darkborderc"
-                      >
-                        <source
-                          src={inlayAsset.data}
-                          type={inlayAsset.name
-                            ? getMimeType(inlayAsset.name)
-                            : "audio/mpeg"}
-                        />
-                        Your browser does not support the audio tag.
-                      </audio>
-                    {:else}
-                      <div class="max-w-24 max-h-24">{file}</div>
-                    {/if}
-                    <button
-                      class="absolute -right-1 -top-1 p-1 bg-darkbg text-textcolor rounded-md transition-colors hover:text-draculared focus:text-draculared"
-                      onclick={() => {
-                        fileInput.splice(i, 1);
-                        updateInputSizeAll();
-                      }}
-                    >
-                      <XIcon size={18} />
-                    </button>
-                  </div>
-                {/if}
-              {/await}
-            {/each}
-          </div>
-        {/if}
-
-        {#if toggleStickers}
-          <div class="ml-4 flex flex-wrap">
-            <AssetInput
-              {currentCharacter}
-              onSelect={(additionalAsset) => {
-                let fileType = "img";
-                if (additionalAsset.length > 2 && additionalAsset[2]) {
-                  const fileExtension = additionalAsset[2];
-                  if (fileExtension === "mp4" || fileExtension === "webm")
-                    fileType = "video";
-                  else if (fileExtension === "mp3" || fileExtension === "wav")
-                    fileType = "audio";
-                }
-                messageInput += `<span class='notranslate' translate='no'>{{${fileType}::${additionalAsset[0]}}}</span> *${additionalAsset[0]} added*`;
-                updateInputSizeAll();
-              }}
-            />
-          </div>
-        {/if}
-
-        {#if appSettings.useAutoSuggestions}
-          <Suggestion
-            messageInput={(msg) =>
-              (messageInput =
-                (activePreset.subModel === "textgen_webui" ||
-                  activePreset.subModel === "mancer" ||
-                  activePreset.subModel.startsWith("local_")) &&
-                activePreset.autoSuggestClean
-                  ? msg.replace(/ +\(.+?\) *$| - [^"'*]*?$/, "")
-                  : msg)}
-            {send}
-          />
-        {/if}
-
+        <DefaultChatComposer
+          settings={appSettings}
+          currentCharacter={currentCharacter}
+          {currentChatSession}
+          {currentChatGenerating}
+          {currentChatProcessStage}
+          {autoMode}
+          {isFocusedPane}
+          presetMetaError={presetMetaQuery.error}
+          suggestionSubModel={activePreset.subModel}
+          suggestionAutoClean={activePreset.autoSuggestClean}
+          {bottomFadeStyle}
+          bind:messageInput
+          bind:messageInputTranslate
+          bind:fileInput
+          bind:openMenu
+          onRetryStartup={handleRetryStartup}
+          onSend={send}
+          onAbort={abortChat}
+          onReroll={reroll}
+        />
         {#if chatPanelStore.length > 0}
           <div class="mx-4 my-2 flex flex-col gap-2">
             {#each chatPanelStore as panel (panel.id)}
-              <section
-                class={`rounded-md border border-darkborderc bg-darkbg/80 p-3 text-textcolor ${panel.className ?? ""}`}
-                data-plugin-chat-panel={panel.id}
-              >
-                {@html panel.html}
-              </section>
+              <ChatPluginPanel
+                html={panel.html}
+                className={panel.className ?? ""}
+                panelId={panel.id}
+              />
             {/each}
           </div>
         {/if}
-
         {#if isOnboardingPending(currentCharacter, currentChatSession)}
           <div class="mx-4 my-2 flex justify-center">
             <button
               class="w-full max-w-xl flex items-center gap-3 px-4 py-3 rounded-md border border-darkborderc bg-darkbg text-left text-textcolor hover:bg-selected transition-colors"
-              onclick={() => {
-                openOnboarding();
-              }}
+              onclick={() => { void openOnboarding(); }}
             >
               <CompassIcon size={20} class="shrink-0 text-textcolor2" />
               <span class="flex flex-col min-w-0 flex-1">
@@ -1840,7 +756,6 @@
             </button>
           </div>
         {/if}
-
         {#if currentChat[0]?.data?.startsWith(coldStorageHeader)}
           {#await preLoadChat()}
             <div
@@ -1848,8 +763,6 @@
             >
               {m.loadingChatData()}
             </div>
-          {:then a}
-            <div></div>
           {/await}
         {:else}
           {#if chatFoldedStateMessageIndex.index !== -1}
@@ -1865,7 +778,6 @@
               </Button>
             </button>
           {/if}
-
           <Chats
             bind:this={chatsInstance}
             messages={currentChat}
@@ -1873,74 +785,41 @@
             renderFromBeginning={readingFromBeginning}
             onReroll={reroll}
             {unReroll}
-            {currentUsername}
-            {userIcon}
-            {userIconPortrait}
+            currentUsername={userPersonaQuery.data?.currentUsername ?? "User"}
+            userIcon={userPersonaQuery.data?.userIcon ?? ""}
+            userIconPortrait={userPersonaQuery.data?.userIconPortrait ?? false}
             bind:hasNewUnreadMessage={showNewMessageButton}
             targetCharacterIndex={selectedCharacterIndex}
             targetChatIndex={selectedChatIndex}
           />
-
           {#if (readingFromBeginning || currentChat.length <= loadPages) && currentChat.length >= 0}
-            {#if (currentCharacter as { type?: string } | undefined)?.type !== "group"}
+            {#if !isGroupCharacterLike(currentCharacter)}
               <Chat
                 character={createSimpleCharacter(currentCharacter)}
-                name={currentCharacter?.name ?? ""}
+                name={currentCharacter.name}
                 message={getSelectedFirstMessage(
-                  currentCharacter?.firstMessage ?? "",
-                  currentCharacter?.alternateGreetings ?? [],
-                  currentChatSession?.fmIndex,
+                  currentCharacter.firstMessage,
+                  currentCharacter.alternateGreetings,
+                  currentChatSession.fmIndex,
                 )}
                 role="char"
                 img={getCharImage(
-                  currentCharacter?.image ?? "",
+                  currentCharacter.image ?? "",
                   "css",
                   lowSpecMode ? { thumbnail: true } : undefined,
                 ).then((src) => src ?? "")}
                 idx={-1}
-                altGreeting={(currentCharacter?.alternateGreetings?.length ??
-                  0) > 0}
-                largePortrait={currentCharacter?.largePortrait}
+                altGreeting={currentCharacter.alternateGreetings.length > 0}
+                largePortrait={currentCharacter.largePortrait}
                 firstMessage={true}
-                onReroll={() => {
-                  const cha = currentCharacter;
-                  const chat = currentChatSession;
-                  if (
-                    cha &&
-                    chat &&
-                    (cha as { type?: string }).type !== "group"
-                  ) {
-                    void updateActiveChat({
-                      fmIndex: getNextFirstMessageIndex(
-                        chat.fmIndex,
-                        cha.alternateGreetings.length,
-                      ),
-                    });
-                  }
-                }}
-                unReroll={() => {
-                  const cha = currentCharacter;
-                  const chat = currentChatSession;
-                  if (
-                    cha &&
-                    chat &&
-                    (cha as { type?: string }).type !== "group"
-                  ) {
-                    void updateActiveChat({
-                      fmIndex: getPreviousFirstMessageIndex(
-                        chat.fmIndex,
-                        cha.alternateGreetings.length,
-                      ),
-                    });
-                  }
-                }}
+                onReroll={() => { rerollFirstMessage("next"); }}
+                unReroll={() => { rerollFirstMessage("previous"); }}
                 isLastMemory={false}
                 currentPage={normalizeFirstMessageIndex(
-                  currentChatSession?.fmIndex,
-                  currentCharacter?.alternateGreetings?.length ?? 0,
+                  currentChatSession.fmIndex,
+                  currentCharacter.alternateGreetings.length,
                 ) + 2}
-                totalPages={(currentCharacter?.alternateGreetings?.length ??
-                  0) + 1}
+                totalPages={currentCharacter.alternateGreetings.length + 1}
               />
               {#if aiLawApplies() && currentChat.length === 0}
                 <div
@@ -1949,299 +828,36 @@
                   {m.aiGenerationWarning()}
                 </div>
               {/if}
-              {#if !currentCharacter?.removedQuotes && (currentCharacter?.creatorNotes?.length ?? 0) >= 2}
+              {#if !currentCharacter.removedQuotes && currentCharacter.creatorNotes.length >= 2}
                 <CreatorQuote
-                  quote={currentCharacter?.creatorNotes ?? ""}
-                  onRemove={() => {
-                    if (
-                      currentCharacter &&
-                      (currentCharacter as { type?: string }).type !== "group"
-                    ) {
-                      void updateActiveCharacter({ removedQuotes: true });
-                    }
-                  }}
+                  quote={currentCharacter.creatorNotes}
+                  onRemove={handleCreatorQuoteRemove}
                 />
               {/if}
             {/if}
           {/if}
         {/if}
-
         {#if openMenu}
-          <div
-            class="{appSettings.fixedChatTextarea
-              ? 'fixed'
-              : 'absolute'} right-2 bottom-16 p-5 bg-darkbg flex flex-col gap-3 text-textcolor rounded-md rs-chat-menu-popover"
-            onclick={(e) => {
-              e.stopPropagation();
-            }}
-          >
-            <div
-              class="flex items-center cursor-pointer hover:text-green-500 transition-colors"
-              onclick={() => {
-                openMenu = false;
-                void scrollToBeginning();
-              }}
-            >
-              <ArrowUp />
-              <span class="ml-2">{m.goToBeginning()}</span>
-            </div>
-
-            <div
-              class="flex items-center cursor-pointer hover:text-green-500 transition-colors"
-              onclick={() => {
-                openMenu = false;
-                void scrollToBottom();
-              }}
-            >
-              <ArrowDown />
-              <span class="ml-2">{m.goToLatest()}</span>
-            </div>
-
-            {#if (currentCharacter as { type?: string } | undefined)?.type === "group"}
-              <div
-                class="flex items-center cursor-pointer hover:text-green-500 transition-colors"
-                onclick={runAutoMode}
-              >
-                <DicesIcon />
-                <span class="ml-2">{m.autoMode()}</span>
-              </div>
-            {/if}
-
-            <!-- svelte-ignore block_empty -->
-            {#if currentCharacter?.ttsMode === "webspeech" || currentCharacter?.ttsMode === "elevenlab"}
-              <div
-                class="flex items-center cursor-pointer hover:text-green-500 transition-colors"
-                onclick={() => {
-                  void import("src/ts/process/tts/tts").then(({ stopTTS }) =>
-                    stopTTS(),
-                  );
-                }}
-              >
-                <MicOffIcon />
-                <span class="ml-2">{m.ttsStop()}</span>
-              </div>
-            {/if}
-
-            <div
-              class="flex items-center cursor-pointer hover:text-green-500 transition-colors"
-              class:text-textcolor2={currentChat.length < 2 ||
-                currentChat[currentChat.length - 1]?.role !== "char"}
-              onclick={() => {
-                if (
-                  currentChat.length < 2 ||
-                  currentChat[currentChat.length - 1]?.role !== "char"
-                ) {
-                  return;
-                }
-                sendContinue();
-              }}
-            >
-              <StepForwardIcon />
-              <span class="ml-2">{m.continueResponse()}</span>
-            </div>
-
-            {#if appSettings.showMenuChatList}
-              <div
-                class="flex items-center cursor-pointer hover:text-green-500 transition-colors"
-                onclick={() => {
-                  openChatList = true;
-                  openMenu = false;
-                }}
-              >
-                <DatabaseIcon />
-                <span class="ml-2">{m.chatList()}</span>
-              </div>
-            {/if}
-
-            {#if appSettings.enableRisuaiProTools}
-              <div
-                class="flex items-center cursor-pointer hover:text-green-500 transition-colors"
-                onclick={() => {
-                  easyPanelStore.open = !easyPanelStore.open;
-                }}
-              >
-                <SparkleIcon />
-                <span class="ml-2">{m.easyPanel()}</span>
-              </div>
-            {/if}
-
-            {#each additionalChatMenu as menu}
-              <div
-                class="flex items-center cursor-pointer hover:text-green-500 transition-colors"
-                onclick={() => {
-                  menu.callback();
-                  openMenu = false;
-                }}
-              >
-                <PluginDefinedIcon ico={menu} />
-                <span class="ml-2">{menu.name}</span>
-              </div>
-            {/each}
-
-            {#if appSettings.showMenuHypaMemoryModal}
-              {#if (appSettings.supaModelType !== "none" && appSettings.hypav2) || appSettings.hypaV3}
-                <div
-                  class="flex items-center cursor-pointer hover:text-green-500 transition-colors"
-                  onclick={() => {
-                    if (appSettings.hypav2) {
-                      if (!currentChatSession?.hypaV2Data) {
-                        void updateActiveChat({
-                          hypaV2Data: {
-                            lastMainChunkID: 0,
-                            mainChunks: [],
-                            chunks: [],
-                          },
-                        });
-                      }
-                      showHypaV2Alert();
-                    } else if (appSettings.hypaV3) {
-                      $hypaV3ModalOpen = true;
-                    }
-
-                    openMenu = false;
-                  }}
-                >
-                  <BrainIcon />
-                  <span class="ml-2">
-                    {appSettings.hypav2
-                      ? m.hypaMemoryV2Modal()
-                      : m.hypaMemoryV3Modal()}
-                  </span>
-                </div>
-              {/if}
-            {/if}
-
-            {#if appSettings.translator !== ""}
-              <div
-                class={"flex items-center cursor-pointer " +
-                  (appSettings.useAutoTranslateInput
-                    ? "text-green-500"
-                    : "lg:hover:text-green-500")}
-                onclick={async () => {
-                  const next = !appSettings.useAutoTranslateInput;
-                  const sql = await getSqlStorage();
-                  await sql.setting.set("useAutoTranslateInput", next);
-                  settingsQuery.refresh();
-                }}
-              >
-                <GlobeIcon />
-                <span class="ml-2">{m.autoTranslateInput()}</span>
-              </div>
-            {/if}
-
-            <div
-              class="flex items-center cursor-pointer hover:text-green-500 transition-colors"
-              onclick={() => {
-                screenShot();
-              }}
-            >
-              <CameraIcon />
-              <span class="ml-2">{m.screenshot()}</span>
-            </div>
-
-            <div
-              class="flex items-center cursor-pointer hover:text-green-500 transition-colors"
-              onclick={() => {
-                openLogExporter();
-              }}
-            >
-              <FileText />
-              <span class="ml-2">로그 내보내기</span>
-            </div>
-
-            {#if isTauriWindows}
-              <div
-                class="flex items-center cursor-pointer hover:text-green-500 transition-colors"
-                onclick={async () => {
-                  openMenu = false;
-                  const { createWindowsChatShortcut } =
-                    await import("src/ts/desktop/windowsShortcut");
-                  await createWindowsChatShortcut(
-                    selectedCharacterIndex,
-                    selectedChatIndex,
-                  );
-                }}
-              >
-                <ExternalLinkIcon />
-                <span class="ml-2">{m.createDesktopShortcut()}</span>
-              </div>
-            {/if}
-
-            <div
-              class="flex items-center cursor-pointer hover:text-green-500 transition-colors"
-              onclick={async () => {
-                const { postChatFile } =
-                  await import("src/ts/process/files/multisend");
-                const results = await postChatFile(messageInput);
-                if (!results) return;
-                for (const res of results) {
-                  if (res?.type === "asset") {
-                    fileInput.push(res.data);
-                  }
-                  if (res?.type === "text") {
-                    messageInput += `{{file::${res.name}::${res.data}}}`;
-                  }
-                }
-                updateInputSizeAll();
-              }}
-            >
-              <ImagePlusIcon />
-              <span class="ml-2">{m.postFile()}</span>
-            </div>
-
-            <div
-              class={"flex items-center cursor-pointer " +
-                (appSettings.useAutoSuggestions
-                  ? "text-green-500"
-                  : "lg:hover:text-green-500")}
-              onclick={async () => {
-                const next = !appSettings.useAutoSuggestions;
-                const sql = await getSqlStorage();
-                await sql.setting.set("useAutoSuggestions", next);
-                settingsQuery.refresh();
-              }}
-            >
-              <ReplyIcon />
-              <span class="ml-2">{m.autoSuggest()}</span>
-            </div>
-
-            <div
-              class="flex items-center cursor-pointer hover:text-green-500 transition-colors"
-              onclick={() => {
-                if (!currentChatSession?.modules) {
-                  void updateActiveChat({ modules: [] });
-                }
-                openModuleList = true;
-                openMenu = false;
-              }}
-            >
-              <PackageIcon />
-              <span class="ml-2">{m.modules()}</span>
-            </div>
-
-            {#if getActiveOnboarding(currentCharacter)}
-              <div
-                class="flex items-center cursor-pointer hover:text-green-500 transition-colors"
-                onclick={() => {
-                  openOnboarding();
-                  openMenu = false;
-                }}
-              >
-                <CompassIcon />
-                <span class="ml-2">{m.onboarding()}</span>
-              </div>
-            {/if}
-
-            {#if appSettings.sideMenuRerollButton}
-              <div
-                class="flex items-center cursor-pointer hover:text-green-500 transition-colors"
-                onclick={() => reroll()}
-              >
-                <RefreshCcwIcon />
-                <span class="ml-2">{m.reroll()}</span>
-              </div>
-            {/if}
-          </div>
+          <DefaultChatMenu
+            settings={appSettings}
+            {currentCharacter}
+            {currentChatSession}
+            canContinue={currentChat.length >= 2 && currentChat.at(-1)?.role === "char"}
+            {selectedCharacterIndex}
+            {selectedChatIndex}
+            bind:openChatList
+            bind:openModuleList
+            onClose={() => { openMenu = false; }}
+            onScrollToBeginning={() => { void scrollToBeginning(); }}
+            onScrollToBottom={() => { void scrollToBottom(); }}
+            onRunAutoMode={() => { void runAutoMode(); }}
+            onSendContinue={() => { void sendContinue(); }}
+            onSetBooleanSetting={handleSetBooleanSetting}
+            onScreenshot={handleScreenshot}
+            onPostChatFile={handlePostChatFile}
+            onOpenOnboarding={() => { void openOnboarding(); }}
+            onReroll={() => { void reroll(); }}
+          />
         {/if}
       </div>
     </div>
@@ -2262,61 +878,20 @@
           class="bg-darkbutton text-textcolor px-4 py-2 rounded-full shadow-lg flex items-center gap-2 hover:bg-selected transition-colors"
           title={m.onboarding()}
           aria-label={m.onboarding()}
-          onclick={() => {
-            openOnboarding();
-          }}
+          onclick={() => { void openOnboarding(); }}
         >
           <CompassIcon size={20} />
         </button>
       {/if}
-      {#each additionalFloatingActionButtons as button}
+      {#each additionalFloatingActionButtons as button (button.id)}
         <button
           class="bg-blue-500 text-white px-4 py-2 rounded-full shadow-lg flex items-center gap-2 hover:bg-blue-600 transition-colors"
-          onclick={() => {
-            button.callback();
-          }}
+          onclick={() => { void button.callback(); }}
         >
           <PluginDefinedIcon ico={button} />
         </button>
       {/each}
     </div>
   {/if}
-
   <LogExporterModal />
 {/if}
-
-<style>
-  .chat-process-stage-1 {
-    border-top: 0.4rem solid #60a5fa;
-    border-left: 0.4rem solid #60a5fa;
-  }
-
-  .chat-process-stage-2 {
-    border-top: 0.4rem solid #db2777;
-    border-left: 0.4rem solid #db2777;
-  }
-
-  .chat-process-stage-3 {
-    border-top: 0.4rem solid #34d399;
-    border-left: 0.4rem solid #34d399;
-  }
-
-  .chat-process-stage-4 {
-    border-top: 0.4rem solid #8b5cf6;
-    border-left: 0.4rem solid #8b5cf6;
-  }
-
-  .autoload {
-    border-top: 0.4rem solid #10b981;
-    border-left: 0.4rem solid #10b981;
-  }
-
-  @keyframes spin {
-    0% {
-      transform: rotate(0deg);
-    }
-    100% {
-      transform: rotate(360deg);
-    }
-  }
-</style>

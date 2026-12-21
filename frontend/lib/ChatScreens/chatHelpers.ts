@@ -1,0 +1,621 @@
+import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
+import { preLoadChat } from "../../ts/process/coldstorage/coldstorage.svelte";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+import {
+  deleteChatMessage,
+  deleteChatMessages,
+  saveChatMessage,
+} from "src/ts/storage/sql/messagePersistence";
+import {
+  CHARACTER_KEYS,
+  type CharacterFields,
+} from "@risuai/protocol/domain/character.ts";
+import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
+import type { Message } from "@risuai/protocol/domain/database.ts";
+import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
+import { v4, v4 as uuidv4 } from "uuid";
+import * as m from "src/paraglide/messages";
+import { alertConfirm, alertInput } from "../../ts/gui/alert";
+import { getUserName } from "src/ts/util/util";
+
+/** Settings keys read by the chat message component. */
+/** 채팅 메시지 컴포넌트가 읽는 설정 키입니다. */
+export const CHAT_SETTINGS_KEYS = [
+  "askRemoval",
+  "instantRemove",
+  "translatorType",
+  "translateBeforeHTMLFormatting",
+  "legacyTranslation",
+  "chatLimitSize",
+  "requestInfoInsideChat",
+  "clickToEdit",
+  "zoomsize",
+  "lineHeight",
+  "enableBlockPartialEdit",
+  "enableDragPartialEdit",
+  "useChatCopy",
+  "translator",
+  "swipe",
+  "showFirstMessagePages",
+  "enableBookmark",
+  "iconsize",
+  "memoryLimitThickness",
+  "theme",
+  "guiHTML",
+  "roundIcons",
+] as const;
+
+/** Default values for settings not yet hydrated from SQL storage. */
+/** 아직 SQL 저장소에서 불러오지 않은 설정의 기본값입니다. */
+export const CHAT_SETTINGS_DEFAULTS = {
+  askRemoval: true,
+  instantRemove: false,
+  translatorType: "none",
+  translateBeforeHTMLFormatting: false,
+  legacyTranslation: false,
+  chatLimitSize: 1,
+  clickToEdit: false,
+  zoomsize: 100,
+  lineHeight: 1.25,
+  enableBlockPartialEdit: false,
+  enableDragPartialEdit: false,
+  useChatCopy: false,
+  translator: "",
+  swipe: false,
+  showFirstMessagePages: false,
+  iconsize: 100,
+  theme: "default",
+  guiHTML: "",
+  roundIcons: false,
+};
+
+/** Union of setting keys required by the chat message component. */
+/** 채팅 메시지 컴포넌트에 필요한 설정 키의 유니온입니다. */
+export type ChatSettingKey = (typeof CHAT_SETTINGS_KEYS)[number];
+
+/**
+ * Merges persisted chat settings with component defaults.
+ * 저장된 채팅 설정을 컴포넌트 기본값과 병합합니다.
+ *
+ * @param data - Persisted partial settings. 저장된 부분 설정입니다.
+ * @returns Complete settings object with defaults applied. 기본값이 적용된 완전한 설정 객체입니다.
+ */
+export function mergeChatSettings(
+  data?: Partial<Pick<SettingFields, ChatSettingKey>>,
+) {
+  return {
+    ...CHAT_SETTINGS_DEFAULTS,
+    ...(data ?? {}),
+  };
+}
+
+/** Concrete settings shape consumed by chat message components. */
+/** 채팅 메시지 컴포넌트가 사용하는 구체적인 설정 형태입니다. */
+export type ChatAppSettings = ReturnType<typeof mergeChatSettings>;
+
+/** Character fields required to render one message avatar. */
+/** 메시지 아바타를 렌더링하는 데 필요한 캐릭터 필드입니다. */
+export const CHARACTER_RENDER_KEYS = [
+  "type",
+  "image",
+  "ttsMode",
+  "name",
+] as const;
+
+/** Chat fields required to render message bookmarks. */
+/** 메시지 북마크를 렌더링하는 데 필요한 채팅 필드입니다. */
+export const CHAT_RENDER_KEYS = ["id", "bookmarks"] as const;
+
+/** Full chat projection used by message actions. */
+/** 메시지 작업에서 사용하는 전체 채팅 필드 목록입니다. */
+export const CHAT_READ_KEYS: [keyof ChatFields, ...(keyof ChatFields)[]] = [
+  "id",
+  "characterId",
+  "position",
+  "lastDate",
+  "activeBranchId",
+  "note",
+  "globalAuthorNoteId",
+  "name",
+  "localLore",
+  "sdData",
+  "supaMemoryData",
+  "hypaV2Data",
+  "lastMemory",
+  "suggestMessages",
+  "isStreaming",
+  "activeStreamingDisplayOptimizationMode",
+  "scriptstate",
+  "modules",
+  "bindedPersona",
+  "fmIndex",
+  "hypaV3Data",
+  "folderId",
+  "bookmarks",
+  "useLocallySetGlobalVariables",
+  "GLGlobalVariables",
+  "onboardingDone",
+  "btwSessions",
+  "activeBtwSessionId",
+];
+
+export const ALL_CHARACTER_READ_KEYS: [keyof CharacterFields, ...(keyof CharacterFields)[]] = [
+  "type",
+  ...CHARACTER_KEYS,
+];
+
+/**
+ * Checks whether a character-like runtime value represents a group chat.
+ * 캐릭터처럼 보이는 런타임 값이 그룹 채팅인지 확인합니다.
+ *
+ * @param value - Character-like value to inspect. 검사할 캐릭터 유사 값입니다.
+ * @returns True when the runtime type is `group`. 런타임 타입이 `group`이면 true입니다.
+ */
+export function isGroupCharacterLike(
+  value: { readonly type?: unknown } | null | undefined,
+): boolean {
+  return value?.type === "group";
+}
+
+/**
+ * Loads the full active-branch message history for the active chat.
+ * 활성 채팅의 전체 활성 브랜치 메시지 이력을 불러옵니다.
+ *
+ * @returns Ordered full message list, or an empty array when no chat is active. 전체 메시지 목록이며, 활성 채팅이 없으면 빈 배열입니다.
+ */
+export async function loadFullMessages(): Promise<Message[]> {
+  const chatId = activeSelection.chatId;
+  if (!chatId) return [];
+  await preLoadChat({ full: true });
+  const sql = await getSqlStorage();
+  return sql.message.list(chatId, { mode: "full" });
+}
+
+/**
+ * Reads all persisted fields for the active chat.
+ * 활성 채팅의 모든 영속 필드를 읽습니다.
+ *
+ * @returns Full chat fields, or null when no chat is active. 전체 채팅 필드이며, 활성 채팅이 없으면 null입니다.
+ */
+export async function loadFullChat(): Promise<ChatFields | null> {
+  const chatId = activeSelection.chatId;
+  if (!chatId) return null;
+  const sql = await getSqlStorage();
+  return sql.chat.read(chatId, ...CHAT_READ_KEYS);
+}
+
+/**
+ * Reads all fields for the active character.
+ * 활성 캐릭터의 모든 필드를 읽습니다.
+ *
+ * @returns Full character fields, or null when no character is active. 전체 캐릭터 필드이며, 활성 캐릭터가 없으면 null입니다.
+ */
+export async function loadFullCharacter(): Promise<CharacterFields | null> {
+  const chaId = activeSelection.chaId;
+  if (!chaId) return null;
+  const sql = await getSqlStorage();
+  return sql.character.read(chaId, ...ALL_CHARACTER_READ_KEYS);
+}
+
+/**
+ * Collects non-empty persistent message identifiers in order.
+ * 순서대로 비어 있지 않은 영속 메시지 식별자를 수집합니다.
+ *
+ * @param messages - Messages to inspect. 검사할 메시지 목록입니다.
+ * @returns Persistent message identifiers. 영속 메시지 식별자 목록입니다.
+ */
+export function collectMessageIds(messages: readonly Message[]): string[] {
+  const ids: string[] = [];
+  for (const message of messages) {
+    if (message.chatId) {
+      ids.push(message.chatId);
+    }
+  }
+  return ids;
+}
+
+/**
+ * Deletes one message when it has a persistent identifier.
+ * 영속 식별자가 있는 메시지 하나를 삭제합니다.
+ *
+ * @param chatId - Owning chat identifier. 소유 채팅 식별자입니다.
+ * @param message - Message to delete. 삭제할 메시지입니다.
+ */
+async function deleteSingleMessage(
+  chatId: string,
+  message: Message | undefined,
+): Promise<void> {
+  if (message?.chatId) {
+    await deleteChatMessage(chatId, message.chatId);
+  }
+}
+
+/**
+ * Deletes the selected message and every message after it.
+ * 선택한 메시지와 그 이후의 모든 메시지를 삭제합니다.
+ *
+ * @param chatId - Owning chat identifier. 소유 채팅 식별자입니다.
+ * @param messages - Full message list. 전체 메시지 목록입니다.
+ * @param targetIndex - First index to delete. 삭제를 시작할 인덱스입니다.
+ */
+async function deleteMessagesFromIndex(
+  chatId: string,
+  messages: readonly Message[],
+  targetIndex: number,
+): Promise<void> {
+  const deletedIds = collectMessageIds(messages.slice(targetIndex));
+  if (deletedIds.length > 0) {
+    await deleteChatMessages(chatId, deletedIds);
+  }
+}
+
+/**
+ * Removes one message or a suffix of messages after user confirmation.
+ * 사용자 확인 후 메시지 하나 또는 이후 메시지 전체를 제거합니다.
+ *
+ * @param targetIndex - Message index being removed. 제거할 메시지 인덱스입니다.
+ * @param shiftKey - Whether shift-range deletion was requested. Shift 범위 삭제 요청 여부입니다.
+ * @param recursiveDelete - Whether long-press recursive deletion was requested. 길게 누르기 연속 삭제 요청 여부입니다.
+ * @param settings - Chat settings controlling confirmation. 확인 동작을 제어하는 채팅 설정입니다.
+ */
+export async function removeMessageAt(
+  targetIndex: number,
+  shiftKey: boolean,
+  recursiveDelete: boolean | undefined,
+  settings: ChatAppSettings,
+): Promise<void> {
+  if (targetIndex < 0) return;
+  const [currentChat, messages] = await Promise.all([
+    loadFullChat(),
+    loadFullMessages(),
+  ]);
+  if (!currentChat) return;
+
+  if (shiftKey) {
+    await deleteMessagesFromIndex(currentChat.id, messages, targetIndex);
+    return;
+  }
+
+  const confirmed = settings.askRemoval
+    ? await alertConfirm(m.removeChat())
+    : true;
+  if (!confirmed) return;
+
+  if (!(settings.instantRemove || recursiveDelete)) {
+    await deleteSingleMessage(currentChat.id, messages.at(targetIndex));
+    return;
+  }
+
+  const instantConfirmed = await alertConfirm(m.instantRemoveConfirm());
+  if (!instantConfirmed) {
+    await deleteMessagesFromIndex(currentChat.id, messages, targetIndex);
+    return;
+  }
+  await deleteSingleMessage(currentChat.id, messages.at(targetIndex));
+}
+
+/** Snapshot callback used to detach a message from Svelte state proxies. */
+/** Svelte 상태 프록시에서 메시지를 분리하는 스냅샷 콜백입니다. */
+export type SnapshotMessage = (message: Message) => Message;
+
+/** Parameters for saving an edit as a new branch. */
+/** 편집 내용을 새 브랜치로 저장하기 위한 매개변수입니다. */
+interface SaveEditedBranchParams {
+  currentChat: ChatFields;
+  messages: Message[];
+  targetIndex: number;
+  newData: string;
+  snapshotMessage: SnapshotMessage;
+}
+
+/**
+ * Creates a manual branch at the target message position.
+ * 대상 메시지 위치에 수동 브랜치를 생성합니다.
+ *
+ * @param params - Branch creation parameters. 브랜치 생성 매개변수입니다.
+ */
+async function saveEditedMessageAsBranch(
+  params: SaveEditedBranchParams,
+): Promise<void> {
+  const { currentChat, messages, targetIndex, newData, snapshotMessage } =
+    params;
+  const storage = await getSqlStorage();
+  const branches = await storage.branch.list(currentChat.id);
+  const parentBranchId =
+    currentChat.activeBranchId ??
+    branches.find((branch) => branch.reason === "root")?.id;
+  const forkMessageId = messages.at(targetIndex - 1)?.chatId;
+  const branch = await storage.branch.create({
+    id: v4(),
+    chatId: currentChat.id,
+    parentBranchId,
+    forkMessageId,
+    reason: "manual",
+    createdAt: Date.now(),
+  });
+  const currentMessage = messages.at(targetIndex);
+  if (!currentMessage) return;
+  const editedMessage = {
+    ...snapshotMessage(currentMessage),
+    chatId: v4(),
+    data: newData,
+  };
+  if (activeSelection.chatId) {
+    await storage.chat.update(activeSelection.chatId, {
+      activeBranchId: branch.id,
+    });
+  }
+  messages.splice(targetIndex, messages.length - targetIndex, editedMessage);
+  await saveChatMessage(currentChat.id, editedMessage);
+}
+
+/**
+ * Persists an edited message, optionally creating a branch first.
+ * 편집된 메시지를 저장하며 필요하면 먼저 브랜치를 생성합니다.
+ *
+ * @param targetIndex - Position of the edited message. 편집된 메시지의 위치입니다.
+ * @param newData - New message text. 새 메시지 본문입니다.
+ * @param createBranch - Whether to create a branch for the edit. 편집을 위한 브랜치 생성 여부입니다.
+ * @param snapshotMessage - Snapshot helper for message proxies. 메시지 프록시용 스냅샷 도우미입니다.
+ */
+export async function saveEditedMessage(
+  targetIndex: number,
+  newData: string,
+  createBranch: boolean,
+  snapshotMessage: SnapshotMessage,
+): Promise<void> {
+  if (targetIndex < 0) return;
+  const [currentChat, messages] = await Promise.all([
+    loadFullChat(),
+    loadFullMessages(),
+  ]);
+  const currentMessage = messages.at(targetIndex);
+  if (!currentChat || !currentMessage || currentMessage.data === newData) {
+    return;
+  }
+
+  if (createBranch) {
+    await saveEditedMessageAsBranch({
+      currentChat,
+      messages,
+      targetIndex,
+      newData,
+      snapshotMessage,
+    });
+    return;
+  }
+
+  currentMessage.data = newData;
+  await saveChatMessage(currentChat.id, currentMessage);
+}
+
+/** Characters excluded from generated bookmark labels. */
+/** 생성된 북마크 이름에서 제외할 문자들입니다. */
+const BOOKMARK_BLACKLIST = [
+  "!",
+  "@",
+  "#",
+  "$",
+  "%",
+  "^",
+  "&",
+  "*",
+  "(",
+  ")",
+  "_",
+  "+",
+  "-",
+  "=",
+  "[",
+  "]",
+  "{",
+  "}",
+  "|",
+  ";",
+  ":",
+  '"',
+  "'",
+  ",",
+  ".",
+  "<",
+  ">",
+  "/",
+  "?",
+] as const;
+
+/**
+ * Builds a fallback bookmark label from message content.
+ * 메시지 내용으로 대체 북마크 이름을 생성합니다.
+ *
+ * @param content - Raw message content. 원본 메시지 내용입니다.
+ * @returns Generated bookmark label. 생성된 북마크 이름입니다.
+ */
+function buildDefaultBookmarkName(content: string): string {
+  const lines = content.split("\n").slice(Math.floor(content.split("\n").length * 0.5));
+  for (const line of lines) {
+    if (
+      line &&
+      !BOOKMARK_BLACKLIST.some((character) => line.startsWith(character))
+    ) {
+      return line.trim().slice(0, 50) + "...";
+    }
+  }
+  return content.slice(0, 50) + "...";
+}
+
+/**
+ * Toggles a bookmark on the message at the given index.
+ * 지정된 인덱스의 메시지 북마크를 토글합니다.
+ *
+ * @param targetIndex - Message index to bookmark. 북마크할 메시지 인덱스입니다.
+ * @param displayName - Character display name. 캐릭터 표시 이름입니다.
+ */
+export async function toggleBookmark(
+  targetIndex: number,
+  displayName: string,
+): Promise<void> {
+  const [chat, messages] = await Promise.all([
+    loadFullChat(),
+    loadFullMessages(),
+  ]);
+  const message = messages.at(targetIndex);
+  if (!chat || !message) return;
+
+  let messageId = message.chatId;
+  if (!messageId) {
+    messageId = uuidv4();
+    message.chatId = messageId;
+    void saveChatMessage(chat.id, message);
+  }
+
+  const bookmarks = chat.bookmarks ? [...chat.bookmarks] : [];
+  const bookmarkIndex = bookmarks.findIndex(
+    (bookmark) => bookmark.messageId === messageId,
+  );
+  if (bookmarkIndex > -1) {
+    bookmarks.splice(bookmarkIndex, 1);
+  } else {
+    const sender = message.role === "user" ? await getUserName() : displayName;
+    const newName = await alertInput(m.bookmarkAskNameOrDefault(), [], "");
+    const bookmarkName =
+      newName.trim() !== ""
+        ? newName
+        : `${sender}| ${buildDefaultBookmarkName(message.data)}`;
+    bookmarks.push({ messageId, name: bookmarkName });
+  }
+
+  const chatId = activeSelection.chatId;
+  if (chatId) {
+    const sql = await getSqlStorage();
+    await sql.chat.update(chatId, { bookmarks });
+  }
+}
+
+/**
+ * Creates a manual branch immediately after the target message.
+ * 대상 메시지 바로 뒤에 수동 브랜치를 생성합니다.
+ *
+ * @param targetIndex - Message index to branch from. 분기할 메시지 인덱스입니다.
+ */
+export async function branchFromMessage(targetIndex: number): Promise<void> {
+  if (targetIndex < 0) return;
+  const [currentChat, messages] = await Promise.all([
+    loadFullChat(),
+    loadFullMessages(),
+  ]);
+  if (!currentChat) {
+    throw new Error("Cannot branch a message without a persistent chat id");
+  }
+  const currentMessage = messages.at(targetIndex);
+  if (!currentMessage?.chatId) {
+    throw new Error(
+      "Cannot branch a message without a persistent message id",
+    );
+  }
+  const storage = await getSqlStorage();
+  const branches = await storage.branch.list(currentChat.id);
+  const parentBranchId =
+    currentChat.activeBranchId ??
+    branches.find((branch) => branch.reason === "root")?.id;
+  const branch = await storage.branch.create({
+    id: v4(),
+    chatId: currentChat.id,
+    parentBranchId,
+    forkMessageId: currentMessage.chatId,
+    reason: "manual",
+    createdAt: Date.now(),
+  });
+  const chatId = activeSelection.chatId;
+  if (chatId) {
+    await storage.chat.update(chatId, { activeBranchId: branch.id });
+  }
+  messages.splice(targetIndex + 1);
+}
+
+/**
+ * Toggles a message's disabled flag.
+ * 메시지의 비활성화 플래그를 토글합니다.
+ *
+ * @param targetIndex - Message index to update. 갱신할 메시지 인덱스입니다.
+ */
+export async function toggleMessageDisabled(targetIndex: number): Promise<void> {
+  const [currentChat, messages] = await Promise.all([
+    loadFullChat(),
+    loadFullMessages(),
+  ]);
+  const currentMessage = messages.at(targetIndex);
+  if (!currentChat || !currentMessage) return;
+  currentMessage.disabled = !currentMessage.disabled;
+  void saveChatMessage(currentChat.id, currentMessage);
+}
+
+/**
+ * Toggles whether messages above the target are disabled.
+ * 대상 위의 메시지 비활성화 여부를 토글합니다.
+ *
+ * @param targetIndex - Message index to update. 갱신할 메시지 인덱스입니다.
+ */
+export async function toggleMessagesAboveDisabled(
+  targetIndex: number,
+): Promise<void> {
+  const [currentChat, messages] = await Promise.all([
+    loadFullChat(),
+    loadFullMessages(),
+  ]);
+  const currentMessage = messages.at(targetIndex);
+  if (!currentChat || !currentMessage) return;
+  currentMessage.disabled =
+    currentMessage.disabled === "allBefore" ? false : "allBefore";
+  void saveChatMessage(currentChat.id, currentMessage);
+}
+
+/**
+ * Toggles the role of the message at the target index.
+ * 대상 인덱스 메시지의 역할을 토글합니다.
+ *
+ * @param targetIndex - Message index to update. 갱신할 메시지 인덱스입니다.
+ */
+export async function toggleMessageRole(targetIndex: number): Promise<void> {
+  const [currentChat, messages] = await Promise.all([
+    loadFullChat(),
+    loadFullMessages(),
+  ]);
+  const currentMessage = messages.at(targetIndex);
+  if (currentChat && currentMessage) {
+    currentMessage.role = currentMessage.role === "char" ? "user" : "char";
+    void saveChatMessage(currentChat.id, currentMessage);
+  }
+  displayControllerReload();
+}
+
+/**
+ * Requests a display controller reload after message mutations.
+ * 메시지 변경 후 디스플레이 컨트롤러 새로고침을 요청합니다.
+ */
+function displayControllerReload(): void {
+  void import("src/ts/chatRender").then(({ displayController }) => {
+    displayController.reload();
+  });
+}
+
+/**
+ * Returns the configured chat column width.
+ * 설정된 채팅 컬럼 너비를 반환합니다.
+ *
+ * @param chatLimitSize - Configured width preset index. 설정된 너비 프리셋 인덱스입니다.
+ * @returns CSS max-width value. CSS max-width 값입니다.
+ */
+export function getMaxWidth(chatLimitSize: number | undefined): string {
+  switch (chatLimitSize) {
+    case -1:
+      return "100%";
+    case 0:
+      return "600px";
+    case 1:
+      return "800px";
+    case 2:
+      return "1200px";
+    default:
+      return "100%";
+  }
+}

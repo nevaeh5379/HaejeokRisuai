@@ -57,14 +57,18 @@
     });
     const currentCharacterQuery = createSqlQuery({
         domains: ["character"],
-        query: async () => {
+        query: async (): Promise<{
+            viewScreen: "emotion" | "none" | "imggen";
+            type: "character" | "group";
+            inlayViewScreen?: boolean;
+        } | null> => {
             const chaId = activeSelection.chaId;
             if (!chaId) return null;
             const sql = await getSqlStorage();
             const fields = await sql.character.read(chaId, "viewScreen", "type", "inlayViewScreen");
             return {
                 viewScreen: fields.viewScreen,
-                type: fields.type as string,
+                type: fields.type,
                 inlayViewScreen: fields.inlayViewScreen,
             };
         },
@@ -80,14 +84,20 @@
     )
     let bgImg= $state('')
     let lastBg = $state('')
+    /**
+     * Reloads the custom background image whenever the setting value changes.
+     *
+     * 설정 값이 바뀔 때마다 커스텀 배경 이미지를 다시 불러옵니다.
+     */
+    async function refreshCustomBackground() {
+        const customBackground = appSettings.customBackground
+        if(customBackground !== lastBg){
+            lastBg = customBackground
+            bgImg = await getCustomBackground(customBackground)
+        }
+    }
     $effect.pre(() => {
-        (async () =>{
-            const customBackground = appSettings.customBackground ?? ''
-            if(customBackground !== lastBg){
-                lastBg = customBackground
-                bgImg = await getCustomBackground(customBackground)
-            }
-        })()
+        void refreshCustomBackground();
     });
 
     let splitRatio = $state(0.5)
@@ -192,7 +202,7 @@
             <BackgroundDom />
             <div style={bgImg} class="h-full w-full min-w-0" class:max-w-6xl={appSettings.classicMaxWidth}>
                 {#if $selectedCharID >= 0}
-                    {#if currentCharacter && currentCharacter.viewScreen !== 'none' && ((currentCharacter as { type?: string }).type === 'group' || (!currentCharacter.inlayViewScreen))}
+                    {#if currentCharacter && currentCharacter.viewScreen !== 'none' && (currentCharacter.type === 'group' || (!currentCharacter.inlayViewScreen))}
                         <ResizeBox />
                     {/if}
                 {/if}

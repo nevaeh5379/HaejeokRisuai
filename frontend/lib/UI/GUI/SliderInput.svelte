@@ -13,7 +13,7 @@
   {#if disableable}
 
     <div class="relative h-8 border-darkborderc border rounded-full cursor-pointer rounded-r-none border-r-0 flex justify-center items-center pl-2">
-      <CheckInput check={value !== -1000 && value !== undefined} margin={false} onChange={(c) => {
+      <CheckInput check={value !== -1000} margin={false} onChange={(c) => {
         onchange?.()
         if(c) {
           value = min;
@@ -87,7 +87,7 @@
     multiple?: number;
     disableable?: boolean;
     customText?: string|undefined;
-    onchange?: Function;
+    onchange?: () => void;
   }
 
   let {
@@ -103,10 +103,14 @@
     onchange
   }: Props = $props();
 
-  let isDisabledValue = $derived(value === -1000 || value === undefined);
+  let isDisabledValue = $derived(value === -1000);
   let sliderValue = $derived(isDisabledValue ? min : value);
   let sliderPercent = $derived((sliderValue - min) / (max - min) * 100);
-  let displayText = $derived(customText === undefined ? (isDisabledValue ? m.disabled() : (value * multiple).toFixed(fixed)) : customText);
+  let displayText = $derived.by(() => {
+    if (customText !== undefined) return customText;
+    if (isDisabledValue) return m.disabled();
+    return (value * multiple).toFixed(fixed);
+  });
 
     function changeValue(event: PointerEvent) {
         if (!slider) return;
