@@ -16,11 +16,15 @@ import {
   parseRemoteRef,
   parseRpcMessage,
   plainObjectEntries,
+  type AbortSignalMessage,
   type ApiArgument,
   type CallbackFunction,
+  type CallbackReturnMessage,
+  type CallMessage,
   type DynamicValue,
+  type InvokeCallbackMessage,
   type PendingCallback,
-  type RpcMessage,
+  type ResponseMessage,
 } from "./rpcTypes";
 
 /**
@@ -178,7 +182,7 @@ export class SandboxHost {
         const sanitizedArgs = innerArgs.map((innerArg) =>
           this.sanitizeCallbackArg(innerArg),
         );
-        const message: RpcMessage = {
+        const message: InvokeCallbackMessage = {
           type: "INVOKE_CALLBACK",
           id: refId,
           reqId,
@@ -290,10 +294,9 @@ export class SandboxHost {
   }
 
   private handleCallbackReturn(
-    data: RpcMessage,
+    data: CallbackReturnMessage,
     ports: readonly MessagePort[],
   ): void {
-    if (!data.reqId) return;
     const req = this.pendingCallbacks.get(data.reqId);
     if (!req) return;
     if (data.error) {
@@ -314,8 +317,7 @@ export class SandboxHost {
     this.pendingCallbacks.delete(data.reqId);
   }
 
-  private handleAbortSignal(data: RpcMessage): void {
-    if (!data.abortId) return;
+  private handleAbortSignal(data: AbortSignalMessage): void {
     const controller = this.abortControllers.get(data.abortId);
     if (controller) {
       controller.abort();
@@ -324,18 +326,14 @@ export class SandboxHost {
   }
 
   private invokeApiMethod(
-    data: RpcMessage,
+    data: CallMessage,
     usedAbortIds: string[],
   ): unknown {
-    const args = this.deserializeArgs(data.args ?? [], usedAbortIds);
+    const args = this.deserializeArgs(data.args, usedAbortIds);
     if (data.type === "CALL_ROOT") {
-      if (!data.method) throw new Error("API method not found");
       const call = invokeMethod(this.apiFactory, data.method, args);
       if (!call.found) throw new Error(`API method ${data.method} not found`);
       return call.value;
-    }
-    if (!data.id || !data.method) {
-      throw new Error("Instance not found or released");
     }
     const instance = this.instanceRegistry.get(data.id);
     if (!instance) throw new Error("Instance not found or released");
@@ -348,7 +346,7 @@ export class SandboxHost {
 
   private async sendDatabaseSnapshot(
     result: DatabaseSnapshotTransfer,
-    data: RpcMessage,
+    data: CallMessage,
     streamCleanups: (() => void)[],
   ): Promise<void> {
     await result.send((operations) => {
@@ -405,8 +403,8 @@ export class SandboxHost {
   }
 
   private postCallResponse(
-    data: RpcMessage,
-    response: RpcMessage,
+    data: CallMessage,
+    response: ResponseMessage,
     transferables: Transferable[],
     streamCleanups: (() => void)[],
   ): void {
@@ -435,8 +433,8 @@ export class SandboxHost {
     }
   }
 
-  private async handleCall(data: RpcMessage): Promise<void> {
-    const response: RpcMessage = { type: "RESPONSE", reqId: data.reqId };
+  private async handleCall(data: CallMessage): Promise<void> {
+    const response: ResponseMessage = { type: "RESPONSE", reqId: data.reqId };
     const usedAbortIds: string[] = [];
     let transferables: Transferable[] = [];
     let streamCleanups: (() => void)[] = [];
@@ -478,12 +476,10 @@ export class SandboxHost {
       return;
     }
     if (data.type === "RELEASE_INSTANCE") {
-      if (data.id) this.instanceRegistry.delete(data.id);
+      this.instanceRegistry.delete(data.id);
       return;
     }
-    if (data.type === "CALL_ROOT" || data.type === "CALL_INSTANCE") {
-      await this.handleCall(data);
-    }
+    await this.handleCall(data);
   }
 
   public run(container: HTMLElement | HTMLIFrameElement, userCode: string) {

@@ -4,45 +4,13 @@ import { isCapacitor, isTauri } from "../core/platform";
 import { LoadingStatusState, sqlConfiguredStore } from "../core/stores.svelte";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 import { setSqlRuntime } from "../storage/sql/sqlRuntime";
+import type { NodeSqlStorage } from "../storage/sql/nodeSqlAdmin";
 import {
   isNodeSqlStorageAdmin,
   type ISqlStorage,
 } from "@risuai/storage-core/sqlStorage";
 import { objectProperty } from "@risuai/protocol/objectProperty.ts";
-import {
-  SQL_DATABASE_VENDORS,
-  SQL_RUNTIME_STATUSES,
-  type NodeSqlStorageRuntime,
-} from "@risuai/protocol/storageConfig.ts";
-
-const nodeSqlRuntimeErrorSchema = z.object({
-  code: z.string(),
-  message: z.string(),
-  hint: z.string(),
-  operation: z.string(),
-  failedAt: z.string(),
-});
-
-const nodeSqlRuntimeSchema = z.object({
-  status: z.enum(SQL_RUNTIME_STATUSES),
-  vendor: z.enum(SQL_DATABASE_VENDORS),
-  error: nodeSqlRuntimeErrorSchema.nullable(),
-  attemptStartedAt: z.string().nullable(),
-  readyAt: z.string().nullable(),
-});
-
-const nodeDatabaseConfigSchema = z.looseObject({
-  runtime: nodeSqlRuntimeSchema.optional(),
-});
-
-const nodeAdminSchema = z.object({
-  getDatabaseConfig: z.function({
-    input: z.tuple([]),
-    output: z.promise(nodeDatabaseConfigSchema),
-  }),
-});
-
-type NodeAdmin = z.infer<typeof nodeAdminSchema>;
+import type { NodeSqlStorageRuntime } from "@risuai/protocol/storageConfig.ts";
 
 /** Runtime check for a zero-argument method returning any value. */
 const errorReaderSchema = z.function();
@@ -67,6 +35,24 @@ function readNativeSqlInitError(storage: ISqlStorage): string | null {
 }
 
 /**
+ * Resolves the concrete Node SQL storage admin handle from the active asset
+ * storage runtime.
+ * 활성 에셋 저장소 런타임에서 구체적인 Node SQL 저장소 관리자 핸들을 가져옵니다.
+ *
+ * @returns Concrete NodeSqlStorage, or `null` when not running on NodeStorage.
+ *   구체적인 NodeSqlStorage이며 NodeStorage 환경이 아니면 `null`입니다.
+ */
+async function resolveNodeSqlAdmin(): Promise<NodeSqlStorage | null> {
+  const [{ forageStorage }, { NodeStorage }] = await Promise.all([
+    import("../core/globalApi.svelte"),
+    import("../storage/files/nodeStorage"),
+  ]);
+  return forageStorage.realStorage instanceof NodeStorage
+    ? forageStorage.realStorage.sql
+    : null;
+}
+
+/**
  * Reads the node server's SQL runtime state from `/api/db-config`.
  *
  * The server closes application APIs while SQL is unavailable, and that gate
@@ -84,7 +70,7 @@ function readNativeSqlInitError(storage: ISqlStorage): string | null {
  *   보고된 런타임이며, 프로브 자체가 실패하면 `null`입니다.
  */
 async function probeNodeSqlRuntime(
-  storage: NodeAdmin,
+  storage: NodeSqlStorage,
 ): Promise<NodeSqlStorageRuntime | null> {
   try {
     const config = await storage.getDatabaseConfig();
@@ -123,7 +109,7 @@ function gateSqlSetup(): null {
  * 확인합니다.
  */
 async function shouldGateNodeSql(
-  nodeAdmin: NodeAdmin,
+  nodeAdmin: NodeSqlStorage,
 ): Promise<boolean> {
   const runtime = await probeNodeSqlRuntime(nodeAdmin);
   return runtime?.status === "unconfigured" || runtime?.status === "degraded";
@@ -162,16 +148,17 @@ export async function initSqlStorageOrGate(): Promise<ISqlStorage | null> {
   const storage = await getSqlStorage();
   setSqlRuntime(storage);
 
-  const nodeAdmin = isNodeSqlStorageAdmin(storage);
-  if (nodeAdmin) {
+  const isNodeBackend = isNodeSqlStorageAdmin(storage) !== null;
+  if (isNodeBackend) {
     // Ask the server for its state first: while SQL is down the `root.init`
     // probe is answered with 503, which would surface as a bare error alert
     // instead of the setup/recovery gate.
     // 먼저 서버에 상태를 묻습니다. SQL이 죽어 있는 동안 `root.init` 프로브는
     // 503으로 응답하므로, 설정/복구 게이트 대신 맨 오류 경고가 뜹니다.
-    const admin = nodeAdminSchema.safeParse(nodeAdmin);
-    if (!admin.success) return gateSqlSetup();
-    if (await shouldGateNodeSql(admin.data)) return gateSqlSetup();
+    const nodeAdmin = await resolveNodeSqlAdmin();
+    if (nodeAdmin && (await shouldGateNodeSql(nodeAdmin))) {
+      return gateSqlSetup();
+    }
   }
 
   let ok = false;
@@ -182,12 +169,12 @@ export async function initSqlStorageOrGate(): Promise<ISqlStorage | null> {
     // server that is a state report, not an unexpected failure.
     // 프로브와 이 호출 사이에 게이트가 닫힐 수 있습니다. 노드 서버에서 그것은
     // 예기치 않은 실패가 아니라 상태 보고입니다.
-    if (!nodeAdmin) throw error;
+    if (!isNodeBackend) throw error;
   }
   if (ok) return storage;
 
   // SQL backend could not be initialised.
-  if (nodeAdmin) {
+  if (isNodeBackend) {
     // Node server: show SQL configuration UI.
     // The SQL settings gate UI is shown by the app.
     return gateSqlSetup();

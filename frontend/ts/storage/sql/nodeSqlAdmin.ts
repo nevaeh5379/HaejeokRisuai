@@ -101,6 +101,33 @@ function readProxyProperty(target: object, property: PropertyKey): unknown {
 }
 
 /**
+ * Creates the Node-only admin and backup method table bound to the remote clients.
+ * 원격 클라이언트에 바인딩된 노드 전용 관리자 및 백업 메서드 테이블을 생성합니다.
+ */
+function createAdminMethods(
+  admin: RemoteDatabaseAdminClient,
+  backup: RemoteDatabaseBackupClient,
+): NodeSqlStorageAdmin {
+  return {
+    getServerConfig: () => admin.getPostgresConfig(),
+    configureServer: (update) => admin.configurePostgres(update),
+    getDatabaseConfig: () => admin.getDatabaseConfig(),
+    applyDatabaseConfig: (vendor, params, migrate) =>
+      admin.applyDatabaseConfig(vendor, params, migrate),
+    retryDatabaseConnection: () => admin.retryDatabaseConnection(),
+    testConnection: (vendor, params) => admin.testConnection(vendor, params),
+    migrateLegacyData: () => admin.migrateLegacyData(),
+    getBackupStatus: () => backup.getStatus(),
+    testBackupConnection: (vendor, params) =>
+      backup.testConnection(vendor, params),
+    configureBackup: (update) => backup.configure(update),
+    resyncBackup: (onProgress) => backup.resync(onProgress),
+    restoreFromBackup: (onProgress) => backup.restore(onProgress),
+    removeBackup: () => backup.remove(),
+  };
+}
+
+/**
  * Builds the node storage handle.
  *
  * @param transport - Fetch transport pointed at the node server.
@@ -129,26 +156,10 @@ export function createNodeSqlStorage(
         })
       : undefined;
   const rpc = new RpcSqlStorage(transport, "node", undefined, wsTransport);
-  const admin = new RemoteDatabaseAdminClient(apiClient, getAuth, clientId);
-  const backup = new RemoteDatabaseBackupClient(apiClient, getAuth, clientId);
-
-  const adminMethods: NodeSqlStorageAdmin = {
-    getServerConfig: () => admin.getPostgresConfig(),
-    configureServer: (update) => admin.configurePostgres(update),
-    getDatabaseConfig: () => admin.getDatabaseConfig(),
-    applyDatabaseConfig: (vendor, params, migrate) =>
-      admin.applyDatabaseConfig(vendor, params, migrate),
-    retryDatabaseConnection: () => admin.retryDatabaseConnection(),
-    testConnection: (vendor, params) => admin.testConnection(vendor, params),
-    migrateLegacyData: () => admin.migrateLegacyData(),
-    getBackupStatus: () => backup.getStatus(),
-    testBackupConnection: (vendor, params) =>
-      backup.testConnection(vendor, params),
-    configureBackup: (update) => backup.configure(update),
-    resyncBackup: (onProgress) => backup.resync(onProgress),
-    restoreFromBackup: (onProgress) => backup.restore(onProgress),
-    removeBackup: () => backup.remove(),
-  };
+  const adminMethods = createAdminMethods(
+    new RemoteDatabaseAdminClient(apiClient, getAuth, clientId),
+    new RemoteDatabaseBackupClient(apiClient, getAuth, clientId),
+  );
 
   // A spread would drop the prototype methods of the RPC client and break the
   // `this` binding of its mutable state, so the connection methods are layered
@@ -176,6 +187,20 @@ export function createNodeSqlStorage(
         return true;
       }
       return property in target;
+    },
+    getOwnPropertyDescriptor(target, property) {
+      if (
+        typeof property === "string" &&
+        Object.hasOwn(adminMethods, property)
+      ) {
+        return {
+          configurable: true,
+          enumerable: true,
+          writable: true,
+          value: objectProperty(adminMethods, property),
+        };
+      }
+      return Reflect.getOwnPropertyDescriptor(target, property);
     },
   });
   return storage;
