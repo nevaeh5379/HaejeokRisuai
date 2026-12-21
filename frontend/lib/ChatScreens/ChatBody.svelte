@@ -62,13 +62,12 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
     }: Props =  $props()
 
     /**
-     * Exposes the received message name for parent tooling and debugging;
-     * the message body itself never renders it.
-     *
-     * 메시지 본문은 이를 렌더링하지 않지만, 상위 도구 및 디버깅을 위해
-     * 수신한 메시지 이름을 노출합니다.
+     * Exposes the received message name for parent tooling and debugging.
+     * 상위 도구 및 디버깅을 위해 수신한 메시지 이름을 반환합니다.
      */
-    export const messageName = $derived(name)
+    export function getMessageName(): string | undefined {
+        return name
+    }
 
     const chatExecutionTargetSchema = z.object({
         characterId: z.string(),
