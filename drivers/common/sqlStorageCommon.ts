@@ -7,7 +7,6 @@ import { parseJsonObject } from "../../shared/protocol/jsonValue.ts";
 import type {
   ExternalSyncTransaction,
   PluginRecordRow,
-  SettingValueRow,
   SyncOptions,
   SyncProgressCallback,
 } from "./relationalRows.ts";
@@ -16,7 +15,10 @@ import {
   createSqlStorageHelpers,
   type SqlStorageHelpers,
 } from "./sqlStorageHelpers.ts";
-import { rebuildSettings } from "../postgres/settingsCodec.ts";
+import {
+  rebuildSettings,
+  type SettingValueRowLike,
+} from "../postgres/settingsCodec.ts";
 
 import protocolSettings from "../../shared/protocol/settings.ts";
 const {
@@ -570,7 +572,7 @@ function pluginExtensionData(data: unknown): SqlRow {
 /** Rebuilds plugin metadata from its record rows and extension values. */
 function rebuildPluginRecords(
   records: readonly PluginRecordRow[],
-  valueRows: readonly SettingValueRow[],
+  valueRows: readonly SettingValueRowLike[],
 ): PluginMetadata[] {
   const extension: SqlRow = rebuildSettings(
     records.map((row) => ({ key: row.plugin_id })),

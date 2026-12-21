@@ -3,18 +3,6 @@
 // ones in `../relationalRows.ts`, so every vendor driver reads and writes the
 // same columns through this codec.
 
-import {
-  array,
-  boolean,
-  literal,
-  nullable,
-  null as nullSchema,
-  number,
-  object,
-  parse,
-  string,
-  variant,
-} from "valibot";
 import type {
   SettingScalarRow,
   SettingValueKeyColumns,
@@ -54,10 +42,9 @@ type SettingKeyRow = Pick<SettingScalarRow, "key">;
 
 /**
  * Value row as it arrives from a Kysely `SELECT`: every payload column is
- * nullable and `value_type` is the full kind union. `parseSettingValueRows`
- * narrows these rows into the discriminated `SettingValueRow` union at runtime.
- * Kysely `SELECT`로收到的值行：所有 payload 列可空、`value_type` 为完整 kind 联合；
- * `parseSettingValueRows` 在运行时将其收窄为判别联合 `SettingValueRow`。
+ * nullable and `value_type` is the full kind union.
+ * Kysely `SELECT`로 수신되는 값 행: 모든 페이로드 컬럼이 nullable이며
+ * `value_type`은 전체 kind 유니온입니다.
  */
 export type SettingValueRowLike = SettingValueKeyColumns & {
   value_type: SettingValueType;
@@ -66,87 +53,6 @@ export type SettingValueRowLike = SettingValueKeyColumns & {
   number_value: number | null;
   boolean_value: boolean | null;
 };
-
-/** Shared key columns of every `system.*_values` row. */
-const SETTING_VALUE_KEY_SHAPE = {
-  setting_key: string(),
-  node_id: number(),
-  parent_node_id: nullable(number()),
-  member_key: nullable(string()),
-  encoded_member_key: nullable(string()),
-  position: nullable(number()),
-};
-
-/** Variant schema discriminating one stored value kind, payload columns included. */
-const settingValueRowSchema = variant("value_type", [
-  object({
-    ...SETTING_VALUE_KEY_SHAPE,
-    value_type: literal("null"),
-    text_value: nullSchema(),
-    encoded_text_value: nullSchema(),
-    number_value: nullSchema(),
-    boolean_value: nullSchema(),
-  }),
-  object({
-    ...SETTING_VALUE_KEY_SHAPE,
-    value_type: literal("text"),
-    text_value: string(),
-    encoded_text_value: nullSchema(),
-    number_value: nullSchema(),
-    boolean_value: nullSchema(),
-  }),
-  object({
-    ...SETTING_VALUE_KEY_SHAPE,
-    value_type: literal("encoded-text"),
-    text_value: nullSchema(),
-    encoded_text_value: string(),
-    number_value: nullSchema(),
-    boolean_value: nullSchema(),
-  }),
-  object({
-    ...SETTING_VALUE_KEY_SHAPE,
-    value_type: literal("number"),
-    text_value: nullSchema(),
-    encoded_text_value: nullSchema(),
-    number_value: number(),
-    boolean_value: nullSchema(),
-  }),
-  object({
-    ...SETTING_VALUE_KEY_SHAPE,
-    value_type: literal("boolean"),
-    text_value: nullSchema(),
-    encoded_text_value: nullSchema(),
-    number_value: nullSchema(),
-    boolean_value: boolean(),
-  }),
-  object({
-    ...SETTING_VALUE_KEY_SHAPE,
-    value_type: literal("array"),
-    text_value: nullSchema(),
-    encoded_text_value: nullSchema(),
-    number_value: nullSchema(),
-    boolean_value: nullSchema(),
-  }),
-  object({
-    ...SETTING_VALUE_KEY_SHAPE,
-    value_type: literal("object"),
-    text_value: nullSchema(),
-    encoded_text_value: nullSchema(),
-    number_value: nullSchema(),
-    boolean_value: nullSchema(),
-  }),
-]);
-
-/**
- * Runtime-narrows raw `SELECT` value rows into the discriminated union the
- * codec consumes. Throws on rows whose `value_type` and payload columns disagree.
- * 原始 `SELECT` 值行在运行时被收窄为 codec 消费的判别联合；kind 与 payload 列不一致的行会抛出。
- */
-export function parseSettingValueRows(
-  rows: readonly SettingValueRowLike[],
-): SettingValueRow[] {
-  return parse(array(settingValueRowSchema), [...rows]);
-}
 
 /** Rows produced by `splitSetting`: the root row and every value node. */
 type SettingSplit = { setting: SettingKeyRow; values: SettingValueRow[] };
@@ -195,7 +101,7 @@ function encodeMember(
   };
 }
 
-function decodeMember(row: SettingValueRow): SettingMember {
+function decodeMember(row: SettingValueRowLike): SettingMember {
   if (row.position !== null) {
     return Number(row.position);
   }
@@ -355,20 +261,20 @@ function visitChildren(
  * 행의 kind가 결과 타입을 정하므로, switch가 판별 유니온을 좁혀
  * 각 kind의 컬럼을 캐스트 없이 읽습니다.
  */
-function decodeValueByKind(row: SettingValueRow): SettingDecodedValue {
+function decodeValueByKind(row: SettingValueRowLike): SettingDecodedValue {
   // Read through the alias: a legacy row can carry a kind this codec never wrote.
   const kind: string = row.value_type;
   switch (row.value_type) {
     case "null":
       return null;
     case "text":
-      return row.text_value;
+      return row.text_value ?? "";
     case "encoded-text":
-      return decodeUtf16(row.encoded_text_value);
+      return decodeUtf16(row.encoded_text_value ?? "");
     case "number":
       return Number(row.number_value);
     case "boolean":
-      return row.boolean_value;
+      return Boolean(row.boolean_value);
     case "object":
       return {};
     case "array":
@@ -394,9 +300,9 @@ function attachToParent(
 }
 
 function groupValueRows(
-  valueRows: readonly SettingValueRow[],
-): Map<string, SettingValueRow[]> {
-  const rowsBySetting: Map<string, SettingValueRow[]> = new Map();
+  valueRows: readonly SettingValueRowLike[],
+): Map<string, SettingValueRowLike[]> {
+  const rowsBySetting: Map<string, SettingValueRowLike[]> = new Map();
   for (const row of valueRows) {
     let rows = rowsBySetting.get(row.setting_key);
     if (!rows) {
@@ -411,7 +317,7 @@ function groupValueRows(
 function attachSettingRow(
   database: JsonObject,
   settingKey: string,
-  row: SettingValueRow,
+  row: SettingValueRowLike,
   valuesById: Map<number, SettingDecodedValue>,
 ): void {
   const value = decodeValueByKind(row);
@@ -434,7 +340,7 @@ function attachSettingRow(
 function rebuildSettingTree(
   database: JsonObject,
   settingKey: string,
-  rows: readonly SettingValueRow[],
+  rows: readonly SettingValueRowLike[],
 ): void {
   const sorted = [...rows].sort(
     (left, right) => Number(left.node_id) - Number(right.node_id),
@@ -450,7 +356,7 @@ function rebuildSettingTree(
 
 function rebuildSettings(
   settingRows: readonly SettingKeyRow[],
-  valueRows: readonly SettingValueRow[],
+  valueRows: readonly SettingValueRowLike[],
 ): JsonObject {
   const rowsBySetting = groupValueRows(valueRows);
   const database: JsonObject = {};
@@ -466,7 +372,7 @@ function rebuildSettings(
 
 function rebuildSettingSubtree(
   rootNodeId: number,
-  rows: readonly SettingValueRow[],
+  rows: readonly SettingValueRowLike[],
 ): SettingDecodedValue | undefined {
   const sorted = [...rows].sort(
     (a, b) => Number(a.node_id) - Number(b.node_id),

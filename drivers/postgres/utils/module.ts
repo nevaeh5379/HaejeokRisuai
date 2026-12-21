@@ -7,7 +7,7 @@ import type {
 } from "../../../shared/protocol/domain/module.ts";
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
 import { parse } from "valibot";
-import { rebuildSettings, parseSettingValueRows, splitSetting } from "../settingsCodec.ts";
+import { rebuildSettings, splitSetting } from "../settingsCodec.ts";
 import { jsonObjectSchema } from "../../common/valueSchema.ts";
 import type { JsonObject, JsonValue } from "../../../shared/protocol/json.ts";
 import { parseJsonObject } from "../../../shared/protocol/jsonValue.ts";
@@ -195,7 +195,7 @@ export async function readModule(
 
   const rebuilt = rebuildSettings(
     [{ key: id }],
-    parseSettingValueRows(valueRows),
+    valueRows,
   );
   const raw = parseJsonObject(rebuilt[id]) ?? {};
   return buildModuleFields(record.module_id, Number(record.position), raw);
@@ -233,7 +233,7 @@ export async function readManyModules(
 
   const rebuilt = rebuildSettings(
     foundIds.map((key) => ({ key })),
-    parseSettingValueRows(valueRows),
+    valueRows,
   );
 
   const result: ModuleFields[] = [];
@@ -456,7 +456,7 @@ export async function listModules<K extends keyof ModuleFields = never>(
 
   const rebuilt = rebuildSettings(
     ids.map((key) => ({ key })),
-    parseSettingValueRows(valueRows),
+    valueRows,
   );
 
   return records.map((r) => {

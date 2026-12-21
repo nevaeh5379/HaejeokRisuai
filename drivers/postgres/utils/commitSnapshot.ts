@@ -13,7 +13,7 @@ import { parseJsonObject } from "../../../shared/protocol/jsonValue.ts";
 import { decodedValueSchema, jsonObjectSchema } from "../../common/valueSchema.ts";
 import { decodeJsonValue, decodeScript } from "../jsonCodec.ts";
 import { rebuildCharacter, rebuildMessage } from "../relationalCodec.ts";
-import { rebuildSettings, parseSettingValueRows } from "../settingsCodec.ts";
+import { rebuildSettings } from "../settingsCodec.ts";
 import type { JsonObject, JsonValue } from "../../../shared/protocol/json.ts";
 import type { PostgresDatabase } from "../type.ts";
 import { rebuildChatSnapshot } from "./chat.ts";
@@ -335,7 +335,7 @@ function mergeScalarSettings(
   const complexSettings = settingsRows.filter((r) => complexKeys.has(r.key));
   const rebuilt = rebuildSettings(
     complexSettings.map((r) => ({ key: r.key })),
-    parseSettingValueRows(settingValueRows),
+    settingValueRows,
   );
   for (const [key, value] of Object.entries(rebuilt)) {
     database[key] = value;
@@ -379,7 +379,7 @@ function writeSnapshotPlugins(
   if (rows.moduleRecords.length > 0) {
     const rebuiltModules = rebuildSettings(
       rows.moduleRecords.map((r) => ({ key: r.module_id })),
-      parseSettingValueRows(rows.moduleValues),
+      rows.moduleValues,
     );
     database.modules = rows.moduleRecords.map((r) => {
       const stored = parseJsonObject(rebuiltModules[r.module_id]) ?? {};
@@ -393,7 +393,7 @@ function writeSnapshotPlugins(
     );
     const rebuiltPlugins = rebuildPluginRecords(
       [...rows.pluginRecords],
-      parseSettingValueRows(rows.pluginValues),
+      rows.pluginValues,
     );
     database.plugins = rebuiltPlugins.map((p) => ({
       ...p,

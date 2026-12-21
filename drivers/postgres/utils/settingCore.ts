@@ -21,7 +21,6 @@ import {
   keySchema,
 } from "../../common/valueSchema.ts";
 import {
-  parseSettingValueRows,
   rebuildSettings,
   splitSetting,
 } from "../settingsCodec.ts";
@@ -150,7 +149,7 @@ async function loadComplexSettings(
   if (keysWithValues.length > 0) {
     const rebuilt = rebuildSettings(
       keysWithValues.map((key) => ({ key })),
-      parseSettingValueRows(valueRows),
+      valueRows,
     );
     for (const k of keysWithValues) {
       result[String(k)] = rebuilt[k];

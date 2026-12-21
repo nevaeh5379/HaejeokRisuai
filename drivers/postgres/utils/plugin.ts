@@ -17,7 +17,7 @@ import {
   encodeJsonValue,
   encodeScript,
 } from "../jsonCodec.ts";
-import { parseSettingValueRows, splitSetting } from "../settingsCodec.ts";
+import { splitSetting } from "../settingsCodec.ts";
 import type { JsonObject } from "../../../shared/protocol/json.ts";
 import type { PostgresDatabase } from "../type.ts";
 import { beginRevision, lockStorageRevision } from "./revision.ts";
@@ -193,7 +193,7 @@ export async function loadPlugin(
 
   const rebuilt = rebuildPluginRecords(
     [...records],
-    parseSettingValueRows(values),
+    values,
   );
 
   return rebuilt[0] ?? null;
@@ -254,7 +254,7 @@ export async function loadAllPlugins(
 
   return rebuildPluginRecords(
     [...records],
-    parseSettingValueRows(values),
+    values,
   );
 }
 
